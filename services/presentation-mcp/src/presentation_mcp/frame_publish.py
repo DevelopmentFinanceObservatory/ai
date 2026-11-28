@@ -67,13 +67,10 @@ from common.recipe import AncestryReads, RecipeError, build_recipe
 from common.row_budget import RowClaim, row_budget
 from common.steps import StepRecordInvalidError, assemble_steps
 from dfo_frame_grammar import (
-    FACET_IDENTITY_COLUMNS,
-    STAT_VAR_COLUMN,
     STATUS_COLUMN,
-    TIME_PERIOD_COLUMN,
     UNIT_COLUMN,
-    VALUE_COLUMN,
     Frame,
+    derive_columns,
     unit_cell_to_json,
     unit_cells,
     unit_codes,
@@ -106,14 +103,10 @@ _MAX_STEPS = _MAX_SERVED_STEPS - _MAX_CARD_STEPS
 # them: a coverage member restates per entity or per period what `kept` counts.
 _COVERAGE_MEMBERS = ("entity_coverage", "period_coverage")
 
-# Every reserved column name `Frame.build` itself recognises -- everything
-# else in `frame.columns` is a role key. Mirrors
-# `common.materialisation.frame_codec`'s own `_RESERVED_COLUMNS` and
-# `data_mcp.frame_materialisation`'s own copy of the identical set.
-_RESERVED_COLUMNS = frozenset(
-    {STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN, UNIT_COLUMN, STATUS_COLUMN}
-    | set(FACET_IDENTITY_COLUMNS)
-)
+# Every column name the frame grammar reserves (`derive_columns` of no role, with
+# the optional `reporting_organisation`). Everything else in `frame.columns` is a
+# role key, as `Frame.build` reads it.
+_RESERVED_COLUMNS = frozenset(derive_columns((), reporting_organisation=True))
 
 
 class PublishBodyNotBuildable(Exception):  # noqa: N818 -- named for what it reports, not a generic "Error"
