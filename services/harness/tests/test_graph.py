@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
+import pyarrow as pa
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation import FrameRef
@@ -34,6 +35,7 @@ from compiler.surface import (
     ToolSurface,
 )
 from data_mcp.server import mcp as data_mcp
+from dfo_frame_grammar import Frame
 from executor.classify import ToolFailure
 from executor.completion import FramePublished
 from executor.ledger import InMemoryRunLedger
@@ -49,8 +51,9 @@ from executor.outcomes import (
 from executor.run import execute_approved_plan
 from harness.chart_binding import (
     LINE_CHART_MAX_VALUES,
-    covers_every_row,
+    FrameColumns,
     every_series_selects,
+    frame_covers_every_row,
     over_cap_dimension,
     over_series_limit,
     select_binding_ok,
@@ -1248,9 +1251,35 @@ def test_a_select_covers_every_row_only_when_none_is_empty_on_its_dimension() ->
     """The view counts a dimension's values without its empty cells, so only
     the rows say whether a select on it names every series."""
     rows = [{"donor": "a", "recipient": "k"}, {"donor": None, "recipient": "total"}, {"donor": "a"}]
-    assert covers_every_row({"recipient": ["k", "total"]}, rows[:2])
-    assert not covers_every_row({"donor": "a"}, rows[:2])
-    assert not covers_every_row({"recipient": ["k", "total"]}, rows)
+    assert frame_covers_every_row({"recipient": ["k", "total"]}, _role_frame(rows[:2]))
+    assert not frame_covers_every_row({"donor": "a"}, _role_frame(rows[:2]))
+    assert not frame_covers_every_row({"recipient": ["k", "total"]}, _role_frame(rows))
+
+
+def _role_frame(rows: list[dict[str, Any]]) -> FrameColumns:
+    """A frame of one row per mapping of `rows`, which name only role cells,
+    a role a mapping leaves out held empty."""
+    roles = ["donor", "recipient"]
+    base = Frame.build(
+        role_keys=roles,
+        rows=[
+            {
+                "stat_var": "dcid:A",
+                "donor": "x",
+                "recipient": "x",
+                "time_period": "2000",
+                "value": 1.0,
+            }
+        ],
+    )
+    cells = [
+        dict.fromkeys(base.columns)
+        | {"stat_var": "dcid:A", "time_period": str(2000 + index)}
+        | {role: row.get(role) for role in roles}
+        for index, row in enumerate(rows)
+    ]
+    table = pa.Table.from_pylist(cells, schema=base.table.schema)
+    return FrameColumns(Frame.from_table(columns=base.columns, table=table))
 
 
 def test_select_binding_ok_rejects_a_non_mapping_select() -> None:

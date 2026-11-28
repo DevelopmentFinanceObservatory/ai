@@ -68,7 +68,8 @@ def test_a_quotient_file_decodes_its_composed_units() -> None:
         for unit in (_PER_CAPITA, _PER_PERSON_COUNTED)
     ]
 
-    rows = _quotient_file(texts).rows()
+    frame = _quotient_file(texts).frame()
+    rows = [dict(zip(frame.columns, row, strict=True)) for row in frame.rows]
 
     assert [row["unit"] for row in rows] == [_PER_CAPITA, _PER_PERSON_COUNTED]
 

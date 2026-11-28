@@ -52,11 +52,6 @@ class DerivedFile:
         whole file."""
         return frame_from_parquet_bytes(self.data, composed_units=True)
 
-    def rows(self) -> list[dict[str, Any]]:
-        """Every row of `frame`, each as a mapping, as the store's frames give them."""
-        frame = self.frame()
-        return [dict(zip(frame.columns, row, strict=True)) for row in frame.rows]
-
 
 async def derived_recipe(ref: FrameRef) -> dict[str, Any] | None:
     """The recipe the runner stored for `ref`, in the form apis' publish door
