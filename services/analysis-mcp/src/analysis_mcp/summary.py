@@ -20,9 +20,13 @@ A result's lists can number in the hundreds of thousands of entries, and a
 digest shows at most `LIST_CAP` of each. The facts models accept one shape, the
 bounded one, stamped `LIST_CAP` under `LIST_CAP_STAMP`: every count stated, and
 each list cut to the entries a digest shows, `min(count, cap)` of them. Each
-model checks that shape and changes nothing (`_check_bounded`). A summary's
-parameters are checked first. A full summary, which has no stamp, is then cut
-to the bounded shape on its JSON (`reduce_raw`): each cut reads only the scalar
+model checks that shape and changes nothing (`_check_bounded`). Three kinds of
+list are cut another way: a keyed share_of holds every share of up to `LIST_CAP`
+keys, so its shares number more than `min(count, cap)`; each one-sided pair keeps
+only the periods the other side reports; and `left_out` and the two-sided key
+lists hold their head, the first `min(count, cap)` in list order, where the other
+lists hold the largest. A summary's parameters are checked first. A full summary,
+which has no stamp, is then cut to the bounded shape on its JSON (`reduce_raw`): each cut reads only the scalar
 leaves it ranks or groups on, which the models also read strictly (`ReadNumber`
 and the rest), states each count as the length of the whole list, and leaves
 the entries it drops unread. A full summary that states a count already is
@@ -74,8 +78,9 @@ logger = logging.getLogger(__name__)
 type KeyPairs = tuple[tuple[str, str], ...]
 
 # The scalar leaves a reduction's cuts read (`reduce_raw`), each read strictly, as the
-# cuts read them: a number is a JSON integer or float and never a boolean or a string,
-# so an entry refuses alike whether a cut read it or the model alone did.
+# cuts read them: a number is a JSON integer or float, a rank or limit a JSON integer,
+# and a period or key part a JSON string, so an entry is read the same way whether a
+# cut reads it or only the model does.
 type ReadNumber = Annotated[float, Strict()]
 type ReadInteger = Annotated[int, Strict()]
 type ReadText = Annotated[str, Strict()]
@@ -672,8 +677,13 @@ def _check_shares(facts: ShareOfFacts) -> None:
 def _check_quotients(facts: QuotientOfFacts) -> None:
     if facts.zero_denominator_cells:
         raise ValueError("a bounded quotient_of holds zero_denominator_cells")
-    if facts.zero_denominator_period_count > facts.zero_denominator_cell_count:
-        raise ValueError("zero_denominator_period_count is more than its cells")
+    cells, periods = facts.zero_denominator_cell_count, facts.zero_denominator_period_count
+    if periods > cells or (cells and not periods):
+        raise ValueError(
+            f"{cells} zero-denominator cell(s) do not fall in {periods} zero-denominator period(s)"
+        )
+    if list(facts.zero_denominator_periods) != sorted(facts.zero_denominator_periods):
+        raise ValueError("zero_denominator_periods is not sorted")
     keys = {quotient.key for quotient in facts.period_quotients}
     if not len(keys) <= facts.key_count <= facts.period_quotient_count:
         raise ValueError("key_count does not fit the quotients")
@@ -729,7 +739,8 @@ def _check_heads(block: RankBlock, ranks: Sequence[EntityRank]) -> None:
 def check_rank_blocks(facts: RankFacts, *, partition_by: Sequence[str] | None) -> None:
     """Refuse rank blocks that state partitions for a call ranked within none, or none
     for a call ranked within some, and partitioned blocks whose shown ranks fall in no
-    partition they show or outnumber its count. `partition_by` is `None` when unknown.
+    partition they show, or show other than `preview_counts` gives each partition from
+    its count. `partition_by` is `None` when unknown.
 
     Raises:
         ValueError: The blocks do not fit a call ranked within `partition_by`.
@@ -754,8 +765,13 @@ def check_rank_blocks(facts: RankFacts, *, partition_by: Sequence[str] | None) -
             if key not in counts:
                 raise ValueError(f"a shown rank's partition {key} is not among its block's")
             shown[key] = shown.get(key, 0) + 1
-            if shown[key] > counts[key]:
-                raise ValueError(f"the partition {key} shows more ranks than it counts")
+        previewed = preview_counts(list(counts.values()), LIST_CAP)
+        for (key, count), expected in zip(counts.items(), previewed, strict=True):
+            if shown.get(key, 0) != expected:
+                raise ValueError(
+                    f"the partition {key} of {count} shows {shown.get(key, 0)} ranks, "
+                    f"not the {expected} a preview of {LIST_CAP} shows"
+                )
 
 
 # The reduction of a full result, on its JSON. Each cut reads only the fields it

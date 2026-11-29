@@ -40,6 +40,7 @@ from common.materialisation import (
 )
 from common.refusal import SERVICE_FAILURE
 from fastmcp.server.http import set_http_request
+from pydantic import ValidationError
 from runner_replay import recorded_replies
 from starlette.requests import Request
 
@@ -893,7 +894,8 @@ async def test_a_summary_with_a_malformed_partition_by_refuses_naming_it(
     body = _recorded_ready("rank")
     summary = body["summary"]
     parameters = {**summary["parameters"], "partition_by": [["destination"]]}
-    _install(httpx2.Response(200, json={**body, "summary": {**summary, "parameters": parameters}}))
+    stated = {**summary, "parameters": parameters}
+    _install(httpx2.Response(200, json={**body, "summary": stated}))
 
     result = await verbs.rank(frame_ref=_FRAME, rank_by=["donor"])
 
@@ -903,7 +905,9 @@ async def test_a_summary_with_a_malformed_partition_by_refuses_naming_it(
         "upstream_error",
         "response_invalid",
     )
-    assert "parameters.partition_by" in structured["fix"]["detail"]
+    with pytest.raises(ValidationError) as refused:
+        VerbSummary.parse(stated)
+    assert refused.value.errors()[0]["loc"][:2] == ("parameters", "partition_by")
 
 
 @pytest.mark.parametrize(

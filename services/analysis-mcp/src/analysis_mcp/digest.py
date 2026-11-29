@@ -1254,11 +1254,7 @@ def render_share_of_digest(
     sections.extend(
         _artifact_sections(
             exclusions=[
-                exclusion
-                for exclusion in exclusions
-                if not _dropped_line_covers(
-                    exclusion, unmatched_key_count=result.unmatched_key_count
-                )
+                exclusion for exclusion in exclusions if not _dropped_line_covers(exclusion)
             ],
             time_line=_time_line(time),
         )
@@ -1276,18 +1272,18 @@ def render_share_of_digest(
     return "\n\n".join(sections)
 
 
-def _dropped_line_covers(exclusion: Exclusion, *, unmatched_key_count: int) -> bool:
+def _dropped_line_covers(exclusion: Exclusion) -> bool:
     """Whether a `share_of` or `quotient_of` digest's own left-out lines
-    state all `exclusion` holds, so its exclusions block leaves the record
-    out. The dropped-keys line names the first `NAMED_CAP` unmatched keys, so
-    it covers an `unmatched_key` record only when there are no more of
-    them than that. The zero-denominator line gives cells and periods and no
+    cover `exclusion`, so its exclusions block leaves the record out. The
+    dropped-keys line names the first `NAMED_CAP` unmatched keys and gives
+    their count, and an `unmatched_key` record would name the same first
+    keys again. The zero-denominator line gives cells and periods and no
     key, so it covers a `zero_denominator` record only when that record names
     no key either; a `share_of` call records none, since it refuses a zero
     denominator."""
-    if exclusion.reason == "unmatched_key":
-        return unmatched_key_count <= NAMED_CAP
-    return exclusion.reason == "zero_denominator" and not any(exclusion.entities.values())
+    return exclusion.reason == "unmatched_key" or (
+        exclusion.reason == "zero_denominator" and not any(exclusion.entities.values())
+    )
 
 
 def _named[T](
@@ -1623,11 +1619,7 @@ def render_quotient_of_digest(
     sections.extend(
         _artifact_sections(
             exclusions=[
-                exclusion
-                for exclusion in exclusions
-                if not _dropped_line_covers(
-                    exclusion, unmatched_key_count=result.unmatched_key_count
-                )
+                exclusion for exclusion in exclusions if not _dropped_line_covers(exclusion)
             ],
             time_line=_time_line(time),
         )
