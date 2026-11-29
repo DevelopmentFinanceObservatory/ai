@@ -418,9 +418,9 @@ async def test_a_publish_run_stores_the_recipe_of_each_recipe_missing_pair_once(
     root = await seed_root(store)
     served_bare, unpublished = await summed(root), await summed(root, aggregation="min")
     # Pairs the run never reads: the bucket holds none of them.
-    served, unmigrated, frozen, gone = (
+    served, unmigrated, frozen, gone, expired = (
         FrameRef(spec_id="ops_" + digit * 32, content_version="ocv_" + digit * 32)
-        for digit in "3456"
+        for digit in "34567"
     )
     # `served_bare` is served with no recipe, as the publisher before recipes left it.
     apis = FakeApis(published=[served_bare, served, unmigrated, frozen])
@@ -432,6 +432,7 @@ async def test_a_publish_run_stores_the_recipe_of_each_recipe_missing_pair_once(
         reference(unmigrated, "recipe_unmigrated"),
         reference(frozen, "recipe_frozen"),
         reference(gone, "artifact_missing"),
+        reference(expired, "artifact_expired"),
     ]
 
     report = await publish_missing(store, apis, references_file(lines))
@@ -445,19 +446,26 @@ async def test_a_publish_run_stores_the_recipe_of_each_recipe_missing_pair_once(
     assert len(posts) == 2
     for ref in (served_bare, unpublished):
         assert apis.recipes[pair(ref)] == await build_recipe(ref, store=store)
-    left_alone = {served.spec_id, unmigrated.spec_id, frozen.spec_id, gone.spec_id}
+    left_alone = {
+        served.spec_id,
+        unmigrated.spec_id,
+        frozen.spec_id,
+        gone.spec_id,
+        expired.spec_id,
+    }
     assert not any(spec_id in str(r.url) for r in apis.requests for spec_id in left_alone)
     assert not any(json.loads(gzip.decompress(r.content))["spec_id"] in left_alone for r in posts)
 
     *pairs, summary = (json.loads(line) for line in report.render().splitlines())
     assert summary == {
         "mode": "publish_unserved",
-        "references": 7,
+        "references": 8,
         "served": 1,
         "recipe_missing": 3,
         "recipe_unmigrated": 1,
         "recipe_frozen": 1,
         "artifact_missing": 1,
+        "artifact_expired": 1,
         "recipe_missing_pairs": 2,
         "created": 1,
         "relinked": 1,
