@@ -126,6 +126,9 @@ from pydantic import Field, JsonValue, ValidationError
 METHOD_CHOICE_CODES = frozenset(
     {
         "entity_ambiguous",
+        # A filter value on a breakdown column is a label naming several codes of
+        # its axis; `fix.candidates` names each code by its dcid and label.
+        "breakdown_label_ambiguous",
         "unit_heterogeneous",
         "facet_heterogeneous",
         "growth_gap_year",
@@ -290,9 +293,6 @@ STOP_CODES = frozenset(
         "rate_coverage_gap",
         "recipe_not_declared",
         "role_signature_incompatible",
-        # A filter value on a breakdown column is a label naming several codes
-        # of its axis. Filtering on one code instead is a different plan.
-        "breakdown_label_ambiguous",
     }
 )
 

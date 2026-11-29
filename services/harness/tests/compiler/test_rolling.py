@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from analysis_mcp.op_spec import FilterOpSpec, GrowthOpSpec, RankOpSpec, with_anchor_key
 from analysis_mcp.server import mcp as analysis_mcp
+from compiler import rolling as compiler_rolling
 from compiler.capabilities import CAPABILITIES, schema_drift
 from compiler.compile import CompileIssueCode, CompileResult, compile_plan
 from compiler.frame_columns import (
@@ -40,7 +41,9 @@ from compiler.shapes import shapes_for
 from compiler.sources import member_digest, source_from_spec_block
 from compiler.surface import McpSurface, ToolSchema
 from data_mcp.server import mcp as data_mcp
-from dfo_analysis_engine.rolling import anchor_populations
+from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.refusal import Refusal as EngineRefusal
+from dfo_analysis_engine.rolling import PairingKeysUnstatedError, anchor_populations
 from planner.operations import (
     AggregateOperation,
     CompareOperation,
@@ -1031,6 +1034,45 @@ def test_chains_that_keep_no_series_of_a_retrieval_leave_no_population(
 
     assert _codes(result) == [CompileIssueCode.ROLLING_POPULATION_UNUSABLE]
     assert result.issues[0].requirement_id == "annual_debt_service"
+
+
+@pytest.mark.parametrize(
+    "refused",
+    [
+        PairingKeysUnstatedError(),
+        AnalysisRefused(EngineRefusal.op_spec_invalid(detail="a predicate must be an object")),
+    ],
+    ids=["pairing-keys-unstated", "walk-refused"],
+)
+def test_a_walk_the_engine_refuses_leaves_no_population(
+    build: Compile,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    wide_source: SourceFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    refused: Exception,
+) -> None:
+    """Any refusal of the engine's walk is reported on the plan's first rolling step,
+    as a population that cannot be built, and compiles no workflow."""
+
+    def refuse(*args: Any, **kwargs: Any) -> Any:
+        del args, kwargs
+        raise refused
+
+    monkeypatch.setattr(compiler_rolling, "anchor_populations", refuse)
+    newest_req, newest = _newest_year_pair()
+
+    result = build(
+        [requirement(period_end_open=True), newest_req],
+        [_retrieve(), newest],
+        terminal=["newest"],
+        decisions=[decision()],
+        discovered={"annual_debt_service": wide_source()},
+    )
+
+    assert _codes(result) == [CompileIssueCode.ROLLING_POPULATION_UNUSABLE]
+    assert result.issues[0].operation_id == "newest"
+    assert result.workflow is None
 
 
 def test_rolling_steps_carrying_different_populations_are_a_fault(
