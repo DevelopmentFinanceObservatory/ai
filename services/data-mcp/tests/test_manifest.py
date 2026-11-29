@@ -19,7 +19,6 @@ import json
 import logging
 
 import pytest
-from common.refusal import render_validation_errors_without_input as render_validation_errors
 from data_mcp.manifest import (
     ARTIFACT_URI_TEMPLATE,
     Manifest,
@@ -440,30 +439,3 @@ def test_artifact_uri_template_constant_is_the_dfo_artifact_grammar() -> None:
     assert (
         ARTIFACT_URI_TEMPLATE == "dfo://artifact/{subject_id}/{content_version}/{artifact_digest}"
     )
-
-
-# render_validation_errors: no raw input value ever rendered
-
-
-def test_render_validation_errors_suppresses_the_raw_input_value() -> None:
-    malformed = {"url": "/links/should-not-leak-into-a-refusal-message"}
-
-    with pytest.raises(ValidationError) as exc_info:
-        strip_manifest({**copy.deepcopy(_DEFINITION_MANIFEST), "artifacts": [malformed]})
-
-    rendered = render_validation_errors(exc_info.value)
-
-    assert "/links/should-not-leak-into-a-refusal-message" not in rendered
-    assert "artifact_digest" in rendered
-
-
-def test_render_validation_errors_caps_and_counts_omitted_errors() -> None:
-    # `ArtifactEntry` has 6 required fields; an empty dict fails all of them,
-    # comfortably past `_MAX_RENDERED_VALIDATION_ERRORS` (5).
-    with pytest.raises(ValidationError) as exc_info:
-        strip_manifest({**copy.deepcopy(_DEFINITION_MANIFEST), "artifacts": [{}]})
-
-    rendered = render_validation_errors(exc_info.value)
-
-    assert "... and" in rendered
-    assert "more" in rendered

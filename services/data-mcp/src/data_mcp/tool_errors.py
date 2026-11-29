@@ -1325,11 +1325,7 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
         retry_after_s=refusal.retry_after_s,
         upstream_code=refusal.upstream_code,
         preamble=preamble,
-        structured_extra={
-            "upstream_code": refusal.upstream_code,
-            "retry_after_s": refusal.retry_after_s,
-            "capability_version": refusal.capability_version,
-        },
+        structured_extra={"capability_version": refusal.capability_version},
     )
 
 

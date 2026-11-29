@@ -42,6 +42,7 @@ from common.call_limit import EXTERNAL_CALL_LIMIT_S
 from common.logging import JSON_FIELDS, configure_logging
 from common.materialisation import FrameRef, MintRecord
 from common.materialisation import get_store as get_frame_store
+from common.refusal import RetryMode as RefusalRetryMode
 from common.refusal import internal_error_message, refusal_meta
 from common.uri_redaction import UriRedactingExporter
 from data_mcp import (
@@ -1748,7 +1749,10 @@ def test_every_server_writes_the_same_refusal_text_for_the_same_fields() -> None
         )
     )
     combined = combined_mcp._refusal(
-        code="frame_integrity_failed", retry_mode="do_not_retry", message=message, fix=fix
+        code="frame_integrity_failed",
+        retry_mode=RefusalRetryMode.DO_NOT_RETRY,
+        message=message,
+        fix=fix,
     )
 
     texts = [result.content[0].text for result in (data, analysis, combined)]
