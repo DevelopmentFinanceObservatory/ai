@@ -423,6 +423,35 @@ def _unsorted_zero_denominator_periods(result: dict[str, Any]) -> None:
     result["zero_denominator_periods"].reverse()
 
 
+def _empty_one_sided_periods(result: dict[str, Any]) -> None:
+    result["numerator_only_periods"][0][1] = []
+
+
+def _one_sided_period_unreported(result: dict[str, Any]) -> None:
+    result["numerator_only_periods"][0][1] = ["1800"]
+
+
+def _share_dropped_from_its_key(result: dict[str, Any]) -> None:
+    result["period_shares"] = result["period_shares"][1:]
+
+
+def _key_share_count_raised(result: dict[str, Any]) -> None:
+    result["key_share_counts"][0]["count"] += 1
+
+
+def _partition_counts_short_of_the_block(result: dict[str, Any]) -> None:
+    result["rank_blocks"][0]["partitions"][0]["count"] -= 1
+
+
+def _first_share_after_the_shown(result: dict[str, Any]) -> None:
+    result["first_share"] = result["latest_share"]
+
+
+def _first_share_of_no_shares(result: dict[str, Any]) -> None:
+    result |= {"period_shares": [], "period_share_count": 0, "key_count": 0}
+    result["latest_share"] = None
+
+
 def _swapped_head(result: dict[str, Any]) -> None:
     """The head swapped with the first rank after it of another number."""
     ranks = result["entity_ranks"]
@@ -444,6 +473,13 @@ def _head_past_rank_one(result: dict[str, Any]) -> None:
         ("rank_partitioned_deep", _reordered_partitions),
         ("quotient_of_keyed", _no_zero_denominator_period),
         ("quotient_of_keyed", _unsorted_zero_denominator_periods),
+        ("share_of_keyed", _empty_one_sided_periods),
+        ("share_of_keyed", _one_sided_period_unreported),
+        ("share_of_keyed", _share_dropped_from_its_key),
+        ("share_of_keyed", _key_share_count_raised),
+        ("rank_partitioned_deep", _partition_counts_short_of_the_block),
+        ("share_of_unkeyed", _first_share_after_the_shown),
+        ("share_of_unkeyed", _first_share_of_no_shares),
         ("rank", _swapped_head),
         ("rank_partitioned_deep", _swapped_head),
         ("rank", _head_past_rank_one),
@@ -456,6 +492,13 @@ def _head_past_rank_one(result: dict[str, Any]) -> None:
         "partition shows other than its preview",
         "zero-denominator cells in no period",
         "zero-denominator periods unsorted",
+        "one-sided pair of no periods",
+        "one-sided period the other side does not report",
+        "shown key missing a share",
+        "key share count past its shares",
+        "partition counts short of the block",
+        "first share after the shown",
+        "first share of no shares",
         "ranks out of order",
         "partition's ranks out of order",
         "head past rank 1",
