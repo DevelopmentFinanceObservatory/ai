@@ -119,9 +119,12 @@ class StepRecord(StrictModel):
     the frame. `dropped_key_count` and `right_dropped_key_count` are how many
     keys of its first and second input the call declared it left out of its
     result (`executor.artifacts.declared_dropped_key_counts`): the numerator
-    keys a keyed `quotient_of` or `share_of` found nothing to divide by, and
-    each side's entities a `join` matched in no period. Both are 0 for every
-    other call, and `right_dropped_key_count` for every call but a `join`.
+    keys a keyed `quotient_of` or `share_of` found nothing to divide by,
+    each side's entities a `join` matched in no period, and each side's
+    members a `compare` or `sum_of` with `on` found no partner or shared
+    period for. Both are 0 for every other call, and
+    `right_dropped_key_count` for every call but a `join` or a paired
+    `compare` or `sum_of`.
     `ranked_before_limit` is how many entries a `rank` call ranked before its
     `limit` cut them (`executor.artifacts.declared_ranked_before_limit`),
     `None` when the call set no limit.

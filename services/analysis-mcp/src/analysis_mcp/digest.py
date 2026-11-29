@@ -724,32 +724,55 @@ def _comparison_line(comparison: PeriodComparison) -> str:
     )
 
 
-def _difference_label(result: CompareFacts) -> str:
+def _difference_label(result: CompareFacts | PairedFacts) -> str:
     """What `result`'s StatVar measures, in the order `delta` subtracts.
 
     Two sides holding different StatVars read "<right> minus <left>". Two
     sides holding one StatVar read "<StatVar>, <right entity> minus <left
     entity>" when exactly one entity column both sides hold
-    (`CompareFacts.left_entities`, `right_entities`) holds a different
-    value on each, and "difference in <StatVar>" otherwise. A side names its
+    (`left_entities`, `right_entities`) holds a different value on each,
+    and "difference in <StatVar>" otherwise. A side names its
     first StatVar and how many more it measured (`_side_refs`).
     """
     left = _side_refs(result.left_stat_vars)
     right = _side_refs(result.right_stat_vars)
     if result.left_stat_vars != result.right_stat_vars:
         return f"{right} minus {left}"
-    differing = [
-        column
-        for column, value in result.left_entities.items()
-        if result.right_entities.get(column, value) != value
-    ]
-    if len(differing) == 1:
-        (column,) = differing
+    if column := _differing_entity(result.left_entities, result.right_entities):
         return (
             f"{left}, {_cell(column, result.right_entities[column])} minus "
             f"{_cell(column, result.left_entities[column])}"
         )
     return f"difference in {left}"
+
+
+def _differing_entity(
+    left_entities: Mapping[str, str], right_entities: Mapping[str, str]
+) -> str | None:
+    """The one entity column both sides hold with a different value on each,
+    or `None` when no column or more than one differs."""
+    differing = [
+        column
+        for column, value in left_entities.items()
+        if right_entities.get(column, value) != value
+    ]
+    return differing[0] if len(differing) == 1 else None
+
+
+def _sum_label(result: PairedFacts) -> str:
+    """What a paired `sum_of` measures, read as `_difference_label` reads a
+    difference: "sum of <StatVar>, <left entity> and <right entity>" for two
+    sides holding one StatVar with exactly one entity column differing
+    (`_differing_entity`), and "sum of <left> and <right>" otherwise."""
+    left = _side_refs(result.left_stat_vars)
+    if result.left_stat_vars == result.right_stat_vars and (
+        column := _differing_entity(result.left_entities, result.right_entities)
+    ):
+        return (
+            f"sum of {left}, {_cell(column, result.left_entities[column])} and "
+            f"{_cell(column, result.right_entities[column])}"
+        )
+    return f"sum of {left} and {_side_refs(result.right_stat_vars)}"
 
 
 def render_compare_digest(
@@ -1461,10 +1484,10 @@ def render_paired_digest(
         f"{heading or verb}: {result.member_count} paired member(s), {result.cell_count} "
         "(member, period) cell(s) both sides report"
     )
-    left = _side_refs(result.left_stat_vars)
-    right = _side_refs(result.right_stat_vars)
-    label = f"{right} minus {left}" if compare else f"sum of {left} and {right}"
-    label_line = f"stat_var {result.stat_var}: {label}, member by member"
+    label_line = (
+        f"stat_var {result.stat_var}: "
+        f"{_difference_label(result) if compare else _sum_label(result)}, member by member"
+    )
     cells_block = "\n\n".join(
         "\n".join([f"{_key_text(key)}:", *(_paired_line(cell, compare=compare) for cell in cells)])
         for key, cells in grouped.items()
