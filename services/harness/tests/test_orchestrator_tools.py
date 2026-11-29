@@ -4890,32 +4890,38 @@ _UNDECODABLE_FILE = DerivedFile(data=b"not parquet", num_rows=3, rank_positions=
 
 
 @pytest.mark.parametrize(
-    ("first", "decode_errors"),
+    ("first", "decode_errors", "recurs"),
     [
-        pytest.param(TimeoutError("dfo-apis timeout"), 0, id="timeout"),
-        pytest.param(ConnectionError("dfo-apis unreachable"), 0, id="transport"),
+        pytest.param(TimeoutError("dfo-apis timeout"), 0, False, id="timeout"),
+        pytest.param(ConnectionError("dfo-apis unreachable"), 0, False, id="transport"),
         pytest.param(
-            DerivedUnread(code="upstream_error", retryable=True, detail="503"), 0, id="retryable"
+            DerivedUnread(code="upstream_error", retryable=True, detail="503"),
+            0,
+            False,
+            id="retryable",
         ),
         pytest.param(
             DerivedUnread(code="frame_not_held", retryable=False, detail="no such frame"),
             0,
+            True,
             id="not-retryable",
         ),
-        pytest.param(_UNDECODABLE_FILE, 1, id="undecodable"),
+        pytest.param(_UNDECODABLE_FILE, 1, True, id="undecodable"),
     ],
 )
-async def test_a_failed_derived_read_stays_unread_for_the_call(
+async def test_a_failed_derived_read_stays_unread_only_when_it_recurs(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     first: Exception | DerivedFile,
     decode_errors: int,
+    recurs: bool,
 ) -> None:
     """Four passes of one make_charts call read a derived frame whose first
-    read fails, and later reads would succeed. Any failure, a timeout, a
-    transport error, a refusal dfo-apis marks retryable or not, or a file that
-    does not decode, leaves the frame unread for the call: one request, and
-    one decode at most, so a stalled dfo-apis costs one wait a call."""
+    read fails, and later reads would succeed. A refusal dfo-apis marks not
+    retryable, or a file that does not decode, leaves the frame unread for the
+    call: one request, and one decode at most. A timeout, a transport error or a
+    retryable refusal costs the first pass only, as on the stored path, and the
+    next pass reads the frame."""
     served: list[FrameRef] = []
 
     async def derived(ref: FrameRef) -> DerivedFile:
@@ -4937,8 +4943,8 @@ async def test_a_failed_derived_read_stays_unread_for_the_call(
             for _ in range(4)
         ]
 
-    assert read == [None] * 4
-    assert len(served) == 1
+    assert read == ([None] * 4 if recurs else [None, 3, 3, 3])
+    assert len(served) == (1 if recurs else 2)
     assert len([r for r in caplog.records if r.levelno == logging.ERROR]) == decode_errors
 
 

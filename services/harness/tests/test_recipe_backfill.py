@@ -470,6 +470,7 @@ async def test_a_publish_run_stores_the_recipe_of_each_recipe_missing_pair_once(
         "created": 1,
         "relinked": 1,
         "normal_form_conflict": 0,
+        "recipe_not_stored": 0,
         "recipe_unbuilt": 0,
         "refused": 0,
         "failed": 0,
@@ -506,6 +507,29 @@ async def test_a_recipe_missing_pair_with_no_recipe_to_build_is_reported_and_not
     assert apis.sent("POST") == []
 
 
+async def test_a_publish_that_leaves_apis_with_no_recipe_is_not_counted_as_stored(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """`publish_frame` answers False for a version apis held and also for a recipe
+    conflict that stored nothing. Only a recipe apis then serves makes it relinked."""
+    frame = await summed(await seed_root(store))
+    apis = FakeApis(published=[frame])
+
+    async def held_without_recipe(**_: Any) -> bool:
+        return False
+
+    async with apis.client() as client:
+        report = await run_publish_missing(
+            read_references(references_file([reference(frame, "recipe_missing")])),
+            store=store,
+            client=client,
+            publish=held_without_recipe,
+        )
+
+    assert published(report) == [(frame, 1, Published.RECIPE_NOT_STORED, None)]
+    assert not report.clear
+
+
 async def test_a_failed_first_read_stops_the_publish_run_before_any_frame_is_read(
     store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -537,6 +561,7 @@ def _settings(monkeypatch: pytest.MonkeyPatch) -> None:
         (Published.CREATED, 0),
         (Published.RELINKED, 0),
         (Published.NORMAL_FORM_CONFLICT, 1),
+        (Published.RECIPE_NOT_STORED, 1),
         (Published.RECIPE_UNBUILT, 1),
         (Published.REFUSED, 1),
         (Published.FAILED, 1),
