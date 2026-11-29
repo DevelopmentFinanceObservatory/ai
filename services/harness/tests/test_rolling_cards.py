@@ -12,6 +12,7 @@ is 2023.
 from __future__ import annotations
 
 import gc
+import json
 import weakref
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
@@ -35,6 +36,10 @@ from common.telemetry import record_event, turn_segment
 from compiler.caller_clients import CallerTurn
 from compiler.surface import current_spec_uses
 from data_mcp.operations import QueuedOperation
+from dfo_analysis_engine.anchor import latest_period
+from dfo_analysis_engine.calls import admit
+from dfo_analysis_engine.op_spec import Populations
+from dfo_analysis_engine.rolling import anchor_key, anchor_populations
 from dfo_frame_grammar import Frame
 from harness import derived_frames, rolling_cards
 from harness.conversation import current_caller_turn, current_conversation_id, current_turn_id
@@ -53,6 +58,7 @@ from opentelemetry import trace as otel_trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from pydantic import TypeAdapter
 
 from .replay_support import REPORTERS, SPEC, STAT_VAR, reporter_frame, reporter_rows, yearly
 from .test_recipe_replay import SHARED_WIRE, Scene, Wire, wire_identity
@@ -1014,6 +1020,42 @@ async def test_a_card_that_narrows_nothing_is_written_on_a_frame_with_its_own_an
         else [fra, {**fra, "spec_id": gni}]
     )
     assert [list(call) for call in replays.populations] == [populations]
+    # The replay's anchor is the engine's latest period over the recipe's root frames.
+    roots = [FrameRef.model_validate(root["frame"]) for root in recipe["roots"]]
+    held = [await scene.store.get(root) for root in roots]
+    resolved = latest_period(
+        TypeAdapter(Populations).validate_python(populations),
+        [
+            (root.spec_id, admit(frame, content_version=root.content_version))
+            for root, (frame, _) in zip(roots, held, strict=True)
+        ],
+    )
+    key = anchor_key(
+        populations=populations, roots=[root.model_dump() for root in roots], rule=resolved.rule
+    )
+    record = await scene.store.get_anchor_record(key)
+    assert record is not None
+    assert (record.period, list(record.left_out)) == (resolved.period, list(resolved.left_out))
+
+
+async def test_a_card_on_a_tree_the_engine_cannot_walk_is_withheld(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stored tree whose predicate is no object is refused by the engine's walk
+    (`op_spec_invalid`), and the card is withheld rather than the write failing."""
+    ref, _ = await scene.rolling()
+
+    def unwalkable(tree: Mapping[str, Any], *args: Any, **kwargs: Any) -> Any:
+        broken = json.loads(json.dumps(tree))
+        broken["op_spec"]["parameters"]["predicates"] = ["time_period >= 2021"]
+        return anchor_populations(broken, *args, **kwargs)
+
+    monkeypatch.setattr(rolling_cards, "anchor_populations", unwalkable)
+    cards = RollingCards(replay=Replays(scene))
+
+    with pytest.raises(CardWithheld) as withheld:
+        await _admit(cards, _card(ref.model_dump(), select={"reporter": FRANCE}))
+    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
 
 
 async def test_only_the_most_recently_used_replays_are_remembered(

@@ -598,6 +598,29 @@ async def test_a_dataset_joined_beside_a_rolling_step_is_not_read_for_its_period
     assert scene.tools.names == ["resolve_anchor", "filter", "join"]
 
 
+async def test_a_rolling_side_its_op_spec_leaves_out_is_read_for_its_period(
+    scene: Scene,
+) -> None:
+    """dfo-apis' runner stores an op-spec without its frame slots, which its node's
+    `inputs` fill. The rolling filter on the join's right side is walked all the
+    same, so the period is taken over the dataset it reads."""
+    scene.dataset.others[_BESIDE] = Frame.build(
+        role_keys=["reporter"], rows=reporter_rows(FIRST_VALUES, stat_var="dcid:Population")
+    )
+    kept = await scene.since(await scene.root(), spec_ids=[SPEC])
+    beside = await scene.root(spec_id=_BESIDE)
+    _, stored = await scene.stored(await scene.joined(beside, kept))
+    parameters = stored["tree"]["op_spec"]["parameters"]
+    assert "frame_ref" not in parameters
+    assert "right_frame_ref" not in parameters
+    scene.dataset.move(SECOND_VALUES)
+
+    replayed = await scene.replay(stored)
+
+    assert isinstance(replayed, Replayed), replayed
+    assert [root["spec_id"] for root in scene.tools.arguments("resolve_anchor")["roots"]] == [SPEC]
+
+
 async def test_the_anchor_roots_a_recipe_names_are_the_roots_its_period_is_read_over(
     scene: Scene,
 ) -> None:
@@ -613,6 +636,23 @@ async def test_the_anchor_roots_a_recipe_names_are_the_roots_its_period_is_read_
 
     read = [root["spec_id"] for root in scene.tools.arguments("resolve_anchor")["roots"]]
     assert sorted(read) == sorted([SPEC, _BESIDE])
+
+
+async def test_a_stored_tree_the_engine_cannot_walk_is_refused_at_the_anchor(
+    scene: Scene,
+) -> None:
+    """A filter predicate that is no object stops the walk for the period's roots
+    (`dfo_analysis_engine.rolling.rolling_roots`), and the replay is refused with the
+    engine's code before any tool is called."""
+    _, recipe = await scene.rolling_beside_fixed()
+    broken = copy.deepcopy(recipe)
+    broken["tree"]["inputs"]["frame_ref"]["op_spec"]["parameters"]["predicates"] = ["2021"]
+
+    refused = await scene.replay(broken)
+
+    assert isinstance(refused, Refused), refused
+    assert (refused.code, refused.stage) == ("op_spec_invalid", "anchor")
+    assert scene.tools.calls == []
 
 
 @pytest.mark.parametrize(

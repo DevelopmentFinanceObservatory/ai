@@ -2599,12 +2599,14 @@ class _Build:
             for op_id in self.order
             if op_id not in roots
         }
+        verbs = {op_id: self.tools[op_id][0].tool.name for op_id in frame_slots}
         terminal = set(self.translation.terminal)
         try:
             return step_populations(
                 written,
                 terminal=[op_id for op_id in self.order if op_id in terminal],
                 roots=roots,
+                verbs=verbs,
                 frame_slots=frame_slots,
             )
         except (PopulationEmptyError, PopulationLevelColumnMissingError) as exc:

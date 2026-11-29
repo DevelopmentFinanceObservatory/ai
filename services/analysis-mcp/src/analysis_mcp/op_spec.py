@@ -252,7 +252,7 @@ class PairingPopulation(BaseModel):
     `pair` holds the populations of the verb's two sides, left then right,
     each flat or pairing. `keys` maps each key column of the left side's frame
     to the right side's column holding the same entities, as the verb's own
-    arguments state them (`common.rolling.anchor_populations`).
+    arguments state them.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -296,7 +296,7 @@ Population = Annotated[
 
 
 def _canonical_populations(populations: tuple[Population, ...]) -> tuple[Population, ...]:
-    """`populations` in its one spelling (`common.rolling`): flat entries
+    """`populations` in its one spelling: flat entries
     ordered by `spec_id`, then pairings, each by its RFC 8785 bytes, with an
     entry stated twice kept once."""
     keyed = {
@@ -506,8 +506,7 @@ class PlaceLevelPredicate(BaseModel):
     """`column`, a place's type enrichment, names a place at `level`.
 
     Reads a `{role}_type` column such as a frame's `observationAbout_type`
-    column (`Country`,
-    `AdministrativeArea1,State`), by `common.place_type.levels_of`: a place sits
+    column (`Country`, `AdministrativeArea1,State`): a place sits
     at each of its types, except that one carrying a Eurostat NUTS type is not
     at `Country`. `level="Country"` keeps every country and territory and
     leaves out Åland (`nuts/FI2`), whose figures Finland's include.
