@@ -6,11 +6,12 @@ again on the data apis holds now:
 
 1. Every root is minted again with its recorded `options` and `scope`
    (`data_mcp.get_data_tool.mint_recorded_root`), which registers the current
-   frame of that rendering in the materialisation store. The mint may send other
-   options than the recorded ones: a flow root recorded with its parties' types
-   or with no columns is minted with their kinds. A root recorded with
-   `without_party_totals` sends it to apis as recorded, and comes back as the
-   current frame without the group totals of its open party roles. Every root is
+   frame of that rendering in the materialisation store. The mint sends the
+   recorded options as they are, so the replayed recipe keeps the stored normal
+   form, which names each root's options. An option apis no longer reads, such
+   as the retired `kind` column token, refuses at stage `mint` under apis' own
+   code, `column_unknown`. A root recorded with `without_party_totals` comes back
+   as the current frame without the group totals of its open party roles. Every root is
    minted, moved or not, because a frame older than the store's retention has left it.
    A mint apis queues does not wait: the replay answers `Pending`, and the
    next call sends the same mint, which apis answers from the operation it

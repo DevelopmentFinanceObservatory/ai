@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import re
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -248,13 +249,15 @@ class FakeApis:
 class Upstream:
     """apis' mint for one dataset: the current version's manifest, its frame
     file by artifact digest, and the version's snapshot, which lists its canonical
-    frame beside the frame file. `move` serves other rows as the next version."""
+    frame beside the frame file. `move` serves other rows as the next version.
+    `options` lists the `options` of every mint request, in order."""
 
     def __init__(self) -> None:
         self.content_version = FIRST
         self._files: dict[str, bytes] = {}
         self._digest, self._canonical_digest = self._stored(FIRST_VALUES)
         self.mints = 0
+        self.options: list[dict[str, Any]] = []
 
     def _stored(self, values: Mapping[str, Mapping[str, float]]) -> tuple[str, str]:
         buf = io.BytesIO()
@@ -278,6 +281,7 @@ class Upstream:
             return httpx2.Response(200, json=self._snapshot())
         assert request.url.path == "/api/datasets", request.url.path
         self.mints += 1
+        self.options.append(json.loads(request.content)["options"])
         return httpx2.Response(200, json=self._manifest())
 
     def _snapshot(self) -> dict[str, Any]:

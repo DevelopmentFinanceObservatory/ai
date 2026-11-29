@@ -2462,45 +2462,6 @@ def test_a_partys_class_and_whole_cells_pass_through_and_an_empty_class_reads_un
     }
 
 
-@pytest.mark.parametrize(
-    "identity",
-    [{"entities": {"origin": ["country/FRA"]}}, {"entities": {"recipient": ["country/KEN"]}}, None],
-    ids=["flow", "place", "unheld"],
-)
-@pytest.mark.parametrize(
-    "recorded",
-    (*frame_materialisation.TYPE_COLUMN_SELECTIONS, ("kind",), ("party_kind",), KIND_COLUMNS),
-    ids="+".join,
-)
-def test_a_replayed_selection_asks_a_flow_root_for_kinds(
-    recorded: tuple[str, ...], identity: dict[str, Any] | None
-) -> None:
-    options = {"format": "parquet", "bundle": False, "layout": "frame"}
-    if recorded:
-        options["columns"] = list(recorded)
-
-    replayed = frame_materialisation.replayed_mint_options(options, identity=identity)
-
-    flow_root = identity is not None and "origin" in identity["entities"]
-    expected = [column for column in recorded if column not in {"kind", *KIND_COLUMNS}]
-    if flow_root:
-        expected.extend(
-            column
-            for column in frame_materialisation.FLOW_ENRICHMENT_COLUMNS
-            if column not in expected
-        )
-        assert replayed == options | {"columns": expected}
-    elif recorded:
-        if any(
-            column in {"kind", *frame_materialisation.FLOW_ENRICHMENT_COLUMNS}
-            for column in recorded
-        ):
-            expected.extend(KIND_COLUMNS)
-        assert replayed == options | {"columns": expected}
-    else:
-        assert replayed == options
-
-
 def test_a_place_type_column_of_nulls_reads_untyped() -> None:
     nulls = pa.array([None] * len(_EVERY_PLACE_ROWS), type=pa.string())
     frame = frame_materialisation.frame_from_parquet_bytes(_every_place_parquet(nulls))
