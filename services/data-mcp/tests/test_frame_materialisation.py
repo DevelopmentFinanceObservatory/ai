@@ -2713,6 +2713,30 @@ async def test_a_manifest_without_a_stamp_keeps_todays_ref_and_a_record_without_
     assert b"enrichment_stamp" not in encode_mint_record(record)
 
 
+@pytest.mark.parametrize(
+    ("sent", "rendered"),
+    [
+        (["time_period", "stat_var"], ["stat_var", "time_period"]),
+        (["stat_var", "time_period"], ["time_period", "stat_var"]),
+    ],
+    ids=["unsorted-sent-sorted-rendered", "sorted-sent-unsorted-rendered"],
+)
+def test_a_groupby_artifact_is_matched_whatever_order_its_by_was_rendered_in(
+    sent: list[str], rendered: list[str]
+) -> None:
+    """Two orders of one `by` sum the same rows under one pair, so the artifact apis
+    rendered under either order is the requested one."""
+    digest = "sha256:" + "5" * 64
+    manifest = _manifest(renderings={digest: _OPTIONS | {"groupby": {"by": rendered, "op": "sum"}}})
+
+    selected = frame_materialisation.select_requested_artifact(
+        manifest, options=_OPTIONS | {"groupby": {"by": sent, "op": "sum"}}
+    )
+
+    assert selected is not None
+    assert selected.artifact_digest == digest
+
+
 async def test_a_groupby_mint_records_its_options_as_sent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

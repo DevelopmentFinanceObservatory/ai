@@ -24,14 +24,15 @@ A record holds:
   is that version's canonical frame.
 - `dataset`: the pair apis names the materialisation by, which every
   rendering of it shares.
-- `options`: the mint request's `options` as `get_data` sent them, with an `enrichment`
+- `options`: the mint request's `options` as the mint sent them, with an `enrichment`
   resolved to the columns apis named, so only a bare read's record holds `enrichment`.
-  `get_data` sends
-  `groupby.by` sorted (`normal_groupby`), as apis records it, and a record decodes
-  with the options as written, so a stored recipe root keeps the normal form it was
-  published under. A record written before `get_data` sorted `by` keeps its own
-  order. A mint sent with them again registers the sorted rendering, since
-  `frame_ref_for` sorts `by` before it names the pair.
+  The record holds `groupby.by` in the order sent, as apis renders the artifact the
+  record's digest names, and a record decodes with the options as written, so a
+  stored recipe root keeps the normal form it was published under. `get_data` sends
+  `by` sorted, and a replay sends it as recorded. The pair is named with `by` sorted
+  (`frame_ref_for`), and a mint's artifact is matched to its options under the same
+  normal form (`data_mcp.frame_materialisation.select_requested_artifact`), so the
+  order of `by` never decides which frame a mint reads.
 - `scope`: the mint request's `scope` as `get_data` sent it. `dataset.spec_id`
   is the identity apis served after applying it, and each scope member
   replaces a whole member of the identity, so sending the same scope with

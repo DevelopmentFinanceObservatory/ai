@@ -59,6 +59,7 @@ from common.materialisation import (
     frame_from_verified_parquet_bytes,
     frame_ref_for,
     get_store,
+    normal_groupby,
     requests_kinds,
 )
 from common.place_type import (
@@ -929,13 +930,17 @@ def _named_digest(manifest: Manifest, *, options: Mapping[str, Any], ref: FrameR
 def select_requested_artifact(
     manifest: Manifest, *, options: Mapping[str, Any]
 ) -> ArtifactEntry | None:
-    """The artifact whose `rendering` equals the mint request's `options`, else its
-    incomplete twin (`is_incomplete_rendering`) whose `complete_rendering` does, or `None`.
+    """The artifact whose `rendering` equals the mint request's `options` under their
+    normal form (`_normal_rendering`), else its incomplete twin
+    (`is_incomplete_rendering`) whose `complete_rendering` does, or `None`.
 
     apis stores each artifact's `rendering` as the request's options with unset
-    fields left out, and a manifest lists every rendering stored under its pair: other
-    callers' groupby sums and column selections sit beside the requested one, in no
-    set order. A manifest whose own artifact has expired lists none that matches.
+    fields left out, `groupby.by` in the order sent (dfo-apis `render.artifact_rendering`),
+    and a manifest lists every rendering stored under its pair: other callers' groupby
+    sums and column selections sit beside the requested one, in no set order. Two
+    orders of one `by` sum the same rows, and `frame_ref_for` names both by one pair, so
+    they are matched as one rendering, an artifact rendered under the order sent first.
+    A manifest whose own artifact has expired lists none that matches.
 
     apis links a file whose graph metadata read failed under its incomplete rendering,
     and lists it alone when no complete file of that rendering is linked. That file is
@@ -945,14 +950,31 @@ def select_requested_artifact(
     exact = next((a for a in manifest.artifacts if a.rendering == options), None)
     if exact is not None:
         return exact
+    wanted = _normal_rendering(options)
     return next(
+        (a for a in manifest.artifacts if _normal_rendering(a.rendering) == wanted),
+        None,
+    ) or next(
         (
             a
             for a in manifest.artifacts
-            if is_incomplete_rendering(a.rendering) and complete_rendering(a.rendering) == options
+            if is_incomplete_rendering(a.rendering)
+            and _normal_rendering(complete_rendering(a.rendering)) == wanted
         ),
         None,
     )
+
+
+def _normal_rendering(rendering: Mapping[str, Any]) -> dict[str, Any]:
+    """`rendering` with `groupby.by` sorted (`normal_groupby`), so two orders of one
+    `by` compare equal. A `groupby` whose `by` is no list of names is kept as written."""
+    groupby = rendering.get("groupby")
+    if not isinstance(groupby, Mapping):
+        return dict(rendering)
+    try:
+        return {**rendering, "groupby": normal_groupby(groupby)}
+    except ValueError:
+        return dict(rendering)
 
 
 def is_incomplete_rendering(rendering: Mapping[str, Any]) -> bool:

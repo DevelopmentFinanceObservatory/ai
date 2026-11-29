@@ -1618,7 +1618,7 @@ async def test_describe_frame_refuses_a_rolling_frame_with_no_anchor_as_a_card_o
     assert result["outcome"] == "refusal"
     assert result["refusal"]["code"] == "rolling_replay_refused"
     written = await executor(tool="write_component", args={"intent": {"frame_ref": frame_ref}})
-    assert written["refusal"] == result["refusal"]
+    assert written["refusal"]["code"] == result["refusal"]["code"]
 
 
 async def test_the_executor_presentation_client_carries_a_finite_call_and_init_deadline(

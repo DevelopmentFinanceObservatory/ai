@@ -210,6 +210,11 @@ _DESCRIBE_PENDING_MESSAGE = (
     "Whether this frame follows the latest data could not be worked out just now, so it "
     "was not described. Asking again shortly may work."
 )
+# A `describe_frame` whose frame follows the latest data with no latest period stored.
+_DESCRIBE_REFUSED_MESSAGE = (
+    "The latest period of this frame's series could not be worked out, so it was not "
+    "described, and no card can be drawn on it."
+)
 
 # The longest one read of a card's stored lineage may take
 # (`McpExecutor._read_card_lineage`). The read is best effort and sits in front
@@ -1144,7 +1149,10 @@ class McpExecutor:
             rolling = isinstance(frame_ref, Mapping) and await self._rolling_cards.frame(frame_ref)
         except CardWithheld as withheld:
             if withheld.refusal["code"] != HarnessCode.ROLLING_REPLAY_PENDING:
-                return {"outcome": "refusal", "refusal": withheld.refusal}
+                refusal = harness_refusal(
+                    code=HarnessCode.ROLLING_REPLAY_REFUSED, message=_DESCRIBE_REFUSED_MESSAGE
+                )
+                return {"outcome": "refusal", "refusal": refusal}
             refusal = harness_refusal(
                 code=HarnessCode.TRANSIENT_UNAVAILABLE,
                 message=_DESCRIBE_PENDING_MESSAGE,
