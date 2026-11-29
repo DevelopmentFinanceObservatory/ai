@@ -24,7 +24,7 @@ from analysis_mcp.runner_client import (
     run_tree,
     runner_holder,
 )
-from analysis_mcp.summary import LIST_CAP, VerbSummary
+from analysis_mcp.summary import LIST_CAP, LIST_CAP_STAMP, VerbSummary, reduce_raw
 from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
 from common import next_moves
 from common.breakdown_labels import NO_LABELS, NODES_READ_TIMEOUT_S
@@ -44,6 +44,7 @@ from common.materialisation import (
 from common.next_moves import NEXT_LINE_PREFIX, JevSettings, jev_settings
 from common.refusal import SERVICE_FAILURE
 from fastmcp.server.http import set_http_request
+from paired_frames import ON, recorded_summary
 from pydantic import ValidationError
 from runner_replay import REPLIES_PATH
 from starlette.requests import Request
@@ -767,6 +768,96 @@ async def test_jev_ranks_a_verbs_line_while_its_cell_labels_are_read(
     [record] = [r for r in caplog.records if r.getMessage() == next_moves.NEXT_LINE_LOG]
     assert asked_while_reading == [True]
     assert getattr(record, JSON_FIELDS)["tier"] == 2
+
+
+# A per-period rank dfo-apis computed, 26 donors in each of 2019 to 2021: a full summary
+# as a runner from before the bound states it.
+_FULL_RANK = json.loads(
+    (Path(__file__).resolve().parent / "fixtures" / "bounded_summaries.json").read_text()
+)["rank_per_period"]
+# Move facts stating every year complete and the values additive.
+_MOVE_FACTS = {"additive_across_entities": True, "periods": {"complete_through": "2030"}}
+
+
+def _rank_call() -> Awaitable[Any]:
+    return verbs.rank(frame_ref=_FRAME, rank_by=["reporter"], per_period=True)
+
+
+def _paired_call() -> Awaitable[Any]:
+    return verbs.compare(frame_ref=_FRAME, right_frame_ref=_DERIVED, on=ON)
+
+
+@pytest.mark.parametrize(
+    ("summary", "call", "opening", "line"),
+    [
+        (
+            _FULL_RANK,
+            _rank_call,
+            "rank: reporter by (raw value), window (no window), per_period=True",
+            "Next: compare, filter, write_component",
+        ),
+        (
+            reduce_raw(_FULL_RANK),
+            _rank_call,
+            "rank: reporter by (raw value), window (no window), per_period=True",
+            "Next: compare, filter, write_component",
+        ),
+        (
+            recorded_summary("compare", members=2),
+            _paired_call,
+            "compare: 2 paired member(s), 4 (member, period) cell(s)",
+            "Next: compare, filter, write_component",
+        ),
+        (
+            recorded_summary("compare", members=40),
+            _paired_call,
+            "compare: 40 paired member(s), 480 (member, period) cell(s)",
+            "Next: filter, write_component",
+        ),
+    ],
+    ids=["full", "stamped", "paired", "paired-past-the-cap"],
+)
+async def test_each_summary_shape_renders_its_digest_and_ends_in_its_next_line(
+    store: InMemoryMaterialisationStore,
+    summary: dict[str, Any],
+    call: Callable[[], Awaitable[Any]],
+    opening: str,
+    line: str,
+) -> None:
+    """A full summary, the same summary bounded and stamped as dfo-apis states it, and
+    a paired one each reach a digest ending in the `Next:` line their facts admit. The
+    full and stamped rank render one reply: its 26 donors a period pass `LIST_CAP`, so
+    neither states every donor, and the line names no `growth`. A paired result of 4
+    cells counts its 2 members; one of 480 shows `LIST_CAP` cells and counts none."""
+    _install(
+        httpx2.Response(
+            200, json={**_recorded_ready(), "summary": {**summary, "move_facts": _MOVE_FACTS}}
+        )
+    )
+
+    result = await call()
+
+    assert result.is_error is False
+    text = result.content[0].text
+    body, _, rendered = text.rpartition("\n\n")
+    assert opening in body.split("\n\n")[0]
+    assert body.endswith(
+        f"execution_identity: {VerbSummary.parse(summary).execution_identity.canonical_string()}"
+    )
+    assert rendered == line
+
+
+async def test_a_full_and_a_stamped_summary_give_one_reply(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    replies = []
+    for summary in (_FULL_RANK, reduce_raw(_FULL_RANK)):
+        _install(httpx2.Response(200, json={**_recorded_ready(), "summary": summary}))
+        replies.append(await _rank_call())
+    full, stamped = replies
+    assert LIST_CAP_STAMP not in _FULL_RANK
+    assert full.content[0].text == stamped.content[0].text
+    assert full.structured_content == stamped.structured_content
 
 
 async def test_the_statvars_a_summed_read_added_up_reach_the_result_and_the_digest(
