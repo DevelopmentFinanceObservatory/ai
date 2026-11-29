@@ -986,3 +986,34 @@ async def test_the_exchange_limit_bounds_a_trickling_answer(
 
     assert done
     assert isinstance(pending.exchange.exception(), TimeoutError)
+
+
+async def test_an_answer_that_finishes_after_the_wait_is_dropped_with_its_real_latency(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = [100.0]
+    monkeypatch.setattr(next_moves.time, "monotonic", lambda: now[0])
+
+    async def answer(request: httpx2.Request) -> httpx2.Response:
+        now[0] = 100.5  # after the 0.25 s wait
+        return scored({MOVES[-1].verb: 1.0})(json.loads(request.content))
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(answer))
+    with caplog.at_level(logging.INFO, logger="common.next_moves"):
+        pending = await start_next_line(
+            MOVES,
+            goal="top donors",
+            body=BODY,
+            tool="rank",
+            client=client,
+            settings=KEY,
+            timeout_s=0.25,
+        )
+        await asyncio.wait_for(pending.exchange, 5)  # ty: ignore[invalid-argument-type]
+        line = await pending.line()
+
+    [record] = [r for r in caplog.records if r.getMessage() == NEXT_LINE_LOG]
+    fields = getattr(record, JSON_FIELDS)
+    assert line == TIER_ONE
+    assert (fields["tier"], fields["fallback"], fields["top_score"]) == (1, "timeout", None)
+    assert fields["jev_ms"] == 500.0

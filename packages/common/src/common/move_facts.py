@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import re
+from typing import Annotated
 
 from pydantic import (
     BaseModel,
@@ -59,7 +60,7 @@ class MovePeriods(BaseModel):
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
-    complete_through: str | None = None
+    complete_through: Annotated[str | None, LineOnly] = None
 
 
 class MoveFacts(BaseModel):
@@ -68,8 +69,8 @@ class MoveFacts(BaseModel):
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
-    periods: MovePeriods
-    additive_across_entities: bool | None = None
+    periods: MovePeriods = MovePeriods()
+    additive_across_entities: Annotated[bool | None, LineOnly] = None
 
 
 def complete_years(
