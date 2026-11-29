@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import logging
-import re
+from enum import Enum
 from typing import Annotated, Any, Literal
 
 import pytest
 from common import refusal as refusal_module
 from common.refusal import (
-    _INPUT_FREE_ERROR_TYPES,
     REFUSAL_META_KEY,
     RetryMode,
     detail_sentence,
@@ -24,11 +23,12 @@ from pydantic import (
     BaseModel,
     Field,
     RootModel,
+    StringConstraints,
     ValidationError,
     field_validator,
     model_validator,
 )
-from pydantic_core import PydanticCustomError, PydanticKnownError
+from pydantic_core import PydanticCustomError
 
 
 @pytest.mark.parametrize(
@@ -290,44 +290,22 @@ def test_render_validation_errors_names_the_type_of_a_validator_error_not_its_te
     assert rendered == "link: value_error"
 
 
-def _template(kind: str) -> str:
-    """The message template of error type `kind`, built with a ctx whose values take the
-    type each key asks for."""
-    ctx: dict[str, Any] = {}
-    for _ in range(8):
-        try:
-            return PydanticKnownError(kind, ctx or None).message_template
-        except TypeError as exc:
-            key = re.search(r"'(\w+)' ", str(exc))
-            assert key, (kind, str(exc))
-            ctx[key.group(1)] = "x" if "must be a String" in str(exc) else 1
-    raise AssertionError(f"no template built for {kind}")
-
-
-def test_every_input_free_error_type_has_only_schema_placeholders() -> None:
-    placeholders = {
-        "actual_length", "class", "class_name", "decimal_places", "expected", "expected_plural",
-        "expected_schemes", "expected_version", "field_type", "ge", "gt", "le", "lt", "max_digits",
-        "max_length", "min_length", "multiple_of", "pattern", "whole_digits",
-    }  # fmt: skip
-    for kind in sorted(_INPUT_FREE_ERROR_TYPES):
-        assert set(re.findall(r"\{(\w+)\}", _template(kind))) <= placeholders, kind
-
-
-def test_a_custom_error_that_reuses_a_known_type_name_puts_none_of_its_text_in() -> None:
+def test_a_custom_error_that_reuses_a_known_type_name_puts_none_of_its_ctx_in() -> None:
     class _Checked(BaseModel):
         link: str
 
         @field_validator("link")
         @classmethod
         def check(cls, value: str) -> str:
-            raise PydanticCustomError("string_too_long", "leak {x}", {"x": value})
+            raise PydanticCustomError(
+                "greater_than", "Input should be greater than {gt}", {"gt": value}
+            )
 
     with pytest.raises(ValidationError) as exc_info:
         _Checked.model_validate({"link": _LINK})
 
     assert render_validation_errors_without_input(exc_info.value, _Checked) == (
-        "link: string_too_long"
+        "link: greater_than"
     )
 
 
@@ -335,7 +313,15 @@ class _A(BaseModel):
     x: int
 
 
+class _Color(Enum):
+    RED = "red"
+
+
 class _Probe(BaseModel):
+    lit: Literal["x", "y"] | int = 0
+    enu: _Color | int = 0
+    con: Annotated[str, StringConstraints(min_length=2)] | int = 0
+    dic: dict[str, Any] | int = 0
     p: int | str
     q: list[int] | dict[str, int]
     rooted: RootModel[list[_A]] | None = None
@@ -347,6 +333,10 @@ class _Probe(BaseModel):
     ("payload", "location"),
     [
         pytest.param({"p": None}, "p.int", id="union-type"),
+        pytest.param({"lit": object()}, "lit.literal['x','y']", id="union-literal"),
+        pytest.param({"enu": object()}, "enu.enum[_Color]", id="union-enum"),
+        pytest.param({"con": object()}, "con.constrained-str", id="union-constrained-str"),
+        pytest.param({"dic": object()}, "dic.dict[str,any]", id="union-any-dict"),
         pytest.param({"q": ["x"]}, "q.list[int].0", id="union-list"),
         pytest.param({"q": {_LINK: "x"}}, "q.dict[str,int].<key>", id="union-dict-key"),
         pytest.param({"rooted": [{"x": "a"}]}, "rooted.0.x", id="root-model"),

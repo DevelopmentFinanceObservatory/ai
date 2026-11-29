@@ -33,13 +33,13 @@ import json
 import logging
 from collections.abc import Mapping, MutableMapping, Sequence
 from enum import StrEnum
+from functools import lru_cache, reduce
+from operator import or_
 from types import UnionType
-from typing import Annotated, Any, Literal, Union, cast, get_args, get_origin
+from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
-from pydantic import AliasChoices, AliasPath, BaseModel, RootModel, ValidationError
+from pydantic import AliasChoices, AliasPath, BaseModel, RootModel, TypeAdapter, ValidationError
 from pydantic.fields import FieldInfo
-from pydantic_core import ErrorDetails, PydanticKnownError
-from pydantic_core.core_schema import ErrorType
 
 from common.telemetry import current_trace_id
 
@@ -107,18 +107,28 @@ def refusal_text(
 _MAX_RENDERED_VALIDATION_ERRORS = 5
 
 
-def _members(annotation: Any) -> list[Any]:
-    """The annotations `annotation` stands for: an alias, an `Annotated` or a union flattened."""
+def _flat(annotation: Any) -> list[Any]:
+    """The union members `annotation` stands for, each as annotated: an alias and a
+    union flattened, an `Annotated` kept."""
     if hasattr(annotation, "__value__"):
-        return _members(annotation.__value__)
-    if isinstance(annotation, type) and issubclass(annotation, RootModel):
-        return _members(annotation.model_fields["root"].annotation)
-    origin = get_origin(annotation)
-    if origin is Annotated:
-        return _members(get_args(annotation)[0])
-    if origin in (Union, UnionType):
-        return [member for arg in get_args(annotation) for member in _members(arg)]
+        return _flat(annotation.__value__)
+    if get_origin(annotation) in (Union, UnionType):
+        return [member for arg in get_args(annotation) for member in _flat(arg)]
     return [annotation]
+
+
+def _members(annotation: Any) -> list[Any]:
+    """The types `annotation` stands for: `_flat`, with `Annotated` removed and a
+    `RootModel` replaced by its root."""
+    members: list[Any] = []
+    for member in _flat(annotation):
+        if get_origin(member) is Annotated:
+            members.extend(_members(get_args(member)[0]))
+        elif isinstance(member, type) and issubclass(member, RootModel):
+            members.extend(_members(member.model_fields["root"].annotation))
+        else:
+            members.append(member)
+    return members
 
 
 _MAPPING_ORIGINS = (dict, Mapping, MutableMapping)
@@ -161,20 +171,47 @@ def _aliases(field: FieldInfo, name: str) -> set[str]:
     return names
 
 
-def _type_name(annotation: Any) -> str:
-    """`annotation` as pydantic writes a union member in a location, such as `int`,
-    `list[int]` or `dict[str,int]`, without spaces."""
-    origin = get_origin(annotation)
-    if origin is None:
-        return getattr(annotation, "__name__", "")
-    args = ",".join("..." if arg is Ellipsis else _type_name(arg) for arg in get_args(annotation))
-    return f"{getattr(origin, '__name__', '')}[{args}]"
+class _Sentinel(BaseModel):
+    """The member added beside a union's members to read pydantic's tag for each."""
+
+
+def _union_tags(members: list[Any]) -> tuple[str, ...]:
+    """The tag pydantic puts in a location for each of `members`, in order.
+
+    Pydantic names a union member by its validator (`int`, `list[int]`,
+    `literal['x','y']`, `enum[Color]`, `constrained-str`, `dict[str,any]`, a model's
+    class name), and the names are not derivable from the annotation alone. They
+    are read by validating an object no member accepts against the union and taking
+    the first location part of each error. Empty when the errors do not pair with
+    the members one to one, so no part matches a tag.
+    """
+    probed = tuple(members)
+    if len(probed) < 2:
+        return ()
+    try:
+        return _probe(probed)
+    except TypeError:  # a member that cannot be hashed
+        return ()
+
+
+@lru_cache(maxsize=256)
+def _probe(probed: tuple[Any, ...]) -> tuple[str, ...]:
+    try:
+        TypeAdapter(reduce(or_, (*probed, _Sentinel))).validate_python(object())
+    except ValidationError as exc:
+        errors = exc.errors(include_input=False, include_url=False)
+    else:
+        return ()
+    if len(errors) != len(probed) + 1:
+        return ()
+    return tuple(str(error["loc"][0]) for error in errors[:-1])
 
 
 def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
     """`loc` as dotted text. A part renders as it is only when the model's
-    annotations name it: a field or alias of a model on the path, the class name
-    or tag of a union member, a list or tuple index, or the exact `[key]` marker.
+    annotations name it: a field or alias of a model on the path, the tag pydantic
+    gives a union member (`_union_tags`), a list or tuple index, or the exact
+    `[key]` marker.
     Every other part renders as `<key>`.
 
     Such a part is a key of the caller's payload, which can be a link or other
@@ -186,6 +223,8 @@ def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
     parts: list[str] = []
     for part in loc:
         members = [member for candidate in candidates for member in _members(candidate)]
+        flat = [member for candidate in candidates for member in _flat(candidate)]
+        flat = [member for member in flat if member is not type(None)]
         if isinstance(part, int):
             if any(get_origin(member) in _SEQUENCE_ORIGINS for member in members):
                 parts.append(str(part))
@@ -232,7 +271,9 @@ def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
         elif union:
             parts.append(part)
             candidates = list(union)
-        elif named := [member for member in members if _type_name(member) == part.replace(" ", "")]:
+        elif named := [
+            member for member, tag in zip(flat, _union_tags(flat), strict=False) if tag == part
+        ]:
             parts.append(part)
             candidates = named
         else:
@@ -246,75 +287,22 @@ def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
     return ".".join(parts)
 
 
-# The error types whose built-in message holds nothing of the input: it has no
-# placeholder, or only a placeholder the schema fills (a limit, a class, an
-# expected value). The message of every other type, `union_tag_invalid` and
-# `value_error` among them, can carry the input or a validator's own text.
-_INPUT_FREE_ERROR_TYPES = frozenset(
-    {
-        "json_type", "recursion_loop", "missing", "frozen_field", "frozen_instance",
-        "extra_forbidden", "invalid_key", "model_attributes_type", "default_factory_not_called",
-        "none_required", "finite_number", "iterable_type", "string_type", "string_sub_type",
-        "string_unicode", "string_not_ascii", "dict_type", "list_type", "tuple_type", "set_type",
-        "set_item_not_hashable", "bool_type", "bool_parsing", "int_type", "int_parsing",
-        "int_parsing_size", "int_from_float", "float_type", "float_parsing", "bytes_type",
-        "missing_sentinel_error", "date_type", "date_from_datetime_inexact", "date_past",
-        "date_future", "time_type", "datetime_type", "datetime_past", "datetime_future",
-        "timezone_naive", "timezone_aware", "time_delta_type", "frozen_set_type", "callable_type",
-        "arguments_type", "missing_argument", "unexpected_keyword_argument",
-        "missing_keyword_only_argument", "unexpected_positional_argument",
-        "missing_positional_only_argument", "multiple_argument_values", "url_type", "uuid_type",
-        "decimal_type", "decimal_parsing", "complex_type", "complex_str_parsing",
-        "model_type", "dataclass_type", "dataclass_exact_type", "greater_than",
-        "greater_than_equal", "less_than", "less_than_equal", "multiple_of", "string_too_short",
-        "string_too_long", "string_pattern_mismatch", "bytes_too_short", "bytes_too_long",
-        "enum", "literal_error", "is_instance_of", "is_subclass_of", "url_too_long", "url_scheme",
-        "uuid_version", "decimal_max_digits", "decimal_max_places", "decimal_whole_digits",
-    }
-)  # fmt: skip
-
-
-def _message(error: ErrorDetails) -> str:
-    """The message pydantic builds from `error`'s type and ctx when the type is in
-    `_INPUT_FREE_ERROR_TYPES`, else the type.
-
-    The message comes from `PydanticKnownError`, never from `error["msg"]`, so a
-    `PydanticCustomError` that reuses a known type name cannot put its text in.
-    A type whose ctx `PydanticKnownError` refuses renders as the type.
-
-    `union_tag_invalid` names the tag found in the input, and a validator's
-    message is its own text, so those render as `union_tag_invalid` and
-    `value_error`; the discriminator and the expected tags, which the schema
-    holds, follow a `union_tag_invalid`.
-    """
-    kind = error["type"]
-    if kind in _INPUT_FREE_ERROR_TYPES:
-        try:
-            return PydanticKnownError(cast(ErrorType, kind), error.get("ctx") or None).message()
-        except (TypeError, ValueError, KeyError):
-            return kind
-    if kind == "union_tag_invalid":
-        ctx = error.get("ctx", {})
-        return f"{kind} (discriminator {ctx.get('discriminator')}, expected {ctx.get('expected_tags')})"
-    return kind
-
-
 def render_validation_errors_without_input(exc: ValidationError, model: type[BaseModel]) -> str:
-    """Render `exc`'s errors, raised validating `model`, as `location: message` pairs, or the message alone for an error with no location.
+    """Render `exc`'s errors, raised validating `model`, as `location: type` pairs.
 
-    The pairs hold nothing of the input. `location` is `_location`, with each key
-    of the caller's payload as `<key>`. `message` is pydantic's own text for the
-    types in `_INPUT_FREE_ERROR_TYPES` and the error type for the rest
-    (`_message`), so neither `str(exc)`'s `input_value`, nor pydantic's docs
-    link, nor a validator's own text reaches the result. Capped at
-    `_MAX_RENDERED_VALIDATION_ERRORS` so a payload with many failing fields can't
-    blow up the refusal string.
+    `location` is `_location`, with each key of the caller's payload as `<key>`.
+    `type` is the error's type code (`missing`, `int_parsing`, `value_error`), which
+    the schema fixes. The pairs hold neither pydantic's message, which can embed the
+    input in its text or its ctx, nor `input_value`, nor the docs link, so no shape
+    of `model` or validator can put the payload in the result. An error with no
+    location renders as its type alone. Capped at `_MAX_RENDERED_VALIDATION_ERRORS`
+    so a payload with many failing fields can't blow up the refusal string.
     """
     errors = exc.errors(include_url=False, include_input=False)
     rendered = [
-        f"{location}: {_message(error)}"
+        f"{location}: {error['type']}"
         if (location := _location(model, error["loc"]))
-        else _message(error)
+        else error["type"]
         for error in errors[:_MAX_RENDERED_VALIDATION_ERRORS]
     ]
     omitted = len(errors) - len(rendered)
