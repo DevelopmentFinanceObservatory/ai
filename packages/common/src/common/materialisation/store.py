@@ -109,17 +109,6 @@ class FrameExpired(Exception):  # noqa: N818 -- named for the refusal it maps to
         super().__init__(f"frame expired: {ref.spec_id}, {ref.content_version}")
 
 
-class StoreUnavailable(Exception):  # noqa: N818 -- named for the situation it names, not a generic "Error"
-    """A read did not reach the store's backend for a cause that passes: the
-    backend throttled it or was unavailable, or the read ran out of time. The
-    same read may succeed when tried again, so a caller answers it as a wait."""
-
-    def __init__(self, ref: FrameRef, *, reason: str) -> None:
-        self.ref = ref
-        self.reason = reason
-        super().__init__(f"store unavailable: {ref.spec_id}, {ref.content_version}: {reason}")
-
-
 class FrameReader(Protocol):
     """`HeldFrame.read`'s signature."""
 
@@ -208,8 +197,7 @@ class MaterialisationStore(Protocol):
     async def get_mint_record(self, ref: FrameRef) -> MintRecord | None:
         """The mint record held under `ref`, or `None` when none was written. Raises
         `FrameIntegrityError` for a stored record that does not decode or that names
-        another pair, and `StoreUnavailable` for a read that may succeed when tried
-        again."""
+        another pair."""
         ...
 
     async def put_anchor_record(self, record: AnchorRecord) -> None:

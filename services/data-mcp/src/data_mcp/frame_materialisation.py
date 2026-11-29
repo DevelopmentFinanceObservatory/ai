@@ -36,7 +36,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from functools import partial
-from itertools import permutations
 from types import MappingProxyType
 from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -60,7 +59,6 @@ from common.materialisation import (
     frame_from_verified_parquet_bytes,
     frame_ref_for,
     get_store,
-    groupby_axes,
     normal_groupby,
     requests_kinds,
 )
@@ -112,7 +110,6 @@ __all__ = [
     "frame_from_parquet_bytes",
     "frame_ref_for",
     "materialise_and_register",
-    "named_groupbys",
     "recorded_stamp",
 ]
 
@@ -882,30 +879,6 @@ def recorded_stamp(columns: Iterable[str], stamp: str | None) -> str | None:
     """`stamp` as a frame minted with `columns` is named under (`frame_ref_for`) and its
     mint record keeps it: only a frame that asks for kinds is named by one."""
     return stamp if requests_kinds(columns) else None
-
-
-# The longest `by` whose every order `named_groupbys` lists: 4 axes give 24 orders. get_data
-# sums by two axes at most, and a longer `by` is listed in its sorted and recorded orders.
-_MAX_PERMUTED_BY = 4
-
-
-def named_groupbys(groupby: Mapping[str, Any]) -> tuple[dict[str, Any], ...]:
-    """`groupby` with `by` in each order a held frame's pair may name it in, for
-    `frame_ref_for(keep_by_order=True)`: sorted, as `frame_ref_for` names it, then as
-    `groupby` records it, then, for a `by` of at most `_MAX_PERMUTED_BY` axes, every other
-    order. A frame registered before `frame_ref_for` sorted `by` is held under the pair
-    named with the order get_data sent, which a record or a version may no longer keep.
-
-    Raises:
-        ValueError: When `by` is no list of axis names
-            (`common.materialisation.groupby_axes`).
-    """
-    by = groupby_axes(groupby)
-    orders = [sorted(by), by]
-    if len(by) <= _MAX_PERMUTED_BY:
-        orders.extend(list(order) for order in permutations(by))
-    unique = dict.fromkeys(tuple(order) for order in orders)
-    return tuple({**groupby, "by": list(order)} for order in unique)
 
 
 def _ref_or_refusal(

@@ -43,7 +43,6 @@ from data_mcp.frame_materialisation import (
     MaterialisationOutcome,
     frame_ref_for,
     materialise_and_register,
-    named_groupbys,
 )
 from data_mcp.manifest import Manifest, strip_manifest
 from data_mcp.settings import Settings
@@ -2587,51 +2586,6 @@ def test_a_groupby_names_a_frame_apart_from_the_plain_and_the_typed_pair() -> No
         ).hexdigest()[:32]
     )
     assert len({ref.content_version for ref in (_FRAME_REF, summed, summed_typed, typed)}) == 4
-    # The pair of a frame registered before `by` was sorted names the order sent.
-    assert (
-        frame_ref_for(
-            spec_id=_SPEC_ID,
-            content_version=_CONTENT_VERSION,
-            groupby=_SUM_GROUPBY,
-            keep_by_order=True,
-        ).content_version
-        == "cv_"
-        + hashlib.sha256(
-            b'{"columns":[],"content_version":"'
-            + _CONTENT_VERSION.encode()
-            + b'","groupby":{"by":["time_period","crsPurpose"],"op":"sum"}}'
-        ).hexdigest()[:32]
-    )
-
-
-@pytest.mark.parametrize(
-    ("by", "orders"),
-    [
-        (
-            ["time_period", "crsPurpose"],
-            [["crsPurpose", "time_period"], ["time_period", "crsPurpose"]],
-        ),
-        (
-            ["b", "a", "c"],
-            [
-                ["a", "b", "c"],
-                ["b", "a", "c"],
-                ["b", "c", "a"],
-                ["a", "c", "b"],
-                ["c", "b", "a"],
-                ["c", "a", "b"],
-            ],
-        ),
-        (["e", "d", "c", "b", "a"], [["a", "b", "c", "d", "e"], ["e", "d", "c", "b", "a"]]),
-    ],
-    ids=["two-axes", "three-axes-every-order", "five-axes-sorted-and-recorded"],
-)
-def test_a_groupby_is_named_in_its_sorted_and_recorded_order_and_every_order_of_a_short_by(
-    by: list[str], orders: list[list[str]]
-) -> None:
-    assert named_groupbys({"by": by, "op": "sum"}) == tuple(
-        {"by": order, "op": "sum"} for order in orders
-    )
 
 
 @pytest.mark.parametrize(

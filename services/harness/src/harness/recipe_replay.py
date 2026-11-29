@@ -16,19 +16,14 @@ again on the data apis holds now:
    A mint apis queues does not wait: the replay answers `Pending`, and the
    next call sends the same mint, which apis answers from the operation it
    already holds.
-2. A root recorded with one StatVar that now holds more, or that comes back as a
-   groupby sum with a version of its own when it was recorded under a raw
-   version, refuses `root_rendering_ambiguous`: while one StatVar contributed,
-   the summed and the unsummed frame shared one pair, and the record cannot say
-   which of the two the frame was (`common.materialisation.mint_record`). A groupby
-   root held under its version's own pair whose dataset moved to a version of
-   several StatVars, and whose recorded count cannot be read, refuses the same
-   way, since it may have been either. A store holding no count leaves the count
-   apis states for the recorded dataset version. A root that states no groupby and
-   has no count from either replays. A
-   groupby root whose frame is held under a pair of its own, apart from its
-   version's, was named for its groupby
-   (`data_mcp.frame_materialisation.frame_ref_for`), so it was the sum, and replays.
+2. A root dfo-apis' recipe migration marked `rendering_shared` refuses
+   `root_rendering_ambiguous` once its dataset has moved to a version where its
+   summed and unsummed frames differ: one of several StatVars for a root that
+   states no groupby, a collapse of its own for one that states a groupby. Such a
+   root was copied from a store mint record whose pair both renderings shared
+   while one StatVar contributed, so the record cannot say which of the two its
+   frame was (`common.materialisation.mint_record`). Every other root states its
+   rendering in `options` and replays.
 3. A tree with a rolling op-spec has its latest period resolved once, over the
    new frames of the roots a path through a rolling op-spec reads
    (`common.rolling.rolling_roots`), or of the `anchor_roots` the runner stored on
@@ -83,7 +78,6 @@ from common.materialisation import (
     FrameTooLarge,
     MaterialisationStore,
     MintRecord,
-    StoreUnavailable,
     read_mint_record,
 )
 from common.recipe import RECIPE_SCHEMA_VERSION
@@ -315,11 +309,6 @@ _AMBIGUOUS_DETAIL = (
     "summed and unsummed frames were the same; they now differ, and the record does "
     "not say which the frame was"
 )
-_UNCOUNTED_DETAIL = (
-    "the groupby root {spec_id} is held under its version's own pair and now holds "
-    "several StatVars, so its summed and unsummed frames differ, and neither a mint "
-    "record nor dfo-apis says how many contributed when it was recorded"
-)
 
 
 class _Replay:
@@ -415,41 +404,22 @@ class _Replay:
 
     async def _ambiguity(self, record: MintRecord, minted: RootMint) -> str | None:
         """Why `record` cannot say which rendering its frame was, now that the two
-        differ, as a detail naming `{spec_id}`, or `None` when it can. See the
-        module docstring, step 2.
+        differ, as a detail naming `{spec_id}`, or `None` when it can. See the module
+        docstring, step 2.
 
-        Only a new mint of several StatVars makes the two renderings differ, so
-        only then is the recorded count read. A recipe root dfo-apis' analysis
-        runner stored carries no `stat_var_count`, so the count is read from the
-        mint record the store holds under the root's pair, which `get_data` wrote
-        with it: a pair names one frame's bytes, so the count is the recorded
-        frame's (`_recorded_count`). A store holding no count leaves the count of
-        the recorded dataset version, which apis serves from the profile stored with
-        it (`_version_count`). A count of one is ambiguous. No count to be had from
-        either is ambiguous only for a groupby record, which reaches the count held
-        under its version's own pair, the pair a sum and an unsummed read could
-        share; a root whose record expired or was never written may have held one
-        StatVar. A record that states no groupby, such as a default-options root
-        or a bare read's (`common.materialisation.record_bare_read`), names its
-        rendering and replays without a count.
-
-        The second case reads apis' versions and needs no count, and apis' own
-        frame refresh refuses a version that links both renderings. A groupby record
-        whose frame is held under a pair of its own (`_names_its_groupby`) is
-        unambiguous: no unsummed frame was ever held there.
+        Only a root dfo-apis' recipe migration marked `rendering_shared` can be
+        either: one copied from a store mint record whose pair a summed and an
+        unsummed read shared while one StatVar contributed. A root the analysis
+        runner recorded states its rendering in `options`. A marked root whose
+        dataset has not moved reads the same bytes as before. Once it has moved, a
+        root that states no groupby is ambiguous when the new version holds several
+        StatVars, and one that states a groupby when the new version is a collapse
+        of its own and the recorded one was not, read from apis' versions.
         """
-        if minted.dataset == record.dataset or _names_its_groupby(record):
+        if not record.rendering_shared or minted.dataset == record.dataset:
             return None
-        if minted.stat_var_count > 1:
-            count = await self._recorded_count(record)
-            if count is None:
-                count = await self._version_count(record)
-            if count is None:
-                return _UNCOUNTED_DETAIL if "groupby" in record.options else None
-            if count == 1:
-                return _AMBIGUOUS_DETAIL
         if "groupby" not in record.options:
-            return None
+            return _AMBIGUOUS_DETAIL if minted.stat_var_count > 1 else None
         try:
             versions = await self.apis.list_versions(spec_id=minted.dataset.spec_id)
         except LiveApisError as exc:
@@ -464,37 +434,6 @@ class _Replay:
             and record.dataset.content_version not in collapses
         )
         return _AMBIGUOUS_DETAIL if collapsed else None
-
-    async def _recorded_count(self, record: MintRecord) -> int | None:
-        """The StatVar count of the frame `record` names: its own, else the one in
-        the mint record the store holds under its pair, else `None`. A read the
-        store may answer when tried again waits; a record that does not decode
-        refuses."""
-        if record.stat_var_count is not None:
-            return record.stat_var_count
-        try:
-            held = await self.store.get_mint_record(record.frame)
-        except StoreUnavailable as exc:
-            logger.warning("replay: the mint record of %s could not be read: %s", record.frame, exc)
-            raise _Stopped(Pending(retry_after_s=BUSY_RETRY_AFTER_S, reason="busy")) from exc
-        except FrameIntegrityError as exc:
-            raise _Stopped(
-                Refused(code="stored_frame_unusable", detail=str(exc), stage="mint")
-            ) from exc
-        return None if held is None else held.stat_var_count
-
-    async def _version_count(self, record: MintRecord) -> int | None:
-        """How many StatVars the dataset version `record` names holds, as apis states
-        it (`LiveApisClient.read_stat_var_count`), or `None` when apis serves no count
-        for it. A read apis may answer when tried again waits, and another refusal
-        stops the replay."""
-        try:
-            return await self.apis.read_stat_var_count(
-                spec_id=record.dataset.spec_id,
-                content_version=record.dataset.content_version,
-            )
-        except LiveApisError as exc:
-            raise _apis_stop(exc, stage="mint") from exc
 
     async def _holds(self, ref: FrameRef) -> bool:
         """Whether the store holds a frame under `ref`."""
@@ -812,17 +751,3 @@ async def runner_execution_identity(apis: LiveApisClient) -> ExecutionIdentity |
     except ValidationError:
         logger.warning("dfo-apis names an execution identity of fields %s", sorted(named))
         return None
-
-
-def _names_its_groupby(record: MintRecord) -> bool:
-    """Whether `record` is a groupby root whose frame is held under a pair of its
-    own. `frame_ref_for` names any rendering but the default one from its options,
-    the groupby among them, so such a pair was named for the groupby, and the frame
-    is the sum. A groupby root registered before data-mcp named a groupby is held
-    under its version's own pair (`record.dataset`).
-
-    The record's frame is read and its options are not named again, since a rewrite
-    of recorded options keeps the frame named from the old ones: dfo-apis'
-    `normalise-recipes` turns the retired `kind` column token into the party kind,
-    class and whole columns and keeps the root's frame, stamp and file digest."""
-    return "groupby" in record.options and record.frame != record.dataset
