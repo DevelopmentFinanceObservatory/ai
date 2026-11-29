@@ -39,6 +39,7 @@ from types import UnionType
 from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
 from pydantic import AliasChoices, AliasPath, BaseModel, RootModel, TypeAdapter, ValidationError
+from pydantic.errors import PydanticUserError
 from pydantic.fields import FieldInfo
 
 from common.telemetry import current_trace_id
@@ -117,15 +118,18 @@ def _flat(annotation: Any) -> list[Any]:
     return [annotation]
 
 
-def _members(annotation: Any) -> list[Any]:
+def _members(annotation: Any, seen: frozenset[type] = frozenset()) -> list[Any]:
     """The types `annotation` stands for: `_flat`, with `Annotated` removed and a
-    `RootModel` replaced by its root."""
+    `RootModel` replaced by its root. A `RootModel` already in `seen`, one that
+    contains itself, adds no members."""
     members: list[Any] = []
     for member in _flat(annotation):
         if get_origin(member) is Annotated:
-            members.extend(_members(get_args(member)[0]))
+            members.extend(_members(get_args(member)[0], seen))
         elif isinstance(member, type) and issubclass(member, RootModel):
-            members.extend(_members(member.model_fields["root"].annotation))
+            if member not in seen:
+                root = member.model_fields["root"].annotation
+                members.extend(_members(root, seen | {member}))
         else:
             members.append(member)
     return members
@@ -156,19 +160,19 @@ def _tags(model: type[BaseModel]) -> set[str]:
     }
 
 
-def _aliases(field: FieldInfo, name: str) -> set[str]:
-    """The names a payload can give `field`: its name, alias and validation alias."""
-    names = {name}
+def _alias_paths(field: FieldInfo, name: str) -> list[tuple[str | int, ...]]:
+    """The paths a payload can give `field` under: its name, alias and validation
+    alias, each as the steps it takes into the payload."""
+    paths: list[tuple[str | int, ...]] = [(name,)]
     if field.alias:
-        names.add(field.alias)
+        paths.append((field.alias,))
     alias = field.validation_alias
-    choices = alias.choices if isinstance(alias, AliasChoices) else [alias]
-    for choice in choices:
+    for choice in alias.choices if isinstance(alias, AliasChoices) else [alias]:
         if isinstance(choice, str):
-            names.add(choice)
+            paths.append((choice,))
         elif isinstance(choice, AliasPath):
-            names.update(step for step in choice.path if isinstance(step, str))
-    return names
+            paths.append(tuple(choice.path))
+    return paths
 
 
 class _Sentinel(BaseModel):
@@ -198,6 +202,8 @@ def _union_tags(members: list[Any]) -> tuple[str, ...]:
 def _probe(probed: tuple[Any, ...]) -> tuple[str, ...]:
     try:
         TypeAdapter(reduce(or_, (*probed, _Sentinel))).validate_python(object())
+    except PydanticUserError:  # a member pydantic cannot build a schema for
+        return ()
     except ValidationError as exc:
         errors = exc.errors(include_input=False, include_url=False)
     else:
@@ -221,7 +227,17 @@ def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
     """
     candidates: list[Any] = [model]
     parts: list[str] = []
+    steps: list[str | int] = []  # the rest of an `AliasPath` the loc is inside
+    after_steps: list[Any] = []
     for part in loc:
+        if steps:
+            if part == steps[0]:
+                parts.append(str(part))
+                steps.pop(0)
+                if not steps:
+                    candidates = after_steps
+                continue
+            steps, candidates = [], []
         members = [member for candidate in candidates for member in _members(candidate)]
         flat = [member for candidate in candidates for member in _flat(candidate)]
         flat = [member for member in flat if member is not type(None)]
@@ -255,10 +271,11 @@ def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
             parts.append(part)
             continue
         fields = [
-            field.annotation
+            (field.annotation, path[1:])
             for member in _models(candidates)
             for name, field in member.model_fields.items()
-            if part in _aliases(field, name)
+            for path in _alias_paths(field, name)
+            if path[0] == part
         ]
         union = [
             member
@@ -267,7 +284,10 @@ def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
         ]
         if fields:
             parts.append(part)
-            candidates = fields
+            steps = list(fields[0][1])
+            annotations = [annotation for annotation, _ in fields]
+            after_steps = annotations if steps else []
+            candidates = [] if steps else annotations
         elif union:
             parts.append(part)
             candidates = list(union)
@@ -278,12 +298,13 @@ def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
             candidates = named
         else:
             parts.append("<key>")
-            candidates = [
-                arg
-                for member in members
-                if get_origin(member) in _MAPPING_ORIGINS
-                for arg in get_args(member)[1:]
-            ]
+            if len(flat) < 2:  # a part under a union that names no member keeps its members
+                candidates = [
+                    arg
+                    for member in members
+                    if get_origin(member) in _MAPPING_ORIGINS
+                    for arg in get_args(member)[1:]
+                ]
     return ".".join(parts)
 
 
