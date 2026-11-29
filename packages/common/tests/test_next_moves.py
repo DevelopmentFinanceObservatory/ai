@@ -241,8 +241,8 @@ def verbs(facts: FrameFacts) -> list[str]:
         ),
         pytest.param(
             replace(FLOW, frame_ref=OPS, dimensionless=True, roles=(DONORS, RECIPIENTS)),
-            ["growth()", "compare", "filter", "write_component"],
-            id="shares-by-donor-and-recipient-no-rank",
+            ["growth()", "compare", "rank", "filter", "write_component"],
+            id="shares-by-donor-and-recipient-rank-named",
         ),
         pytest.param(
             replace(
@@ -285,8 +285,16 @@ def verbs(facts: FrameFacts) -> list[str]:
         ),
         pytest.param(
             replace(FLOW, roles=(DONORS, RECIPIENTS)),
-            ["growth()", "aggregate", "compare", "share_of", "filter", "write_component"],
-            id="two-plural-roles-no-rank",
+            [
+                "growth()",
+                "aggregate",
+                "compare",
+                "rank",
+                "share_of",
+                "filter",
+                "write_component",
+            ],
+            id="two-plural-roles-rank-named",
         ),
         pytest.param(
             replace(FLOW, unit_count=2),

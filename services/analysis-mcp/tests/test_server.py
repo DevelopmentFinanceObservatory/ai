@@ -352,6 +352,31 @@ async def test_lifespan_closes_the_jev_client(monkeypatch: pytest.MonkeyPatch) -
     assert client.is_closed
 
 
+async def test_lifespan_closes_the_store_when_the_jev_close_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed: list[str] = []
+
+    async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
+        return InMemoryMaterialisationStore()
+
+    async def _failing_jev_close() -> None:
+        raise RuntimeError("jev")
+
+    async def _recording_store_close() -> None:
+        closed.append("store")
+
+    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+    monkeypatch.setattr(server_module, "aclose_jev_client", _failing_jev_close)
+    monkeypatch.setattr(server_module, "aclose_store", _recording_store_close)
+
+    with pytest.raises(RuntimeError, match="jev"):
+        async with _lifespan(mcp):
+            pass
+
+    assert closed == ["store"]
+
+
 async def test_lifespan_is_a_no_op_when_a_store_is_already_installed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
