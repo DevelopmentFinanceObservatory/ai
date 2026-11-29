@@ -35,7 +35,13 @@ from common.call_limit import CallDeadline, Clock
 from common.caller import current_writer
 from common.logging import JSON_FIELDS
 from common.materialisation import FrameRef, MintRecord
-from common.next_moves import GOAL_DESCRIPTION, jev_settings, next_line, valid_moves
+from common.next_moves import (
+    GOAL_DESCRIPTION,
+    PendingLine,
+    jev_settings,
+    start_next_line,
+    valid_moves,
+)
 from common.refusal import render_validation_errors_without_input
 from fastmcp import Context
 from fastmcp.exceptions import ResourceError
@@ -229,7 +235,7 @@ _open_mint_posts: dict[str, asyncio.Future[_MintOutcome | None]] = {}
 
 logger = logging.getLogger(__name__)
 
-# The warning `_next_line` logs when a fault leaves a registered frame without its line.
+# The warning logged when a fault leaves a registered frame without its `Next:` line.
 NEXT_LINE_FAILED = "next_line_failed"
 
 # The combined server sends each call with `place_types` set and lists the tool without
@@ -972,7 +978,7 @@ async def _finish_mint_response(
         breakdown: The code system and level this mint summed within, forwarded to
             the digest renderer.
         goal: The caller's `goal`, read only to order the `Next:` line that follows
-            the digest (`common.next_moves.next_line`).
+            the digest (`common.next_moves.start_next_line`).
 
     Returns:
         A successful `ToolResult`, or a refusal `ToolResult` when the response cannot
@@ -1041,32 +1047,29 @@ async def _finish_mint_response(
         series_stats=series_stats,
         description=description,
     )
-    cell_labels = await _fetch_breakdown_labels(series_stats, deadline=deadline)
-
     # The digest and the returned manifest carry the same labelled warning messages.
     manifest = manifest.model_copy(
         update={"warnings": labelled_warnings(manifest.warnings, warning_labels)}
     )
-    try:
-        content = render_get_data_digest(
-            manifest=manifest,
-            frame_ref=frame_ref,
-            entity_labels=entity_labels,
-            dropped_roles=dropped_roles,
-            remint_persist_failed=remint_persist_failed,
-            degraded_frame=outcome if outcome.status == "degraded" else None,
-            series_stats=series_stats,
-            statistics_fetch_failed=statistics_fetch_failed,
-            operation_poll=operation_poll,
-            breakdown=breakdown,
-            description=description,
-            summed=summed,
-            cell_labels=cell_labels,
-        )
-    except ValueError as exc:
-        return to_tool_result(ToolRefusal.upstream_response_unusable(detail=str(exc)))
-    if outcome.status == "registered":
-        line = await _next_line(
+    render = functools.partial(
+        render_get_data_digest,
+        manifest=manifest,
+        frame_ref=frame_ref,
+        entity_labels=entity_labels,
+        dropped_roles=dropped_roles,
+        remint_persist_failed=remint_persist_failed,
+        degraded_frame=outcome if outcome.status == "degraded" else None,
+        series_stats=series_stats,
+        statistics_fetch_failed=statistics_fetch_failed,
+        operation_poll=operation_poll,
+        breakdown=breakdown,
+        description=description,
+        summed=summed,
+    )
+    # Jev ranks the line's moves while the breakdown labels are read, reading the digest
+    # as it stands before them.
+    pending = (
+        await _start_next_line(
             manifest=manifest,
             outcome=outcome,
             frame_ref=frame_ref,
@@ -1074,11 +1077,19 @@ async def _finish_mint_response(
             series_stats=series_stats,
             statistics_fetch_failed=statistics_fetch_failed,
             goal=goal,
-            body=content,
+            render=render,
             deadline=deadline,
         )
-        if line is not None:
-            content = f"{content}\n\n{line}"
+        if outcome.status == "registered"
+        else None
+    )
+    cell_labels = await _fetch_breakdown_labels(series_stats, deadline=deadline)
+    try:
+        content = render(cell_labels=cell_labels)
+    except ValueError as exc:
+        return to_tool_result(ToolRefusal.upstream_response_unusable(detail=str(exc)))
+    if pending is not None and (line := await _finished_line(pending, frame_ref)) is not None:
+        content = f"{content}\n\n{line}"
     # The harness reads the stripped manifest and the frame's role keys and StatVar
     # count from structured content. The combined server drops structured content from
     # a successful result, so the digest must stand alone for an outside model.
@@ -1107,7 +1118,7 @@ async def _finish_mint_response(
     )
 
 
-async def _next_line(
+async def _start_next_line(
     *,
     manifest: Manifest,
     outcome: MaterialisationOutcome,
@@ -1116,18 +1127,21 @@ async def _next_line(
     series_stats: Sequence[SeriesStatisticsModel] | None,
     statistics_fetch_failed: bool,
     goal: str | None,
-    body: str,
+    render: Callable[..., str],
     deadline: CallDeadline,
-) -> str | None:
-    """The `Next:` line for the registered frame `outcome` read, or `None`. Jev's
-    ranking waits only for what `deadline` leaves (`common.next_moves.next_line`).
+) -> PendingLine | None:
+    """The `Next:` line for the registered frame `outcome` read, started now
+    (`common.next_moves.start_next_line`), with Jev reading the digest `render` gives
+    without breakdown labels; `None` for no line. Jev's ranking waits only for what
+    `deadline` leaves.
 
     The line is advice on a call that already succeeded, so a fault while building the
-    frame's facts or moves gives no line and one warning, and the call answers as it
-    would without one. An outcome without `TableFacts` gives no line: their read
-    failed and logged `frame_materialisation.NEXT_LINE_FACTS_FAILED`. The caller asks
-    only for a registered outcome: a degraded one's frame is not held, so every verb
-    would refuse `frame_not_held`."""
+    frame's facts, its moves or that digest gives no line and one `NEXT_LINE_FAILED`
+    warning, and the call answers as it would without one. An outcome without
+    `TableFacts` gives no line: their read failed and logged
+    `frame_materialisation.NEXT_LINE_FACTS_FAILED`. The caller asks only for a
+    registered outcome: a degraded one's frame is not held, so every verb would refuse
+    `frame_not_held`."""
     if outcome.table_facts is None:
         return None
     try:
@@ -1146,27 +1160,40 @@ async def _next_line(
             statistics_fetch_failed=statistics_fetch_failed,
         )
         moves = valid_moves(facts)
-        return await next_line(
+        return await start_next_line(
             moves,
             goal=goal,
-            body=body,
+            body=render(),
             tool="get_data",
             settings=jev_settings(),
             deadline=deadline,
         )
     except Exception as exc:
-        logger.warning(
-            NEXT_LINE_FAILED,
-            extra={
-                JSON_FIELDS: {
-                    "spec_id": frame_ref.spec_id,
-                    "content_version": frame_ref.content_version,
-                    "error": type(exc).__name__,
-                }
-            },
-            exc_info=True,
-        )
+        _log_next_line_failed(frame_ref, exc)
         return None
+
+
+async def _finished_line(pending: PendingLine, frame_ref: FrameRef) -> str | None:
+    """`pending`'s line, or `None` with one `NEXT_LINE_FAILED` warning on a fault."""
+    try:
+        return await pending.line()
+    except Exception as exc:
+        _log_next_line_failed(frame_ref, exc)
+        return None
+
+
+def _log_next_line_failed(frame_ref: FrameRef, exc: Exception) -> None:
+    logger.warning(
+        NEXT_LINE_FAILED,
+        extra={
+            JSON_FIELDS: {
+                "spec_id": frame_ref.spec_id,
+                "content_version": frame_ref.content_version,
+                "error": type(exc).__name__,
+            }
+        },
+        exc_info=exc,
+    )
 
 
 def _narrowed_to_rendering(manifest: Manifest, *, options: Mapping[str, Any]) -> Manifest:

@@ -735,7 +735,11 @@ async def test_a_slow_facts_read_leaves_a_cache_hit_a_hit(
     def slow(table: pa.Table) -> frame_materialisation.TableFacts:
         released.wait(1.0)
         return frame_materialisation.TableFacts(
-            pooling_refused={}, calendar_years=True, facets_uniform=True, period_count=1
+            pooling_refused={},
+            calendar_years=True,
+            facets_uniform=True,
+            period_count=1,
+            growth_ends=None,
         )
 
     monkeypatch.setattr(frame_materialisation, "table_facts", slow)

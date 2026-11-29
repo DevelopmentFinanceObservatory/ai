@@ -26,6 +26,7 @@ from common.next_moves import (
     GOAL_MAX_CHARS,
     JEV_EXCHANGE_LIMIT_S,
     JEV_KEEPALIVE_S,
+    JEV_MAX_IN_FLIGHT,
     JEV_MIN_WAIT_S,
     JEV_MODEL,
     JEV_TIMEOUT_S,
@@ -38,6 +39,7 @@ from common.next_moves import (
     RoleFacts,
     next_line,
     normalise_goal,
+    start_next_line,
     tier_one_line,
     valid_moves,
 )
@@ -85,6 +87,8 @@ MEASURED: Guards = {
     "additive": True,
     "facets_uniform": True,
 }
+# Every year of 2015 to 2022, each one in which some entity holds rows as in 2015.
+EVERY_YEAR = frozenset(str(year) for year in range(2015, 2023))
 # Thirty donors to one recipient over 2015 to 2022. Every family of move fits.
 FLOW = FrameFacts(
     frame_ref=SPEC,
@@ -92,6 +96,7 @@ FLOW = FrameFacts(
     roles=(DONORS, ONE_RECIPIENT),
     first_year="2015",
     last_year="2022",
+    growth_end_years=EVERY_YEAR,
     period_count=8,
     **MEASURED,
 )
@@ -388,6 +393,24 @@ def test_per_capita_over_three_countries_and_four_years_sums_nothing(
     assert not [m for m in moves if m.verb == "aggregate" and m.complete]
     assert "aggregate" in [m.verb for m in moves]
     assert any(m.verb == "rank" and m.complete for m in moves) is rank_complete
+
+
+@pytest.mark.parametrize(
+    ("ends", "growth"),
+    [
+        (EVERY_YEAR, "complete"),
+        (frozenset({"2015", "2016"}), "named"),
+        (None, "named"),
+    ],
+    ids=["an-entity-spans-the-window", "no-entity-reaches-the-last-year", "unknown"],
+)
+def test_a_complete_growth_needs_an_entity_at_both_ends(
+    ends: frozenset[str] | None, growth: str
+) -> None:
+    # Donor A in 2015 and donor B in 2022 make a frame of 2015 to 2022 in which no
+    # donor grows from one end to the other.
+    [move] = [m for m in valid_moves(replace(FLOW, growth_end_years=ends)) if m.verb == "growth"]
+    assert ("complete" if move.complete else "named") == growth
 
 
 @pytest.mark.parametrize(
@@ -800,6 +823,45 @@ async def test_a_call_that_stops_waiting_leaves_its_connection_for_the_next(
     assert (connections, answers) == (1, 2)
 
 
+async def test_a_burst_keeps_at_most_the_cap_of_exchanges_outstanding(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    assert not next_moves._exchanges
+    released = asyncio.Event()
+    outstanding = 0
+    most = 0
+
+    async def held(request: httpx2.Request) -> httpx2.Response:
+        nonlocal outstanding, most
+        outstanding += 1
+        most = max(most, outstanding)
+        await released.wait()
+        outstanding -= 1
+        return scored({})(json.loads(request.content))
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(held))
+    with caplog.at_level(logging.INFO, logger="common.next_moves"):
+        pending = [
+            await start_next_line(
+                MOVES, goal="top donors", body=BODY, tool="rank", client=client, settings=KEY
+            )
+            for _ in range(100)
+        ]
+        await asyncio.sleep(0.05)
+        in_flight = len(next_moves._exchanges)
+        released.set()
+        await asyncio.gather(*(line.line() for line in pending))
+        await asyncio.gather(*next_moves._exchanges)
+
+    fallbacks = [
+        getattr(r, JSON_FIELDS)["fallback"]
+        for r in caplog.records
+        if r.getMessage() == NEXT_LINE_LOG
+    ]
+    assert in_flight == most == JEV_MAX_IN_FLIGHT
+    assert fallbacks.count("in_flight_cap") == 100 - JEV_MAX_IN_FLIGHT
+
+
 def test_a_closed_loop_lets_its_client_go() -> None:
     """A client whose pool holds a connection, which holds its loop, is closed when
     the loop shuts down, so neither outlives it."""
@@ -849,6 +911,7 @@ def test_the_longest_line_fits_the_budget() -> None:
         roles=roles,
         first_year="2015",
         last_year="2022",
+        growth_end_years=EVERY_YEAR,
         period_count=8,
         **MEASURED,
     )

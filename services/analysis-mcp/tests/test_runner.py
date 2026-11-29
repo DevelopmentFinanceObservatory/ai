@@ -27,8 +27,9 @@ from analysis_mcp.runner_client import (
 from analysis_mcp.summary import LIST_CAP, VerbSummary
 from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
 from common import next_moves
-from common.breakdown_labels import NODES_READ_TIMEOUT_S
+from common.breakdown_labels import NO_LABELS, NODES_READ_TIMEOUT_S
 from common.call_limit import CallDeadline, use_call_deadline
+from common.logging import JSON_FIELDS
 from common.materialisation import (
     DEFAULT_MINT_OPTIONS,
     AnchorRecord,
@@ -40,7 +41,7 @@ from common.materialisation import (
     rendering,
     set_store,
 )
-from common.next_moves import NEXT_LINE_PREFIX, jev_settings
+from common.next_moves import NEXT_LINE_PREFIX, JevSettings, jev_settings
 from common.refusal import SERVICE_FAILURE
 from fastmcp.server.http import set_http_request
 from pydantic import ValidationError
@@ -714,17 +715,58 @@ async def test_the_next_line_waits_within_the_calls_deadline(
     _install(httpx2.Response(200, json=_recorded_ready()))
     deadline = CallDeadline.after(42.0)
     seen: list[CallDeadline | None] = []
-    ranked = tool_pipeline.next_line
+    ranked = tool_pipeline.start_next_line
 
-    async def recording(*args: Any, deadline: CallDeadline | None, **kwargs: Any) -> str | None:
+    async def recording(*args: Any, deadline: CallDeadline | None, **kwargs: Any) -> Any:
         seen.append(deadline)
         return await ranked(*args, deadline=deadline, **kwargs)
 
-    monkeypatch.setattr(tool_pipeline, "next_line", recording)
+    monkeypatch.setattr(tool_pipeline, "start_next_line", recording)
     with use_call_deadline(deadline):
         await verbs.aggregate(frame_ref=_FRAME, aggregation="sum", goal="total aid")
 
     assert seen == [deadline]
+
+
+async def test_jev_ranks_a_verbs_line_while_its_cell_labels_are_read(
+    store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Jev's answer and the label read each take 0.3 s, longer together than the 0.4 s
+    wait, and the line still takes Jev's order: the exchange starts before the read."""
+    _install(httpx2.Response(200, json=_recorded_ready()))
+    reading = asyncio.Event()
+    asked_while_reading: list[bool] = []
+
+    async def labels(*args: Any, **kwargs: Any) -> Any:
+        reading.set()
+        await asyncio.sleep(0.3)
+        reading.clear()
+        return NO_LABELS
+
+    async def jev(request: httpx2.Request) -> httpx2.Response:
+        await asyncio.sleep(0)
+        asked_while_reading.append(reading.is_set())
+        await asyncio.sleep(0.3)
+        questions = json.loads(request.content)["questions"]
+        return httpx2.Response(200, json={"answers": {v: {"noul": 0.5} for v in questions}})
+
+    jev_client = httpx2.AsyncClient(transport=httpx2.MockTransport(jev))
+
+    async def shared() -> httpx2.AsyncClient:
+        return jev_client
+
+    monkeypatch.setattr(next_moves, "_shared_client", shared)
+    monkeypatch.setattr(next_moves, "jev_settings", lambda: JevSettings(dfo_jev_api_key="k"))
+    monkeypatch.setattr(tool_pipeline, "label_cells", labels)
+    with caplog.at_level(logging.INFO, logger=next_moves.logger.name):
+        result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum", goal="total aid")
+
+    assert result.is_error is False
+    [record] = [r for r in caplog.records if r.getMessage() == next_moves.NEXT_LINE_LOG]
+    assert asked_while_reading == [True]
+    assert getattr(record, JSON_FIELDS)["tier"] == 2
 
 
 async def test_the_statvars_a_summed_read_added_up_reach_the_result_and_the_digest(
@@ -2937,13 +2979,13 @@ async def test_the_next_line_names_the_tool_the_call_was_made_under(
 ) -> None:
     _install(httpx2.Response(200, json=_recorded_ready(verb)))
     named: list[str] = []
-    ranked = tool_pipeline.next_line
+    ranked = tool_pipeline.start_next_line
 
-    async def recording(*args: Any, tool: str, **kwargs: Any) -> str | None:
+    async def recording(*args: Any, tool: str, **kwargs: Any) -> Any:
         named.append(tool)
         return await ranked(*args, tool=tool, **kwargs)
 
-    monkeypatch.setattr(tool_pipeline, "next_line", recording)
+    monkeypatch.setattr(tool_pipeline, "start_next_line", recording)
     arguments = {
         "sum_of": {"frame_ref": _FRAME, "right_frame_ref": _DERIVED},
         "quotient_of": {"frame_ref": _FRAME, "denominator_frame_ref": _DERIVED},

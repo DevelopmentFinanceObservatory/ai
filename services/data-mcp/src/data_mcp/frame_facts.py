@@ -10,9 +10,11 @@ manifest's `move_facts.periods.complete_through`, and are known only for a frame
 calendar years whose manifest states move facts. The units come from the per-series
 statistics when they cover every series (`statistics_needs_fetch`),
 else from the `unit` facet the mint chose for the frame or for each `trace.components`
-entry. The pooling verdicts, the grain, the distinct period count and the facets come
-from the frame's cells, read while its rows were claimed
-(`frame_materialisation.TableFacts`).
+entry. The pooling verdicts, the grain, the distinct period count, the years in which
+an entity of the first year also holds rows and the facets come from the frame's cells,
+read while its rows were claimed (`frame_materialisation.TableFacts`). Whether the
+values add up across entities is the manifest's `move_facts.additive_across_entities`,
+unknown when it states none.
 """
 
 from __future__ import annotations
@@ -85,6 +87,7 @@ def frame_facts(
         roles=roles,
         first_year=first_year,
         last_year=last_year,
+        growth_end_years=_growth_end_years(table_facts, first_year=first_year),
         period_count=table_facts.period_count,
         unit_count=None if units is None else len({json.dumps(u, sort_keys=True) for u in units}),
         stat_var_count=stat_var_count,
@@ -94,9 +97,7 @@ def frame_facts(
         composed_unit=False,
         ordinal=False,
         dimensionless=_dimensionless(units),
-        # A minted frame holds observations as their source reports them, which add up
-        # across disjoint rows unless they are shares (`dimensionless`).
-        additive=True,
+        additive=(manifest.move_facts.additive_across_entities if manifest.move_facts else None),
         facets_uniform=table_facts.facets_uniform,
     )
 
@@ -122,6 +123,15 @@ def _years(manifest: Manifest, *, calendar_years: bool) -> tuple[str | None, str
     if isinstance(end, bool) or counted != end - start + 1:
         return None, None
     return complete_years(start, end, manifest.move_facts)
+
+
+def _growth_end_years(table_facts: TableFacts, *, first_year: str | None) -> frozenset[str] | None:
+    """The years a `growth` from `first_year` can end in with some entity at both ends,
+    from the frame's cells (`TableFacts.growth_ends`), when they start in `first_year`."""
+    ends = table_facts.growth_ends
+    if first_year is None or ends is None or ends[0] != first_year:
+        return None
+    return ends[1]
 
 
 def _units(
