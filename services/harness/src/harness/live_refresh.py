@@ -213,11 +213,12 @@ REFRESH_CODES: Final[tuple[RefreshCode, ...]] = (
     ),
     RefreshCode(
         code=RECIPE_NOT_MIGRATED,
-        status=422,
+        status=503,
         retry_can_succeed=True,
         when=(
-            "the card needs a replay and a root of its recipe is a store mint record "
-            "dfo-apis' normalise-recipes migration has not judged; the migration clears it"
+            "the card needs a replay apis does not hold, and a root of its recipe is a "
+            "store mint record dfo-apis' normalise-recipes migration has not judged; the "
+            "migration clears it"
         ),
     ),
     RefreshCode(
@@ -583,18 +584,6 @@ class LiveRefresh:
             [check.identity() for check in checks] == recorded
         ):
             return _CURRENT
-        # A root dfo-apis' recipe migration has not judged may hold a request the
-        # mint does not accept as recorded, so the card is not replayed until the
-        # migration has run. A card whose roots all stand needs no replay.
-        if any(
-            isinstance(root, Mapping) and awaits_recipe_migration(root) for root in recipe["roots"]
-        ):
-            raise _Refusal(
-                RECIPE_NOT_MIGRATED,
-                "a root of the stored recipe is a store mint record dfo-apis' "
-                "normalise-recipes migration has not judged",
-            )
-
         identities = [check.identity() for check in checks]
         # With no execution identity from apis the key cannot be known, so the card replays.
         execution_identity = await runner_execution_identity(self._apis)
@@ -609,6 +598,19 @@ class LiveRefresh:
         )
         target = None if key is None else await self._apis.find_replay(replay_key=key)
         if target is None:
+            # A root dfo-apis' recipe migration has not judged may hold a request the
+            # mint does not accept as recorded, so the card is not replayed until the
+            # migration has run. A card whose roots stand, or whose replay apis
+            # already holds, needs no replay.
+            if any(
+                isinstance(root, Mapping) and awaits_recipe_migration(root)
+                for root in recipe["roots"]
+            ):
+                raise _Refusal(
+                    RECIPE_NOT_MIGRATED,
+                    "a root of the stored recipe is a store mint record dfo-apis' "
+                    "normalise-recipes migration has not judged",
+                )
             replayed = await self.replay(recipe, deadline=deadline, surface=WEBSITE_SURFACE)
             if isinstance(replayed, Pending | Refused):
                 return _answer_of(replayed)
