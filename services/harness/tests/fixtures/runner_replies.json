@@ -67191,7 +67191,8 @@
             },
             "scope": {}
           }
-        ]
+        ],
+        "schema_version": 2
       },
       "roots": [
         {
@@ -67274,7 +67275,7 @@
   "GET /api/datasets/frames/ops_05a737a930c20328973f29cdd0e2809d/ocv_fa17f371f11d0e264f7fd2715bfe05cc/recipe?": {
     "status": 200,
     "body": {
-      "schema_version": 1,
+      "schema_version": 2,
       "normal_form_hash": "rnf_b4e09b113e35a5871a73194b6de76377",
       "replay_key": "rpk_249e6693795b51de12f46df2a9df60ba",
       "execution_identity": "0.9.1|1.2.0|0.2.0",
@@ -67456,7 +67457,7 @@
   "GET /api/datasets/frames/ops_1134e454d50b43533bbe15fb40aee2c2/ocv_ac68cda5090d8657897b0fe167f3be28/recipe?": {
     "status": 200,
     "body": {
-      "schema_version": 1,
+      "schema_version": 2,
       "normal_form_hash": "rnf_f1d9548930668e5220bb71d875618e99",
       "replay_key": "rpk_09118a6900b4569c558b240b826c3441",
       "execution_identity": "0.9.1|1.2.0|0.2.0",
@@ -67724,7 +67725,7 @@
   "GET /api/datasets/frames/ops_76d675adb2019c4d9b84723c6461f315/ocv_fe4a73b73b84170f1202ed6bd6482010/recipe?": {
     "status": 200,
     "body": {
-      "schema_version": 1,
+      "schema_version": 2,
       "normal_form_hash": "rnf_b4e09b113e35a5871a73194b6de76377",
       "replay_key": "rpk_e232efa4e9ee7fdc6fcb139cbd8b8ca9",
       "execution_identity": "0.9.1|1.2.0|0.2.0",
