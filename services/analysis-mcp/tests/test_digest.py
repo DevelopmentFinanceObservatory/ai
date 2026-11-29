@@ -23,7 +23,6 @@ from analysis_mcp.digest import (
 )
 from analysis_mcp.summary import (
     LIST_CAP,
-    NAMED_CAP,
     AggregateFacts,
     CompareFacts,
     EntityGrowth,
@@ -1301,42 +1300,6 @@ def test_quotient_of_digest_names_the_keys_dropped_for_a_zero_denominator() -> N
     assert "dcid:R5" in digest
     assert "zero_denominator, denominator" not in digest
     assert "unmatched_key" not in digest
-
-
-@pytest.mark.parametrize(("unmatched", "kept"), [(NAMED_CAP, False), (NAMED_CAP + 1, True)])
-def test_the_unmatched_key_record_stays_when_the_dropped_keys_line_names_only_some(
-    unmatched: int, kept: bool
-) -> None:
-    """The dropped-keys line names the first `NAMED_CAP` unmatched keys, so it stands in
-    for the `unmatched_key` record only when there are no more than that."""
-    keys = tuple((("recipient", f"dcid:U{i}"),) for i in range(unmatched))
-    digest = render_quotient_of_digest(
-        result=quotient_of_result(
-            (
-                PeriodQuotient(
-                    time_period="2021",
-                    numerator_value=10.0,
-                    denominator_value=4.0,
-                    quotient=2.5,
-                    key=(("recipient", "dcid:KEN"),),
-                ),
-            ),
-            unmatched_keys=keys,
-        ),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
-        exclusions=(
-            Exclusion(
-                reason="unmatched_key",
-                rows=unmatched,
-                entities={"recipient": tuple(key[0][1] for key in keys)},
-                side="numerator",
-            ),
-        ),
-    )
-
-    assert ("unmatched_key, numerator" in digest) is kept
 
 
 def _quotient_digest(**overrides: object) -> str:

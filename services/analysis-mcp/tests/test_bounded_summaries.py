@@ -409,6 +409,20 @@ def _rank_past_the_limit(result: dict[str, Any]) -> None:
     result["entity_ranks"][0]["rank"] = result["limit"] + 1
 
 
+def _reordered_partitions(result: dict[str, Any]) -> None:
+    """The partitions listed last first, so the preview's extra row would go to
+    another partition than the one showing it."""
+    result["rank_blocks"][0]["partitions"].reverse()
+
+
+def _no_zero_denominator_period(result: dict[str, Any]) -> None:
+    result |= {"zero_denominator_periods": [], "zero_denominator_period_count": 0}
+
+
+def _unsorted_zero_denominator_periods(result: dict[str, Any]) -> None:
+    result["zero_denominator_periods"].reverse()
+
+
 def _swapped_head(result: dict[str, Any]) -> None:
     """The head swapped with the first rank after it of another number."""
     ranks = result["entity_ranks"]
@@ -427,6 +441,9 @@ def _head_past_rank_one(result: dict[str, Any]) -> None:
         ("rank_partitioned_many", _misplaced_partition),
         ("rank_partitioned_deep", _undercounted_partition),
         ("rank_limit", _rank_past_the_limit),
+        ("rank_partitioned_deep", _reordered_partitions),
+        ("quotient_of_keyed", _no_zero_denominator_period),
+        ("quotient_of_keyed", _unsorted_zero_denominator_periods),
         ("rank", _swapped_head),
         ("rank_partitioned_deep", _swapped_head),
         ("rank", _head_past_rank_one),
@@ -436,13 +453,16 @@ def _head_past_rank_one(result: dict[str, Any]) -> None:
         "rank outside its partitions",
         "partition counts fewer",
         "rank past the limit",
+        "partition shows other than its preview",
+        "zero-denominator cells in no period",
+        "zero-denominator periods unsorted",
         "ranks out of order",
         "partition's ranks out of order",
         "head past rank 1",
         "period's head past rank 1",
     ],
 )
-def test_a_stamped_rank_its_digest_would_misstate_is_refused(
+def test_a_stamped_result_its_digest_would_misstate_is_refused(
     name: str, change: Callable[[dict[str, Any]], None]
 ) -> None:
     summary = _stamped(name)
