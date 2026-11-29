@@ -17,10 +17,7 @@ from analysis_mcp.tool_errors import (
     ToolRefusal,
     to_tool_result,
 )
-from analysis_mcp.tool_pipeline import build_op_spec_or_refusal
 from common.refusal import REFUSAL_META_KEY, internal_error_message
-from fastmcp.tools import ToolResult
-from pydantic import BaseModel
 
 
 def test_every_code_has_exactly_one_retry_mode() -> None:
@@ -282,10 +279,6 @@ async def test_a_fix_names_only_arguments_and_values_its_tool_accepts(factory: s
             assert value in properties, (factory, tool, key, value)
 
 
-class _Row(BaseModel):
-    count: int
-
-
 def test_to_tool_result_passes_the_refusal_fields_to_the_envelope() -> None:
     result = to_tool_result(
         ToolRefusal(
@@ -315,17 +308,3 @@ def test_to_tool_result_passes_the_refusal_fields_to_the_envelope() -> None:
     assert result.meta == {
         REFUSAL_META_KEY: {"code": "service_unavailable", "upstream_code": "u_1"}
     }
-
-
-class _Row(BaseModel):
-    count: int
-
-
-def test_an_invalid_op_spec_refusal_names_the_field_and_the_short_input() -> None:
-    result = build_op_spec_or_refusal(lambda: _Row.model_validate({"count": "x"}))
-
-    assert isinstance(result, ToolResult)
-    detail = result.structured_content["fix"]["detail"]
-    location, _, rest = detail.partition(": ")
-    assert location == "count"
-    assert rest.endswith("(got 'x')")

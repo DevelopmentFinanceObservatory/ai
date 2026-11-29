@@ -19,6 +19,7 @@ import json
 import logging
 
 import pytest
+from common.refusal import render_validation_errors_without_input
 from data_mcp.manifest import (
     ARTIFACT_URI_TEMPLATE,
     Manifest,
@@ -439,3 +440,18 @@ def test_artifact_uri_template_constant_is_the_dfo_artifact_grammar() -> None:
     assert (
         ARTIFACT_URI_TEMPLATE == "dfo://artifact/{subject_id}/{content_version}/{artifact_digest}"
     )
+
+
+# A real `Manifest` failure renders through `render_validation_errors_without_input`.
+
+
+def test_a_manifest_failure_renders_its_location_and_none_of_the_artifact_link() -> None:
+    link = "/links/should-not-leak-into-a-refusal-message"
+
+    with pytest.raises(ValidationError) as exc_info:
+        strip_manifest({**copy.deepcopy(_DEFINITION_MANIFEST), "artifacts": [{"url": link}]})
+
+    rendered = render_validation_errors_without_input(exc_info.value, Manifest)
+
+    assert "artifacts.0.artifact_digest" in [pair.split(": ")[0] for pair in rendered.split("; ")]
+    assert link not in rendered
