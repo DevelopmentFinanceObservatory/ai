@@ -649,7 +649,6 @@ def create_app(
         provenance=provenance,
         card_lineages=store,
         card_replay=live_refresh.replay,
-        dataset_versions=live_refresh.dataset_versions,
     )
     # Each card's retrievals, sent before approval through the executor's
     # own `get_data` clients, as many at once as a run's steps.

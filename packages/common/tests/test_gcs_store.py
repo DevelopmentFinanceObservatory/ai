@@ -12,9 +12,9 @@ import hashlib
 import io
 import json
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import cast
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -36,7 +36,6 @@ from common.materialisation import (
     frame_to_parquet_bytes,
     gcs_store,
 )
-from common.recipe import build_recipe
 from dfo_frame_grammar import (
     ComposedUnit,
     Frame,
@@ -1173,10 +1172,6 @@ async def test_a_stored_anchor_record_that_is_wrong_raises_its_integrity_error(
     assert raised.value.anchor_key == key
 
 
-_DEFAULT_OPTIONS: dict[str, object] = {"format": "parquet", "bundle": False, "layout": "frame"}
-_SUM_OPTIONS = _DEFAULT_OPTIONS | {"groupby": {"by": ["time_period"], "op": "sum"}}
-
-
 async def test_records_held_only_under_the_older_prefixes_are_misses() -> None:
     """Each record decodes and names the pair it is read under, so only its prefix
     keeps it out."""
@@ -1191,87 +1186,3 @@ async def test_records_held_only_under_the_older_prefixes_are_misses() -> None:
 
     assert await store.get_mint_record(ref) is None
     assert await store.get_anchor_record(anchor.anchor_key) is None
-
-
-@dataclass(frozen=True)
-class _ExecutionRecord:
-    content: str
-
-
-@dataclass(frozen=True)
-class _Identity:
-    value: str
-
-    def canonical_string(self) -> str:
-        return self.value
-
-
-@dataclass(frozen=True)
-class _DerivedTrace:
-    """The attributes `build_recipe` reads off a toolkit verb's trace."""
-
-    execution_record: _ExecutionRecord
-    execution_identity: _Identity
-    frame_content_version: str = "cv_" + "0" * 32
-    upstream_trace: dict[str, object] = field(default_factory=dict)
-
-
-class _BucketRecordsMemoryTraces:
-    """Mint records from the bucket store, and derived traces from memory, where a
-    stand-in trace needs no codec."""
-
-    def __init__(self, bucket: GcsMaterialisationStore) -> None:
-        self.bucket = bucket
-        self.traces: dict[tuple[str, str], _DerivedTrace] = {}
-
-    async def get_trace(self, ref: FrameRef) -> _DerivedTrace | None:
-        return self.traces.get((ref.spec_id, ref.content_version))
-
-    async def get_mint_record(self, ref: FrameRef) -> MintRecord | None:
-        return await self.bucket.get_mint_record(ref)
-
-    def derive(self, root: FrameRef) -> FrameRef:
-        """A filter over `root`, its trace held, with the toolkit's pair hashes."""
-        content = json.dumps(
-            {
-                "frame_ref": root.model_dump(),
-                "identity_version": "ops1",
-                "parameters": {"predicates": []},
-                "verb": "filter",
-            },
-            separators=(",", ":"),
-            sort_keys=True,
-        )
-        identity = "0.3.0|1.0.0|0.2.0"
-        ref = FrameRef(
-            spec_id=f"ops_{hashlib.sha256(content.encode()).hexdigest()[:32]}",
-            content_version="ocv_"
-            + hashlib.sha256(f"{content}|{identity}".encode()).hexdigest()[:32],
-        )
-        self.traces[(ref.spec_id, ref.content_version)] = _DerivedTrace(
-            _ExecutionRecord(content), _Identity(identity)
-        )
-        return ref
-
-
-async def test_a_legacy_groupby_record_leaves_a_new_default_mints_recipe_unsummed() -> None:
-    """Before groupby sums had pairs of their own, a sum one StatVar contributed to was
-    recorded under the version's own pair. That pair now holds the unsummed canonical
-    frame, and the recipe of a frame built on it states the default mint's options."""
-    client = _FakeStorageClient()
-    bucket = GcsMaterialisationStore(bucket_name=_BUCKET, client=client)
-    root = _ref()
-    legacy = MintRecord(frame=root, dataset=root, options=_SUM_OPTIONS, stat_var_count=1)
-    client.objects[f"mints/v1/{root.spec_id}/{root.content_version}.json"] = encode_mint_record(
-        legacy
-    )
-    # A new default mint registers the canonical frame and writes its record.
-    await bucket.put(root, frame=_frame(), trace=_trace(root), writer="writer-1")
-    await bucket.put_mint_record(
-        MintRecord(frame=root, dataset=root, options=_DEFAULT_OPTIONS, stat_var_count=1)
-    )
-    store = _BucketRecordsMemoryTraces(bucket)
-
-    recipe = await build_recipe(store.derive(root), store=cast("Any", store))
-
-    assert [entry["options"] for entry in recipe["roots"]] == [_DEFAULT_OPTIONS]

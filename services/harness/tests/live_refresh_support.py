@@ -1,8 +1,7 @@
 """What the `harness.live_refresh` tests share: apis as a fake whose answers
 on the live-refresh routes are the ones apis recorded.
 
-`RecordedApis` extends `replay_support.FakeApis` (the publish door and versions
-route) with the component read, the recipe read, the frame refresh, the replay
+`RecordedApis` extends `replay_support.FakeApis` (the versions route) with the component read, the recipe read, the frame refresh, the replay
 lookup, and the render. Each answer is a response body of
 `packages/common/tests/fixtures/dfo_apis_live_refresh_wire_pairs.json`, with
 only the ids a scenario names put in. The recording holds no component read of a

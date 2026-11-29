@@ -95,8 +95,7 @@ An object under an older prefix (`frames/v5/`, `frames/v3/`, `frames/v2/`,
 `get_mint_record` and `get_anchor_record`, and `list_frames` leaves it out, as
 it would an object the lifecycle rule has deleted; the bucket's lifecycle rule
 deletes it on the schedule it deletes any object. A root whose mint record is
-held only under an older `mints/` prefix therefore has none, as one whose record was lost,
-and `data_mcp.mint_recovery` rebuilds it. A
+held only under an older `mints/` prefix therefore has none, as one whose record was lost. A
 deployment reads only its own prefix, so during a rollout a pair one
 deployment stores is a miss for a deployment on another prefix, never
 bytes it would decode with the wrong layout, and the caller re-runs the
@@ -288,8 +287,7 @@ def _with_party_kind_columns(frame: Frame) -> Frame:
     """`frame` with each flow party's `{role}_kind` column renamed `{role}_party_kind`.
 
     Serves frames minted before the rename, which the bucket keeps with no age rule: the
-    old column is an unknown role to `publish_body` and invisible to the party-kind
-    checks of the analysis verbs. A frame holding no such column is returned as is. The
+    old column is invisible to the party-kind checks of the analysis verbs. A frame holding no such column is returned as is. The
     rename keeps the column order derived from the role keys and every row where it
     was, since a party's kind follows from the party.
 

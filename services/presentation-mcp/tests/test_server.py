@@ -45,7 +45,6 @@ from common.materialisation import FrameRef, InMemoryMaterialisationStore, MintR
 from common.materialisation import content_version as content_version_module
 from common.mcp_telemetry import LOOPBACK_SCOPE_KEY
 from common.refusal import REFUSAL_META_KEY, internal_error_message, refusal_text
-from common.row_budget import RowBudgetExhausted
 from fastmcp import Client
 from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE, ResourceCSP
 from fastmcp.client.client import CallToolResult
@@ -2648,19 +2647,6 @@ _REFUSAL_SAMPLES: dict[str, tuple[str, Callable[[], Refusal | Awaitable[Refusal]
     "rendering-not-recorded": (
         "describe_frame",
         lambda: client_module._rendering_not_recorded("spec_1", "cv_1"),
-    ),
-    "publish-body": (
-        "write_component",
-        lambda: client_module._publish_body_refusal(
-            body_bytes=100, rows=10, ceiling=50, ceiling_kind="publish_body_bytes", what="gzip"
-        ),
-    ),
-    "publish-not-configured": ("write_component", lambda: client_module._PUBLISH_NOT_CONFIGURED),
-    "row-budget": (
-        "write_component",
-        lambda: client_module._row_budget_refusal(
-            RowBudgetExhausted(requested=10, free=1, max_rows=5)
-        ),
     ),
     "safety-net": ("describe_frame", _safety_net_refusal),
     "transport": (

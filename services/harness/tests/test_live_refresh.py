@@ -18,7 +18,6 @@ from common.apis_auth import ApisAuthError, IdTokenProvider
 from common.live_apis import LiveApisClient
 from common.materialisation import FrameRef, MintRecord
 from common.recipe import replay_key, root_identity
-from common.row_budget import RowBudget, row_budget
 from compiler.surface import ToolSurfaceUnavailableError
 from data_mcp.definition_store import (
     DefinitionStoreUnavailable,
@@ -45,7 +44,6 @@ from harness.settings import (
     LIVE_REFRESH_DEADLINE_MAX_S,
     Settings,
 )
-from presentation_mcp.client import PlatformAssembler
 
 from .live_refresh_support import (
     CARD,
@@ -115,7 +113,6 @@ class Replayer:
             Replayed(
                 frame=FrameRef(spec_id=REPLAYED[0], content_version=REPLAYED[1]),
                 recipe={},
-                newly_published=True,
             )
         ]
         self.entered = 0
@@ -153,14 +150,9 @@ def service_over(fake: RecordedApis, replayer: Replayer, **overrides: Any) -> Li
     async def no_tool(**_: Any) -> Any:
         raise AssertionError("the replayer double calls no tool")
 
-    async def no_publish(**_: Any) -> bool:
-        raise AssertionError("the replayer double publishes nothing")
-
     options: dict[str, Any] = {
         "apis": fake.client(),
         "call_tool": no_tool,
-        "publish": no_publish,
-        "row_budget": RowBudget(max_rows=1_000),
         "deadline_s": 30.0,
         "requests_per_s": 100.0,
         "burst": 100,
@@ -618,8 +610,8 @@ def kind_recipe(
     frame: Pair, *, content_version: str, stamp: str | None, keyed: bool = False
 ) -> dict[str, Any]:
     """A recipe of `frame` whose root records the kind columns and `stamp`, the stamp of
-    the kind file its mint read. `keyed` gives it the replay key a replay's publish
-    names it under (`common.recipe.build_recipe`), for a recipe a replay publishes."""
+    the kind file its mint read. `keyed` gives it the replay key the runner stores a
+    replay under (`common.recipe.replay_key`), for a recipe a replay gives."""
     recipe = recipe_of(frame)
     recipe["roots"][0] |= {
         "frame": frame_ref_for(
@@ -652,7 +644,6 @@ def replaying(apis: RecordedApis, recipe: dict[str, Any]) -> Replayer:
         Replayed(
             frame=FrameRef(spec_id=REPLAYED[0], content_version=REPLAYED[1]),
             recipe=recipe,
-            newly_published=True,
         ),
     )
 
@@ -820,10 +811,10 @@ def unavailable_definition() -> Iterator[SuspendingDefinitionStore]:
 
 
 def replayed_under(stamp: str, *, content_version: str = FIRST) -> dict[str, Any]:
-    """The recipe a replay of `recipe_of(STORED)` publishes when its flow root mints
+    """The recipe a replay of `recipe_of(STORED)` gives when its flow root mints
     `content_version` with party kinds under `stamp`: the root states its recorded
     options and the stamp its mint record holds, and the key names the stamp
-    (`common.recipe.build_recipe`)."""
+    (`common.recipe.replay_key`)."""
     root = MintRecord(
         frame=frame_ref_for(
             spec_id=SPEC,
@@ -887,7 +878,6 @@ async def test_a_replay_published_under_another_key_is_logged(
         Replayed(
             frame=FrameRef(spec_id=REPLAYED[0], content_version=REPLAYED[1]),
             recipe=published,
-            newly_published=True,
         ),
     )
     with caplog.at_level(logging.WARNING, logger="harness.live_refresh"):
@@ -916,7 +906,7 @@ async def test_a_replayed_card_is_rendered_on_the_new_frame(apis: RecordedApis) 
     assert replayer.surfaces == ["website"]
 
 
-@pytest.mark.parametrize("reason", ["mint_queued", "deadline", "row_budget", "busy"])
+@pytest.mark.parametrize("reason", ["mint_queued", "deadline", "busy"])
 async def test_a_replay_that_has_not_finished_answers_pending_with_its_wait(
     apis: RecordedApis, reason: Any
 ) -> None:
@@ -957,7 +947,6 @@ async def test_a_dataset_that_moves_under_a_replay_is_replayed_once_more_then_wa
     done = Replayed(
         frame=FrameRef(spec_id=REPLAYED[0], content_version=REPLAYED[1]),
         recipe={},
-        newly_published=True,
     )
     replayer = Replayer(apis, *[moved] * outcomes, done)
     async with client_of(service_over(apis, replayer)) as client:
@@ -1171,17 +1160,6 @@ async def test_concurrent_requests_for_one_card_share_one_replay(apis: RecordedA
 # --- the service built from settings --------------------------------------------
 
 
-async def test_the_served_refresh_has_a_row_budget_and_a_publisher_of_its_own() -> None:
-    service = build_live_refresh(settings=SETTINGS)
-    try:
-        assert service.row_budget is not row_budget()
-        assert service.row_budget.max_rows == SETTINGS.live_refresh_rows_in_flight_max
-        assert service.row_budget.max_rows < row_budget().max_rows
-        assert getattr(service.publish, "__self__", None).__class__ is PlatformAssembler
-    finally:
-        await service.aclose()
-
-
 async def test_on_cloud_run_both_dfo_apis_clients_share_one_id_token_provider(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1200,16 +1178,5 @@ async def test_on_cloud_run_both_dfo_apis_clients_share_one_id_token_provider(
         auth = service._apis._auth
         assert isinstance(auth, IdTokenProvider)
         assert auth.audience == "https://dfo-dev-apis-abc123.a.run.app"
-        assembler = getattr(service.publish, "__self__", None)
-        assert isinstance(assembler, PlatformAssembler)
-        assert str(assembler._client.base_url).rstrip("/") == (
-            "https://dfo-dev-apis-abc123.a.run.app"
-        )
-        assert assembler._auth is auth
     finally:
         await service.aclose()
-
-
-def test_a_refresh_row_budget_too_small_for_one_full_frame_fails_at_startup() -> None:
-    with pytest.raises(ValueError, match="LIVE_REFRESH_ROWS_IN_FLIGHT_MAX"):
-        build_live_refresh(settings=Settings(live_refresh_rows_in_flight_max=249_999))

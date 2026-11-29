@@ -2597,7 +2597,7 @@ def test_a_columns_only_pair_keeps_the_recorded_derivation(
     columns: tuple[str, ...], recorded: str
 ) -> None:
     """Recorded from the derivation before `frame_ref_for` took a groupby: stored
-    typed frames and `mint_recovery`'s matching of recorded selections depend on it."""
+    typed frames depend on it."""
     ref = frame_ref_for(spec_id=_SPEC_ID, content_version="cv_" + "2" * 32, columns=columns)
 
     assert ref == FrameRef(spec_id=_SPEC_ID, content_version=recorded)

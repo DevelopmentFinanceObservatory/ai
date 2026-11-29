@@ -465,8 +465,7 @@ async def _write_mint_record(record: MintRecord, *, deadline: CallDeadline | Non
 
     The store keeps the first record written under a pair, so this is safe on every
     mint. A write that runs out of deadline is logged and left, since the frame is
-    registered either way, the next mint of the pair writes the record again, and
-    `data_mcp.mint_recovery.recover_mint_record` covers a root that has none.
+    registered either way, and the next mint of the pair writes the record again.
     """
     write_deadline = deadline.reserving(_AFTER_WRITE_RESERVE_S) if deadline is not None else None
     try:
@@ -868,9 +867,7 @@ async def _parse_and_register(
     registered under its derived pair unchecked.
 
     The frame's trace keeps the mint's `options`, `stamp`, the stamp `ref` is named
-    under, and the digest `ref` is named by (`_named_digest`), so
-    `data_mcp.mint_recovery` can rebuild a derived pair from the held frame when its
-    mint record is missing.
+    under, and the digest `ref` is named by (`_named_digest`).
     """
     # `pyarrow.ArrowException` (a 2xx response whose body isn't a valid/complete Parquet
     # file) and `KeyError` (a Parquet file missing its `time_period` or `value` column,
