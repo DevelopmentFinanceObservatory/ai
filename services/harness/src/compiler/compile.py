@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import Any, Literal, NamedTuple
 
+from analysis_mcp.op_spec import PairingInvalidError
 from dfo_analysis_engine.place_type import type_column
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.rolling import (
@@ -2588,8 +2589,9 @@ class _Build:
         to a retrieval (`compiler.rolling.step_populations`). `None` when a
         step has no arguments, which an issue already explains, or, reported as
         `ROLLING_POPULATION_UNUSABLE`, when the chains keep no series of a
-        retrieval. An engine refusal to walk the steps (`AnalysisRefused`) or a
-        pairing that states no keys is the compiler's own fault, reported as
+        retrieval. An engine refusal to walk the steps (`AnalysisRefused`), a
+        pairing that states no keys, or an `on` that pairs no columns member by
+        member (`PairingInvalidError`) is the compiler's own fault, reported as
         `ROLLING_STEPS_REFUSED` on the plan's first rolling step.
         """
         if set(written) != set(self.order):
@@ -2631,9 +2633,9 @@ class _Build:
                 requirement_id=retrieve.requirement_id,
             )
             return None
-        except (AnalysisRefused, PairingKeysUnstatedError) as exc:
+        except (AnalysisRefused, PairingKeysUnstatedError, PairingInvalidError) as exc:
             # The compiler writes every argument the walk reads, the verb of every step
-            # included, so a refusal or an unstated pairing is its own fault, and no
+            # included, so a refusal or a bad pairing is its own fault, and no
             # revision of the plan repairs it. It names no retrieval, so the issue names
             # the first rolling step.
             logger.error("the engine refused the compiled rolling steps: %s", exc)

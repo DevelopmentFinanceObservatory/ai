@@ -96,6 +96,6 @@ dev = [
 analysis_mcp = { workspace = true }
 common = { workspace = true }
 data_mcp = { workspace = true }
-dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "85bbf0d8cf873ce3879a75fdc9ae8ca600e4a187", subdirectory = "packages/dfo-analysis-engine" }
-dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "78b20c7fa23bd3990c31481674596ec8db3913a0", subdirectory = "python/frame-grammar" }
+dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "3c016a5331f61dd402d74e001425e660bbaa5cb0", subdirectory = "packages/dfo-analysis-engine" }
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "a0871fc83a36ce937785354fafae7ea61cf9573f", subdirectory = "python/frame-grammar" }
 presentation_mcp = { workspace = true }

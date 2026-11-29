@@ -45,7 +45,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from analysis_mcp.op_spec import Verb, _pairing_mapping, compare_on
+from analysis_mcp.op_spec import Verb, compare_on, pairing_mapping
 from dfo_analysis_engine.rolling import anchor_populations, canonical_populations
 from dfo_frame_grammar import ANCHOR_RULE, shift_period
 from planner.plan import anchored_over, reached, rolling_groups
@@ -171,11 +171,17 @@ def _op_spec(tool: str, parameters: Mapping[str, Any]) -> dict[str, Any]:
     `operation`, so its call sends `sum_of` for a sum, and for a difference a
     `compare` whose `on` is turned to run from its right side
     (`analysis_mcp.op_spec.compare_op_spec`). Every other tool sends its own verb
-    with its parameters as written. Either tool's `on` given as a list of columns
-    both sides name alike pairs each column with itself, as its op-spec reads it."""
+    with its parameters as written. Either tool's `on` is read by the tool's own
+    rule (`analysis_mcp.op_spec.pairing_mapping`): a list of columns both sides
+    name alike pairs each column with itself.
+
+    Raises:
+        analysis_mcp.op_spec.PairingInvalidError: An `on` lists a column twice or
+            something other than a column name, or pairs two columns with one.
+    """
     fields = dict(parameters)
-    if isinstance(on := fields.get("on"), list):
-        fields["on"] = _pairing_mapping(on)
+    if (on := fields.get("on")) is not None:
+        fields["on"] = pairing_mapping(on)
     if tool != Verb.COMPARE:
         return {"verb": tool, "parameters": fields}
     operation = fields.pop("operation", "difference")
@@ -218,6 +224,8 @@ def step_populations(
             reads a retrieval that carries no place types.
         dfo_analysis_engine.refusal.AnalysisRefused: `op_spec_invalid`, for a predicate
             in `written` that is no object.
+        analysis_mcp.op_spec.PairingInvalidError: A paired step's `on` in `written`
+            pairs no columns member by member (`_op_spec`).
     """
     index = {step_id: position for position, step_id in enumerate(roots)}
 

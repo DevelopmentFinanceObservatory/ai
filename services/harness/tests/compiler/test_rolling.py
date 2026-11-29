@@ -13,7 +13,13 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from analysis_mcp.op_spec import FilterOpSpec, GrowthOpSpec, RankOpSpec, with_anchor_key
+from analysis_mcp.op_spec import (
+    FilterOpSpec,
+    GrowthOpSpec,
+    PairingInvalidError,
+    RankOpSpec,
+    with_anchor_key,
+)
 from analysis_mcp.server import mcp as analysis_mcp
 from compiler import rolling as compiler_rolling
 from compiler.capabilities import CAPABILITIES, schema_drift
@@ -1066,21 +1072,32 @@ def test_a_walk_the_engine_refuses_leaves_no_population(
     assert result.workflow is None
 
 
-def test_a_pairing_that_states_no_keys_leaves_no_population(
+@pytest.mark.parametrize(
+    ("seam", "error"),
+    [
+        ("anchor_populations", PairingKeysUnstatedError()),
+        ("_op_spec", PairingInvalidError("on names a column twice")),
+    ],
+    ids=["keys-unstated", "pairing-invalid"],
+)
+def test_a_pairing_the_walk_cannot_read_leaves_no_population(
     build: Compile,
     decision: DecisionFactory,
     requirement: RequirementFactory,
     wide_source: SourceFactory,
     monkeypatch: pytest.MonkeyPatch,
+    seam: str,
+    error: Exception,
 ) -> None:
-    """A pairing the engine cannot key is reported on the plan's first rolling step
-    as a population the compiler cannot state, and compiles no workflow."""
+    """A pairing the engine cannot key, or an `on` that pairs no columns member by
+    member, is reported on the plan's first rolling step as a population the
+    compiler cannot state, and compiles no workflow."""
 
-    def unstated(*args: Any, **kwargs: Any) -> Any:
+    def unreadable(*args: Any, **kwargs: Any) -> Any:
         del args, kwargs
-        raise PairingKeysUnstatedError
+        raise error
 
-    monkeypatch.setattr(compiler_rolling, "anchor_populations", unstated)
+    monkeypatch.setattr(compiler_rolling, seam, unreadable)
     newest_req, newest = _newest_year_pair()
 
     result = build(
@@ -1518,13 +1535,21 @@ def test_a_rolling_step_over_a_pairing_keys_it_as_the_tool_reads_on(
 
 
 @pytest.mark.parametrize(
-    "on", [["recipient", "recipient"], [{"a": "b"}]], ids=["repeated", "not-a-column"]
+    ("tool", "on"),
+    [
+        ("sum_of", ["recipient", "recipient"]),
+        ("sum_of", [{"a": "b"}]),
+        ("sum_of", {"recipient": "place", "donor": "place"}),
+        ("compare", {"recipient": "place", "donor": "place"}),
+    ],
+    ids=["repeated", "not-a-column", "sum-of-two-to-one", "compare-two-to-one"],
 )
-def test_a_pairing_on_a_repeated_or_non_column_is_refused_as_the_tool_refuses_it(
-    on: list[Any],
+def test_a_pairing_of_no_columns_member_by_member_is_refused_as_the_tool_refuses_it(
+    tool: str, on: object
 ) -> None:
-    """A list `on` is read by the tool's own rule (`analysis_mcp.op_spec`), so a
-    column named twice or a list item that is no column name is refused, not
-    collapsed into a key map or left to fail on an unhashable item."""
-    with pytest.raises(ValueError, match="on "):
-        compiler_rolling._op_spec("sum_of", {"on": on})
+    """`on` is read by the tool's own rule (`analysis_mcp.op_spec.pairing_mapping`),
+    so a column named twice, a list item that is no column name, or two columns
+    paired with one is refused, not collapsed into a key map or left to fail on an
+    unhashable item."""
+    with pytest.raises(PairingInvalidError):
+        compiler_rolling._op_spec(tool, {"on": on})
