@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 
-from common.held_back import HeldBack, served_window
+from common.held_back import last_complete_year, served_window
 from common.materialisation import FrameRef
 from common.next_moves import FrameFacts, RoleFacts
 from common.place_type import TYPED_ROLES, role_columns
@@ -118,7 +118,9 @@ def _years(manifest: Manifest, *, calendar_years: bool) -> tuple[str | None, str
     incomplete = _incomplete_starts(manifest.incomplete_after)
     if incomplete is None:
         return None, None
-    last = _last_complete_year(end, coverage.held_back, incomplete)
+    # A held-back run counts whether the read served it or left it out.
+    runs = [(run.start_year, run.end_year) for run in coverage.held_back]
+    last = last_complete_year(end, [*runs, *((year, end) for year in incomplete)])
     if last < start:
         return None, None
     return str(start), str(last)
@@ -146,17 +148,6 @@ def _incomplete_starts(entries: Sequence[IncompleteAfter]) -> list[int] | None:
             return None
         starts.append(int(period))
     return starts
-
-
-def _last_complete_year(end: int, runs: Sequence[HeldBack], incomplete: Sequence[int]) -> int:
-    """The last year at or before `end` that no held-back run, served or left out, and
-    no partial or projected group of rows reaches."""
-    spans = [(run.start_year, run.end_year) for run in runs]
-    spans += [(year, end) for year in incomplete]
-    year = end
-    while (covering := next((lo for lo, hi in spans if lo <= year <= hi), None)) is not None:
-        year = covering - 1
-    return year
 
 
 def _units(

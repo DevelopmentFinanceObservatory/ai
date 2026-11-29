@@ -30,6 +30,11 @@ A summary past the rule's byte ceiling states its header alone, with
 `detail_omitted`; `VerbSummary.result` is then `None`, and the digest states the
 header and points to the frame.
 
+`move_facts` keeps the one move fact the `Next:` line reads
+(`dfo_analysis_engine.engine.move_facts.MoveFacts` in dfo-apis): `periods.complete_through`,
+the last period no root of the result serves partly reported or projected. dfo-apis
+states it optionally, and one in a shape outside the contract reads as absent.
+
 A `compare` or `sum_of` with `on` gives its result in the paired form
 (`dfo_analysis_engine.engine.paired.PairedResult`), which `PairedFacts` reads in
 place of the verb's own facts, chosen by the `on` its parameters state.
@@ -76,6 +81,7 @@ from pydantic import (
     Strict,
     ValidationError,
     ValidationInfo,
+    ValidatorFunctionWrapHandler,
     create_model,
     field_validator,
     model_validator,
@@ -1249,6 +1255,20 @@ class Rolling(BaseModel):
     unconfirmed: tuple[FrameRef, ...] = ()
 
 
+class SummaryPeriods(_Facts):
+    """The periods a result holds, of which the summary keeps `complete_through`, the
+    last one no root serves partly reported or projected. `None` leaves no period
+    complete."""
+
+    complete_through: str | None = None
+
+
+class SummaryMoveFacts(_Facts):
+    """The move facts over a result frame that its `Next:` line reads."""
+
+    periods: SummaryPeriods
+
+
 class VerbSummary(BaseModel):
     """A verb call's summary, from which its digest and its `VerbResult` are built.
 
@@ -1263,7 +1283,8 @@ class VerbSummary(BaseModel):
     the result carries none. `rolling` is the latest year the call's relative periods
     were filled from, which the answer states beside the summary, `None` for a call
     with none. `stat_vars_summed` is each dataset version the call read summed over
-    its StatVars, which the answer also states beside the summary.
+    its StatVars, which the answer also states beside the summary. `move_facts` is
+    `None` when dfo-apis states none.
     """
 
     model_config = ConfigDict(extra="ignore", frozen=True, arbitrary_types_allowed=True)
@@ -1291,6 +1312,20 @@ class VerbSummary(BaseModel):
     exclusion_counts: tuple[ExclusionCount, ...] | None = None
     rolling: Rolling | None = None
     stat_vars_summed: tuple[StatVarsSummed, ...] = ()
+    move_facts: SummaryMoveFacts | None = None
+
+    @field_validator("move_facts", mode="wrap")
+    @classmethod
+    def _malformed_move_facts_are_absent(
+        cls, value: object, handler: ValidatorFunctionWrapHandler
+    ) -> SummaryMoveFacts | None:
+        # The facts only order and fill the `Next:` line, so a shape outside the
+        # contract leaves the line without them and the call answers as before.
+        try:
+            return handler(value)
+        except ValidationError:
+            logger.warning("dfo-apis stated move_facts outside the contract; read as absent")
+            return None
 
     @property
     def minimal_header(self) -> bool:

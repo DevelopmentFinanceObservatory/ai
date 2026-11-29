@@ -4,6 +4,7 @@ states whole."""
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, get_args
 
@@ -25,6 +26,8 @@ _PARAMETERS = {
     "aggregate": {"aggregation": "sum"},
 }
 _SPAN = {"kind": "interval", "start": "2019", "end": "2021", "contiguous": True}
+# A `complete_through` after every period the cases hold, so each of their years counts.
+_ALL_COMPLETE = "2030"
 
 
 def _summary(
@@ -37,9 +40,14 @@ def _summary(
     derived: dict[str, Any] | None = None,
     time: dict[str, Any] | None = None,
     stat_vars: int = 1,
+    complete_through: str | None = _ALL_COMPLETE,
 ) -> VerbSummary:
+    """A summary of `verb`, with move facts stating `complete_through`, or none when it
+    is `None`, as a dfo-apis without move facts answers."""
+    move_facts = {} if complete_through is None else {"move_facts": _move_facts(complete_through)}
     return VerbSummary.parse(
         {
+            **move_facts,
             "verb": verb,
             "spec_id": "ops_" + "a" * 32,
             "content_version": "ocv_" + "b" * 32,
@@ -54,6 +62,19 @@ def _summary(
             "result": result,
         }
     )
+
+
+def _move_facts(complete_through: str | None) -> dict[str, Any]:
+    """Move facts as dfo-apis states them, with the periods' other fields beside."""
+    return {
+        "rows": 4,
+        "periods": {
+            "count": 2,
+            "first": "2020",
+            "last": "2021",
+            "complete_through": complete_through,
+        },
+    }
 
 
 def _two_sided(**fields: Any) -> dict[str, Any]:
@@ -171,7 +192,7 @@ CASES = {
         ),
         ["compare", "filter", "write_component"],
     ),
-    "per-period rank offers no growth": (
+    "per-period rank gives absolute growth only": (
         _summary(
             "rank",
             _rank(
@@ -182,7 +203,7 @@ CASES = {
             rows=4,
             role_keys=("donor",),
         ),
-        ["compare", "filter", "write_component"],
+        ["growth", "compare", "filter", "write_component"],
     ),
     "collapsing rank over a span gives no growth and no rank": (
         _summary(
@@ -198,7 +219,7 @@ CASES = {
         ),
         ["aggregate", "compare", "share_of", "filter", "write_component"],
     ),
-    "rank over one year offers no rank": (
+    "rank over one year offers rank on that year": (
         _summary(
             "rank",
             _rank(
@@ -209,7 +230,7 @@ CASES = {
             rows=2,
             role_keys=("donor",),
         ),
-        ["aggregate", "compare", "share_of", "filter", "write_component"],
+        ["rank", "aggregate", "compare", "share_of", "filter", "write_component"],
     ),
     # The engine refuses `place_levels_mixed` on two parties without their kind column,
     # and so an aggregate across them; one year leaves nothing else to aggregate across.
@@ -254,13 +275,36 @@ CASES = {
         ),
         ["compare", "filter", "write_component"],
     ),
-    "aggregate by time offers no growth over its years": (
+    "aggregate by time offers growth over its years": (
         _summary(
             "aggregate",
             _aggregate(_donors(["a", "b"], ["2020", "2021"])),
             rows=4,
             role_keys=("donor",),
             parameters={"aggregation": "sum", "group_by": ["donor", "time_period"]},
+        ),
+        ["rank", "growth", "aggregate", "compare", "share_of", "filter", "write_component"],
+    ),
+    # 2021 is partly reported, so the rank ends in 2020 and one complete year grows nothing.
+    "aggregate by time complete through its first year ranks on that year": (
+        _summary(
+            "aggregate",
+            _aggregate(_donors(["a", "b"], ["2020", "2021"])),
+            rows=4,
+            role_keys=("donor",),
+            parameters={"aggregation": "sum", "group_by": ["donor", "time_period"]},
+            complete_through="2020",
+        ),
+        ["rank", "aggregate", "compare", "share_of", "filter", "write_component"],
+    ),
+    "aggregate by time with no move facts names no year": (
+        _summary(
+            "aggregate",
+            _aggregate(_donors(["a", "b"], ["2020", "2021"])),
+            rows=4,
+            role_keys=("donor",),
+            parameters={"aggregation": "sum", "group_by": ["donor", "time_period"]},
+            complete_through=None,
         ),
         ["aggregate", "compare", "share_of", "filter", "write_component"],
     ),
@@ -400,19 +444,59 @@ def test_each_verbs_result_frame_admits_the_moves_its_facts_settle(
     assert [move.verb for move in valid_moves(output_shape(summary))] == verbs
 
 
-@pytest.mark.parametrize(("summary", "verbs"), CASES.values(), ids=CASES.keys())
-def test_no_result_ends_a_call_in_a_year_it_cannot_vouch_for(
-    summary: VerbSummary, verbs: list[str]
+def test_a_per_period_rank_grows_by_absolute_change() -> None:
+    summary, _ = CASES["per-period rank gives absolute growth only"]
+    facts = replace(output_shape(summary), facets_uniform=True)
+    assert facts.ordinal is True
+    [growth] = [move for move in valid_moves(facts) if move.verb == "growth"]
+    assert growth.arguments is not None
+    assert growth.arguments["change"] == "absolute"
+    assert (growth.arguments["window_start"], growth.arguments["window_end"]) == ("2020", "2021")
+
+
+@pytest.mark.parametrize(
+    ("complete_through", "years"),
+    [
+        (_ALL_COMPLETE, ("2020", "2021")),
+        ("2021", ("2020", "2021")),
+        ("2020", ("2020", "2020")),
+        ("2019", (None, None)),
+        ("2021-06", (None, None)),
+        (None, (None, None)),
+    ],
+    ids=["after", "on-the-last", "before-the-last", "before-the-first", "finer-grain", "absent"],
+)
+def test_the_last_year_ends_where_dfo_apis_states_the_periods_complete(
+    complete_through: str | None, years: tuple[str | None, str | None]
 ) -> None:
-    # A summary states no held-back run or partial period, so no year is known complete.
+    summary = _summary(
+        "aggregate",
+        _aggregate(_donors(["a", "b"], ["2020", "2021"])),
+        rows=4,
+        role_keys=("donor",),
+        parameters={"aggregation": "sum", "group_by": ["donor", "time_period"]},
+        complete_through=complete_through,
+    )
     facts = output_shape(summary)
-    assert (facts.first_year, facts.last_year) == (None, None)
-    assert not [move for move in valid_moves(facts) if move.complete]
+    assert (facts.first_year, facts.last_year) == years
+    assert facts.period_count == 2
 
 
-def test_a_per_period_result_counts_its_periods() -> None:
-    summary, _ = CASES["aggregate by time offers no growth over its years"]
-    assert output_shape(summary).period_count == 2
+def test_stated_move_facts_with_no_complete_period_name_no_year() -> None:
+    summary, _ = CASES["aggregate by time offers growth over its years"]
+    stated = summary.model_copy(update={"move_facts": None})
+    parsed = type(summary).parse(
+        {**summary.model_dump(mode="json"), "move_facts": _move_facts(None)}
+    )
+    assert output_shape(stated).last_year is None
+    assert parsed.move_facts is not None
+    assert output_shape(parsed).last_year is None
+
+
+def test_move_facts_outside_the_contract_read_as_absent() -> None:
+    summary, _ = CASES["aggregate by time offers growth over its years"]
+    parsed = type(summary).parse({**summary.model_dump(mode="json"), "move_facts": {"periods": 3}})
+    assert parsed.move_facts is None
 
 
 def test_a_limited_per_period_rank_keeps_measured_values() -> None:
@@ -431,10 +515,17 @@ def test_every_result_facts_class_has_an_output_shape(facts: type) -> None:
     assert facts in _SHAPES
 
 
+def test_a_rank_result_offers_a_complete_call() -> None:
+    summary, _ = CASES["rank over one year offers rank on that year"]
+    moves = valid_moves(output_shape(summary))
+    assert moves[0].verb == "rank"
+    assert moves[0].complete
+
+
 def test_share_and_ratio_results_are_dimensionless() -> None:
     share, _ = CASES["share_of over years offers growth and no sums"]
     growth, _ = CASES["relative growth gives no growth, rank or sums"]
-    aggregate, _ = CASES["aggregate by time offers no growth over its years"]
+    aggregate, _ = CASES["aggregate by time offers growth over its years"]
     assert output_shape(share).dimensionless is True
     assert output_shape(growth).dimensionless is True  # a relative rate
     assert output_shape(aggregate).dimensionless is False
