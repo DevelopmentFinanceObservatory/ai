@@ -1129,7 +1129,7 @@
                   },
                   {
                     "additionalProperties": false,
-                    "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, left then right,\neach flat or pairing. `keys` maps each key column of the left side's frame\nto the right side's column holding the same entities, as the verb's own\narguments state them.",
+                    "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`, `compare` or `sum_of` with `on`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, `frame_ref` side\nfirst, each flat or pairing. `keys` maps each key column of the `frame_ref`\nside's frame to the other side's column holding the same entities, as the\nverb's own arguments state them. A `compare`'s `on` runs the other way, so\nits keys are `on` turned.",
                     "properties": {
                       "keys": {
                         "additionalProperties": {
@@ -1587,7 +1587,7 @@
                   },
                   {
                     "additionalProperties": false,
-                    "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, left then right,\neach flat or pairing. `keys` maps each key column of the left side's frame\nto the right side's column holding the same entities, as the verb's own\narguments state them.",
+                    "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`, `compare` or `sum_of` with `on`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, `frame_ref` side\nfirst, each flat or pairing. `keys` maps each key column of the `frame_ref`\nside's frame to the other side's column holding the same entities, as the\nverb's own arguments state them. A `compare`'s `on` runs the other way, so\nits keys are `on` turned.",
                     "properties": {
                       "keys": {
                         "additionalProperties": {
@@ -3132,7 +3132,7 @@
                   },
                   {
                     "additionalProperties": false,
-                    "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, left then right,\neach flat or pairing. `keys` maps each key column of the left side's frame\nto the right side's column holding the same entities, as the verb's own\narguments state them.",
+                    "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`, `compare` or `sum_of` with `on`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, `frame_ref` side\nfirst, each flat or pairing. `keys` maps each key column of the `frame_ref`\nside's frame to the other side's column holding the same entities, as the\nverb's own arguments state them. A `compare`'s `on` runs the other way, so\nits keys are `on` turned.",
                     "properties": {
                       "keys": {
                         "additionalProperties": {
@@ -3692,7 +3692,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, left then right,\neach flat or pairing. `keys` maps each key column of the left side's frame\nto the right side's column holding the same entities, as the verb's own\narguments state them.",
+                "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`, `compare` or `sum_of` with `on`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, `frame_ref` side\nfirst, each flat or pairing. `keys` maps each key column of the `frame_ref`\nside's frame to the other side's column holding the same entities, as the\nverb's own arguments state them. A `compare`'s `on` runs the other way, so\nits keys are `on` turned.",
                 "properties": {
                   "keys": {
                     "additionalProperties": {

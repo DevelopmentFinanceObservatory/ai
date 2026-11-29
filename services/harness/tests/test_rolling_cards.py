@@ -1051,11 +1051,13 @@ async def test_a_card_on_a_tree_the_engine_cannot_walk_is_withheld(
         return anchor_populations(broken, *args, **kwargs)
 
     monkeypatch.setattr(rolling_cards, "anchor_populations", unwalkable)
-    cards = RollingCards(replay=Replays(scene))
+    replays = Replays(scene)
+    cards = RollingCards(replay=replays)
 
     with pytest.raises(CardWithheld) as withheld:
         await _admit(cards, _card(ref.model_dump(), select={"reporter": FRANCE}))
     assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+    assert replays.populations == []
 
 
 async def test_only_the_most_recently_used_replays_are_remembered(

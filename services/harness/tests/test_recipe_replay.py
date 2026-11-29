@@ -613,6 +613,7 @@ async def test_a_rolling_side_its_op_spec_leaves_out_is_read_for_its_period(
     parameters = stored["tree"]["op_spec"]["parameters"]
     assert "frame_ref" not in parameters
     assert "right_frame_ref" not in parameters
+    assert "right_frame_ref" in stored["tree"]["inputs"]
     scene.dataset.move(SECOND_VALUES)
 
     replayed = await scene.replay(stored)
@@ -638,15 +639,20 @@ async def test_the_anchor_roots_a_recipe_names_are_the_roots_its_period_is_read_
     assert sorted(read) == sorted([SPEC, _BESIDE])
 
 
-async def test_a_stored_tree_the_engine_cannot_walk_is_refused_at_the_anchor(
-    scene: Scene,
+@pytest.mark.parametrize("anchored", [False, True], ids=["walked", "anchor-roots"])
+async def test_a_stored_tree_with_a_predicate_that_is_no_object_is_refused_at_the_anchor(
+    scene: Scene, anchored: bool
 ) -> None:
-    """A filter predicate that is no object stops the walk for the period's roots
-    (`dfo_analysis_engine.rolling.rolling_roots`), and the replay is refused with the
-    engine's code before any tool is called."""
+    """Every walk of the tree reads a predicate as an object, so the replay is refused
+    `op_spec_invalid` before any tool is called, whether the period's roots are walked
+    for (`dfo_analysis_engine.rolling.rolling_roots`) or named by `anchor_roots`."""
     _, recipe = await scene.rolling_beside_fixed()
     broken = copy.deepcopy(recipe)
     broken["tree"]["inputs"]["frame_ref"]["op_spec"]["parameters"]["predicates"] = ["2021"]
+    if anchored:
+        broken["tree"]["anchor_roots"] = [
+            {"frame": root["frame"], "root": index} for index, root in enumerate(recipe["roots"])
+        ]
 
     refused = await scene.replay(broken)
 

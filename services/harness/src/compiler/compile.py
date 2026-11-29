@@ -2580,9 +2580,11 @@ class _Build:
         The steps that stand on one newest period carry one population: one
         entry for each chain from a terminal step, through one of them, down
         to a retrieval (`compiler.rolling.step_populations`). `None` when a
-        step has no arguments, which an issue already explains, or when the
-        chains keep no series of a retrieval, reported as
-        `ROLLING_POPULATION_UNUSABLE`.
+        step has no arguments, which an issue already explains, or, reported as
+        `ROLLING_POPULATION_UNUSABLE`, when the chains keep no series of a
+        retrieval or the engine refuses to walk the steps (`AnalysisRefused`),
+        which names the compiler's own arguments and so the plan's first rolling
+        step.
         """
         if set(written) != set(self.order):
             return None

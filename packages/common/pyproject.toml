@@ -7,9 +7,9 @@ dependencies = [
     # The frame grammar `common.materialisation` stores and names frames by
     # (`Frame`, `frame_sha256`, `mint_content_version`).
     "dfo-spec-kit-frame-grammar",
-    # The pure modules of dfo-apis' analysis engine: rolling populations, place
-    # types, time grains, hashed fields and unit refs. Its spec-kit sources pin
-    # the services' spec-kit rev, or `uv lock` refuses the two URLs.
+    # dfo-apis' analysis engine: `common` imports its `rolling` and `place_type`.
+    # Its spec-kit sources pin the services' spec-kit rev, or `uv lock` refuses
+    # the two URLs.
     "dfo-analysis-engine",
     "fastmcp>=4.1.2,<5",
     "pydantic-settings>=2.0",
