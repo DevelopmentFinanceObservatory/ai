@@ -88,7 +88,7 @@ DATASETS_CAPABILITIES = GATED_PREFIXES[DATASETS_PREFIX]
 # from, as apis' capabilities document names it.
 RUNNER_EXECUTION_IDENTITY = {
     "engine_version": "0.9.1",
-    "frame_grammar_version": "1.2.0",
+    "frame_grammar_version": "1.3.0",
     "reduction_policy_version": "0.2.0",
 }
 

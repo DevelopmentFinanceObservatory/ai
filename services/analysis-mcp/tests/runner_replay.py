@@ -14,10 +14,12 @@ run_analysis` and its door's refusal bodies) over the frames these tests seed,
 under the pairs they seed them at. To record new ones, run the tests with
 `RUNNER_RECORD=<path>`: each request with no recorded answer is written there
 with the frames its roots name, as base64 Parquet under the root's pair and the
-columns it is read with, and answers
-409 `unrecorded`. Compute the answers in a dfo-apis checkout over that file, merge them
-into `fixtures/runner_replies.json`, and run again until no request is
-written.
+columns it is read with, and answers 409 `unrecorded`. `runner_record/record.py`
+drives those runs and computes the answers in a dfo-apis checkout.
+
+A replies file holds only what dfo-apis answered, under `recorded_with`: the
+dfo-apis commit the answers came from and the spec-kit commit that commit pins.
+No reply is edited by hand.
 """
 
 from __future__ import annotations
@@ -42,6 +44,9 @@ from dfo_frame_grammar import Frame, canonical_frame_bytes
 
 REPLIES_PATH = Path(__file__).resolve().parent / "fixtures" / "runner_replies.json"
 RUNNER_URL = "http://runner.test"
+# The member of a replies file naming the revisions its replies were recorded at
+# (`runner_record/record.py` writes it); no request key takes this form.
+RECORDED_WITH = "recorded_with"
 
 
 def request_key(path: str, body: object) -> str:
@@ -54,10 +59,13 @@ def read_key(path: str, query: str) -> str:
     return f"GET {path}?{query}"
 
 
-def _replies(path: Path) -> dict[str, Any]:
+def recorded_replies(path: Path = REPLIES_PATH) -> dict[str, Any]:
+    """The replies recorded at `path`, by request key, without `recorded_with`."""
     if not path.exists():
         return {}
-    return json.loads(path.read_text())
+    replies = json.loads(path.read_text())
+    replies.pop(RECORDED_WITH, None)
+    return replies
 
 
 def _roots(body: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
@@ -147,7 +155,7 @@ class ReplayedRunner:
     caller retries."""
 
     def __init__(self, replies_path: Path = REPLIES_PATH) -> None:
-        self.replies = _replies(replies_path)
+        self.replies = recorded_replies(replies_path)
         self.requests: list[dict[str, Any]] = []
         self.node_reads: list[list[str]] = []
         self.stored: dict[str, tuple[str, str]] = {}
