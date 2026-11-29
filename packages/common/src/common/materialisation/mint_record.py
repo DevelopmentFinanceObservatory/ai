@@ -32,7 +32,9 @@ A record holds:
   `by` sorted, and a replay sends it as recorded. The pair is named with `by` sorted
   (`frame_ref_for`), and a mint's artifact is matched to its options under the same
   normal form (`data_mcp.frame_materialisation.select_requested_artifact`), so the
-  order of `by` never decides which frame a mint reads.
+  order of `by` never decides which frame a mint reads. The digest may name an
+  artifact rendered under another order of the same `by`, since the pair lists one
+  artifact per order.
 - `scope`: the mint request's `scope` as `get_data` sent it. `dataset.spec_id`
   is the identity apis served after applying it, and each scope member
   replaces a whole member of the identity, so sending the same scope with

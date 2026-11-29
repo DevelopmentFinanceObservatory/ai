@@ -106,6 +106,10 @@ Environment, and `just ENV=dfo-prod handoff ai` for `production`. The
 script also sets the deployment branch policy. The values stay reproducible
 and the Environment has one writer.
 
+## Recipe schema version
+
+A stored recipe replays only at `schema_version` 2. Live refresh of a card on an older recipe answers 503 `recipe_not_migrated`. The order of the release, the dfo-apis release that writes version 2, and its sweep is in dfo-apis's `deploy/README.md`.
+
 ## GCP prerequisites (infra)
 
 Before the first real deploy, infra needs to set up, per environment:

@@ -151,6 +151,10 @@ _PENDING_MESSAGE = (
     "The latest period of the series this card shows could not be worked out in time. "
     "Asking again shortly may work."
 )
+_NOT_MIGRATED_MESSAGE = (
+    "The latest period of the series this card shows could not be worked out yet. "
+    "An operator step on the data service clears it."
+)
 _REFUSED_MESSAGE = (
     "The latest period of the series this card shows could not be worked out, so the "
     "card was not drawn."
@@ -876,8 +880,12 @@ class RollingCards:
                 held_for_s=outcome.retry_after_s,
             )
         if isinstance(outcome, Refused) and outcome.code == "recipe_not_migrated":
-            # dfo-apis' recipe migration clears it, so the card is held as a wait.
-            raise _withheld(HarnessCode.ROLLING_REPLAY_PENDING, _PENDING_MESSAGE, outcome)
+            # An operator settles the row on dfo-apis, so the card is held as a wait.
+            raise _withheld(
+                HarnessCode.ROLLING_REPLAY_PENDING,
+                _NOT_MIGRATED_MESSAGE,
+                f"recipe_not_migrated for {frame.ref.spec_id} at {frame.ref.content_version}",
+            )
         if isinstance(outcome, Refused):
             raise _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, outcome)
         return outcome.frame
