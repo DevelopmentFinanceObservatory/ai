@@ -268,7 +268,7 @@ _DCID_UGANDA = {"entities": {"destination": ["dcid:country/UGA"], "origin": ["dc
 
 
 @pytest.mark.parametrize(
-    ("base", "served", "spec_id", "scope"),
+    ("base", "served", "spec_id", "scope", "drawn"),
     [
         (
             _BASE_IDENTITY,
@@ -283,13 +283,15 @@ _DCID_UGANDA = {"entities": {"destination": ["dcid:country/UGA"], "origin": ["dc
                 **_DCID_UGANDA,
                 "window": {"kind": "range", "start_year": 2010, "end_year": 2024},
             },
+            {},
         ),
-        (_BASE_IDENTITY, {**_BASE_IDENTITY, "stat_var": "dcid:Other"}, _SPEC, None),
+        (_BASE_IDENTITY, {**_BASE_IDENTITY, "stat_var": "dcid:Other"}, _SPEC, None, {}),
         (
             _KENYA_OPEN_ORIGIN,
             _BASE_IDENTITY,
             _BASE,
             {"entities": {"destination": ["dcid:country/KEN"], "origin": ["dcid:country/FRA"]}},
+            {},
         ),
         (
             {**_BASE_IDENTITY, "entities": {}, "open_roles": ["origin", "destination"]},
@@ -300,6 +302,7 @@ _DCID_UGANDA = {"entities": {"destination": ["dcid:country/UGA"], "origin": ["dc
             },
             _BASE,
             {"entities": {"origin": ["dcid:country/FRA"]}},
+            {},
         ),
         (
             {**_KENYA_OPEN_ORIGIN, "entities": {"debtor": ["country/KEN"]}},
@@ -309,12 +312,14 @@ _DCID_UGANDA = {"entities": {"destination": ["dcid:country/UGA"], "origin": ["dc
             },
             _BASE,
             {"entities": {"debtor": ["dcid:country/KEN"], "creditor": ["dcid:country/CHN"]}},
+            {},
         ),
         (
             _KENYA_OPEN_ORIGIN,
             {**_BASE_IDENTITY, "entities": {"destination": ["country/UGA"]}},
             _SPEC,
             None,
+            {},
         ),
         (
             _IN_USD,
@@ -325,8 +330,20 @@ _DCID_UGANDA = {"entities": {"destination": ["dcid:country/UGA"], "origin": ["dc
             },
             _BASE,
             _DCID_UGANDA,
+            {"provenance": "dcid:CRS", "unit": "dcid:USD"},
         ),
-        (_IN_USD, {**_BASE_IDENTITY, "entities": _UGANDA}, _SPEC, None),
+        (
+            _IN_USD,
+            {
+                **_BASE_IDENTITY,
+                "entities": _UGANDA,
+                "facets": {**_USD, "provenance": {"state": "value", "ref": "dcid:CRS"}},
+            },
+            _SPEC,
+            None,
+            {"unit": "dcid:USD"},
+        ),
+        (_IN_USD, {**_BASE_IDENTITY, "entities": _UGANDA}, _SPEC, None, {}),
         (
             _BASE_IDENTITY,
             {
@@ -335,6 +352,7 @@ _DCID_UGANDA = {"entities": {"destination": ["dcid:country/UGA"], "origin": ["dc
             },
             _SPEC,
             None,
+            {},
         ),
     ],
     ids=[
@@ -345,25 +363,34 @@ _DCID_UGANDA = {"entities": {"destination": ["dcid:country/UGA"], "origin": ["dc
         "a-caller-spelled-role-closes-its-axis",
         "an-open-role-the-places-leave-open-is-dropped",
         "facets-bound-by-ref",
+        "a-facet-the-drawn-facets-leave-unbound",
         "a-facet-of-the-block-dropped",
         "a-facet-bound-otherwise",
     ],
 )
 def test_a_card_on_a_scoped_retrieval_reads_its_block_with_the_scope(
-    base: dict[str, Any], served: dict[str, Any], spec_id: str, scope: dict[str, Any] | None
+    base: dict[str, Any],
+    served: dict[str, Any],
+    spec_id: str,
+    scope: dict[str, Any] | None,
+    drawn: dict[str, str],
 ) -> None:
     """A retrieval served under its own spec reads back as the Search block it
     scoped, with the places and window it changed, as the datasets API
     applies a scope: places close the block's open roles on the axes they
     bind, and a fetch binding the card's drawn facets by ref binds the
-    block's own alike. One that differs from every block elsewhere reads its
-    own spec."""
+    block's own alike. A facet the served fetch bound beyond the block's
+    that the card's drawn facets (`drawn`, every series' coordinates) do not
+    bind matches no block, since a later fetch would leave it unbound. One
+    that differs from every block elsewhere reads its own spec."""
     lineage = _lineage((_SPEC, _CV))
     (member,) = lineage.lineage
     member.manifest["definition"]["identity"] = served
     blocks = {_BASE: {"definition": {"spec_id": _BASE, "identity": base}}}
 
-    card = unit_card(_component(), lineage, blocks)
+    component = {**_component(), "fact_summary": {"series": [{"coordinates": drawn}]}}
+
+    card = unit_card(component, lineage, blocks)
 
     assert card is not None
     assert (card.spec_id, card.scope) == (spec_id, scope)
@@ -771,7 +798,7 @@ def test_a_slot_that_is_no_mapping_reads_as_any_other_slot() -> None:
     base = {**_BASE_IDENTITY, "slots": ["odd", {"property": "a", "value": 2}]}
     served = {**base, "entities": {"destination": ["country/UGA"], "origin": ["country/FRA"]}}
 
-    scope = card_unit._scope_over(base, served)
+    scope = card_unit._scope_over(base, served, bound={})
 
     assert scope == {
         "entities": {"destination": ["dcid:country/UGA"], "origin": ["dcid:country/FRA"]}

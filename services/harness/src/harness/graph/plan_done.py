@@ -101,6 +101,18 @@ _SUMMARY_NOISE = (
 )
 
 
+def _named_plan_step(revision: object, step_id: object, *, frame_ref: object) -> PlanStepRef | None:
+    """The plan step `step_id` names (`plan_step_ref`), logging a warning
+    when a step id comes with no plan revision, as from a hand-back or kept
+    ask stored without one, since its frame then names no plan step."""
+    ref = plan_step_ref(revision, step_id)
+    if ref is None and isinstance(step_id, str) and step_id:
+        logger.warning(
+            "plan_done: step %s of frame %s carries no plan revision", step_id, frame_ref
+        )
+    return ref
+
+
 def _without_noise(summary: str) -> str:
     """`summary` without its `_SUMMARY_NOISE` lines and the blank lines they leave."""
     kept = "\n".join(line for line in summary.split("\n") if not line.startswith(_SUMMARY_NOISE))
@@ -1031,8 +1043,10 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                             store_ref=step.get("store_ref"),
                             # The plan the earlier run executed, which the
                             # step id names a step of.
-                            plan_step=plan_step_ref(
-                                entry.get("plan_revision"), step.get("step_id")
+                            plan_step=_named_plan_step(
+                                entry.get("plan_revision"),
+                                step.get("step_id"),
+                                frame_ref=step["frame_ref"],
                             ),
                         ),
                     }
@@ -1114,7 +1128,9 @@ def plan_done_node(*, executor: Executor, run_ledger: RunLedger) -> Node[GraphEv
                     tool=step.get("tool", ""),
                     store_ref=step.get("store_ref"),
                     whole=wholes.get(step_id),
-                    plan_step=plan_step_ref(node_input.get("plan_revision"), step_id),
+                    plan_step=_named_plan_step(
+                        node_input.get("plan_revision"), step_id, frame_ref=ref
+                    ),
                 )
         # The run's own frames decide its delivery; an earlier run's kept
         # frames, described below, do not.

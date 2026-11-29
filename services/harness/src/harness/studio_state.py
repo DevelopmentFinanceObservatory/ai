@@ -827,6 +827,12 @@ class ConversationState:
         unreported, self._removal_unreported = self._removal_unreported, False
         return unreported
 
+    def mark_removal_unreported(self) -> None:
+        """Mark a removal a drain took as owed again, as when the batch that
+        carried its `composition.updated` was lost to a write that raised.
+        The next `take_unreported_removal` returns true."""
+        self._removal_unreported = True
+
     def _canvas_rank(self, focus: str | None = None) -> _CanvasRank:
         """Rank the conversation's cards for the canvas views by the turn that
         drew each one: a card drawn, recreated or revised in turn n belongs to
@@ -1431,8 +1437,9 @@ class ConversationState:
         return record
 
     def _unit_card_specs(self) -> set[str]:
-        """The spec_id of each card the open turn drew or redrew whose unit
-        can change (`CARD_UNIT_KEY`)."""
+        """The spec_id of each card the open turn drew or redrew that keeps a
+        `UnitCard` (`CARD_UNIT_KEY`), a cut card that offers no change
+        included."""
         specs: set[str] = set()
         for card in self.turn_components:
             entry = self.components.get(card.get("component_id") or "") or {}

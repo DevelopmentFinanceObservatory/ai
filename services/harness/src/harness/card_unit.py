@@ -283,9 +283,9 @@ class UnitCard:
     data API elects none again (`drawn_facets`); and whether its members are
     the largest ones `make_charts` ranked at one period, so neither its years
     nor its places can change, since another year or place has other largest
-    members. A card stored before they were kept has `roles` `None`, and
-    reads its roles off the places it shows, `shown` and `facets` `None`, and
-    `cut` false.
+    members. A card stored before they were kept has `roles`, `shown` and
+    `facets` `None` and `cut` false, and offers no years or places
+    (`card_changes`), since whether it was cut cannot be read.
 
     `years` are the first and last year, and the years between with no
     figures, that the card's spec holds over the places its scope names,
@@ -968,7 +968,7 @@ def unit_card(
     drawn = spec_id if own else lineage.frame[0]
     if len(inputs) != 1 or not spec_id or inputs[0].get("spec_id") != drawn:
         return None
-    card = _retrieval_card(member, spec_id, blocks)
+    card = _retrieval_card(member, spec_id, blocks, fact_summary=component.get("fact_summary"))
     return replace(card, total=total) if card is not None and not own else card
 
 
@@ -976,9 +976,13 @@ def _retrieval_card(
     member: ProvenanceInput,
     spec_id: str,
     blocks: Mapping[str, Mapping[str, Any]] | None,
+    *,
+    fact_summary: Mapping[str, Any] | None,
 ) -> UnitCard | None:
     """The `UnitCard` of a card reading retrieval `member`, served under
-    `spec_id`, as `unit_card` reads it."""
+    `spec_id`, as `unit_card` reads it. `fact_summary` is the written card's,
+    whose drawn facets (`drawn_facets`) every later fetch of the card binds
+    (`bound_facets`)."""
     rendering = data_artifact(member.manifest.get("artifacts") or []).get("rendering")
     args = frame_arguments(rendering) if isinstance(rendering, Mapping) else None
     if args is None:
@@ -988,11 +992,19 @@ def _retrieval_card(
     if blocks is None or blocks.get(spec_id) is not None:
         return UnitCard(spec_id=spec_id, args=args, nouns=nouns, continued=continued)
     served_identity = (member.manifest.get("definition") or {}).get("identity")
+    drawn = UnitCard(
+        spec_id=spec_id,
+        args=args,
+        facets=drawn_facets(fact_summary) or None,
+        continued=continued,
+    ).bindable_facets
 
     def scope_of(block: Mapping[str, Any] | None) -> dict[str, Any] | None:
         if block is None:
             return None
-        return _scope_over((block.get("definition") or {}).get("identity"), served_identity)
+        return _scope_over(
+            (block.get("definition") or {}).get("identity"), served_identity, bound=drawn or {}
+        )
 
     requested = member.requested_spec_id
     if requested is not None:
@@ -1103,7 +1115,7 @@ def _ref_facets(facets: Any) -> dict[str, str] | None:
     return refs
 
 
-def _scope_over(base: Any, served: Any) -> dict[str, Any] | None:
+def _scope_over(base: Any, served: Any, *, bound: Mapping[str, str]) -> dict[str, Any] | None:
     """The `get_data` scope that serves identity `served` over identity
     `base`, as the datasets API applies a scope (`datasets_api.surgery`):
     their places (`entities`) and window (`requested_window`) where they
@@ -1111,11 +1123,19 @@ def _scope_over(base: Any, served: Any) -> dict[str, Any] | None:
 
     Scoped places close each of `base`'s `open_roles` on an axis they bind,
     so `served` drops those and keeps the rest. Facets may differ only as a
-    fetch binding the card's drawn facets does (`bound_facets`): every facet
-    `served` binds is a ref bound by value, and each one `base` binds it
-    binds alike. The scope leaves them out, since every later fetch of the
-    card binds its drawn facets again, and a unit change binds a unit of
-    its own. Slots compare in any order."""
+    fetch binding the card's drawn facets does (`bound_facets`), so three
+    things hold:
+
+    - every facet `served` binds is a ref bound by value;
+    - each one `base` binds, `served` binds alike;
+    - each other one `served` binds, `bound` binds to the same ref, where
+      `bound` is the drawn facets a later fetch of the card binds.
+
+    The scope leaves them out, since every later fetch of the card binds its
+    drawn facets again, and a unit change binds a unit of its own. A facet
+    the drawn facets leave out would go unbound on that fetch, and the data
+    API could elect another source, so such a served identity matches no
+    block. Slots compare in any order."""
     if not isinstance(base, Mapping) or not isinstance(served, Mapping):
         return None
     scope: dict[str, Any] = {}
@@ -1137,6 +1157,12 @@ def _scope_over(base: Any, served: Any) -> dict[str, Any] | None:
     if facets != base.get("facets"):
         refs, own = _ref_facets(facets), _ref_facets(base.get("facets"))
         if not refs or own is None or any(refs.get(axis) != ref for axis, ref in own.items()):
+            return None
+        if any(
+            str(bound.get(axis, "")).removeprefix("dcid:") != ref.removeprefix("dcid:")
+            for axis, ref in refs.items()
+            if axis not in own
+        ):
             return None
         expected["facets"] = facets
 
@@ -1356,8 +1382,8 @@ def _years_of(card: UnitCard, block: Mapping[str, Any]) -> tuple[int, int, list[
 
 def _window_include(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
     """The `include` of the window `card` reads, as `{"include": [...]}`, or
-    `{}` for none: its scope's window, which replaces the block's whole, else
-    the window its block's identity requests."""
+    `{}` for none. The window is its scope's, which replaces the block's
+    whole, else the one its block's identity requests."""
     window = (card.scope or {}).get("window")
     if not isinstance(window, Mapping):
         window = ((block.get("definition") or {}).get("identity") or {}).get("requested_window")

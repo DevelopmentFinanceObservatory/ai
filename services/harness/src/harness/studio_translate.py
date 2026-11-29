@@ -2362,7 +2362,25 @@ class _Translator:
     async def _record_frames(self, records: list[_ExecutorRecord]) -> list[Any]:
         """Frames for `records`, after one `composition.updated` for each
         removal since the last drain. Every record of one step, retries
-        included, shares that step's wire id."""
+        included, shares that step's wire id.
+
+        A removal this drain takes stays owed until the batch is built in
+        full. A landing write that raises discards the batch
+        (`harness.studio_stream._Owner`), so on a stream without
+        `hold_removals` the removal is marked on the conversation again and
+        the next drain reports it. A stream with `hold_removals` keeps it
+        held (`_removal_held`), and settlement owes it (`release_removal`)."""
+        removal = self._conversation.take_unreported_removal()
+        try:
+            return await self._drained_frames(records, removal=removal)
+        except BaseException:
+            if removal and not self._hold_removals:
+                self._conversation.mark_removal_unreported()
+            raise
+
+    async def _drained_frames(self, records: list[_ExecutorRecord], *, removal: bool) -> list[Any]:
+        """The frames `_record_frames` builds, with `removal` saying whether
+        that drain took a removal no frame reported."""
         plan_labels = (
             self._surface_recorder.step_labels(current_conversation_id.get())
             if self._surface_recorder is not None
@@ -2374,9 +2392,9 @@ class _Translator:
         # held until the next drawing line (`_agent_response`) or the
         # segment's end (`release_removal`), unless a card these records drew
         # lands, before which it goes out. It stays held until every write
-        # below returned: a landing write that raises discards these frames,
-        # and settlement then owes the removal (`release_removal`).
-        if self._conversation.take_unreported_removal():
+        # below returned, since a landing write that raises discards these
+        # frames and settlement then owes the removal (`release_removal`).
+        if removal:
             if self._hold_removals:
                 self._removal_held = True
             else:

@@ -695,8 +695,8 @@ def execute_node(
                         for step_id, frame in answers.items()
                     ],
                     "plan_version": finished.version,
-                    # The approved plan's revision: the step ids above name
-                    # steps of that plan (`plan_done`, `register_frames`).
+                    # The approved plan's revision, since the step ids above
+                    # name steps of that plan (`plan_done`, `register_frames`).
                     "plan_revision": revision,
                     "step_summaries": [
                         StepSummary.of_record(step)._asdict()

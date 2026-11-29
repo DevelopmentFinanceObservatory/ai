@@ -2656,14 +2656,41 @@ async def test_a_held_removal_waits_through_responses_that_draw_nothing(
         assert "composition.updated" not in events
 
 
+@pytest.mark.parametrize("hold", [True, False], ids=["held", "unheld"])
 async def test_a_held_removal_stays_owed_when_the_replacing_cards_write_raises(
-    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, hold: bool
 ) -> None:
     """A card landing in the drain that would release a held removal writes
     the canvas after the removal's update is built. A write that raises, as
     on a lost lease or database connection, discards that drain's frames, so
-    the update is still owed when the stream settles (`release_removal`)."""
-    _, translator, _ = await _held_removal(pg_engine)
+    the update is owed when the stream settles (`release_removal`). On a
+    stream without `hold_removals` the drain that took the removal raises
+    the same way, and the removal stays marked on the conversation, so the
+    next stream of the turn reports it at its first drain."""
+    if hold:
+        store, translator, _ = await _held_removal(pg_engine)
+    else:
+        current_conversation_id.set("c1")
+        store, conversation = await _stored_conversation(pg_engine)
+        for held in ("cmp_01", "cmp_02"):
+            await store.mutate_composition(
+                "principal",
+                "c1",
+                _on_canvas(
+                    conversation,
+                    lambda held=held: land_component(conversation, _written_component(held)),
+                ),
+            )
+        await store.mutate_composition(
+            "principal",
+            "c1",
+            _on_canvas(
+                conversation, lambda: remove_cards(conversation, ["cmp_01"], all_cards=False)
+            ),
+        )
+        translator = _Translator(
+            conversation=conversation, recorder=_RecordingExecutor(_dummy_executor, store=store)
+        )
 
     async def lost(*args: object, **kwargs: object) -> list[Any]:
         raise ConnectionError("the database connection dropped")
@@ -2680,7 +2707,15 @@ async def test_a_held_removal_stays_owed_when_the_replacing_cards_write_raises(
 
     with pytest.raises(ConnectionError):
         await translator._record_frames([landing])
-    owed = translator.release_removal()
+    if hold:
+        owed = translator.release_removal()
+    else:
+        assert translator.release_removal() == []
+        following = _Translator(
+            conversation=translator._conversation,
+            recorder=_RecordingExecutor(_dummy_executor, store=store),
+        )
+        owed = [f for f in await following._record_frames([]) if f.event == "composition.updated"]
 
     assert [[b.component_id for b in f.manifest.blocks] for f in owed] == [["cmp_02"]]
 

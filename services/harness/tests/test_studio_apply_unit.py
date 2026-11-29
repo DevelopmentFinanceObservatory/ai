@@ -3189,18 +3189,32 @@ class _Retitle:
 
 
 @pytest.mark.parametrize("edit", ["retitle", "recreate"])
-@pytest.mark.parametrize("converted", [True, False], ids=["converted", "unconverted"])
+@pytest.mark.parametrize(
+    ("converted", "unencoded"),
+    [(True, False), (False, False), (True, True)],
+    ids=["converted", "unconverted", "converted-unencoded"],
+)
 async def test_a_card_cut_to_its_largest_members_offers_no_years_or_places(
-    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, converted: bool, edit: str
+    pg_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    converted: bool,
+    unencoded: bool,
+    edit: str,
 ) -> None:
     """Its members are the largest at one period, so another year or other
     places would draw them under a ranking they do not hold. It offers
     neither, a change of either is refused as one it does not offer, and the
     stored card keeps the mark, whether or not its unit can change, through
-    an Edit Card retitle in place and a rebuild in its slot."""
+    an Edit Card retitle in place and a rebuild in its slot. A card stored
+    before encodings were kept holds no mark (`UnitCard.roles` `None`, `cut`
+    false), so whether it was cut cannot be read: it offers no years or
+    places through either edit, and keeps its unit offer."""
     monkeypatch.setattr(
         "harness.studio_translate.cut_cards", lambda state: frozenset({"cmp_01unit0001"})
     )
+    if unencoded:
+        # The first turn writes the card as a writer that kept no encoding did.
+        monkeypatch.setattr("harness.studio_translate.encoded", lambda card, *_, **__: card)
     envelope = _ENVELOPE if converted else _unconverted()
     app = _app(
         *_first_turn(),
@@ -3246,14 +3260,16 @@ async def test_a_card_cut_to_its_largest_members_offers_no_years_or_places(
     assert [(r.status_code, r.json()["constraint_id"]) for r in refused] == [
         (422, "change_not_offered")
     ] * 2
-    assert written["cmp_01unit0001"]["unit_card"]["cut"] is True
+    assert written["cmp_01unit0001"]["unit_card"].get("cut", False) is not unencoded
     frame = _frame(edited, "component.revised" if edit == "retitle" else "component.created")
     assert frame["component_id"] == edited_id
     assert frame.get("card_changes") is None
     cards = {c["component_id"]: c for t in read.json()["closed_since"] for c in t["cards"]}
     assert cards[edited_id].get("card_changes") is None
+    assert (cards[edited_id].get("unit_change") is not None) is converted
     stored = app.state.studio.store.current(PRINCIPAL, CONVERSATION).components[edited_id]
-    assert stored["unit_card"]["cut"] is True
+    assert stored["unit_card"].get("cut", False) is not unencoded
+    assert ("roles" in stored["unit_card"]) is not unencoded
 
 
 def _places_only() -> tuple[ConversationState, dict[str, Any], CardLineage]:

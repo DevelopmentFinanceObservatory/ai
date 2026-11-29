@@ -1215,8 +1215,9 @@ async def _with_years(
     other places than the spec's block and the card holds none for them: one
     Search read of the card's spec over those places, with the facets and
     `include` its fetch binds (`harness.card_unit.years_identity`), made only
-    after a change that leaves the card on other places than its block's. A read that fails leaves the card with no years,
-    and it offers none (`harness.card_unit.card_changes`)."""
+    after a change that leaves the card on other places than its block's. A
+    read that fails leaves the card with no years, and it offers none
+    (`harness.card_unit.card_changes`)."""
     block = read.specs.get(read.spec_id) or stored_block(
         conversation.turn_specs, conversation.turns, read.spec_id
     )
@@ -1604,10 +1605,16 @@ def _swapped(
     # as, which names the frame the sum gave and the retrieval it read: the
     # lineage of the written card must name both.
     drawn = unit_card(component, lineage, blocks, total=card.total if card is not None else None)
+    # A card stored with no encoding (`UnitCard.roles` is `None`) keeps none:
+    # whether it was cut to its largest members cannot be read, and a
+    # rebuild or a unit change through `write_component` ranks no members,
+    # so the new card's cut state is not known either (`card_changes`).
+    unencoded = card is not None and card.roles is None
     card = card if card is not None and drawn is not None else drawn
     if card is not None:
         block = blocks.get(card.spec_id)
-        card = encoded(card, block, intent=intent, component=component)
+        if not unencoded:
+            card = encoded(card, block, intent=intent, component=component)
         created.unit_change = card_unit_change(card, block)
         created.card_changes = card_changes(
             card, block, fact_summary=component.get("fact_summary"), places=places
@@ -1917,7 +1924,10 @@ def _revised_card(
         return _RevisedOffers(card=None, changes=None)
     card = held if held is not None else drawn
     block = blocks.get(card.spec_id)
-    card = encoded(card, block, intent=intent, component=component)
+    # A card stored with no encoding keeps none, since whether it was cut to
+    # its largest members cannot be read, so it offers no years or places.
+    if card.roles is not None or held is None:
+        card = encoded(card, block, intent=intent, component=component)
     fact_summary = component.get("fact_summary")
     if not kept_card(card, block, fact_summary=fact_summary):
         return _RevisedOffers(card=None, changes=None)
