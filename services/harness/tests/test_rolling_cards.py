@@ -898,6 +898,38 @@ async def test_a_rolling_recipe_with_no_anchor_is_refused(
     assert reads == [joined]
     assert [ref() for ref in raised] == [None, None]
 
+    # A revise of the title alone draws the stored card on the periods it holds, so
+    # it meets the checks of a frame that does not roll. Any other revise is refused.
+    platform = Platform(
+        {
+            "cmp_1": {
+                "stored_intent": {
+                    "type": "stat_card",
+                    "frame_ref": joined.model_dump(),
+                    "title": "Aid against the year before",
+                    "change": {"basis": [{**_LATEST, "offset": -1}, _LATEST]},
+                },
+                "resolved_payload": {"component": {"change": {"basis": ["2021", "2022"]}}},
+            }
+        }
+    )
+
+    async def revise(patch: dict[str, Any]) -> str | None:
+        try:
+            await _admit(cards, patch, platform=platform, component_id="cmp_1")
+        except CardWithheld as withheld:
+            return withheld.refusal["code"]
+        return None
+
+    assert await revise({"title": "Aid in 2022 against 2021"}) == (
+        HarnessCode.TITLE_QUOTES_ROLLING_PERIOD
+    )
+    assert await revise({"title": "Aid in 2015 against 2010"}) is None
+    assert (
+        await revise({"title": "Aid in 2015", "select": {"reporter": [FRANCE]}})
+        == HarnessCode.ROLLING_REPLAY_REFUSED
+    )
+
 
 @pytest.mark.parametrize("join_keys", [("reporter",), ()], ids=["keyed", "auto-detected"])
 async def test_a_card_that_narrows_nothing_is_written_on_a_frame_with_its_own_anchor(

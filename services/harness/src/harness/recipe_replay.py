@@ -20,9 +20,11 @@ again on the data apis holds now:
    groupby sum with a version of its own when it was recorded under a raw
    version, refuses `root_rendering_ambiguous`: while one StatVar contributed,
    the summed and the unsummed frame shared one pair, and the record cannot say
-   which of the two the frame was (`common.materialisation.mint_record`). A root
-   whose dataset moved to a version of several StatVars, and whose recorded count
-   cannot be read, refuses the same way, since it may have been either. A
+   which of the two the frame was (`common.materialisation.mint_record`). A groupby
+   root held under its version's own pair whose dataset moved to a version of
+   several StatVars, and whose recorded count cannot be read, refuses the same
+   way, since it may have been either. A root that states no groupby and has no
+   count replays. A
    groupby root whose frame is held under a pair of its own, apart from its
    version's, was named for its groupby
    (`data_mcp.frame_materialisation.frame_ref_for`), so it was the sum, and replays.
@@ -313,8 +315,9 @@ _AMBIGUOUS_DETAIL = (
     "not say which the frame was"
 )
 _UNCOUNTED_DETAIL = (
-    "the root {spec_id} now holds several StatVars, so its summed and unsummed frames "
-    "differ, and no mint record says how many contributed when it was recorded"
+    "the groupby root {spec_id} is held under its version's own pair and now holds "
+    "several StatVars, so its summed and unsummed frames differ, and no mint record "
+    "says how many contributed when it was recorded"
 )
 
 
@@ -419,9 +422,13 @@ class _Replay:
         runner stored carries no `stat_var_count`, so the count is read from the
         mint record the store holds under the root's pair, which `get_data` wrote
         with it: a pair names one frame's bytes, so the count is the recorded
-        frame's (`_recorded_count`). A count of one, or none to be had, is
-        ambiguous: a root whose record expired or was never written may have held
-        one StatVar.
+        frame's (`_recorded_count`). A count of one is ambiguous. No count to be
+        had is ambiguous only for a groupby record, which reaches the count held
+        under its version's own pair, the pair a sum and an unsummed read could
+        share; a root whose record expired or was never written may have held one
+        StatVar. A record that states no groupby, such as a default-options root
+        or a bare read's (`common.materialisation.record_bare_read`), names its
+        rendering and replays without a count.
 
         The second case reads apis' versions and needs no count, and apis' own
         frame refresh refuses a version that links both renderings. A groupby record
@@ -433,7 +440,7 @@ class _Replay:
         if minted.stat_var_count > 1:
             count = await self._recorded_count(record)
             if count is None:
-                return _UNCOUNTED_DETAIL
+                return _UNCOUNTED_DETAIL if "groupby" in record.options else None
             if count == 1:
                 return _AMBIGUOUS_DETAIL
         if "groupby" not in record.options:

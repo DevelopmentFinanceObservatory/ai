@@ -168,13 +168,13 @@ import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame, FrameError
 from google.api_core.exceptions import (
     DeadlineExceeded,
-    GatewayTimeout,
     NotFound,
     PreconditionFailed,
     RetryError,
-    ServiceUnavailable,
+    ServerError,
     TooManyRequests,
 )
+from google.auth.exceptions import TransportError
 from google.cloud import storage
 from pydantic import ValidationError
 
@@ -204,15 +204,18 @@ from common.place_type import PARTY_ROLES, kind_column
 if TYPE_CHECKING:
     from common.materialisation.trace import StoredFrameTrace
 
-# The faults a read meets that pass: a 429 or 503 from the bucket, a 504 or a
-# deadline the call ran past, and the client's own retry running out of time
-# (`RetryError`). A read that meets one raises `StoreUnavailable`.
+# The faults a read meets that pass: a 429 or any 5xx from the bucket
+# (`ServerError`), a deadline the call ran past, the client's own retry running out
+# of time (`RetryError`), a failed token refresh (`TransportError`), and a socket or
+# connection failure, which the HTTP client raises as an `OSError`. A read that
+# meets one raises `StoreUnavailable`.
 _PASSING_FAULTS = (
     TooManyRequests,
-    ServiceUnavailable,
-    GatewayTimeout,
+    ServerError,
     DeadlineExceeded,
     RetryError,
+    TransportError,
+    OSError,
 )
 
 _PARQUET_CONTENT_TYPE = "application/octet-stream"
