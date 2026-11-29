@@ -1242,8 +1242,10 @@ def card_changes(
     (Search's places door is on), `places` holds each role whose places the
     card draws. A card cut to its largest members at one period
     (`UnitCard.cut`) offers neither, since other years or places have other
-    largest members."""
-    if block is None or (card.facets_unread and card.total is None):
+    largest members, and nor does a card stored with no encoding
+    (`UnitCard.roles` is `None`), since a change of its years or places
+    cannot be checked against what it draws."""
+    if block is None or card.roles is None or (card.facets_unread and card.total is None):
         return None
     held = _years_of(card, block)
     window = (
@@ -1255,6 +1257,22 @@ def card_changes(
     if window is None and not roles:
         return None
     return CardChanges(spec_id=card.spec_id, window=window, places=roles or None)
+
+
+def kept_card(
+    card: UnitCard, block: Mapping[str, Any] | None, *, fact_summary: Mapping[str, Any] | None
+) -> bool:
+    """Whether a written card's entry keeps `card`: when the card converts
+    its unit, offers years or places with Search's places door on, or is cut
+    to its largest members (`UnitCard.cut`), which a later revise or swap
+    reads back so the card offers no years or places. The door's state
+    applies when an offer is served, so a card written while Places is down
+    keeps what it offers once Places answers again."""
+    return (
+        card.cut
+        or card_unit_change(card, block) is not None
+        or card_changes(card, block, fact_summary=fact_summary, places=True) is not None
+    )
 
 
 def _year(value: Any) -> int | None:
@@ -1444,13 +1462,12 @@ def _window_offer(
 
 def _places_offers(card: UnitCard, block: Mapping[str, Any]) -> list[PlacesOffer]:
     """One offer per role of the card's encoding (`UnitCard.roles`), taking
-    several places where it says so, whatever number it shows now; a card
-    stored with no encoding offers each role it shows places for, taking
-    several where it shows several. A role showing a place neither the
-    block nor the card's labels name offers none."""
+    several places where it says so, whatever number it shows now. A role
+    showing a place neither the block nor the card's labels name offers
+    none."""
     labels = {**place_labels(block), **(card.labels or {})}
     shown = drawn_places(card, block)
-    roles = card.roles if card.roles is not None else {r: len(v) > 1 for r, v in shown.items()}
+    roles = dict(card.roles or {})
     # In the order Search lists the block's places, so every redraw lists
     # the roles alike.
     listed = [

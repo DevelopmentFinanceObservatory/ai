@@ -3173,18 +3173,58 @@ def test_a_composed_title_keeps_its_period_whole_and_counts_the_places_it_cannot
         assert title.endswith(f" and {rest} other{'s' if rest > 1 else ''}, 2015 to 2023")
 
 
+def _unconverted() -> dict[str, Any]:
+    """`_ENVELOPE` with its spec converting into no other unit."""
+    envelope = copy.deepcopy(_ENVELOPE)
+    for key in ("price_bases", "unit_conversion"):
+        envelope["parts"][0]["spec"]["resolved"].pop(key, None)
+    return envelope
+
+
+class _Retitle:
+    """An Edit Card model that retitles the card, in place."""
+
+    async def __call__(self, **_: Any) -> dict[str, Any]:
+        return {"text": "Retitled.", "patch": {"title": "Aid to Kenya"}, "recreate": None}
+
+
+@pytest.mark.parametrize("edit", ["retitle", "recreate"])
+@pytest.mark.parametrize("converted", [True, False], ids=["converted", "unconverted"])
 async def test_a_card_cut_to_its_largest_members_offers_no_years_or_places(
-    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, converted: bool, edit: str
 ) -> None:
     """Its members are the largest at one period, so another year or other
     places would draw them under a ranking they do not hold. It offers
     neither, a change of either is refused as one it does not offer, and the
-    stored card keeps the mark."""
+    stored card keeps the mark, whether or not its unit can change, through
+    an Edit Card retitle in place and a rebuild in its slot."""
     monkeypatch.setattr(
         "harness.studio_translate.cut_cards", lambda state: frozenset({"cmp_01unit0001"})
     )
-    app = _changes_app(pg_engine)
+    envelope = _ENVELOPE if converted else _unconverted()
+    app = _app(
+        *_first_turn(),
+        resolver=CannedSearch(envelope),
+        executor=ScriptedExecutor(_first_results()),
+        tool_surface=_Search(),  # ty: ignore[invalid-argument-type] -- the one tool a change reads
+        engine=pg_engine,
+        edit_model=_Retitle() if edit == "retitle" else _Recreate(),
+    )
     app.state.studio.place_options = _Places()
+    edited_id = "cmp_01unit0001" if edit == "retitle" else "cmp_01unit0009"
+
+    async def edit_tools(*, tool: str, args: dict[str, Any], **_: Any) -> dict[str, Any]:
+        if tool == "describe_component":
+            return _described("cmp_01unit0001", _REF, _TITLE)
+        if tool == "write_component":
+            written = _written(edited_id, _REF, str(args["intent"].get("title") or _TITLE))
+            if edit == "retitle":
+                written["component"]["revision"] = 2
+                written["component"]["payload"]["revision"] = 2
+                written["component"]["fact_summary"]["revision"] = 2
+            return written
+        return {"outcome": "ok", "frame_refs": []}
+
     async with _client(app) as client:
         first = await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
         refused = [
@@ -3193,13 +3233,100 @@ async def test_a_card_cut_to_its_largest_members_offers_no_years_or_places(
             )
             for change in (_YEARS, _UGANDA)
         ]
+        written = copy.deepcopy(app.state.studio.store.current(PRINCIPAL, CONVERSATION).components)
+        app.state.studio.recorder._executor = edit_tools
+        body = _turn_body("retitle it" if edit == "retitle" else "make it a table")
+        body["component_ref"] = {"component_id": "cmp_01unit0001", "revision": 1, "intent": "edit"}
+        edited = await _stream(client, "/api/studio/turn", body)
+        read = await client.get(
+            "/api/studio/state", params={"conversation_id": CONVERSATION, "since": 0}, headers=AUTH
+        )
 
     assert "card_changes" not in _frame(first, "component.created")
     assert [(r.status_code, r.json()["constraint_id"]) for r in refused] == [
         (422, "change_not_offered")
     ] * 2
-    stored = app.state.studio.store.current(PRINCIPAL, CONVERSATION).components["cmp_01unit0001"]
+    assert written["cmp_01unit0001"]["unit_card"]["cut"] is True
+    frame = _frame(edited, "component.revised" if edit == "retitle" else "component.created")
+    assert frame["component_id"] == edited_id
+    assert frame.get("card_changes") is None
+    cards = {c["component_id"]: c for t in read.json()["closed_since"] for c in t["cards"]}
+    assert cards[edited_id].get("card_changes") is None
+    stored = app.state.studio.store.current(PRINCIPAL, CONVERSATION).components[edited_id]
     assert stored["unit_card"]["cut"] is True
+
+
+def _places_only() -> tuple[ConversationState, dict[str, Any], CardLineage]:
+    """A conversation holding card `cmp_1` on `_REF`, of a spec that converts
+    into no other unit and states no years it holds, with the card it wrote:
+    the card offers only its places. Its entry keeps its `UnitCard`."""
+    block = copy.deepcopy(_ENVELOPE["parts"][0]["spec"])
+    for key in ("price_bases", "unit_conversion", "years_with_data", "download", "coverage"):
+        block["resolved"].pop(key, None)
+    written = _written("cmp_1", _REF, _TITLE)
+    component, lineage = written["component"], written[CARD_LINEAGE_KEY]
+    component["fact_summary"].pop("window", None)
+    conversation = ConversationState(conversation_id="c1")
+    conversation.turn_specs = {_SPEC: block}
+    blocks = card_unit.ConversationBlocks(conversation.turn_specs, conversation.turns)
+    drawn = card_unit.unit_card(component, lineage, blocks)
+    assert drawn is not None
+    card = card_unit.encoded(
+        drawn,
+        block,
+        intent=_described("cmp_1", _REF, _TITLE)["component_body"]["stored_intent"],
+        component=component,
+    )
+    conversation.components["cmp_1"] = {
+        card_unit.CARD_UNIT_KEY: card.as_json(),
+        "fact_summary": component["fact_summary"],
+    }
+    return conversation, component, lineage
+
+
+@pytest.mark.parametrize("places", [True, False], ids=["places-on", "places-cooling-down"])
+def test_a_revise_keeps_a_places_only_card_whether_or_not_places_answers(places: bool) -> None:
+    """A title edit while Search's places door cools down serves no places,
+    and the entry keeps the card, so the picker returns, with what earlier
+    changes set, once the door opens again."""
+    conversation, component, lineage = _places_only()
+    intent = _described("cmp_1", _REF, "Aid to Kenya")["component_body"]["stored_intent"]
+
+    revised = studio_edit._revised_card(
+        conversation, "cmp_1", component, lineage, intent, places=places
+    )
+
+    assert revised.card is not None
+    assert (revised.changes is not None) is places
+    entry = {**conversation.components["cmp_1"], card_unit.CARD_UNIT_KEY: revised.card}
+    later = card_unit.stored_card_changes(
+        entry, conversation.turn_specs, conversation.turns, places=True
+    )
+    assert later is not None and [p.role for p in later.places or ()]
+
+
+@pytest.mark.parametrize("encoded", [True, False], ids=["encoded", "unencoded"])
+def test_a_stored_card_offers_years_and_places_only_with_its_encoding(encoded: bool) -> None:
+    """A card stored with no chart encoding (`UnitCard.roles`), as cards
+    written for a unit change alone were, offers no years or places, since
+    a change of either cannot be checked against what it draws, and keeps
+    its unit offer."""
+    written = _written("cmp_1", _REF, _TITLE)
+    component, lineage = written["component"], written[CARD_LINEAGE_KEY]
+    block = _ENVELOPE["parts"][0]["spec"]
+    specs = {_SPEC: block}
+    card = card_unit.unit_card(component, lineage, card_unit.ConversationBlocks(specs, []))
+    assert card is not None and card.roles is None
+    if encoded:
+        intent = _described("cmp_1", _REF, _TITLE)["component_body"]["stored_intent"]
+        card = card_unit.encoded(card, block, intent=intent, component=component)
+    entry = {card_unit.CARD_UNIT_KEY: card.as_json(), "fact_summary": component["fact_summary"]}
+
+    offer = card_unit.stored_card_changes(entry, specs, [], places=True)
+
+    assert (offer is not None and offer.window is not None and bool(offer.places)) is encoded
+    assert (offer is None) is not encoded
+    assert card_unit.stored_unit_change(entry, specs, []) is not None
 
 
 async def test_a_place_with_no_name_is_never_shown_by_its_ref(pg_engine: AsyncEngine) -> None:

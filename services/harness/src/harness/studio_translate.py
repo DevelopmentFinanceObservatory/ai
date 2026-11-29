@@ -86,6 +86,7 @@ from harness.card_unit import (
     card_changes,
     card_unit_change,
     encoded,
+    kept_card,
     read_summed_frame,
     unit_card,
 )
@@ -2519,8 +2520,9 @@ class _Translator:
         `unit_change` and `card_changes` set on `created`: a card drawing one
         retrieval's own frame, or `total`, the sum of it the card's frame is,
         of a spec whose Search block, this turn's or one an earlier turn
-        kept, converts its unit, offers other years, or binds places
-        (`harness.card_unit`). The encoding is the one `intent`, the card's
+        kept, converts its unit, offers other years, or binds places, or a
+        card cut to its largest members, kept so a revise reads it as cut
+        (`harness.card_unit.kept_card`). The encoding is the one `intent`, the card's
         written intent, fixes (`harness.card_unit.encoded`)."""
         c = self._conversation
         blocks = ConversationBlocks(c.turn_specs, c.turns)
@@ -2540,13 +2542,7 @@ class _Translator:
         created.card_changes = card_changes(
             card, block, fact_summary=fact_summary, places=self._places
         )
-        # The card is kept by what it can offer, whether or not Search's places
-        # door is on. The door's state applies when an offer is read.
-        if created.unit_change is None and (
-            card_changes(card, block, fact_summary=fact_summary, places=True) is None
-        ):
-            return None
-        return card
+        return card if kept_card(card, block, fact_summary=fact_summary) else None
 
     async def _component_frames(
         self,

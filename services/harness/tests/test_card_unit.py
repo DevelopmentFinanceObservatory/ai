@@ -478,7 +478,7 @@ def test_a_card_offers_its_subjects_places_only_where_search_lists_their_peers(
             ]
         },
     }
-    card = card_unit.UnitCard(spec_id=_SPEC, args={})
+    card = card_unit.UnitCard(spec_id=_SPEC, args={}, roles={"observationAbout": True})
 
     offer = card_unit.card_changes(card, block, fact_summary=None, places=True)
 

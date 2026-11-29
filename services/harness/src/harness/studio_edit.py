@@ -68,6 +68,7 @@ from harness.card_unit import (
     drawn_places,
     encoded,
     joined_words,
+    kept_card,
     place_labels,
     retitled,
     root_facets,
@@ -1614,16 +1615,12 @@ def _swapped(
     # The facets a later fetch of the card binds, which the next turn's model
     # reads with the rest of its `get_data` arguments.
     fetched_facets = bound_facets(card, blocks.get(card.spec_id)) if card is not None else None
-    # The card is kept by what it can offer, whether or not Search's places
-    # door is on. The door's state applies when an offer is read.
-    changes = card is not None and (
-        created.unit_change is not None
-        or card_changes(
-            card, blocks.get(card.spec_id), fact_summary=component.get("fact_summary"), places=True
-        )
-        is not None
+    kept = (
+        card.as_json()
+        if card is not None
+        and kept_card(card, blocks.get(card.spec_id), fact_summary=component.get("fact_summary"))
+        else None
     )
-    kept = card.as_json() if card is not None and changes else None
     runs = card_runs(component, lineage)
     if closed.shown:
         held_line = _held_line(
@@ -1907,9 +1904,12 @@ def _revised_card(
     """The offers of `component_id` after a revise in place drew `component`
     from `intent`, read as `_swapped` reads a new card: the card the old one
     was stored as, encoded again from the revised card, so its offers name
-    the places and years the revision draws. A revised card that cannot be
-    read as one that offers changes offers none, since the offers the old
-    card held describe a card the canvas no longer shows."""
+    the places and years the revision draws, and a card cut to its largest
+    members stays cut. The card is stored by `kept_card`, as a written or
+    swapped card is, and `places` (Search's places door) applies only to
+    the offers served. A revised card that cannot be read as one that
+    offers changes offers none, since the offers the old card held describe
+    a card the canvas no longer shows."""
     held = UnitCard.from_json((conversation.components.get(component_id) or {}).get(CARD_UNIT_KEY))
     blocks = ConversationBlocks(conversation.turn_specs, conversation.turns)
     drawn = unit_card(component, lineage, blocks, total=held.total if held is not None else None)
@@ -1918,9 +1918,10 @@ def _revised_card(
     card = held if held is not None else drawn
     block = blocks.get(card.spec_id)
     card = encoded(card, block, intent=intent, component=component)
-    changes = card_changes(card, block, fact_summary=component.get("fact_summary"), places=places)
-    if changes is None and card_unit_change(card, block) is None:
+    fact_summary = component.get("fact_summary")
+    if not kept_card(card, block, fact_summary=fact_summary):
         return _RevisedOffers(card=None, changes=None)
+    changes = card_changes(card, block, fact_summary=fact_summary, places=places)
     return _RevisedOffers(card=card.as_json(), changes=changes)
 
 
