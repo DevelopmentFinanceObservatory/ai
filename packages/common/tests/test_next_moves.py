@@ -560,7 +560,7 @@ async def test_jev_order_replaces_tier_one(caplog: pytest.LogCaptureFixture) -> 
 
 
 async def _slow_answer(request: httpx2.Request) -> httpx2.Response:
-    await asyncio.sleep(5)
+    await asyncio.Event().wait()  # never answers
     return httpx2.Response(200, json={})
 
 
@@ -766,12 +766,15 @@ def test_every_guarding_fact_must_be_stated(fact: str) -> None:
 
 
 async def test_the_jev_line_logs_the_time_spent_connecting(
-    caplog: pytest.LogCaptureFixture,
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    now = [100.0]
+    monkeypatch.setattr(next_moves, "_clock", lambda: now[0])
+
     async def connecting(request: httpx2.Request) -> httpx2.Response:
         trace = request.extensions["trace"]
         await trace("connection.connect_tcp.started", {})
-        await asyncio.sleep(0.02)
+        now[0] += 0.02
         await trace("connection.start_tls.complete", {})
         return scored({})(json.loads(request.content))
 
@@ -783,8 +786,7 @@ async def test_the_jev_line_logs_the_time_spent_connecting(
 
     [record] = [r for r in caplog.records if r.getMessage() == NEXT_LINE_LOG]
     connect_ms = getattr(record, JSON_FIELDS)["connect_ms"]
-    assert connect_ms is not None
-    assert connect_ms >= 20
+    assert connect_ms == 20.0
 
 
 async def test_the_shared_client_keeps_idle_connections_and_closes() -> None:
@@ -805,6 +807,7 @@ async def test_a_call_that_stops_waiting_leaves_its_connection_for_the_next(
     next call reuses the connection it opened."""
     connections = 0
     answers = 0
+    first_given_up = asyncio.Event()
 
     async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         nonlocal connections, answers
@@ -814,7 +817,7 @@ async def test_a_call_that_stops_waiting_leaves_its_connection_for_the_next(
             questions = json.loads(await reader.readexactly(length))["questions"]
             answers += 1
             if answers == 1:
-                await asyncio.sleep(JEV_TIMEOUT_S + 0.2)
+                await first_given_up.wait()
             body = json.dumps({"answers": {verb: {"noul": 0.5} for verb in questions}})
             writer.write(f"HTTP/1.1 200 OK\r\ncontent-length: {len(body)}\r\n\r\n{body}".encode())
             await writer.drain()
@@ -826,8 +829,15 @@ async def test_a_call_that_stops_waiting_leaves_its_connection_for_the_next(
         with caplog.at_level(logging.INFO, logger="common.next_moves"):
             for _ in range(2):
                 await next_line(
-                    MOVES, goal="top donors", body=BODY, tool="rank", client=client, settings=KEY
+                    MOVES,
+                    goal="top donors",
+                    body=BODY,
+                    tool="rank",
+                    client=client,
+                    settings=KEY,
+                    timeout_s=0.05,
                 )
+                first_given_up.set()
                 await asyncio.gather(*next_moves._exchanges)
     server.close()
 
@@ -845,6 +855,7 @@ async def test_a_burst_keeps_at_most_the_cap_of_exchanges_outstanding(
 ) -> None:
     assert not next_moves._exchanges
     released = asyncio.Event()
+    at_cap = asyncio.Event()
     outstanding = 0
     most = 0
 
@@ -852,6 +863,8 @@ async def test_a_burst_keeps_at_most_the_cap_of_exchanges_outstanding(
         nonlocal outstanding, most
         outstanding += 1
         most = max(most, outstanding)
+        if outstanding == JEV_MAX_IN_FLIGHT:
+            at_cap.set()
         await released.wait()
         outstanding -= 1
         return scored({})(json.loads(request.content))
@@ -864,8 +877,8 @@ async def test_a_burst_keeps_at_most_the_cap_of_exchanges_outstanding(
             )
             for _ in range(100)
         ]
-        await asyncio.sleep(0.05)
         in_flight = len(next_moves._exchanges)
+        await asyncio.wait_for(at_cap.wait(), 5)
         released.set()
         await asyncio.gather(*(line.line() for line in pending))
         await asyncio.gather(*next_moves._exchanges)
@@ -950,10 +963,13 @@ def test_the_longest_line_fits_the_budget() -> None:
 
 
 async def test_jev_ms_is_the_exchanges_own_length_not_when_the_caller_awaited(
-    caplog: pytest.LogCaptureFixture,
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    now = [100.0]
+    monkeypatch.setattr(next_moves, "_clock", lambda: now[0])
+
     async def quick(request: httpx2.Request) -> httpx2.Response:
-        await asyncio.sleep(0.02)
+        now[0] += 0.02
         return scored({})(json.loads(request.content))
 
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(quick))
@@ -967,21 +983,22 @@ async def test_jev_ms_is_the_exchanges_own_length_not_when_the_caller_awaited(
             settings=KEY,
             timeout_s=5,
         )
-        await asyncio.sleep(0.3)
+        assert pending.exchange is not None
+        await asyncio.wait({pending.exchange})
+        now[0] += 0.3  # the caller renders late
         await pending.line()
 
     [record] = [r for r in caplog.records if r.getMessage() == NEXT_LINE_LOG]
-    assert getattr(record, JSON_FIELDS)["jev_ms"] < 150
+    assert getattr(record, JSON_FIELDS)["jev_ms"] == 20.0
 
 
 async def test_the_exchange_limit_bounds_a_trickling_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(next_moves, "JEV_EXCHANGE_LIMIT_S", 0.1)
+    monkeypatch.setattr(next_moves, "JEV_EXCHANGE_LIMIT_S", 0.05)
 
     async def trickle(request: httpx2.Request) -> httpx2.Response:
-        for _ in range(100):
-            await asyncio.sleep(0.02)
+        await asyncio.Event().wait()  # an answer that never finishes
         return scored({})(json.loads(request.content))
 
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(trickle))
@@ -1000,7 +1017,7 @@ async def test_an_answer_that_finishes_after_the_wait_is_dropped_with_its_real_l
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = [100.0]
-    monkeypatch.setattr(next_moves.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(next_moves, "_clock", lambda: now[0])
 
     async def answer(request: httpx2.Request) -> httpx2.Response:
         now[0] = 100.5  # after the 0.25 s wait
