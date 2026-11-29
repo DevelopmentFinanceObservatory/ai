@@ -77,7 +77,12 @@ from common.live_apis import (
     LiveApisNotConfigured,
     RefreshResult,
 )
-from common.materialisation import MintRecord, get_store, read_mint_record
+from common.materialisation import (
+    MintRecord,
+    awaits_recipe_migration,
+    get_store,
+    read_mint_record,
+)
 from common.recipe import replay_key, root_identity
 from common.telemetry import EventLevel, use_request_span
 from compiler.surface import McpSurface, ToolSurfaceUnavailableError
@@ -131,10 +136,6 @@ HARD_STOP_GRACE_S: Final = LIVE_REFRESH_HARD_STOP_GRACE_S
 IN_FLIGHT_RETRY_AFTER_S: Final = 2.0
 
 _DATASET_PREFIX, _DERIVED_PREFIX = "spec_", "ops_"
-
-# The column token for a flow party's kind that roots recorded before the party kind,
-# class and whole columns ask for. The mint door no longer reads it.
-_RETIRED_KIND_COLUMN = "kind"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -215,8 +216,8 @@ REFRESH_CODES: Final[tuple[RefreshCode, ...]] = (
         status=422,
         retry_can_succeed=False,
         when=(
-            "a root of the stored recipe still asks for the retired `kind` column, so "
-            "dfo-apis' normalise-recipes migration has not run on it"
+            "a root of the stored recipe is a store mint record dfo-apis' "
+            "normalise-recipes migration has not judged"
         ),
     ),
     RefreshCode(
@@ -327,27 +328,26 @@ def _normal_form_and_roots(recipe: Mapping[str, Any]) -> tuple[str, list[MintRec
 
     Raises:
         _Refusal: `recipe_invalid` for a recipe that states neither, and
-            `recipe_not_migrated` for one with a root that still asks for the retired
-            `kind` column, whose party kinds the refresh cannot tell.
+            `recipe_not_migrated` for one with a root dfo-apis' recipe migration has
+            not judged (`common.materialisation.awaits_recipe_migration`), whose
+            request may not say the party kinds it reads.
     """
     normal_form_hash, roots = recipe.get("normal_form_hash"), recipe.get("roots")
     if not isinstance(normal_form_hash, str) or not isinstance(roots, list):
         raise _Refusal(RECIPE_INVALID, "the stored recipe has no normal form hash or roots")
+    if any(isinstance(root, Mapping) and awaits_recipe_migration(root) for root in roots):
+        raise _Refusal(
+            RECIPE_NOT_MIGRATED,
+            "a root of the stored recipe is a store mint record dfo-apis' "
+            "normalise-recipes migration has not judged",
+        )
     try:
-        records = [read_mint_record(root) for root in roots]
+        return normal_form_hash, [read_mint_record(root) for root in roots]
     except ValidationError as exc:
         raise _Refusal(
             RECIPE_INVALID,
             f"a root of the stored recipe is no mint record: {exc.error_count()} error(s)",
         ) from exc
-    for record in records:
-        if _RETIRED_KIND_COLUMN in (record.options.get("columns") or ()):
-            raise _Refusal(
-                RECIPE_NOT_MIGRATED,
-                f"the root {record.dataset.spec_id} asks for the retired `kind` column; "
-                "dfo-apis' normalise-recipes migration rewrites it",
-            )
-    return normal_form_hash, records
 
 
 def _log_another_key(
