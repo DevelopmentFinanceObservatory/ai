@@ -1,0 +1,3061 @@
+{
+  "aggregate_by_reporter": {
+    "cells": [
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "reporter",
+        "dcid:R03"
+      ],
+      [
+        "reporter",
+        "dcid:R04"
+      ],
+      [
+        "reporter",
+        "dcid:R05"
+      ],
+      [
+        "reporter",
+        "dcid:R06"
+      ],
+      [
+        "reporter",
+        "dcid:R07"
+      ],
+      [
+        "reporter",
+        "dcid:R08"
+      ],
+      [
+        "reporter",
+        "dcid:R09"
+      ],
+      [
+        "reporter",
+        "dcid:R10"
+      ],
+      [
+        "reporter",
+        "dcid:R11"
+      ],
+      [
+        "reporter",
+        "dcid:R12"
+      ],
+      [
+        "reporter",
+        "dcid:R13"
+      ],
+      [
+        "reporter",
+        "dcid:R14"
+      ],
+      [
+        "reporter",
+        "dcid:R15"
+      ],
+      [
+        "reporter",
+        "dcid:R16"
+      ],
+      [
+        "reporter",
+        "dcid:R17"
+      ],
+      [
+        "reporter",
+        "dcid:R18"
+      ],
+      [
+        "reporter",
+        "dcid:R19"
+      ]
+    ],
+    "digest": "aggregate: sum grouped by reporter; every row's time_period is 2020/2021\n\n32 group(s):\n  reporter=dcid:R00 [2 rows]: 100\n  reporter=dcid:R01 [2 rows]: 101\n  reporter=dcid:R02 [2 rows]: 102\n  reporter=dcid:R03 [2 rows]: 103\n  reporter=dcid:R04 [2 rows]: 104\n  reporter=dcid:R05 [2 rows]: 105\n  reporter=dcid:R06 [2 rows]: 106\n  reporter=dcid:R07 [2 rows]: 107\n  reporter=dcid:R08 [2 rows]: 108\n  reporter=dcid:R09 [2 rows]: 109\n  reporter=dcid:R10 [2 rows]: 110\n  reporter=dcid:R11 [2 rows]: 111\n  reporter=dcid:R12 [2 rows]: 112\n  reporter=dcid:R13 [2 rows]: 113\n  reporter=dcid:R14 [2 rows]: 114\n  reporter=dcid:R15 [2 rows]: 50\n  reporter=dcid:R16 [2 rows]: -50\n  reporter=dcid:R17 [2 rows]: 50\n  reporter=dcid:R18 [2 rows]: -50\n  reporter=dcid:R19 [2 rows]: 50\n  ... more entries not shown (kept the largest-magnitude entries); the header's own count is the true total.\n\nunit: USD\n\ncoverage: 100.0% (32/32 expected grid cells present, 0 missing)\n\ntime: labels stand for the span 2020 to 2021; every period in the span is present\n\nframe reference: spec_id=ops_00b0d9a0df39a07e5251739789c5a78d, content_version=ocv_abacad4f53a9939a099fdc424d3a9b01 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_abacad4f53a9939a099fdc424d3a9b01",
+      "dropped_key_count": 0,
+      "exclusions": [],
+      "frame_content_version": "cv_393a97d710af2a32d44097f1fa5fa308",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [
+        "reporter"
+      ],
+      "rows": 32,
+      "spec_id": "ops_00b0d9a0df39a07e5251739789c5a78d",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "absent": [],
+        "absent_count": 0,
+        "contiguous": true,
+        "end": "2021",
+        "kind": "interval",
+        "start": "2020"
+      }
+    }
+  },
+  "aggregate_by_year": {
+    "cells": [
+      [
+        "time_period",
+        "1990"
+      ],
+      [
+        "time_period",
+        "1991"
+      ],
+      [
+        "time_period",
+        "1992"
+      ],
+      [
+        "time_period",
+        "1993"
+      ],
+      [
+        "time_period",
+        "1994"
+      ],
+      [
+        "time_period",
+        "1995"
+      ],
+      [
+        "time_period",
+        "1996"
+      ],
+      [
+        "time_period",
+        "1997"
+      ],
+      [
+        "time_period",
+        "1998"
+      ],
+      [
+        "time_period",
+        "1999"
+      ],
+      [
+        "time_period",
+        "2000"
+      ],
+      [
+        "time_period",
+        "2001"
+      ],
+      [
+        "time_period",
+        "2002"
+      ],
+      [
+        "time_period",
+        "2003"
+      ],
+      [
+        "time_period",
+        "2004"
+      ],
+      [
+        "time_period",
+        "2005"
+      ],
+      [
+        "time_period",
+        "2007"
+      ],
+      [
+        "time_period",
+        "2009"
+      ],
+      [
+        "time_period",
+        "2011"
+      ],
+      [
+        "time_period",
+        "2013"
+      ]
+    ],
+    "digest": "aggregate: mean grouped by time_period\n\n30 group(s):\n  time_period=1990 [1990, 2 rows]: 100.5\n  time_period=1991 [1991, 2 rows]: 101.5\n  time_period=1992 [1992, 2 rows]: 102.5\n  time_period=1993 [1993, 2 rows]: 103.5\n  time_period=1994 [1994, 2 rows]: 104.5\n  time_period=1995 [1995, 2 rows]: 105.5\n  time_period=1996 [1996, 2 rows]: 106.5\n  time_period=1997 [1997, 2 rows]: 107.5\n  time_period=1998 [1998, 2 rows]: 108.5\n  time_period=1999 [1999, 2 rows]: 109.5\n  time_period=2000 [2000, 2 rows]: 110.5\n  time_period=2001 [2001, 2 rows]: 111.5\n  time_period=2002 [2002, 2 rows]: 112.5\n  time_period=2003 [2003, 2 rows]: 113.5\n  time_period=2004 [2004, 2 rows]: 114.5\n  time_period=2005 [2005, 2 rows]: 50.5\n  time_period=2007 [2007, 2 rows]: 50.5\n  time_period=2009 [2009, 2 rows]: 50.5\n  time_period=2011 [2011, 2 rows]: 50.5\n  time_period=2013 [2013, 2 rows]: 50.5\n  ... more entries not shown (kept the largest-magnitude entries); the header's own count is the true total.\n\nunit: USD\n\ncoverage: 100.0% (30/30 expected grid cells present, 0 missing)\n\nframe reference: spec_id=ops_1998802889ab7b268cb874701416aebd, content_version=ocv_da3c62777585a2f39cf0a31b4769491d -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_da3c62777585a2f39cf0a31b4769491d",
+      "dropped_key_count": 0,
+      "exclusions": [],
+      "frame_content_version": "cv_f0de71f9fd6db6f61c6c5e06bbc67c12",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [],
+      "rows": 30,
+      "spec_id": "ops_1998802889ab7b268cb874701416aebd",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
+  "compare": {
+    "cells": [
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ]
+    ],
+    "digest": "compare: 30 intersected period(s) (left offered 30, right offered 30)\n\nstat_var dcid:ops_927f6b92376d253eebd97b8ca28a1a82: dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, dcid:R01 minus dcid:R00\n\n30 compared period(s):\n  1990: 1000 -> 1100 (delta 100)\n  1991: 1000 -> 1101 (delta 101)\n  1992: 1000 -> 1102 (delta 102)\n  1993: 1000 -> 1103 (delta 103)\n  1994: 1000 -> 1104 (delta 104)\n  1995: 1000 -> 1105 (delta 105)\n  1996: 1000 -> 1106 (delta 106)\n  1997: 1000 -> 1107 (delta 107)\n  1998: 1000 -> 1108 (delta 108)\n  1999: 1000 -> 1109 (delta 109)\n  2000: 1000 -> 1110 (delta 110)\n  2001: 1000 -> 1111 (delta 111)\n  2002: 1000 -> 1112 (delta 112)\n  2003: 1000 -> 1113 (delta 113)\n  2004: 1000 -> 1114 (delta 114)\n  2005: 1000 -> 1050 (delta 50)\n  2006: 1000 -> 950 (delta -50)\n  2007: 1000 -> 1050 (delta 50)\n  2008: 1000 -> 950 (delta -50)\n  2009: 1000 -> 1050 (delta 50)\n  ... more entries not shown (kept the largest-magnitude entries); the header's own count is the true total.\n\nperiod overlap: left 100.0%, right 100.0% (share of each side's own offered periods that the other side also covers)\n\nleft unit: USD, right unit: USD\n\nframe reference: spec_id=ops_927f6b92376d253eebd97b8ca28a1a82, content_version=ocv_15e8e32ca9c85952365da92e14b4c304 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_15e8e32ca9c85952365da92e14b4c304",
+      "dropped_key_count": 0,
+      "exclusions": [],
+      "frame_content_version": "cv_358bf2622e56b7f8e0181b3186d84c6d",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [],
+      "rows": 30,
+      "spec_id": "ops_927f6b92376d253eebd97b8ca28a1a82",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
+  "filter": {
+    "cells": [
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R03"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R04"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R05"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R06"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R07"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R08"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R09"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R10"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R11"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R12"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R13"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R14"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R15"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R16"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R17"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R18"
+      ],
+      [
+        "time_period",
+        "2021"
+      ],
+      [
+        "stat_var",
+        "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+      ],
+      [
+        "reporter",
+        "dcid:R19"
+      ],
+      [
+        "time_period",
+        "2021"
+      ]
+    ],
+    "digest": "filter: 1 predicate(s) applied, 32/32 row(s) kept (0 dropped)\n\n32 kept row(s):\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R00, time_period=2021: 100 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R01, time_period=2021: 101 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R02, time_period=2021: 102 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R03, time_period=2021: 103 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R04, time_period=2021: 104 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R05, time_period=2021: 105 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R06, time_period=2021: 106 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R07, time_period=2021: 107 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R08, time_period=2021: 108 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R09, time_period=2021: 109 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R10, time_period=2021: 110 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R11, time_period=2021: 111 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R12, time_period=2021: 112 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R13, time_period=2021: 113 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R14, time_period=2021: 114 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R15, time_period=2021: 50 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R16, time_period=2021: -50 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R17, time_period=2021: 50 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R18, time_period=2021: -50 [USD]\n  stat_var=dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal, reporter=dcid:R19, time_period=2021: 50 [USD]\n  ... more entries not shown (kept the largest-magnitude entries); the header's own count is the true total.\n\nframe reference: spec_id=ops_d638d3991b45c76b55114fc86c39373d, content_version=ocv_1faed9adea455a61cc98265cc27a18e5 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_1faed9adea455a61cc98265cc27a18e5",
+      "dropped_key_count": 0,
+      "exclusions": [],
+      "frame_content_version": "cv_b14c0d461c5275ba46da7b07bff2916a",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [
+        "reporter"
+      ],
+      "rows": 32,
+      "spec_id": "ops_d638d3991b45c76b55114fc86c39373d",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
+  "growth": {
+    "cells": [
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "reporter",
+        "dcid:R03"
+      ],
+      [
+        "reporter",
+        "dcid:R04"
+      ],
+      [
+        "reporter",
+        "dcid:R05"
+      ],
+      [
+        "reporter",
+        "dcid:R06"
+      ],
+      [
+        "reporter",
+        "dcid:R07"
+      ],
+      [
+        "reporter",
+        "dcid:R08"
+      ],
+      [
+        "reporter",
+        "dcid:R09"
+      ],
+      [
+        "reporter",
+        "dcid:R10"
+      ],
+      [
+        "reporter",
+        "dcid:R11"
+      ],
+      [
+        "reporter",
+        "dcid:R12"
+      ],
+      [
+        "reporter",
+        "dcid:R13"
+      ],
+      [
+        "reporter",
+        "dcid:R14"
+      ],
+      [
+        "reporter",
+        "dcid:R15"
+      ],
+      [
+        "reporter",
+        "dcid:R16"
+      ],
+      [
+        "reporter",
+        "dcid:R17"
+      ],
+      [
+        "reporter",
+        "dcid:R18"
+      ],
+      [
+        "reporter",
+        "dcid:R19"
+      ]
+    ],
+    "digest": "growth: 2010..2020, entity_by reporter\n\n30 entit(y/ies):\n  reporter=dcid:R00: +100.0% (100 -> 200)\n  reporter=dcid:R01: +101.0% (100 -> 201)\n  reporter=dcid:R02: +102.0% (100 -> 202)\n  reporter=dcid:R03: +103.0% (100 -> 203)\n  reporter=dcid:R04: +104.0% (100 -> 204)\n  reporter=dcid:R05: +105.0% (100 -> 205)\n  reporter=dcid:R06: +106.0% (100 -> 206)\n  reporter=dcid:R07: +107.0% (100 -> 207)\n  reporter=dcid:R08: +108.0% (100 -> 208)\n  reporter=dcid:R09: +109.0% (100 -> 209)\n  reporter=dcid:R10: +110.0% (100 -> 210)\n  reporter=dcid:R11: +111.0% (100 -> 211)\n  reporter=dcid:R12: +112.0% (100 -> 212)\n  reporter=dcid:R13: +113.0% (100 -> 213)\n  reporter=dcid:R14: +114.0% (100 -> 214)\n  reporter=dcid:R15: +50.0% (100 -> 150)\n  reporter=dcid:R16: -50.0% (100 -> 50)\n  reporter=dcid:R17: +50.0% (100 -> 150)\n  reporter=dcid:R18: -50.0% (100 -> 50)\n  reporter=dcid:R19: +50.0% (100 -> 150)\n  ... more entries not shown (kept the largest-magnitude entries); the header's own count is the true total.\n\nunit: none (a relative change; input in USD)\n\nwarnings:\n  - 30 of 30 entit(y/ies) have no row in some year between 2010 and 2020; growth reads only the two endpoint years, so those gaps do not change their values\n\ntime: labels stand for the span 2010 to 2020; 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018 and 2019 absent\n\nderived result -- do not reuse as if genuine: stat_var (inherited; no longer names what this value measures).\n\nframe reference: spec_id=ops_eeee298d5d1c89588c3b082065f16130, content_version=ocv_ad63ee0a64013cde18cd50fe487e9c0a -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_ad63ee0a64013cde18cd50fe487e9c0a",
+      "dropped_key_count": 0,
+      "exclusions": [],
+      "frame_content_version": "cv_fdba7db70a6c75a12d84843f0f653bba",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [
+        "reporter"
+      ],
+      "rows": 30,
+      "spec_id": "ops_eeee298d5d1c89588c3b082065f16130",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "absent": [
+          "2011",
+          "2012",
+          "2013",
+          "2014",
+          "2015",
+          "2016",
+          "2017",
+          "2018",
+          "2019"
+        ],
+        "absent_count": 9,
+        "contiguous": false,
+        "end": "2020",
+        "kind": "interval",
+        "start": "2010"
+      }
+    }
+  },
+  "join": {
+    "cells": [
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "reporter",
+        "dcid:R03"
+      ],
+      [
+        "reporter",
+        "dcid:R04"
+      ],
+      [
+        "reporter",
+        "dcid:R05"
+      ],
+      [
+        "reporter",
+        "dcid:R06"
+      ],
+      [
+        "reporter",
+        "dcid:R07"
+      ],
+      [
+        "reporter",
+        "dcid:R08"
+      ],
+      [
+        "reporter",
+        "dcid:R09"
+      ],
+      [
+        "reporter",
+        "dcid:R10"
+      ],
+      [
+        "reporter",
+        "dcid:R11"
+      ],
+      [
+        "reporter",
+        "dcid:R12"
+      ],
+      [
+        "reporter",
+        "dcid:R13"
+      ],
+      [
+        "reporter",
+        "dcid:R14"
+      ],
+      [
+        "reporter",
+        "dcid:R15"
+      ],
+      [
+        "reporter",
+        "dcid:R16"
+      ],
+      [
+        "reporter",
+        "dcid:R17"
+      ],
+      [
+        "reporter",
+        "dcid:R18"
+      ],
+      [
+        "reporter",
+        "dcid:R19"
+      ],
+      [
+        "reporter",
+        "dcid:R20"
+      ],
+      [
+        "reporter",
+        "dcid:R21"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "reporter",
+        "dcid:R34"
+      ],
+      [
+        "reporter",
+        "dcid:R35"
+      ]
+    ],
+    "digest": "join: on reporter + time_period, 32 matched key(s) (2 left-only, 2 right-only, dropped)\n\n32 matched key(s):\n  reporter=dcid:R02 [2021]: left=102, right=2\n  reporter=dcid:R03 [2021]: left=103, right=3\n  reporter=dcid:R04 [2021]: left=104, right=0\n  reporter=dcid:R05 [2021]: left=105, right=1\n  reporter=dcid:R06 [2021]: left=106, right=2\n  reporter=dcid:R07 [2021]: left=107, right=3\n  reporter=dcid:R08 [2021]: left=108, right=0\n  reporter=dcid:R09 [2021]: left=109, right=1\n  reporter=dcid:R10 [2021]: left=110, right=2\n  reporter=dcid:R11 [2021]: left=111, right=3\n  reporter=dcid:R12 [2021]: left=112, right=0\n  reporter=dcid:R13 [2021]: left=113, right=1\n  reporter=dcid:R14 [2021]: left=114, right=2\n  reporter=dcid:R15 [2021]: left=50, right=3\n  reporter=dcid:R16 [2021]: left=-50, right=0\n  reporter=dcid:R17 [2021]: left=50, right=1\n  reporter=dcid:R18 [2021]: left=-50, right=2\n  reporter=dcid:R19 [2021]: left=50, right=3\n  reporter=dcid:R20 [2021]: left=-50, right=0\n  reporter=dcid:R21 [2021]: left=50, right=1\n  ... more entries not shown (kept the largest-magnitude entries); the header's own count is the true total.\n\nleft unit: USD, right unit: USD\n\nwarnings:\n  - 2 left-side and 2 right-side key(s) had no match on the other side and were dropped (inner join).\n\nexclusions:\n  unmatched_key, left (had no matching key on the other side): 2 row(s) [reporter=dcid:R00, reporter=dcid:R01]\n  unmatched_key, right (had no matching key on the other side): 2 row(s) [reporter=dcid:R34, reporter=dcid:R35]\n\nframe reference: spec_id=ops_7f1d44f4198dbe155adc2e56d11bf257, content_version=ocv_509cf827505d938e5c03da70e3ea1d28 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_509cf827505d938e5c03da70e3ea1d28",
+      "dropped_key_count": 2,
+      "exclusions": [
+        {
+          "entities": {
+            "reporter": [
+              "dcid:R00",
+              "dcid:R01"
+            ]
+          },
+          "entities_truncated": false,
+          "reason": "unmatched_key",
+          "rows": 2,
+          "side": "left"
+        },
+        {
+          "entities": {
+            "reporter": [
+              "dcid:R34",
+              "dcid:R35"
+            ]
+          },
+          "entities_truncated": false,
+          "reason": "unmatched_key",
+          "rows": 2,
+          "side": "right"
+        }
+      ],
+      "frame_content_version": "cv_8defeac252ac64d8458006afa6d084ad",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 2,
+      "role_keys": [
+        "reporter"
+      ],
+      "rows": 64,
+      "spec_id": "ops_7f1d44f4198dbe155adc2e56d11bf257",
+      "stat_var_count": 2,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
+  "quotient_of_keyed": {
+    "cells": [
+      [
+        "reporter",
+        "dcid:R05"
+      ],
+      [
+        "reporter",
+        "dcid:R05"
+      ],
+      [
+        "reporter",
+        "dcid:R06"
+      ],
+      [
+        "reporter",
+        "dcid:R06"
+      ],
+      [
+        "reporter",
+        "dcid:R07"
+      ],
+      [
+        "reporter",
+        "dcid:R07"
+      ],
+      [
+        "reporter",
+        "dcid:R08"
+      ],
+      [
+        "reporter",
+        "dcid:R08"
+      ],
+      [
+        "reporter",
+        "dcid:R09"
+      ],
+      [
+        "reporter",
+        "dcid:R09"
+      ],
+      [
+        "reporter",
+        "dcid:R10"
+      ],
+      [
+        "reporter",
+        "dcid:R10"
+      ],
+      [
+        "reporter",
+        "dcid:R11"
+      ],
+      [
+        "reporter",
+        "dcid:R11"
+      ],
+      [
+        "reporter",
+        "dcid:R12"
+      ],
+      [
+        "reporter",
+        "dcid:R12"
+      ],
+      [
+        "reporter",
+        "dcid:R13"
+      ],
+      [
+        "reporter",
+        "dcid:R13"
+      ],
+      [
+        "reporter",
+        "dcid:R14"
+      ],
+      [
+        "reporter",
+        "dcid:R14"
+      ],
+      [
+        "reporter",
+        "dcid:R38"
+      ],
+      [
+        "reporter",
+        "dcid:R39"
+      ],
+      [
+        "reporter",
+        "dcid:R40"
+      ],
+      [
+        "reporter",
+        "dcid:R41"
+      ],
+      [
+        "reporter",
+        "dcid:R42"
+      ],
+      [
+        "reporter",
+        "dcid:R31"
+      ],
+      [
+        "reporter",
+        "dcid:R32"
+      ],
+      [
+        "reporter",
+        "dcid:R33"
+      ],
+      [
+        "reporter",
+        "dcid:R34"
+      ],
+      [
+        "reporter",
+        "dcid:R35"
+      ],
+      [
+        "reporter",
+        "dcid:R24"
+      ],
+      [
+        "reporter",
+        "dcid:R25"
+      ],
+      [
+        "reporter",
+        "dcid:R26"
+      ],
+      [
+        "reporter",
+        "dcid:R27"
+      ],
+      [
+        "reporter",
+        "dcid:R28"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "reporter",
+        "dcid:R03"
+      ],
+      [
+        "reporter",
+        "dcid:R04"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "reporter",
+        "dcid:R03"
+      ],
+      [
+        "reporter",
+        "dcid:R04"
+      ]
+    ],
+    "digest": "quotient_of: 24 key(s), 48 matched (key, period) pair(s), in USD per USD\n\nstat_var dcid:ops_691718bb69c5f3f5874fe8a4f94ac3f5: dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal (unit: USD) divided by dcid:Amount_EconomicActivity_GrossNationalIncome (unit: USD)\n\nperiods left out: only the numerator reports 2018; only the denominator reports 2017\n\nnumerator keys left out: 8 with no denominator match (reporter=dcid:R38, reporter=dcid:R39, reporter=dcid:R40, reporter=dcid:R41, reporter=dcid:R42 (8 total)); 7 sharing no period with the denominator (reporter=dcid:R31, reporter=dcid:R32, reporter=dcid:R33, reporter=dcid:R34, reporter=dcid:R35 (7 total)); 7 with a zero denominator in every matched period (reporter=dcid:R24, reporter=dcid:R25, reporter=dcid:R26, reporter=dcid:R27, reporter=dcid:R28 (7 total))\n\nzero denominators: 15 matched cell(s) left out, the denominator summing to zero there, in 2001, 2002, 2003, 2004, 2005 (9 total)\n\n48 quotient(s), numerator / denominator, in USD per USD:\n  reporter=dcid:R05, 2019: 105 / 4 = 26.25\n  reporter=dcid:R05, 2020: 105 / 4 = 26.25\n  reporter=dcid:R06, 2019: 106 / 4 = 26.5\n  reporter=dcid:R06, 2020: 106 / 4 = 26.5\n  reporter=dcid:R07, 2019: 107 / 4 = 26.75\n  reporter=dcid:R07, 2020: 107 / 4 = 26.75\n  reporter=dcid:R08, 2019: 108 / 4 = 27\n  reporter=dcid:R08, 2020: 108 / 4 = 27\n  reporter=dcid:R09, 2019: 109 / 4 = 27.25\n  reporter=dcid:R09, 2020: 109 / 4 = 27.25\n  reporter=dcid:R10, 2019: 110 / 4 = 27.5\n  reporter=dcid:R10, 2020: 110 / 4 = 27.5\n  reporter=dcid:R11, 2019: 111 / 4 = 27.75\n  reporter=dcid:R11, 2020: 111 / 4 = 27.75\n  reporter=dcid:R12, 2019: 112 / 4 = 28\n  reporter=dcid:R12, 2020: 112 / 4 = 28\n  reporter=dcid:R13, 2019: 113 / 4 = 28.25\n  reporter=dcid:R13, 2020: 113 / 4 = 28.25\n  reporter=dcid:R14, 2019: 114 / 4 = 28.5\n  reporter=dcid:R14, 2020: 114 / 4 = 28.5\n  ... more entries not shown (kept the largest-magnitude entries); the header's own count is the true total.\n\ndivided over 2001 to 2020, the periods both sides report (numerator offered 2001 to 2020, denominator 2001 to 2020); coverage of (key, period) cells: numerator 90.0%, denominator 90.0%\n\nexclusions:\n  zero_denominator, numerator (zero_denominator): 15 row(s) [reporter=dcid:R00, reporter=dcid:R01, reporter=dcid:R02, reporter=dcid:R03, reporter=dcid:R04]\n  zero_denominator, denominator (zero_denominator): 15 row(s) [reporter=dcid:R00, reporter=dcid:R01, reporter=dcid:R02, reporter=dcid:R03, reporter=dcid:R04]\n\nframe reference: spec_id=ops_691718bb69c5f3f5874fe8a4f94ac3f5, content_version=ocv_236edcc1f66440d71da5a40770724a6a -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_236edcc1f66440d71da5a40770724a6a",
+      "dropped_key_count": 22,
+      "exclusions": [
+        {
+          "entities": {
+            "reporter": [
+              "dcid:R38",
+              "dcid:R39",
+              "dcid:R40",
+              "dcid:R41",
+              "dcid:R42",
+              "dcid:R43",
+              "dcid:R44",
+              "dcid:R45"
+            ]
+          },
+          "entities_truncated": false,
+          "reason": "unmatched_key",
+          "rows": 8,
+          "side": "numerator"
+        },
+        {
+          "entities": {
+            "reporter": [
+              "dcid:R31",
+              "dcid:R32",
+              "dcid:R33",
+              "dcid:R34",
+              "dcid:R35",
+              "dcid:R36",
+              "dcid:R37"
+            ]
+          },
+          "entities_truncated": false,
+          "reason": "period_unmatched",
+          "rows": 7,
+          "side": "numerator"
+        },
+        {
+          "entities": {
+            "reporter": [
+              "dcid:R31",
+              "dcid:R32",
+              "dcid:R33",
+              "dcid:R34",
+              "dcid:R35",
+              "dcid:R36",
+              "dcid:R37"
+            ]
+          },
+          "entities_truncated": false,
+          "reason": "period_unmatched",
+          "rows": 7,
+          "side": "denominator"
+        },
+        {
+          "entities": {
+            "reporter": [
+              "dcid:R00",
+              "dcid:R01",
+              "dcid:R02",
+              "dcid:R03",
+              "dcid:R04",
+              "dcid:R05",
+              "dcid:R06",
+              "dcid:R07",
+              "dcid:R24",
+              "dcid:R25",
+              "dcid:R26",
+              "dcid:R27",
+              "dcid:R28",
+              "dcid:R29",
+              "dcid:R30"
+            ]
+          },
+          "entities_truncated": false,
+          "reason": "zero_denominator",
+          "rows": 15,
+          "side": "numerator"
+        },
+        {
+          "entities": {
+            "reporter": [
+              "dcid:R00",
+              "dcid:R01",
+              "dcid:R02",
+              "dcid:R03",
+              "dcid:R04",
+              "dcid:R05",
+              "dcid:R06",
+              "dcid:R07",
+              "dcid:R24",
+              "dcid:R25",
+              "dcid:R26",
+              "dcid:R27",
+              "dcid:R28",
+              "dcid:R29",
+              "dcid:R30"
+            ]
+          },
+          "entities_truncated": false,
+          "reason": "zero_denominator",
+          "rows": 15,
+          "side": "denominator"
+        }
+      ],
+      "frame_content_version": "cv_f8f8bdb56182f8c634cf6502d0403e99",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [
+        "reporter"
+      ],
+      "rows": 48,
+      "spec_id": "ops_691718bb69c5f3f5874fe8a4f94ac3f5",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
+  "quotient_of_unkeyed": {
+    "cells": [],
+    "digest": "quotient_of: 30 matched period(s), in USD per USD\n\nstat_var dcid:ops_3d2f924091ce8a545895f597e8525cf2: dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal (unit: USD) divided by dcid:Amount_EconomicActivity_GrossNationalIncome (unit: USD)\n\n30 quotient(s), numerator / denominator, in USD per USD:\n  1990: 100 / 2 = 50\n  1991: 101 / 2 = 50.5\n  1992: 102 / 2 = 51\n  1993: 103 / 2 = 51.5\n  1994: 104 / 2 = 52\n  1995: 105 / 2 = 52.5\n  1996: 106 / 2 = 53\n  1997: 107 / 2 = 53.5\n  1998: 108 / 2 = 54\n  1999: 109 / 2 = 54.5\n  2000: 110 / 2 = 55\n  2001: 111 / 2 = 55.5\n  2002: 112 / 2 = 56\n  2003: 113 / 2 = 56.5\n  2004: 114 / 2 = 57\n  2005: 50 / 2 = 25\n  2006: -50 / 2 = -25\n  2007: 50 / 2 = 25\n  2008: -50 / 2 = -25\n  2009: 50 / 2 = 25\n  ... more entries not shown (kept the largest-magnitude entries); the header's own count is the true total.\n\ndivided over 1990 to 2019, the periods both sides report (numerator offered 1990 to 2019, denominator 1990 to 2019); coverage numerator 100.0%, denominator 100.0%\n\nframe reference: spec_id=ops_3d2f924091ce8a545895f597e8525cf2, content_version=ocv_eb06f25e3288d91e5f6b09c1c50474a0 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_eb06f25e3288d91e5f6b09c1c50474a0",
+      "dropped_key_count": 0,
+      "exclusions": [],
+      "frame_content_version": "cv_465ab2341880418632c3c318fe31dd17",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [],
+      "rows": 30,
+      "spec_id": "ops_3d2f924091ce8a545895f597e8525cf2",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
+  "rank": {
+    "cells": [
+      [
+        "reporter",
+        "dcid:R14"
+      ],
+      [
+        "reporter",
+        "dcid:R13"
+      ],
+      [
+        "reporter",
+        "dcid:R12"
+      ],
+      [
+        "reporter",
+        "dcid:R11"
+      ],
+      [
+        "reporter",
+        "dcid:R10"
+      ],
+      [
+        "reporter",
+        "dcid:R09"
+      ],
+      [
+        "reporter",
+        "dcid:R08"
+      ],
+      [
+        "reporter",
+        "dcid:R07"
+      ],
+      [
+        "reporter",
+        "dcid:R06"
+      ],
+      [
+        "reporter",
+        "dcid:R05"
+      ],
+      [
+        "reporter",
+        "dcid:R04"
+      ],
+      [
+        "reporter",
+        "dcid:R03"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "reporter",
+        "dcid:R15"
+      ],
+      [
+        "reporter",
+        "dcid:R17"
+      ],
+      [
+        "reporter",
+        "dcid:R19"
+      ],
+      [
+        "reporter",
+        "dcid:R21"
+      ],
+      [
+        "reporter",
+        "dcid:R23"
+      ]
+    ],
+    "digest": "rank: reporter by (raw value), window (no window)\n\n30 ranked entit(y/ies):\n  #1 reporter=dcid:R14: 314 [1 row, coverage=100%]\n  #2 reporter=dcid:R13: 313 [1 row, coverage=100%]\n  #3 reporter=dcid:R12: 312 [1 row, coverage=100%]\n  #4 reporter=dcid:R11: 311 [1 row, coverage=100%]\n  #5 reporter=dcid:R10: 310 [1 row, coverage=100%]\n  #6 reporter=dcid:R09: 309 [1 row, coverage=100%]\n  #7 reporter=dcid:R08: 308 [1 row, coverage=100%]\n  #8 reporter=dcid:R07: 307 [1 row, coverage=100%]\n  #9 reporter=dcid:R06: 306 [1 row, coverage=100%]\n  #10 reporter=dcid:R05: 305 [1 row, coverage=100%]\n  #11 reporter=dcid:R04: 304 [1 row, coverage=100%]\n  #12 reporter=dcid:R03: 303 [1 row, coverage=100%]\n  #13 reporter=dcid:R02: 302 [1 row, coverage=100%]\n  #14 reporter=dcid:R01: 301 [1 row, coverage=100%]\n  #15 reporter=dcid:R00: 300 [1 row, coverage=100%]\n  #16 reporter=dcid:R15: 250 [1 row, coverage=100%]\n  #16 reporter=dcid:R17: 250 [1 row, coverage=100%]\n  #16 reporter=dcid:R19: 250 [1 row, coverage=100%]\n  #16 reporter=dcid:R21: 250 [1 row, coverage=100%]\n  #16 reporter=dcid:R23: 250 [1 row, coverage=100%]\n  ... more entries not shown (kept the first 20 in rank order, rank 1 first); the header's own count is the true total.\n\nunit: USD\n\noverall coverage: 100.0%\n\nframe reference: spec_id=ops_d50c7caaca1a269bd6db6c8b74349c57, content_version=ocv_05e2ddf4f7e5546bb58924082d5956dc -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_05e2ddf4f7e5546bb58924082d5956dc",
+      "dropped_key_count": 0,
+      "exclusions": [],
+      "frame_content_version": "cv_e1748a97e4277824cbb50a82e34a7b10",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [
+        "reporter"
+      ],
+      "rows": 30,
+      "spec_id": "ops_d50c7caaca1a269bd6db6c8b74349c57",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
+  "rank_limit": {
+    "cells": [
+      [
+        "reporter",
+        "dcid:R14"
+      ],
+      [
+        "reporter",
+        "dcid:R13"
+      ],
+      [
+        "reporter",
+        "dcid:R12"
+      ],
+      [
+        "reporter",
+        "dcid:R11"
+      ],
+      [
+        "reporter",
+        "dcid:R10"
+      ],
+      [
+        "reporter",
+        "dcid:R09"
+      ],
+      [
+        "reporter",
+        "dcid:R08"
+      ],
+      [
+        "reporter",
+        "dcid:R07"
+      ],
+      [
+        "reporter",
+        "dcid:R06"
+      ],
+      [
+        "reporter",
+        "dcid:R05"
+      ],
+      [
+        "reporter",
+        "dcid:R04"
+      ],
+      [
+        "reporter",
+        "dcid:R03"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "reporter",
+        "dcid:R15"
+      ],
+      [
+        "reporter",
+        "dcid:R17"
+      ],
+      [
+        "reporter",
+        "dcid:R19"
+      ],
+      [
+        "reporter",
+        "dcid:R21"
+      ],
+      [
+        "reporter",
+        "dcid:R23"
+      ],
+      [
+        "reporter",
+        "dcid:R16"
+      ],
+      [
+        "reporter",
+        "dcid:R18"
+      ],
+      [
+        "reporter",
+        "dcid:R20"
+      ],
+      [
+        "reporter",
+        "dcid:R22"
+      ],
+      [
+        "reporter",
+        "dcid:R24"
+      ]
+    ],
+    "digest": "rank: reporter by sum, window (no window), limit 25 (kept 25 of 32 ranked entities)\n\n25 ranked entit(y/ies):\n  #1 reporter=dcid:R14: 628 [2 rows, coverage=100%]\n  #2 reporter=dcid:R13: 626 [2 rows, coverage=100%]\n  #3 reporter=dcid:R12: 624 [2 rows, coverage=100%]\n  #4 reporter=dcid:R11: 622 [2 rows, coverage=100%]\n  #5 reporter=dcid:R10: 620 [2 rows, coverage=100%]\n  #6 reporter=dcid:R09: 618 [2 rows, coverage=100%]\n  #7 reporter=dcid:R08: 616 [2 rows, coverage=100%]\n  #8 reporter=dcid:R07: 614 [2 rows, coverage=100%]\n  #9 reporter=dcid:R06: 612 [2 rows, coverage=100%]\n  #10 reporter=dcid:R05: 610 [2 rows, coverage=100%]\n  #11 reporter=dcid:R04: 608 [2 rows, coverage=100%]\n  #12 reporter=dcid:R03: 606 [2 rows, coverage=100%]\n  #13 reporter=dcid:R02: 604 [2 rows, coverage=100%]\n  #14 reporter=dcid:R01: 602 [2 rows, coverage=100%]\n  #15 reporter=dcid:R00: 600 [2 rows, coverage=100%]\n  #16 reporter=dcid:R15: 500 [2 rows, coverage=100%]\n  #16 reporter=dcid:R17: 500 [2 rows, coverage=100%]\n  #16 reporter=dcid:R19: 500 [2 rows, coverage=100%]\n  #16 reporter=dcid:R21: 500 [2 rows, coverage=100%]\n  #16 reporter=dcid:R23: 500 [2 rows, coverage=100%]\n  ... more entries not shown (kept the first 20 in rank order, rank 1 first); the header's own count is the true total.\n\nunit: USD\n\noverall coverage: 100.0%\n\nexclusions:\n  beyond_limit (ranked beyond the limit): 14 row(s) [reporter=dcid:R16, reporter=dcid:R18, reporter=dcid:R20, reporter=dcid:R22, reporter=dcid:R24]\n\ntime: rows are labelled 2020/2021; real periods span 2020 to 2021; every period in the span is present\n\nframe reference: spec_id=ops_128de76d59d13f2361f0bd9e24b703c6, content_version=ocv_3e7b75bc0c8184182c071ebeb1c40bb0 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_3e7b75bc0c8184182c071ebeb1c40bb0",
+      "dropped_key_count": 0,
+      "exclusions": [
+        {
+          "entities": {
+            "reporter": [
+              "dcid:R16",
+              "dcid:R18",
+              "dcid:R20",
+              "dcid:R22",
+              "dcid:R24",
+              "dcid:R26",
+              "dcid:R27"
+            ]
+          },
+          "entities_truncated": false,
+          "reason": "beyond_limit",
+          "rows": 14,
+          "side": null
+        }
+      ],
+      "frame_content_version": "cv_3576db4911cd9eb242ef368dce2fa14b",
+      "ranked_before_limit": 32,
+      "right_dropped_key_count": 0,
+      "role_keys": [
+        "reporter"
+      ],
+      "rows": 25,
+      "spec_id": "ops_128de76d59d13f2361f0bd9e24b703c6",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "absent": [],
+        "absent_count": 0,
+        "contiguous": true,
+        "end": "2021",
+        "kind": "interval",
+        "start": "2020"
+      }
+    }
+  },
+  "rank_partitioned_deep": {
+    "cells": [
+      [
+        "destination",
+        "dcid:D00"
+      ],
+      [
+        "reporter",
+        "dcid:R07"
+      ],
+      [
+        "reporter",
+        "dcid:R18"
+      ],
+      [
+        "reporter",
+        "dcid:R03"
+      ],
+      [
+        "reporter",
+        "dcid:R14"
+      ],
+      [
+        "reporter",
+        "dcid:R10"
+      ],
+      [
+        "reporter",
+        "dcid:R21"
+      ],
+      [
+        "reporter",
+        "dcid:R06"
+      ],
+      [
+        "destination",
+        "dcid:D01"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "reporter",
+        "dcid:R12"
+      ],
+      [
+        "reporter",
+        "dcid:R23"
+      ],
+      [
+        "reporter",
+        "dcid:R08"
+      ],
+      [
+        "reporter",
+        "dcid:R19"
+      ],
+      [
+        "reporter",
+        "dcid:R04"
+      ],
+      [
+        "reporter",
+        "dcid:R15"
+      ],
+      [
+        "destination",
+        "dcid:D02"
+      ],
+      [
+        "reporter",
+        "dcid:R06"
+      ],
+      [
+        "reporter",
+        "dcid:R17"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "reporter",
+        "dcid:R13"
+      ],
+      [
+        "reporter",
+        "dcid:R09"
+      ],
+      [
+        "reporter",
+        "dcid:R20"
+      ],
+      [
+        "destination",
+        "dcid:D01"
+      ],
+      [
+        "destination",
+        "dcid:D02"
+      ]
+    ],
+    "digest": "rank: reporter within each destination by (raw value), window (no window), limit 22 per partition (kept 68 of 72 ranked entities)\n\n68 ranked entit(y/ies) in 3 partition(s):\n  destination=dcid:D00 (7 of 24 shown):\n    #1 reporter=dcid:R07: 11 [1 row, coverage=100%]\n    #1 reporter=dcid:R18: 11 [1 row, coverage=100%]\n    #3 reporter=dcid:R03: 10 [1 row, coverage=100%]\n    #3 reporter=dcid:R14: 10 [1 row, coverage=100%]\n    #5 reporter=dcid:R10: 9 [1 row, coverage=100%]\n    #5 reporter=dcid:R21: 9 [1 row, coverage=100%]\n    #7 reporter=dcid:R06: 8 [1 row, coverage=100%]\n  destination=dcid:D01 (7 of 22 shown):\n    #1 reporter=dcid:R01: 11 [1 row, coverage=100%]\n    #1 reporter=dcid:R12: 11 [1 row, coverage=100%]\n    #1 reporter=dcid:R23: 11 [1 row, coverage=100%]\n    #4 reporter=dcid:R08: 10 [1 row, coverage=100%]\n    #4 reporter=dcid:R19: 10 [1 row, coverage=100%]\n    #6 reporter=dcid:R04: 9 [1 row, coverage=100%]\n    #6 reporter=dcid:R15: 9 [1 row, coverage=100%]\n  destination=dcid:D02 (6 of 22 shown):\n    #1 reporter=dcid:R06: 11 [1 row, coverage=100%]\n    #1 reporter=dcid:R17: 11 [1 row, coverage=100%]\n    #3 reporter=dcid:R02: 10 [1 row, coverage=100%]\n    #3 reporter=dcid:R13: 10 [1 row, coverage=100%]\n    #5 reporter=dcid:R09: 9 [1 row, coverage=100%]\n    #5 reporter=dcid:R20: 9 [1 row, coverage=100%]\n  ... the result frame holds every entry; read it by the frame reference below.\n\nunit: USD\n\noverall coverage: 100.0%\n\nexclusions:\n  beyond_limit (ranked beyond the limit): 4 row(s) [destination=dcid:D01, destination=dcid:D02]\n\nframe reference: spec_id=ops_5215daadb0422719c7cb7e42c3ec9352, content_version=ocv_acba76dea91bff7539f774855aec35b3 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_acba76dea91bff7539f774855aec35b3",
+      "dropped_key_count": 0,
+      "exclusions": [
+        {
+          "entities": {
+            "destination": [
+              "dcid:D01",
+              "dcid:D02"
+            ],
+            "reporter": []
+          },
+          "entities_truncated": false,
+          "reason": "beyond_limit",
+          "rows": 4,
+          "side": null
+        }
+      ],
+      "frame_content_version": "cv_5b49f935f0b542b9731f5a398f17c606",
+      "ranked_before_limit": 72,
+      "right_dropped_key_count": 0,
+      "role_keys": [
+        "destination",
+        "reporter"
+      ],
+      "rows": 68,
+      "spec_id": "ops_5215daadb0422719c7cb7e42c3ec9352",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
+  "rank_partitioned_many": {
+    "cells": [
+      [
+        "destination",
+        "dcid:D00"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "destination",
+        "dcid:D01"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D02"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "destination",
+        "dcid:D03"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "destination",
+        "dcid:D04"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D05"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "destination",
+        "dcid:D06"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "destination",
+        "dcid:D07"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D08"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "destination",
+        "dcid:D09"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "destination",
+        "dcid:D10"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "destination",
+        "dcid:D11"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "destination",
+        "dcid:D12"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D13"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "destination",
+        "dcid:D14"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "destination",
+        "dcid:D15"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D16"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "destination",
+        "dcid:D17"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "destination",
+        "dcid:D18"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D19"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "destination",
+        "dcid:D20"
+      ],
+      [
+        "destination",
+        "dcid:D21"
+      ],
+      [
+        "destination",
+        "dcid:D22"
+      ],
+      [
+        "destination",
+        "dcid:D23"
+      ],
+      [
+        "destination",
+        "dcid:D24"
+      ],
+      [
+        "destination",
+        "dcid:D25"
+      ],
+      [
+        "destination",
+        "dcid:D26"
+      ],
+      [
+        "destination",
+        "dcid:D27"
+      ],
+      [
+        "destination",
+        "dcid:D28"
+      ],
+      [
+        "destination",
+        "dcid:D29"
+      ],
+      [
+        "destination",
+        "dcid:D30"
+      ],
+      [
+        "destination",
+        "dcid:D31"
+      ],
+      [
+        "destination",
+        "dcid:D32"
+      ],
+      [
+        "destination",
+        "dcid:D33"
+      ],
+      [
+        "destination",
+        "dcid:D34"
+      ],
+      [
+        "destination",
+        "dcid:D35"
+      ],
+      [
+        "destination",
+        "dcid:D36"
+      ],
+      [
+        "destination",
+        "dcid:D37"
+      ],
+      [
+        "destination",
+        "dcid:D38"
+      ],
+      [
+        "destination",
+        "dcid:D39"
+      ]
+    ],
+    "digest": "rank: reporter within each destination by (raw value), window (no window)\n\n138 ranked entit(y/ies) in 46 partition(s):\n  destination=dcid:D00 (1 of 3 shown):\n    #1 reporter=dcid:R02: 7 [1 row, coverage=100%]\n  destination=dcid:D01 (1 of 3 shown):\n    #1 reporter=dcid:R01: 11 [1 row, coverage=100%]\n  destination=dcid:D02 (1 of 3 shown):\n    #1 reporter=dcid:R02: 10 [1 row, coverage=100%]\n  destination=dcid:D03 (1 of 3 shown):\n    #1 reporter=dcid:R00: 11 [1 row, coverage=100%]\n  destination=dcid:D04 (1 of 3 shown):\n    #1 reporter=dcid:R01: 10 [1 row, coverage=100%]\n  destination=dcid:D05 (1 of 3 shown):\n    #1 reporter=dcid:R02: 9 [1 row, coverage=100%]\n  destination=dcid:D06 (1 of 3 shown):\n    #1 reporter=dcid:R00: 10 [1 row, coverage=100%]\n  destination=dcid:D07 (1 of 3 shown):\n    #1 reporter=dcid:R01: 9 [1 row, coverage=100%]\n  destination=dcid:D08 (1 of 3 shown):\n    #1 reporter=dcid:R02: 8 [1 row, coverage=100%]\n  destination=dcid:D09 (1 of 3 shown):\n    #1 reporter=dcid:R00: 9 [1 row, coverage=100%]\n  destination=dcid:D10 (1 of 3 shown):\n    #1 reporter=dcid:R02: 11 [1 row, coverage=100%]\n  destination=dcid:D11 (1 of 3 shown):\n    #1 reporter=dcid:R02: 7 [1 row, coverage=100%]\n  destination=dcid:D12 (1 of 3 shown):\n    #1 reporter=dcid:R01: 11 [1 row, coverage=100%]\n  destination=dcid:D13 (1 of 3 shown):\n    #1 reporter=dcid:R02: 10 [1 row, coverage=100%]\n  destination=dcid:D14 (1 of 3 shown):\n    #1 reporter=dcid:R00: 11 [1 row, coverage=100%]\n  destination=dcid:D15 (1 of 3 shown):\n    #1 reporter=dcid:R01: 10 [1 row, coverage=100%]\n  destination=dcid:D16 (1 of 3 shown):\n    #1 reporter=dcid:R02: 9 [1 row, coverage=100%]\n  destination=dcid:D17 (1 of 3 shown):\n    #1 reporter=dcid:R00: 10 [1 row, coverage=100%]\n  destination=dcid:D18 (1 of 3 shown):\n    #1 reporter=dcid:R01: 9 [1 row, coverage=100%]\n  destination=dcid:D19 (1 of 3 shown):\n    #1 reporter=dcid:R02: 8 [1 row, coverage=100%]\n  ... 26 partitions not shown: destination=dcid:D20 (3 ranked); destination=dcid:D21 (3 ranked); destination=dcid:D22 (3 ranked); destination=dcid:D23 (3 ranked); destination=dcid:D24 (3 ranked); destination=dcid:D25 (3 ranked); destination=dcid:D26 (3 ranked); destination=dcid:D27 (3 ranked); destination=dcid:D28 (3 ranked); destination=dcid:D29 (3 ranked); destination=dcid:D30 (3 ranked); destination=dcid:D31 (3 ranked); destination=dcid:D32 (3 ranked); destination=dcid:D33 (3 ranked); destination=dcid:D34 (3 ranked); destination=dcid:D35 (3 ranked); destination=dcid:D36 (3 ranked); destination=dcid:D37 (3 ranked); destination=dcid:D38 (3 ranked); destination=dcid:D39 (3 ranked); and 6 more.\n  ... the result frame holds every entry; read it by the frame reference below.\n\nunit: USD\n\noverall coverage: 100.0%\n\nframe reference: spec_id=ops_6447198a94826fc6c9de2a3d90ee2dcb, content_version=ocv_c92b6a10b2e4913021d142cef8f89e92 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_c92b6a10b2e4913021d142cef8f89e92",
+      "dropped_key_count": 0,
+      "exclusions": [],
+      "frame_content_version": "cv_02ba69dd8a44139455413622d34df973",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [
+        "destination",
+        "reporter"
+      ],
+      "rows": 138,
+      "spec_id": "ops_6447198a94826fc6c9de2a3d90ee2dcb",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
+  "rank_partitioned_per_period": {
+    "cells": [
+      [
+        "destination",
+        "dcid:D00"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D01"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D02"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D03"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "destination",
+        "dcid:D04"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D05"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D06"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "destination",
+        "dcid:D07"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D08"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D09"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "destination",
+        "dcid:D10"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D11"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D12"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D13"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D14"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "destination",
+        "dcid:D15"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D16"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D17"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "destination",
+        "dcid:D18"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D19"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D20"
+      ],
+      [
+        "destination",
+        "dcid:D21"
+      ],
+      [
+        "destination",
+        "dcid:D22"
+      ],
+      [
+        "destination",
+        "dcid:D23"
+      ],
+      [
+        "destination",
+        "dcid:D00"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D01"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D02"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D03"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "destination",
+        "dcid:D04"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D05"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D06"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "destination",
+        "dcid:D07"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D08"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D09"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "destination",
+        "dcid:D10"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D11"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D12"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D13"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D14"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "destination",
+        "dcid:D15"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D16"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D17"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "destination",
+        "dcid:D18"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D19"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "destination",
+        "dcid:D20"
+      ],
+      [
+        "destination",
+        "dcid:D21"
+      ],
+      [
+        "destination",
+        "dcid:D22"
+      ],
+      [
+        "destination",
+        "dcid:D23"
+      ]
+    ],
+    "digest": "rank: reporter within each destination by (raw value), window (no window), per_period=True\n\n2020:\n  48 ranked entit(y/ies) in 24 partition(s):\n    destination=dcid:D00 (1 of 2 shown):\n      #1 reporter=dcid:R01: 4 [2 rows, coverage=100%]\n    destination=dcid:D01 (1 of 2 shown):\n      #1 reporter=dcid:R01: 11 [2 rows, coverage=100%]\n    destination=dcid:D02 (1 of 2 shown):\n      #1 reporter=dcid:R01: 7 [2 rows, coverage=100%]\n    destination=dcid:D03 (1 of 2 shown):\n      #1 reporter=dcid:R00: 11 [2 rows, coverage=100%]\n    destination=dcid:D04 (1 of 2 shown):\n      #1 reporter=dcid:R01: 10 [2 rows, coverage=100%]\n    destination=dcid:D05 (1 of 2 shown):\n      #1 reporter=dcid:R01: 6 [2 rows, coverage=100%]\n    destination=dcid:D06 (1 of 2 shown):\n      #1 reporter=dcid:R00: 10 [2 rows, coverage=100%]\n    destination=dcid:D07 (1 of 2 shown):\n      #1 reporter=dcid:R01: 9 [2 rows, coverage=100%]\n    destination=dcid:D08 (1 of 2 shown):\n      #1 reporter=dcid:R01: 5 [2 rows, coverage=100%]\n    destination=dcid:D09 (1 of 2 shown):\n      #1 reporter=dcid:R00: 9 [2 rows, coverage=100%]\n    destination=dcid:D10 (1 of 2 shown):\n      #1 reporter=dcid:R01: 8 [2 rows, coverage=100%]\n    destination=dcid:D11 (1 of 2 shown):\n      #1 reporter=dcid:R01: 4 [2 rows, coverage=100%]\n    destination=dcid:D12 (1 of 2 shown):\n      #1 reporter=dcid:R01: 11 [2 rows, coverage=100%]\n    destination=dcid:D13 (1 of 2 shown):\n      #1 reporter=dcid:R01: 7 [2 rows, coverage=100%]\n    destination=dcid:D14 (1 of 2 shown):\n      #1 reporter=dcid:R00: 11 [2 rows, coverage=100%]\n    destination=dcid:D15 (1 of 2 shown):\n      #1 reporter=dcid:R01: 10 [2 rows, coverage=100%]\n    destination=dcid:D16 (1 of 2 shown):\n      #1 reporter=dcid:R01: 6 [2 rows, coverage=100%]\n    destination=dcid:D17 (1 of 2 shown):\n      #1 reporter=dcid:R00: 10 [2 rows, coverage=100%]\n    destination=dcid:D18 (1 of 2 shown):\n      #1 reporter=dcid:R01: 9 [2 rows, coverage=100%]\n    destination=dcid:D19 (1 of 2 shown):\n      #1 reporter=dcid:R01: 5 [2 rows, coverage=100%]\n    ... 4 partitions not shown: destination=dcid:D20 (2 ranked); destination=dcid:D21 (2 ranked); destination=dcid:D22 (2 ranked); destination=dcid:D23 (2 ranked).\n    ... the result frame holds every entry; read it by the frame reference below.\n2021:\n  48 ranked entit(y/ies) in 24 partition(s):\n    destination=dcid:D00 (1 of 2 shown):\n      #1 reporter=dcid:R01: 4 [2 rows, coverage=100%]\n    destination=dcid:D01 (1 of 2 shown):\n      #1 reporter=dcid:R01: 11 [2 rows, coverage=100%]\n    destination=dcid:D02 (1 of 2 shown):\n      #1 reporter=dcid:R01: 7 [2 rows, coverage=100%]\n    destination=dcid:D03 (1 of 2 shown):\n      #1 reporter=dcid:R00: 11 [2 rows, coverage=100%]\n    destination=dcid:D04 (1 of 2 shown):\n      #1 reporter=dcid:R01: 10 [2 rows, coverage=100%]\n    destination=dcid:D05 (1 of 2 shown):\n      #1 reporter=dcid:R01: 6 [2 rows, coverage=100%]\n    destination=dcid:D06 (1 of 2 shown):\n      #1 reporter=dcid:R00: 10 [2 rows, coverage=100%]\n    destination=dcid:D07 (1 of 2 shown):\n      #1 reporter=dcid:R01: 9 [2 rows, coverage=100%]\n    destination=dcid:D08 (1 of 2 shown):\n      #1 reporter=dcid:R01: 5 [2 rows, coverage=100%]\n    destination=dcid:D09 (1 of 2 shown):\n      #1 reporter=dcid:R00: 9 [2 rows, coverage=100%]\n    destination=dcid:D10 (1 of 2 shown):\n      #1 reporter=dcid:R01: 8 [2 rows, coverage=100%]\n    destination=dcid:D11 (1 of 2 shown):\n      #1 reporter=dcid:R01: 4 [2 rows, coverage=100%]\n    destination=dcid:D12 (1 of 2 shown):\n      #1 reporter=dcid:R01: 11 [2 rows, coverage=100%]\n    destination=dcid:D13 (1 of 2 shown):\n      #1 reporter=dcid:R01: 7 [2 rows, coverage=100%]\n    destination=dcid:D14 (1 of 2 shown):\n      #1 reporter=dcid:R00: 11 [2 rows, coverage=100%]\n    destination=dcid:D15 (1 of 2 shown):\n      #1 reporter=dcid:R01: 10 [2 rows, coverage=100%]\n    destination=dcid:D16 (1 of 2 shown):\n      #1 reporter=dcid:R01: 6 [2 rows, coverage=100%]\n    destination=dcid:D17 (1 of 2 shown):\n      #1 reporter=dcid:R00: 10 [2 rows, coverage=100%]\n    destination=dcid:D18 (1 of 2 shown):\n      #1 reporter=dcid:R01: 9 [2 rows, coverage=100%]\n    destination=dcid:D19 (1 of 2 shown):\n      #1 reporter=dcid:R01: 5 [2 rows, coverage=100%]\n    ... 4 partitions not shown: destination=dcid:D20 (2 ranked); destination=dcid:D21 (2 ranked); destination=dcid:D22 (2 ranked); destination=dcid:D23 (2 ranked).\n    ... the result frame holds every entry; read it by the frame reference below.\n\nunit: USD\n\noverall coverage: 100.0%\n\ntime: each row's time_period is the period it was ranked in; periods ranked: 2020, 2021\n\nderived result -- do not reuse as if genuine: value (a rank position, or a difference of positions -- not a measured quantity; a ratio or a relative growth rate over it is meaningless).\n\nframe reference: spec_id=ops_ccd220f34dcd072137293d34121d0d29, content_version=ocv_260423c74e1bc4a00b62835d1b479b54 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_260423c74e1bc4a00b62835d1b479b54",
+      "dropped_key_count": 0,
+      "exclusions": [],
+      "frame_content_version": "cv_6fc52a82a8342b6e5a18f8ff6a9724ea",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [
+        "destination",
+        "reporter"
+      ],
+      "rows": 96,
+      "spec_id": "ops_ccd220f34dcd072137293d34121d0d29",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
+  "rank_per_period": {
+    "cells": [
+      [
+        "reporter",
+        "dcid:R14"
+      ],
+      [
+        "reporter",
+        "dcid:R13"
+      ],
+      [
+        "reporter",
+        "dcid:R12"
+      ],
+      [
+        "reporter",
+        "dcid:R11"
+      ],
+      [
+        "reporter",
+        "dcid:R10"
+      ],
+      [
+        "reporter",
+        "dcid:R09"
+      ],
+      [
+        "reporter",
+        "dcid:R08"
+      ],
+      [
+        "reporter",
+        "dcid:R07"
+      ],
+      [
+        "reporter",
+        "dcid:R06"
+      ],
+      [
+        "reporter",
+        "dcid:R05"
+      ],
+      [
+        "reporter",
+        "dcid:R04"
+      ],
+      [
+        "reporter",
+        "dcid:R03"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "reporter",
+        "dcid:R15"
+      ],
+      [
+        "reporter",
+        "dcid:R17"
+      ],
+      [
+        "reporter",
+        "dcid:R19"
+      ],
+      [
+        "reporter",
+        "dcid:R21"
+      ],
+      [
+        "reporter",
+        "dcid:R23"
+      ],
+      [
+        "reporter",
+        "dcid:R13"
+      ],
+      [
+        "reporter",
+        "dcid:R12"
+      ],
+      [
+        "reporter",
+        "dcid:R11"
+      ],
+      [
+        "reporter",
+        "dcid:R10"
+      ],
+      [
+        "reporter",
+        "dcid:R09"
+      ],
+      [
+        "reporter",
+        "dcid:R08"
+      ],
+      [
+        "reporter",
+        "dcid:R07"
+      ],
+      [
+        "reporter",
+        "dcid:R06"
+      ],
+      [
+        "reporter",
+        "dcid:R05"
+      ],
+      [
+        "reporter",
+        "dcid:R04"
+      ],
+      [
+        "reporter",
+        "dcid:R03"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "reporter",
+        "dcid:R14"
+      ],
+      [
+        "reporter",
+        "dcid:R16"
+      ],
+      [
+        "reporter",
+        "dcid:R18"
+      ],
+      [
+        "reporter",
+        "dcid:R20"
+      ],
+      [
+        "reporter",
+        "dcid:R22"
+      ],
+      [
+        "reporter",
+        "dcid:R24"
+      ],
+      [
+        "reporter",
+        "dcid:R12"
+      ],
+      [
+        "reporter",
+        "dcid:R11"
+      ],
+      [
+        "reporter",
+        "dcid:R10"
+      ],
+      [
+        "reporter",
+        "dcid:R09"
+      ],
+      [
+        "reporter",
+        "dcid:R08"
+      ],
+      [
+        "reporter",
+        "dcid:R07"
+      ],
+      [
+        "reporter",
+        "dcid:R06"
+      ],
+      [
+        "reporter",
+        "dcid:R05"
+      ],
+      [
+        "reporter",
+        "dcid:R04"
+      ],
+      [
+        "reporter",
+        "dcid:R03"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "reporter",
+        "dcid:R13"
+      ],
+      [
+        "reporter",
+        "dcid:R15"
+      ],
+      [
+        "reporter",
+        "dcid:R17"
+      ],
+      [
+        "reporter",
+        "dcid:R19"
+      ],
+      [
+        "reporter",
+        "dcid:R21"
+      ],
+      [
+        "reporter",
+        "dcid:R23"
+      ],
+      [
+        "reporter",
+        "dcid:R25"
+      ]
+    ],
+    "digest": "rank: reporter by (raw value), window (no window), per_period=True\n\n2019:\n  26 ranked entit(y/ies):\n    #1 reporter=dcid:R14: 314 [3 rows, coverage=100%]\n    #2 reporter=dcid:R13: 313 [3 rows, coverage=100%]\n    #3 reporter=dcid:R12: 312 [3 rows, coverage=100%]\n    #4 reporter=dcid:R11: 311 [3 rows, coverage=100%]\n    #5 reporter=dcid:R10: 310 [3 rows, coverage=100%]\n    #6 reporter=dcid:R09: 309 [3 rows, coverage=100%]\n    #7 reporter=dcid:R08: 308 [3 rows, coverage=100%]\n    #8 reporter=dcid:R07: 307 [3 rows, coverage=100%]\n    #9 reporter=dcid:R06: 306 [3 rows, coverage=100%]\n    #10 reporter=dcid:R05: 305 [3 rows, coverage=100%]\n    #11 reporter=dcid:R04: 304 [3 rows, coverage=100%]\n    #12 reporter=dcid:R03: 303 [3 rows, coverage=100%]\n    #13 reporter=dcid:R02: 302 [3 rows, coverage=100%]\n    #14 reporter=dcid:R01: 301 [3 rows, coverage=100%]\n    #15 reporter=dcid:R00: 300 [3 rows, coverage=100%]\n    #16 reporter=dcid:R15: 250 [3 rows, coverage=100%]\n    #16 reporter=dcid:R17: 250 [3 rows, coverage=100%]\n    #16 reporter=dcid:R19: 250 [3 rows, coverage=100%]\n    #16 reporter=dcid:R21: 250 [3 rows, coverage=100%]\n    #16 reporter=dcid:R23: 250 [3 rows, coverage=100%]\n    ... more entries not shown (kept the first 20 in rank order, rank 1 first); the header's own count is the true total.\n2020:\n  26 ranked entit(y/ies):\n    #1 reporter=dcid:R13: 314 [3 rows, coverage=100%]\n    #2 reporter=dcid:R12: 313 [3 rows, coverage=100%]\n    #3 reporter=dcid:R11: 312 [3 rows, coverage=100%]\n    #4 reporter=dcid:R10: 311 [3 rows, coverage=100%]\n    #5 reporter=dcid:R09: 310 [3 rows, coverage=100%]\n    #6 reporter=dcid:R08: 309 [3 rows, coverage=100%]\n    #7 reporter=dcid:R07: 308 [3 rows, coverage=100%]\n    #8 reporter=dcid:R06: 307 [3 rows, coverage=100%]\n    #9 reporter=dcid:R05: 306 [3 rows, coverage=100%]\n    #10 reporter=dcid:R04: 305 [3 rows, coverage=100%]\n    #11 reporter=dcid:R03: 304 [3 rows, coverage=100%]\n    #12 reporter=dcid:R02: 303 [3 rows, coverage=100%]\n    #13 reporter=dcid:R01: 302 [3 rows, coverage=100%]\n    #14 reporter=dcid:R00: 301 [3 rows, coverage=100%]\n    #15 reporter=dcid:R14: 250 [3 rows, coverage=100%]\n    #15 reporter=dcid:R16: 250 [3 rows, coverage=100%]\n    #15 reporter=dcid:R18: 250 [3 rows, coverage=100%]\n    #15 reporter=dcid:R20: 250 [3 rows, coverage=100%]\n    #15 reporter=dcid:R22: 250 [3 rows, coverage=100%]\n    #15 reporter=dcid:R24: 250 [3 rows, coverage=100%]\n    ... more entries not shown (kept the first 20 in rank order, rank 1 first); the header's own count is the true total.\n2021:\n  26 ranked entit(y/ies):\n    #1 reporter=dcid:R12: 314 [3 rows, coverage=100%]\n    #2 reporter=dcid:R11: 313 [3 rows, coverage=100%]\n    #3 reporter=dcid:R10: 312 [3 rows, coverage=100%]\n    #4 reporter=dcid:R09: 311 [3 rows, coverage=100%]\n    #5 reporter=dcid:R08: 310 [3 rows, coverage=100%]\n    #6 reporter=dcid:R07: 309 [3 rows, coverage=100%]\n    #7 reporter=dcid:R06: 308 [3 rows, coverage=100%]\n    #8 reporter=dcid:R05: 307 [3 rows, coverage=100%]\n    #9 reporter=dcid:R04: 306 [3 rows, coverage=100%]\n    #10 reporter=dcid:R03: 305 [3 rows, coverage=100%]\n    #11 reporter=dcid:R02: 304 [3 rows, coverage=100%]\n    #12 reporter=dcid:R01: 303 [3 rows, coverage=100%]\n    #13 reporter=dcid:R00: 302 [3 rows, coverage=100%]\n    #14 reporter=dcid:R13: 250 [3 rows, coverage=100%]\n    #14 reporter=dcid:R15: 250 [3 rows, coverage=100%]\n    #14 reporter=dcid:R17: 250 [3 rows, coverage=100%]\n    #14 reporter=dcid:R19: 250 [3 rows, coverage=100%]\n    #14 reporter=dcid:R21: 250 [3 rows, coverage=100%]\n    #14 reporter=dcid:R23: 250 [3 rows, coverage=100%]\n    #20 reporter=dcid:R25: 207 [3 rows, coverage=100%]\n    ... more entries not shown (kept the first 20 in rank order, rank 1 first); the header's own count is the true total.\n\nunit: USD\n\noverall coverage: 100.0%\n\ntime: each row's time_period is the period it was ranked in; periods ranked: 2019, 2020, 2021\n\nderived result -- do not reuse as if genuine: value (a rank position, or a difference of positions -- not a measured quantity; a ratio or a relative growth rate over it is meaningless).\n\nframe reference: spec_id=ops_f1470308dcc1383d3fe128b12d16a2ac, content_version=ocv_5d9451df3ce94f8a5c21c7e4c94a5128 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_5d9451df3ce94f8a5c21c7e4c94a5128",
+      "dropped_key_count": 0,
+      "exclusions": [],
+      "frame_content_version": "cv_31d50802c62686a1047186112c58ab7b",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [
+        "reporter"
+      ],
+      "rows": 78,
+      "spec_id": "ops_f1470308dcc1383d3fe128b12d16a2ac",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
+  "rank_private": {
+    "cells": [
+      [
+        "financingProvider",
+        "dcid:P10"
+      ],
+      [
+        "financingProvider",
+        "dcid:P27"
+      ],
+      [
+        "financingProvider",
+        "dcid:P03"
+      ],
+      [
+        "financingProvider",
+        "dcid:P20"
+      ],
+      [
+        "financingProvider",
+        "dcid:P13"
+      ],
+      [
+        "financingProvider",
+        "dcid:P30"
+      ],
+      [
+        "financingProvider",
+        "dcid:P06"
+      ],
+      [
+        "financingProvider",
+        "dcid:P23"
+      ],
+      [
+        "financingProvider",
+        "dcid:P16"
+      ],
+      [
+        "financingProvider",
+        "dcid:P09"
+      ],
+      [
+        "financingProvider",
+        "dcid:P26"
+      ],
+      [
+        "financingProvider",
+        "dcid:P02"
+      ],
+      [
+        "financingProvider",
+        "dcid:P19"
+      ],
+      [
+        "financingProvider",
+        "dcid:P12"
+      ],
+      [
+        "financingProvider",
+        "dcid:P29"
+      ],
+      [
+        "financingProvider",
+        "dcid:P05"
+      ],
+      [
+        "financingProvider",
+        "dcid:P22"
+      ],
+      [
+        "financingProvider",
+        "dcid:P15"
+      ],
+      [
+        "financingProvider",
+        "dcid:P32"
+      ],
+      [
+        "financingProvider",
+        "dcid:P08"
+      ]
+    ],
+    "digest": "rank: financingProvider by sum, window (no window)\n\n33 ranked entit(y/ies):\n  #1 financingProvider=dcid:P10: 116 [1 row, coverage=100%]\n  #1 financingProvider=dcid:P27 (party_class=private): 116 [1 row, coverage=100%]\n  #3 financingProvider=dcid:P03 (party_class=private): 115 [1 row, coverage=100%]\n  #3 financingProvider=dcid:P20: 115 [1 row, coverage=100%]\n  #5 financingProvider=dcid:P13: 114 [1 row, coverage=100%]\n  #5 financingProvider=dcid:P30 (party_class=private): 114 [1 row, coverage=100%]\n  #7 financingProvider=dcid:P06 (party_class=private): 113 [1 row, coverage=100%]\n  #7 financingProvider=dcid:P23: 113 [1 row, coverage=100%]\n  #9 financingProvider=dcid:P16: 112 [1 row, coverage=100%]\n  #10 financingProvider=dcid:P09 (party_class=private): 111 [1 row, coverage=100%]\n  #10 financingProvider=dcid:P26: 111 [1 row, coverage=100%]\n  #12 financingProvider=dcid:P02: 110 [1 row, coverage=100%]\n  #12 financingProvider=dcid:P19: 110 [1 row, coverage=100%]\n  #14 financingProvider=dcid:P12 (party_class=private): 109 [1 row, coverage=100%]\n  #14 financingProvider=dcid:P29: 109 [1 row, coverage=100%]\n  #16 financingProvider=dcid:P05: 108 [1 row, coverage=100%]\n  #16 financingProvider=dcid:P22: 108 [1 row, coverage=100%]\n  #18 financingProvider=dcid:P15 (party_class=private): 107 [1 row, coverage=100%]\n  #18 financingProvider=dcid:P32: 107 [1 row, coverage=100%]\n  #20 financingProvider=dcid:P08: 106 [1 row, coverage=100%]\n  ... more entries not shown (kept the first 20 in rank order, rank 1 first); the header's own count is the true total.\n\nunit: USD\n\noverall coverage: 100.0%\n\nframe reference: spec_id=ops_6f3ba42e73e039903e2766c2844e7b7e, content_version=ocv_3ebe6dff10ab68c043447ad2165a9667 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_3ebe6dff10ab68c043447ad2165a9667",
+      "dropped_key_count": 0,
+      "exclusions": [],
+      "frame_content_version": "cv_919a539eca818c373b4e9ef0689ec6d0",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [
+        "financingProvider",
+        "financingProvider_party_class",
+        "financingProvider_party_kind",
+        "financingProvider_party_whole"
+      ],
+      "rows": 33,
+      "spec_id": "ops_6f3ba42e73e039903e2766c2844e7b7e",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
+  "rank_private_partitioned": {
+    "cells": [
+      [
+        "financingProvider",
+        "dcid:P00"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P01"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P02"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P03"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P04"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P05"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P06"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P07"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P08"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P09"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P10"
+      ],
+      [
+        "destination",
+        "country/C00"
+      ],
+      [
+        "financingProvider",
+        "dcid:P11"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P12"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P13"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P14"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P15"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P16"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P17"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P18"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P19"
+      ],
+      [
+        "destination",
+        "country/C01"
+      ],
+      [
+        "financingProvider",
+        "dcid:P20"
+      ],
+      [
+        "financingProvider",
+        "dcid:P21"
+      ],
+      [
+        "financingProvider",
+        "dcid:P22"
+      ],
+      [
+        "financingProvider",
+        "dcid:P23"
+      ],
+      [
+        "financingProvider",
+        "dcid:P24"
+      ],
+      [
+        "financingProvider",
+        "dcid:P25"
+      ],
+      [
+        "financingProvider",
+        "dcid:P26"
+      ],
+      [
+        "financingProvider",
+        "dcid:P27"
+      ],
+      [
+        "financingProvider",
+        "dcid:P28"
+      ],
+      [
+        "financingProvider",
+        "dcid:P29"
+      ],
+      [
+        "financingProvider",
+        "dcid:P30"
+      ],
+      [
+        "financingProvider",
+        "dcid:P31"
+      ],
+      [
+        "financingProvider",
+        "dcid:P32"
+      ],
+      [
+        "financingProvider",
+        "dcid:P33"
+      ],
+      [
+        "financingProvider",
+        "dcid:P34"
+      ],
+      [
+        "financingProvider",
+        "dcid:P35"
+      ],
+      [
+        "financingProvider",
+        "dcid:P36"
+      ],
+      [
+        "financingProvider",
+        "dcid:P37"
+      ],
+      [
+        "financingProvider",
+        "dcid:P38"
+      ],
+      [
+        "financingProvider",
+        "dcid:P39"
+      ]
+    ],
+    "digest": "rank: destination within each financingProvider by sum, window (no window)\n\n92 ranked entit(y/ies) in 46 partition(s):\n  financingProvider=dcid:P00 (party_class=private) (1 of 2 shown):\n    #1 destination=country/C01: 101 [1 row, coverage=100%]\n  financingProvider=dcid:P01 (1 of 2 shown):\n    #1 destination=country/C01: 106 [1 row, coverage=100%]\n  financingProvider=dcid:P02 (1 of 2 shown):\n    #1 destination=country/C01: 111 [1 row, coverage=100%]\n  financingProvider=dcid:P03 (party_class=private) (1 of 2 shown):\n    #1 destination=country/C01: 116 [1 row, coverage=100%]\n  financingProvider=dcid:P04 (1 of 2 shown):\n    #1 destination=country/C01: 104 [1 row, coverage=100%]\n  financingProvider=dcid:P05 (1 of 2 shown):\n    #1 destination=country/C01: 109 [1 row, coverage=100%]\n  financingProvider=dcid:P06 (party_class=private) (1 of 2 shown):\n    #1 destination=country/C01: 114 [1 row, coverage=100%]\n  financingProvider=dcid:P07 (1 of 2 shown):\n    #1 destination=country/C01: 102 [1 row, coverage=100%]\n  financingProvider=dcid:P08 (1 of 2 shown):\n    #1 destination=country/C01: 107 [1 row, coverage=100%]\n  financingProvider=dcid:P09 (party_class=private) (1 of 2 shown):\n    #1 destination=country/C01: 112 [1 row, coverage=100%]\n  financingProvider=dcid:P10 (1 of 2 shown):\n    #1 destination=country/C00: 116 [1 row, coverage=100%]\n  financingProvider=dcid:P11 (1 of 2 shown):\n    #1 destination=country/C01: 105 [1 row, coverage=100%]\n  financingProvider=dcid:P12 (party_class=private) (1 of 2 shown):\n    #1 destination=country/C01: 110 [1 row, coverage=100%]\n  financingProvider=dcid:P13 (1 of 2 shown):\n    #1 destination=country/C01: 115 [1 row, coverage=100%]\n  financingProvider=dcid:P14 (1 of 2 shown):\n    #1 destination=country/C01: 103 [1 row, coverage=100%]\n  financingProvider=dcid:P15 (party_class=private) (1 of 2 shown):\n    #1 destination=country/C01: 108 [1 row, coverage=100%]\n  financingProvider=dcid:P16 (1 of 2 shown):\n    #1 destination=country/C01: 113 [1 row, coverage=100%]\n  financingProvider=dcid:P17 (1 of 2 shown):\n    #1 destination=country/C01: 101 [1 row, coverage=100%]\n  financingProvider=dcid:P18 (party_class=private) (1 of 2 shown):\n    #1 destination=country/C01: 106 [1 row, coverage=100%]\n  financingProvider=dcid:P19 (1 of 2 shown):\n    #1 destination=country/C01: 111 [1 row, coverage=100%]\n  ... 26 partitions not shown: financingProvider=dcid:P20 (2 ranked); financingProvider=dcid:P21 (party_class=private) (2 ranked); financingProvider=dcid:P22 (2 ranked); financingProvider=dcid:P23 (2 ranked); financingProvider=dcid:P24 (party_class=private) (2 ranked); financingProvider=dcid:P25 (2 ranked); financingProvider=dcid:P26 (2 ranked); financingProvider=dcid:P27 (party_class=private) (2 ranked); financingProvider=dcid:P28 (2 ranked); financingProvider=dcid:P29 (2 ranked); financingProvider=dcid:P30 (party_class=private) (2 ranked); financingProvider=dcid:P31 (2 ranked); financingProvider=dcid:P32 (2 ranked); financingProvider=dcid:P33 (party_class=private) (2 ranked); financingProvider=dcid:P34 (2 ranked); financingProvider=dcid:P35 (2 ranked); financingProvider=dcid:P36 (party_class=private) (2 ranked); financingProvider=dcid:P37 (2 ranked); financingProvider=dcid:P38 (2 ranked); financingProvider=dcid:P39 (party_class=private) (2 ranked); and 6 more.\n  ... the result frame holds every entry; read it by the frame reference below.\n\nunit: USD\n\noverall coverage: 100.0%\n\nframe reference: spec_id=ops_38cc603f604382a13368217f661442cd, content_version=ocv_c2b04fc7f0d3f6fed36b4d688aecdd7b -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_c2b04fc7f0d3f6fed36b4d688aecdd7b",
+      "dropped_key_count": 0,
+      "exclusions": [],
+      "frame_content_version": "cv_c82d80a78ace2032ebb5c296d73737bc",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [
+        "destination",
+        "financingProvider",
+        "financingProvider_party_class",
+        "financingProvider_party_kind",
+        "financingProvider_party_whole"
+      ],
+      "rows": 92,
+      "spec_id": "ops_38cc603f604382a13368217f661442cd",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
+  "share_of_keyed": {
+    "cells": [
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "reporter",
+        "dcid:R03"
+      ],
+      [
+        "reporter",
+        "dcid:R04"
+      ],
+      [
+        "reporter",
+        "dcid:R05"
+      ],
+      [
+        "reporter",
+        "dcid:R06"
+      ],
+      [
+        "reporter",
+        "dcid:R07"
+      ],
+      [
+        "reporter",
+        "dcid:R08"
+      ],
+      [
+        "reporter",
+        "dcid:R09"
+      ],
+      [
+        "reporter",
+        "dcid:R10"
+      ],
+      [
+        "reporter",
+        "dcid:R11"
+      ],
+      [
+        "reporter",
+        "dcid:R12"
+      ],
+      [
+        "reporter",
+        "dcid:R13"
+      ],
+      [
+        "reporter",
+        "dcid:R14"
+      ],
+      [
+        "reporter",
+        "dcid:R15"
+      ],
+      [
+        "reporter",
+        "dcid:R16"
+      ],
+      [
+        "reporter",
+        "dcid:R17"
+      ],
+      [
+        "reporter",
+        "dcid:R18"
+      ],
+      [
+        "reporter",
+        "dcid:R19"
+      ],
+      [
+        "reporter",
+        "dcid:R00"
+      ],
+      [
+        "reporter",
+        "dcid:R01"
+      ],
+      [
+        "reporter",
+        "dcid:R02"
+      ],
+      [
+        "reporter",
+        "dcid:R03"
+      ],
+      [
+        "reporter",
+        "dcid:R04"
+      ],
+      [
+        "reporter",
+        "dcid:R08"
+      ],
+      [
+        "reporter",
+        "dcid:R09"
+      ],
+      [
+        "reporter",
+        "dcid:R10"
+      ],
+      [
+        "reporter",
+        "dcid:R11"
+      ],
+      [
+        "reporter",
+        "dcid:R12"
+      ],
+      [
+        "reporter",
+        "dcid:R30"
+      ],
+      [
+        "reporter",
+        "dcid:R31"
+      ],
+      [
+        "reporter",
+        "dcid:R32"
+      ],
+      [
+        "reporter",
+        "dcid:R33"
+      ],
+      [
+        "reporter",
+        "dcid:R34"
+      ],
+      [
+        "reporter",
+        "dcid:R22"
+      ],
+      [
+        "reporter",
+        "dcid:R23"
+      ],
+      [
+        "reporter",
+        "dcid:R24"
+      ],
+      [
+        "reporter",
+        "dcid:R25"
+      ],
+      [
+        "reporter",
+        "dcid:R26"
+      ]
+    ],
+    "digest": "share_of: 22 key(s), 66 matched (key, period) pair(s), in per cent (Percent)\n\nstat_var dcid:ops_e519a955998f6a7c50f027feaefb66fa: dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal (unit: USD) as a share of dcid:Amount_EconomicActivity_GrossNationalIncome (unit: USD)\n\nperiods left out: only the numerator reports 2015\n\npairs left out: only the numerator reports reporter=dcid:R00 2021 (1), reporter=dcid:R01 2021 (1), reporter=dcid:R02 2021 (1), reporter=dcid:R03 2021 (1), reporter=dcid:R04 2021 (1) (8 total); only the denominator reports reporter=dcid:R08 2017 (1), reporter=dcid:R09 2017 (1), reporter=dcid:R10 2017 (1), reporter=dcid:R11 2017 (1), reporter=dcid:R12 2017 (1) (7 total)\n\nnumerator keys left out: 10 with no denominator match (reporter=dcid:R30, reporter=dcid:R31, reporter=dcid:R32, reporter=dcid:R33, reporter=dcid:R34 (10 total)); 8 sharing no period with the denominator (reporter=dcid:R22, reporter=dcid:R23, reporter=dcid:R24, reporter=dcid:R25, reporter=dcid:R26 (8 total))\n\nreporter=dcid:R00 [3 period(s)], first 2018: 10.100%; latest 2020: 10.100%:\n  2018: 101 / 1000 = 10.100%\n  2019: 101 / 1000 = 10.100%\n  2020: 101 / 1000 = 10.100%\n\nreporter=dcid:R01 [3 period(s)], first 2018: 10.200%; latest 2020: 10.200%:\n  2018: 102 / 1000 = 10.200%\n  2019: 102 / 1000 = 10.200%\n  2020: 102 / 1000 = 10.200%\n\nreporter=dcid:R02 [3 period(s)], first 2018: 10.300%; latest 2020: 10.300%:\n  2018: 103 / 1000 = 10.300%\n  2019: 103 / 1000 = 10.300%\n  2020: 103 / 1000 = 10.300%\n\nreporter=dcid:R03 [3 period(s)], first 2018: 10.400%; latest 2020: 10.400%:\n  2018: 104 / 1000 = 10.400%\n  2019: 104 / 1000 = 10.400%\n  2020: 104 / 1000 = 10.400%\n\nreporter=dcid:R04 [3 period(s)], first 2018: 10.500%; latest 2020: 10.500%:\n  2018: 105 / 1000 = 10.500%\n  2019: 105 / 1000 = 10.500%\n  2020: 105 / 1000 = 10.500%\n\nreporter=dcid:R05 [3 period(s)], first 2018: 10.600%; latest 2020: 10.600%:\n  2018: 106 / 1000 = 10.600%\n  2019: 106 / 1000 = 10.600%\n  2020: 106 / 1000 = 10.600%\n\nreporter=dcid:R06 [3 period(s)], first 2018: 10.700%; latest 2020: 10.700%:\n  2018: 107 / 1000 = 10.700%\n  2019: 107 / 1000 = 10.700%\n  2020: 107 / 1000 = 10.700%\n\nreporter=dcid:R07 [3 period(s)], first 2018: 10.800%; latest 2020: 10.800%:\n  2018: 108 / 1000 = 10.800%\n  2019: 108 / 1000 = 10.800%\n  2020: 108 / 1000 = 10.800%\n\nreporter=dcid:R08 [3 period(s)], first 2018: 10.900%; latest 2020: 10.900%:\n  2018: 109 / 1000 = 10.900%\n  2019: 109 / 1000 = 10.900%\n  2020: 109 / 1000 = 10.900%\n\nreporter=dcid:R09 [3 period(s)], first 2018: 11.000%; latest 2020: 11.000%:\n  2018: 110 / 1000 = 11.000%\n  2019: 110 / 1000 = 11.000%\n  2020: 110 / 1000 = 11.000%\n\nreporter=dcid:R10 [3 period(s)], first 2018: 11.100%; latest 2020: 11.100%:\n  2018: 111 / 1000 = 11.100%\n  2019: 111 / 1000 = 11.100%\n  2020: 111 / 1000 = 11.100%\n\nreporter=dcid:R11 [3 period(s)], first 2018: 11.200%; latest 2020: 11.200%:\n  2018: 112 / 1000 = 11.200%\n  2019: 112 / 1000 = 11.200%\n  2020: 112 / 1000 = 11.200%\n\nreporter=dcid:R12 [3 period(s)], first 2018: 11.300%; latest 2020: 11.300%:\n  2018: 113 / 1000 = 11.300%\n  2019: 113 / 1000 = 11.300%\n  2020: 113 / 1000 = 11.300%\n\nreporter=dcid:R13 [3 period(s)], first 2018: 11.400%; latest 2020: 11.400%:\n  2018: 114 / 1000 = 11.400%\n  2019: 114 / 1000 = 11.400%\n  2020: 114 / 1000 = 11.400%\n\nreporter=dcid:R14 [3 period(s)], first 2018: 11.500%; latest 2020: 11.500%:\n  2018: 115 / 1000 = 11.500%\n  2019: 115 / 1000 = 11.500%\n  2020: 115 / 1000 = 11.500%\n\nreporter=dcid:R15 [3 period(s)], first 2018: 5.100%; latest 2020: 5.100%:\n  2018: 51 / 1000 = 5.100%\n  2019: 51 / 1000 = 5.100%\n  2020: 51 / 1000 = 5.100%\n\nreporter=dcid:R16 [3 period(s)], first 2018: 5.100%; latest 2020: 5.100%:\n  2018: 51 / 1000 = 5.100%\n  2019: 51 / 1000 = 5.100%\n  2020: 51 / 1000 = 5.100%\n\nreporter=dcid:R17 [3 period(s)], first 2018: 5.100%; latest 2020: 5.100%:\n  2018: 51 / 1000 = 5.100%\n  2019: 51 / 1000 = 5.100%\n  2020: 51 / 1000 = 5.100%\n\nreporter=dcid:R18 [3 period(s)], first 2018: 5.100%; latest 2020: 5.100%:\n  2018: 51 / 1000 = 5.100%\n  2019: 51 / 1000 = 5.100%\n  2020: 51 / 1000 = 5.100%\n\nreporter=dcid:R19 [3 period(s)], first 2018: 5.100%; latest 2020: 5.100%:\n  2018: 51 / 1000 = 5.100%\n  2019: 51 / 1000 = 5.100%\n  2020: 51 / 1000 = 5.100%\n  ... more entries not shown (kept the largest-magnitude entries); the header's own count is the true total.\n\ndivided over 2018 to 2020, the periods both sides report (numerator offered 2015 to 2021, denominator 2017 to 2021); coverage of (key, period) cells: numerator 73.3%, denominator 81.5%\n\nframe reference: spec_id=ops_e519a955998f6a7c50f027feaefb66fa, content_version=ocv_e69e76a00c0ad05c54f4f5c7fce9ef84 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_e69e76a00c0ad05c54f4f5c7fce9ef84",
+      "dropped_key_count": 18,
+      "exclusions": [
+        {
+          "entities": {
+            "reporter": [
+              "dcid:R30",
+              "dcid:R31",
+              "dcid:R32",
+              "dcid:R33",
+              "dcid:R34",
+              "dcid:R35",
+              "dcid:R36",
+              "dcid:R37",
+              "dcid:R38",
+              "dcid:R39"
+            ]
+          },
+          "entities_truncated": false,
+          "reason": "unmatched_key",
+          "rows": 10,
+          "side": "numerator"
+        },
+        {
+          "entities": {
+            "reporter": [
+              "dcid:R00",
+              "dcid:R01",
+              "dcid:R02",
+              "dcid:R03",
+              "dcid:R04",
+              "dcid:R05",
+              "dcid:R06",
+              "dcid:R07",
+              "dcid:R22",
+              "dcid:R23",
+              "dcid:R24",
+              "dcid:R25",
+              "dcid:R26",
+              "dcid:R27",
+              "dcid:R28",
+              "dcid:R29"
+            ]
+          },
+          "entities_truncated": false,
+          "reason": "period_unmatched",
+          "rows": 24,
+          "side": "numerator"
+        },
+        {
+          "entities": {
+            "reporter": [
+              "dcid:R08",
+              "dcid:R09",
+              "dcid:R10",
+              "dcid:R11",
+              "dcid:R12",
+              "dcid:R13",
+              "dcid:R14",
+              "dcid:R22",
+              "dcid:R23",
+              "dcid:R24",
+              "dcid:R25",
+              "dcid:R26",
+              "dcid:R27",
+              "dcid:R28",
+              "dcid:R29"
+            ]
+          },
+          "entities_truncated": false,
+          "reason": "period_unmatched",
+          "rows": 15,
+          "side": "denominator"
+        }
+      ],
+      "frame_content_version": "cv_69c39691ff60486d6053751b33f56982",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [
+        "reporter"
+      ],
+      "rows": 66,
+      "spec_id": "ops_e519a955998f6a7c50f027feaefb66fa",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
+  "share_of_unkeyed": {
+    "cells": [],
+    "digest": "share_of: 40 matched period(s), in per cent (Percent)\n\nfirst 1990: 0.100%; latest 2029: 0.100%\n\nstat_var dcid:ops_03c5c381449547c2b6b56ffdf5f75240: dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal (unit: USD) as a share of dcid:Amount_EconomicActivity_GrossNationalIncome (unit: USD)\n\n40 period share(s):\n  1992: 112 / 1000 = 11.200%\n  1993: 113 / 1000 = 11.300%\n  1994: 114 / 1000 = 11.400%\n  1995: 115 / 1000 = 11.500%\n  1996: 116 / 1000 = 11.600%\n  1997: 117 / 1000 = 11.700%\n  1998: 118 / 1000 = 11.800%\n  1999: 119 / 1000 = 11.900%\n  2000: 120 / 1000 = 12.000%\n  2001: 121 / 1000 = 12.100%\n  2002: 122 / 1000 = 12.200%\n  2003: 123 / 1000 = 12.300%\n  2004: 124 / 1000 = 12.400%\n  2022: 112 / 1000 = 11.200%\n  2023: 113 / 1000 = 11.300%\n  2024: 114 / 1000 = 11.400%\n  2025: 115 / 1000 = 11.500%\n  2026: 116 / 1000 = 11.600%\n  2027: 117 / 1000 = 11.700%\n  2028: 118 / 1000 = 11.800%\n  ... more entries not shown (kept the largest-magnitude entries); the header's own count is the true total.\n\ndivided over 1990 to 2029, the periods both sides report (numerator offered 1990 to 2029, denominator 1990 to 2029); coverage numerator 100.0%, denominator 100.0%\n\nframe reference: spec_id=ops_03c5c381449547c2b6b56ffdf5f75240, content_version=ocv_84e3d42c888c5ffb91aeac6682b3a23d -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_84e3d42c888c5ffb91aeac6682b3a23d",
+      "dropped_key_count": 0,
+      "exclusions": [],
+      "frame_content_version": "cv_be5a65e58b216efc2e02d971107e3557",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [],
+      "rows": 40,
+      "spec_id": "ops_03c5c381449547c2b6b56ffdf5f75240",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
+  "sum_of": {
+    "cells": [],
+    "digest": "sum_of: 30 period(s) both sides report (left offered 56, right offered 30)\n\nstat_var dcid:ops_60b6f5c816ef50cb832c716057dba848: sum of dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal and dcid:Amount_EconomicActivity_GrossNationalIncome\n\n26 period(s) left out of the sum:\n  1960: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 10\n  1961: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 11\n  1962: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 12\n  1963: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 13\n  1964: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 14\n  1965: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 15\n  1966: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 16\n  1967: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 17\n  1968: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 18\n  1969: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 19\n  1970: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 20\n  1971: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 21\n  1972: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 22\n  1973: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 23\n  1974: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 24\n  1975: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 25\n  1976: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 26\n  1977: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 27\n  1978: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 28\n  1979: not in the sum; only the left side (dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal) reports it: 29\n  ... 6 more left out, in period order\n\n30 summed period(s):\n  1986: 36 + 100 = 136\n  1987: 37 + 101 = 138\n  1988: 38 + 102 = 140\n  1989: 39 + 103 = 142\n  1990: 40 + 104 = 144\n  1991: 41 + 105 = 146\n  1992: 42 + 106 = 148\n  1993: 43 + 107 = 150\n  1994: 44 + 108 = 152\n  1995: 45 + 109 = 154\n  1996: 46 + 110 = 156\n  1997: 47 + 111 = 158\n  1998: 48 + 112 = 160\n  1999: 49 + 113 = 162\n  2000: 50 + 114 = 164\n  2003: 53 + 50 = 103\n  2005: 55 + 50 = 105\n  2007: 57 + 50 = 107\n  2009: 59 + 50 = 109\n  2011: 61 + 50 = 111\n  ... more entries not shown (kept the largest-magnitude entries); the header's own count is the true total.\n\nsum over 1986 to 2015, the periods both sides report (left offered 1960 to 2015, right 1986 to 2015); coverage left 53.6%, right 100.0%\n\nunit: USD\n\nframe reference: spec_id=ops_60b6f5c816ef50cb832c716057dba848, content_version=ocv_1db654f939630906a323ce048ac47eba -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.2.0",
+    "verb_result": {
+      "content_version": "ocv_1db654f939630906a323ce048ac47eba",
+      "dropped_key_count": 0,
+      "exclusions": [
+        {
+          "entities": {
+            "reporter": [
+              "dcid:R00"
+            ]
+          },
+          "entities_truncated": false,
+          "reason": "period_unmatched",
+          "rows": 26,
+          "side": "left"
+        }
+      ],
+      "frame_content_version": "cv_3b77274e54db5deb82f30e2b2c3f27fa",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [],
+      "rows": 30,
+      "spec_id": "ops_60b6f5c816ef50cb832c716057dba848",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  }
+}
