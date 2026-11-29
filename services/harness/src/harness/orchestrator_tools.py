@@ -74,12 +74,7 @@ from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.get_data_tool import Breakdown, GetDataScope
 from data_mcp.search_tool import MAX_RAW_QUERY_CHARS, SearchContext, SearchPart
 from data_mcp.tool_errors import ToolErrorCode
-from dfo_analysis_engine.place_type import (
-    TYPED_ROLES,
-    enrichment_role,
-    kind_column,
-    type_column,
-)
+from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role
 from dfo_frame_grammar import FrameError
 from dfo_frame_grammar.grammar import TimeGrain
 from dfo_frame_grammar.rolling import RollingError
