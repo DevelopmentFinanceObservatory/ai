@@ -106,8 +106,8 @@ logger = logging.getLogger(__name__)
 # Verb calls on independent inputs in flight at once.
 MAX_CONCURRENT_STEPS = 2
 
-# The wait a `Pending` names when the replay stopped at its deadline. The steps
-# that finished are in the store, so the next call can start at once.
+# The wait a `Pending` names when the replay stopped at its deadline. dfo-apis'
+# analysis runner holds the steps that finished, so the next call can start at once.
 RESUME_RETRY_AFTER_S = 1.0
 
 # The wait a `Pending` names for a refusal that says to retry and names no wait.
@@ -253,8 +253,8 @@ def _worst(stops: Sequence[Pending | Refused]) -> _Stopped:
 async def _all_or_stop[T](steps: Sequence[Awaitable[T]]) -> list[T]:
     """Run `steps` together to the end of each, and return their results.
 
-    Every step finishes before one that stopped ends the replay, so what the others
-    computed is in the store for the next call.
+    Every step finishes before one that stopped ends the replay, so dfo-apis'
+    analysis runner holds what the others computed for the next call.
 
     Raises:
         _Stopped: A step stopped (`_worst` of those that did).
@@ -405,8 +405,11 @@ class _Replay:
         """Whether `record` cannot say which rendering its frame was, now that the
         two differ. See the module docstring, step 2.
 
-        A record with no `stat_var_count` cannot be tested for the first case and is
-        replayed as recorded: refusing it would refuse every older root that has
+        A recipe root dfo-apis' analysis runner stored carries no `stat_var_count`,
+        so the count is read from the mint record the store holds under the root's
+        pair, which `get_data` wrote with it: a pair names one frame's bytes, so the
+        count is the recorded frame's (`_recorded_count`). A root with no count to
+        be had cannot be tested for the first case and is replayed as recorded: refusing it would refuse every older root that has
         always held several StatVars. Such a record either holds the `options` the
         mint sent, written before the count was kept, or was written by a bare read
         (`common.materialisation.record_bare_read`) with no `groupby`. The second
@@ -418,7 +421,7 @@ class _Replay:
         """
         if minted.dataset == record.dataset or _names_its_groupby(record):
             return False
-        if record.stat_var_count == 1 and minted.stat_var_count > 1:
+        if await self._recorded_count(record) == 1 and minted.stat_var_count > 1:
             return True
         if "groupby" not in record.options:
             return False
@@ -435,6 +438,19 @@ class _Replay:
             minted.dataset.content_version in collapses
             and record.dataset.content_version not in collapses
         )
+
+    async def _recorded_count(self, record: MintRecord) -> int | None:
+        """The StatVar count of the frame `record` names: its own, else the one in
+        the mint record the store holds under its pair, else `None`."""
+        if record.stat_var_count is not None:
+            return record.stat_var_count
+        try:
+            held = await self.store.get_mint_record(record.frame)
+        except FrameIntegrityError as exc:
+            raise _Stopped(
+                Refused(code="stored_frame_unusable", detail=str(exc), stage="mint")
+            ) from exc
+        return None if held is None else held.stat_var_count
 
     async def _holds(self, ref: FrameRef) -> bool:
         """Whether the store holds a frame under `ref`."""

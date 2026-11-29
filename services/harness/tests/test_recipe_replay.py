@@ -618,28 +618,34 @@ async def test_the_anchor_roots_a_recipe_names_are_the_roots_its_period_is_read_
 
 
 async def test_a_root_recorded_with_one_stat_var_that_now_holds_two_is_refused(
-    scene: Scene,
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _, stored = await scene.fixed()
-    recipe = scene.published_from_the_store(stored)
+    """The runner's recipe root carries no StatVar count, so the count is the one
+    the mint record under the root's pair holds. A root whose pair the store holds
+    no record for is replayed as recorded."""
+    _, recipe = await scene.fixed()
     scene.dataset.serve(
         Frame.build(
             role_keys=["reporter"],
             rows=reporter_rows(SECOND_VALUES) + reporter_rows(SECOND_VALUES, stat_var="dcid:Other"),
         )
     )
-    unknown = copy.deepcopy(recipe)
-    unknown["roots"][0]["stat_var_count"] = None
 
     refused = await scene.replay(recipe)
     calls = len(scene.tools.calls)
-    uncounted = await scene.replay(unknown)
+    held = scene.store.get_mint_record
 
-    assert recipe["roots"][0]["stat_var_count"] == 1
+    async def unheld(ref: FrameRef) -> MintRecord | None:
+        return None if ref.model_dump() == recipe["roots"][0]["frame"] else await held(ref)
+
+    monkeypatch.setattr(scene.store, "get_mint_record", unheld)
+    uncounted = await scene.replay(recipe)
+
+    assert "stat_var_count" not in recipe["roots"][0]
     assert isinstance(refused, Refused)
     assert (refused.code, refused.stage) == ("root_rendering_ambiguous", "mint")
     assert calls == 0
-    # A record with no count is replayed as recorded, so the verbs are reached.
+    # A root with no count to be had is replayed as recorded, so the verbs are reached.
     assert getattr(uncounted, "code", None) != "root_rendering_ambiguous"
     assert len(scene.tools.calls) > 0
 

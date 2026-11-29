@@ -813,6 +813,50 @@ async def test_a_card_on_a_frame_whose_anchor_reaches_past_its_tree_is_replayed_
     ]
 
 
+async def test_a_card_drawing_every_series_on_a_rolling_step_joined_beside_its_anchors_other_root_is_written_as_asked(
+    scene: Scene,
+) -> None:
+    """A rolling filter on A whose anchor was taken over A and B, joined beside
+    the whole of B: the runner stores the anchor as resolved over both roots,
+    and the tree reads both, though it rolls over A alone. The anchor is the
+    frame's own, so a card drawing every series is written on it."""
+    gni = "spec_" + "b" * 32
+    await _other_datasets(scene, gni)
+    kept = await scene.since(await scene.root(), spec_ids=[SPEC, gni])
+    ref = await scene.joined(kept, await scene.root(spec_id=gni), join_keys=("reporter",))
+    replays = Replays(scene)
+    cards = RollingCards(replay=replays)
+    held = await cards.frame(ref.model_dump())
+    assert held is not None and held.own_anchor
+
+    assert (await _admit(cards, _card(ref.model_dump())))["frame_ref"] == ref.model_dump()
+    assert replays.populations == []
+
+
+async def test_a_card_drawing_every_series_on_a_frame_whose_anchor_reaches_past_its_tree_is_refused_with_no_pairing(
+    scene: Scene,
+) -> None:
+    """T2 joins S1 with S2 and leaves the join keys to auto-detection, while the
+    anchor S1 and S2 share also covers C. A card drawing every series of T2
+    cannot be replayed over T2's own pairing, which states no keys, and written
+    on T2 it would state a latest period that moves with C, so it is refused."""
+    gni, debt = "spec_" + "b" * 32, "spec_" + "c" * 32
+    await _other_datasets(scene, gni, debt)
+    every = [SPEC, gni, debt]
+    s1, s2, _ = [
+        await scene.since(await scene.root(spec_id=spec_id), spec_ids=every) for spec_id in every
+    ]
+    t2 = await scene.joined(s1, s2)
+    replays = Replays(scene)
+    cards = RollingCards(replay=replays)
+
+    with pytest.raises(CardWithheld) as withheld:
+        await _admit(cards, _card(t2.model_dump()))
+
+    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+    assert replays.populations == []
+
+
 async def test_a_rolling_recipe_with_no_anchor_is_refused(
     scene: Scene, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -829,17 +873,21 @@ async def test_a_rolling_recipe_with_no_anchor_is_refused(
     joined, recipe = await scene.stored(await scene.joined(s1, s2, join_keys=("reporter",)))
     assert recipe["anchor"] is not None
 
+    reads: list[FrameRef] = []
+
     async def anchorless(ref: FrameRef) -> dict[str, Any]:
-        assert ref == joined
+        reads.append(ref)
         return {**recipe, "anchor": None}
 
     monkeypatch.setattr(rolling_cards, "derived_recipe", anchorless)
     cards = RollingCards(replay=Replays(scene))
 
-    with pytest.raises(CardWithheld) as withheld:
-        await _admit(cards, _card(joined.model_dump()))
-
-    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+    for _ in range(2):
+        with pytest.raises(CardWithheld) as withheld:
+            await _admit(cards, _card(joined.model_dump()))
+        assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+    # The refusal is kept under the frame's pair, so the recipe is read once.
+    assert reads == [joined]
 
 
 @pytest.mark.parametrize("join_keys", [("reporter",), ()], ids=["keyed", "auto-detected"])

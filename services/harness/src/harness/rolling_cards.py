@@ -24,11 +24,14 @@ A create (an intent with a `frame_ref` and no `component_id`):
    binds, and one that lists fewer values than the frame's view holds for it.
    A dimension pinned to the only value the frame holds narrows nothing.
 3. A selection that keeps nothing, on a frame whose anchor was resolved over
-   the roots its own rolling steps read (`RollingFrame.own_anchor`), leaves the
-   write as it is, since the card draws the series that anchor was resolved
-   over. Otherwise `common.rolling.anchor_populations` builds the card's
-   populations from the recipe's tree, that selection, and each root frame's
-   column names.
+   roots its own tree reads (`RollingFrame.own_anchor`), leaves the write as it
+   is, since the card draws the series that anchor was resolved over.
+   Otherwise `common.rolling.anchor_populations` builds the card's populations
+   from the recipe's tree, that selection, and each root frame's column names.
+   A card whose populations cannot be built is refused
+   `rolling_replay_refused`, the one on a frame whose anchor reaches past its
+   tree included: written there, it would state a latest period that moves
+   with series it does not draw.
 4. Populations equal to the frame's own leave the write as it is. Otherwise
    the recipe is replayed with them, which resolves the latest period again
    over the tree's own rolling roots, runs the rolling steps on it, and gives
@@ -57,14 +60,14 @@ writes the merged intent as a new card.
 
 One replay costs a mint request to apis for each root, one `resolve_anchor`
 call, one call of each rolling verb and of every verb above it (a population is
-part of an op-spec's identity, so each mints a new frame), one replay-key read,
-and one publish. The frame a replay gave is kept, for the `MAX_REPLAYS_KEPT`
+part of an op-spec's identity, so each mints a new frame) on dfo-apis'
+analysis runner, and one read of the final frame's recipe. The frame a replay gave is kept, for the `MAX_REPLAYS_KEPT`
 most recently used, under the frame it was replayed from and the populations,
 so a later card of the same series on that frame is written on it with no call.
 A replay that gave no frame is kept, so the cards drawn beside it on the same
 series are withheld without another attempt: for the wait the replay itself
-named when it ended `Pending` (a second or two, after which the next attempt
-starts from the steps the store already holds), and for `WITHHELD_FOR_S` when
+named when it ended `Pending` (a second or two, after which the runner answers
+the next attempt's finished steps from the frames it stored), and for `WITHHELD_FOR_S` when
 it was refused, ran past its hard stop, or had no replayer. Each replay has
 `CARD_REPLAY_DEADLINE_S` and is cancelled `_HARD_STOP_GRACE_S` after it.
 
@@ -108,7 +111,6 @@ from common.rolling import (
     anchor_populations,
     canonical_populations,
     flat_populations,
-    rolling_roots,
 )
 from common.row_budget import RowBudgetExhausted, row_budget
 from compiler.surface import ToolSurfaceUnavailableError
@@ -216,8 +218,11 @@ def holds_relative_period(intent: Mapping[str, Any]) -> bool:
 def frame_periods(recipe: Mapping[str, Any]) -> frozenset[str]:
     """The periods of a rolling recipe that were worked out from the latest data:
     its anchor's period, and each window bound and filter value a rolling
-    reference governs. A bound the plan stated as a fixed year is not one."""
-    periods = {str(recipe["anchor"]["period"])}
+    reference governs. A bound the plan stated as a fixed year is not one. A
+    recipe with a null anchor, which `RollingCards.frame` refuses, gives the
+    latter alone."""
+    anchor = recipe["anchor"]
+    periods = {str(anchor["period"])} if anchor is not None else set()
 
     def walk(node: Mapping[str, Any]) -> None:
         if "root" in node:
@@ -310,11 +315,13 @@ class RollingFrame:
     """A derived frame whose recipe rolls: its pair, its recipe, and the
     populations its latest period was taken over, in canonical form.
 
-    `own_anchor` is whether that period was taken over the roots the tree's own
-    rolling steps read (`common.rolling.rolling_roots`). The runner stores the
-    roots it took the period over on each rolling node as `anchor_roots`, which
-    name every dataset of a plan's shared anchor, so a frame on part of that
-    plan holds an anchor that moves with roots its tree never reads."""
+    `own_anchor` is whether that period was taken over roots the tree itself
+    reads. The runner stores the roots it took the period over on each rolling
+    node as `anchor_roots`. Those name every dataset of a plan's shared anchor,
+    so a frame on part of that plan holds an anchor that moves with a root its
+    tree never reads. A root the tree reads beside its rolling steps, such as a
+    dataset joined beside a rolling filter or the other side of a pairing, is
+    its own."""
 
     ref: FrameRef
     recipe: Mapping[str, Any]
@@ -323,10 +330,16 @@ class RollingFrame:
 
 
 def _own_anchor(tree: Mapping[str, Any]) -> bool:
-    """Whether the `anchor_roots` `tree` stores, when it stores any, are the
-    roots its rolling steps read."""
+    """Whether every root the `anchor_roots` of `tree` name is a root `tree` reads."""
     stored = {root["root"] for node in _derived_nodes(tree) for root in node.get(_ANCHOR_ROOTS, ())}
-    return not stored or stored == {root["root"] for root in rolling_roots(tree)}
+    return stored <= _read_roots(tree)
+
+
+def _read_roots(tree: Mapping[str, Any]) -> set[int]:
+    """The index of every root node `tree` reads through its inputs."""
+    if "root" in tree:
+        return {tree["root"]}
+    return {index for node in tree["inputs"].values() for index in _read_roots(node)}
 
 
 def _derived_nodes(tree: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
@@ -532,9 +545,10 @@ class RollingCards:
         self._replay = replay
         self._deadline_s = deadline_s
         self._clock = clock
-        # What a pair was found to be. A pair names one frame for good, so
-        # neither answer goes stale.
-        self._frames: OrderedDict[_FrameKey, RollingFrame | None] = OrderedDict()
+        # What a pair was found to be: its rolling frame, `None` for one that does
+        # not roll, or the refusal of a rolling recipe that carries no anchor. A
+        # pair names one frame for good, so no answer goes stale.
+        self._frames: OrderedDict[_FrameKey, RollingFrame | CardWithheld | None] = OrderedDict()
         self._root_columns: dict[_FrameKey, list[frozenset[str]]] = {}
         self._replayed: OrderedDict[_ReplayKey, FrameRef] = OrderedDict()
         # Each replay that gave no frame, with its refusal and when it may be tried again.
@@ -567,7 +581,11 @@ class RollingCards:
         key = (frame.spec_id, frame.content_version)
         if key in self._frames:
             self._frames.move_to_end(key)
-            return self._frames[key]
+            held = self._frames[key]
+            if isinstance(held, CardWithheld):
+                # A new exception each time, so a raise carries no earlier traceback.
+                raise CardWithheld(held.refusal, held_for_s=held.held_for_s)
+            return held
         try:
             recipe = await _recipe_of(frame)
         except DerivedUnread as exc:
@@ -580,26 +598,26 @@ class RollingCards:
             return None
         # A tree with no rolling op-spec carries no population.
         populations = _rolling_populations(recipe["tree"])
+        found: RollingFrame | CardWithheld | None = None
         if populations and recipe["anchor"] is None:
-            raise _withheld(
+            found = _withheld(
                 HarnessCode.ROLLING_REPLAY_REFUSED,
                 _REFUSED_MESSAGE,
                 f"the rolling recipe of {frame.spec_id} at {frame.content_version} has no anchor",
             )
-        found = (
-            RollingFrame(
+        elif populations:
+            found = RollingFrame(
                 ref=frame,
                 recipe=recipe,
                 populations=populations,
                 own_anchor=_own_anchor(recipe["tree"]),
             )
-            if populations
-            else None
-        )
         self._frames[key] = found
         while len(self._frames) > MAX_FRAMES_KEPT:
             dropped, _ = self._frames.popitem(last=False)
             self._root_columns.pop(dropped, None)
+        if isinstance(found, CardWithheld):
+            raise found
         return found
 
     async def admit(
