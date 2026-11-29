@@ -12,6 +12,7 @@ bounded summary dfo-apis states, renders as the full one, and reduces to itself.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 from pathlib import Path
@@ -26,6 +27,7 @@ from analysis_mcp.summary import (
     VerbSummary,
     reduce_summary,
 )
+from pydantic import ValidationError
 from runner_replay import REPLIES_PATH
 
 _FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -135,3 +137,113 @@ def test_every_recorded_summary_renders_alike_reduced() -> None:
         reduced = reduce_summary(summary)
         assert reduce_summary(reduced) == reduced
         assert _rendered(reduced) == _rendered(summary)
+
+
+def _without(summary: dict[str, Any], name: str) -> dict[str, Any]:
+    return {**summary, "result": {k: v for k, v in summary["result"].items() if k != name}}
+
+
+def _refused(summary: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        VerbSummary.parse(summary)
+    with pytest.raises(ValidationError):
+        reduce_summary(summary)
+
+
+@pytest.mark.parametrize(
+    ("name", "listed"),
+    [
+        ("aggregate_by_reporter", "group_summaries"),
+        ("growth", "entity_growths"),
+        ("compare", "period_comparisons"),
+        ("sum_of", "period_sums"),
+        ("share_of_keyed", "period_shares"),
+        ("quotient_of_keyed", "period_quotients"),
+        ("join", "matched_keys"),
+        ("filter", "kept_row_summaries"),
+        ("rank", "entity_ranks"),
+    ],
+)
+def test_a_summary_missing_a_required_list_is_refused(name: str, listed: str) -> None:
+    _refused(_without(_SUMMARIES[name], listed))
+
+
+@pytest.mark.parametrize(
+    ("name", "listed", "entry"),
+    [
+        ("aggregate_by_reporter", "group_summaries", None),
+        ("join", "matched_keys", 3),
+        ("rank_partitioned_many", "entity_ranks", "a rank"),
+        ("share_of_keyed", "unmatched_keys", None),
+    ],
+)
+def test_a_summary_with_an_entry_of_no_fields_is_refused(
+    name: str, listed: str, entry: object
+) -> None:
+    summary = copy.deepcopy(_SUMMARIES[name])
+    summary["result"][listed][0] = entry
+    _refused(summary)
+
+
+@pytest.mark.parametrize("name", ["share_of_unkeyed", "quotient_of_unkeyed"])
+def test_an_unkeyed_entry_may_leave_out_its_key(name: str) -> None:
+    summary = copy.deepcopy(_SUMMARIES[name])
+    listed = "period_shares" if name.startswith("share_of") else "period_quotients"
+    for entry in summary["result"][listed]:
+        del entry["key"]
+    assert _rendered(summary) == json.loads(GOLDENS_PATH.read_text())[name]
+    assert _rendered(reduce_summary(summary)) == json.loads(GOLDENS_PATH.read_text())[name]
+
+
+def _stamped(name: str, **result: object) -> dict[str, Any]:
+    """`name`'s reduced summary with `result`'s fields set, `None` removing one."""
+    summary = copy.deepcopy(reduce_summary(_SUMMARIES[name]))
+    for field, value in result.items():
+        if value is None:
+            del summary["result"][field]
+        else:
+            summary["result"][field] = value
+    return summary
+
+
+@pytest.mark.parametrize(
+    ("name", "result"),
+    [
+        ("aggregate_by_reporter", {"group_summary_count": None}),
+        ("aggregate_by_reporter", {"group_summary_count": 3}),
+        ("sum_of", {"left_out_count": None}),
+        ("share_of_keyed", {"key_count": None}),
+        ("share_of_keyed", {"unmatched_key_count": 2}),
+        ("share_of_unkeyed", {"first_share": None}),
+        ("quotient_of_keyed", {"zero_denominator_cell_count": None}),
+        ("quotient_of_keyed", {"zero_denominator_period_count": None}),
+        ("rank_limit", {"rank_blocks": None}),
+        ("rank_limit", {"kept_rank_count": None}),
+        ("rank", {"rank_blocks": []}),
+        ("rank_per_period", {"entity_rank_count": None}),
+    ],
+)
+def test_a_stamped_summary_missing_or_understating_a_count_is_refused(
+    name: str, result: dict[str, object]
+) -> None:
+    _refused(_stamped(name, **result))
+
+
+def test_a_stamped_summary_holding_full_lists_is_refused() -> None:
+    _refused({**_SUMMARIES["aggregate_by_reporter"], LIST_CAP_STAMP: LIST_CAP})
+
+
+def test_a_summary_stamped_with_another_cap_is_refused() -> None:
+    _refused({**reduce_summary(_SUMMARIES["filter"]), LIST_CAP_STAMP: 10})
+
+
+def test_rank_blocks_must_fit_the_calls_partitions() -> None:
+    partitioned = _stamped("rank_partitioned_many")
+    for block in partitioned["result"]["rank_blocks"]:
+        block.update(partitions=[], omitted_partitions=[])
+    _refused(partitioned)
+    plain = _stamped("rank")
+    plain["result"]["rank_blocks"][0]["partitions"] = [
+        {"key": [["reporter", "dcid:R00"]], "count": 1}
+    ]
+    _refused(plain)
