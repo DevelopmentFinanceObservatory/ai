@@ -81,5 +81,6 @@ def complete_years(
 
 
 def calendar_year(period: str) -> bool:
-    """Whether `period` is a calendar year, such as `2024`."""
-    return len(period) == _YEAR_DIGITS and period.isdigit()
+    """Whether `period` is a calendar year in ASCII digits, such as `2024`. `isdigit`
+    alone passes `²⁰²⁴`, which `int` refuses, and `٢٠٢٤`."""
+    return len(period) == _YEAR_DIGITS and period.isascii() and period.isdigit()

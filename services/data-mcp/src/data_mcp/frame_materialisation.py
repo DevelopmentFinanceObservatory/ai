@@ -694,7 +694,8 @@ async def _read_held(
     rows = max_frame_rows if held.num_rows is None else held.num_rows
     with row_budget().claim(rows) as claim:
         frame, _trace = await claim.hold_through(held.read(max_rows=rows))
-        return _read_outcome(frame, ref=ref, attempts=0, read_table_facts=read_table_facts)
+        facts = await _read_table_facts(frame, ref=ref, claim=claim) if read_table_facts else None
+        return _read_outcome(frame, ref=ref, attempts=0, table_facts=facts)
 
 
 def _seconds_left(deadline: CallDeadline | None) -> float | None:
@@ -899,7 +900,8 @@ async def _parse_and_register(
             attempts=1,
             refusal=ToolRefusal.over_ceiling(detail=exc.reason, ceiling_kind="rows"),
         )
-    return _read_outcome(frame, ref=ref, attempts=1, read_table_facts=read_table_facts)
+    facts = await _read_table_facts(frame, ref=ref, claim=claim) if read_table_facts else None
+    return _read_outcome(frame, ref=ref, attempts=1, table_facts=facts)
 
 
 def _read_outcome(
@@ -908,19 +910,14 @@ def _read_outcome(
     ref: FrameRef,
     attempts: int,
     degraded_reason: DegradedReason | None = None,
-    read_table_facts: bool = False,
+    table_facts: TableFacts | None = None,
 ) -> MaterialisationOutcome:
     """The outcome of a call that read or parsed `frame`, registered unless
-    `degraded_reason` says otherwise, carrying what the frame itself shows. Every
-    caller holds the claim on `frame`'s rows while this runs. A registered outcome
-    carries `TableFacts` when `read_table_facts` asks for them and they can be read
-    (`_table_facts_or_none`)."""
+    `degraded_reason` says otherwise, carrying what the frame itself shows and
+    `table_facts`, which a degraded outcome never carries. Every caller holds the
+    claim on `frame`'s rows while this runs."""
     role_keys, stat_var_count = observed_shape(frame)
-    facts = (
-        _table_facts_or_none(frame.table, ref=ref)
-        if read_table_facts and degraded_reason is None
-        else None
-    )
+    facts = table_facts if degraded_reason is None else None
     return MaterialisationOutcome(
         status="registered" if degraded_reason is None else "degraded",
         attempts=attempts,
@@ -932,13 +929,22 @@ def _read_outcome(
     )
 
 
+async def _read_table_facts(frame: Frame, *, ref: FrameRef, claim: RowClaim) -> TableFacts | None:
+    """`frame`'s `TableFacts` (`_table_facts_or_none`), read in a worker thread so the
+    event loop keeps serving other calls. `claim` holds the frame's rows until that
+    thread ends, even when the call is cancelled first."""
+    return await claim.hold_through(asyncio.to_thread(_table_facts_or_none, frame.table, ref=ref))
+
+
 def _table_facts_or_none(table: pa.Table, *, ref: FrameRef) -> TableFacts | None:
-    """`table_facts(table)`, or `None` with one `NEXT_LINE_FACTS_FAILED` warning when a
-    column holds cells it cannot read. The facts only feed the `Next:` line, so a frame
-    they fail on is registered without them."""
+    """`table_facts(table)`, or `None` with one `NEXT_LINE_FACTS_FAILED` warning when
+    the read fails. The facts only feed the `Next:` line, so a frame they fail on is
+    registered without them."""
     try:
         return table_facts(table)
-    except (pa.ArrowException, TypeError, ValueError) as exc:
+    # The line is advice on a frame that already registered, so any fault reading its
+    # facts gives no line and reaches no caller.
+    except Exception as exc:
         logger.warning(
             NEXT_LINE_FACTS_FAILED,
             extra={

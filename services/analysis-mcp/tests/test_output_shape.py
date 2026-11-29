@@ -464,9 +464,20 @@ def test_a_per_period_rank_grows_by_absolute_change() -> None:
         ("2020", ("2020", "2020")),
         ("2019", (None, None)),
         ("2021-06", (None, None)),
+        ("²⁰²¹", (None, None)),
+        ("٢٠٢١", (None, None)),
         (None, (None, None)),
     ],
-    ids=["after", "on-the-last", "before-the-last", "before-the-first", "finer-grain", "absent"],
+    ids=[
+        "after",
+        "on-the-last",
+        "before-the-last",
+        "before-the-first",
+        "finer-grain",
+        "superscript-digits",
+        "arabic-indic-digits",
+        "absent",
+    ],
 )
 def test_the_last_year_ends_where_dfo_apis_states_the_periods_complete(
     complete_through: str | None, years: tuple[str | None, str | None]

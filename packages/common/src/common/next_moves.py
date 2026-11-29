@@ -549,7 +549,8 @@ async def aclose_jev_client() -> None:
 
 
 def _year(value: str | None) -> str | None:
-    if value is not None and len(value) == _YEAR_DIGITS and value.isdigit():
+    # `isdigit` alone passes superscript and Arabic-Indic digits.
+    if value is not None and len(value) == _YEAR_DIGITS and value.isascii() and value.isdigit():
         return value
     return None
 

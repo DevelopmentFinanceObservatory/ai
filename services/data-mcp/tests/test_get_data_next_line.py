@@ -7,6 +7,7 @@ import io
 import json
 import logging
 import re
+import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -22,6 +23,7 @@ from common import next_moves
 from common.call_limit import CallDeadline
 from common.next_moves import JevSettings, jev_settings
 from common.place_type import UNTYPED
+from common.row_budget import RowBudget
 from data_mcp import frame_materialisation, get_data_tool
 from data_mcp.definition_store import StoredDefinition, canonicalize, spec_id_for
 from data_mcp.frame_materialisation import (
@@ -29,6 +31,7 @@ from data_mcp.frame_materialisation import (
     MaterialisationOutcome,
     TableFacts,
     _read_outcome,
+    _read_table_facts,
     frame_from_parquet_bytes,
     pooling_refused_by_role,
     table_facts,
@@ -98,7 +101,7 @@ def _outcome_for(
         ref=mint_pair(manifest),
         attempts=1,
         degraded_reason="store_write" if degraded else None,
-        read_table_facts=True,
+        table_facts=table_facts(frame.table),
     )
     return replace(outcome, frame_ref=mint_pair(manifest))
 
@@ -373,21 +376,52 @@ def test_table_facts_read_every_column_encoding_alike(table: pa.Table) -> None:
     assert table_facts(table) == _FACTS
 
 
-def test_a_frame_whose_facts_fail_registers_without_a_line(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+async def test_the_facts_are_read_off_the_event_loop_under_the_claim(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frame = frame_from_parquet_bytes(_KINDS_FRAME)
+    rows = frame.table.num_rows
+    budget = RowBudget(max_rows=rows)
+    seen: list[tuple[bool, int]] = []
+    read = frame_materialisation.table_facts
+
+    def recording(table: pa.Table) -> TableFacts:
+        seen.append((threading.current_thread() is threading.main_thread(), budget.in_flight))
+        return read(table)
+
+    monkeypatch.setattr(frame_materialisation, "table_facts", recording)
+    ref = mint_pair(Manifest.model_validate(_EVERY_PARTY["kinds"]["manifest"]))
+    with budget.claim(rows) as claim:
+        facts = await _read_table_facts(frame, ref=ref, claim=claim)
+
+    assert facts == read(frame.table)
+    assert seen == [(False, rows)]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [pa.ArrowNotImplementedError("Unsupported cast from struct to utf8"), RuntimeError("bug")],
+    ids=["arrow", "any-other"],
+)
+async def test_a_frame_whose_facts_fail_registers_without_a_line(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, error: Exception
 ) -> None:
     def unreadable(table: pa.Table) -> TableFacts:
-        raise pa.ArrowNotImplementedError("Unsupported cast from struct to utf8")
+        raise error
 
     monkeypatch.setattr(frame_materialisation, "table_facts", unreadable)
     frame = frame_from_parquet_bytes(_KINDS_FRAME)
     ref = mint_pair(Manifest.model_validate(_EVERY_PARTY["kinds"]["manifest"]))
+    budget = RowBudget(max_rows=frame.table.num_rows)
 
     with caplog.at_level(logging.WARNING, logger=frame_materialisation.__name__):
-        outcome = _read_outcome(frame, ref=ref, attempts=1, read_table_facts=True)
+        with budget.claim(frame.table.num_rows) as claim:
+            facts = await _read_table_facts(frame, ref=ref, claim=claim)
+        outcome = _read_outcome(frame, ref=ref, attempts=1, table_facts=facts)
 
     assert (outcome.status, outcome.table_facts) == ("registered", None)
     assert [r.getMessage() for r in caplog.records] == [NEXT_LINE_FACTS_FAILED]
+    assert budget.in_flight == 0
 
 
 # `_every_party_over`'s default `complete_through`: the last year it serves.

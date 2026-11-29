@@ -309,6 +309,16 @@ def verbs(facts: FrameFacts) -> list[str]:
             id="month-grain-no-year-window",
         ),
         pytest.param(
+            replace(FLOW, first_year="²⁰¹⁵", last_year="²⁰²²"),
+            ["aggregate", "compare", "share_of", "filter", "write_component"],
+            id="superscript-digits-no-year-window",
+        ),
+        pytest.param(
+            replace(FLOW, first_year="٢٠١٥", last_year="٢٠٢٢"),
+            ["aggregate", "compare", "share_of", "filter", "write_component"],
+            id="arabic-indic-digits-no-year-window",
+        ),
+        pytest.param(
             replace(FLOW, roles=(DONORS, RoleFacts(column="sector", count=None))),
             ["aggregate", "compare", "share_of", "filter", "write_component"],
             id="partial-count-blocks-rank-and-growth",
