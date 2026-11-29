@@ -13,9 +13,8 @@ Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
 - `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) on `refresh_frame`,
   `render` and `stream_render_data`.
 
-`read_component`, `list_versions`, `read_derived_manifest`,
-`analysis_execution_identity`, `read_stated_scopes` and `read_search_doors` need
-neither.
+`read_component`, `list_versions`, `analysis_execution_identity`,
+`read_stated_scopes` and `read_search_doors` need neither.
 A call whose principal is unset or blank raises `LiveApisNotConfigured` before any
 request is made. Neither value appears in an exception message, an attribute or a
 `repr`.
@@ -67,7 +66,6 @@ PRINCIPAL_HEADER = "x-dfo-principal"
 _RECIPE_PATH = "/api/datasets/frames/{spec_id}/{content_version}/recipe"
 _REPLAY_PATH = "/api/datasets/recipes/replays/{replay_key}"
 _VERSIONS_PATH = "/api/datasets/{spec_id}/versions"
-_DERIVED_PATH = "/api/datasets/derived/{spec_id}/{content_version}"
 _REFRESH_PATH = "/api/datasets/frames/refresh"
 _COMPONENT_PATH = "/api/presentation/components/{component_id}"
 _RENDER_PATH = "/api/presentation/components/{component_id}/revisions/{revision}/render"
@@ -692,24 +690,6 @@ class LiveApisClient:
             page, cursor = _versions_page(response)
             versions.extend(page)
         return tuple(versions)
-
-    async def read_derived_manifest(self, *, spec_id: str, content_version: str) -> dict[str, Any]:
-        """The manifest apis serves for the derived frame
-        (`GET /api/datasets/derived/{spec_id}/{content_version}`), the route a
-        reader of the frame's rows reads first.
-
-        Raises:
-            LiveApisError: `snapshot_not_found` for a pair apis never stored,
-                `snapshot_revoked` for one taken down, `artifact_expired` for one
-                whose stored frame is gone, or another failure.
-        """
-        response = await self._send(
-            "GET",
-            _DERIVED_PATH.format(
-                spec_id=_segment(spec_id), content_version=_segment(content_version)
-            ),
-        )
-        return _json_object(response, "derived manifest")
 
     async def read_component(
         self, *, component_id: str, revision: int | None = None
