@@ -5268,58 +5268,36 @@ async def test_a_queued_root_mint_returns_at_once_and_a_repeat_rejoins_it(
 
 
 @pytest.mark.parametrize(
-    ("entities", "recorded", "minted"),
+    ("entities", "recorded"),
     [
         (
             {"origin": ["country/FRA"]},
             {"format": "parquet", "columns": ["financingProvider_type", "financingRecipient_type"]},
-            {
-                "format": "parquet",
-                "columns": ["financingProvider_type", "financingRecipient_type", *KIND_COLUMNS],
-            },
         ),
+        ({"origin": ["country/FRA"]}, {"format": "parquet", "columns": ["party_kind"]}),
+        ({"origin": ["country/FRA"]}, {"format": "parquet"}),
         (
             {"origin": ["country/FRA"]},
-            {"format": "parquet", "columns": ["kind"]},
-            {
-                "format": "parquet",
-                "columns": ["financingProvider_type", "financingRecipient_type", *KIND_COLUMNS],
-            },
+            {"format": "parquet", "groupby": {"by": ["time_period", "stat_var"], "op": "sum"}},
         ),
-        (
-            {"origin": ["country/FRA"]},
-            {"format": "parquet", "columns": ["party_kind"]},
-            {
-                "format": "parquet",
-                "columns": ["financingProvider_type", "financingRecipient_type", *KIND_COLUMNS],
-            },
-        ),
-        (
-            {"origin": ["country/FRA"]},
-            {"format": "parquet"},
-            {
-                "format": "parquet",
-                "columns": ["financingProvider_type", "financingRecipient_type", *KIND_COLUMNS],
-            },
-        ),
-        ({"recipient": ["country/KEN"]}, {"format": "parquet"}, {"format": "parquet"}),
+        ({"recipient": ["country/KEN"]}, {"format": "parquet"}),
     ],
     ids=[
         "flow-party-types",
-        "flow-retired-kind",
         "flow-kind-without-class-and-whole",
         "flow-no-columns",
+        "flow-groupby-by-unsorted",
         "place-no-columns",
     ],
 )
-async def test_a_recorded_flow_root_minted_without_kinds_is_minted_again_with_them(
+async def test_a_recorded_root_is_minted_again_with_its_options_as_recorded(
     monkeypatch: pytest.MonkeyPatch,
     entities: dict[str, list[str]],
     recorded: dict[str, Any],
-    minted: dict[str, Any],
 ) -> None:
-    # A flow root recorded before kinds were served holds no kinds, and a sum across its
-    # parties would refuse; the replay mints and registers it with `KIND_COLUMNS`.
+    """A replay reproduces the recipe it was given: the runner reads the root with
+    the rendering its recipe records, so the replayed recipe's normal form, which
+    names each root's options, is the stored one."""
     stored = _stored_definition(entities=entities)
     registered: list[Mapping[str, Any]] = []
 
@@ -5342,8 +5320,8 @@ async def test_a_recorded_flow_root_minted_without_kinds_is_minted_again_with_th
         handler, stored, MintRecord(frame=root, dataset=root, options=recorded)
     )
 
-    assert sent == [minted]
-    assert registered == [minted]
+    assert sent == [recorded]
+    assert registered == [recorded]
 
 
 @pytest.mark.parametrize(
@@ -5352,8 +5330,8 @@ async def test_a_recorded_flow_root_minted_without_kinds_is_minted_again_with_th
 async def test_a_recorded_root_without_party_totals_is_minted_again_with_the_option(
     monkeypatch: pytest.MonkeyPatch, recorded_columns: list[str]
 ) -> None:
-    # The option is apis': the replay sends it as recorded, with the kinds alone it asks
-    # for now, and the record of the new pair keeps it.
+    # The option is apis': the replay sends it as recorded, its columns too, and the
+    # record of the new pair keeps it.
     stored = _stored_definition(**_FLOW_OPEN_PROVIDER)
     registered: list[Mapping[str, Any]] = []
 
@@ -5378,7 +5356,7 @@ async def test_a_recorded_root_without_party_totals_is_minted_again_with_the_opt
         )
 
     recorded = {"format": "parquet", "columns": recorded_columns, "without_party_totals": True}
-    expected = recorded | {"columns": list(KIND_COLUMNS)}
+    expected = recorded
     root = FrameRef(spec_id=stored.spec_id, content_version="cv_" + "1" * 32)
 
     minted = await _mint_recorded_root(
@@ -5392,177 +5370,20 @@ async def test_a_recorded_root_without_party_totals_is_minted_again_with_the_opt
 
 
 @pytest.mark.parametrize(
-    ("entities", "served", "expected"),
+    ("entities", "columns"),
     [
-        (
-            {"origin": ["country/FRA"]},
-            ["financingProvider_type", "financingProvider_party_kind"],
-            ["financingProvider_type", *KIND_COLUMNS],
-        ),
-        (
-            {"destination": ["country/KEN"]},
-            ["financingRecipient_type", "financingRecipient_party_kind"],
-            ["financingRecipient_type", *KIND_COLUMNS],
-        ),
+        ({"recipient": ["country/KEN"]}, ["observationAbout_type"]),
+        ({"origin": ["country/FRA"]}, ["kind"]),
     ],
-    ids=["provider-only", "destination-only"],
+    ids=["place-type", "retired-kind-token"],
 )
-async def test_a_replayed_flow_root_records_the_metadata_options_that_succeeded(
-    monkeypatch: pytest.MonkeyPatch,
-    entities: dict[str, list[str]],
-    served: list[str],
-    expected: list[str],
-) -> None:
-    stored = _stored_definition(entities=entities)
-    root = FrameRef(spec_id=stored.spec_id, content_version="cv_" + "1" * 32)
-    sent: list[dict[str, Any]] = []
-
-    async def registered(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
-        return MaterialisationOutcome(
-            status="registered",
-            attempts=0,
-            frame_ref=root,
-            stat_var_count=1,
-        )
-
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", registered)
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        sent.append(json.loads(request.content)["options"])
-        return (
-            _column_unknown(served=served)
-            if len(sent) == 1
-            else httpx2.Response(
-                200,
-                json=_manifest_response(
-                    spec_id=stored.spec_id, content_version=root.content_version
-                ),
-            )
-        )
-
-    minted = await _mint_recorded_root(
-        handler,
-        stored,
-        MintRecord(frame=root, dataset=root, options={"format": "parquet"}),
-    )
-
-    assert isinstance(minted, RootMint)
-    assert minted.options == {"format": "parquet", "columns": expected}
-    assert [options["columns"] for options in sent] == [
-        ["financingProvider_type", "financingRecipient_type", *KIND_COLUMNS],
-        expected,
-    ]
-
-
-async def test_a_replayed_terminal_column_refusal_retries_without_waiting(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    stored = _stored_definition(entities={"origin": ["country/FRA"]})
-    root = FrameRef(spec_id=stored.spec_id, content_version="cv_" + "1" * 32)
-    posts: list[dict[str, Any]] = []
-
-    async def should_not_materialise(**_: Any) -> MaterialisationOutcome:
-        raise AssertionError("the retried operation is still queued")
-
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", should_not_materialise)
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            posts.append(json.loads(request.content)["options"])
-            if len(posts) == 1:
-                return httpx2.Response(
-                    202,
-                    json={
-                        "operation": {
-                            "operation_id": _OPERATION_ID,
-                            "status": "failed",
-                            "poll": _OPERATION_POLL_PATH,
-                        }
-                    },
-                )
-            return httpx2.Response(
-                202,
-                json={
-                    "operation": {
-                        "operation_id": _OPERATION_ID,
-                        "status": "pending",
-                        "poll": _OPERATION_POLL_PATH,
-                    }
-                },
-            )
-        assert request.url.path == _OPERATION_POLL_PATH
-        return _failed_operation_column_unknown(
-            served=["financingProvider_type", "financingProvider_party_kind"]
-        )
-
-    result = await _mint_recorded_root(
-        handler, stored, MintRecord(frame=root, dataset=root, options={"format": "parquet"})
-    )
-
-    assert result == QueuedOperation(
-        operation_id=_OPERATION_ID, status="pending", retry_after_s=2.0
-    )
-    assert [options["columns"] for options in posts] == [
-        ["financingProvider_type", "financingRecipient_type", *KIND_COLUMNS],
-        ["financingProvider_type", *KIND_COLUMNS],
-    ]
-
-
-async def test_a_replayed_terminal_column_refusal_records_the_corrected_options(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    stored = _stored_definition(entities={"origin": ["country/FRA"]})
-    root = FrameRef(spec_id=stored.spec_id, content_version="cv_" + "1" * 32)
-
-    async def registered(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
-        return MaterialisationOutcome(
-            status="registered", attempts=0, frame_ref=root, stat_var_count=1
-        )
-
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", registered)
-    posts: list[dict[str, Any]] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path == "/api/datasets":
-            posts.append(json.loads(request.content)["options"])
-            if len(posts) == 1:
-                return httpx2.Response(
-                    202,
-                    json={
-                        "operation": {
-                            "operation_id": _OPERATION_ID,
-                            "status": "failed",
-                            "poll": _OPERATION_POLL_PATH,
-                        }
-                    },
-                )
-            return httpx2.Response(
-                200,
-                json=_manifest_response(
-                    spec_id=stored.spec_id, content_version=root.content_version
-                ),
-            )
-        assert request.url.path == _OPERATION_POLL_PATH
-        return _failed_operation_column_unknown(
-            served=["financingProvider_type", "financingProvider_party_kind"]
-        )
-
-    result = await _mint_recorded_root(
-        handler, stored, MintRecord(frame=root, dataset=root, options={"format": "parquet"})
-    )
-
-    assert isinstance(result, RootMint)
-    assert result.options == {
-        "format": "parquet",
-        "columns": ["financingProvider_type", *KIND_COLUMNS],
-    }
-
-
 @pytest.mark.parametrize("queued", [False, True], ids=["direct", "terminal-operation"])
-async def test_a_replayed_explicit_place_type_is_not_removed_by_negotiation(
-    queued: bool,
+async def test_a_recorded_column_apis_refuses_is_sent_as_recorded_and_refused_under_its_code(
+    queued: bool, entities: dict[str, list[str]], columns: list[str]
 ) -> None:
-    stored = _stored_definition(entities={"recipient": ["country/KEN"]})
+    """A recorded token apis no longer reads, such as the retired `kind`, is sent as
+    recorded once and refused under apis' `column_unknown`."""
+    stored = _stored_definition(entities=entities)
     root = FrameRef(spec_id=stored.spec_id, content_version="cv_" + "1" * 32)
     posts: list[dict[str, Any]] = []
 
@@ -5590,50 +5411,13 @@ async def test_a_replayed_explicit_place_type_is_not_removed_by_negotiation(
         MintRecord(
             frame=root,
             dataset=root,
-            options={"format": "parquet", "columns": ["observationAbout_type"]},
+            options={"format": "parquet", "columns": columns},
         ),
     )
 
     assert isinstance(result, ToolResult)
     assert result.structured_content["upstream_code"] == "column_unknown"
-    assert posts == [{"format": "parquet", "columns": ["observationAbout_type"]}]
-
-
-async def test_a_replayed_explicit_flow_type_is_not_removed_by_negotiation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    stored = _stored_definition(entities={"origin": ["country/FRA"]})
-    root = FrameRef(spec_id=stored.spec_id, content_version="cv_" + "1" * 32)
-    calls: list[httpx2.Request] = []
-
-    async def should_not_materialise(**_: Any) -> MaterialisationOutcome:
-        raise AssertionError("the explicit unsupported type must be relayed")
-
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", should_not_materialise)
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        calls.append(request)
-        return _column_unknown(served=["financingProvider_type", "financingProvider_party_kind"])
-
-    result = await _mint_recorded_root(
-        handler,
-        stored,
-        MintRecord(
-            frame=root,
-            dataset=root,
-            options={"format": "parquet", "columns": ["financingRecipient_type", "custom"]},
-        ),
-    )
-
-    assert isinstance(result, ToolResult)
-    assert result.structured_content["upstream_code"] == "column_unknown"
-    assert len(calls) == 1
-    assert json.loads(calls[0].content)["options"]["columns"] == [
-        "financingRecipient_type",
-        "custom",
-        "financingProvider_type",
-        *KIND_COLUMNS,
-    ]
+    assert posts == [{"format": "parquet", "columns": columns}]
 
 
 async def test_a_root_whose_frame_could_not_be_fetched_refuses_with_a_wait(

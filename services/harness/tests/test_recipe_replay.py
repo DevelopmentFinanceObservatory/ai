@@ -764,15 +764,19 @@ async def test_a_summed_root_that_comes_back_as_a_collapse_is_refused_unless_rec
 
 @pytest.mark.parametrize(
     ("recorded", "sorted_when_recorded"),
-    [(OPTIONS | {"groupby": _GROUPBY, WITHOUT_PARTY_TOTALS: True}, True)],
-    ids=["flow-breakdown-with-the-cut"],
+    [
+        (OPTIONS | {"groupby": _GROUPBY, WITHOUT_PARTY_TOTALS: True}, True),
+        (OPTIONS | {"groupby": {"by": ["time_period", "reporter"], "op": "sum"}}, False),
+    ],
+    ids=["flow-breakdown-with-the-cut", "by-unsorted"],
 )
 async def test_a_sum_under_the_pair_naming_its_groupby_replays_when_it_comes_back_as_a_collapse(
     scene: Scene, recorded: dict[str, Any], sorted_when_recorded: bool
 ) -> None:
     """The record's pair names its cut, and `by` in the order it was named with, so the
     replay sees the sum and keeps the stored recipe's normal form, whatever versions
-    apis lists."""
+    apis lists. The runner stores a root with `by` sorted however the mint named it,
+    and the replay mints the root with the options the runner stored."""
     scene.dataset.sorts_by = sorted_when_recorded
     _, recipe = await scene.fixed(recorded)
     scene.dataset.sorts_by = True
@@ -790,8 +794,11 @@ async def test_a_sum_under_the_pair_naming_its_groupby_replays_when_it_comes_bac
     replayed = await scene.replay(recipe)
 
     assert isinstance(replayed, Replayed), replayed
+    (stored,) = recipe["roots"]
+    assert [minted.options for minted in scene.dataset.minted] == [stored["options"]]
     (root,) = replayed.recipe["roots"]
-    assert root["options"] == recorded
+    assert root["options"] == stored["options"]
+    assert replayed.recipe["normal_form_hash"] == recipe["normal_form_hash"]
     assert replayed.normal_form_changed is False
 
 

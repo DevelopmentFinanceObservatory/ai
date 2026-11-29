@@ -36,7 +36,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from functools import partial
-from itertools import combinations, permutations
+from itertools import permutations
 from types import MappingProxyType
 from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -65,13 +65,9 @@ from common.materialisation import (
     requests_kinds,
 )
 from common.place_type import (
-    FLOW_ROLE_COLUMNS,
-    PARTY_ROLES,
-    TYPED_ROLES,
     UNTYPED,
     enrichment_role,
     kind_column,
-    type_column,
 )
 from common.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from dfo_frame_grammar import (
@@ -110,8 +106,6 @@ __all__ = [
     "CANONICAL_FRAME_RENDERING",
     "DEFAULT_MINT_OPTIONS",
     "KIND_COLUMNS",
-    "TYPE_COLUMNS",
-    "TYPE_COLUMN_SELECTIONS",
     "WITHOUT_PARTY_TOTALS",
     "DegradedReason",
     "MaterialisationOutcome",
@@ -163,27 +157,6 @@ _AFTER_WRITE_RESERVE_S = 3.0
 # and a mint's own response does not.
 CANONICAL_FRAME_RENDERING: Mapping[str, object] = MappingProxyType({"format": "frame"})
 
-# Every `{role}_type` column a frame can carry, sorted. A recorded flow frame minted with
-# party types carries its parties' types.
-TYPE_COLUMNS: tuple[str, ...] = tuple(type_column(role) for role in TYPED_ROLES)
-
-# The `options.columns` a recorded mint may hold from before flow tables were asked for
-# kinds: none, or some of `TYPE_COLUMNS` in their order.
-TYPE_COLUMN_SELECTIONS: tuple[tuple[str, ...], ...] = tuple(
-    selection
-    for size in range(len(TYPE_COLUMNS) + 1)
-    for selection in combinations(TYPE_COLUMNS, size)
-)
-
-# The qualified type tokens are necessary because the door does not expand a bare `type` token. Keep
-# the two kinds of enrichment together so a country filter can distinguish countries from
-# organisations without losing the party-kind proof that excludes published group totals from
-# later sums and ranks.
-FLOW_ENRICHMENT_COLUMNS: tuple[str, ...] = (
-    *sorted(type_column(role) for role in PARTY_ROLES),
-    *KIND_COLUMNS,
-)
-
 # Every role column apis reads as a party of a flow and gives a `{role}_party_kind` column when
 # asked for the kinds: each graph role with a flow axis and each axis label. The roles come from
 # dfo-spec-kit's `FLOW_ROLE_AXES`, so a role the kit adds is covered here with no edit. The tables
@@ -191,11 +164,6 @@ FLOW_ENRICHMENT_COLUMNS: tuple[str, ...] = (
 FLOW_PARTY_ROLE_COLUMNS: frozenset[str] = frozenset(FLOW_ROLE_AXES) | frozenset(
     FLOW_ROLE_AXES.values()
 )
-
-# The earlier token for a flow party kind that old recorded selections carry. Replays translate
-# it to the door's current `KIND_COLUMNS` while preserving the rest of the selection.
-_LEGACY_KIND_COLUMN = "kind"
-
 
 # apis marks the rendering of a file it rendered after a failed graph metadata read with
 # `metadata: "incomplete"` (apis' `render.incomplete_rendering`). No request sends it.
@@ -231,49 +199,6 @@ def resolved_options(options: Mapping[str, Any], *, manifest: Manifest) -> Mappi
     if len(served) != 1:
         return options
     return dict(served[0])
-
-
-def names_flow_role(identity: Mapping[str, Any] | None) -> bool:
-    """Whether `identity` names a flow axis, as an entity or an open role, by its role word
-    (`origin`) or its column (`financingRecipient`). Its one use is `replayed_mint_options`,
-    which gives a replayed root of such an identity the flow enrichment."""
-    roles = {*((identity or {}).get("entities") or {}), *((identity or {}).get("open_roles") or ())}
-    return bool(roles & (FLOW_ROLE_COLUMNS.keys() | PARTY_ROLES))
-
-
-def replayed_mint_options(
-    options: Mapping[str, Any], *, identity: Mapping[str, Any] | None
-) -> Mapping[str, Any]:
-    """`options` as `get_data` sends them for a root of `identity`.
-
-    A flow root recorded with no `columns` gains every flow enrichment. A recorded flow
-    selection, one holding a party type or a kind token, keeps its other explicit columns
-    in order and then asks for every missing flow enrichment, the kinds as `KIND_COLUMNS`:
-    the earlier `kind` token and a `party_kind` from before the class and whole tokens are
-    read as `KIND_COLUMNS`, even when the identity is no longer available, and a recorded
-    qualified party-type selection proves that the current kind tokens are valid, without
-    guessing other role columns. A root recorded with `without_party_totals` and kinds
-    alone is the rendering `get_data(without_party_totals=True)` mints, and replays with
-    `KIND_COLUMNS`. Every other selection is unchanged. A flow frame without this metadata
-    cannot prove that a sum or rank leaves group totals out. A recorded `groupby` is sent
-    with its `by` sorted, so the mint record the replay writes holds the options it sent.
-    """
-    options = _sorted_by(options)
-    columns = options.get("columns") or ()
-    kind_tokens = {_LEGACY_KIND_COLUMN, *KIND_COLUMNS}
-    if options.get(WITHOUT_PARTY_TOTALS) and columns and set(columns) <= kind_tokens:
-        return {**options, "columns": list(KIND_COLUMNS)}
-    flow_root = names_flow_role(identity)
-    flow_selection = any(
-        column in kind_tokens or column in FLOW_ENRICHMENT_COLUMNS for column in columns
-    )
-    if not flow_root and not flow_selection:
-        return options
-
-    selected = [column for column in columns if column not in kind_tokens]
-    additions = FLOW_ENRICHMENT_COLUMNS if flow_root else KIND_COLUMNS
-    selected.extend(column for column in additions if column not in selected)
-    return {**options, "columns": selected}
 
 
 # Every reserved column name `build_frame_from_arrow` recognises -- everything else in a

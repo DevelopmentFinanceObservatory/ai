@@ -20,7 +20,6 @@ from common.materialisation import FrameRef, MintRecord
 from common.recipe import replay_key, root_identity
 from compiler.surface import ToolSurfaceUnavailableError
 from data_mcp.definition_store import (
-    DefinitionStoreUnavailable,
     InMemoryDefinitionStore,
     StoredDefinition,
 )
@@ -477,10 +476,10 @@ async def test_a_rebuilding_root_answers_pending_with_the_longest_wait(apis: Rec
 
 
 async def test_a_frame_already_replayed_from_these_root_versions_is_rendered_without_a_replay(
-    apis: RecordedApis, unavailable_definition: SuspendingDefinitionStore
+    apis: RecordedApis, flow_definition: SuspendingDefinitionStore
 ) -> None:
-    # The root records neither columns nor a stamp, and its version lists no stamp, so
-    # its pair names it whatever its definition says, and the store is not read.
+    # The root records neither columns nor a stamp, so its replay mints it as recorded,
+    # without kinds, and its pair names it.
     apis.versions[SPEC] = listed((SECOND, None), (FIRST, None))
     key = replay_key(
         normal_form_hash=NORMAL_FORM,
@@ -498,7 +497,7 @@ async def test_a_frame_already_replayed_from_these_root_versions_is_rendered_wit
     ]
     assert apis.rendered_on() == [REPLAYED]
     assert replayer.entered == 0
-    assert unavailable_definition.reads == []
+    assert flow_definition.reads == []
 
 
 async def test_without_an_execution_identity_from_dfo_apis_no_replay_is_looked_up(
@@ -758,8 +757,7 @@ async def test_a_stamped_root_whose_version_lists_no_stamp_is_replayed_once_and_
 
 class SuspendingDefinitionStore(InMemoryDefinitionStore):
     """A definition store whose read suspends, as `GcsDefinitionStore.get` does in
-    `asyncio.to_thread`, so the read's timeout can fire. `reads` lists the
-    `spec_id` of every read."""
+    `asyncio.to_thread`. `reads` lists the `spec_id` of every read."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -773,10 +771,8 @@ class SuspendingDefinitionStore(InMemoryDefinitionStore):
 
 @pytest.fixture
 def flow_definition() -> Iterator[SuspendingDefinitionStore]:
-    """The definition store holding `SPEC` as a flow dataset, so a replay mints its
-    root with party kinds (`data_mcp.frame_materialisation.replayed_mint_options`).
-    Its read suspends, so a refresh that reads it under too small a share of its
-    deadline answers `pending`."""
+    """The definition store holding `SPEC` as a flow dataset. A replay mints a root
+    with its recorded options whatever its definition says, so a refresh reads none."""
     held = SuspendingDefinitionStore()
     identity = {"entities": {"origin": ["country/FRA"]}}
     asyncio.run(
@@ -788,23 +784,6 @@ def flow_definition() -> Iterator[SuspendingDefinitionStore]:
             ]
         )
     )
-    set_definition_store(held)
-    yield held
-    set_definition_store(None)
-
-
-class UnavailableDefinitionStore(SuspendingDefinitionStore):
-    """A definition store that is down: every read raises."""
-
-    async def get(self, spec_id: str, *, schema_version: int) -> StoredDefinition | None:
-        self.reads.append(spec_id)
-        raise DefinitionStoreUnavailable("the definition store is down")
-
-
-@pytest.fixture
-def unavailable_definition() -> Iterator[SuspendingDefinitionStore]:
-    """The definition store as down, so a refresh that reads a definition is refused."""
-    held = UnavailableDefinitionStore()
     set_definition_store(held)
     yield held
     set_definition_store(None)
@@ -838,35 +817,33 @@ def replayed_under(stamp: str, *, content_version: str = FIRST) -> dict[str, Any
     return recipe_of(REPLAYED) | {"replay_key": key, "roots": [root.model_dump(mode="json")]}
 
 
-async def test_a_flow_root_recorded_without_kinds_stands_until_its_dataset_moves(
+async def test_a_flow_root_recorded_without_kinds_is_looked_up_under_its_pair_alone(
     apis: RecordedApis, flow_definition: SuspendingDefinitionStore
 ) -> None:
+    """A replay mints a root with its recorded options, so a flow root recorded with
+    neither columns nor a stamp mints no kinds and is named by its pair alone, though
+    its current version lists a stamp. Its definition is never read."""
     apis.heads[SPEC] = FIRST
     apis.versions[SPEC] = listed((SECOND, "stamp-new"), (FIRST, "stamp-new"))
     apis.enrichment_stamp = "stamp-new"
-    replayed = replayed_under("stamp-new", content_version=SECOND)
+    key = replay_key(
+        normal_form_hash=NORMAL_FORM,
+        root_datasets=[{"spec_id": SPEC, "content_version": SECOND}],
+        execution_identities=[RUNNER_IDENTITY],
+    )
     replayer = Replayer(apis)
     async with client_of(service_over(apis, replayer)) as client:
         standing = await refresh(client)
-        assert flow_definition.reads == []
         apis.heads[SPEC] = SECOND
-        first = await refresh(client)
-        apis.recipes[REPLAYED] = replayed
-        again = await refresh(client)
-        apis.store_card(FrameRef(spec_id=REPLAYED[0], content_version=REPLAYED[1]))
-        on_replayed = await refresh(client)
+        moved = await refresh(client)
 
     assert standing.json() == {"status": "current"}
-    # Read on the two refreshes that replay or look up a replay key, and not once the
-    # card's root records its stamp.
-    assert flow_definition.reads == [SPEC, SPEC]
-    assert [first.json()["status"], again.json()["status"]] == ["redrawn", "redrawn"]
-    assert on_replayed.json() == {"status": "current"}
-    assert replayer.entered == 1
-    assert [request.url.path for request in apis.calls("/recipes/replays/")] == 2 * [
-        f"/api/datasets/recipes/replays/{replayed['replay_key']}"
+    assert moved.json()["status"] == "redrawn"
+    assert [request.url.path for request in apis.calls("/recipes/replays/")] == [
+        f"/api/datasets/recipes/replays/{key}"
     ]
-    assert apis.rendered_on() == [REPLAYED, REPLAYED]
+    assert replayer.entered == 1
+    assert flow_definition.reads == []
 
 
 async def test_a_replay_published_under_another_key_is_logged(

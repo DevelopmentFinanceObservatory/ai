@@ -22,16 +22,13 @@ One refresh (`LiveRefresh._refresh`):
    (`LiveRefresh._listed_stamps`). The card is `current` when every root's dataset
    pair stands and each root's identity (`common.recipe.root_identity`: the pair,
    and the stamp a kind root is named under) is the one its mint record holds. A
-   root recorded with neither columns nor a stamp counts as minted without kinds
-   here, so a flow root recorded without kinds stands until its dataset moves.
+   replay mints each root with its recorded options, so a root recorded without
+   kinds mints none.
 4. Computes the replay key of the recipe on the roots' current identities and the
    execution identity apis' capabilities document names for its analysis runner
    (`common.recipe.replay_key`, `harness.recipe_replay.runner_execution_identity`)
    and asks apis for the frame stored under it. An apis that names no identity
-   gets no lookup, and the card is replayed. A root recorded with neither columns
-   nor a stamp whose current version lists a stamp is named under it only when
-   its replay mints kinds, so its stored definition is read first to learn that
-   (`LiveRefresh._settle_kinds`). A hit is rendered without replaying, so a card
+   gets no lookup, and the card is replayed. A hit is rendered without replaying, so a card
    replays once for each change of a root's pair or stamp: the runner stores the
    replay under the key the next refresh looks up.
 5. Otherwise replays the recipe (`harness.recipe_replay.replay_recipe`), which
@@ -84,14 +81,11 @@ from common.materialisation import MintRecord, get_store, read_mint_record
 from common.recipe import replay_key, root_identity
 from common.telemetry import EventLevel, use_request_span
 from compiler.surface import McpSurface, ToolSurfaceUnavailableError
-from data_mcp.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
-from data_mcp.frame_materialisation import replayed_mint_options, requests_kinds
-from data_mcp.get_data_tool import recorded_mint_request
+from data_mcp.frame_materialisation import requests_kinds
 from data_mcp.tool_errors import ToolErrorCode
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 from fastmcp.server.middleware.rate_limiting import TokenBucketRateLimiter
-from fastmcp.tools import ToolResult
 from planner.workflow import ToolId
 from presentation_mcp.settings import Settings as PresentationSettings
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -106,7 +100,6 @@ from harness.recipe_replay import (
     Refused,
     Replayed,
     ToolAnswer,
-    refusal_outcome,
     replay_recipe,
     runner_execution_identity,
 )
@@ -363,13 +356,11 @@ def _log_another_key(
 
 @dataclass(kw_only=True)
 class _RootCheck:
-    """One root's frame refresh answer, whether its replay mints party kinds (`kinds`,
-    `None` when the record does not say, and it stays `None` when the root's version lists
-    no stamp, since only a listed stamp makes `_settle_kinds` read the stored
-    definition), and the stamp a replay names it under (`stamp`, `_listed_stamp`)."""
+    """One root's frame refresh answer, whether its replay mints party kinds (`kinds`),
+    and the stamp a replay names it under (`stamp`, `_listed_stamp`)."""
 
     result: RefreshResult
-    kinds: bool | None
+    kinds: bool
     stamp: str | None = None
 
     def identity(self) -> dict[str, str]:
@@ -379,18 +370,14 @@ class _RootCheck:
         return root_identity(self.result.frame.as_json(), enrichment_stamp=self.stamp)
 
 
-def _kinds_from_record(record: MintRecord) -> bool | None:
-    """Whether a replay mints `record`'s root with party kinds, as far as the record
-    says, or `None` when it depends on the stored definition. A recorded stamp says
-    yes: only a mint that asked for kinds keeps one (`recorded_stamp`), and a replay of
-    the same `spec_id` reads the same identity. Recorded columns decide on their own
-    (`replayed_mint_options` reads the identity only when none are recorded)."""
-    if record.enrichment_stamp is not None:
-        return True
-    if not record.options.get("columns"):
-        return None
-    replayed = replayed_mint_options(record.options, identity=None)
-    return requests_kinds(replayed["columns"])
+def _kinds_from_record(record: MintRecord) -> bool:
+    """Whether a replay mints `record`'s root with party kinds. A replay mints it with
+    the recorded options (`data_mcp.get_data_tool.mint_recorded_root`), so its recorded
+    columns decide, and a recorded stamp says yes: only a mint that asked for kinds
+    keeps one (`recorded_stamp`)."""
+    return record.enrichment_stamp is not None or requests_kinds(
+        record.options.get("columns") or ()
+    )
 
 
 def _listed_stamp(
@@ -582,7 +569,6 @@ class LiveRefresh:
         ):
             return _CURRENT
 
-        await self._settle_kinds(records, checks, listed, deadline=deadline)
         identities = [check.identity() for check in checks]
         # With no execution identity from apis the key cannot be known, so the card replays.
         execution_identity = await runner_execution_identity(self._apis)
@@ -638,8 +624,7 @@ class LiveRefresh:
     async def _check_roots(self, records: Sequence[MintRecord]) -> list[_RootCheck]:
         """apis' frame refresh answer for each root's dataset pair, in order, at
         most `MAX_CONCURRENT_ROOT_CHECKS` at once, with whether its replay mints party
-        kinds as far as its record says (`_kinds_from_record`). A root whose record does
-        not say is left to `_settle_kinds` and counts as minted without kinds until then.
+        kinds (`_kinds_from_record`).
 
         Raises:
             LiveApisError: The first failure among the calls, after which the rest are cancelled.
@@ -682,54 +667,6 @@ class LiveRefresh:
             _listed_stamp(record, check.result, listed[record.dataset.spec_id])
             for record, check in roots
         ]
-
-    async def _settle_kinds(
-        self,
-        records: Sequence[MintRecord],
-        checks: Sequence[_RootCheck],
-        listed: dict[str, tuple[DatasetVersion, ...]],
-        *,
-        deadline: CallDeadline,
-    ) -> None:
-        """Set the stamp a replay names each root under whose record does not say
-        whether its replay mints party kinds (`kinds` is `None`). A root whose current
-        version lists no stamp is named under its pair either way, so its stored
-        definition is not read. For any other, the options its replay sends decide
-        (`data_mcp.get_data_tool.recorded_mint_request`), and one whose replay mints
-        kinds is named under the listed stamp. Only a refresh that goes on to a replay
-        key calls this.
-
-        The definition read runs under `EXTERNAL_CALL_BUDGET`, the budget the replay's
-        mints run under. The refresh deadline, `Settings.live_refresh_deadline_s`, is
-        at most 52 s, so `DIRECT_CALL_BUDGET`'s 50 s pre-mint reserve would leave a
-        definition read no time.
-
-        Raises:
-            LiveApisError: The first failure among the calls, after which the rest are cancelled.
-            _Stop: A definition read refused, as a wait or a refusal.
-        """
-        undecided = [
-            (record, check)
-            for record, check in zip(records, checks, strict=True)
-            if check.kinds is None
-        ]
-        stamps = await self._listed_stamps(undecided, listed)
-
-        async def settle(record: MintRecord, check: _RootCheck, stamp: str) -> None:
-            with use_call_budget(EXTERNAL_CALL_BUDGET):
-                request = await recorded_mint_request(record, deadline=deadline)
-            if isinstance(request, ToolResult):
-                raise _Stop(_answer_of(refusal_outcome(request.structured_content, stage="mint")))
-            _, options = request
-            check.kinds = requests_kinds(options.get("columns") or ())
-            if check.kinds:
-                check.stamp = stamp
-
-        await _gathered(
-            settle(record, check, stamp)
-            for (record, check), stamp in zip(undecided, stamps, strict=True)
-            if stamp is not None
-        )
 
     async def replay(
         self,

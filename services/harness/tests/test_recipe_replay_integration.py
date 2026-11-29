@@ -13,7 +13,8 @@ to the runner for the frames it stored, so no socket opens.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable, Mapping
+import json
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from typing import Any
 
 import pytest
@@ -21,6 +22,8 @@ from common.call_limit import CallDeadline
 from common.materialisation import FrameRef, get_store
 from compiler.surface import McpSurface, ToolCallResult
 from data_mcp import client_holder, frame_materialisation
+from data_mcp.definition_store import InMemoryDefinitionStore, StoredDefinition
+from data_mcp.definition_store import set_store as set_definition_store
 from harness.recipe_replay import Pending, Refused, Replayed, replay_recipe
 from harness.server import create_app
 from harness.settings import ANALYSIS_MCP_MOUNT_PATH, DATA_MCP_MOUNT_PATH, Settings
@@ -138,9 +141,22 @@ async def services(
         await surface.aclose()
 
 
+@pytest.fixture
+def definitions() -> Iterator[InMemoryDefinitionStore]:
+    """An empty definition store, put back to none after the test."""
+    held = InMemoryDefinitionStore()
+    set_definition_store(held)
+    yield held
+    set_definition_store(None)
+
+
+@pytest.mark.parametrize("flow", [False, True], ids=["place", "flow-definition"])
 async def test_a_filter_then_growth_recipe_is_replayed_after_its_dataset_moves(
-    services: Services,
+    services: Services, definitions: InMemoryDefinitionStore, flow: bool
 ) -> None:
+    """The replay mints its root with the options the runner recorded, so its recipe
+    keeps the stored normal form. With `SPEC` stored as a flow dataset, a root the
+    runner recorded with no columns is minted with none."""
     root = (await services.call("data-mcp", "get_data", {"spec_id": SPEC}))["frame_ref"]
     kept = await services.call(
         "analysis-mcp",
@@ -163,10 +179,22 @@ async def test_a_filter_then_growth_recipe_is_replayed_after_its_dataset_moves(
         )
     )
     services.upstream.move(SECOND_VALUES)
+    if flow:
+        identity = {"entities": {"origin": ["country/FRA"]}}
+        await definitions.put_many(
+            [
+                StoredDefinition(
+                    spec_id=SPEC, schema_version=1, canonical_bytes=json.dumps(identity).encode()
+                )
+            ]
+        )
+    recorded = recipe["roots"][0]["options"]
+    assert "columns" not in recorded
 
     replayed = await services.replay(recipe)
 
     assert isinstance(replayed, Replayed), replayed
+    assert services.upstream.options[-1] == recorded
     assert replayed.frame != original
     assert replayed.recipe["normal_form_hash"] == recipe["normal_form_hash"]
     assert replayed.recipe["replay_key"] != recipe["replay_key"]

@@ -34,7 +34,6 @@ from common.breakdown_labels import NODES_READ_TIMEOUT_S, CellLabels, label_cell
 from common.call_limit import CallDeadline, Clock
 from common.caller import current_writer
 from common.materialisation import FrameRef, MintRecord
-from common.place_type import PARTY_ROLES, type_column
 from common.refusal import render_validation_errors_without_input
 from fastmcp import Context
 from fastmcp.exceptions import ResourceError
@@ -63,7 +62,6 @@ from data_mcp.frame_materialisation import (
     WITHOUT_PARTY_TOTALS,
     is_incomplete_rendering,
     materialise_and_register,
-    replayed_mint_options,
     resolved_options,
     select_requested_artifact,
 )
@@ -131,7 +129,6 @@ from data_mcp.tool_errors import (
     ToolRefusal,
     facet_issues_from,
     from_upstream_error,
-    refusal_code,
     to_tool_result,
 )
 from data_mcp.version_description import fetch_version_description
@@ -1511,50 +1508,6 @@ async def _attempt_mint(
     )
 
 
-def _without_unserved_flow_types(
-    options: dict[str, Any], refused: UpstreamError, *, removable: set[str]
-) -> bool:
-    """Remove policy-added types for absent flow roles after a complete column listing."""
-    alternatives = refused.extensions.get("alternatives")
-    if (
-        refusal_code(refused) != "column_unknown"
-        or refused.extensions.get("pointer") != "/options/columns"
-        or refused.extensions.get("truncated")
-        or not isinstance(alternatives, list)
-        or not all(
-            isinstance(item, dict) and isinstance(item.get("ref"), str) for item in alternatives
-        )
-    ):
-        return False
-    served = {item["ref"] for item in alternatives}
-    columns = options.get("columns")
-    if not isinstance(columns, list):
-        return False
-    requested_types = {token for token in removable & set(columns) if token.endswith("_type")}
-    if any(
-        any(ref.startswith(f"{token.removesuffix('_type')}_") for ref in served)
-        and token not in served
-        for token in requested_types
-    ):
-        return False
-    absent = {
-        token
-        for token in removable & set(columns)
-        if token.endswith("_type")
-        and not any(ref.startswith(f"{token.removesuffix('_type')}_") for ref in served)
-    }
-    remaining = [column for column in columns if column not in absent]
-    remaining_types = {token for token in remaining if token.endswith("_type")}
-    if not absent or not remaining_types:
-        return False
-    for role in PARTY_ROLES:
-        token = type_column(role)
-        if token in remaining and f"{token.removesuffix('_type')}_party_kind" not in served:
-            return False
-    options["columns"] = remaining
-    return True
-
-
 @dataclass(frozen=True, kw_only=True)
 class RootMint:
     """A root frame `mint_recorded_root` confirmed in the materialisation store.
@@ -1574,11 +1527,11 @@ async def mint_recorded_root(
     record: MintRecord, *, deadline: CallDeadline, settings: Settings | None = None
 ) -> RootMint | QueuedOperation | ToolResult:
     """Mint the dataset `record` names again, with the `options` and `scope` it
-    records, and register the current frame of that rendering in the store.
-    Recorded `options` are first mapped to what `get_data` sends
-    (`frame_materialisation.replayed_mint_options`): a flow root recorded with its
-    parties' types or with no columns is minted with their kinds, and comes back
-    under a new pair.
+    records, sent as recorded, and register the current frame of that rendering in
+    the store. The frame is then read with the rendering the recipe recorded, so a
+    replay's recipe keeps the stored normal form, which names each root's options.
+    A recorded option apis no longer accepts refuses under apis' own code, such as
+    `column_unknown` for a column token it no longer reads.
 
     This is `get_data`'s mint without its model-facing parts. No entity name is
     resolved, since a recorded scope already holds dcids, and no digest, statistics
@@ -1661,27 +1614,6 @@ async def mint_recorded_root(
     )
 
 
-async def recorded_mint_request(
-    record: MintRecord, *, deadline: CallDeadline
-) -> tuple[dict[str, Any] | None, Mapping[str, Any]] | ToolResult:
-    """The stored definition identity of `record`'s dataset, `None` when the definition
-    store holds none, and the options a mint of `record` again sends: the recorded ones
-    mapped for that identity (`replayed_mint_options`). A recorded
-    `options.without_party_totals` is sent as recorded.
-
-    `mint_recorded_root` sends these options, and `harness.live_refresh` reads them to
-    decide whether a root is named under an enrichment stamp, so the two cannot differ.
-
-    Returns:
-        The identity and the options, or the refusal `ToolResult` of a definition read
-        that failed (`_load_identity_or_refuse`).
-    """
-    identity = await _load_identity_or_refuse(record.dataset.spec_id, deadline=deadline)
-    if isinstance(identity, ToolResult):
-        return identity
-    return identity, replayed_mint_options(record.options, identity=identity)
-
-
 async def _mint_recorded_response(
     client: UpstreamClient,
     record: MintRecord,
@@ -1689,25 +1621,14 @@ async def _mint_recorded_response(
     settings: Settings,
     deadline: CallDeadline,
 ) -> tuple[dict[str, Any] | QueuedOperation, Mapping[str, Any]] | ToolResult:
-    """Mint `record` with the request `recorded_mint_request` builds and resolve one
-    already-terminal queued response without waiting.
-
-    As `_attempt_mint` does, a single column correction can span the POST and an
-    immediately terminal operation poll. The mint carries the stored definition beside
-    the `spec_id` when the definition store holds one."""
+    """Mint `record` with its recorded options and resolve one already-terminal queued
+    response without waiting. The mint carries the stored definition beside the
+    `spec_id` when the definition store holds one."""
     spec_id = record.dataset.spec_id
-    request = await recorded_mint_request(record, deadline=deadline)
-    if isinstance(request, ToolResult):
-        return request
-    identity, replayed = request
-    options = dict(replayed)
-    recorded_columns = {str(column) for column in record.options.get("columns") or ()}
-    if "kind" in recorded_columns:
-        recorded_columns.remove("kind")
-        recorded_columns.add("party_kind")
-    removable: set[str] = {
-        str(column) for column in options.get("columns") or ()
-    } - recorded_columns
+    identity = await _load_identity_or_refuse(spec_id, deadline=deadline)
+    if isinstance(identity, ToolResult):
+        return identity
+    options = dict(record.options)
     mint_input: dict[str, Any] = {"kind": "spec_id", "spec_id": spec_id, "scope": record.scope}
     if identity is not None:
         mint_input["definition"] = {
@@ -1720,31 +1641,26 @@ async def _mint_recorded_response(
         "input": mint_input,
         "options": options,
     }
-    for attempt in range(2):
-        try:
-            posted = await _post_mint(
-                client, request_body, spec_id=spec_id, settings=settings, deadline=deadline
-            )
-            if isinstance(posted, ToolResult):
-                return posted
-            payload = await _manifest_payload_without_waiting(
-                posted,
-                client=client,
-                settings=settings,
-                deadline=deadline,
-                raise_upstream_error=True,
-            )
-        except UpstreamError as exc:
-            if attempt == 0 and _without_unserved_flow_types(options, exc, removable=removable):
-                request_body["options"] = options
-                continue
-            if identity is None and exc.code == "spec_not_found":
-                return to_tool_result(ToolRefusal.definition_not_held(definition_id=spec_id))
-            return to_tool_result(from_upstream_error(exc, tool="get_data"))
-        if isinstance(payload, ToolResult):
-            return payload
-        return payload, options
-    raise AssertionError("two recorded mint attempts must return or raise")
+    try:
+        posted = await _post_mint(
+            client, request_body, spec_id=spec_id, settings=settings, deadline=deadline
+        )
+        if isinstance(posted, ToolResult):
+            return posted
+        payload = await _manifest_payload_without_waiting(
+            posted,
+            client=client,
+            settings=settings,
+            deadline=deadline,
+            raise_upstream_error=True,
+        )
+    except UpstreamError as exc:
+        if identity is None and exc.code == "spec_not_found":
+            return to_tool_result(ToolRefusal.definition_not_held(definition_id=spec_id))
+        return to_tool_result(from_upstream_error(exc, tool="get_data"))
+    if isinstance(payload, ToolResult):
+        return payload
+    return payload, options
 
 
 async def _manifest_payload_without_waiting(
