@@ -507,6 +507,25 @@ def _first_share_of_no_shares(result: dict[str, Any]) -> None:
     result["latest_share"] = None
 
 
+def _first_share_of_an_unmatched_period(result: dict[str, Any]) -> None:
+    result["first_share"] = {**result["first_share"], "time_period": "1800"}
+
+
+def _keyed_first_share(result: dict[str, Any]) -> None:
+    result["first_share"] = result["period_shares"][0]
+
+
+def _raised(count: str) -> Callable[[dict[str, Any]], None]:
+    def raise_count(result: dict[str, Any]) -> None:
+        result[count] += 1
+
+    return raise_count
+
+
+def _more_cells_than_members_over_periods(result: dict[str, Any]) -> None:
+    result["cell_count"] = result["member_count"] * len(result["intersected_periods"]) + 1
+
+
 def _swapped_head(result: dict[str, Any]) -> None:
     """The head swapped with the first rank after it of another number."""
     ranks = result["entity_ranks"]
@@ -535,6 +554,14 @@ def _head_past_rank_one(result: dict[str, Any]) -> None:
         ("rank_partitioned_deep", _partition_counts_short_of_the_block),
         ("share_of_unkeyed", _first_share_after_the_shown),
         ("share_of_unkeyed", _first_share_of_no_shares),
+        ("share_of_unkeyed", _first_share_of_an_unmatched_period),
+        ("share_of_keyed", _keyed_first_share),
+        ("share_of_unkeyed", _raised("period_share_count")),
+        ("compare", _raised("period_comparison_count")),
+        ("sum_of", _raised("period_sum_count")),
+        ("sum_of", _raised("left_out_count")),
+        ("rank", _raised("entity_rank_count")),
+        ("paired_compare_wide", _more_cells_than_members_over_periods),
         ("rank", _swapped_head),
         ("rank_partitioned_deep", _swapped_head),
         ("rank", _head_past_rank_one),
@@ -554,6 +581,14 @@ def _head_past_rank_one(result: dict[str, Any]) -> None:
         "partition counts short of the block",
         "first share after the shown",
         "first share of no shares",
+        "first share of a period not matched",
+        "keyed share_of stating a first share",
+        "share count past the matched periods",
+        "comparison count past the intersected periods",
+        "sum count past the intersected periods",
+        "left-out count past the periods one side reports",
+        "ranked count past the kept ranks of an unlimited ranking",
+        "cells past members times periods",
         "ranks out of order",
         "partition's ranks out of order",
         "head past rank 1",
@@ -566,6 +601,17 @@ def test_a_stamped_result_its_digest_would_misstate_is_refused(
     summary = _stamped(name)
     change(summary["result"])
     _refused(summary)
+
+
+@pytest.mark.parametrize(
+    ("name", "stated"),
+    [("rank_limit", {"rows": 24}), ("rank_limit", {"ranked_before_limit": 33})],
+    ids=["rows past kept ranks", "ranked_before_limit past ranked entries"],
+)
+def test_a_rank_summary_whose_rows_or_ranked_before_limit_misstate_its_result_is_refused(
+    name: str, stated: dict[str, int]
+) -> None:
+    _refused({**_stamped(name), **stated})
 
 
 def test_dfo_apis_states_rank_numbers_limits_and_per_period_as_json_integers_and_booleans() -> None:

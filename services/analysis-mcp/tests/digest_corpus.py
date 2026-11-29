@@ -34,6 +34,7 @@ from analysis_mcp.summary import (
     JoinFacts,
     MatchedKey,
     PeriodComparison,
+    PeriodLeftOut,
     PeriodQuotient,
     PeriodShare,
     PeriodSum,
@@ -345,8 +346,11 @@ def _sum_of_digest_kwargs(
         PeriodSum(time_period=period, left_value=float(i), right_value=2.0 * i, value=3.0 * i)
         for i, period in enumerate(periods)
     )
+    left_out = tuple(
+        PeriodLeftOut(time_period=period, side="left", value=1.0) for period in left_periods[count:]
+    )
     return {
-        "result": facts(SumOfFacts, period_sums=sums, **fields),
+        "result": facts(SumOfFacts, period_sums=sums, left_out=left_out, **fields),
         "op_spec_hash": "ops_" + "a" * 32,
         "content_version": "ocv_" + "b" * 32,
         "execution_identity": _EI,

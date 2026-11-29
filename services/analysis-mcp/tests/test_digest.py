@@ -1082,6 +1082,18 @@ def test_per_period_rank_digest_shows_one_block_per_period_in_rank_order() -> No
     assert "2021:" in digest
 
 
+def test_a_per_period_rank_whose_limit_keeps_no_rank_renders_no_empty_section() -> None:
+    digest = render_rank_digest(
+        rank_by=("reporter",),
+        result=_per_period_rank_result(limit=0),
+        op_spec_hash="ops_" + "a" * 32,
+        content_version="ocv_" + "b" * 32,
+        execution_identity=_EI,
+    )
+    assert "\n\n\n" not in digest
+    assert "0 ranked entit(y/ies):" in digest
+
+
 def test_per_period_rank_digest_time_line_states_the_periods_ranked() -> None:
     digest = render_rank_digest(
         rank_by=("reporter",),
