@@ -1,6 +1,6 @@
 """Tool-facing refusal grammar, following `data_mcp.tool_errors`'s shape: a
-`StrEnum` code, a `StrEnum` retry mode, a frozen kw-only `ToolRefusal` with
-one classmethod factory per code, and `to_tool_result` to render one.
+`StrEnum` code, the shared `common.refusal.RetryMode`, a frozen kw-only `ToolRefusal`
+with one classmethod factory per code, and `to_tool_result` to render one.
 
 The verbs and `resolve_anchor` compute in dfo-apis' analysis runner
 (`runner_client`), which refuses with the engine's own codes, retry modes and

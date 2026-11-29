@@ -23,6 +23,7 @@ from common.refusal import render_validation_errors_without_input
 from data_mcp.manifest import (
     ARTIFACT_URI_TEMPLATE,
     Manifest,
+    SeriesStatisticsModel,
     strip_manifest,
 )
 from data_mcp.series_statistics import find_statistics_artifact
@@ -455,3 +456,17 @@ def test_a_manifest_failure_renders_its_location_and_none_of_the_artifact_link()
 
     assert "artifacts.0.artifact_digest" in [pair.split(": ")[0] for pair in rendered.split("; ")]
     assert link not in rendered
+
+
+def test_a_series_statistics_facet_value_renders_the_tags_of_its_union_and_no_key() -> None:
+    link = "/links/should-not-leak-into-a-refusal-message"
+
+    with pytest.raises(ValidationError) as exc_info:
+        SeriesStatisticsModel.model_validate({"facet": {link: 1}})
+
+    rendered = render_validation_errors_without_input(exc_info.value, SeriesStatisticsModel)
+
+    assert link not in rendered
+    locations = [pair.split(": ")[0] for pair in rendered.split("; ")]
+    assert "facet.<key>.str" in locations
+    assert "facet.<key>.dict[str,any]" in locations
