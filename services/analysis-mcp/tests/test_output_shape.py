@@ -12,8 +12,9 @@ from typing import Any, get_args
 
 import pytest
 from analysis_mcp.output_shape import _SHAPES, output_shape
-from analysis_mcp.summary import ResultFacts, VerbSummary
+from analysis_mcp.summary import LIST_CAP, LIST_CAP_STAMP, ResultFacts, VerbSummary
 from common.next_moves import valid_moves
+from paired_frames import recorded_summary
 
 _IDENTITY = {
     "engine_version": "0.1.0",
@@ -151,7 +152,6 @@ def _kept(count: int, **fields: Any) -> dict[str, Any]:
         "kept_row_count": count,
         "dropped_row_count": 0,
         "kept_row_summaries": [],
-        "kept_row_summary_count": count,
         **fields,
     }
 
@@ -203,7 +203,11 @@ CASES = {
             "rank",
             _rank(
                 True,
-                [_entry_rank(d, i, y) for d in ("a", "b") for i, y in enumerate(("2020", "2021"))],
+                [
+                    _entry_rank(d, i, y)
+                    for i, d in enumerate(("a", "b"), start=1)
+                    for y in ("2020", "2021")
+                ],
                 ["2020", "2021"],
             ),
             rows=4,
@@ -216,7 +220,7 @@ CASES = {
             "rank",
             _rank(
                 False,
-                [_entry_rank(d, i, "2019-2021") for i, d in enumerate(("a", "b"))],
+                [_entry_rank(d, i, "2019-2021") for i, d in enumerate(("a", "b"), start=1)],
                 ["2019", "2020", "2021"],
             ),
             rows=2,
@@ -231,7 +235,7 @@ CASES = {
             "rank",
             _rank(
                 False,
-                [_entry_rank(d, i, "2021") for i, d in enumerate(("a", "b"))],
+                [_entry_rank(d, i, "2021") for i, d in enumerate(("a", "b"), start=1)],
                 ["2021"],
             ),
             rows=2,
@@ -251,7 +255,7 @@ CASES = {
                         **_entry_rank(d, i, "2021"),
                         "entity_key": [["financingProvider", d]],
                     }
-                    for i, d in enumerate(("a", "b"))
+                    for i, d in enumerate(("a", "b"), start=1)
                 ],
                 ["2021"],
             ),
@@ -273,7 +277,7 @@ CASES = {
                             ["financingProvider_party_kind", "party"],
                         ],
                     }
-                    for i, d in enumerate(("a", "b"))
+                    for i, d in enumerate(("a", "b"), start=1)
                 ],
                 ["2021"],
             ),
@@ -359,7 +363,6 @@ CASES = {
                 "join_keys": ["donor"],
                 "right_key_columns": ["donor"],
                 "matched_keys": [],
-                "matched_key_count": 40,
                 "left_dropped_key_count": 0,
                 "right_dropped_key_count": 0,
             },
@@ -504,7 +507,11 @@ def test_stated_move_facts_with_no_complete_period_name_no_year() -> None:
     summary, _ = CASES["aggregate by time offers growth over its years"]
     stated = summary.model_copy(update={"move_facts": None})
     parsed = type(summary).parse(
-        {**summary.model_dump(mode="json"), "move_facts": _move_facts(None)}
+        {
+            **summary.model_dump(mode="json"),
+            "move_facts": _move_facts(None),
+            LIST_CAP_STAMP: LIST_CAP,
+        }
     )
     assert output_shape(stated).last_year is None
     assert parsed.move_facts is not None
@@ -524,7 +531,9 @@ def test_a_line_only_field_outside_the_contract_reads_as_absent(
     field: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     path, malformed, read = _LINE_ONLY_FIELDS[field]
+    # A parsed summary dumps its bounded result, so it is sent stamped.
     wire = _summary("filter", _kept(2, units=[_USD]), rows=2).model_dump(mode="json")
+    wire[LIST_CAP_STAMP] = LIST_CAP
     target = wire["result"] if path else wire
     target["units" if path else "move_facts"] = malformed
 
@@ -538,7 +547,9 @@ def test_a_line_only_field_outside_the_contract_reads_as_absent(
 
 def test_a_limited_per_period_rank_keeps_measured_values_and_offers_no_growth() -> None:
     # Each period keeps its own top two, so an entity may lack a start or an end.
-    ranks = [_entry_rank(d, i, y) for d in ("a", "b") for i, y in enumerate(("2020", "2021"))]
+    ranks = [
+        _entry_rank(d, i, y) for i, d in enumerate(("a", "b"), start=1) for y in ("2020", "2021")
+    ]
     summary = _summary(
         "rank",
         _rank(True, ranks, ["2020", "2021"], limit=2),
@@ -595,7 +606,7 @@ def test_only_summed_values_offer_an_aggregate_or_share_of_them(
         "rank",
         _rank(
             False,
-            [_entry_rank(d, i, "2021") for i, d in enumerate(("a", "b"))],
+            [_entry_rank(d, i, "2021") for i, d in enumerate(("a", "b"), start=1)],
             ["2021"],
             aggregation=aggregation,
         ),
@@ -653,7 +664,7 @@ def _unreduced_rank(**fields: Any) -> VerbSummary:
         "rank",
         _rank(
             False,
-            [_entry_rank(d, i, "2021") for i, d in enumerate(("a", "b"))],
+            [_entry_rank(d, i, "2021") for i, d in enumerate(("a", "b"), start=1)],
             ["2021"],
             aggregation=None,
         ),
@@ -739,3 +750,29 @@ def test_every_recorded_result_obeys_the_verb_refusals() -> None:
             assert not {"aggregate", "rank", "share_of"} & set(verbs)
         if summary.verb == "join":
             assert not {"aggregate", "rank", "growth", "share_of"} & set(verbs)
+
+
+@pytest.mark.parametrize("verb", ["compare", "sum_of"])
+@pytest.mark.parametrize("additive", [True, False, None], ids=["additive", "not", "unstated"])
+def test_a_paired_result_reads_its_cells_and_adds_up_as_stated(
+    verb: str, additive: bool | None
+) -> None:
+    """Ethiopia and Kenya pair in 2021 and 2022: the 4 cells give 2 members and both
+    endpoints. A difference or sum of members' values adds up as the move facts say."""
+    summary = VerbSummary.parse(
+        {
+            **recorded_summary(verb, members=2),
+            "move_facts": _move_facts(_ALL_COMPLETE, additive),
+        }
+    )
+    facts = output_shape(summary)
+    assert [(role.column, role.count) for role in facts.roles] == [("financingRecipient", 2)]
+    assert (facts.first_year, facts.last_year, facts.period_count) == ("2021", "2022", 2)
+    assert facts.growth_end_years == {"2021", "2022"}
+    assert (facts.unit_count, facts.additive) == (1, additive)
+
+
+def test_a_paired_result_past_the_cap_counts_no_member() -> None:
+    facts = output_shape(VerbSummary.parse(recorded_summary("compare", members=40)))
+    assert [role.count for role in facts.roles] == [None]
+    assert (facts.period_count, facts.growth_end_years) == (None, None)

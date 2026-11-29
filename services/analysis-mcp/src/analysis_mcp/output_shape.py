@@ -6,8 +6,9 @@ A fact the summary cannot settle stays unknown, which leaves out the moves that 
 guards.
 
 Counts come from what the summary states whole: `rows`, and a list of per-row entries
-only when its length equals `rows`, since the lists a digest caps (a join's matched
-keys, a filter's kept rows) never match. A distinct count of a role column comes from
+only when its length equals `rows`. A summary's lists hold the entries its digest
+shows (`analysis_mcp.summary.reduce_raw`), so a list cut short of its count never
+matches; a rank's are the ranks each block shows. A distinct count of a role column comes from
 those entries' keys. The periods are counted from the same entries. An `aggregate`
 without time grouping gives every row one `period_label`, so it holds one period, a
 calendar year when it summed one year and a span otherwise. A `growth` or a collapsing
@@ -27,6 +28,12 @@ An `aggregate` or `rank` result adds up across rows only under `aggregation="sum
 a mean, minimum or maximum offers no `aggregate` or `share_of` of it. A `rank` with no
 `aggregation` and a `growth` keep or difference their input's values, which add up only
 where the summary's `move_facts.additive_across_entities` says so.
+
+A `compare` or `sum_of` paired with `on` (`PairedFacts`) holds one row per paired
+member and period, under the data side's columns, so its cells give the counts, the
+periods and the endpoints when they number `rows`. Its values are a difference or a
+sum of each member's two values, which add up across members only where the summary's
+`move_facts.additive_across_entities` says so.
 
 A complete `growth` call needs an entity, one value of every role, with rows in both
 its first and last year. Those come from the same per-row entries, one per row with its
@@ -58,6 +65,7 @@ from analysis_mcp.summary import (
     GrowthFacts,
     JoinFacts,
     KeyPairs,
+    PairedFacts,
     QuotientOfFacts,
     RankFacts,
     ShareOfFacts,
@@ -255,7 +263,9 @@ def _growth(base: _Shape, result: GrowthFacts) -> FrameFacts:
 
 def _rank(base: _Shape, result: RankFacts) -> FrameFacts:
     rows = base.summary.rows
-    kept = result.kept_ranks
+    # The ranks each block shows: every rank within the limit when no block holds more
+    # than `LIST_CAP`, and then they number `rows`.
+    kept = result.entity_ranks
     if result.per_period:
         entries = _with_time([r.entity_key for r in kept], [r.time_period for r in kept])
         periods = result.periods_in_window
@@ -321,6 +331,28 @@ def _sum_of(base: _Shape, result: SumOfFacts) -> FrameFacts:
         unit_count=1,
         composed_unit=_composed(result.unit),
         dimensionless=_percent(result.unit),
+        ordinal=False,
+    )
+
+
+def _paired(base: _Shape, result: PairedFacts) -> FrameFacts:
+    cells = result.cells
+    timed = _with_time([c.key for c in cells], [c.time_period for c in cells])
+    counted = _cells(timed, rows=base.summary.rows)
+    # A paired `sum_of` states its one unit; a paired `compare` each side's.
+    if base.summary.verb == "compare":
+        same_unit = result.left_resolved_unit == result.right_resolved_unit
+        unit = result.left_resolved_unit
+    else:
+        same_unit, unit = True, result.unit
+    return base.facts(
+        cells=counted,
+        periods=counted.get(_TIME),
+        timed=timed,
+        unit_count=1 if same_unit else None,
+        composed_unit=_composed(unit) if same_unit else None,
+        dimensionless=_percent(unit) if same_unit else None,
+        additive=_stated_additive(base.summary),
         ordinal=False,
     )
 
@@ -399,6 +431,7 @@ _SHAPES: Mapping[type, Callable[[_Shape, Any], FrameFacts]] = {
     RankFacts: _rank,
     CompareFacts: _compare,
     SumOfFacts: _sum_of,
+    PairedFacts: _paired,
     ShareOfFacts: _share_of,
     QuotientOfFacts: _quotient_of,
     JoinFacts: _join,
