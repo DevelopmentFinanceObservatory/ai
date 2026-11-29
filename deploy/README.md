@@ -92,9 +92,12 @@ its own Cloud Run service (see "Splitting a service out later" below).
 loopback, and startup refuses that combination without a shared
 `MCP_API_TOKEN` the split-out service also has.
 
-The workspace's `dfo-spec-kit` git dependencies come from the public
-`DevelopmentFinanceObservatory/spec-kit` repo, so `ci.yml`, `build-deploy.yml`,
-and `deploy/Dockerfile.ai` need no token to install them.
+The workspace's git dependencies are the `dfo-spec-kit` packages from the public
+`DevelopmentFinanceObservatory/spec-kit` repo and `dfo-analysis-engine`
+(`packages/dfo-analysis-engine`) from the public
+`DevelopmentFinanceObservatory/apis` repo, so `ci.yml`, `build-deploy.yml`, and
+`deploy/Dockerfile.ai` need no token to install them. `apis` must stay public
+for those builds to stay tokenless.
 
 The service name value above is a placeholder for illustration. infra
 names the actual service, and whatever they pick goes in this var verbatim.

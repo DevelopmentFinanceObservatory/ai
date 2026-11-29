@@ -492,7 +492,19 @@ class _Replay:
             if replacement is None
             else []
         )
-        reached = [self.root_frames[node["root"]] for node in anchors or rolling_roots(self.tree)]
+        try:
+            walked = anchors or rolling_roots(self.tree)
+        except (KeyError, TypeError, AttributeError) as exc:
+            # The walk reads a stored op-spec's columns, bindings and `on` as the
+            # compiler writes them; a spec that lacks one is no spec the engine can walk.
+            raise _Stopped(
+                Refused(
+                    code="op_spec_invalid",
+                    detail=f"the recipe's tree is not one the engine can walk: {exc!r}",
+                    stage="anchor",
+                )
+            ) from exc
+        reached = [self.root_frames[node["root"]] for node in walked]
         roots = {(frame.ref.spec_id, frame.ref.content_version): frame for frame in reached}
         answer = await self.call_tool(
             name=RESOLVE_ANCHOR_TOOL,

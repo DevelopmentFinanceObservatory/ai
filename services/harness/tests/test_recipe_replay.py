@@ -15,7 +15,7 @@ from __future__ import annotations
 import copy
 import subprocess
 import sys
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from types import SimpleNamespace
 from typing import Any
 
@@ -640,16 +640,55 @@ async def test_the_anchor_roots_a_recipe_names_are_the_roots_its_period_is_read_
     assert sorted(read) == sorted([SPEC, _BESIDE])
 
 
-@pytest.mark.parametrize("anchored", [False, True], ids=["walked", "anchor-roots"])
-async def test_a_stored_tree_with_a_predicate_that_is_no_object_is_refused_at_the_anchor(
-    scene: Scene, anchored: bool
+def _drop_anchor_roots(node: dict[str, Any]) -> None:
+    """The runner names the period's roots on a tree it stores, so the engine's walk
+    would never read the malformed op-spec."""
+    node.pop("anchor_roots", None)
+    for child in node.get("inputs", {}).values():
+        _drop_anchor_roots(child)
+
+
+def _predicate_no_object(tree: dict[str, Any]) -> None:
+    tree["inputs"]["frame_ref"]["op_spec"]["parameters"]["predicates"] = ["2021"]
+
+
+def _category_match_without_column(tree: dict[str, Any]) -> None:
+    tree["inputs"]["frame_ref"]["op_spec"]["parameters"]["predicates"] = [
+        {"kind": "category_match", "values": ["x"]}
+    ]
+
+
+def _entity_binding_no_mapping(tree: dict[str, Any]) -> None:
+    tree["op_spec"]["parameters"]["left_entity"] = "reporter"
+
+
+def _on_under_a_verb_without_sides(tree: dict[str, Any]) -> None:
+    tree["op_spec"]["verb"] = "join"
+    tree["op_spec"]["parameters"]["on"] = {"reporter": "reporter"}
+
+
+@pytest.mark.parametrize(
+    ("break_tree", "anchored"),
+    [
+        (_predicate_no_object, False),
+        (_predicate_no_object, True),
+        (_category_match_without_column, False),
+        (_entity_binding_no_mapping, False),
+        (_on_under_a_verb_without_sides, False),
+    ],
+    ids=["predicate-walked", "predicate-anchor-roots", "no-column", "entity-no-mapping", "on-join"],
+)
+async def test_a_stored_tree_the_engine_cannot_walk_is_refused_at_the_anchor(
+    scene: Scene, break_tree: Callable[[dict[str, Any]], None], anchored: bool
 ) -> None:
-    """Every walk of the tree reads a predicate as an object, so the replay is refused
-    `op_spec_invalid` before any tool is called, whether the period's roots are walked
-    for (`dfo_analysis_engine.rolling.rolling_roots`) or named by `anchor_roots`."""
+    """A predicate that is no object is refused whichever way the period's roots are
+    found; a malformed op-spec the engine's walk of the tree
+    (`dfo_analysis_engine.rolling.rolling_roots`) raises on is refused too.
+    `op_spec_invalid` comes before any tool is called."""
     _, recipe = await scene.rolling_beside_fixed()
     broken = copy.deepcopy(recipe)
-    broken["tree"]["inputs"]["frame_ref"]["op_spec"]["parameters"]["predicates"] = ["2021"]
+    break_tree(broken["tree"])
+    _drop_anchor_roots(broken["tree"])
     if anchored:
         broken["tree"]["anchor_roots"] = [
             {"frame": root["frame"], "root": index} for index, root in enumerate(recipe["roots"])

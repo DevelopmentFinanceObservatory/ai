@@ -803,6 +803,10 @@ class RollingCards:
             PairingKeysUnstatedError,
             # A stored tree the engine cannot walk, such as a predicate that is no object.
             AnalysisRefused,
+            # One that lacks a column, a binding mapping or a verb the walk reads.
+            KeyError,
+            TypeError,
+            AttributeError,
         ) as exc:
             raise _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc) from exc
 

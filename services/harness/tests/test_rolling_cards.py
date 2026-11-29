@@ -14,7 +14,7 @@ from __future__ import annotations
 import gc
 import json
 import weakref
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
@@ -1038,16 +1038,43 @@ async def test_a_card_that_narrows_nothing_is_written_on_a_frame_with_its_own_an
     assert (record.period, list(record.left_out)) == (resolved.period, list(resolved.left_out))
 
 
+def _predicate_no_object(tree: dict[str, Any]) -> None:
+    tree["op_spec"]["parameters"]["predicates"] = ["time_period >= 2021"]
+
+
+def _category_match_without_column(tree: dict[str, Any]) -> None:
+    tree["op_spec"]["parameters"]["predicates"] = [{"kind": "category_match", "values": ["x"]}]
+
+
+def _entity_binding_no_mapping(tree: dict[str, Any]) -> None:
+    tree["op_spec"]["parameters"]["left_entity"] = "reporter"
+
+
+def _on_under_a_verb_without_sides(tree: dict[str, Any]) -> None:
+    tree["op_spec"]["verb"] = "join"
+    tree["op_spec"]["parameters"]["on"] = {"reporter": "reporter"}
+
+
+@pytest.mark.parametrize(
+    "break_tree",
+    [
+        _predicate_no_object,
+        _category_match_without_column,
+        _entity_binding_no_mapping,
+        _on_under_a_verb_without_sides,
+    ],
+)
 async def test_a_card_on_a_tree_the_engine_cannot_walk_is_withheld(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, break_tree: Callable[[dict[str, Any]], None]
 ) -> None:
-    """A tree whose predicate is no object is refused by the engine's walk
-    (`op_spec_invalid`), so the card is withheld as `rolling_replay_refused`."""
+    """A tree the engine's walk raises on, whether it refuses it (`op_spec_invalid`)
+    or meets a spec that lacks a field it reads, withholds the card as
+    `rolling_replay_refused`."""
     ref, _ = await scene.rolling()
 
     def unwalkable(tree: Mapping[str, Any], *args: Any, **kwargs: Any) -> Any:
         broken = json.loads(json.dumps(tree))
-        broken["op_spec"]["parameters"]["predicates"] = ["time_period >= 2021"]
+        break_tree(broken)
         return anchor_populations(broken, *args, **kwargs)
 
     monkeypatch.setattr(rolling_cards, "anchor_populations", unwalkable)
