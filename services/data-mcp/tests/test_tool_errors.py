@@ -790,7 +790,7 @@ async def test_request_invalid_maps_and_surfaces_the_pointer() -> None:
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["parts.0.variable_text: because"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown"],
+        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
     }
     assert "/parts/0/variable_text" in refusal.message
 
@@ -837,7 +837,7 @@ async def test_request_invalid_without_a_pointer_still_names_the_detail() -> Non
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["because"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown"],
+        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
     }
     assert "because" in refusal.message
 
@@ -865,7 +865,7 @@ async def test_invalid_role_ref_maps_to_request_invalid_with_the_role() -> None:
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["scope.entities.recipient: because"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown"],
+        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
     }
     assert "recipient" in refusal.message
     assert "recipient" in refusal.message
@@ -886,7 +886,7 @@ async def test_role_incompatible_maps_to_request_invalid_with_the_role() -> None
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["scope.entities.donor: because"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown"],
+        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
     }
     assert "donor" in refusal.message
 
@@ -992,7 +992,7 @@ def test_request_invalid_with_role_names_it_in_the_fix_and_message() -> None:
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["scope.entities.country: not an accepted role"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown"],
+        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
     }
     assert "country" in refusal.message
 

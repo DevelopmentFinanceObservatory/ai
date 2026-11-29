@@ -1,0 +1,638 @@
+"""`common.next_moves`: which moves a frame admits, how the `Next:` line renders them,
+and how Jev's order replaces the tier-one order or falls back to it. Jev is reached
+through `httpx2.MockTransport` only."""
+
+from __future__ import annotations
+
+import asyncio
+import gc
+import json
+import logging
+import threading
+from collections.abc import Callable
+from dataclasses import replace
+from typing import Any, TypedDict, cast
+
+import httpx2
+import pytest
+from common import next_moves
+from common.logging import JSON_FIELDS
+from common.materialisation import FrameRef
+from common.next_moves import (
+    GOAL_MAX_CHARS,
+    JEV_URL,
+    NEXT_LINE_LOG,
+    NEXT_LINE_PREFIX,
+    FrameFacts,
+    JevSettings,
+    Move,
+    RoleFacts,
+    next_line,
+    normalise_goal,
+    tier_one_line,
+    valid_moves,
+)
+from common.place_type import TYPED_ROLES
+
+SPEC = FrameRef(
+    spec_id="spec_9f2e41a7c03b58d2a4c1f6b2e8d35790",
+    content_version="cv_f4a81c22d9075e3ba61c2ee98f83b405",
+)
+OPS = FrameRef(
+    spec_id="ops_0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+    content_version="ocv_00112233445566778899aabbccddeeff",
+)
+SPEC_JSON = (
+    '{"spec_id":"spec_9f2e41a7c03b58d2a4c1f6b2e8d35790",'
+    '"content_version":"cv_f4a81c22d9075e3ba61c2ee98f83b405"}'
+)
+OPS_JSON = (
+    '{"spec_id":"ops_0a1b2c3d4e5f60718293a4b5c6d7e8f9",'
+    '"content_version":"ocv_00112233445566778899aabbccddeeff"}'
+)
+
+DONORS = RoleFacts(column="financingProvider", count=30)
+ONE_RECIPIENT = RoleFacts(column="financingRecipient", count=1)
+RECIPIENTS = RoleFacts(column="financingRecipient", count=12)
+
+
+class Guards(TypedDict):
+    unit_count: int | None
+    stat_var_count: int | None
+    composed_unit: bool | None
+    ordinal: bool | None
+    dimensionless: bool | None
+    facets_uniform: bool | None
+
+
+# The guarding facts of a frame of one measured StatVar in one unit and one facet.
+MEASURED: Guards = {
+    "unit_count": 1,
+    "stat_var_count": 1,
+    "composed_unit": False,
+    "ordinal": False,
+    "dimensionless": False,
+    "facets_uniform": True,
+}
+# Thirty donors to one recipient over 2015 to 2022. Every family of move fits.
+FLOW = FrameFacts(
+    frame_ref=SPEC,
+    rows=240,
+    roles=(DONORS, ONE_RECIPIENT),
+    first_year="2015",
+    last_year="2022",
+    **MEASURED,
+)
+# Every cell of 30 donors by 12 recipients by the 8 years 2015 to 2022.
+FULL_GRID = 30 * 12 * 8
+KEY = JevSettings(dfo_jev_api_key="test-key")
+NO_KEY = JevSettings(dfo_jev_api_key=None)
+
+
+def verbs(facts: FrameFacts) -> list[str]:
+    """Each move as its verb, with `()` after a complete call."""
+    return [f"{m.verb}()" if m.complete else m.verb for m in valid_moves(facts)]
+
+
+@pytest.mark.parametrize(
+    ("facts", "expected"),
+    [
+        pytest.param(
+            FLOW,
+            [
+                "rank()",
+                "growth()",
+                "aggregate",
+                "compare",
+                "share_of",
+                "filter",
+                "write_component",
+            ],
+            id="many-donors-many-years",
+        ),
+        pytest.param(
+            replace(FLOW, first_year="2022"),
+            ["rank()", "aggregate", "compare", "share_of", "filter", "write_component"],
+            id="one-year-no-growth",
+        ),
+        pytest.param(
+            replace(FLOW, roles=(ONE_RECIPIENT,)),
+            ["growth()", "aggregate", "compare", "share_of", "filter", "write_component"],
+            id="one-series-no-rank",
+        ),
+        pytest.param(
+            replace(FLOW, roles=(ONE_RECIPIENT,), first_year="2022"),
+            ["share_of", "filter", "write_component"],
+            id="one-value-no-compare",
+        ),
+        pytest.param(
+            replace(FLOW, second_frame=True),
+            [
+                "rank()",
+                "growth()",
+                "aggregate",
+                "compare",
+                "share_of",
+                "join",
+                "filter",
+                "write_component",
+            ],
+            id="second-frame-join",
+        ),
+        pytest.param(
+            replace(FLOW, rows=0),
+            [],
+            id="no-rows-no-moves",
+        ),
+        pytest.param(
+            replace(FLOW, roles=(replace(DONORS, mixed_place_levels=True), ONE_RECIPIENT)),
+            ["growth()", "aggregate", "compare", "filter", "write_component"],
+            id="mixed-levels-block-rank-and-share",
+        ),
+        pytest.param(
+            replace(FLOW, roles=(replace(DONORS, mixed_place_levels=None), ONE_RECIPIENT)),
+            ["growth()", "aggregate", "compare", "filter", "write_component"],
+            id="unknown-levels-block-like-mixed",
+        ),
+        pytest.param(
+            replace(FLOW, roles=(DONORS, replace(ONE_RECIPIENT, mixed_place_levels=None))),
+            [
+                "rank()",
+                "growth()",
+                "aggregate",
+                "compare",
+                "share_of",
+                "filter",
+                "write_component",
+            ],
+            id="one-place-passes-any-level",
+        ),
+        pytest.param(
+            replace(
+                FLOW,
+                roles=(DONORS, replace(RECIPIENTS, mixed_place_levels=True)),
+                rows=FULL_GRID,
+            ),
+            ["growth()", "aggregate", "compare", "filter", "write_component"],
+            id="two-plural-roles-with-a-mixed-one-no-rank",
+        ),
+        pytest.param(
+            replace(FLOW, frame_ref=OPS, composed_unit=True),
+            ["growth()", "compare", "filter", "write_component"],
+            id="quotient-blocks-sums-and-share",
+        ),
+        pytest.param(
+            replace(FLOW, composed_unit=None),
+            ["growth()", "compare", "filter", "write_component"],
+            id="unknown-unit-kind-blocks-sums",
+        ),
+        pytest.param(
+            replace(FLOW, frame_ref=OPS, ordinal=True),
+            ["growth()", "compare", "filter", "write_component"],
+            id="rank-positions-block-rank-aggregate-share",
+        ),
+        pytest.param(
+            replace(FLOW, frame_ref=OPS, dimensionless=True),
+            ["rank()", "growth()", "compare", "filter", "write_component"],
+            id="shares-block-aggregate-and-share",
+        ),
+        pytest.param(
+            replace(FLOW, frame_ref=OPS, dimensionless=True, roles=(DONORS, RECIPIENTS)),
+            ["growth()", "compare", "filter", "write_component"],
+            id="shares-by-donor-and-recipient-no-rank",
+        ),
+        pytest.param(
+            replace(
+                FLOW, dimensionless=True, roles=(DONORS, RoleFacts(column="sector", count=None))
+            ),
+            ["compare", "filter", "write_component"],
+            id="shares-with-partial-count-no-rank-or-growth",
+        ),
+        pytest.param(
+            replace(FLOW, dimensionless=None),
+            ["rank()", "growth()", "compare", "filter", "write_component"],
+            id="unknown-shares-block-like-shares",
+        ),
+        pytest.param(
+            replace(FLOW, facets_uniform=False),
+            ["compare", "filter", "write_component"],
+            id="two-facets-block-unit-verbs",
+        ),
+        pytest.param(
+            replace(FLOW, facets_uniform=None),
+            ["compare", "filter", "write_component"],
+            id="unknown-facets-block-unit-verbs",
+        ),
+        pytest.param(
+            replace(FLOW, ordinal=None),
+            ["growth()", "compare", "filter", "write_component"],
+            id="unknown-ordinal-blocks-like-rank-positions",
+        ),
+        pytest.param(
+            replace(FLOW, roles=(DONORS, RECIPIENTS)),
+            ["growth()", "aggregate", "compare", "share_of", "filter", "write_component"],
+            id="two-plural-roles-no-rank",
+        ),
+        pytest.param(
+            replace(FLOW, unit_count=2),
+            ["compare", "filter", "write_component"],
+            id="two-units-block-unit-verbs",
+        ),
+        pytest.param(
+            replace(FLOW, stat_var_count=3),
+            ["compare", "filter", "write_component"],
+            id="several-stat-vars-block-unit-verbs",
+        ),
+        pytest.param(
+            replace(FLOW, stat_var_count=None),
+            ["compare", "filter", "write_component"],
+            id="unknown-stat-vars-block-unit-verbs",
+        ),
+        pytest.param(
+            replace(FLOW, unit_count=None),
+            ["compare", "filter", "write_component"],
+            id="unknown-units-block-unit-verbs",
+        ),
+        pytest.param(
+            replace(FLOW, frame_ref=OPS, first_year=None, last_year=None),
+            ["aggregate", "compare", "share_of", "filter", "write_component"],
+            id="span-rows-no-rank-or-growth",
+        ),
+        pytest.param(
+            replace(FLOW, first_year="2015-01", last_year="2022-12"),
+            ["aggregate", "compare", "share_of", "filter", "write_component"],
+            id="month-grain-no-year-window",
+        ),
+        pytest.param(
+            replace(FLOW, roles=(DONORS, RoleFacts(column="sector", count=None))),
+            ["aggregate", "compare", "share_of", "filter", "write_component"],
+            id="partial-count-blocks-rank-and-growth",
+        ),
+    ],
+)
+def test_valid_moves(facts: FrameFacts, expected: list[str]) -> None:
+    assert verbs(facts) == expected
+
+
+def test_each_complete_call_renders_sendable_arguments() -> None:
+    rendered = {m.verb: m.render() for m in valid_moves(FLOW)}
+
+    assert rendered["rank"] == (
+        f'rank(frame_ref={SPEC_JSON}, rank_by=["financingProvider"], aggregation="sum", '
+        'window_start="2022", window_end="2022", limit=10)'
+    )
+    assert rendered["growth"] == (
+        f'growth(frame_ref={SPEC_JSON}, window_start="2015", window_end="2022", '
+        'entity_by=["financingProvider"])'
+    )
+    assert rendered["write_component"] == "write_component"
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        pytest.param(FLOW, id="many-years"),
+        pytest.param(replace(FLOW, first_year="2022"), id="one-year"),
+        pytest.param(replace(FLOW, roles=(DONORS, RECIPIENTS)), id="two-plural-roles"),
+        pytest.param(replace(FLOW, roles=(ONE_RECIPIENT,)), id="one-series"),
+        pytest.param(replace(FLOW, frame_ref=OPS), id="derived-frame"),
+    ],
+)
+def test_aggregate_is_never_a_complete_call(facts: FrameFacts) -> None:
+    aggregates = [m for m in valid_moves(facts) if m.verb == "aggregate"]
+
+    assert aggregates
+    assert not any(m.complete for m in aggregates)
+
+
+@pytest.mark.parametrize(
+    ("extra_roles", "rank_complete"),
+    [
+        pytest.param((), True, id="countries-alone"),
+        pytest.param((RoleFacts(column="sector", count=2),), False, id="a-second-plural-role"),
+    ],
+)
+def test_per_capita_over_three_countries_and_four_years_sums_nothing(
+    extra_roles: tuple[RoleFacts, ...], rank_complete: bool
+) -> None:
+    countries = RoleFacts(column="financingProvider", count=3)
+    facts = replace(
+        FLOW,
+        rows=12,
+        roles=(countries, *extra_roles),
+        first_year="2020",
+        last_year="2023",
+    )
+
+    moves = valid_moves(facts)
+
+    assert not [m for m in moves if m.verb == "aggregate" and m.complete]
+    assert "aggregate" in [m.verb for m in moves]
+    assert any(m.verb == "rank" and m.complete for m in moves) is rank_complete
+
+
+@pytest.mark.parametrize(
+    ("facts", "change"),
+    [
+        pytest.param(FLOW, None, id="measured-values-default-relative"),
+        pytest.param(replace(FLOW, ordinal=True), "absolute", id="rank-positions"),
+        pytest.param(replace(FLOW, dimensionless=True), "absolute", id="shares"),
+        pytest.param(replace(FLOW, dimensionless=None), "absolute", id="unknown-shares"),
+    ],
+)
+def test_growth_change_mode(facts: FrameFacts, change: str | None) -> None:
+    growth = next(m for m in valid_moves(facts) if m.verb == "growth")
+
+    assert growth.arguments is not None
+    assert growth.arguments.get("change") == change
+
+
+def test_tier_one_line_names_write_component_after_the_calls() -> None:
+    line = tier_one_line(valid_moves(FLOW))
+
+    assert line is not None
+    assert "\n" not in line
+    assert line.startswith(NEXT_LINE_PREFIX)
+    parts = line.removeprefix(NEXT_LINE_PREFIX).split(" · ")
+    assert [p.split("(", 1)[0] for p in parts[:2]] == ["rank", "growth"]
+    assert parts[2:] == ["also: aggregate, compare, share_of, filter, write_component"]
+
+
+def test_tier_one_line_renders_at_most_three_calls() -> None:
+    moves = [Move(verb, {"frame_ref": SPEC.model_dump()}) for verb in ("a", "b", "c", "d")]
+
+    assert tier_one_line([Move("e"), *moves]) == (
+        f"Next: a(frame_ref={SPEC_JSON}) · b(frame_ref={SPEC_JSON}) · "
+        f"c(frame_ref={SPEC_JSON}) · also: e, d"
+    )
+
+
+def test_tier_one_line_without_complete_calls_names_every_move() -> None:
+    moves = valid_moves(replace(FLOW, unit_count=2))
+
+    assert tier_one_line(moves) == "Next: compare, filter, write_component"
+
+
+def test_tier_one_line_of_no_moves_is_none() -> None:
+    assert tier_one_line(()) is None
+
+
+@pytest.mark.parametrize(
+    ("goal", "expected"),
+    [
+        (None, None),
+        ("", None),
+        ("   \n\t ", None),
+        ("  Which donors gave most to Kenya?  ", "Which donors gave most to Kenya?"),
+        ("x" * 500, "x" * GOAL_MAX_CHARS),
+        ("a" * (GOAL_MAX_CHARS - 1) + " b", "a" * (GOAL_MAX_CHARS - 1)),
+        ("{}; DROP TABLE frames", "{}; DROP TABLE frames"),
+    ],
+)
+def test_normalise_goal(goal: str | None, expected: str | None) -> None:
+    assert normalise_goal(goal) == expected
+
+
+class Jev:
+    """A Jev stand-in answering through `MockTransport`, recording each request."""
+
+    def __init__(self, answer: Callable[[dict[str, Any]], httpx2.Response]) -> None:
+        self.requests: list[dict[str, Any]] = []
+        self.headers: list[httpx2.Headers] = []
+        self._answer = answer
+
+    async def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        assert str(request.url) == JEV_URL
+        self.requests.append(body)
+        self.headers.append(request.headers)
+        return self._answer(body)
+
+    def client(self) -> httpx2.AsyncClient:
+        return httpx2.AsyncClient(transport=httpx2.MockTransport(self))
+
+
+def scored(scores: dict[str, float]) -> Callable[[dict[str, Any]], httpx2.Response]:
+    def answer(body: dict[str, Any]) -> httpx2.Response:
+        return httpx2.Response(
+            200,
+            json={"answers": {verb: {"noul": scores.get(verb, 0.0)} for verb in body["questions"]}},
+        )
+
+    return answer
+
+
+MOVES = valid_moves(FLOW)
+TIER_ONE = tier_one_line(MOVES)
+BODY = "Retrieved ODA from 30 donors to Kenya, 2015-2022."
+
+
+async def test_jev_order_replaces_tier_one(caplog: pytest.LogCaptureFixture) -> None:
+    jev = Jev(scored({"filter": 0.9, "growth": 0.8, "share_of": 0.7, "aggregate": 0.2}))
+    goal = "  How did US aid to Kenya change since 2015?  "
+
+    with caplog.at_level(logging.INFO, logger="common.next_moves"):
+        line = await next_line(
+            MOVES, goal=goal, body=BODY, tool="get_data", client=jev.client(), settings=KEY
+        )
+
+    assert line is not None
+    parts = line.removeprefix(NEXT_LINE_PREFIX).split(" · ")
+    assert [p.split("(", 1)[0] for p in parts[:2]] == ["growth", "rank"]
+    assert parts[2] == "also: filter, share_of, aggregate, compare, write_component"
+    [request] = jev.requests
+    assert request["state"] == {
+        "user_question": "How did US aid to Kenya change since 2015?",
+        "frame_digest": BODY,
+    }
+    assert list(request["questions"]) == [m.verb for m in MOVES]
+    assert jev.headers[0]["authorization"] == "Bearer test-key"
+    [record] = [r for r in caplog.records if r.getMessage() == NEXT_LINE_LOG]
+    fields = getattr(record, JSON_FIELDS)
+    assert fields["tier"] == 2
+    assert fields["fallback"] is None
+    assert fields["goal_present"] is True
+    assert fields["goal_chars"] == len(goal.strip())
+    assert fields["jev_ms"] is not None
+    assert fields["top_score"] == 0.9
+    assert request["model"] == "jev-1.14.0"
+    assert "Kenya" not in json.dumps(fields) + record.getMessage()
+
+
+async def _slow_answer(request: httpx2.Request) -> httpx2.Response:
+    await asyncio.sleep(5)
+    return httpx2.Response(200, json={})
+
+
+def _read_timeout(request: httpx2.Request) -> httpx2.Response:
+    raise httpx2.ReadTimeout("read timed out", request=request)
+
+
+def _server_error(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(503, json={"error": "unavailable"})
+
+
+def _refused(request: httpx2.Request) -> httpx2.Response:
+    raise httpx2.ConnectError("no route", request=request)
+
+
+def _missing_score(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(200, json={"answers": {"rank": {"noul": 0.9}}})
+
+
+def _not_a_number(request: httpx2.Request) -> httpx2.Response:
+    questions = json.loads(request.content)["questions"]
+    return httpx2.Response(200, json={"answers": {v: {"noul": "NaN"} for v in questions}})
+
+
+def _not_json(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(200, content=b"<html>")
+
+
+@pytest.mark.parametrize(
+    ("transport", "fallback", "status"),
+    [
+        (httpx2.MockTransport(_slow_answer), "timeout", None),
+        (httpx2.MockTransport(_read_timeout), "timeout", None),
+        (httpx2.MockTransport(_server_error), "error", 503),
+        (httpx2.MockTransport(_refused), "error", None),
+        (httpx2.MockTransport(_missing_score), "malformed", None),
+        (httpx2.MockTransport(_not_a_number), "malformed", None),
+        (httpx2.MockTransport(_not_json), "malformed", None),
+    ],
+)
+async def test_jev_failure_gives_tier_one(
+    transport: httpx2.MockTransport,
+    fallback: str,
+    status: int | None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = httpx2.AsyncClient(transport=transport)
+
+    with caplog.at_level(logging.INFO, logger="common.next_moves"):
+        line = await next_line(
+            MOVES,
+            goal="top donors",
+            body=BODY,
+            tool="rank",
+            client=client,
+            settings=KEY,
+            timeout_s=0.05,
+        )
+
+    assert line == TIER_ONE
+    [record] = [r for r in caplog.records if r.getMessage() == NEXT_LINE_LOG]
+    fields = getattr(record, JSON_FIELDS)
+    assert (fields["tier"], fields["fallback"]) == (1, fallback)
+    assert fields.get("status") == status
+    assert fields["jev_ms"] is not None
+
+
+@pytest.mark.parametrize(
+    ("moves", "goal", "settings", "fallback"),
+    [
+        (MOVES, None, KEY, "no_goal"),
+        (MOVES, "  ", KEY, "no_goal"),
+        (MOVES, "top donors", NO_KEY, "no_key"),
+        (MOVES, "top donors", JevSettings(dfo_jev_api_key="  "), "no_key"),
+        (MOVES[:1], "top donors", KEY, "one_move"),
+    ],
+)
+async def test_tier_one_without_calling_jev(
+    moves: tuple[Move, ...],
+    goal: str | None,
+    settings: JevSettings,
+    fallback: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    jev = Jev(scored({}))
+
+    with caplog.at_level(logging.INFO, logger="common.next_moves"):
+        line = await next_line(
+            moves, goal=goal, body=BODY, tool="get_data", client=jev.client(), settings=settings
+        )
+
+    assert line == tier_one_line(moves)
+    assert jev.requests == []
+    [record] = [r for r in caplog.records if r.getMessage() == NEXT_LINE_LOG]
+    fields = getattr(record, JSON_FIELDS)
+    assert (fields["tier"], fields["fallback"], fields["jev_ms"]) == (1, fallback, None)
+    assert fields["top_score"] is None
+
+
+async def test_over_long_goal_reaches_jev_cut() -> None:
+    jev = Jev(scored({}))
+
+    await next_line(
+        MOVES, goal="y" * 1000, body=BODY, tool="get_data", client=jev.client(), settings=KEY
+    )
+
+    [request] = jev.requests
+    assert request["state"]["user_question"] == "y" * GOAL_MAX_CHARS
+
+
+def test_key_reads_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DFO_JEV_API_KEY", "from-env")
+
+    key = JevSettings().dfo_jev_api_key
+
+    assert key is not None
+    assert key.get_secret_value() == "from-env"
+
+
+@pytest.mark.parametrize("fact", sorted(MEASURED))
+def test_every_guarding_fact_must_be_stated(fact: str) -> None:
+    stated = {name: value for name, value in MEASURED.items() if name != fact}
+
+    with pytest.raises(TypeError, match=fact):
+        cast(Any, FrameFacts)(frame_ref=SPEC, rows=1, **stated)
+
+
+def test_a_closed_loop_lets_its_client_go() -> None:
+    def in_its_own_loop() -> None:
+        async def touch() -> None:
+            next_moves._shared_client()
+
+        asyncio.run(touch())
+
+    before = len(next_moves._clients)
+    thread = threading.Thread(target=in_its_own_loop)
+    thread.start()
+    thread.join()
+    gc.collect()
+
+    assert len(next_moves._clients) == before
+
+
+def test_the_longest_line_fits_the_budget() -> None:
+    # The longest role names render longest. `growth` takes change="absolute" only on
+    # shares or rank positions, so the shares frame is the one that renders it.
+    names = sorted(TYPED_ROLES, key=len, reverse=True)
+    roles = tuple(
+        RoleFacts(column=name, count=count) for name, count in zip(names, (30, 1, 1), strict=True)
+    )
+    measured = FrameFacts(
+        frame_ref=SPEC,
+        rows=30 * 8,
+        roles=roles,
+        first_year="2015",
+        last_year="2022",
+        second_frame=True,
+        **MEASURED,
+    )
+    shares = replace(measured, frame_ref=OPS, dimensionless=True)
+    lines = {
+        name: tier_one_line(valid_moves(facts)) or ""
+        for name, facts in (("measured", measured), ("shares", shares))
+    }
+
+    assert lines["measured"].endswith(
+        "also: aggregate, compare, share_of, join, filter, write_component"
+    )
+    assert '"change":' not in lines["measured"]
+    assert 'change="absolute"' in lines["shares"]
+    longest = max(len(line) for line in lines.values())
+    # The line is under 800 characters (two calls, every named verb). Each complete call
+    # repeats the frame ref so a caller can send it as written.
+    assert longest <= 800, f"the longest Next: line is {longest} characters: {lines}"
+    print(f"longest Next: line: {longest} characters")

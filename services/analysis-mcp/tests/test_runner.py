@@ -38,6 +38,7 @@ from common.materialisation import (
     rendering,
     set_store,
 )
+from common.next_moves import NEXT_LINE_PREFIX
 from common.refusal import SERVICE_FAILURE
 from fastmcp.server.http import set_http_request
 from pydantic import ValidationError
@@ -633,9 +634,45 @@ async def test_a_ready_answer_replies_with_its_summarys_verb_result_and_digest(
     summary = VerbSummary.parse(body["summary"])
     assert result.is_error is False
     assert result.structured_content == summary.verb_result().model_dump(mode="json")
-    text = result.content[0].text
+    text, _, line = result.content[0].text.rpartition("\n\n")
+    assert line.startswith(NEXT_LINE_PREFIX)
     assert text.endswith(f"execution_identity: {summary.execution_identity.canonical_string()}")
     assert f"spec_id={summary.spec_id}, content_version={summary.content_version}" in text
+
+
+@pytest.mark.parametrize("goal", ["", "   ", "\n\t "], ids=["empty", "spaces", "whitespace"])
+async def test_a_blank_goal_gives_the_same_reply_as_none(
+    store: InMemoryMaterialisationStore, goal: str
+) -> None:
+    _install(httpx2.Response(200, json=_recorded_ready()))
+    without = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+    blank = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum", goal=goal)
+
+    assert blank.is_error is False
+    assert blank.content[0].text == without.content[0].text
+    assert blank.structured_content == without.structured_content
+
+
+async def test_a_failure_building_the_next_line_leaves_the_reply_and_logs_one_warning(
+    store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _install(httpx2.Response(200, json=_recorded_ready()))
+    with_line = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+
+    def broken(summary: object) -> None:
+        raise ValueError("no facts")
+
+    monkeypatch.setattr(tool_pipeline, "output_shape", broken)
+    with caplog.at_level(logging.WARNING, logger=tool_pipeline.logger.name):
+        result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+
+    assert result.is_error is False
+    assert NEXT_LINE_PREFIX not in result.content[0].text
+    assert with_line.content[0].text.startswith(result.content[0].text)
+    assert result.structured_content == with_line.structured_content
+    assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1
 
 
 async def test_the_statvars_a_summed_read_added_up_reach_the_result_and_the_digest(
@@ -651,7 +688,9 @@ async def test_the_statvars_a_summed_read_added_up_reach_the_result_and_the_dige
     assert result.is_error is False, result.content
     assert result.structured_content is not None
     assert result.structured_content["stat_vars_summed"] == summed
-    head, _, identity = result.content[0].text.rpartition("\n\n")
+    body, _, line = result.content[0].text.rpartition("\n\n")
+    assert line.startswith(NEXT_LINE_PREFIX)
+    head, _, identity = body.rpartition("\n\n")
     assert head.endswith(f"summed: {_SPEC}, {_DATASET_CV} added up over 1,598 StatVars.")
     assert identity.startswith("frame reference:")
 

@@ -34,6 +34,7 @@ import json
 import logging
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
 from datetime import UTC, datetime, timedelta, tzinfo
 from functools import partial
 from types import MappingProxyType
@@ -64,9 +65,15 @@ from common.materialisation import (
 )
 from common.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from dfo_analysis_engine.place_type import (
+    PARTY_KINDS,
+    PLACE_LEVELS,
     UNTYPED,
+    WHOLE_CELL,
     enrichment_role,
     kind_column,
+    levels_of,
+    type_column,
+    whole_column,
 )
 from dfo_frame_grammar import (
     FACET_IDENTITY_COLUMNS,
@@ -81,6 +88,7 @@ from dfo_frame_grammar import (
     UnitRequest,
     array_kernel,
     build_frame_from_arrow,
+    call_kernel,
     canonical_frame_schema,
     frame_sha256,
     map_units,
@@ -233,7 +241,9 @@ class MaterialisationOutcome:
     family ref `dcid:<spec_id>` (`holds_family_ref`), all three set whenever this call
     read the held frame or parsed the fetched one: on every `"registered"` outcome and
     on a `"store_write"` degrade. `frame_ref` is the reference the frame is held under
-    (`frame_ref_for`), set on every outcome but a refusal.
+    (`frame_ref_for`), set on every outcome but a refusal. `table` is the frame's table,
+    set where `role_keys` is, for a caller that reads more of the frame than its shape
+    (`data_mcp.frame_facts`).
     """
 
     status: Literal["registered", "degraded", "refused"]
@@ -244,6 +254,7 @@ class MaterialisationOutcome:
     stat_var_count: int | None = None
     family_summed: bool | None = None
     frame_ref: FrameRef | None = None
+    table: pa.Table | None = dataclass_field(default=None, compare=False, repr=False)
 
 
 async def materialise_and_register(
@@ -860,6 +871,7 @@ def _read_outcome(
         role_keys=role_keys,
         stat_var_count=stat_var_count,
         family_summed=holds_family_ref(frame, spec_id=ref.spec_id),
+        table=frame.table,
     )
 
 
@@ -1340,6 +1352,68 @@ def observed_shape(frame: Frame) -> tuple[tuple[str, ...], int]:
     `stat_var_count` (`analysis_mcp.result.VerbResult`)."""
     role_keys = tuple(column for column in frame.columns if column not in _RESERVED_COLUMNS)
     return role_keys, len(frame.table.column(STAT_VAR_COLUMN).unique())
+
+
+def pooling_refused_by_role(table: pa.Table) -> dict[str, bool]:
+    """For each typed role `table` holds with the columns a verdict needs, whether the verb layer
+    refuses `place_levels_mixed` when it pools or ranks the role's several values.
+
+    A place role (`observationAbout`) refuses when its places share no level of
+    `PLACE_LEVELS`, an untyped place included. A flow party role refuses when a kind cell
+    is missing or names no kind, when the role holds totals alone and not all of them
+    whole, or when a whole total sits beside members. One value alone never refuses. A
+    place role reads its `{role}_type` column and a party role its kind and whole columns;
+    a role without them is left out.
+
+    The verdict is stricter than the engine's (`dfo_analysis_engine.engine.common`) in
+    four places, so a move it allows the engine runs, and a few the engine would run are
+    not offered. The engine checks a place role's levels within each period a per-period
+    rank ranks in, and this checks the whole frame. The engine refuses a whole total beside
+    members only when the total may hold one of them (no class, or a member of its class
+    or of none), and this refuses any whole total beside members. The engine leaves out
+    totals beside members when the frame has no whole column, and this refuses them. The
+    engine ranks a role of totals alone, and this refuses it unless every total is whole.
+    """
+    names = set(table.schema.names)
+    refused: dict[str, bool] = {}
+    for role in TYPED_ROLES:
+        if role not in names:
+            continue
+        if len(array_kernel("unique", table.column(role))) <= 1:
+            refused[role] = False
+        elif role in PARTY_ROLES:
+            verdict = _party_pooling_refused(table, role, names)
+            if verdict is not None:
+                refused[role] = verdict
+        elif type_column(role) in names:
+            cells = [
+                cell or UNTYPED
+                for cell in array_kernel("unique", table.column(type_column(role))).to_pylist()
+            ]
+            shared = frozenset.intersection(*(levels_of(cell) for cell in cells)) & PLACE_LEVELS
+            refused[role] = not shared
+    return refused
+
+
+def _party_pooling_refused(table: pa.Table, role: str, names: set[str]) -> bool | None:
+    kinds = kind_column(role)
+    if kinds not in names:
+        return None
+    kind_cells = table.column(kinds)
+    present = set(array_kernel("unique", kind_cells).to_pylist())
+    if not present <= PARTY_KINDS:
+        return True
+    if "total" not in present:
+        return False
+    whole = whole_column(role)
+    if whole not in names:
+        return True
+    is_total = call_kernel("equal", kind_cells, pa.scalar("total", kind_cells.type))
+    totals = table.select([whole]).filter(is_total).column(whole)
+    wholes = set(array_kernel("unique", totals).to_pylist())
+    if present == {"total"}:
+        return wholes != {WHOLE_CELL}
+    return WHOLE_CELL in wholes
 
 
 def holds_family_ref(frame: Frame, *, spec_id: str) -> bool:

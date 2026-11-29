@@ -167,6 +167,9 @@ def _held_newest(arguments: Arguments) -> dict[str, Any]:
     return held
 
 
+# What the caller wants to find out. It orders the `Next:` line and changes nothing else.
+_GOAL = Annotated[str | None, Field(default=None, description="What the user wants to find out.")]
+
 # Whether a frame the runner no longer holds is rebuilt and the call sent again
 # (`tool_pipeline.run_on_runner`). The public server forces it on
 # (`server.PUBLIC_SHAPES`). The harness leaves it unset, so a lost frame reaches it
@@ -259,11 +262,14 @@ def _on_runner(
     when given, adds `place_level` to the signature with that description."""
     signature = inspect.signature(signed)
     flags = [
-        inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, default=False, annotation=kind)
-        for name, kind in (
-            (FOLLOWS_TREE, _FOLLOWS_TREE_TYPE),
-            (REBUILD_LOST_FRAMES, _REBUILD_LOST_FRAMES_TYPE),
-        )
+        inspect.Parameter("goal", inspect.Parameter.KEYWORD_ONLY, default=None, annotation=_GOAL),
+        *(
+            inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, default=False, annotation=kind)
+            for name, kind in (
+                (FOLLOWS_TREE, _FOLLOWS_TREE_TYPE),
+                (REBUILD_LOST_FRAMES, _REBUILD_LOST_FRAMES_TYPE),
+            )
+        ),
     ]
     signature = signature.replace(parameters=[*signature.parameters.values(), *flags])
 
@@ -300,6 +306,7 @@ def _on_runner(
             rebuild_lost_frames=arguments[REBUILD_LOST_FRAMES],
             refine=refined,
             heading=_PUBLIC_FORMS.get(op_spec.verb) if arguments[FOLLOWS_TREE] else None,
+            goal=arguments["goal"],
         )
 
     listed = [*signature.parameters.values()]

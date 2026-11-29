@@ -17,7 +17,14 @@ import json
 import logging
 import re
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, MutableMapping
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Iterable,
+    Iterator,
+    MutableMapping,
+)
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from contextvars import ContextVar
 from itertools import pairwise, product
@@ -33,7 +40,9 @@ import tiktoken
 from analysis_mcp import server as analysis_server
 from analysis_mcp import tool_errors as analysis_tool_errors
 from analysis_mcp.fixtures import seed_fixture_store
+from analysis_mcp.output_shape import output_shape
 from analysis_mcp.runner_client import RunnerClient, runner_holder
+from analysis_mcp.summary import VerbSummary
 from analysis_mcp.verbs import FOLLOWS_TREE
 from common import auth as mcp_auth
 from common import refusal as refusal_module
@@ -42,6 +51,7 @@ from common.call_limit import EXTERNAL_CALL_LIMIT_S
 from common.logging import JSON_FIELDS, configure_logging
 from common.materialisation import FrameRef, MintRecord
 from common.materialisation import get_store as get_frame_store
+from common.next_moves import FrameFacts, RoleFacts, tier_one_line, valid_moves
 from common.refusal import internal_error_message, refusal_meta
 from common.uri_redaction import UriRedactingExporter
 from data_mcp import (
@@ -977,7 +987,7 @@ _RECORDED_RELEASE = Path(__file__).resolve().parents[2] / (
 
 # The most o200k tokens the public tool list may cost as a client hands it to its
 # model (the compact JSON of each tool's name, description and input schema). Every
-# client pays it on every turn. The bound is the measured count, 19,006, rounded up
+# client pays it on every turn. The bound is the measured count, 19,025, rounded up
 # to the next 500. The list must stay within 20,000. Lower the bound as it shrinks.
 _PUBLIC_LIST_TOKEN_BOUND = 19_500
 
@@ -3982,3 +3992,168 @@ def test_every_refusal_code_a_server_writes_is_in_the_pinned_registry(codes: set
         or not REGISTRY[code].permits(endpoint="mcp.tools", channel="mcp_refusal")
     }
     assert unmapped == set()
+
+
+_NEXT_SPEC = FrameRef(
+    spec_id="spec_9f2e41a7c03b58d2a4c1f6b2e8d35790",
+    content_version="cv_f4a81c22d9075e3ba61c2ee98f83b405",
+)
+_NEXT_OPS = FrameRef(
+    spec_id="ops_0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+    content_version="ocv_00112233445566778899aabbccddeeff",
+)
+_NEXT_ROLES = (
+    RoleFacts(column="financingProvider", count=30),
+    RoleFacts(column="financingRecipient", count=12),
+)
+# One frame per complete-call shape: rank, growth with `entity_by` and without, and
+# growth with and without `change`. No frame offers a complete aggregate.
+_NEXT_FRAMES = {
+    "many-roles-many-years": FrameFacts(
+        frame_ref=_NEXT_SPEC,
+        rows=240,
+        roles=_NEXT_ROLES,
+        first_year="2015",
+        last_year="2022",
+        unit_count=1,
+        stat_var_count=1,
+        composed_unit=False,
+        ordinal=False,
+        dimensionless=False,
+        facets_uniform=True,
+    ),
+    "one-role-no-entity-growth": FrameFacts(
+        frame_ref=_NEXT_SPEC,
+        rows=8,
+        roles=(RoleFacts(column="financingProvider", count=1),),
+        first_year="2015",
+        last_year="2022",
+        unit_count=1,
+        stat_var_count=1,
+        composed_unit=False,
+        ordinal=False,
+        dimensionless=False,
+        facets_uniform=True,
+    ),
+    "derived-one-year-rank": FrameFacts(
+        frame_ref=_NEXT_OPS,
+        rows=30,
+        roles=(_NEXT_ROLES[0], RoleFacts(column="financingRecipient", count=1)),
+        first_year="2022",
+        last_year="2022",
+        unit_count=1,
+        stat_var_count=1,
+        composed_unit=False,
+        ordinal=False,
+        dimensionless=False,
+        facets_uniform=True,
+    ),
+    "ordinal-growth-with-change": FrameFacts(
+        frame_ref=_NEXT_OPS,
+        rows=60,
+        roles=_NEXT_ROLES,
+        first_year="2015",
+        last_year="2022",
+        unit_count=1,
+        stat_var_count=1,
+        composed_unit=False,
+        ordinal=True,
+        dimensionless=False,
+        facets_uniform=True,
+    ),
+}
+
+
+def _complete_calls(line: str) -> list[tuple[str, dict[str, Any]]]:
+    """Each complete call of a `Next:` line as its tool name and JSON arguments."""
+    decoder = json.JSONDecoder()
+    calls: list[tuple[str, dict[str, Any]]] = []
+    for part in line.removeprefix("Next: ").split(" · "):
+        opened = re.match(r"(\w+)\(", part)
+        if opened is None:
+            continue
+        arguments: dict[str, Any] = {}
+        at = opened.end()
+        while part[at] != ")":
+            name, equals, _ = part[at:].partition("=")
+            assert equals and name.isidentifier(), part
+            value, end = decoder.raw_decode(part, at + len(name) + 1)
+            arguments[name] = value
+            at = end + 2 if part[end] == "," else end
+        calls.append((opened.group(1), arguments))
+    return calls
+
+
+_ANALYSIS_REPLIES = (
+    Path(__file__).resolve().parents[2]
+    / "analysis-mcp"
+    / "tests"
+    / "fixtures"
+    / "runner_replies.json"
+)
+
+
+def _recorded_summaries() -> list[VerbSummary]:
+    """The summary of every runner reply analysis-mcp's tests replay."""
+    replies = json.loads(_ANALYSIS_REPLIES.read_text())
+    return [
+        VerbSummary.parse(reply["body"]["summary"])
+        for reply in replies.values()
+        if isinstance(reply["body"], dict) and "summary" in reply["body"]
+    ]
+
+
+def _lines_of(facts: Iterable[FrameFacts]) -> list[str]:
+    lines = [tier_one_line(valid_moves(one)) for one in facts]
+    return [line for line in lines if line is not None]
+
+
+async def _rendered_calls_and_schemas(
+    monkeypatch: pytest.MonkeyPatch,
+    facts: Iterable[FrameFacts],
+    *,
+    corrupt: str | None = None,
+) -> tuple[list[tuple[str, dict[str, Any]]], dict[str, dict[str, Any]]]:
+    schemas = {tool.name: tool.input_schema for tool in await _public_list(monkeypatch)}
+    calls = []
+    for line in _lines_of(facts):
+        calls.extend(_complete_calls(line.replace(corrupt, "window_begin") if corrupt else line))
+    return calls, schemas
+
+
+async def test_every_complete_next_call_validates_against_the_public_tool_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls, schemas = await _rendered_calls_and_schemas(monkeypatch, _NEXT_FRAMES.values())
+
+    assert {name for name, _ in calls} == {"rank", "growth"}
+    for name, arguments in calls:
+        jsonschema.validate(arguments, schemas[name])
+    # `change` is the optional shape the frames above cover.
+    assert any("change" in arguments for name, arguments in calls if name == "growth")
+
+
+async def test_every_complete_call_over_analysis_mcps_recorded_results_validates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    summaries = _recorded_summaries()
+    facts = [output_shape(summary) for summary in summaries]
+
+    calls, schemas = await _rendered_calls_and_schemas(monkeypatch, facts)
+
+    assert len(summaries) > 10
+    assert calls, "no recorded result renders a complete call"
+    for name, arguments in calls:
+        jsonschema.validate(arguments, schemas[name])
+
+
+async def test_a_next_call_naming_an_unknown_argument_fails_the_public_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls, schemas = await _rendered_calls_and_schemas(
+        monkeypatch, _NEXT_FRAMES.values(), corrupt="window_start"
+    )
+
+    with pytest.raises(jsonschema.ValidationError):
+        for name, arguments in calls:
+            jsonschema.validate(arguments, schemas[name])

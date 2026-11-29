@@ -1,0 +1,322 @@
+"""What a verb's result frame holds, as `common.next_moves.FrameFacts`.
+
+`output_shape(summary)` reads a call's `VerbSummary` and states only what the frame's
+own fields settle, so `common.next_moves.valid_moves` names the moves that frame admits.
+A fact the summary cannot settle stays unknown, which leaves out the moves that fact
+guards.
+
+Counts come from what the summary states whole: `rows`, and a list of per-row entries
+only when its length equals `rows`, since the lists a digest caps (a join's matched
+keys, a filter's kept rows) never match. A distinct count of a role column comes from
+those entries' keys. The `Interval` a collapsed result carries (`summary.time`) is a
+span and names no year, so a result whose rows each carry a span (an `aggregate`
+without time grouping, a `growth`, a collapsing `rank`) states no first or last year.
+That is why a `growth` result offers no `growth` and no `rank`.
+
+A role column carries a place level mix (`place_levels_mixed`) only when the frame also
+carries its enrichment columns (`{role}_type`, `{role}_party_kind`, and so on), so a
+role with none of them cannot mix, and a role with any is left unknown.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Collection, Mapping, Sequence
+from typing import Any
+
+from common.materialisation import FrameRef
+from common.next_moves import FrameFacts, RoleFacts
+from common.place_type import role_columns
+from common.unit_refs import PERCENT_UNIT
+from dfo_frame_grammar.grammar import ComposedUnit, UnitCell
+
+from analysis_mcp.summary import (
+    AggregateFacts,
+    CompareFacts,
+    FilterFacts,
+    GrowthFacts,
+    JoinFacts,
+    KeyPairs,
+    QuotientOfFacts,
+    RankFacts,
+    ShareOfFacts,
+    SumOfFacts,
+    VerbSummary,
+)
+
+_TIME = "time_period"
+_YEAR_DIGITS = 4
+
+# The distinct values each column holds, for a column every entry names.
+type Cells = Mapping[str, frozenset[str]]
+
+
+def output_shape(summary: VerbSummary) -> FrameFacts:
+    """The facts of `summary`'s result frame that `valid_moves` reads.
+
+    A result of no rows admits no move.
+    """
+    shape = _SHAPES.get(type(summary.result))
+    if shape is None:
+        raise TypeError(f"no output shape for a {type(summary.result).__name__}")
+    return shape(_Shape(summary=summary, columns=_plain_roles(summary.role_keys)), summary.result)
+
+
+class _Shape:
+    """A summary and its role columns, with the `FrameFacts` they build."""
+
+    def __init__(self, *, summary: VerbSummary, columns: Mapping[str, bool]) -> None:
+        self.summary = summary
+        # Each role column, and whether the frame carries no enrichment column of it.
+        self.columns = columns
+
+    def facts(
+        self,
+        *,
+        cells: Cells | None = None,
+        years: Collection[str] = (),
+        unit_count: int | None,
+        composed_unit: bool | None,
+        ordinal: bool,
+        dimensionless: bool | None,
+        facets_uniform: bool | None = None,
+    ) -> FrameFacts:
+        summary = self.summary
+        cells = cells or {}
+        first, last = _first_and_last(years)
+        ordinal = ordinal or bool(summary.derived and summary.derived.get("ordinal"))
+        # A derived marker states a ratio result whatever the verb.
+        if summary.derived and summary.derived.get("dimensionless"):
+            dimensionless = True
+        return FrameFacts(
+            frame_ref=FrameRef(spec_id=summary.spec_id, content_version=summary.content_version),
+            rows=summary.rows,
+            roles=tuple(
+                RoleFacts(
+                    column=column,
+                    count=len(cells[column]) if column in cells else None,
+                    mixed_place_levels=False if plain else None,
+                )
+                for column, plain in self.columns.items()
+            ),
+            first_year=first,
+            last_year=last,
+            unit_count=unit_count,
+            composed_unit=composed_unit,
+            ordinal=ordinal,
+            dimensionless=dimensionless,
+            facets_uniform=facets_uniform,
+            stat_var_count=summary.stat_var_count,
+        )
+
+
+def _plain_roles(role_keys: Sequence[str]) -> dict[str, bool]:
+    """The role columns of `role_keys`, each with whether the frame holds none of its
+    enrichment columns (`common.place_type.role_columns`)."""
+    return {role: not enrichment for role, enrichment in role_columns(role_keys).items()}
+
+
+def _cells(entries: Sequence[KeyPairs], *, rows: int) -> Cells:
+    """The distinct values of each column in `entries`' keys. Empty unless `entries`
+    holds one entry per row and every entry names the same columns."""
+    if len(entries) != rows or not entries:
+        return {}
+    names = {column for column, _ in entries[0]}
+    if any({column for column, _ in entry} != names for entry in entries):
+        return {}
+    return {
+        column: frozenset(value for entry in entries for name, value in entry if name == column)
+        for column in names
+    }
+
+
+def _first_and_last(periods: Collection[str]) -> tuple[str | None, str | None]:
+    """The earliest and latest of `periods` when each is a calendar year."""
+    if not periods or not all(len(p) == _YEAR_DIGITS and p.isdigit() for p in periods):
+        return None, None
+    return min(periods), max(periods)
+
+
+def _percent(unit: UnitCell | None) -> bool:
+    return unit == PERCENT_UNIT
+
+
+def _composed(unit: UnitCell | None) -> bool:
+    return isinstance(unit, ComposedUnit)
+
+
+def _with_time(entries: Sequence[KeyPairs], periods: Sequence[str]) -> list[KeyPairs]:
+    """Each entry with the period of its row as a `time_period` pair."""
+    return [(*entry, (_TIME, period)) for entry, period in zip(entries, periods, strict=True)]
+
+
+def _aggregate(base: _Shape, result: AggregateFacts) -> FrameFacts:
+    rows = base.summary.rows
+    entries = [summary.group_key for summary in result.group_summaries]
+    cells = _cells(entries, rows=rows)
+    # Under time grouping every row carries its own year. Without it every row carries
+    # the one label, which names a year only when it is one.
+    years = cells.get(_TIME, frozenset())
+    if not years and result.period_label is not None:
+        years = frozenset({result.period_label})
+    return base.facts(
+        cells=cells,
+        years=years,
+        unit_count=1,
+        composed_unit=_composed(result.resolved_unit),
+        dimensionless=_percent(result.resolved_unit),
+        facets_uniform=True,
+        ordinal=False,
+    )
+
+
+def _growth(base: _Shape, result: GrowthFacts) -> FrameFacts:
+    cells = _cells([g.entity_key for g in result.entity_growths], rows=base.summary.rows)
+    # A relative rate is a ratio of values and carries no unit. An absolute change keeps
+    # the input's, composed or not. Each row is a span, so no year.
+    composed = result.change == "absolute" and _composed(result.resolved_unit)
+    return base.facts(
+        cells=cells,
+        unit_count=1,
+        composed_unit=composed,
+        dimensionless=result.change == "relative" or _percent(result.resolved_unit),
+        facets_uniform=True,
+        ordinal=False,
+    )
+
+
+def _rank(base: _Shape, result: RankFacts) -> FrameFacts:
+    rows = base.summary.rows
+    kept = result.kept_ranks
+    if result.per_period:
+        entries = _with_time([r.entity_key for r in kept], [r.time_period for r in kept])
+        years = result.periods_in_window
+    else:
+        entries = [r.entity_key for r in kept]
+        # Every row carries the one label, a year only for a window of one period.
+        years = result.periods_in_window if len(result.periods_in_window) == 1 else ()
+    return base.facts(
+        cells={c: v for c, v in _cells(entries, rows=rows).items() if c != _TIME},
+        years=years,
+        unit_count=1,
+        composed_unit=_composed(result.resolved_unit),
+        # A limited per-period rank keeps the measured values and writes no marker.
+        ordinal=result.per_period and result.limit is None,
+        dimensionless=_percent(result.resolved_unit),
+        facets_uniform=True,
+    )
+
+
+def _compare(base: _Shape, result: CompareFacts) -> FrameFacts:
+    comparisons = result.period_comparisons
+    # Years come from a result of one row per period. A keyed result has no complete list.
+    years = (
+        result.intersected_periods
+        if not base.columns and len(comparisons) == base.summary.rows
+        else ()
+    )
+    same_unit = result.left_resolved_unit == result.right_resolved_unit
+    return base.facts(
+        years=years,
+        unit_count=1 if same_unit else None,
+        composed_unit=_composed(result.left_resolved_unit) if same_unit else None,
+        dimensionless=_percent(result.left_resolved_unit) if same_unit else None,
+        ordinal=False,
+    )
+
+
+def _sum_of(base: _Shape, result: SumOfFacts) -> FrameFacts:
+    years = (
+        [s.time_period for s in result.period_sums]
+        if not base.columns and len(result.period_sums) == base.summary.rows
+        else ()
+    )
+    return base.facts(
+        years=years,
+        unit_count=1,
+        composed_unit=_composed(result.unit),
+        dimensionless=_percent(result.unit),
+        ordinal=False,
+    )
+
+
+def _share_of(base: _Shape, result: ShareOfFacts) -> FrameFacts:
+    shares = result.period_shares
+    cells = _cells(
+        _with_time([s.key for s in shares], [s.time_period for s in shares]),
+        rows=base.summary.rows,
+    )
+    # The values are per cent, one unit with no composition.
+    return base.facts(
+        cells=cells,
+        years=cells.get(_TIME, frozenset()),
+        unit_count=1,
+        composed_unit=False,
+        dimensionless=True,
+        ordinal=False,
+    )
+
+
+def _quotient_of(base: _Shape, result: QuotientOfFacts) -> FrameFacts:
+    quotients = result.period_quotients
+    cells = _cells(
+        _with_time([q.key for q in quotients], [q.time_period for q in quotients]),
+        rows=base.summary.rows,
+    )
+    return base.facts(
+        cells=cells,
+        years=cells.get(_TIME, frozenset()),
+        unit_count=1,
+        composed_unit=_composed(result.unit),
+        # A ratio of two measures is no share, yet the facts do not say it adds up.
+        dimensionless=None,
+        ordinal=False,
+    )
+
+
+def _join(base: _Shape, result: JoinFacts) -> FrameFacts:
+    # The frame holds both sides' measures, so `stat_var_count` blocks the sums, and no
+    # year or entity count is read from the summary, whose matched keys a digest caps.
+    same_unit = result.left_resolved_unit == result.right_resolved_unit
+    return base.facts(
+        unit_count=1 if same_unit else None,
+        composed_unit=_composed(result.left_resolved_unit) if same_unit else None,
+        dimensionless=_percent(result.left_resolved_unit) if same_unit else None,
+        ordinal=False,
+    )
+
+
+def _filter(base: _Shape, result: FilterFacts) -> FrameFacts:
+    units = result.units
+    if units is None:
+        return base.facts(unit_count=None, composed_unit=None, dimensionless=None, ordinal=False)
+    if not units.complete:
+        # A cut list states how many units there are, not what each one is.
+        return base.facts(
+            unit_count=units.count, composed_unit=None, dimensionless=None, ordinal=False
+        )
+    return base.facts(
+        unit_count=units.count,
+        composed_unit=any(_composed(unit) for unit in units.shown),
+        dimensionless=bool(units.shown) and all(_percent(unit) for unit in units.shown),
+        ordinal=False,
+    )
+
+
+# `facets_uniform` is True for `aggregate`, `growth` and `rank`: dfo-apis'
+# `_resolve_facets` (called from `narrow_and_resolve`) raises `FacetHeterogeneousError`
+# when the narrowed slice holds more than one provenance or measurementMethod, and these
+# verbs compute only from that slice. The two-sided verbs check each side apart, so their
+# output can mix facets, and `filter` narrows nothing. Those stay None.
+
+# Each verb's facts class and the function that reads its result frame.
+_SHAPES: Mapping[type, Callable[[_Shape, Any], FrameFacts]] = {
+    AggregateFacts: _aggregate,
+    GrowthFacts: _growth,
+    RankFacts: _rank,
+    CompareFacts: _compare,
+    SumOfFacts: _sum_of,
+    ShareOfFacts: _share_of,
+    QuotientOfFacts: _quotient_of,
+    JoinFacts: _join,
+    FilterFacts: _filter,
+}

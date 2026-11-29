@@ -1,0 +1,593 @@
+"""The `Next:` line `get_data` appends to its digest, over recorded manifests."""
+
+from __future__ import annotations
+
+import copy
+import io
+import json
+import logging
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import jsonschema
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
+import pytest
+from common import next_moves
+from common.next_moves import JevSettings
+from common.place_type import UNTYPED
+from data_mcp import get_data_tool
+from data_mcp.definition_store import StoredDefinition, canonicalize, spec_id_for
+from data_mcp.frame_materialisation import (
+    MaterialisationOutcome,
+    _read_outcome,
+    frame_from_parquet_bytes,
+    pooling_refused_by_role,
+)
+from data_mcp.manifest import Manifest
+from fastmcp.client.client import CallToolResult
+
+from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
+from .test_client import text_of
+from .test_get_data_tool import _call_get_data, _StubStore, mint_pair
+
+_FIXTURES = Path(__file__).parent / "fixtures"
+_COMPOSITE = json.loads((_FIXTURES / "mint_composite_kenya_education.json").read_text())
+_EVERY_PARTY = json.loads((_FIXTURES / "mint_crs_health_every_party.json").read_text())
+
+_MANIFESTS: dict[str, dict[str, Any]] = {
+    "kenya-education-composite": _COMPOSITE,
+    "crs-health-every-party": _EVERY_PARTY["kinds"]["manifest"],
+}
+
+
+_KINDS_FRAME = (_FIXTURES / "mint_crs_health_every_party_kinds.parquet").read_bytes()
+
+
+def _parquet(table: pa.Table) -> bytes:
+    out = io.BytesIO()
+    pq.write_table(table, out)
+    return out.getvalue()
+
+
+def _kenya_frame() -> bytes:
+    """No frame is recorded for the Kenya mint, so this one states what reading it would:
+    the manifest's 36 rows, its 18 series over 2020 and 2021, one provider, one
+    recipient, and the composite's one provenance and unit."""
+    rows = _COMPOSITE["coverage"]["rows"]
+    series = _COMPOSITE["series_count"]
+    return _parquet(
+        pa.table(
+            {
+                "stat_var": [f"dcid:Member{at % series}" for at in range(rows)],
+                "financingProvider": ["dac/donors"] * rows,
+                "financingRecipient": ["country/KEN"] * rows,
+                "time_period": ["2020"] * series + ["2021"] * (rows - series),
+                "value": [1.0] * rows,
+                "unit": ["USD"] * rows,
+                "measurementMethod": pa.nulls(rows, pa.string()),
+                "provenance": ["provenance/ONEBilateralAndImputedMultilateral"] * rows,
+                "status": pa.nulls(rows, pa.string()),
+            }
+        )
+    )
+
+
+_FRAMES = {
+    _COMPOSITE["definition"]["spec_id"]: _kenya_frame(),
+    _EVERY_PARTY["kinds"]["manifest"]["definition"]["spec_id"]: _KINDS_FRAME,
+}
+
+
+def _outcome_for(
+    manifest: Manifest, frame_bytes: bytes, *, degraded: bool = False
+) -> MaterialisationOutcome:
+    """What reading `frame_bytes` gives, registered or degraded at the store write."""
+    frame = frame_from_parquet_bytes(frame_bytes)
+    outcome = _read_outcome(
+        frame,
+        ref=mint_pair(manifest),
+        attempts=1,
+        degraded_reason="store_write" if degraded else None,
+    )
+    return replace(outcome, frame_ref=mint_pair(manifest))
+
+
+def _materialising(frame_bytes: bytes | None = None, *, degraded: bool = False) -> Any:
+    """`materialise_and_register` reading `frame_bytes`, else the recorded frame of the
+    manifest's spec."""
+
+    async def materialise(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
+        held = _FRAMES[manifest.definition.spec_id] if frame_bytes is None else frame_bytes
+        return _outcome_for(manifest, held, degraded=degraded)
+
+    return materialise
+
+
+@pytest.fixture(autouse=True)
+def _stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising())
+
+
+async def _get_data(manifest: Mapping[str, Any], **arguments: object) -> CallToolResult:
+    """`get_data` against a mint answering `manifest`, a recorded one."""
+    identity = manifest["definition"]["identity"]
+    canonical_bytes = canonicalize(identity)
+    stored = StoredDefinition(
+        spec_id=manifest["definition"]["spec_id"], schema_version=1, canonical_bytes=canonical_bytes
+    )
+    assert spec_id_for(canonical_bytes) == stored.spec_id
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/datasets":
+            return httpx2.Response(200, json=copy.deepcopy(dict(manifest)))
+        return httpx2.Response(404, json={})
+
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": stored.spec_id, **arguments}
+    )
+    assert result.is_error is False, result.structured_content
+    return result
+
+
+# The line each recorded frame ends with, `{ref}` standing for its frame reference as the
+# digest names it. The Kenya frame holds one provider and one recipient, so no role ranks,
+# and 18 StatVars, so nothing sums or grows. The every-party frame holds 3 providers and
+# 43 recipients in one year and one unit. Two roles vary, so no rank is a complete call,
+# and an aggregate is only named.
+_EXPECTED = {
+    "kenya-education-composite": "Next: compare, filter, write_component",
+    "crs-health-every-party": "Next: aggregate, compare, share_of, filter, write_component",
+}
+
+
+@pytest.mark.parametrize("name", list(_MANIFESTS))
+async def test_a_get_data_digest_ends_with_the_tier_one_line_of_its_frame(name: str) -> None:
+    result = await _get_data(_MANIFESTS[name])
+
+    assert result.structured_content is not None
+    ref = json.dumps(result.structured_content["frame_ref"], separators=(",", ":"))
+    assert text_of(result).endswith("\n\n" + _EXPECTED[name].format(ref=ref))
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\n\t"])
+async def test_a_blank_goal_gives_the_frame_and_digest_an_absent_goal_does(blank: str) -> None:
+    manifest = _MANIFESTS["kenya-education-composite"]
+    absent = await _get_data(manifest)
+    blanked = await _get_data(manifest, goal=blank)
+
+    assert text_of(blanked) == text_of(absent)
+    assert blanked.structured_content == absent.structured_content
+
+
+async def test_a_goal_reorders_the_line_and_appears_nowhere_in_the_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manifest = _MANIFESTS["crs-health-every-party"]
+    goal = "which donor-xyzzy gave the most"
+    questions: list[dict[str, Any]] = []
+
+    def jev(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        questions.append(body)
+        # Score `filter` above every other move.
+        return httpx2.Response(
+            200,
+            json={
+                "answers": {
+                    verb: {"noul": 0.9 if verb == "filter" else 0.1} for verb in body["questions"]
+                }
+            },
+        )
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(jev))
+    monkeypatch.setattr(next_moves, "_shared_client", lambda: client)
+    monkeypatch.setattr(
+        get_data_tool, "jev_settings", lambda: JevSettings(dfo_jev_api_key="test-key")
+    )
+    plain = await _get_data(manifest)
+    asked = await _get_data(manifest, goal=goal)
+
+    assert len(questions) == 1
+    assert questions[0]["state"]["user_question"] == goal
+    assert goal not in text_of(asked)
+    assert goal not in json.dumps(asked.structured_content)
+    assert goal not in questions[0]["state"]["frame_digest"]
+    body, line = text_of(asked).rsplit("\n\n", 1)
+    assert body == text_of(plain).rsplit("\n\n", 1)[0]
+    assert line == "Next: filter, aggregate, compare, share_of, write_component"
+    assert asked.structured_content == plain.structured_content
+
+
+def _with_recipient_kind(kind: str) -> bytes:
+    """The recorded kinds frame with one recipient's kind cell replaced by `kind`."""
+    table = pq.read_table(io.BytesIO(_KINDS_FRAME))
+    column = "financingRecipient_party_kind"
+    cells = table.column(column).to_pylist()
+    cells[0] = kind
+    out = io.BytesIO()
+    pq.write_table(
+        table.set_column(table.schema.get_field_index(column), column, pa.array(cells)), out
+    )
+    return out.getvalue()
+
+
+async def test_recipients_mixing_countries_and_regions_pool_by_their_party_kind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The recorded frame's 43 recipients are countries and DAC regional residuals, each
+    # with a kind, so the verb layer pools them and the line offers share_of.
+    monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising(_KINDS_FRAME))
+
+    text = text_of(await _get_data(_EVERY_PARTY["kinds"]["manifest"]))
+
+    line = text.rsplit("\n\n", 1)[1]
+    assert line == "Next: aggregate, compare, share_of, filter, write_component"
+
+
+async def test_a_recipient_with_no_kind_blocks_the_calls_that_pool_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        get_data_tool,
+        "materialise_and_register",
+        _materialising(_with_recipient_kind(UNTYPED)),
+    )
+
+    text = text_of(await _get_data(_EVERY_PARTY["kinds"]["manifest"]))
+
+    line = text.rsplit("\n\n", 1)[1]
+    assert line == "Next: aggregate, compare, filter, write_component"
+
+
+@pytest.mark.parametrize(
+    ("types", "refused"),
+    [
+        (["Country", "Country,Place"], False),
+        (["Country", "UNGeoRegion"], True),
+        (["Country", UNTYPED], True),
+    ],
+    ids=["countries", "country-and-region", "untyped-place"],
+)
+def test_a_place_role_is_refused_when_its_places_share_no_level(
+    types: list[str], refused: bool
+) -> None:
+    table = pa.table(
+        {
+            "stat_var": ["dcid:Population"] * 2,
+            "observationAbout": ["country/KEN", "wikidataId/Q1"],
+            "observationAbout_type": types,
+            "time_period": ["2024", "2024"],
+            "value": [1.0, 2.0],
+        }
+    )
+
+    assert pooling_refused_by_role(table) == {"observationAbout": refused}
+
+
+def _every_party_over(
+    years: Sequence[int],
+    *,
+    served: Sequence[int] | None = None,
+    unit: str = "CurrencyUSD",
+    provider: str | None = None,
+    held_back: Sequence[Mapping[str, Any]] = (),
+    incomplete_after: Sequence[Mapping[str, Any]] = (),
+) -> tuple[dict[str, Any], bytes]:
+    """The recorded every-party mint and its kinds frame, its rows repeated for each of
+    `served` (all of `years` when `None`) in `unit`, kept to `provider` when one is
+    named, and the manifest's coverage counting that frame over a window of `years`."""
+    table = pq.read_table(io.BytesIO(_KINDS_FRAME))
+    if provider is not None:
+        table = table.filter(pc.equal(table.column("financingProvider"), provider))
+    table = table.set_column(
+        table.schema.get_field_index("unit"), "unit", pa.array([unit] * table.num_rows)
+    )
+    served = list(years if served is None else served)
+    column = table.schema.get_field_index("time_period")
+    table = pa.concat_tables(
+        table.set_column(column, "time_period", pa.array([str(year)] * table.num_rows))
+        for year in served
+    )
+    manifest = copy.deepcopy(_EVERY_PARTY["kinds"]["manifest"])
+    coverage = manifest["coverage"]
+    coverage["rows"] = table.num_rows
+    counts = {
+        "financingProvider": len(table.column("financingProvider").unique()),
+        "financingRecipient": len(table.column("financingRecipient").unique()),
+        "years": len(served),
+    }
+    for dimension in coverage["dimensions"]:
+        dimension["count"] = counts[dimension["label"]]
+    coverage["window"] = {**coverage["window"], "start_year": years[0], "end_year": years[-1]}
+    coverage["held_back"] = list(held_back)
+    manifest["incomplete_after"] = list(incomplete_after)
+    for facet in manifest["trace"]["facets"]:
+        if facet["axis"] == "unit":
+            facet["ref"] = unit
+    return manifest, _parquet(table)
+
+
+async def _line_of(
+    monkeypatch: pytest.MonkeyPatch, manifest: Mapping[str, Any], frame: bytes
+) -> str:
+    monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising(frame))
+    text = text_of(await _get_data(manifest))
+    return text.rsplit("\n\n", 1)[1]
+
+
+async def test_a_multi_year_frame_with_enrichment_columns_offers_growth(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The kind, class and whole columns are no roles, so every role count is known.
+    manifest, frame = _every_party_over([2023, 2024, 2025])
+
+    line = await _line_of(monkeypatch, manifest, frame)
+
+    assert (
+        "growth(frame_ref=" in line
+        and 'window_start="2023", window_end="2025", '
+        'entity_by=["financingProvider","financingRecipient"])'
+        in line
+    )
+
+
+@pytest.mark.parametrize(
+    ("unit", "expected"),
+    [
+        (
+            "CurrencyUSD",
+            'rank_by=["financingRecipient"], aggregation="sum", window_start="2025",'
+            ' window_end="2025", limit=10)'
+            " · also: aggregate, compare, share_of, filter, write_component",
+        ),
+        (
+            "Percent",
+            'rank_by=["financingRecipient"], aggregation="sum", window_start="2025",'
+            ' window_end="2025", limit=10) · also: compare, filter, write_component',
+        ),
+    ],
+    ids=["usd", "percent"],
+)
+async def test_a_percent_frame_offers_no_sum_or_share_of_it(
+    monkeypatch: pytest.MonkeyPatch, unit: str, expected: str
+) -> None:
+    # Austria's 35 recipients in 2025. The dollar frame names an aggregate, and a sum or
+    # share of shares means nothing.
+    manifest, frame = _every_party_over([2025], unit=unit, provider="country/AUT")
+
+    monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising(frame))
+    result = await _get_data(manifest)
+
+    assert result.structured_content is not None
+    ref = json.dumps(result.structured_content["frame_ref"], separators=(",", ":"))
+    line = text_of(result).rsplit("\n\n", 1)[1]
+    assert line == f"Next: rank(frame_ref={ref}, " + expected.format(ref=ref)
+
+
+_CRS_PARTIAL_2025 = {
+    "kind": "partial",
+    "source": "dfo/crs",
+    "source_name": "OECD CRS",
+    "start_year": 2025,
+    "end_year": 2025,
+}
+_WEO_PROJECTED = {
+    "kind": "projected",
+    "served": True,
+    "source": "dfo/weo",
+    "source_name": "IMF WEO",
+    "start_year": 2026,
+    "end_year": 2027,
+}
+
+
+@pytest.mark.parametrize(
+    ("years", "served", "held_back", "incomplete_after", "last"),
+    [
+        ([2023, 2024, 2025], [2023, 2024], [_CRS_PARTIAL_2025], [], "2024"),
+        ([2023, 2024, 2025], None, [{**_CRS_PARTIAL_2025, "served": True}], [], "2024"),
+        ([2023, 2024, 2025, 2026, 2027], None, [_WEO_PROJECTED], [], "2025"),
+        (
+            [2023, 2024, 2025, 2026, 2027],
+            None,
+            [],
+            [{"status": "projected", "partial_period": "2026"}],
+            "2025",
+        ),
+    ],
+    ids=[
+        "partial-held-back",
+        "partial-served",
+        "projected-held-back-run",
+        "projected-incomplete-after",
+    ],
+)
+async def test_rank_and_growth_end_in_the_last_complete_served_year(
+    monkeypatch: pytest.MonkeyPatch,
+    years: list[int],
+    served: list[int] | None,
+    held_back: list[dict[str, Any]],
+    incomplete_after: list[dict[str, Any]],
+    last: str,
+) -> None:
+    manifest, frame = _every_party_over(
+        years,
+        provider="country/AUT",
+        served=served,
+        held_back=held_back,
+        incomplete_after=incomplete_after,
+    )
+
+    line = await _line_of(monkeypatch, manifest, frame)
+
+    assert f'window_start="{last}", window_end="{last}", limit=10)' in line
+    assert "growth(frame_ref=" in line and f'window_start="2023", window_end="{last}"' in line
+
+
+async def test_a_sub_annual_frame_names_no_year(monkeypatch: pytest.MonkeyPatch) -> None:
+    manifest, frame = _every_party_over([2025])
+    table = pq.read_table(io.BytesIO(frame))
+    column = table.schema.get_field_index("time_period")
+    monthly = _parquet(
+        table.set_column(column, "time_period", pa.array(["2025-03"] * table.num_rows))
+    )
+
+    line = await _line_of(monkeypatch, manifest, monthly)
+
+    assert "rank(" not in line and "window_" not in line
+
+
+async def test_a_degraded_frame_gets_no_next_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        get_data_tool, "materialise_and_register", _materialising(_KINDS_FRAME, degraded=True)
+    )
+
+    text = text_of(await _get_data(_EVERY_PARTY["kinds"]["manifest"]))
+
+    assert "Next: " not in text
+
+
+async def test_a_fault_building_the_line_leaves_the_call_answering_without_it(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    manifest = _EVERY_PARTY["kinds"]["manifest"]
+    plain = await _get_data(manifest)
+
+    def broken(**_: object) -> None:
+        raise TypeError("facts")
+
+    monkeypatch.setattr(get_data_tool, "frame_facts", broken)
+    with caplog.at_level(logging.WARNING, logger=get_data_tool.logger.name):
+        faulted = await _get_data(manifest)
+
+    assert text_of(faulted) == text_of(plain).rsplit("\n\n", 1)[0]
+    assert faulted.structured_content == plain.structured_content
+    warnings = [r for r in caplog.records if "no Next line" in r.getMessage()]
+    assert len(warnings) == 1 and warnings[0].levelno == logging.WARNING
+
+
+async def test_a_frame_of_two_provenances_offers_no_sum_rank_or_growth(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manifest, frame = _every_party_over([2024, 2025])
+    table = pq.read_table(io.BytesIO(frame))
+    cells = table.column("provenance").to_pylist()
+    cells[0] = "provenance/Other"
+    column = table.schema.get_field_index("provenance")
+    mixed = _parquet(table.set_column(column, "provenance", pa.array(cells)))
+
+    line = await _line_of(monkeypatch, manifest, mixed)
+
+    assert line == "Next: compare, filter, write_component"
+
+
+# The tool schemas the rendered calls run against. These are analysis-mcp's pinned
+# definitions, which its `test_server` holds equal to what the server registers.
+_ANALYSIS_TOOL_SCHEMAS = json.loads(
+    (
+        Path(__file__).resolve().parents[2]
+        / "analysis-mcp"
+        / "tests"
+        / "fixtures"
+        / "tool_schemas.json"
+    ).read_text()
+)
+
+
+async def _tool_schemas() -> dict[str, Mapping[str, Any]]:
+    """Each rendered call's input schema, as analysis-mcp pins it."""
+    return {name: tool["inputSchema"] for name, tool in _ANALYSIS_TOOL_SCHEMAS.items()}
+
+
+def _complete_calls(line: str) -> list[tuple[str, dict[str, Any]]]:
+    """Each complete call of a `Next:` line as its tool name and JSON arguments."""
+    decoder = json.JSONDecoder()
+    calls: list[tuple[str, dict[str, Any]]] = []
+    for part in line.removeprefix("Next: ").split(" · "):
+        opened = re.match(r"(\w+)\(", part)
+        if opened is None:
+            continue
+        arguments: dict[str, Any] = {}
+        at = opened.end()
+        while part[at] != ")":
+            name, equals, _ = part[at:].partition("=")
+            assert equals and name.isidentifier(), part
+            value, end = decoder.raw_decode(part, at + len(name) + 1)
+            arguments[name] = value
+            at = end + 2 if part[end] == "," else end
+        calls.append((opened.group(1), arguments))
+    return calls
+
+
+def _recorded_inputs() -> dict[str, tuple[Mapping[str, Any], bytes | None]]:
+    """Every recorded manifest, each with the frame it is read with (`None` for the
+    frame recorded under its spec), and the every-party variants the tests above use."""
+    inputs: dict[str, tuple[Mapping[str, Any], bytes | None]] = {
+        name: (manifest, None) for name, manifest in _MANIFESTS.items()
+    }
+    inputs["every-party-kinds-frame"] = (_EVERY_PARTY["kinds"]["manifest"], _KINDS_FRAME)
+    inputs["every-party-three-years"] = _every_party_over([2023, 2024, 2025])
+    inputs["austria-one-year"] = _every_party_over([2025], provider="country/AUT")
+    inputs["austria-percent"] = _every_party_over([2025], provider="country/AUT", unit="Percent")
+    return inputs
+
+
+async def _facts_of(
+    monkeypatch: pytest.MonkeyPatch, manifest: Mapping[str, Any], frame: bytes | None
+) -> list[Any]:
+    """The `FrameFacts` `get_data` builds for `manifest` read with `frame`."""
+    built: list[Any] = []
+    build = get_data_tool.frame_facts
+
+    def capture(**arguments: Any) -> Any:
+        built.append(build(**arguments))
+        return built[-1]
+
+    monkeypatch.setattr(get_data_tool, "frame_facts", capture)
+    if frame is not None:
+        monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising(frame))
+    await _get_data(manifest)
+    return built
+
+
+async def _rendered_calls(
+    monkeypatch: pytest.MonkeyPatch, *, corrupt: str | None = None
+) -> list[tuple[str, dict[str, Any]]]:
+    calls: list[tuple[str, dict[str, Any]]] = []
+    for manifest, frame in _recorded_inputs().values():
+        for facts in await _facts_of(monkeypatch, manifest, frame):
+            line = next_moves.tier_one_line(next_moves.valid_moves(facts))
+            assert line is not None
+            if corrupt:
+                line = line.replace(corrupt, "window_begin")
+            calls.extend(_complete_calls(line))
+    return calls
+
+
+async def test_every_complete_call_over_the_recorded_frames_validates_against_its_tool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = await _rendered_calls(monkeypatch)
+    schemas = await _tool_schemas()
+
+    assert {name for name, _ in calls} >= {"rank", "growth"}
+    assert "aggregate" not in {name for name, _ in calls}
+    for name, arguments in calls:
+        jsonschema.validate(arguments, schemas[name])
+
+
+async def test_a_recorded_call_naming_an_unknown_argument_fails_its_tool_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = await _rendered_calls(monkeypatch, corrupt="window_start")
+    schemas = await _tool_schemas()
+
+    with pytest.raises(jsonschema.ValidationError):
+        for name, arguments in calls:
+            jsonschema.validate(arguments, schemas[name])

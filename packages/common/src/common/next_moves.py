@@ -1,0 +1,472 @@
+"""The `Next:` line data-mcp and analysis-mcp append to a frame's digest.
+
+One module builds the moves for both services, so the two digests cannot disagree
+about which moves a frame admits or how each one is written.
+
+`valid_moves(facts)` takes what a service knows about the frame it just produced
+(`FrameFacts`) and returns the moves the verb layer would run on it, in the tier-one
+order: the complete calls `rank` and `growth`, then the verbs offered
+by name in catalogue order (`aggregate`, `compare`, `share_of`, `join`, `filter`), then
+`write_component` by name. A move is a complete call only when
+the facts fill every argument it needs; the rest carry no arguments and are named
+after `also:`. A move whose validity the facts cannot establish is left out.
+
+`tier_one_line(moves)` renders the line from that order: up to three complete calls,
+then `also:` and every other move by name. `next_line(moves, goal=..., body=...)`
+asks Jev to reorder the moves for the user's `goal` first, within `JEV_TIMEOUT_S`,
+and falls back to the tier-one line when the goal is blank, no key is set
+(`DFO_JEV_API_KEY`), or Jev errors, answers malformed, or runs out of time. Either
+way the set of moves is the same and only their order differs. The goal text is sent to
+Jev and written nowhere else, logs included. The logs name the two orders tier one
+(the fixed order) and tier two (Jev's order). Jev scores each move as a noul, its
+probability that the move answers the goal.
+
+Every call renders as `verb(name=<JSON>, ...)`, each value compact JSON, so a
+caller can parse a call back into the arguments it sends.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import math
+import time
+import weakref
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from functools import cache
+from typing import Literal
+
+import httpx2
+from pydantic import SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from common.logging import JSON_FIELDS
+from common.materialisation import FrameRef
+
+logger = logging.getLogger(__name__)
+
+# How the line begins. Studio's hand-back drops lines starting with it.
+NEXT_LINE_PREFIX = "Next: "
+# The message of the one log line `next_line` writes per call.
+NEXT_LINE_LOG = "next_line"
+
+# A goal longer than this is cut to it before Jev reads it.
+GOAL_MAX_CHARS = 300
+JEV_TIMEOUT_S = 0.4
+JEV_URL = "https://api.typesafe.ai/v1/systemone"
+# A versioned id, so the order a line takes stays the one the paired eval measured.
+JEV_MODEL = "jev-1.14.0"
+_USER_AGENT = "dfo-ai-next-moves/1"
+
+# The most complete calls one line renders.
+MAX_CALLS = 3
+# The rank call's `limit`.
+RANK_LIMIT = 10
+
+_SEPARATOR = " · "
+_YEAR_DIGITS = 4
+
+# The order of the public tool list, which the moves offered by name follow.
+_CATALOGUE = ("aggregate", "compare", "growth", "rank", "share_of", "join", "filter")
+_CHART = "write_component"
+
+# What each verb does, as Jev reads it in the question about that verb.
+_DESCRIPTIONS = {
+    "filter": "keep only rows matching entity, time or value conditions",
+    "aggregate": (
+        "sum, mean, min, max or count over groups or the whole frame, "
+        "for example the total from all donors"
+    ),
+    "rank": "order entities by a value over a window and keep the top or bottom few",
+    "share_of": "express each entity as a share of a whole",
+    "growth": "change or growth rate between two periods for each entity",
+    "compare": "set two entities or two periods side by side with their differences",
+    "join": "combine this frame with a second frame on shared keys, for example ODA with GDP",
+    _CHART: (
+        "draw this frame as a chart or table (trend line, ranked bar, table, headline figure)"
+    ),
+}
+
+type Fallback = Literal["no_goal", "no_key", "one_move", "timeout", "error", "malformed"]
+
+
+class JevSettings(BaseSettings):
+    """The Jev key, from `DFO_JEV_API_KEY`. Unset or blank means tier one only."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=False)
+
+    dfo_jev_api_key: SecretStr | None = None
+
+    @field_validator("dfo_jev_api_key", mode="before")
+    @classmethod
+    def _blank_key_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+
+@cache
+def jev_settings() -> JevSettings:
+    """The process's `JevSettings`, read once."""
+    return JevSettings()
+
+
+@dataclass(frozen=True, kw_only=True)
+class RoleFacts:
+    """One role column of a frame.
+
+    Attributes:
+        column: The column name a verb argument names, such as `financingProvider`.
+        count: How many distinct values the frame holds in the column, from a complete
+            count. `None` when only a capped or partial count is known.
+        mixed_place_levels: Whether the column's places sit at several levels
+            (`place_levels_mixed`). `None` when unknown, which blocks the verbs that
+            refusal guards.
+    """
+
+    column: str
+    count: int | None
+    mixed_place_levels: bool | None = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class FrameFacts:
+    """What a service knows about the frame its call produced.
+
+    Attributes:
+        frame_ref: The frame's `{spec_id, content_version}` pair.
+        rows: The frame's row count. A frame of no rows admits no move.
+        roles: Every role column of the frame, in the frame's column order. The first
+            with more than one value is the one `rank` ranks.
+        first_year: The earliest calendar year the rows hold, as four digits. `None`
+            when the rows carry spans (an aggregate, growth or collapsed rank result),
+            a finer grain, or an unknown period.
+        last_year: The latest calendar year, under the same rule as `first_year`.
+        unit_count: How many distinct units the values carry.
+        stat_var_count: How many distinct StatVars the rows carry.
+        composed_unit: Whether the values carry a composed unit, as a quotient result
+            does (`composed_unit_sum_unsupported`).
+        ordinal: Whether the values are rank positions, as a per-period rank result's
+            are (`derived_input_ordinal`).
+        dimensionless: Whether the values are shares, as a share result's per-cent
+            values are.
+        facets_uniform: Whether every row shares one provenance and one
+            measurementMethod (`facet_heterogeneous`).
+        second_frame: Whether a second frame is at hand to join with.
+
+    Every fact that guards a move has no default: a caller that cannot establish one
+    passes `None`, which blocks the moves it guards.
+    """
+
+    frame_ref: FrameRef
+    rows: int
+    roles: tuple[RoleFacts, ...] = ()
+    first_year: str | None = None
+    last_year: str | None = None
+    unit_count: int | None
+    stat_var_count: int | None
+    composed_unit: bool | None
+    ordinal: bool | None
+    dimensionless: bool | None
+    facets_uniform: bool | None
+    second_frame: bool = False
+
+
+@dataclass(frozen=True)
+class Move:
+    """One move on a frame: a verb, and its arguments when the facts fill them all.
+
+    Attributes:
+        verb: The public tool name.
+        arguments: The call's arguments in the order they render. `None` for a move
+            offered by name only.
+    """
+
+    verb: str
+    arguments: Mapping[str, object] | None = field(default=None, compare=False)
+
+    @property
+    def complete(self) -> bool:
+        return self.arguments is not None
+
+    def render(self) -> str:
+        """The call as `verb(name=<JSON>, ...)`, or the bare verb for a named move."""
+        if self.arguments is None:
+            return self.verb
+        args = ", ".join(f"{name}={_json(value)}" for name, value in self.arguments.items())
+        return f"{self.verb}({args})"
+
+
+def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
+    """The moves the verb layer runs on the frame `facts` describe, in tier-one order.
+
+    Validity: `rank` needs a role with more than one value,
+    `aggregate` a role with more than one value or a frame of more than one period,
+    `growth` more than one year, `compare` either, `join` a second frame; `filter`,
+    `share_of` and `write_component` need only rows. On top of that the verb-layer
+    refusals apply: mixed place levels block `rank` and `share_of`; a composed unit
+    blocks the sums (`rank`, `aggregate`) and `share_of`; rank positions block `rank`,
+    `aggregate` and `share_of`, and `growth` runs on them as `change="absolute"`; more
+    than one unit blocks `rank`, `growth`, `aggregate` and `share_of`, and so do more
+    than one StatVar and more than one facet, since each would sum or compare
+    different measures; shares block `aggregate` and `share_of`, since a sum or share
+    of shares means nothing, and `growth` runs on them as `change="absolute"`. A fact
+    left unknown blocks what it guards.
+
+    No complete call sums. `rank` is a complete call only when its ranked role is the
+    only role with more than one value and every role count is known: each entity
+    then holds one row a year, and the rank's `aggregation="sum"` adds nothing.
+    `aggregate` is only named, since its sum would add rows across entities or
+    periods.
+    """
+    if facts.rows <= 0:
+        return ()
+    ref = facts.frame_ref.model_dump(mode="json")
+    plural = [role for role in facts.roles if role.count is not None and role.count > 1]
+    counts_known = all(role.count is not None for role in facts.roles)
+    first, last = _year(facts.first_year), _year(facts.last_year)
+    multi_period = first is not None and last is not None and first < last
+    # One measure in one unit: what summing or comparing values across rows needs.
+    one_unit = facts.unit_count == 1 and facts.stat_var_count == 1 and facts.facets_uniform is True
+    # One place alone passes whatever its level, so a role of one value never mixes.
+    mixed = [r for r in facts.roles if r.mixed_place_levels is not False and r.count != 1]
+    ordinal = facts.ordinal is not False
+    summable = one_unit and facts.composed_unit is False and not ordinal
+    shares = facts.dimensionless is not False
+
+    complete: list[Move] = []
+    named: dict[str, Move] = {}
+    # The rank's sum must add nothing: each entity holds one row a year, which holds
+    # when the ranked role is the only one known to vary.
+    rank_sums_nothing = len(plural) == 1 and counts_known
+    if rank_sums_nothing and summable and not mixed and last is not None:
+        complete.append(
+            Move(
+                "rank",
+                {
+                    "frame_ref": ref,
+                    "rank_by": [plural[0].column],
+                    "aggregation": "sum",
+                    "window_start": last,
+                    "window_end": last,
+                    "limit": RANK_LIMIT,
+                },
+            )
+        )
+    if multi_period and one_unit and counts_known:
+        arguments: dict[str, object] = {
+            "frame_ref": ref,
+            "window_start": first,
+            "window_end": last,
+        }
+        if plural:
+            arguments["entity_by"] = [role.column for role in plural]
+        if ordinal or shares:
+            arguments["change"] = "absolute"
+        complete.append(Move("growth", arguments))
+    # An aggregate is only named. Its sum would add rows across entities or periods, and
+    # the facts do not say the measure adds up.
+    if (plural or multi_period) and summable and not shares:
+        named["aggregate"] = Move("aggregate")
+    named[_CHART] = Move(_CHART)
+    if plural or multi_period:
+        named["compare"] = Move("compare")
+    if summable and not shares and not mixed:
+        named["share_of"] = Move("share_of")
+    if facts.second_frame:
+        named["join"] = Move("join")
+    named["filter"] = Move("filter")
+    return (*complete, *(named[verb] for verb in (*_CATALOGUE, _CHART) if verb in named))
+
+
+def tier_one_line(moves: Sequence[Move]) -> str | None:
+    """The `Next:` line over `moves` in their given order: the first `MAX_CALLS`
+    complete calls, then `also:` and every other move by name. `None` when there
+    are no moves."""
+    if not moves:
+        return None
+    calls = [move for move in moves if move.complete][:MAX_CALLS]
+    rest = [move.verb for move in moves if move not in calls]
+    parts = [move.render() for move in calls]
+    if rest:
+        parts.append(f"also: {', '.join(rest)}" if calls else ", ".join(rest))
+    return NEXT_LINE_PREFIX + _SEPARATOR.join(parts)
+
+
+def normalise_goal(goal: str | None) -> str | None:
+    """`goal` stripped and cut to `GOAL_MAX_CHARS`; `None` when absent or blank."""
+    if goal is None:
+        return None
+    goal = goal.strip()[:GOAL_MAX_CHARS].strip()
+    return goal or None
+
+
+async def next_line(
+    moves: Sequence[Move],
+    *,
+    goal: str | None,
+    body: str,
+    tool: str,
+    client: httpx2.AsyncClient | None = None,
+    settings: JevSettings | None = None,
+    timeout_s: float = JEV_TIMEOUT_S,
+) -> str | None:
+    """The `Next:` line for `moves`, ordered by Jev for `goal` when it can be.
+
+    Every Jev failure gives `tier_one_line(moves)`. Writes one `NEXT_LINE_LOG` line
+    with `tool`, whether a goal came and its length, the tier that rendered, the
+    reason when that was tier one, Jev's latency, and on tier two the highest score
+    Jev gave a move.
+
+    Args:
+        moves: `valid_moves`' answer for the frame.
+        goal: The caller's `goal` argument, as sent.
+        body: The digest the line follows, which Jev reads as the frame.
+        tool: The tool the line belongs to, for the log.
+        client: The client Jev is called through; the process's shared one when
+            `None`.
+        settings: Where the Jev key comes from; `jev_settings()` when `None`.
+        timeout_s: How long Jev may take, request and answer together.
+
+    Returns:
+        The line, or `None` when there are no moves.
+    """
+    question = normalise_goal(goal)
+    key = (settings or jev_settings()).dfo_jev_api_key
+    fallback: Fallback | None = None
+    error: str | None = None
+    status: int | None = None
+    jev_ms: float | None = None
+    top_score: float | None = None
+    ordered: Sequence[Move] = moves
+    if question is None:
+        fallback = "no_goal"
+    elif key is None:
+        fallback = "no_key"
+    elif len(moves) < 2:
+        fallback = "one_move"
+    else:
+        started = time.monotonic()
+        try:
+            async with asyncio.timeout(timeout_s):
+                scores = await _jev_scores(
+                    client or _shared_client(),
+                    key=key.get_secret_value(),
+                    request=jev_request(moves, question=question, body=body),
+                    verbs=[move.verb for move in moves],
+                    timeout_s=timeout_s,
+                )
+        except (TimeoutError, httpx2.TimeoutException):
+            fallback = "timeout"
+        except _MalformedAnswerError:
+            fallback = "malformed"
+        except httpx2.HTTPStatusError as exc:
+            fallback, error = "error", type(exc).__name__
+            status = exc.response.status_code
+        # The line is advice on a call that already succeeded, so any exception from
+        # Jev gives tier one and reaches no caller.
+        except Exception as exc:
+            fallback, error = "error", type(exc).__name__
+        else:
+            ordered = sorted(moves, key=lambda move: -scores[move.verb])
+            top_score = round(max(scores.values()), 3)
+        jev_ms = round((time.monotonic() - started) * 1000, 1)
+    fields: dict[str, object] = {
+        "tool": tool,
+        "goal_present": question is not None,
+        "goal_chars": 0 if goal is None else len(goal.strip()),
+        "tier": 1 if fallback else 2,
+        "fallback": fallback,
+        "jev_ms": jev_ms,
+        "moves": len(moves),
+        "top_score": top_score,
+    }
+    if error is not None:
+        fields["error"] = error
+    if status is not None:
+        fields["status"] = status
+    logger.info(NEXT_LINE_LOG, extra={JSON_FIELDS: fields})
+    return tier_one_line(ordered)
+
+
+def jev_request(moves: Sequence[Move], *, question: str, body: str) -> dict[str, object]:
+    """The Jev body: one noul question per move, the user's question and the digest
+    as state."""
+    return {
+        "model": JEV_MODEL,
+        "state": {"user_question": question, "frame_digest": body},
+        "questions": {
+            move.verb: {
+                "type": "noul",
+                "instructions": (
+                    f"Is `{move.verb}` ({_DESCRIPTIONS[move.verb]}) one of the most useful "
+                    "next operations to run on this frame to answer the user's question?"
+                ),
+                "criteria": {
+                    "true": (
+                        "The user's wording asks for it, or it is the natural next step "
+                        "toward the answer."
+                    ),
+                    "false": (
+                        "It does not help answer this question, or the frame cannot support it."
+                    ),
+                },
+            }
+            for move in moves
+        },
+    }
+
+
+class _MalformedAnswerError(Exception):
+    """Jev answered without a score for every move."""
+
+
+async def _jev_scores(
+    client: httpx2.AsyncClient,
+    *,
+    key: str,
+    request: dict[str, object],
+    verbs: Sequence[str],
+    timeout_s: float,
+) -> dict[str, float]:
+    response = await client.post(
+        JEV_URL,
+        json=request,
+        headers={"Authorization": f"Bearer {key}", "User-Agent": _USER_AGENT},
+        timeout=timeout_s,
+    )
+    response.raise_for_status()
+    try:
+        answers = response.json()["answers"]
+        scores = {verb: float(answers[verb]["noul"]) for verb in verbs}
+    except (ValueError, KeyError, TypeError) as exc:
+        raise _MalformedAnswerError from exc
+    if not all(math.isfinite(score) for score in scores.values()):
+        raise _MalformedAnswerError
+    return scores
+
+
+# Keyed weakly, so a closed loop's client goes with the loop.
+_clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx2.AsyncClient] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _shared_client() -> httpx2.AsyncClient:
+    """One client per event loop, so calls reuse its connections to Jev."""
+    loop = asyncio.get_running_loop()
+    if (client := _clients.get(loop)) is None:
+        client = _clients[loop] = httpx2.AsyncClient()
+    return client
+
+
+def _year(value: str | None) -> str | None:
+    if value is not None and len(value) == _YEAR_DIGITS and value.isdigit():
+        return value
+    return None
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
