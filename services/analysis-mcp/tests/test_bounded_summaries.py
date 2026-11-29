@@ -375,3 +375,52 @@ def test_a_facts_model_holds_only_the_bounded_shape() -> None:
 
     bounded = reduce_raw(_SUMMARIES["aggregate_by_reporter"])
     assert AggregateFacts(**bounded["result"]) == VerbSummary.parse(bounded).result
+
+
+@pytest.mark.parametrize("entries", [5, 30], ids=["under the cap", "over the cap"])
+@pytest.mark.parametrize(
+    ("growth_rate", "read"), [(2, True), (True, False), ("1.5", False)], ids=["int", "bool", "str"]
+)
+def test_a_value_a_cut_reads_refuses_alike_at_any_length(
+    entries: int, growth_rate: object, read: bool
+) -> None:
+    """A read leaf is a JSON number, read strictly whether the cut reads it (a list
+    longer than `LIST_CAP`) or only the model does."""
+    summary = copy.deepcopy(_SUMMARIES["growth"])
+    summary["result"]["entity_growths"] = summary["result"]["entity_growths"][:entries]
+    summary["result"]["entity_growths"][0]["growth_rate"] = growth_rate
+    if read:
+        assert VerbSummary.parse(summary).result.entity_growth_count == entries
+    else:
+        _refused(summary)
+
+
+def _misplaced_partition(result: dict[str, Any]) -> None:
+    result["rank_blocks"][0]["partitions"][0]["key"] = [["destination", "dcid:Elsewhere"]]
+
+
+def _undercounted_partition(result: dict[str, Any]) -> None:
+    for block in result["rank_blocks"]:
+        for partition in block["partitions"]:
+            partition["count"] = 0
+
+
+def _rank_past_the_limit(result: dict[str, Any]) -> None:
+    result["entity_ranks"][0]["rank"] = result["limit"] + 1
+
+
+@pytest.mark.parametrize(
+    ("name", "change"),
+    [
+        ("rank_partitioned_many", _misplaced_partition),
+        ("rank_partitioned_deep", _undercounted_partition),
+        ("rank_limit", _rank_past_the_limit),
+    ],
+    ids=["rank outside its partitions", "partition counts fewer", "rank past the limit"],
+)
+def test_a_stamped_rank_its_digest_would_misstate_is_refused(
+    name: str, change: Callable[[dict[str, Any]], None]
+) -> None:
+    summary = _stamped(name)
+    change(summary["result"])
+    _refused(summary)

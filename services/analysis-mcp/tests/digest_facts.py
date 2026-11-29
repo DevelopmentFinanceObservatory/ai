@@ -68,12 +68,21 @@ def _json(value: object) -> object:
 _VERBS: Mapping[type[BaseModel], str] = {model: verb for verb, model in FACTS_BY_VERB.items()}
 
 
+# The parameters a summary of each verb must state besides `partition_by`. No cut
+# reads them.
+_PARAMETERS: Mapping[str, Mapping[str, str]] = {
+    "aggregate": {"aggregation": "sum"},
+    "growth": {"window_start": "2000", "window_end": "2001"},
+}
+
+
 def bounded(
     verb: str, result: Mapping[str, Any], *, partition_by: tuple[str, ...] = ()
 ) -> dict[str, Any]:
     """`result`, a full result of `verb` as JSON, in the bounded shape the facts models
     hold (`reduce_raw`), for a call ranked within `partition_by`."""
-    summary = {"verb": verb, "parameters": {"partition_by": list(partition_by)}, "result": result}
+    parameters = {**_PARAMETERS.get(verb, {}), "partition_by": list(partition_by)}
+    summary = {"verb": verb, "parameters": parameters, "result": result}
     return dict(reduce_raw(summary)["result"])
 
 

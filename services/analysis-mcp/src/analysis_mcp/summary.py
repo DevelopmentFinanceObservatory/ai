@@ -17,15 +17,19 @@ parameters a digest reads (`*Parameters`) are checked as the facts are, so a
 summary that lacks one is refused as an answer outside the contract.
 
 A result's lists can number in the hundreds of thousands of entries, and a
-digest shows at most `LIST_CAP` of each. The facts models hold one shape, the
-bounded one dfo-apis states, stamped `LIST_CAP` under `LIST_CAP_STAMP`: every
-count stated, and each list cut to the entries a digest shows, `min(count, cap)`
-of them. Each model checks that shape and changes nothing (`_check_bounded`). A
-full summary, which has no stamp, is cut to the bounded shape on its JSON before
-validation (`reduce_raw`): each cut reads only the field it ranks or groups on,
-refusing a value of another type, states each count as the length of the whole
-list, and leaves the entries it drops unread. A full summary that states a count
-already is refused, and a stamped one is validated as sent. Entries ordered by a
+digest shows at most `LIST_CAP` of each. Every body dfo-apis sends today is
+full. The facts models accept one shape, the bounded one dfo-apis' bounded verb
+bodies will send, stamped `LIST_CAP` under `LIST_CAP_STAMP`: every count stated,
+and each list cut to the entries a digest shows, `min(count, cap)` of them. Each
+model checks that shape and changes nothing (`_check_bounded`). A summary's
+parameters are checked first, and a full summary, which has no stamp, is then
+cut to the bounded shape on its JSON (`reduce_raw`): each cut reads only the
+scalar leaves it ranks or groups on, which the models also read strictly
+(`ReadNumber` and the rest), states each count as the length of the whole list,
+and leaves the entries it drops unread. A full summary that states a count
+already is refused, and a stamped one is validated as sent. `reduce_raw` serves
+full bodies and goes once dfo-apis reduces every body it serves, including the
+stored-body fallback. Entries ordered by a
 framework rule (canonical, chronological) are chosen by magnitude (`capped`),
 ties to the earlier entry, and kept in list order; ranks are kept in rank order,
 the head of each block.
@@ -58,6 +62,7 @@ from pydantic import (
     ConfigDict,
     Field,
     PlainValidator,
+    Strict,
     ValidationError,
     ValidationInfo,
     create_model,
@@ -70,6 +75,14 @@ from analysis_mcp.result import StatVarsSummed, VerbResult
 logger = logging.getLogger(__name__)
 
 type KeyPairs = tuple[tuple[str, str], ...]
+
+# The scalar leaves a reduction's cuts read (`reduce_raw`), each read strictly, as the
+# cuts read them: a number is a JSON integer or float and never a boolean or a string,
+# so an entry refuses alike whether a cut read it or the model alone did.
+type ReadNumber = Annotated[float, Strict()]
+type ReadInteger = Annotated[int, Strict()]
+type ReadText = Annotated[str, Strict()]
+type ReadKey = tuple[tuple[ReadText, ReadText], ...]
 type KeyPeriods = tuple[KeyPairs, tuple[str, ...]]
 
 
@@ -203,7 +216,7 @@ class PooledParties(_Facts):
 
 class GroupSummary(_Facts):
     group_key: KeyPairs
-    value: float
+    value: ReadNumber
     row_count: int
     time_period_min: str
     time_period_max: str
@@ -227,7 +240,7 @@ class EntityGrowth(_Facts):
     entity_key: KeyPairs
     value_start: float
     value_end: float
-    growth_rate: float
+    growth_rate: ReadNumber
 
 
 class GrowthFacts(_BoundedFacts):
@@ -239,12 +252,12 @@ class GrowthFacts(_BoundedFacts):
 
 
 class EntityRank(_Facts):
-    entity_key: KeyPairs
+    entity_key: ReadKey
     value: float
-    rank: int
+    rank: ReadInteger
     row_count: int
     coverage_fraction: float
-    time_period: str
+    time_period: ReadText
 
 
 class RankPartition(_Facts):
@@ -301,9 +314,9 @@ class RankFacts(_BoundedFacts):
     periods_in_window: tuple[str, ...]
     overall_coverage_fraction: float
     entity_ranks: tuple[EntityRank, ...]
-    per_period: bool
-    limit: int | None = None
-    private_parties: KeyPairs = ()
+    per_period: Annotated[bool, Strict()]
+    limit: ReadInteger | None = None
+    private_parties: ReadKey = ()
     entity_rank_count: int = Field(ge=0)
     kept_rank_count: int = Field(ge=0)
     rank_blocks: tuple[RankBlock, ...]
@@ -313,7 +326,7 @@ class PeriodComparison(_Facts):
     time_period: str
     left_value: float
     right_value: float
-    delta: float
+    delta: ReadNumber
 
 
 class CompareFacts(_BoundedFacts):
@@ -338,7 +351,7 @@ class PeriodSum(_Facts):
     time_period: str
     left_value: float
     right_value: float
-    value: float
+    value: ReadNumber
 
 
 class PeriodLeftOut(_Facts):
@@ -456,8 +469,8 @@ class PeriodShare(_Facts):
     time_period: str
     numerator_value: float
     denominator_value: float
-    percent: float
-    key: KeyPairs = ()
+    percent: ReadNumber
+    key: ReadKey = ()
 
 
 class _TwoSidedFacts(_BoundedFacts):
@@ -505,8 +518,8 @@ class PeriodQuotient(_Facts):
     time_period: str
     numerator_value: float
     denominator_value: float
-    quotient: float
-    key: KeyPairs = ()
+    quotient: ReadNumber
+    key: ReadKey = ()
 
 
 class ZeroDenominatorCell(_Facts):
@@ -535,8 +548,8 @@ class QuotientOfFacts(_TwoSidedFacts):
 class MatchedKey(_Facts):
     key: KeyPairs
     time_period: str
-    left_value: float
-    right_value: float
+    left_value: ReadNumber
+    right_value: ReadNumber
 
 
 class JoinFacts(_BoundedFacts):
@@ -556,7 +569,7 @@ class JoinFacts(_BoundedFacts):
 
 class FilterRowSummary(_Facts):
     row_key: KeyPairs
-    value: float
+    value: ReadNumber
     unit: Unit = None
 
 
@@ -677,6 +690,8 @@ def _check_ranks(facts: RankFacts) -> None:
         raise ValueError("kept_rank_count is more than entity_rank_count")
     if sum(block.count for block in blocks) != facts.kept_rank_count:
         raise ValueError("the rank blocks do not count kept_rank_count ranks")
+    if facts.limit is not None and any(rank.rank > facts.limit for rank in facts.entity_ranks):
+        raise ValueError(f"entity_ranks holds a rank past the limit of {facts.limit}")
     if not facts.per_period:
         if len(blocks) != 1 or blocks[0].time_period is not None:
             raise ValueError("a ranking overall states one rank block, of no time_period")
@@ -694,19 +709,34 @@ def _check_ranks(facts: RankFacts) -> None:
 
 def check_rank_blocks(facts: RankFacts, *, partition_by: Sequence[str] | None) -> None:
     """Refuse rank blocks that state partitions for a call ranked within none, or none
-    for a call ranked within some. `partition_by` is `None` when unknown.
+    for a call ranked within some, and partitioned blocks whose shown ranks fall in no
+    partition they show or outnumber its count. `partition_by` is `None` when unknown.
 
     Raises:
         ValueError: The blocks do not fit a call ranked within `partition_by`.
     """
     if partition_by is None:
         return
+    within = frozenset(partition_by)
     for block in facts.rank_blocks:
         stated = bool(block.partitions or block.omitted_partitions)
         if partition_by and block.count and not stated:
             raise ValueError("a rank block of a partitioned call states no partitions")
         if not partition_by and stated:
             raise ValueError("a rank block of a call with no partition_by states partitions")
+        if not within:
+            continue
+        counts = {partition.key: partition.count for partition in block.partitions}
+        shown: dict[KeyPairs, int] = {}
+        for rank in facts.entity_ranks:
+            if facts.per_period and rank.time_period != block.time_period:
+                continue
+            key = tuple(pair for pair in rank.entity_key if pair[0] in within)
+            if key not in counts:
+                raise ValueError(f"a shown rank's partition {key} is not among its block's")
+            shown[key] = shown.get(key, 0) + 1
+            if shown[key] > counts[key]:
+                raise ValueError(f"the partition {key} shows more ranks than it counts")
 
 
 # The reduction of a full result, on its JSON. Each cut reads only the fields it
@@ -1143,14 +1173,6 @@ def _applied(result: Mapping[str, Any], cut: _Cut) -> dict[str, Any]:
     return reduced | dict(cut.stated)
 
 
-def _partition_by(summary: Mapping[str, Any]) -> tuple[str, ...]:
-    parameters = summary.get("parameters")
-    if not isinstance(parameters, Mapping):
-        return ()
-    partition_by = parameters.get("partition_by", ())
-    return tuple(partition_by) if isinstance(partition_by, list | tuple) else ()
-
-
 def _refusal(loc: tuple[str | int, ...], message: str, value: object) -> ValidationError:
     return ValidationError.from_exception_data(
         "VerbSummary",
@@ -1172,14 +1194,22 @@ def reduce_raw(summary: Mapping[str, Any]) -> Mapping[str, Any]:
     ranks or groups on, so an entry it leaves out is never read.
 
     Raises:
-        pydantic.ValidationError: The full result states a field only a bounded one
-            states, or a field a cut reads is malformed.
+        pydantic.ValidationError: The summary's parameters do not fit its verb's, the
+            full result states a field only a bounded one states, or a field a cut
+            reads is malformed.
     """
-    if summary.get(LIST_CAP_STAMP) is not None:
-        return summary
     verb = str(summary.get("verb"))
+    if summary.get(LIST_CAP_STAMP) is not None or verb not in _BOUNDED_ONLY:
+        return summary
+    return _reduced(summary, verb=verb, partition_by=_ranked_within(_parameters(summary, verb)))
+
+
+def _reduced(
+    summary: Mapping[str, Any], *, verb: str, partition_by: tuple[str, ...]
+) -> Mapping[str, Any]:
+    """`reduce_raw`'s summary, for a call of `verb` ranked within `partition_by`."""
     result = summary.get("result")
-    if verb not in _BOUNDED_ONLY or not isinstance(result, Mapping):
+    if summary.get(LIST_CAP_STAMP) is not None or not isinstance(result, Mapping):
         return summary
     if stated := [name for name in _BOUNDED_ONLY[verb] if name in result]:
         raise _refusal(
@@ -1189,9 +1219,7 @@ def reduce_raw(summary: Mapping[str, Any]) -> Mapping[str, Any]:
         )
     try:
         cut = (
-            _rank_cut(result, partition_by=_partition_by(summary))
-            if verb == "rank"
-            else _CUTS[verb](result)
+            _rank_cut(result, partition_by=partition_by) if verb == "rank" else _CUTS[verb](result)
         )
     except _MalformedError as exc:
         raise _refusal(("result", *exc.loc), exc.message, exc.value) from None
@@ -1210,17 +1238,37 @@ def _validated_call(summary: Mapping[str, Any]) -> _Call:
     verb = str(summary.get("verb"))
     if verb not in _CALL_BY_VERB:
         raise KeyError(verb)
-    bounded = reduce_raw(summary)
+    parameters = _parameters(summary, verb)
+    partition_by = _ranked_within(parameters)
+    bounded = _reduced(summary, verb=verb, partition_by=partition_by)
     if (stamp := bounded.get(LIST_CAP_STAMP)) is not None and stamp != LIST_CAP:
         raise _refusal(
             (LIST_CAP_STAMP,), f"the summary's {LIST_CAP_STAMP} is not {LIST_CAP}", stamp
         )
-    parameters = bounded.get("parameters", {})
-    paired = verb in _PAIRED_VERBS and isinstance(parameters, Mapping) and parameters.get("on")
-    return (_PAIRED_CALL if paired else _CALL_BY_VERB[verb]).model_validate(
+    raw = summary.get("parameters", {})
+    if verb in _PAIRED_VERBS and isinstance(raw, Mapping) and raw.get("on"):
+        return _PAIRED_CALL.model_validate({"result": bounded.get("result"), "parameters": raw})
+    return _CALL_BY_VERB[verb].model_validate(
         {"result": bounded.get("result"), "parameters": parameters},
-        context={_PARTITION_BY: _partition_by(bounded)},
+        context={_PARTITION_BY: partition_by},
     )
+
+
+def _parameters(summary: Mapping[str, Any], verb: str) -> _Facts:
+    """`summary`'s parameters checked against those `verb`'s digest reads, checked
+    before any cut reads them, an error placed under `parameters`.
+
+    Raises:
+        pydantic.ValidationError: They do not fit.
+    """
+    checked = _PARAMETERS_CALL_BY_VERB[verb].model_validate(
+        {"parameters": summary.get("parameters", {})}
+    )
+    return checked.parameters
+
+
+def _ranked_within(parameters: _Facts) -> tuple[str, ...]:
+    return parameters.partition_by if isinstance(parameters, RankParameters) else ()
 
 
 class AggregateParameters(_Facts):
@@ -1275,6 +1323,22 @@ class _Call(_Facts):
     result: Any
     parameters: Any
 
+
+class _ParametersCall(_Facts):
+    """A summary's parameters, checked against its verb's, so a field error is placed
+    under `parameters`."""
+
+    parameters: Any
+
+
+_PARAMETERS_CALL_BY_VERB: Mapping[str, type[_ParametersCall]] = {
+    verb: create_model(
+        f"{facts.__name__}ParametersCall",
+        __base__=_ParametersCall,
+        parameters=(_PARAMETERS_BY_VERB.get(verb, _NoParameters), ...),
+    )
+    for verb, facts in FACTS_BY_VERB.items()
+}
 
 _CALL_BY_VERB: Mapping[str, type[_Call]] = {
     verb: create_model(
