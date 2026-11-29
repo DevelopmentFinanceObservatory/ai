@@ -59,10 +59,10 @@ import httpx2
 import pyarrow as pa
 from analysis_mcp.frame_ref_resolution import read_derived_marker
 from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
-from analysis_mcp.runner_client import DerivedUnread, read_graph_nodes
+from analysis_mcp.runner_client import read_graph_nodes
 from common.breakdown_labels import CellLabels, label_cells
 from common.held_note import held_lines
-from common.materialisation import PERMANENT_STORE_ERRORS, FrameRef
+from common.materialisation import PERMANENT_STORE_ERRORS, FrameExpired, FrameRef
 from common.materialisation import get_store as get_frame_store
 from common.place_type import (
     TYPED_ROLES,
@@ -505,8 +505,9 @@ class _Readable:
     load: Callable[[], Awaitable[tuple[FrameColumns, bool]]]
 
 
-# The frame pairs one make_charts call found it cannot read and would fail to read
-# again (`_fails_again`), or no set outside a call. Every other pass claims its
+# The frame pairs one make_charts call cannot read: a stored frame that would fail
+# again (`_fails_again`), a derived frame dfo-apis did not serve, or a frame whose
+# columns do not decode, or no set outside a call. Every other pass claims its
 # frame's rows, reads and decodes the frame, runs and gives the rows back, as a
 # read outside a call does.
 _unread: ContextVar[set[tuple[str, str]] | None] = ContextVar("unread", default=None)
@@ -546,12 +547,15 @@ def _pair(ref: Mapping[str, Any]) -> tuple[str, str]:
 
 
 def _fails_again(error: Exception) -> bool:
-    """Whether reading the same frame pair again meets `error` again: one of the
-    store's permanent errors (`PERMANENT_STORE_ERRORS`), a stored frame the
-    store's own decode refuses (`FrameError`), a derived frame dfo-apis marks
-    not retryable (`DerivedUnread.retryable`), or columns that do not decode."""
-    return isinstance(error, (*PERMANENT_STORE_ERRORS, FrameError, _Undecoded)) or (
-        isinstance(error, DerivedUnread) and not error.retryable
+    """Whether reading the same stored frame pair again meets `error` again: one
+    of the store's permanent errors (`PERMANENT_STORE_ERRORS`), an expired
+    object (`FrameExpired`), a frame the store's own decode refuses (`FrameError`
+    or an Arrow error), or columns that do not decode. Running out of memory
+    (`pa.ArrowMemoryError`) may pass."""
+    if isinstance(error, pa.ArrowMemoryError):
+        return False
+    return isinstance(
+        error, (*PERMANENT_STORE_ERRORS, FrameExpired, FrameError, pa.ArrowException, _Undecoded)
     )
 
 
@@ -583,13 +587,6 @@ async def _frame_work[T](ref: Mapping[str, Any], work: Callable[[_FrameRows], T]
     Anything `work` raises propagates."""
     find = _open_derived if _pair(ref)[0].startswith(OP_SPEC_HASH_PREFIX) else _open_stored
     return await _columns_work(ref, work, find)
-
-
-async def _derived_frame_work[T](
-    ref: Mapping[str, Any], work: Callable[[_FrameRows], T]
-) -> T | None:
-    """`_frame_work` for a derived frame, read from dfo-apis."""
-    return await _columns_work(ref, work, _open_derived)
 
 
 async def _columns_work[T](
@@ -665,10 +662,13 @@ async def _open_derived(ref: Mapping[str, Any]) -> _Readable | None:
     if derived is None:
         try:
             derived = await derived_file(FrameRef(spec_id=pair[0], content_version=pair[1]))
-        except Exception as error:
-            # As an unread stored frame: the select stays as written.
+        except Exception:
+            # As an unread stored frame: the select stays as written. Any failure
+            # is kept for the call, a timeout included, so a stalled dfo-apis
+            # costs one wait (`derived_read_timeout_s`) a call.
             logger.warning("make_charts: could not read %s from dfo-apis", ref, exc_info=True)
-            _keep_failed(ref, error)
+            if (unread := _unread.get()) is not None:
+                unread.add(pair)
             return None
         if files is not None:
             files[pair] = derived

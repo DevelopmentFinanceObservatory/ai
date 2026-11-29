@@ -87,7 +87,7 @@ async def test_a_derived_file_that_does_not_decode_is_logged_with_its_frame_pair
     monkeypatch.setattr(orchestrator_tools, "derived_file", malformed)
 
     with caplog.at_level(logging.ERROR, logger=orchestrator_tools.logger.name):
-        outcome = await orchestrator_tools._derived_frame_work(ref, lambda held: held.rows)
+        outcome = await orchestrator_tools._frame_work(ref, lambda held: held.frame.num_rows)
 
     assert outcome is None
     [record] = [record for record in caplog.records if record.levelno == logging.ERROR]
