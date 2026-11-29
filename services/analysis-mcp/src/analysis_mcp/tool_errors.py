@@ -231,7 +231,8 @@ from common.place_type import (
     levels_of,
     whole_column,
 )
-from common.refusal import SERVICE_FAILURE, RetryMode, internal_error_message, refusal_result
+from common.refusal import SERVICE_FAILURE, RetryMode, internal_error_message
+from common.refusal_result import refusal_result
 from fastmcp.tools import ToolResult
 
 

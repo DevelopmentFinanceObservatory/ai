@@ -76,7 +76,7 @@ outside the token bucket, so a call it refuses spends no token.
 
 The refusals the parent writes itself (`rate_limited`, `service_unavailable`,
 `tool_not_found`, `request_invalid`, `internal_error`) carry their envelope
-in the text, and their code in `_meta`, through `common.refusal.refusal_result`,
+in the text, and their code in `_meta`, through `common.refusal_result.refusal_result`,
 as data-mcp's and analysis-mcp's `to_tool_result` do. A resource read has no envelope, so its
 failures put the code at the head of the `ResourceError` text, as
 `"<code>: <prose>"`, as data-mcp's artifact resource does.
@@ -111,8 +111,8 @@ from common.refusal import (
     RetryMode,
     internal_error_message,
     log_unexpected_error,
-    refusal_result,
 )
+from common.refusal_result import refusal_result
 from common.telemetry import EventLevel, RequestSpan, current_trace_id, use_request_span
 from common.uri_redaction import loggable_uri
 from data_mcp.deadline import DEADLINE_RETRY_AFTER_S, EXTERNAL_CALL_BUDGET, use_call_budget
@@ -321,7 +321,7 @@ def _refusal(
     fix: dict[str, Any],
     retry_after_s: float | None = None,
 ) -> ToolResult:
-    """A refusal the parent writes itself, built by `common.refusal.refusal_result`
+    """A refusal the parent writes itself, built by `common.refusal_result.refusal_result`
     as the children's `to_tool_result` build theirs."""
     return refusal_result(
         code=code,
