@@ -219,7 +219,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         inputs=(_FRAME_IN, ToolInput(parameter="right_frame_ref", artifact=ArtifactKind.FRAME_REF)),
         outputs=(_FRAME_OUT,),
         implementation_version="1",
-        input_schema_hash="7422127e971168405d6207fa8d6d83e8c23a8f6608a2430a742b1a79314b3ee4",
+        input_schema_hash="00b58c347c7884e0ccf5573519caaa28ae31fd96066fde462f8e487eaef0ff11",
         output_schema_hash="44b06d89c36976895baaaa443635e7b4e127df60d32de5d821b87e910845b799",
     ),
     ToolCapability(

@@ -346,14 +346,14 @@ def _slice_pair[T: CompareOpSpec | SumOfOpSpec](op_spec: type[T]) -> Callable[[A
 
 def _compare(a: Arguments) -> CompareOpSpec | SumOfOpSpec:
     """`compare`'s op-spec, or `sum_of`'s under `operation="sum"`. The tool's `on`
-    runs from the right side to the left under either operation, so a sum, whose
-    `data` is the left side, takes the compare's `on` turned. The compare is built
-    first, so a bad `on` refuses as the tool's sides name it."""
-    compared = _slice_pair(CompareOpSpec)(a)
-    if a["operation"] != "sum":
-        return compared
-    turned = {other: data for data, other in compared.on.items()}
-    return _slice_pair(SumOfOpSpec)({**a, "on": turned})
+    runs from the left side to the right under either operation, as `sum_of`'s does,
+    so the sum is built first, and a bad `on` refuses as the tool's sides name it. A
+    difference, whose `data` is the right side, takes the sum's `on` turned."""
+    summed = _slice_pair(SumOfOpSpec)(a)
+    if a["operation"] == "sum":
+        return summed
+    turned = {other: data for data, other in summed.on.items()}
+    return _slice_pair(CompareOpSpec)({**a, "on": turned})
 
 
 def _growth(a: Arguments) -> GrowthOpSpec:

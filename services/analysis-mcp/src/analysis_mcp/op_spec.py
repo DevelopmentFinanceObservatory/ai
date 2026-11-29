@@ -684,9 +684,9 @@ class _SlicePairOpSpec(_OpSpecBase):
     both sides name alike, which it stores as each column mapped to itself.
     `data` is `sum_of`'s `frame_ref` and `compare`'s `right_frame_ref` side, so
     a call gives `data` plus or minus `other`. Two `data` columns paired with
-    one `other` column refuse, named by the tool's left and right sides. Left
-    empty, each side is one series, and `on` stays out of the hash preimage
-    (`HASHED_WHEN_SET`), so the op-spec hashes as it did before `on` existed.
+    one `other` column refuse, named by the left and right sides. An empty `on`
+    leaves each side one series and stays out of the hash preimage
+    (`HASHED_WHEN_SET`), so an empty `on` and no `on` field give the same hash.
     """
 
     right_frame_ref: FrameRef | None = None

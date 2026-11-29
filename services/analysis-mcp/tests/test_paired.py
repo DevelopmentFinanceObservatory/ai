@@ -96,7 +96,7 @@ async def test_a_paired_sum_sends_on_from_its_frame_ref_side_and_digests_each_me
     assert sent["tree"]["inputs"]["data"]["spec_id"] == aid["spec_id"]
     text = _text(result)
     assert text.startswith(
-        "sum_of: 1 paired member(s), 2 (member, period) cell(s) both sides report"
+        "sum_of: 2 paired member(s), 2 (member, period) cell(s) both sides report"
     )
     assert "financingRecipient=country/ETH:\n  2021: 4 + 100 = 104\n" in text
     assert (
@@ -112,19 +112,19 @@ async def test_a_paired_sum_sends_on_from_its_frame_ref_side_and_digests_each_me
     assert (content["dropped_key_count"], content["right_dropped_key_count"]) == (2, 2)
 
 
-async def test_a_paired_compare_sends_on_from_its_right_side(
+async def test_a_paired_compare_sends_on_turned_to_run_from_its_right_side(
     store: InMemoryMaterialisationStore, runner: ReplayedRunner
 ) -> None:
     aid, gdp = await _frames(store, FEW)
 
-    result = await verbs.compare(frame_ref=gdp, right_frame_ref=aid, on=ON)
+    result = await verbs.compare(frame_ref=gdp, right_frame_ref=aid, on={PLACE: RECIPIENT})
 
     (sent,) = runner.requests
     assert (sent["tree"]["verb"], sent["tree"]["arguments"]["on"]) == ("compare", ON)
     assert sent["tree"]["inputs"]["data"]["spec_id"] == aid["spec_id"]
     text = _text(result)
     assert text.startswith(
-        "compare: 1 paired member(s), 2 (member, period) cell(s) both sides report"
+        "compare: 2 paired member(s), 2 (member, period) cell(s) both sides report"
     )
     assert "financingRecipient=country/ETH:\n  2021: 100 -> 4 (delta -96)\n" in text
     assert "pairs left out: only the left reports financingRecipient=country/ETH 2023 (1)" in text
@@ -134,7 +134,12 @@ async def test_a_paired_compare_sends_on_from_its_right_side(
     ("verb", "call"),
     [
         ("sum_of", lambda aid, gdp: verbs.sum_of(frame_ref=aid, right_frame_ref=gdp, on=ON)),
-        ("compare", lambda aid, gdp: verbs.compare(frame_ref=gdp, right_frame_ref=aid, on=ON)),
+        (
+            "compare",
+            lambda aid, gdp: verbs.compare(
+                frame_ref=gdp, right_frame_ref=aid, on={PLACE: RECIPIENT}
+            ),
+        ),
     ],
     ids=["sum_of", "compare"],
 )
@@ -163,48 +168,42 @@ async def test_a_paired_digest_shows_one_budget_of_cells_and_counts_the_rest(
 
 
 @pytest.mark.parametrize(
-    ("operation", "on"),
+    "call",
     [
-        ("difference", {RECIPIENT: PLACE, "donor": PLACE}),
-        ("sum", {RECIPIENT: PLACE, "donor": PLACE}),
+        lambda aid, gdp, on: verbs.compare(frame_ref=aid, right_frame_ref=gdp, on=on),
+        lambda aid, gdp, on: verbs.compare(
+            frame_ref=aid, right_frame_ref=gdp, operation="sum", on=on
+        ),
+        lambda aid, gdp, on: verbs.sum_of(frame_ref=aid, right_frame_ref=gdp, on=on),
     ],
+    ids=["compare-difference", "compare-sum", "sum_of"],
 )
-async def test_two_columns_paired_with_one_refuse_by_the_compare_tools_sides(
-    store: InMemoryMaterialisationStore, runner: ReplayedRunner, operation: str, on: dict[str, str]
+async def test_two_left_columns_paired_with_one_right_column_refuse_by_the_tools_sides(
+    store: InMemoryMaterialisationStore,
+    runner: ReplayedRunner,
+    call: Callable[..., Awaitable[ToolResult]],
 ) -> None:
     aid, gdp = await _frames(store, FEW)
 
-    result = await verbs.compare(frame_ref=gdp, right_frame_ref=aid, operation=operation, on=on)
+    result = await call(aid, gdp, {RECIPIENT: PLACE, "donor": PLACE})
 
     assert result.is_error is True
-    (content,) = result.content
-    assert isinstance(content, TextContent)
-    assert "on pairs two right-side columns with one left-side column" in content.text
-    assert runner.requests == []
-
-
-async def test_sum_ofs_own_on_names_its_left_side_as_data(
-    store: InMemoryMaterialisationStore, runner: ReplayedRunner
-) -> None:
-    aid, gdp = await _frames(store, FEW)
-
-    result = await verbs.sum_of(
-        frame_ref=aid, right_frame_ref=gdp, on={RECIPIENT: PLACE, "donor": PLACE}
-    )
-
+    assert result.structured_content is not None
+    assert result.structured_content["code"] == "op_spec_invalid"
     (content,) = result.content
     assert isinstance(content, TextContent)
     assert "on pairs two left-side columns with one right-side column" in content.text
+    assert runner.requests == []
 
 
-async def test_compares_sum_form_turns_on_to_send_the_paired_sum(
+async def test_compares_sum_form_sends_the_paired_sum(
     store: InMemoryMaterialisationStore, runner: ReplayedRunner
 ) -> None:
     aid, gdp = await _frames(store, FEW)
 
     await verbs.sum_of(frame_ref=aid, right_frame_ref=gdp, on=ON)
-    # The compare tool's `on` runs from its right side under either operation.
-    await verbs.compare(frame_ref=aid, right_frame_ref=gdp, operation="sum", on={PLACE: RECIPIENT})
+    # The compare tool's `on` runs from its left side to its right, as sum_of's does.
+    await verbs.compare(frame_ref=aid, right_frame_ref=gdp, operation="sum", on=ON)
 
     summed, compared = runner.requests
     assert compared == summed

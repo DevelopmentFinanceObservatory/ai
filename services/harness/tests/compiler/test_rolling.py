@@ -1073,8 +1073,8 @@ def test_a_pairing_whose_keys_are_unstated_is_an_issue_not_a_crash(
     requirement: RequirementFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The compiler writes no op-spec that leaves a pairing's keys open, so the error
-    # stands in for one: the step populations raise it as a future tree would.
+    # The compiler writes no op-spec that leaves a pairing's keys open, so the test
+    # makes `step_populations` raise the error.
     def unstated(*_: object, **__: object) -> None:
         raise PairingKeysUnstatedError
 

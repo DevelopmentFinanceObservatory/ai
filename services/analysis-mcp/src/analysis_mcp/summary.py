@@ -283,7 +283,8 @@ class PairedFacts(_Facts):
 
     `cells` holds the cells a digest shows, the largest by magnitude (`capped`),
     chosen from the summary's JSON before any is read into a model. `cell_count`
-    counts every cell and `member_count` every paired member."""
+    counts every cell, and `member_count` every paired member, those sharing no
+    period included."""
 
     stat_var: str
     data_side: Literal["left", "right"]
@@ -311,8 +312,11 @@ class PairedFacts(_Facts):
     @classmethod
     def _shown_cells(cls, data: object) -> object:
         if isinstance(data, Mapping) and isinstance(cells := data.get("cells"), list):
+            # Every paired member: those with a cell, and those sharing no period.
             members = {repr(cell.get("key")) for cell in cells if isinstance(cell, Mapping)}
-            data = {**data, "member_count": len(members)}
+            unshared = data.get("keys_without_shared_period")
+            unshared_count = len(unshared) if isinstance(unshared, list) else 0
+            data = {**data, "member_count": len(members) + unshared_count}
         return _shown(
             data, entries="cells", count="cell_count", magnitude=lambda cell: abs(cell["value"])
         )
