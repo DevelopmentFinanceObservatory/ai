@@ -12,7 +12,7 @@ from typing import Any, get_args
 
 import pytest
 from analysis_mcp.output_shape import _SHAPES, output_shape
-from analysis_mcp.summary import LIST_CAP, LIST_CAP_STAMP, ResultFacts, VerbSummary
+from analysis_mcp.summary import ResultFacts, VerbSummary
 from common.next_moves import valid_moves
 from paired_frames import recorded_summary
 
@@ -33,7 +33,7 @@ _SPAN = {"kind": "interval", "start": "2019", "end": "2021", "contiguous": True}
 _ALL_COMPLETE = "2030"
 
 
-def _summary(
+def _wire(
     verb: str,
     result: dict[str, Any],
     *,
@@ -45,29 +45,33 @@ def _summary(
     stat_vars: int = 1,
     complete_through: str | None = _ALL_COMPLETE,
     additive: bool | None = True,
-) -> VerbSummary:
-    """A summary of `verb`, with move facts stating `complete_through` and `additive`, or
-    none when `complete_through` is `None`, as a dfo-apis without move facts answers."""
+) -> dict[str, Any]:
+    """A full summary of `verb` as dfo-apis states it, with move facts stating
+    `complete_through` and `additive`, or none when `complete_through` is `None`, as a
+    dfo-apis without move facts answers."""
     move_facts = (
         {} if complete_through is None else {"move_facts": _move_facts(complete_through, additive)}
     )
-    return VerbSummary.parse(
-        {
-            **move_facts,
-            "verb": verb,
-            "spec_id": "ops_" + "a" * 32,
-            "content_version": "ocv_" + "b" * 32,
-            "frame_content_version": "cv_" + "c" * 32,
-            "rows": rows,
-            "role_keys": list(role_keys),
-            "stat_var_count": stat_vars,
-            "time": time or {"kind": "observation"},
-            "execution_identity": _IDENTITY,
-            "parameters": {**_PARAMETERS.get(verb, {}), **(parameters or {})},
-            "derived": derived,
-            "result": result,
-        }
-    )
+    return {
+        **move_facts,
+        "verb": verb,
+        "spec_id": "ops_" + "a" * 32,
+        "content_version": "ocv_" + "b" * 32,
+        "frame_content_version": "cv_" + "c" * 32,
+        "rows": rows,
+        "role_keys": list(role_keys),
+        "stat_var_count": stat_vars,
+        "time": time or {"kind": "observation"},
+        "execution_identity": _IDENTITY,
+        "parameters": {**_PARAMETERS.get(verb, {}), **(parameters or {})},
+        "derived": derived,
+        "result": result,
+    }
+
+
+def _summary(verb: str, result: dict[str, Any], **fields: Any) -> VerbSummary:
+    """`_wire`'s summary, parsed."""
+    return VerbSummary.parse(_wire(verb, result, **fields))
 
 
 def _move_facts(complete_through: str | None, additive: bool | None = None) -> dict[str, Any]:
@@ -94,6 +98,10 @@ def _two_sided(**fields: Any) -> dict[str, Any]:
         "matched_periods": ["2020", "2021"],
         "numerator_coverage_fraction": 1.0,
         "denominator_coverage_fraction": 1.0,
+        "unmatched_keys": [],
+        "keys_without_shared_period": [],
+        "numerator_only_periods": [],
+        "denominator_only_periods": [],
         **fields,
     }
 
@@ -188,6 +196,8 @@ CASES = {
                 unit=_PER_HEAD,
                 numerator_resolved_unit=_USD,
                 denominator_resolved_unit=_PER_HEAD,
+                keys_with_zero_denominator=[],
+                zero_denominator_cells=[],
                 period_quotients=[
                     {"time_period": year, "numerator_value": 4, "denominator_value": 2}
                     | {"quotient": 2.0}
@@ -410,6 +420,7 @@ CASES = {
                     {"time_period": "2021", "left_value": 11.0, "right_value": 11.0, "value": 22.0},
                     {"time_period": "2022", "left_value": 12.0, "right_value": 12.0, "value": 24.0},
                 ],
+                "left_out": [],
             },
             rows=2,
         ),
@@ -506,13 +517,14 @@ def test_the_last_year_ends_where_dfo_apis_states_the_periods_complete(
 def test_stated_move_facts_with_no_complete_period_name_no_year() -> None:
     summary, _ = CASES["aggregate by time offers growth over its years"]
     stated = summary.model_copy(update={"move_facts": None})
-    parsed = type(summary).parse(
-        {
-            **summary.model_dump(mode="json"),
-            "move_facts": _move_facts(None),
-            LIST_CAP_STAMP: LIST_CAP,
-        }
+    wire = _wire(
+        "aggregate",
+        _aggregate(_donors(["a", "b"], ["2020", "2021"])),
+        rows=4,
+        role_keys=("donor",),
+        parameters={"aggregation": "sum", "group_by": ["donor", "time_period"]},
     )
+    parsed = VerbSummary.parse({**wire, "move_facts": _move_facts(None)})
     assert output_shape(stated).last_year is None
     assert parsed.move_facts is not None
     assert output_shape(parsed).last_year is None
@@ -531,9 +543,7 @@ def test_a_line_only_field_outside_the_contract_reads_as_absent(
     field: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     path, malformed, read = _LINE_ONLY_FIELDS[field]
-    # A parsed summary dumps its bounded result, so it is sent stamped.
-    wire = _summary("filter", _kept(2, units=[_USD]), rows=2).model_dump(mode="json")
-    wire[LIST_CAP_STAMP] = LIST_CAP
+    wire = _wire("filter", _kept(2, units=[_USD]), rows=2)
     target = wire["result"] if path else wire
     target["units" if path else "move_facts"] = malformed
 
