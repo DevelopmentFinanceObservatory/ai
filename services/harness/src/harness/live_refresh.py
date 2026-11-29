@@ -166,8 +166,8 @@ NOT_CONFIGURED: Final = "refresh_not_configured"
 # permanent: an apis service refusal that is not retryable (frame refresh, replay
 # lookup, render), or a `harness.recipe_replay.Refused` (the replayer's own codes,
 # and the mint's and verb's).
-# `upstream_unavailable` is the only refusal a retry can clear. A wait is a 200
-# `pending`, not a refusal.
+# `upstream_unavailable` and `recipe_not_migrated`, which dfo-apis' recipe migration
+# clears, are the refusals a retry can clear. A wait is a 200 `pending`, not a refusal.
 REFRESH_CODES: Final[tuple[RefreshCode, ...]] = (
     RefreshCode(
         code=UNAUTHORIZED,
@@ -214,10 +214,10 @@ REFRESH_CODES: Final[tuple[RefreshCode, ...]] = (
     RefreshCode(
         code=RECIPE_NOT_MIGRATED,
         status=422,
-        retry_can_succeed=False,
+        retry_can_succeed=True,
         when=(
-            "a root of the stored recipe is a store mint record dfo-apis' "
-            "normalise-recipes migration has not judged"
+            "the card needs a replay and a root of its recipe is a store mint record "
+            "dfo-apis' normalise-recipes migration has not judged; the migration clears it"
         ),
     ),
     RefreshCode(
@@ -327,20 +327,11 @@ def _normal_form_and_roots(recipe: Mapping[str, Any]) -> tuple[str, list[MintRec
     """The stored recipe's normal form hash and its roots' mint records.
 
     Raises:
-        _Refusal: `recipe_invalid` for a recipe that states neither, and
-            `recipe_not_migrated` for one with a root dfo-apis' recipe migration has
-            not judged (`common.materialisation.awaits_recipe_migration`), whose
-            request may not say the party kinds it reads.
+        _Refusal: `recipe_invalid` for a recipe that states neither.
     """
     normal_form_hash, roots = recipe.get("normal_form_hash"), recipe.get("roots")
     if not isinstance(normal_form_hash, str) or not isinstance(roots, list):
         raise _Refusal(RECIPE_INVALID, "the stored recipe has no normal form hash or roots")
-    if any(isinstance(root, Mapping) and awaits_recipe_migration(root) for root in roots):
-        raise _Refusal(
-            RECIPE_NOT_MIGRATED,
-            "a root of the stored recipe is a store mint record dfo-apis' "
-            "normalise-recipes migration has not judged",
-        )
     try:
         return normal_form_hash, [read_mint_record(root) for root in roots]
     except ValidationError as exc:
@@ -592,6 +583,17 @@ class LiveRefresh:
             [check.identity() for check in checks] == recorded
         ):
             return _CURRENT
+        # A root dfo-apis' recipe migration has not judged may hold a request the
+        # mint does not accept as recorded, so the card is not replayed until the
+        # migration has run. A card whose roots all stand needs no replay.
+        if any(
+            isinstance(root, Mapping) and awaits_recipe_migration(root) for root in recipe["roots"]
+        ):
+            raise _Refusal(
+                RECIPE_NOT_MIGRATED,
+                "a root of the stored recipe is a store mint record dfo-apis' "
+                "normalise-recipes migration has not judged",
+            )
 
         identities = [check.identity() for check in checks]
         # With no execution identity from apis the key cannot be known, so the card replays.

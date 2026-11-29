@@ -5317,6 +5317,53 @@ async def test_a_recorded_root_is_minted_again_with_its_options_as_recorded(
     assert registered == [recorded]
 
 
+async def test_a_recorded_unsorted_groupby_reads_the_artifact_apis_rendered_for_that_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """apis renders a mint under its options as sent, `groupby.by` in the order given
+    (dfo-apis `render.artifact_rendering`), so a pair lists one artifact for each `by`
+    order a caller sent. A root recorded with an unsorted `by` is sent with that order
+    and reads the artifact rendered for it, not the sorted one beside it."""
+    stored = _stored_definition(entities={"origin": ["country/FRA"]})
+    unsorted = {"by": ["time_period", "stat_var"], "op": "sum"}
+    recorded = {"bundle": False, "format": "parquet", "layout": "frame", "groupby": unsorted}
+    read: list[list[str]] = []
+
+    async def degraded(*, manifest: Manifest, options: Mapping[str, Any], **_: Any):
+        read.append([artifact.artifact_digest for artifact in manifest.artifacts])
+        return MaterialisationOutcome(
+            status="degraded", attempts=1, degraded_reason="fetch", frame_ref=mint_pair(manifest)
+        )
+
+    monkeypatch.setattr(get_data_tool, "materialise_and_register", degraded)
+    sent: list[dict[str, Any]] = []
+    as_sent, as_sorted = "sha256:" + "3" * 64, "sha256:" + "4" * 64
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        options = json.loads(request.content)["options"]
+        sent.append(options)
+        response = _manifest_response(spec_id=stored.spec_id)
+        (artifact,) = response["artifacts"]
+        response["artifacts"] = [
+            {
+                **artifact,
+                "artifact_digest": as_sorted,
+                "rendering": options | {"groupby": {**unsorted, "by": sorted(unsorted["by"])}},
+            },
+            {**artifact, "artifact_digest": as_sent, "rendering": options},
+        ]
+        return httpx2.Response(200, json=response)
+
+    root = FrameRef(spec_id=stored.spec_id, content_version="cv_" + "1" * 32)
+
+    await _mint_recorded_root(
+        handler, stored, MintRecord(frame=root, dataset=root, options=recorded)
+    )
+
+    assert sent == [recorded]
+    assert read == [[as_sent]]
+
+
 @pytest.mark.parametrize(
     "recorded_columns", [list(KIND_COLUMNS), ["party_kind"]], ids=["kinds", "kind-alone"]
 )

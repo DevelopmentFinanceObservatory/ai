@@ -79,9 +79,10 @@ migration (`normalise-recipes`) writes from the recorded dataset version and the
 pair, and `harness.recipe_replay` refuses it once its dataset moves to a version
 where the two renderings may differ. A root dfo-apis' analysis runner recorded states
 its rendering in `options` and is never judged. A copy the migration has not judged
-(`awaits_recipe_migration`) may also still hold a request the mint no longer reads
-as recorded, such as the retired `kind` column token or a flow request without the
-party kind columns, which the migration rewrites.
+(`awaits_recipe_migration`) may also hold a request apis' mint refuses or reads
+without party kinds: the `kind` column token, which the mint's columns do not name,
+or a flow request without the party kind, class and whole columns. The migration
+rewrites both to the request `get_data` sends.
 
 `holder.dataset_pair` maps a frame's pair to the dataset pair its record names, the
 pair apis holds, for a caller that sends a frame to apis. `rendering.frame_rendering`
