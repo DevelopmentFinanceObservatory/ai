@@ -177,7 +177,8 @@ def _op_spec(tool: str, parameters: Mapping[str, Any]) -> dict[str, Any]:
 
     Raises:
         analysis_mcp.op_spec.PairingInvalidError: An `on` lists a column twice or
-            something other than a column name, or pairs two columns with one.
+            something other than a column name, maps something other than
+            column names, or pairs two columns with one.
     """
     fields = dict(parameters)
     if (on := fields.get("on")) is not None:

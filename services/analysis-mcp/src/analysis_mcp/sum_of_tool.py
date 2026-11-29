@@ -39,9 +39,10 @@ async def sum_of(
         Field(
             default=None,
             description=(
-                "{role_column: value} narrowing the left side to one entity's own time "
-                "series. Empty when frame_ref already names exactly one entity. Role "
-                "columns only -- stat_var and time_period are not accepted selectors."
+                "{role_column: value} narrowing the left side's rows: to one entity's own "
+                "time series, or with on to the members to pair. Empty when frame_ref "
+                "needs no narrowing. Role columns only -- stat_var and time_period are not "
+                "accepted selectors."
             ),
         ),
     ] = None,
@@ -89,8 +90,8 @@ async def sum_of(
     With `on`, the result holds one series per paired member; without it,
     each side is `frame_ref` (or `right_frame_ref`) narrowed by an `entity`
     binding down to one row per `time_period`, and the result is one series.
-    A period only one side reports is left out, never counted as zero; the
-    digest names those periods and each side's coverage. Periods with no
+    A period only one side reports is left out of the result; the digest
+    names those periods and each side's coverage. Periods with no
     overlap refuse (`comparison_periods_disjoint`), and the two sides must
     resolve to the same unit (`cross_frame_unit_mismatch`,
     `cross_frame_unit_unbound`). Differing provenance or measurement method
@@ -102,16 +103,17 @@ async def sum_of(
     Args:
         frame_ref: The left side's frame_ref.
         right_frame_ref: The right side's frame_ref; omit for two slices of frame_ref.
-        left_entity: Narrows the left side to one entity's series.
-        right_entity: Narrows the right side to one entity's series.
+        left_entity: Narrows the left side.
+        right_entity: Narrows the right side.
         left_unit: Pins the left side's unit.
         right_unit: Pins the right side's unit.
         on: Pairs the sides member by member.
 
     Returns:
-        A digest: each summed period's two values and sum, the summed span,
-        each side's coverage and the periods left out, and the result's
-        {spec_id, content_version} pair and identity fields. On refusal, a
-        typed error with a machine-readable fix.
+        A digest: each summed period's two values and sum, under each
+        member's key with `on`, the summed span, each side's coverage and the
+        periods left out, and the result's {spec_id, content_version} pair
+        and identity fields. On refusal, a typed error with a machine-readable
+        fix.
     """
     raise NotImplementedError(f"{__name__} is a signature; verbs.sum_of runs the tool")

@@ -415,7 +415,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "Subtract or add two slices, period by period, over the periods both report.\n\nWith `on`, the result holds one series per paired member; without it,\neach side is `frame_ref` (or `right_frame_ref`) narrowed by an `entity`\nbinding down to one row per `time_period`, and the result is one series.\n`operation` picks the form: `difference` (the default) gives `delta`,\n`right - left`, at each period; `sum` adds the two sides. A period only\none side reports is left out, never counted as zero; the digest names\nthose periods and each side's coverage. Periods with no overlap refuse\n(`comparison_periods_disjoint`), naming each side's own available\nperiods. A sum needs both sides in the same unit\n(`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`); differing\nprovenance or measurement method is a warning, and the result leaves\nthat facet unbound. A member one side lacks is left out and named, and a\npairing in which no member matches refuses (`compare_no_key_matched`;\n`sum_of_no_key_matched` for a sum). Use `join` to set two variables side\nby side for one entity.",
+    "description": "Subtract or add two slices, period by period, over the periods both report.\n\nWith `on`, the result holds one series per paired member; without it,\neach side is `frame_ref` (or `right_frame_ref`) narrowed by an `entity`\nbinding down to one row per `time_period`, and the result is one series.\n`operation` picks the form: `difference` (the default) gives `delta`,\n`right - left`, at each period; `sum` adds the two sides. A period only\none side reports is left out of the result; the digest names those\nperiods and each side's coverage. Periods with no overlap refuse\n(`comparison_periods_disjoint`), naming each side's own available\nperiods. A sum needs both sides in the same unit\n(`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`); differing\nprovenance or measurement method is a warning, and the result leaves\nthat facet unbound. A member one side lacks is left out and named, and a\npairing in which no member matches refuses (`compare_no_key_matched`;\n`sum_of_no_key_matched` for a sum). Use `join` to set two variables side\nby side for one entity.",
     "execution": null,
     "icons": null,
     "inputSchema": {
@@ -441,7 +441,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "{role_column: value} narrowing the left side to one entity's own time series. Empty when frame_ref already names exactly one entity. Role columns only -- stat_var and time_period are not accepted selectors.",
+          "description": "{role_column: value} narrowing the left side's rows: to one entity's own time series, or with on to the members to pair. Empty when frame_ref needs no narrowing. Role columns only -- stat_var and time_period are not accepted selectors.",
           "type": "object"
         },
         "left_unit": {
@@ -509,7 +509,7 @@
         },
         "operation": {
           "default": "difference",
-          "description": "difference (the default): right minus left at each period. sum: left plus right at each period, as one series.",
+          "description": "difference (the default): right minus left at each period. sum: left plus right at each period.",
           "enum": [
             "difference",
             "sum"
@@ -4331,7 +4331,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "Add two slices, period by period, over the periods both report.\n\nWith `on`, the result holds one series per paired member; without it,\neach side is `frame_ref` (or `right_frame_ref`) narrowed by an `entity`\nbinding down to one row per `time_period`, and the result is one series.\nA period only one side reports is left out, never counted as zero; the\ndigest names those periods and each side's coverage. Periods with no\noverlap refuse (`comparison_periods_disjoint`), and the two sides must\nresolve to the same unit (`cross_frame_unit_mismatch`,\n`cross_frame_unit_unbound`). Differing provenance or measurement method\nis a warning, and the result leaves that facet unbound. A member one\nside lacks is left out and named, and a pairing in which no member\nmatches refuses (`sum_of_no_key_matched`). Use `compare` for the\ndifference between two slices.",
+    "description": "Add two slices, period by period, over the periods both report.\n\nWith `on`, the result holds one series per paired member; without it,\neach side is `frame_ref` (or `right_frame_ref`) narrowed by an `entity`\nbinding down to one row per `time_period`, and the result is one series.\nA period only one side reports is left out of the result; the digest\nnames those periods and each side's coverage. Periods with no\noverlap refuse (`comparison_periods_disjoint`), and the two sides must\nresolve to the same unit (`cross_frame_unit_mismatch`,\n`cross_frame_unit_unbound`). Differing provenance or measurement method\nis a warning, and the result leaves that facet unbound. A member one\nside lacks is left out and named, and a pairing in which no member\nmatches refuses (`sum_of_no_key_matched`). Use `compare` for the\ndifference between two slices.",
     "execution": null,
     "icons": null,
     "inputSchema": {
@@ -4357,7 +4357,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "{role_column: value} narrowing the left side to one entity's own time series. Empty when frame_ref already names exactly one entity. Role columns only -- stat_var and time_period are not accepted selectors.",
+          "description": "{role_column: value} narrowing the left side's rows: to one entity's own time series, or with on to the members to pair. Empty when frame_ref needs no narrowing. Role columns only -- stat_var and time_period are not accepted selectors.",
           "type": "object"
         },
         "left_unit": {

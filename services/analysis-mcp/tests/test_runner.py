@@ -1054,6 +1054,17 @@ async def test_the_caller_is_named_beside_the_principal(
             "correct_and_retry",
             _UNPAIRED_FIX,
         ),
+        (
+            _problem(
+                422,
+                "quotient_of_no_key_matched",
+                fix={"on": {"donor": "donor"}},
+                retry_mode="correct_and_retry",
+            ),
+            "quotient_of_no_key_matched",
+            "correct_and_retry",
+            {"on": {"donor": "donor"}},
+        ),
         # A pairing that matched no member is one this service defines, so it is
         # correctable whether or not the runner states a mode.
         (
@@ -1129,6 +1140,7 @@ async def test_the_caller_is_named_beside_the_principal(
         "pending",
         "registry-code",
         "retryable-registry-code",
+        "compare-no-key-matched",
         "code-this-service-defines-no-factory-for",
         "compare-no-key-matched-no-mode",
         "sum_of-no-key-matched-no-mode",
