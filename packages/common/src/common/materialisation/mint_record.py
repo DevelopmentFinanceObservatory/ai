@@ -45,8 +45,7 @@ A record holds:
   moved (`presentation_mcp.client._record_moved_pair`), which saw none of the
   new version. A record without the
   count stands for good once written. A bare read's is safe, since it holds no
-  `groupby` and a pair naming a `groupby` differs from it, and a moved frame's since
-  its pair names its rendering.
+  `groupby`, and a moved frame's since its pair names its rendering.
 - `enrichment_stamp`: the `enrichment_stamp` of the artifact the frame was read from
   (`data_mcp.manifest.ArtifactEntry.enrichment_stamp`) when `options.columns` asks for
   a `{role}_party_kind` column, else `None`. It is also `None` on a record written
@@ -73,8 +72,11 @@ While one StatVar contributes, the summed and the unsummed frame are the same
 bytes, and the record says only which request reached the store first. Once a
 second StatVar contributes the two differ, so a later mint of a root recorded
 with a count of 1 cannot tell which one its frame was. `harness.recipe_replay`
-refuses such a root unless its frame is held under the pair that names its
-groupby.
+reads the count only when the new mint holds several StatVars, and refuses a root
+recorded with a count of 1, and a groupby root held under its version's own pair
+whose count cannot be read. A groupby root held under a pair of its own was named
+for its groupby and replays, and so does a root that states no groupby and has no
+count, such as a bare read's.
 
 `holder.dataset_pair` maps a frame's pair to the dataset pair its record names, the
 pair apis holds, for a caller that sends a frame to apis. `rendering.frame_rendering`

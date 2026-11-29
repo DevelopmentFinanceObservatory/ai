@@ -699,7 +699,9 @@ class RollingCards:
         breaks a rule, and return that card: the stored intent with `patch`
         merged in, or `patch` alone when the stored card cannot be read. A
         patch that can break no rule is not read against the stored intent,
-        and gives `None`."""
+        and gives `None`. A revise of the title alone on a rolling frame refused for its
+        null anchor (`frame`) meets the checks of a frame that does not roll: the
+        closed window and the title against the stored card's window."""
         moves_periods = not _PERIOD_MEMBERS.isdisjoint(patch)
         names_digits = _YEAR.search(str(patch.get("title") or "")) is not None
         if not (moves_periods or names_digits):
@@ -712,7 +714,18 @@ class RollingCards:
         # Top-level members replace whole and `null` deletes, as the platform merges a revise.
         merged = {key: value for key, value in {**stored, **patch}.items() if value is not None}
         ref = merged.get("frame_ref")
-        frame = await self.frame(ref) if isinstance(ref, Mapping) else None
+        try:
+            frame = await self.frame(ref) if isinstance(ref, Mapping) else None
+        except CardWithheld as withheld:
+            # A revise of the title alone draws the stored card on the periods it
+            # holds, so a frame refused for its null anchor is judged as one that
+            # does not roll. Any other revise, or refusal, stands.
+            if not (
+                set(patch) <= {"title"}
+                and withheld.refusal.get("code") == HarnessCode.ROLLING_REPLAY_REFUSED
+            ):
+                raise
+            frame = None
         if frame is None:
             _refuse_closed_window(merged, read_window)
         else:

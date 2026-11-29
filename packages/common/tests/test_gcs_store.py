@@ -49,14 +49,17 @@ from dfo_frame_grammar import (
     mint_content_version,
 )
 from google.api_core.exceptions import (
+    BadGateway,
     DeadlineExceeded,
     GatewayTimeout,
+    InternalServerError,
     NotFound,
     PreconditionFailed,
     RetryError,
     ServiceUnavailable,
     TooManyRequests,
 )
+from google.auth.exceptions import TransportError
 
 _BUCKET = "dev-fin-observatory-frames"
 _WRITTEN_PREFIX = "frames/v5"
@@ -1104,12 +1107,26 @@ async def test_a_stored_mint_record_that_is_wrong_raises_frame_integrity_error(
     "fault",
     [
         TooManyRequests("rate limited"),
+        InternalServerError("backend failed"),
+        BadGateway("bad gateway"),
         ServiceUnavailable("backend unavailable"),
         GatewayTimeout("gateway timed out"),
         DeadlineExceeded("deadline exceeded"),
         RetryError("retry deadline exceeded", cause=TimeoutError()),
+        TransportError("token refresh failed"),
+        ConnectionResetError("connection reset by peer"),
     ],
-    ids=["429", "503", "504", "deadline", "retry-ran-out"],
+    ids=[
+        "429",
+        "500",
+        "502",
+        "503",
+        "504",
+        "deadline",
+        "retry-ran-out",
+        "auth-transport",
+        "os-error",
+    ],
 )
 async def test_a_mint_record_read_that_meets_a_passing_fault_raises_store_unavailable(
     monkeypatch: pytest.MonkeyPatch, fault: Exception

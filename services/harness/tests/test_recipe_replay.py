@@ -621,23 +621,45 @@ async def test_the_anchor_roots_a_recipe_names_are_the_roots_its_period_is_read_
 
 
 @pytest.mark.parametrize(
-    ("held", "expected"),
+    ("held", "options", "expected"),
     [
-        ("recorded", ("root_rendering_ambiguous", "mint")),
-        ("unheld", ("root_rendering_ambiguous", "mint")),
-        ("undecodable", ("stored_frame_unusable", "mint")),
-        ("unavailable", "busy"),
+        ("recorded", OPTIONS, ("root_rendering_ambiguous", "mint")),
+        ("unheld", OPTIONS | {"groupby": _GROUPBY}, ("root_rendering_ambiguous", "mint")),
+        ("unheld", OPTIONS, "replayed"),
+        ("undecodable", OPTIONS, ("stored_frame_unusable", "mint")),
+        ("unavailable", OPTIONS, "busy"),
     ],
-    ids=["recorded-one", "no-record", "undecodable", "store-unavailable"],
+    ids=[
+        "recorded-one",
+        "groupby-on-its-versions-pair-no-record",
+        "default-options-no-record",
+        "undecodable",
+        "store-unavailable",
+    ],
 )
 async def test_a_root_recorded_with_one_stat_var_that_now_holds_two_is_refused(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch, held: str, expected: Any
+    scene: Scene,
+    monkeypatch: pytest.MonkeyPatch,
+    held: str,
+    options: dict[str, Any],
+    expected: Any,
 ) -> None:
     """The runner's recipe root carries no StatVar count, so the count is the one
-    the mint record under the root's pair holds. A count of one is ambiguous, and so
-    is no count, since the root may have held one StatVar. A record that does not
-    decode refuses, and a store that may answer when asked again waits."""
-    _, recipe = await scene.fixed()
+    the mint record under the root's pair holds. A count of one is ambiguous. No
+    count is ambiguous for a groupby root held under its version's own pair, which a
+    sum and an unsummed read could share, and a root of default options, which names
+    its rendering, replays without one. A record that does not decode refuses, and a
+    store that may answer when asked again waits."""
+    scene.dataset.names_groupby = False
+    _, recipe = await scene.fixed(options)
+    scene.dataset.names_groupby = True
+    if "groupby" in options:
+        # The runner names a groupby root's frame for its groupby, so a root held
+        # under its version's own pair is one data-mcp registered before it named a
+        # groupby, published with its whole mint record but the count.
+        recipe = scene.published_from_the_store(recipe)
+        del recipe["roots"][0]["stat_var_count"]
+    assert recipe["roots"][0]["frame"] == recipe["roots"][0]["dataset"]
     assert "stat_var_count" not in recipe["roots"][0]
     scene.dataset.serve(
         Frame.build(
@@ -658,9 +680,15 @@ async def test_a_root_recorded_with_one_stat_var_that_now_holds_two_is_refused(
         return None
 
     monkeypatch.setattr(scene.store, "get_mint_record", answered)
+    # A root past the mint stage reaches the verb, which answers busy.
+    scene.tools.answers["filter"] = _BUSY
 
     outcome = await scene.replay(recipe)
 
+    if expected == "replayed":
+        assert isinstance(outcome, Pending), outcome
+        assert scene.tools.names == ["filter"]
+        return
     if expected == "busy":
         assert outcome == Pending(retry_after_s=BUSY_RETRY_AFTER_S, reason="busy")
     else:
