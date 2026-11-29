@@ -909,6 +909,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     FailureClass.SOURCE_GONE: frozenset(
         {
             "frame_expired",
+            "frame_not_served",
             "frame_not_held",
             "frame_not_served",
             "frame_unavailable",
