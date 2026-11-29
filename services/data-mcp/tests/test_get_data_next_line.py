@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import io
 import json
@@ -20,7 +21,9 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 from common import next_moves
+from common.breakdown_labels import NO_LABELS
 from common.call_limit import CallDeadline
+from common.logging import JSON_FIELDS
 from common.next_moves import JevSettings, jev_settings
 from common.place_type import UNTYPED
 from common.row_budget import RowBudget
@@ -149,11 +152,12 @@ async def _get_data(manifest: Mapping[str, Any], **arguments: object) -> CallToo
 # The line each recorded frame ends with, `{ref}` standing for its frame reference as the
 # digest names it. The Kenya frame holds one provider and one recipient, so no role ranks,
 # and 18 StatVars, so nothing sums or grows. The every-party frame holds 3 providers and
-# 43 recipients in one year and one unit. Two roles vary, so no rank is a complete call,
-# and an aggregate is only named.
+# 43 recipients in one year and one unit. Two roles vary, so no rank is a complete call.
+# Neither recording states move facts, so neither says its values add up, and neither
+# offers an aggregate or a share_of.
 _EXPECTED = {
     "kenya-education-composite": "Next: compare, filter, write_component",
-    "crs-health-every-party": "Next: aggregate, compare, share_of, filter, write_component",
+    "crs-health-every-party": "Next: compare, filter, write_component",
 }
 
 
@@ -215,7 +219,7 @@ async def test_a_goal_reorders_the_line_and_appears_nowhere_in_the_result(
     assert goal not in questions[0]["state"]["frame_digest"]
     body, line = text_of(asked).rsplit("\n\n", 1)
     assert body == text_of(plain).rsplit("\n\n", 1)[0]
-    assert line == "Next: filter, aggregate, compare, share_of, write_component"
+    assert line == "Next: filter, compare, write_component"
     assert asked.structured_content == plain.structured_content
 
 
@@ -223,18 +227,28 @@ async def test_the_next_line_waits_within_the_calls_deadline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: list[CallDeadline | None] = []
-    ranked = get_data_tool.next_line
+    started = get_data_tool.start_next_line
 
-    async def recording(*args: Any, deadline: CallDeadline | None, **kwargs: Any) -> str | None:
+    async def recording(*args: Any, deadline: CallDeadline | None, **kwargs: Any) -> Any:
         seen.append(deadline)
-        return await ranked(*args, deadline=deadline, **kwargs)
+        return await started(*args, deadline=deadline, **kwargs)
 
-    monkeypatch.setattr(get_data_tool, "next_line", recording)
+    monkeypatch.setattr(get_data_tool, "start_next_line", recording)
     await _get_data(_MANIFESTS["crs-health-every-party"], goal="top recipients")
 
     [deadline] = seen
     assert deadline is not None
     assert deadline.remaining() > 0
+
+
+def _adding_up(manifest: Mapping[str, Any]) -> dict[str, Any]:
+    """`manifest` with move facts stating its values add up across entities and no
+    complete period, so its line offers the sums and no rank or growth year."""
+    served = [manifest["coverage"]["window"]["end_year"]]
+    return {
+        **copy.deepcopy(dict(manifest)),
+        "move_facts": _move_facts(served, complete_through=None, additive=True),
+    }
 
 
 def _with_recipient_kind(kind: str) -> bytes:
@@ -257,7 +271,7 @@ async def test_recipients_mixing_countries_and_regions_pool_by_their_party_kind(
     # with a kind, so the verb layer pools them and the line offers share_of.
     monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising(_KINDS_FRAME))
 
-    text = text_of(await _get_data(_EVERY_PARTY["kinds"]["manifest"]))
+    text = text_of(await _get_data(_adding_up(_EVERY_PARTY["kinds"]["manifest"])))
 
     line = text.rsplit("\n\n", 1)[1]
     assert line == "Next: aggregate, compare, share_of, filter, write_component"
@@ -272,7 +286,7 @@ async def test_a_recipient_with_no_kind_blocks_the_calls_that_pool_it(
         _materialising(_with_recipient_kind(UNTYPED)),
     )
 
-    text = text_of(await _get_data(_EVERY_PARTY["kinds"]["manifest"]))
+    text = text_of(await _get_data(_adding_up(_EVERY_PARTY["kinds"]["manifest"])))
 
     line = text.rsplit("\n\n", 1)[1]
     assert line == "Next: aggregate, compare, filter, write_component"
@@ -346,6 +360,8 @@ _FACTS = TableFacts(
     calendar_years=True,
     facets_uniform=True,
     period_count=2,
+    # No 2020 entity, a donor, recipient and place together, holds rows in 2021.
+    growth_ends=("2020", frozenset({"2020"})),
 )
 
 
@@ -485,10 +501,13 @@ async def test_a_frame_whose_facts_fail_registers_without_a_line(
 _LAST_SERVED = "last-served"
 
 
-def _move_facts(served: Sequence[int], *, complete_through: str) -> dict[str, Any]:
+def _move_facts(
+    served: Sequence[int], *, complete_through: str | None, additive: bool | None = True
+) -> dict[str, Any]:
     """Move facts as dfo-apis states them on a mint manifest, over the `served` years
-    (`datasets_api.manifest_models.MoveFactsModel`), complete through `complete_through`.
-    The line reads only `periods.complete_through`."""
+    (`datasets_api.manifest_models.MoveFactsModel`), complete through `complete_through`
+    and `additive` across entities, as a flow's amounts are. The line reads only those
+    two."""
     return {
         "periods": {
             "count": len(served),
@@ -499,7 +518,7 @@ def _move_facts(served: Sequence[int], *, complete_through: str) -> dict[str, An
         "units": 1,
         "stat_vars": 1,
         "facets_uniform": True,
-        "additive_across_entities": None,
+        "additive_across_entities": additive,
         "dimensionless": None,
         "ordinal": False,
         "composed_unit": False,
@@ -517,6 +536,7 @@ def _every_party_over(
     provider: str | None = None,
     held_back: Sequence[Mapping[str, Any]] = (),
     complete_through: str | None = _LAST_SERVED,
+    additive: bool | None = True,
 ) -> tuple[dict[str, Any], bytes]:
     """The recorded every-party mint and its kinds frame, its rows repeated for each of
     `served` (all of `years` when `None`) in `unit`, kept to `provider` when one is
@@ -524,8 +544,8 @@ def _every_party_over(
 
     The manifest's `move_facts` state `complete_through`, by default the last served
     year, as dfo-apis states it for a frame that serves no partial or projected year,
-    and the manifest states no move facts when it is `None`, as a dfo-apis without them
-    answers."""
+    and `additive`, and the manifest states no move facts when `complete_through` is
+    `None`, as a dfo-apis without them answers."""
     table = pq.read_table(io.BytesIO(_KINDS_FRAME))
     if provider is not None:
         table = table.filter(pc.equal(table.column("financingProvider"), provider))
@@ -552,7 +572,7 @@ def _every_party_over(
     coverage["held_back"] = list(held_back)
     if complete_through is not None:
         through = str(served[-1]) if complete_through == _LAST_SERVED else complete_through
-        manifest["move_facts"] = _move_facts(served, complete_through=through)
+        manifest["move_facts"] = _move_facts(served, complete_through=through, additive=additive)
     for facet in manifest["trace"]["facets"]:
         if facet["axis"] == "unit":
             facet["ref"] = unit
@@ -684,6 +704,88 @@ async def test_the_stated_complete_period_ends_rank_and_growth_or_blocks_them(
         assert "growth" not in line and "window_" not in line
     else:
         assert f'window_start="2023", window_end="{last}"' in line
+
+
+@pytest.mark.parametrize(
+    ("additive", "sums"),
+    [(True, True), (False, False), (None, False)],
+    ids=["adds-up", "does-not-add-up", "unstated"],
+)
+async def test_only_values_stated_to_add_up_offer_an_aggregate_or_share_of(
+    monkeypatch: pytest.MonkeyPatch, additive: bool | None, sums: bool
+) -> None:
+    manifest, frame = _every_party_over([2025], provider="country/AUT", additive=additive)
+
+    line = await _line_of(monkeypatch, manifest, frame)
+
+    assert ("aggregate" in line, "share_of" in line) == (sums, sums)
+
+
+async def test_growth_with_no_entity_at_both_ends_is_named_without_a_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Donor A reports in 2020 only and donor B in 2021 only, so no donor grows.
+    manifest, frame = _every_party_over([2020, 2021])
+    table = pq.read_table(io.BytesIO(frame))
+    donors = sorted(set(table.column("financingProvider").to_pylist()))[:2]
+    kept = pc.or_(
+        pc.and_(
+            pc.equal(table.column("financingProvider"), donors[0]),
+            pc.equal(table.column("time_period"), "2020"),
+        ),
+        pc.and_(
+            pc.equal(table.column("financingProvider"), donors[1]),
+            pc.equal(table.column("time_period"), "2021"),
+        ),
+    )
+    split = table.filter(kept)
+
+    line = await _line_of(monkeypatch, manifest, _parquet(split))
+    spanning = await _line_of(monkeypatch, manifest, frame)
+
+    assert "growth(" not in line and "growth" in line
+    assert "growth(frame_ref=" in spanning
+
+
+async def test_jev_ranks_the_line_while_the_breakdown_labels_are_read(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Jev's answer and the label read each take 0.3 s, longer together than the 0.4 s
+    wait, and the line still takes Jev's order: the exchange starts before the read."""
+    manifest, frame = _every_party_over([2024, 2025], provider="country/AUT")
+    reading = asyncio.Event()
+    asked_while_reading: list[bool] = []
+
+    async def labels(*args: Any, **kwargs: Any) -> Any:
+        reading.set()
+        await asyncio.sleep(0.3)
+        reading.clear()
+        return NO_LABELS
+
+    async def jev(request: httpx2.Request) -> httpx2.Response:
+        await asyncio.sleep(0)
+        asked_while_reading.append(reading.is_set())
+        await asyncio.sleep(0.3)
+        questions = json.loads(request.content)["questions"]
+        return httpx2.Response(200, json={"answers": {verb: {"noul": 0.5} for verb in questions}})
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(jev))
+
+    async def shared() -> httpx2.AsyncClient:
+        return client
+
+    monkeypatch.setattr(next_moves, "_shared_client", shared)
+    monkeypatch.setattr(get_data_tool, "_fetch_breakdown_labels", labels)
+    monkeypatch.setattr(
+        get_data_tool, "jev_settings", lambda: JevSettings(dfo_jev_api_key="test-key")
+    )
+    monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising(frame))
+    with caplog.at_level(logging.INFO, logger=next_moves.logger.name):
+        await _get_data(manifest, goal="top recipients")
+
+    [record] = [r for r in caplog.records if r.getMessage() == next_moves.NEXT_LINE_LOG]
+    assert asked_while_reading == [True]
+    assert getattr(record, JSON_FIELDS)["tier"] == 2
 
 
 async def test_a_sub_annual_frame_names_no_year(monkeypatch: pytest.MonkeyPatch) -> None:

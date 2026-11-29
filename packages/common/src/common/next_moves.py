@@ -71,6 +71,11 @@ JEV_URL = "https://api.typesafe.ai/v1/systemone"
 # limit, so a cold call's new connection lands in the pool for the next call. Cancelling
 # the exchange instead closes the connection, since the answer is still owed on it.
 JEV_EXCHANGE_LIMIT_S = 5.0
+# The most Jev exchanges one process keeps outstanding; a call past it takes the fixed
+# order. Jev answers in about 0.2 s, so 16 serves some 80 lines a second, far past what
+# one instance renders, and bounds the exchanges a slow Jev leaves running for
+# `JEV_EXCHANGE_LIMIT_S` to 16 connections.
+JEV_MAX_IN_FLIGHT = 16
 # How long an idle connection to Jev stays open. Public traffic can leave minutes between
 # calls, and a new connection's TCP and TLS handshakes spend much of `JEV_TIMEOUT_S`.
 JEV_KEEPALIVE_S = 120.0
@@ -106,7 +111,14 @@ _DESCRIPTIONS = {
 }
 
 type Fallback = Literal[
-    "no_goal", "no_key", "one_move", "deadline", "timeout", "error", "malformed"
+    "no_goal",
+    "no_key",
+    "one_move",
+    "deadline",
+    "in_flight_cap",
+    "timeout",
+    "error",
+    "malformed",
 ]
 
 
@@ -164,6 +176,9 @@ class FrameFacts:
         last_year: The latest calendar year the rows hold that its source has finished
             reporting and has not projected, which a `rank` or `growth` call ends in.
             `None` when unknown, under the same rule as `first_year`.
+        growth_end_years: The years in which some entity, one value of every role,
+            holds rows as it does in `first_year`, so a `growth` from `first_year` to
+            one of them has both endpoints for that entity. `None` when unknown.
         period_count: How many distinct periods the rows hold, complete or not, or a
             lower bound on it above one. `None` when unknown.
         unit_count: How many distinct units the values carry.
@@ -188,6 +203,7 @@ class FrameFacts:
     roles: tuple[RoleFacts, ...] = ()
     first_year: str | None = None
     last_year: str | None = None
+    growth_end_years: frozenset[str] | None
     period_count: int | None
     unit_count: int | None
     stat_var_count: int | None
@@ -247,8 +263,9 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     No complete call sums. `rank` is a complete call only when its ranked role is the
     only role with more than one value and every role count is known: each entity
     then holds one row a year, and the rank's `aggregation="sum"` adds nothing.
-    `aggregate` is only named, since its sum would add rows across entities or
-    periods.
+    `growth` is a complete call only when `last_year` is among `growth_end_years`, so
+    some entity has rows in both endpoint years, and is otherwise named. `aggregate`
+    is only named, since its sum would add rows across entities or periods.
     """
     if facts.rows <= 0:
         return ()
@@ -288,7 +305,12 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
                 },
             )
         )
-    if multi_year and one_unit and counts_known:
+    # A complete growth needs an entity with rows in both endpoint years; without one
+    # it is offered by name for the caller to pick a window.
+    ends_known = facts.growth_end_years is not None and last in facts.growth_end_years
+    if multi_year and one_unit and counts_known and not ends_known:
+        named["growth"] = Move("growth")
+    if multi_year and one_unit and counts_known and ends_known:
         arguments: dict[str, object] = {
             "frame_ref": ref,
             "window_start": first,
@@ -348,13 +370,39 @@ async def next_line(
     timeout_s: float = JEV_TIMEOUT_S,
     deadline: CallDeadline | None = None,
 ) -> str | None:
-    """The `Next:` line for `moves`, ordered by Jev for `goal` when it can be.
+    """The `Next:` line for `moves`, ordered by Jev for `goal` when it can be: the line
+    `start_next_line` starts, awaited at once. The arguments are `start_next_line`'s."""
+    pending = await start_next_line(
+        moves,
+        goal=goal,
+        body=body,
+        tool=tool,
+        client=client,
+        settings=settings,
+        timeout_s=timeout_s,
+        deadline=deadline,
+    )
+    return await pending.line()
 
-    Every Jev failure gives `tier_one_line(moves)`. Writes one `NEXT_LINE_LOG` line
-    for each line it renders, none for no moves, with `tool`, whether a goal came and its length, the tier that rendered, the
-    reason when that was tier one, Jev's latency, the part of it spent opening a
-    connection (`connect_ms`, `None` when the call reused one), and on tier two the
-    highest score Jev gave a move.
+
+async def start_next_line(
+    moves: Sequence[Move],
+    *,
+    goal: str | None,
+    body: str,
+    tool: str,
+    client: httpx2.AsyncClient | None = None,
+    settings: JevSettings | None = None,
+    timeout_s: float = JEV_TIMEOUT_S,
+    deadline: CallDeadline | None = None,
+) -> PendingLine:
+    """Start the `Next:` line for `moves`: ask Jev for its order now, so the exchange
+    runs while the caller finishes its own work, and render the line when the caller
+    awaits `PendingLine.line`. The wait for Jev's answer counts from this call.
+
+    Jev is not asked for a blank goal, without a key, for one move, when the deadline
+    leaves under `JEV_MIN_WAIT_S`, or while `JEV_MAX_IN_FLIGHT` exchanges are
+    outstanding in the process. Every Jev failure gives `tier_one_line(moves)`.
 
     Args:
         moves: `valid_moves`' answer for the frame.
@@ -368,75 +416,120 @@ async def next_line(
             on to `JEV_EXCHANGE_LIMIT_S`, so its connection stays pooled.
         deadline: The call's deadline. Jev waits at most what it leaves, and is not
             asked when that is under `JEV_MIN_WAIT_S`. `None` for a call with none.
-
-    Returns:
-        The line, or `None` when there are no moves.
     """
-    if not moves:
-        return None
     question = normalise_goal(goal)
+    pending = PendingLine(
+        moves=tuple(moves),
+        tool=tool,
+        question=question,
+        goal_chars=0 if goal is None else len(goal.strip()),
+    )
+    if not moves:
+        return pending
     key = (settings or jev_settings()).dfo_jev_api_key
-    fallback: Fallback | None = None
-    error: str | None = None
-    status: int | None = None
-    jev_ms: float | None = None
-    top_score: float | None = None
-    connect = _ConnectTimer()
-    ordered: Sequence[Move] = moves
     if question is None:
-        fallback = "no_goal"
+        pending.fallback = "no_goal"
     elif key is None:
-        fallback = "no_key"
+        pending.fallback = "no_key"
     elif len(moves) < 2:
-        fallback = "one_move"
+        pending.fallback = "one_move"
     elif (wait_s := _jev_wait_s(timeout_s, deadline)) is None:
-        fallback = "deadline"
+        pending.fallback = "deadline"
+    elif len(_exchanges) >= JEV_MAX_IN_FLIGHT:
+        pending.fallback = "in_flight_cap"
     else:
-        started = time.monotonic()
+        pending.started = time.monotonic()
+        pending.wait_until = pending.started + wait_s
         try:
-            exchange = _in_background(
+            pending.exchange = _in_background(
                 _jev_scores(
                     client or await _shared_client(),
                     key=key.get_secret_value(),
                     request=jev_request(moves, question=question, body=body),
                     verbs=[move.verb for move in moves],
                     timeout_s=JEV_EXCHANGE_LIMIT_S,
-                    connect=connect,
+                    connect=pending.connect,
                 )
             )
-            scores = await _answer_within(exchange, wait_s)
-        except (TimeoutError, httpx2.TimeoutException):
-            fallback = "timeout"
-        except _MalformedAnswerError:
-            fallback = "malformed"
-        except httpx2.HTTPStatusError as exc:
-            fallback, error = "error", type(exc).__name__
-            status = exc.response.status_code
         # The line is advice on a call that already succeeded, so any exception from
         # Jev gives tier one and reaches no caller.
         except Exception as exc:
-            fallback, error = "error", type(exc).__name__
-        else:
-            ordered = sorted(moves, key=lambda move: -scores[move.verb])
-            top_score = round(max(scores.values()), 3)
-        jev_ms = round((time.monotonic() - started) * 1000, 1)
-    fields: dict[str, object] = {
-        "tool": tool,
-        "goal_present": question is not None,
-        "goal_chars": 0 if goal is None else len(goal.strip()),
-        "tier": 1 if fallback else 2,
-        "fallback": fallback,
-        "jev_ms": jev_ms,
-        "connect_ms": connect.ms(),
-        "moves": len(moves),
-        "top_score": top_score,
-    }
-    if error is not None:
-        fields["error"] = error
-    if status is not None:
-        fields["status"] = status
-    logger.info(NEXT_LINE_LOG, extra={JSON_FIELDS: fields})
-    return tier_one_line(ordered)
+            pending.fallback, pending.error = "error", type(exc).__name__
+    return pending
+
+
+def _new_connect_timer() -> _ConnectTimer:
+    return _ConnectTimer()
+
+
+@dataclass(kw_only=True)
+class PendingLine:
+    """A `Next:` line `start_next_line` started, with the Jev exchange it runs, if any.
+
+    `line` renders it once, writing one `NEXT_LINE_LOG` line with `tool`, whether a goal
+    came and its length, the tier that rendered, the reason when that was tier one,
+    Jev's latency, the part of it spent opening a connection (`connect_ms`, `None`
+    when the call reused one), and on tier two the highest score Jev gave a move. No
+    moves give no line and no log."""
+
+    moves: tuple[Move, ...]
+    tool: str
+    question: str | None
+    goal_chars: int
+    fallback: Fallback | None = None
+    error: str | None = None
+    exchange: asyncio.Task[dict[str, float]] | None = None
+    started: float | None = None
+    wait_until: float | None = None
+    connect: _ConnectTimer = field(default_factory=_new_connect_timer)
+
+    async def line(self) -> str | None:
+        """The line: Jev's order when its answer comes by the wait's end, else the
+        fixed order."""
+        if not self.moves:
+            return None
+        ordered: Sequence[Move] = self.moves
+        fallback, error = self.fallback, self.error
+        status: int | None = None
+        jev_ms: float | None = None
+        top_score: float | None = None
+        if self.exchange is not None and self.started is not None:
+            assert self.wait_until is not None
+            try:
+                left = max(self.wait_until - time.monotonic(), 0.0)
+                scores = await _answer_within(self.exchange, left)
+            except (TimeoutError, httpx2.TimeoutException):
+                fallback = "timeout"
+            except _MalformedAnswerError:
+                fallback = "malformed"
+            except httpx2.HTTPStatusError as exc:
+                fallback, error = "error", type(exc).__name__
+                status = exc.response.status_code
+            # The line is advice on a call that already succeeded, so any exception
+            # from Jev gives tier one and reaches no caller.
+            except Exception as exc:
+                fallback, error = "error", type(exc).__name__
+            else:
+                ordered = sorted(self.moves, key=lambda move: -scores[move.verb])
+                top_score = round(max(scores.values()), 3)
+            jev_ms = round((time.monotonic() - self.started) * 1000, 1)
+        fields: dict[str, object] = {
+            "tool": self.tool,
+            "goal_present": self.question is not None,
+            "goal_chars": self.goal_chars,
+            "tier": 1 if fallback else 2,
+            "fallback": fallback,
+            "jev_ms": jev_ms,
+            "connect_ms": self.connect.ms(),
+            "moves": len(self.moves),
+            "top_score": top_score,
+        }
+        if error is not None:
+            fields["error"] = error
+        if status is not None:
+            fields["status"] = status
+        logger.info(NEXT_LINE_LOG, extra={JSON_FIELDS: fields})
+        return tier_one_line(ordered)
 
 
 def jev_request(moves: Sequence[Move], *, question: str, body: str) -> dict[str, object]:

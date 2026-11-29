@@ -47,7 +47,7 @@ from common.breakdown_labels import NO_LABELS, NODES_READ_TIMEOUT_S, label_cells
 from common.call_limit import current_call_deadline
 from common.materialisation import FrameRef
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
-from common.next_moves import next_line, valid_moves
+from common.next_moves import PendingLine, start_next_line, valid_moves
 from common.refusal import REPOST_RECOVERS_CODES
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
@@ -348,6 +348,10 @@ async def run_on_runner(
         if lost is not None and answer.lost_frames:
             return to_tool_result(answer.not_rebuilt())
         return to_tool_result(answer if refine is None else refine(answer))
+    digest, cells = digest_cells(answer, heading=heading)
+    # Jev ranks the line's moves while the Spec reads are recorded and the cell labels
+    # read, reading the digest as it stands before the labels.
+    pending = await _start_next_line(answer, goal=goal, body=digest, tool=tool or answer.verb)
     # A Spec read left unrecorded costs its sentence and a later call's record, not the
     # answer, so the records give way to the label read and the label read to the deadline.
     read = (
@@ -371,7 +375,6 @@ async def run_on_runner(
         )
         if sentence is not None
     ]
-    digest, cells = digest_cells(answer, heading=heading)
     labels = await _by_deadline(
         label_cells(cells, read_nodes=read_graph_nodes),
         reserve_s=0.0,
@@ -380,7 +383,7 @@ async def run_on_runner(
     )
     if labels.labels:
         digest = render_summary_digest(answer, heading=heading, labels=labels)
-    line = await _next_line(answer, goal=goal, body=digest, tool=tool or answer.verb)
+    line = None if pending is None else await _finished_line(pending, answer, tool=tool)
     content = "\n\n".join([" ".join(sentences), digest]) if sentences else digest
     return ToolResult(
         content=content if line is None else f"{content}\n\n{line}",
@@ -389,17 +392,33 @@ async def run_on_runner(
     )
 
 
-async def _next_line(answer: VerbSummary, *, goal: str | None, body: str, tool: str) -> str | None:
-    """The `Next:` line for the frame `answer` describes, or `None`.
+async def _start_next_line(
+    answer: VerbSummary, *, goal: str | None, body: str, tool: str
+) -> PendingLine | None:
+    """The `Next:` line for the frame `answer` describes, started now
+    (`common.next_moves.start_next_line`), or `None`.
 
     The line is advice on a call that already succeeded, so a fault while reading the
     summary's facts, building the moves, reading the Jev settings or rendering the line
     gives no line and one warning, and the call answers as it would without one."""
     try:
         moves = valid_moves(output_shape(answer))
-        return await next_line(
+        return await start_next_line(
             moves, goal=goal, body=body, tool=tool, deadline=current_call_deadline()
         )
     except Exception:
         logger.warning("%s: no Next line for %s", tool, answer.spec_id, exc_info=True)
+        return None
+
+
+async def _finished_line(
+    pending: PendingLine, answer: VerbSummary, *, tool: str | None
+) -> str | None:
+    """`pending`'s line, or `None` with one warning on a fault."""
+    try:
+        return await pending.line()
+    except Exception:
+        logger.warning(
+            "%s: no Next line for %s", tool or answer.verb, answer.spec_id, exc_info=True
+        )
         return None

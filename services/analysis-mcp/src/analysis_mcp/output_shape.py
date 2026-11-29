@@ -28,6 +28,10 @@ a mean, minimum or maximum offers no `aggregate` or `share_of` of it. A `rank` w
 `aggregation` and a `growth` keep or difference their input's values, which add up only
 where the summary's `move_facts.additive_across_entities` says so.
 
+A complete `growth` call needs an entity, one value of every role, with rows in both
+its first and last year. Those come from the same per-row entries, one per row with its
+period; without them `growth` is offered by name only.
+
 Whether a role's places mix levels (`place_levels_mixed`) comes from the frame's columns
 alone (`common.place_type.pooling_refused_by_columns`): a flow party role without its
 `{role}_party_kind` column mixes, any other role without its `{role}_type` column cannot,
@@ -92,6 +96,7 @@ class _Shape:
         *,
         cells: Cells | None = None,
         periods: Collection[str] | None = None,
+        timed: Sequence[KeyPairs] | None = None,
         unit_count: int | None,
         composed_unit: bool | None,
         ordinal: bool,
@@ -119,6 +124,7 @@ class _Shape:
             ),
             first_year=first,
             last_year=last,
+            growth_end_years=_end_years(timed, rows=summary.rows, first=first),
             period_count=None if periods is None else len(periods),
             unit_count=unit_count,
             composed_unit=composed_unit,
@@ -183,6 +189,26 @@ def _stated_additive(summary: VerbSummary) -> bool | None:
     return summary.move_facts.additive_across_entities if summary.move_facts else None
 
 
+def _end_years(
+    timed: Sequence[KeyPairs] | None, *, rows: int, first: str | None
+) -> frozenset[str] | None:
+    """The periods in which some entity of `first` also holds a row, from `timed`, one
+    entry per row with its `time_period` pair. An entity is an entry's other pairs. `None`
+    when `timed` is not one entry per row or names no `first`."""
+    if first is None or timed is None or len(timed) != rows or not timed:
+        return None
+    by_entity: dict[KeyPairs, set[str]] = {}
+    for entry in timed:
+        period = next((value for name, value in entry if name == _TIME), None)
+        if period is None:
+            return None
+        key = tuple(pair for pair in entry if pair[0] != _TIME)
+        by_entity.setdefault(key, set()).add(period)
+    return frozenset(
+        period for periods in by_entity.values() if first in periods for period in periods
+    )
+
+
 def _with_time(entries: Sequence[KeyPairs], periods: Sequence[str]) -> list[KeyPairs]:
     """Each entry with the period of its row as a `time_period` pair."""
     return [(*entry, (_TIME, period)) for entry, period in zip(entries, periods, strict=True)]
@@ -200,6 +226,7 @@ def _aggregate(base: _Shape, result: AggregateFacts) -> FrameFacts:
     return base.facts(
         cells=cells,
         periods=periods,
+        timed=entries,
         unit_count=1,
         composed_unit=_composed(result.resolved_unit),
         dimensionless=_percent(result.resolved_unit),
@@ -239,6 +266,7 @@ def _rank(base: _Shape, result: RankFacts) -> FrameFacts:
     facts = base.facts(
         cells={c: v for c, v in _cells(entries, rows=rows).items() if c != _TIME},
         periods=periods,
+        timed=entries if result.per_period else None,
         unit_count=1,
         composed_unit=_composed(result.resolved_unit),
         # A limited per-period rank keeps the measured values and writes no marker.
@@ -268,6 +296,8 @@ def _compare(base: _Shape, result: CompareFacts) -> FrameFacts:
     same_unit = result.left_resolved_unit == result.right_resolved_unit
     return base.facts(
         periods=periods,
+        # With no role, the one series holds a row in each period.
+        timed=None if periods is None else [((_TIME, c.time_period),) for c in comparisons],
         unit_count=1 if same_unit else None,
         composed_unit=_composed(result.left_resolved_unit) if same_unit else None,
         dimensionless=_percent(result.left_resolved_unit) if same_unit else None,
@@ -283,6 +313,11 @@ def _sum_of(base: _Shape, result: SumOfFacts) -> FrameFacts:
     )
     return base.facts(
         periods=periods,
+        timed=(
+            None
+            if periods is None
+            else [((_TIME, period.time_period),) for period in result.period_sums]
+        ),
         unit_count=1,
         composed_unit=_composed(result.unit),
         dimensionless=_percent(result.unit),
@@ -292,14 +327,13 @@ def _sum_of(base: _Shape, result: SumOfFacts) -> FrameFacts:
 
 def _share_of(base: _Shape, result: ShareOfFacts) -> FrameFacts:
     shares = result.period_shares
-    cells = _cells(
-        _with_time([s.key for s in shares], [s.time_period for s in shares]),
-        rows=base.summary.rows,
-    )
+    timed = _with_time([s.key for s in shares], [s.time_period for s in shares])
+    cells = _cells(timed, rows=base.summary.rows)
     # The values are per cent, one unit with no composition.
     return base.facts(
         cells=cells,
         periods=cells.get(_TIME),
+        timed=timed,
         unit_count=1,
         composed_unit=False,
         dimensionless=True,
@@ -309,13 +343,12 @@ def _share_of(base: _Shape, result: ShareOfFacts) -> FrameFacts:
 
 def _quotient_of(base: _Shape, result: QuotientOfFacts) -> FrameFacts:
     quotients = result.period_quotients
-    cells = _cells(
-        _with_time([q.key for q in quotients], [q.time_period for q in quotients]),
-        rows=base.summary.rows,
-    )
+    timed = _with_time([q.key for q in quotients], [q.time_period for q in quotients])
+    cells = _cells(timed, rows=base.summary.rows)
     return base.facts(
         cells=cells,
         periods=cells.get(_TIME),
+        timed=timed,
         unit_count=1,
         composed_unit=_composed(result.unit),
         # A ratio of two measures is no share, yet the facts do not say it adds up.

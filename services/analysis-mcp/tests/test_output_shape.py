@@ -607,6 +607,28 @@ def test_only_summed_values_offer_an_aggregate_or_share_of_them(
         assert ("aggregate" in verbs, "share_of" in verbs) == (sums, sums)
 
 
+@pytest.mark.parametrize(
+    ("groups", "complete"),
+    [
+        ([_group("a", "2020"), _group("b", "2021")], False),
+        ([_group("a", "2020"), _group("a", "2021"), _group("b", "2021")], True),
+    ],
+    ids=["no-donor-at-both-ends", "one-donor-at-both-ends"],
+)
+def test_a_complete_growth_needs_a_donor_with_rows_at_both_ends(
+    groups: list[dict[str, Any]], complete: bool
+) -> None:
+    summary = _summary(
+        "aggregate",
+        _aggregate(groups),
+        rows=len(groups),
+        role_keys=("donor",),
+        parameters={"aggregation": "sum", "group_by": ["donor", "time_period"]},
+    )
+    [growth] = [move for move in valid_moves(output_shape(summary)) if move.verb == "growth"]
+    assert growth.complete is complete
+
+
 def _absolute_growth(**fields: Any) -> VerbSummary:
     return _summary(
         "growth",
