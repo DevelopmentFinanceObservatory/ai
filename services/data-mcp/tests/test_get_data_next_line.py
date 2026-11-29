@@ -28,6 +28,9 @@ from data_mcp import frame_materialisation, get_data_tool
 from data_mcp.definition_store import StoredDefinition, canonicalize, spec_id_for
 from data_mcp.frame_materialisation import (
     NEXT_LINE_FACTS_FAILED,
+    NEXT_LINE_FACTS_SKIPPED,
+    NEXT_LINE_FACTS_SLOW,
+    UNREAD_TABLE_FACTS,
     MaterialisationOutcome,
     TableFacts,
     _read_outcome,
@@ -414,6 +417,45 @@ async def test_the_facts_are_read_off_the_event_loop_under_the_claim(
 
 
 @pytest.mark.parametrize(
+    ("deadline_s", "code"),
+    [(0.0, NEXT_LINE_FACTS_SKIPPED), (None, NEXT_LINE_FACTS_SLOW)],
+    ids=["no-time-left", "slower-than-the-budget"],
+)
+async def test_facts_with_no_time_to_read_are_unread_and_say_why(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    deadline_s: float | None,
+    code: str,
+) -> None:
+    frame = frame_from_parquet_bytes(_KINDS_FRAME)
+    ref = mint_pair(Manifest.model_validate(_EVERY_PARTY["kinds"]["manifest"]))
+    budget = RowBudget(max_rows=frame.table.num_rows)
+    released = threading.Event()
+    started: list[bool] = []
+
+    def slow(table: pa.Table) -> TableFacts:
+        started.append(True)
+        released.wait(1.0)
+        return _FACTS
+
+    monkeypatch.setattr(frame_materialisation, "table_facts", slow)
+    monkeypatch.setattr(frame_materialisation, "TABLE_FACTS_BUDGET_S", 0.05)
+    deadline = None if deadline_s is None else CallDeadline.after(deadline_s)
+    try:
+        with (
+            caplog.at_level(logging.WARNING, logger=frame_materialisation.__name__),
+            budget.claim(frame.table.num_rows) as claim,
+        ):
+            facts = await _read_table_facts(frame, ref=ref, claim=claim, deadline=deadline)
+    finally:
+        released.set()
+
+    assert facts is UNREAD_TABLE_FACTS
+    assert [r.getMessage() for r in caplog.records] == [code]
+    assert started == ([] if code == NEXT_LINE_FACTS_SKIPPED else [True])
+
+
+@pytest.mark.parametrize(
     "error",
     [pa.ArrowNotImplementedError("Unsupported cast from struct to utf8"), RuntimeError("bug")],
     ids=["arrow", "any-other"],
@@ -707,7 +749,7 @@ async def test_a_fault_building_the_line_leaves_the_call_answering_without_it(
 
     assert text_of(faulted) == text_of(plain).rsplit("\n\n", 1)[0]
     assert faulted.structured_content == plain.structured_content
-    warnings = [r for r in caplog.records if "no Next line" in r.getMessage()]
+    warnings = [r for r in caplog.records if r.getMessage() == get_data_tool.NEXT_LINE_FAILED]
     assert len(warnings) == 1 and warnings[0].levelno == logging.WARNING
 
 

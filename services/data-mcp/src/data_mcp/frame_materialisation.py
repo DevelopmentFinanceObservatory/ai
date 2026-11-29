@@ -132,6 +132,8 @@ logger = logging.getLogger(__name__)
 NEXT_LINE_FACTS_FAILED = "next_line_facts_failed"
 # The warning `_read_table_facts` logs when the read outlasts `TABLE_FACTS_BUDGET_S`.
 NEXT_LINE_FACTS_SLOW = "next_line_facts_slow"
+# The warning `_read_table_facts` logs when the deadline leaves no time to start the read.
+NEXT_LINE_FACTS_SKIPPED = "next_line_facts_skipped"
 # How long a frame's `TableFacts` may take to read. They take about 11 ms on a
 # 250,000-row frame, so this leaves room for a loaded instance and bounds what the line
 # adds to a call.
@@ -993,28 +995,22 @@ async def _read_table_facts(
     The read gets `TABLE_FACTS_BUDGET_S`, cut to what `deadline` leaves, so a fetched
     frame's read leaves the mint record write its reserve. A read past that budget gives
     `UNREAD_TABLE_FACTS`, which leave out the moves the facts guard, with one
-    `NEXT_LINE_FACTS_SLOW` warning."""
+    `NEXT_LINE_FACTS_SLOW` warning; a budget already spent before the read starts gives
+    them with one `NEXT_LINE_FACTS_SKIPPED` warning, and starts no read."""
     budget_s = TABLE_FACTS_BUDGET_S
     if deadline is not None:
         budget_s = max(min(budget_s, deadline.remaining()), 0.0)
+    fields = {"spec_id": ref.spec_id, "content_version": ref.content_version}
+    if budget_s <= 0:
+        logger.warning(NEXT_LINE_FACTS_SKIPPED, extra={JSON_FIELDS: fields})
+        return UNREAD_TABLE_FACTS
     try:
-        if budget_s <= 0:
-            raise TimeoutError
         async with asyncio.timeout(budget_s):
             return await claim.hold_through(
                 asyncio.to_thread(_table_facts_or_none, frame.table, ref=ref)
             )
     except TimeoutError:
-        logger.warning(
-            NEXT_LINE_FACTS_SLOW,
-            extra={
-                JSON_FIELDS: {
-                    "spec_id": ref.spec_id,
-                    "content_version": ref.content_version,
-                    "budget_s": budget_s,
-                }
-            },
-        )
+        logger.warning(NEXT_LINE_FACTS_SLOW, extra={JSON_FIELDS: {**fields, "budget_s": budget_s}})
         return UNREAD_TABLE_FACTS
 
 
