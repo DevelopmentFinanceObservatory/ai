@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import gc
 import json
+import logging
 import weakref
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
@@ -39,6 +40,8 @@ from data_mcp.operations import QueuedOperation
 from dfo_analysis_engine.anchor import latest_period
 from dfo_analysis_engine.calls import admit
 from dfo_analysis_engine.op_spec import Populations
+from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.rolling import anchor_key, anchor_populations
 from dfo_frame_grammar import Frame
 from harness import derived_frames, rolling_cards
@@ -1085,6 +1088,37 @@ async def test_a_card_on_a_tree_the_engine_cannot_walk_is_withheld(
         await _admit(cards, _card(ref.model_dump(), select={"reporter": FRANCE}))
     assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
     assert replays.populations == []
+
+
+@pytest.mark.parametrize(
+    ("raised", "level"),
+    [
+        (AnalysisRefused(EngineRefusal.op_spec_invalid(detail="x")), logging.WARNING),
+        (KeyError("column"), logging.ERROR),
+    ],
+    ids=["refusal", "builtin"],
+)
+async def test_a_builtin_out_of_the_walk_is_logged_as_an_error(
+    scene: Scene,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    raised: Exception,
+    level: int,
+) -> None:
+    """Both withhold the card, but a builtin exception is what an engine regression
+    raises as well as a malformed stored tree, so it logs at error."""
+    ref, _ = await scene.rolling()
+
+    def walk(*args: Any, **kwargs: Any) -> Any:
+        raise raised
+
+    monkeypatch.setattr(rolling_cards, "anchor_populations", walk)
+    cards = RollingCards(replay=Replays(scene))
+
+    with caplog.at_level(logging.DEBUG), pytest.raises(CardWithheld):
+        await _admit(cards, _card(ref.model_dump(), select={"reporter": FRANCE}))
+    withheld = [r for r in caplog.records if "withheld" in r.getMessage()]
+    assert [r.levelno for r in withheld] == [level]
 
 
 async def test_a_fault_reading_the_roots_columns_is_not_withheld_as_a_refusal(

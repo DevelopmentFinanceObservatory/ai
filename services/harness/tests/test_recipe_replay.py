@@ -652,6 +652,16 @@ def _predicate_no_object(tree: dict[str, Any]) -> None:
     tree["inputs"]["frame_ref"]["op_spec"]["parameters"]["predicates"] = ["2021"]
 
 
+def _rolling_offset_missing(tree: dict[str, Any]) -> None:
+    for predicate in tree["inputs"]["frame_ref"]["op_spec"]["parameters"]["predicates"]:
+        predicate["rolling"].pop("offset")
+
+
+def _rolling_offset_a_string(tree: dict[str, Any]) -> None:
+    for predicate in tree["inputs"]["frame_ref"]["op_spec"]["parameters"]["predicates"]:
+        predicate["rolling"]["offset"] = "-1"
+
+
 def _category_match_without_column(tree: dict[str, Any]) -> None:
     tree["inputs"]["frame_ref"]["op_spec"]["parameters"]["predicates"] = [
         {"kind": "category_match", "values": ["x"]}
@@ -672,11 +682,21 @@ def _on_under_a_verb_without_sides(tree: dict[str, Any]) -> None:
     [
         (_predicate_no_object, False),
         (_predicate_no_object, True),
+        (_rolling_offset_missing, True),
+        (_rolling_offset_a_string, True),
         (_category_match_without_column, False),
         (_entity_binding_no_mapping, False),
         (_on_under_a_verb_without_sides, False),
     ],
-    ids=["predicate-walked", "predicate-anchor-roots", "no-column", "entity-no-mapping", "on-join"],
+    ids=[
+        "predicate-walked",
+        "predicate-anchor-roots",
+        "offset-missing",
+        "offset-string",
+        "no-column",
+        "entity-no-mapping",
+        "on-join",
+    ],
 )
 async def test_a_stored_tree_the_engine_cannot_walk_is_refused_at_the_anchor(
     scene: Scene, break_tree: Callable[[dict[str, Any]], None], anchored: bool
