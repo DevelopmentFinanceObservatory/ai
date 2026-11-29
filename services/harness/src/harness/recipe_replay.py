@@ -68,7 +68,8 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
-from collections.abc import Awaitable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
@@ -96,7 +97,13 @@ from data_mcp.get_data_tool import RootMint, mint_recorded_root
 from data_mcp.operations import QueuedOperation
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_analysis_engine.rolling import canonical_populations, rolling_roots
+from dfo_analysis_engine.rolling import (
+    PairingKeysUnstatedError,
+    PopulationEmptyError,
+    PopulationLevelColumnMissingError,
+    canonical_populations,
+    rolling_roots,
+)
 from dfo_frame_grammar import FrameError, RollingError, shift_period
 from fastmcp.tools import ToolResult
 from pydantic import ValidationError
@@ -227,8 +234,8 @@ def _has_integer_offset(value: object) -> bool:
 def _parameters_are_readable(parameters: Mapping[str, Any]) -> bool:
     """Whether an op-spec's `parameters` hold what `_rewritten` reads: `predicates`,
     when present, a list of objects, and every rolling reference an integer `offset`.
-    The engine's walk refuses a predicate that is no object itself, but a tree that
-    names its `anchor_roots` is never walked."""
+    Checked on every node of a rolling tree before the engine's walk, since a tree
+    that names its `anchor_roots` is never walked and the walk reads no offset."""
     predicates = parameters.get("predicates", [])
     if not isinstance(predicates, list) or not all(isinstance(one, Mapping) for one in predicates):
         return False
@@ -236,6 +243,52 @@ def _parameters_are_readable(parameters: Mapping[str, Any]) -> bool:
     references = list(overlay.values()) if isinstance(overlay, Mapping) else []
     references.extend(one.get(_ROLLING) for one in predicates)
     return all(_has_integer_offset(reference) for reference in references)
+
+
+# What the engine raises to refuse a tree it walks.
+_ENGINE_REFUSALS = (
+    AnalysisRefused,
+    PairingKeysUnstatedError,
+    PopulationEmptyError,
+    PopulationLevelColumnMissingError,
+)
+
+
+@contextmanager
+def refusing_walk(refuse: Callable[[Exception, bool], Exception]) -> Iterator[None]:
+    """Run an engine walk over a stored tree or op-spec, raising what `refuse`
+    makes of any exception out of it. `refuse(exc, fault)` is called with `fault`
+    false for one of the engine's typed refusals and true for any other
+    `Exception`, which an engine fault and a stored tree the engine cannot read
+    both raise, so the harness refuses the tree and keeps running."""
+    try:
+        yield
+    except _ENGINE_REFUSALS as exc:
+        raise refuse(exc, False) from exc
+    except Exception as exc:
+        raise refuse(exc, True) from exc
+
+
+def _anchor_refusal(exc: Exception, fault: bool) -> _Stopped:
+    """The anchor-stage refusal of a walk of the recipe's tree that raised `exc`:
+    an `AnalysisRefused` under the engine's own code, anything else as
+    `op_spec_invalid`, a fault logged at error."""
+    if fault:
+        logger.error(
+            "a replay was refused as op_spec_invalid: the engine's walk raised %r, "
+            "an engine fault or unreadable stored tree",
+            exc,
+            exc_info=exc,
+        )
+    if isinstance(exc, AnalysisRefused):
+        return _Stopped(Refused(code=exc.code.value, detail=str(exc), stage="anchor"))
+    return _Stopped(
+        Refused(
+            code="op_spec_invalid",
+            detail=f"the recipe's tree is not one the engine can walk: {exc!r}",
+            stage="anchor",
+        )
+    )
 
 
 def _derived_nodes(tree: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
@@ -477,7 +530,8 @@ class _Replay:
                     stage="anchor",
                 )
             )
-        return canonical_populations(recorded[0])
+        with refusing_walk(_anchor_refusal):
+            return canonical_populations(recorded[0])
 
     async def resolve_rolling(self, replacement: Sequence[Mapping[str, Any]] | None) -> None:
         """Resolve the latest period of a rolling tree over the new roots. A tree
@@ -496,7 +550,7 @@ class _Replay:
             if replacement is None
             else []
         )
-        if anchors and not all(
+        if not all(
             _parameters_are_readable(node["op_spec"]["parameters"])
             for node in _derived_nodes(self.tree)
         ):
@@ -507,20 +561,8 @@ class _Replay:
                     stage="anchor",
                 )
             )
-        try:
+        with refusing_walk(_anchor_refusal):
             walked = anchors or rolling_roots(self.tree)
-        except AnalysisRefused as exc:
-            raise _Stopped(Refused(code=exc.code.value, detail=str(exc), stage="anchor")) from exc
-        except (KeyError, TypeError, AttributeError) as exc:
-            # The walk reads a stored op-spec's columns, bindings and `on` as the
-            # compiler writes them; a spec that lacks one is no spec the engine can walk.
-            raise _Stopped(
-                Refused(
-                    code="op_spec_invalid",
-                    detail=f"the recipe's tree is not one the engine can walk: {exc!r}",
-                    stage="anchor",
-                )
-            ) from exc
         reached = [self.root_frames[node["root"]] for node in walked]
         roots = {(frame.ref.spec_id, frame.ref.content_version): frame for frame in reached}
         answer = await self.call_tool(
@@ -804,9 +846,10 @@ async def replay_recipe(
         `Replayed`, `Pending`, or `Refused`. Own refusal codes: `recipe_invalid`,
         `recipe_not_migrated`, `recipe_frozen`, `root_rendering_ambiguous`, `root_dataset_changed`,
         `stored_frame_unusable`, `populations_not_applicable`, `rolling_populations_differ`,
-        `rolling_period_invalid`, `recipe_unbuildable`, and
-        `recipe_normal_form_changed`. Any other code is the mint's, the verb's or
-        apis' own.
+        `rolling_period_invalid`, `op_spec_invalid`, `recipe_unbuildable`, and
+        `recipe_normal_form_changed`. A refusal of the engine's walk of the tree
+        (`dfo_analysis_engine.rolling.rolling_roots`) passes through under the
+        engine's own code. Any other code is the mint's, the verb's or apis' own.
 
     Raises:
         LiveApisNotConfigured: `apis` has no datasets principal.
