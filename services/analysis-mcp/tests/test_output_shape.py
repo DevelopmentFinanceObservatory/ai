@@ -465,6 +465,28 @@ CASES = {
         ),
         ["filter", "write_component"],
     ),
+    "a minimal header offers the row moves only": (
+        _summary(
+            "aggregate", _aggregate([_group("ZA"), _group("NG")]), rows=2, role_keys=("donor",)
+        ).model_copy(
+            update={
+                "result": None,
+                "detail_omitted": DetailOmitted(code=OVER_BUDGET_CODE),
+                "role_keys": None,
+            }
+        ),
+        ["filter", "write_component"],
+    ),
+    "a summary leaving its role keys unstated offers the row moves only": (
+        _summary(
+            "aggregate",
+            _aggregate(_donors(["a", "b"], ["2020", "2021"])),
+            rows=4,
+            role_keys=("donor",),
+            parameters={"aggregation": "sum", "group_by": ["donor", "time_period"]},
+        ).model_copy(update={"role_keys": None}),
+        ["filter", "write_component"],
+    ),
 }
 
 
