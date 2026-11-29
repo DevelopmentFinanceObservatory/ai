@@ -32,7 +32,7 @@ again on the data apis holds now:
    and replays.
 3. A tree with a rolling op-spec has its latest period resolved once, over the
    new frames of the roots a path through a rolling op-spec reads
-   (`common.rolling.rolling_roots`), or of the `anchor_roots` the runner stored on
+   (`dfo_analysis_engine.rolling.rolling_roots`), or of the `anchor_roots` the runner stored on
    a node, which name the roots the period was first taken over in their place,
    by analysis-mcp's `resolve_anchor`. Each rolling literal is rewritten to that
    period at its offset, and each rolling call carries the returned `anchor_key`.
@@ -73,7 +73,6 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 import rfc8785
-from analysis_mcp.execution_identity import ExecutionIdentity
 from common.call_limit import CallDeadline
 from common.caller import shared_work_context
 from common.live_apis import LiveApisClient, LiveApisError
@@ -91,10 +90,12 @@ from common.recipe import (
     RECIPE_UNMIGRATED_SCHEMA_VERSION,
     recipe_migration,
 )
-from common.rolling import canonical_populations, read_roots, rolling_roots
+from common.rolling import read_roots
 from data_mcp.deadline import EXTERNAL_CALL_BUDGET, CallBudget, use_call_budget
 from data_mcp.get_data_tool import RootMint, mint_recorded_root
 from data_mcp.operations import QueuedOperation
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
+from dfo_analysis_engine.rolling import canonical_populations, rolling_roots
 from dfo_frame_grammar import FrameError, RollingError, shift_period
 from fastmcp.tools import ToolResult
 from pydantic import ValidationError
@@ -463,10 +464,10 @@ class _Replay:
             return
         self.check_deadline()
         # The period is taken over only these roots, since a dataset joined beside
-        # a rolling step does not move it (`common.rolling.rolling_roots`), unless
+        # a rolling step does not move it (`dfo_analysis_engine.rolling.rolling_roots`), unless
         # the tree names its anchor roots, as dfo-apis' runner reads them.
         # Replacement populations are built from the tree's own rolling roots
-        # (`common.rolling.anchor_populations`), so the period is taken over those.
+        # (`dfo_analysis_engine.rolling.anchor_populations`), so the period is taken over those.
         anchors = (
             [root for node in _derived_nodes(self.tree) for root in node.get(_ANCHOR_ROOTS, ())]
             if replacement is None

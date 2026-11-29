@@ -33,11 +33,17 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Annotated, Any, Literal, get_args
 
 from common.materialisation import FrameRef
+from dfo_analysis_engine.artifact import (
+    Exclusion,
+    ExclusionReason,
+    ExclusionSide,
+    Interval,
+    Observation,
+)
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_frame_grammar.grammar import ComposedUnit, UnitCell, unit_cell_from_json
 from pydantic import BaseModel, ConfigDict, Field, PlainValidator, create_model, model_validator
 
-from analysis_mcp.artifact import Exclusion, ExclusionReason, ExclusionSide, Interval, Observation
-from analysis_mcp.execution_identity import ExecutionIdentity
 from analysis_mcp.result import StatVarsSummed, VerbResult
 
 logger = logging.getLogger(__name__)

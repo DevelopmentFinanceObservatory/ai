@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import pytest
-from analysis_mcp.artifact import Observation
 from analysis_mcp.identity import op_spec_hash_for
 from analysis_mcp.op_spec import AggregateOpSpec
-from analysis_mcp.steps import LeftOut, Step, VersionRef
 from analysis_mcp.trace import AppliedPolicy, ExecutionRecord, Trace
 from common.materialisation import FrameRef, decode_trace, encode_trace
+from dfo_analysis_engine.artifact import Observation
+from dfo_analysis_engine.steps import LeftOut, Step, VersionRef
 from engine_identity import EXECUTION_IDENTITY
 from pydantic import ValidationError
 

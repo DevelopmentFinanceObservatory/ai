@@ -8,7 +8,6 @@ import json
 from pathlib import Path
 
 import pytest
-from analysis_mcp.execution_identity import ExecutionIdentity
 from analysis_mcp.identity import (
     OP_SPEC_HASH_PATTERN,
     TOOLKIT_CONTENT_VERSION_PATTERN,
@@ -29,6 +28,7 @@ from analysis_mcp.op_spec import (
     ShareOfOpSpec,
 )
 from common.materialisation import FrameRef
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from engine_identity import EXECUTION_IDENTITY
 from pydantic import ValidationError
 

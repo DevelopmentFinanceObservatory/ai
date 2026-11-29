@@ -17,10 +17,10 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp import digest as analysis_digest
-from analysis_mcp.execution_identity import ExecutionIdentity
 from common.materialisation import FrameRef
 from compiler.surface import FixtureSurface, ToolCallResult
 from data_mcp import get_data_digest
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from executor.completion import PublishFault
 from executor.ledger import InMemoryRunLedger
 from google.genai import types

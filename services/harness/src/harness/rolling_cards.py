@@ -26,7 +26,7 @@ A create (an intent with a `frame_ref` and no `component_id`):
 3. A selection that keeps nothing leaves the write as it is: the card draws the
    frame its recipe describes, whose latest period was taken over the roots the
    recipe names, its stored `anchor_roots` included, and a refresh takes it over
-   them again. Otherwise `common.rolling.anchor_populations` builds the card's
+   them again. Otherwise `dfo_analysis_engine.rolling.anchor_populations` builds the card's
    populations from the recipe's tree, that selection, and the column names of
    each root frame the tree reads. A card whose populations cannot be built is
    refused `rolling_replay_refused`.
@@ -102,17 +102,17 @@ from common.materialisation import (
     FrameTooLarge,
     get_store,
 )
-from common.rolling import (
+from common.rolling import read_roots
+from common.row_budget import RowBudgetExhausted, row_budget
+from compiler.surface import ToolSurfaceUnavailableError
+from dfo_analysis_engine.rolling import (
     PairingKeysUnstatedError,
     PopulationEmptyError,
     PopulationLevelColumnMissingError,
     anchor_populations,
     canonical_populations,
     flat_populations,
-    read_roots,
 )
-from common.row_budget import RowBudgetExhausted, row_budget
-from compiler.surface import ToolSurfaceUnavailableError
 from pydantic import ValidationError
 
 from harness.conversation import shared_work_context

@@ -68,7 +68,7 @@ def _switched_answer(scope: dict[str, Any]) -> tuple[str, dict[str, Any]]:
 
 
 _AFRICA_TOTAL = {"label": "Africa", "ref": "africa", "total": "DACAfricaTotal"}
-# Africa as a set naming a class of party outside `common.place_type.PartyClass`: the
+# Africa as a set naming a class of party outside `dfo_analysis_engine.place_type.PartyClass`: the
 # set does not read, but what a resubmit posts of it does.
 _AFRICA_UNKNOWN_CLASS = {"label": "Africa", "ref": "africa", "whole_of": ["sovereign_fund"]}
 # Africa as a set stating a registry id that is not text, so what a resubmit posts of

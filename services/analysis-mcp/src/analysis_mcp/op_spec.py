@@ -50,10 +50,10 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Annotated, Literal, NotRequired, Self, TypedDict
 
-from common.hashed_fields import HASHED_WHEN_SET
 from common.materialisation import FrameRef
-from common.place_type import PlaceLevel
-from common.rolling import (
+from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
+from dfo_analysis_engine.place_type import PlaceLevel
+from dfo_analysis_engine.rolling import (
     ANCHOR_KEY_PATTERN,
     canonical_bindings,
     canonical_keys,

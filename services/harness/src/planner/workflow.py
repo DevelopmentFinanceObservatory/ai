@@ -17,8 +17,8 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from common.hashed_fields import HASHED_WHEN_SET
-from common.place_type import PartyClass
+from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
+from dfo_analysis_engine.place_type import PartyClass
 from pydantic import Field, JsonValue, model_validator
 
 from planner.records import (
@@ -82,7 +82,7 @@ class ResolvedGroup(StrictModel):
     `total` is the party the dataset publishes as the set's own total
     (`GroupOfSeven`, `DACAfrica`) when the role binds that one party; `None`
     when the role binds the set's members, one entity each. `whole_of` names
-    the classes of party (`common.place_type.PartyClass`) the bound total holds
+    the classes of party (`dfo_analysis_engine.place_type.PartyClass`) the bound total holds
     in full, or all the totals of a union read as one population ("all donors
     including private"), whose `total` is `None`; empty for any other set.
     `side_classes` names the classes of party, totals aside, the source publishes

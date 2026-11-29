@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from common.place_type import PLACE_ROLE
+from dfo_analysis_engine.place_type import PLACE_ROLE
 from planner.operations import (
     AggregateOperation,
     CompareOperation,

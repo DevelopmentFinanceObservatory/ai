@@ -67,7 +67,6 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from common.materialisation import FrameRef, MaterialisationTrace
 from common.materialisation.gcs_store import GcsMaterialisationStore
-from common.place_type import kind_column
 from common.row_budget import RowBudget, row_budget, set_row_budget
 from common.settings import BaseServiceSettings
 from data_mcp.frame_materialisation import (
@@ -76,6 +75,7 @@ from data_mcp.frame_materialisation import (
 )
 from data_mcp.manifest import strip_manifest
 from data_mcp.settings import Settings as DataSettings
+from dfo_analysis_engine.place_type import kind_column
 from dfo_frame_grammar import Frame, build_frame_from_arrow, frame_sha256
 
 DEFAULT_ROWS = (50_000, 60_000, 250_000)

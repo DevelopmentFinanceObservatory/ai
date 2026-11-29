@@ -65,7 +65,7 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal, Protocol
 
 import rfc8785
-from common.hashed_fields import revision_content
+from dfo_analysis_engine.hashed_fields import revision_content
 from planner.records import SpecId, StrictModel
 from pydantic import AfterValidator, BaseModel, Field, JsonValue
 
@@ -492,7 +492,7 @@ def submission_content(submission: BaseModel) -> dict[str, Any]:
     """The canonical content of a run's submission: what admission stores with
     the run and what `submission_digest` covers.
 
-    It is `common.hashed_fields.revision_content`, as a plan's revision is, so
+    It is `dfo_analysis_engine.hashed_fields.revision_content`, as a plan's revision is, so
     a release that adds a `HASHED_WHEN_SET` field neither writes the field
     while it holds its default, which keeps the stored form one an earlier
     release reads, nor moves the digest, so a key bound to it keeps naming the
