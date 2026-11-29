@@ -875,6 +875,9 @@ class RollingCards:
                 outcome,
                 held_for_s=outcome.retry_after_s,
             )
+        if isinstance(outcome, Refused) and outcome.code == "recipe_not_migrated":
+            # dfo-apis' recipe migration clears it, so the card is held as a wait.
+            raise _withheld(HarnessCode.ROLLING_REPLAY_PENDING, _PENDING_MESSAGE, outcome)
         if isinstance(outcome, Refused):
             raise _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, outcome)
         return outcome.frame

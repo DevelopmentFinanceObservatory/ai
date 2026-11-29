@@ -89,7 +89,7 @@ def recipe_of(frame: Pair, *datasets: str) -> dict[str, Any]:
         for spec_id in datasets or (SPEC,)
     ]
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "normal_form_hash": NORMAL_FORM,
         "replay_key": f"rpk_of_{frame[0]}",
         "execution_identity": "engine|grammar|reduction",
@@ -382,16 +382,14 @@ def card_without_a_recipe(apis: RecordedApis) -> str:
 
 
 def card_whose_recipe_has_no_mint_record(apis: RecordedApis) -> str:
-    # A runner record's members, without the dataset a mint record needs.
-    apis.recipes[STORED]["roots"] = [{"schema_version": 1, "options": {}}]
+    apis.recipes[STORED]["roots"] = [{"spec_id": SPEC}]
     return CARD
 
 
-def card_whose_unmigrated_root_is_no_mint_record(apis: RecordedApis) -> str:
-    """A mint-record copy, by its StatVar count, that dfo-apis' recipe migration has
-    not judged and that names no dataset: the migration, and not the record's
-    shape, is what it waits on."""
-    apis.recipes[STORED]["roots"] = [{"spec_id": SPEC, "stat_var_count": 1}]
+def card_whose_unmigrated_recipe_has_no_mint_record(apis: RecordedApis) -> str:
+    """A row dfo-apis' recipe migration has not reached, whose root names no dataset:
+    the migration, and not the root's shape, is what it waits on."""
+    apis.recipes[STORED] |= {"schema_version": 1, "roots": [{"spec_id": SPEC}]}
     return CARD
 
 
@@ -409,7 +407,7 @@ def card_whose_recipe_has_no_normal_form(apis: RecordedApis) -> str:
         (card_without_a_recipe, "recipe_missing"),
         (card_whose_recipe_has_no_mint_record, "recipe_invalid"),
         (card_whose_recipe_has_no_normal_form, "recipe_invalid"),
-        (card_whose_unmigrated_root_is_no_mint_record, "recipe_not_migrated"),
+        (card_whose_unmigrated_recipe_has_no_mint_record, "recipe_not_migrated"),
     ],
 )
 async def test_a_card_that_cannot_be_replayed_is_refused_before_any_root_is_asked_about(
@@ -433,14 +431,9 @@ async def test_a_card_whose_roots_carry_a_member_this_build_does_not_know_is_che
     apis: RecordedApis,
 ) -> None:
     """A recipe published by a build whose mint record carries a later member is read
-    as `read_mint_record` reads a stored record. The roots are mint-record copies the
-    recipe migration judged, the shape that names itself by `stat_var_count`; a runner
-    record is known by its members alone."""
+    as `read_mint_record` reads a stored record."""
     recipe = recipe_of(STORED)
-    recipe["roots"] = [
-        {**root, "stat_var_count": 1, "rendering_shared": False, "a_later_member": "x"}
-        for root in recipe["roots"]
-    ]
+    recipe["roots"] = [{**root, "a_later_member": "x"} for root in recipe["roots"]]
     apis.recipes[STORED] = recipe
     apis.heads = {SPEC: FIRST}
     async with client_of(service_over(apis, Replayer(apis))) as client:
@@ -450,45 +443,69 @@ async def test_a_card_whose_roots_carry_a_member_this_build_does_not_know_is_che
 
 
 @pytest.mark.parametrize(
-    "case", ["flow-roots-stand", "replay-held", "replay-needed", "marked-replay-held"]
+    ("version", "code"),
+    [(1, "recipe_not_migrated"), (None, "recipe_not_migrated"), (2, None), (3, "recipe_invalid")],
+    ids=["unmigrated", "unversioned", "canonical", "unknown"],
 )
-async def test_a_card_with_a_root_the_migration_has_not_judged_is_refused_until_migrated(
-    apis: RecordedApis, case: str
+@pytest.mark.parametrize("held", [False, True], ids=["roots-stand", "replay-held"])
+async def test_a_card_refreshes_only_on_a_recipe_in_the_canonical_form(
+    apis: RecordedApis, version: int | None, code: str | None, held: bool
 ) -> None:
-    """A root copied from a store mint record, which carries its StatVar count, that
-    dfo-apis' recipe migration has not judged carries no `rendering_shared`, and its
-    request may not say the party kinds it reads: a flow root recorded with
-    `columns: []` reads none. So the card refuses `recipe_not_migrated`, which a retry
+    """dfo-apis writes `schema_version` 2 on a recipe its write path or its migration
+    sweep made canonical. A row below it, versioned 1 or not at all, may hold a root
+    whose request does not say the party kinds it reads, such as a flow root
+    recorded with `columns: []`, so it refuses `recipe_not_migrated`, which a retry
     clears once the migration has run, even while its pair stands or apis holds its
-    replay. A root the migration judged, here marked shared, is read as before: its
-    card keeps drawing the replay apis holds."""
-    (root,) = apis.recipes[STORED]["roots"]
-    root["stat_var_count"] = 1
-    if case == "flow-roots-stand":
-        root["options"] = {**root["options"], "columns": []}
-        apis.heads = {SPEC: FIRST}
-    if case == "marked-replay-held":
-        root["rendering_shared"] = True
-    key = replay_key(
-        normal_form_hash=NORMAL_FORM,
-        root_datasets=[{"spec_id": SPEC, "content_version": SECOND}],
-        execution_identities=[RUNNER_IDENTITY],
-    )
-    if case in {"replay-held", "marked-replay-held"}:
+    replay. Any other version is no recipe this build reads."""
+    recipe = apis.recipes[STORED]
+    del recipe["schema_version"]
+    if version is not None:
+        recipe["schema_version"] = version
+    if held:
         apis.versions[SPEC] = listed((SECOND, None), (FIRST, None))
+        key = replay_key(
+            normal_form_hash=NORMAL_FORM,
+            root_datasets=[{"spec_id": SPEC, "content_version": SECOND}],
+            execution_identities=[RUNNER_IDENTITY],
+        )
         apis.recipes[REPLAYED] = recipe_of(REPLAYED) | {"replay_key": key}
+    else:
+        apis.heads = {SPEC: FIRST}
     replayer = Replayer(apis)
     async with client_of(service_over(apis, replayer)) as client:
         response = await refresh(client)
 
     assert replayer.entered == 0
-    if case == "marked-replay-held":
+    if code is not None:
+        assert_refused(response, code)
+        assert apis.calls("/frames/refresh") == []
+    elif held:
         assert response.json() == {"status": "redrawn", "render": RECORDED_RENDER}
-        assert apis.rendered_on() == [REPLAYED]
     else:
-        assert_refused(response, "recipe_not_migrated")
-        assert response.status_code == 503
-        assert apis.calls("/recipes/replays/") == []
+        assert (response.status_code, response.json()) == (200, {"status": "current"})
+
+
+async def test_a_card_with_a_root_marked_shared_keeps_drawing_the_replay_apis_holds(
+    apis: RecordedApis,
+) -> None:
+    """A root dfo-apis' recipe migration marked `rendering_shared` true never replays
+    (`recipe_replay`), and its card keeps drawing the replay apis holds."""
+    (root,) = apis.recipes[STORED]["roots"]
+    root["rendering_shared"] = True
+    apis.versions[SPEC] = listed((SECOND, None), (FIRST, None))
+    key = replay_key(
+        normal_form_hash=NORMAL_FORM,
+        root_datasets=[{"spec_id": SPEC, "content_version": SECOND}],
+        execution_identities=[RUNNER_IDENTITY],
+    )
+    apis.recipes[REPLAYED] = recipe_of(REPLAYED) | {"replay_key": key}
+    replayer = Replayer(apis)
+    async with client_of(service_over(apis, replayer)) as client:
+        response = await refresh(client)
+
+    assert response.json() == {"status": "redrawn", "render": RECORDED_RENDER}
+    assert apis.rendered_on() == [REPLAYED]
+    assert replayer.entered == 0
 
 
 async def test_a_card_whose_roots_are_all_current_stands_and_nothing_else_is_asked(

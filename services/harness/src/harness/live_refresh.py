@@ -79,11 +79,10 @@ from common.live_apis import (
 )
 from common.materialisation import (
     MintRecord,
-    awaits_recipe_migration,
     get_store,
     read_mint_record,
 )
-from common.recipe import replay_key, root_identity
+from common.recipe import recipe_migration, replay_key, root_identity
 from common.telemetry import EventLevel, use_request_span
 from compiler.surface import McpSurface, ToolSurfaceUnavailableError
 from data_mcp.frame_materialisation import requests_kinds
@@ -209,15 +208,18 @@ REFRESH_CODES: Final[tuple[RefreshCode, ...]] = (
         code=RECIPE_INVALID,
         status=422,
         retry_can_succeed=False,
-        when="the stored recipe has no normal form hash, or a root that is no mint record",
+        when=(
+            "the stored recipe's schema version is neither 1 nor 2, or it has no normal "
+            "form hash, or a root that is no mint record"
+        ),
     ),
     RefreshCode(
         code=RECIPE_NOT_MIGRATED,
         status=503,
         retry_can_succeed=True,
         when=(
-            "a root of the stored recipe is one dfo-apis' normalise-recipes migration has "
-            "not made replayable; the migration clears it"
+            "the stored recipe is below the schema version dfo-apis' normalise-recipes "
+            "migration writes; the migration clears it"
         ),
     ),
     RefreshCode(
@@ -327,23 +329,30 @@ def _normal_form_and_roots(recipe: Mapping[str, Any]) -> tuple[str, list[MintRec
     """The stored recipe's normal form hash and its roots' mint records.
 
     Raises:
-        _Refusal: `recipe_invalid` for a recipe that states neither, or a root that is
-            no mint record, and `recipe_not_migrated`, checked first, for a root
-            dfo-apis' recipe migration has not made replayable
-            (`common.materialisation.awaits_recipe_migration`). Such a root may hold a
-            request that does not say the party kinds it reads, such as a flow root
-            recorded with no columns, so neither `current` nor a stored replay can
-            vouch for the card until the migration has run.
+        _Refusal: `recipe_not_migrated`, checked first, for a recipe dfo-apis' recipe
+            migration has not made canonical (`common.recipe.recipe_migration`). Its
+            roots may hold a request that does not say the party kinds it reads, such
+            as a flow root recorded with no columns, so neither `current` nor a stored
+            replay can vouch for the card until the migration has run.
+            `recipe_invalid` for a recipe of any other version, one that states no
+            normal form hash or roots, or one with a root that is no mint record.
     """
+    match recipe_migration(recipe):
+        case "unmigrated":
+            raise _Refusal(
+                RECIPE_NOT_MIGRATED,
+                "the stored recipe is a row dfo-apis' normalise-recipes migration has "
+                "not made canonical",
+            )
+        case "invalid":
+            raise _Refusal(
+                RECIPE_INVALID,
+                f"the stored recipe's schema version {recipe.get('schema_version')!r} is "
+                "not one this build reads",
+            )
     normal_form_hash, roots = recipe.get("normal_form_hash"), recipe.get("roots")
     if not isinstance(normal_form_hash, str) or not isinstance(roots, list):
         raise _Refusal(RECIPE_INVALID, "the stored recipe has no normal form hash or roots")
-    if any(isinstance(root, Mapping) and awaits_recipe_migration(root) for root in roots):
-        raise _Refusal(
-            RECIPE_NOT_MIGRATED,
-            "a root of the stored recipe is one dfo-apis' normalise-recipes "
-            "migration has not made replayable",
-        )
     try:
         return normal_form_hash, [read_mint_record(root) for root in roots]
     except ValidationError as exc:
