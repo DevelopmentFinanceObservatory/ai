@@ -26,7 +26,6 @@ from typing import Any
 
 import pytest
 from analysis_mcp.digest import digest_cells, render_rank_digest, render_summary_digest
-from analysis_mcp.execution_identity import ExecutionIdentity
 from analysis_mcp.summary import (
     LIST_CAP,
     LIST_CAP_STAMP,
@@ -37,6 +36,7 @@ from analysis_mcp.summary import (
     VerbSummary,
     reduce_raw,
 )
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from digest_facts import facts
 from paired_frames import recorded_summary
 from pydantic import ValidationError
