@@ -423,9 +423,14 @@ async def test_a_card_whose_roots_carry_a_member_this_build_does_not_know_is_che
     apis: RecordedApis,
 ) -> None:
     """A recipe published by a build whose mint record carries a later member is read
-    as `read_mint_record` reads a stored record."""
+    as `read_mint_record` reads a stored record. The roots are mint-record copies the
+    recipe migration judged, the shape that names itself by `stat_var_count`; a runner
+    record is known by its members alone."""
     recipe = recipe_of(STORED)
-    recipe["roots"] = [{**root, "a_later_member": "x"} for root in recipe["roots"]]
+    recipe["roots"] = [
+        {**root, "stat_var_count": 1, "rendering_shared": False, "a_later_member": "x"}
+        for root in recipe["roots"]
+    ]
     apis.recipes[STORED] = recipe
     apis.heads = {SPEC: FIRST}
     async with client_of(service_over(apis, Replayer(apis))) as client:
@@ -435,25 +440,25 @@ async def test_a_card_whose_roots_carry_a_member_this_build_does_not_know_is_che
 
 
 @pytest.mark.parametrize(
-    "case", ["roots-stand", "replay-held", "replay-needed", "marked-replay-held"]
+    "case", ["flow-roots-stand", "replay-held", "replay-needed", "marked-replay-held"]
 )
-async def test_a_card_with_a_root_the_migration_has_not_judged_replays_only_once_migrated(
+async def test_a_card_with_a_root_the_migration_has_not_judged_is_refused_until_migrated(
     apis: RecordedApis, case: str
 ) -> None:
     """A root copied from a store mint record, which carries its StatVar count, that
-    dfo-apis' recipe migration has not judged carries no `rendering_shared`. A card
-    whose roots stand answers `current`, and one whose replay apis already holds is
-    rendered on it, since neither replays. One that needs a replay is refused
-    `recipe_not_migrated`, which a retry clears once the migration has run, and
-    nothing is replayed."""
+    dfo-apis' recipe migration has not judged carries no `rendering_shared`, and its
+    request may not say the party kinds it reads: a flow root recorded with
+    `columns: []` reads none. So the card refuses `recipe_not_migrated`, which a retry
+    clears once the migration has run, even while its pair stands or apis holds its
+    replay. A root the migration judged, here marked shared, is read as before: its
+    card keeps drawing the replay apis holds."""
     (root,) = apis.recipes[STORED]["roots"]
     root["stat_var_count"] = 1
-    if case == "marked-replay-held":
-        # A root the migration marked shared never replays (`recipe_replay`), and its
-        # card keeps drawing the replay apis holds.
-        root["rendering_shared"] = True
-    if case == "roots-stand":
+    if case == "flow-roots-stand":
+        root["options"] = {**root["options"], "columns": []}
         apis.heads = {SPEC: FIRST}
+    if case == "marked-replay-held":
+        root["rendering_shared"] = True
     key = replay_key(
         normal_form_hash=NORMAL_FORM,
         root_datasets=[{"spec_id": SPEC, "content_version": SECOND}],
@@ -467,14 +472,13 @@ async def test_a_card_with_a_root_the_migration_has_not_judged_replays_only_once
         response = await refresh(client)
 
     assert replayer.entered == 0
-    if case == "roots-stand":
-        assert (response.status_code, response.json()) == (200, {"status": "current"})
-    elif case in {"replay-held", "marked-replay-held"}:
+    if case == "marked-replay-held":
         assert response.json() == {"status": "redrawn", "render": RECORDED_RENDER}
         assert apis.rendered_on() == [REPLAYED]
     else:
         assert_refused(response, "recipe_not_migrated")
         assert response.status_code == 503
+        assert apis.calls("/recipes/replays/") == []
 
 
 async def test_a_card_whose_roots_are_all_current_stands_and_nothing_else_is_asked(

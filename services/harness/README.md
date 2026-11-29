@@ -80,19 +80,19 @@ The body is `{"component_id": "cmp_...", "revision": N}`. The route reads the re
 
 A refusal is `{"code", "detail"}`. `harness.live_refresh.REFRESH_CODES` lists the route's own codes:
 
-| Code                     | Status | Retry can succeed | When                                                                                                                                                                        |
-| ------------------------ | ------ | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unauthorized`           | 401    | no                | the bearer is missing or is not `LIVE_REFRESH_PRINCIPAL`, or that setting is unset                                                                                          |
-| `request_invalid`        | 422    | no                | the body is not `{component_id, revision}` with a `cmp_` id and a revision of 1 or more                                                                                     |
-| `component_not_found`    | 422    | no                | apis holds no such component, or no such revision of it                                                                                                                     |
-| `frame_unsupported`      | 422    | no                | the stored intent names no frame, or one that is neither `spec_` nor `ops_`                                                                                                 |
-| `dataset_frame`          | 422    | no                | the card is drawn on a dataset (`spec_`) frame, which apis refreshes itself                                                                                                 |
-| `recipe_missing`         | 422    | no                | apis holds no recipe for the card's frame                                                                                                                                   |
-| `recipe_invalid`         | 422    | no                | the stored recipe has no normal form hash, or a root that is no mint record                                                                                                 |
-| `recipe_not_migrated`    | 503    | yes               | the card needs a replay apis does not hold, and a root of its recipe is a store mint record dfo-apis' `normalise-recipes` migration has not judged; the migration clears it |
-| `dfo_apis_refused`       | 422    | no                | apis refused for good with a body that names no code                                                                                                                        |
-| `upstream_unavailable`   | 503    | yes               | apis did not answer, answered 5xx, or marked its refusal retryable; or a tool call did not complete                                                                         |
-| `refresh_not_configured` | 503    | no                | `DATASETS_FIRST_PARTY_PRINCIPAL` is unset, so recipes cannot be read                                                                                                        |
+| Code                     | Status | Retry can succeed | When                                                                                                                        |
+| ------------------------ | ------ | ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `unauthorized`           | 401    | no                | the bearer is missing or is not `LIVE_REFRESH_PRINCIPAL`, or that setting is unset                                          |
+| `request_invalid`        | 422    | no                | the body is not `{component_id, revision}` with a `cmp_` id and a revision of 1 or more                                     |
+| `component_not_found`    | 422    | no                | apis holds no such component, or no such revision of it                                                                     |
+| `frame_unsupported`      | 422    | no                | the stored intent names no frame, or one that is neither `spec_` nor `ops_`                                                 |
+| `dataset_frame`          | 422    | no                | the card is drawn on a dataset (`spec_`) frame, which apis refreshes itself                                                 |
+| `recipe_missing`         | 422    | no                | apis holds no recipe for the card's frame                                                                                   |
+| `recipe_invalid`         | 422    | no                | the stored recipe has no normal form hash, or a root that is no mint record                                                 |
+| `recipe_not_migrated`    | 503    | yes               | a root of the stored recipe is one dfo-apis' `normalise-recipes` migration has not made replayable; the migration clears it |
+| `dfo_apis_refused`       | 422    | no                | apis refused for good with a body that names no code                                                                        |
+| `upstream_unavailable`   | 503    | yes               | apis did not answer, answered 5xx, or marked its refusal retryable; or a tool call did not complete                         |
+| `refresh_not_configured` | 503    | no                | `DATASETS_FIRST_PARTY_PRINCIPAL` is unset, so recipes cannot be read                                                        |
 
 Any other code arrives under 422 and is permanent. It is passed through unchanged from the service that refused: an apis service refusal that is not retryable (`render_target_mismatch`, `binding_invalid`, `rendering_not_recorded`, `refresh_not_permitted`), or a replay refusal (`recipe_normal_form_changed`, `root_rendering_ambiguous`, a verb's own code such as `growth_gap_year`).
 
