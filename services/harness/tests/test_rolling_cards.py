@@ -36,7 +36,7 @@ from compiler.caller_clients import CallerTurn
 from compiler.surface import current_spec_uses
 from data_mcp.operations import QueuedOperation
 from dfo_frame_grammar import Frame
-from harness import rolling_cards
+from harness import derived_frames, rolling_cards
 from harness.conversation import current_caller_turn, current_conversation_id, current_turn_id
 from harness.recipe_replay import RESUME_RETRY_AFTER_S, Pending, Refused, Replayed
 from harness.rolling_cards import (
@@ -657,6 +657,36 @@ async def test_a_card_whose_recipe_awaits_the_migration_is_held_as_a_wait(
     replays.migrated = True
     clock.now = WITHHELD_FOR_S
     assert (await _admit(cards, card))["frame_ref"] != ref.model_dump()
+
+
+async def test_a_card_whose_manifest_recipe_is_marked_frozen_is_withheld_for_good(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A version-1 recipe the manifest marks `frozen` is a row the migration cannot
+    settle, so its card is refused (`recipe_frozen`) rather than held as a wait, and
+    stays refused after the wait has passed. The mark travels from the manifest's
+    `recipe` through `derived_recipe` to the replay."""
+    ref, _ = await scene.rolling()
+    read_manifest = derived_frames.read_derived_manifest
+
+    async def frozen_manifest(frame: FrameRef) -> Mapping[str, Any]:
+        manifest = await read_manifest(frame)
+        return {
+            **manifest,
+            "recipe": {**manifest["recipe"], "schema_version": 1, "frozen": "root_not_read"},
+        }
+
+    monkeypatch.setattr(derived_frames, "read_derived_manifest", frozen_manifest)
+    replays = Replays(scene)
+    clock = Clock()
+    cards = RollingCards(replay=replays, clock=clock)
+    card = _card(ref.model_dump(), select={"reporter": FRANCE})
+
+    for now in (0.0, WITHHELD_FOR_S):
+        clock.now = now
+        with pytest.raises(CardWithheld) as withheld:
+            await _admit(cards, card)
+        assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
 
 
 async def test_a_replay_cut_at_its_deadline_is_tried_again_after_the_wait_it_named(
