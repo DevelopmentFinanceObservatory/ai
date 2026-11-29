@@ -4021,6 +4021,7 @@ _NEXT_FRAMES = {
         composed_unit=False,
         ordinal=False,
         dimensionless=False,
+        additive=True,
         facets_uniform=True,
     ),
     "one-role-no-entity-growth": FrameFacts(
@@ -4035,6 +4036,7 @@ _NEXT_FRAMES = {
         composed_unit=False,
         ordinal=False,
         dimensionless=False,
+        additive=True,
         facets_uniform=True,
     ),
     "derived-one-year-rank": FrameFacts(
@@ -4049,6 +4051,7 @@ _NEXT_FRAMES = {
         composed_unit=False,
         ordinal=False,
         dimensionless=False,
+        additive=True,
         facets_uniform=True,
     ),
     "ordinal-growth-with-change": FrameFacts(
@@ -4063,6 +4066,7 @@ _NEXT_FRAMES = {
         composed_unit=False,
         ordinal=True,
         dimensionless=False,
+        additive=True,
         facets_uniform=True,
     ),
 }

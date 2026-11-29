@@ -170,6 +170,8 @@ class FrameFacts:
             are (`derived_input_ordinal`).
         dimensionless: Whether the values are shares, as a share result's per-cent
             values are.
+        additive: Whether the values add up across rows, as a sum's do. A mean's, a
+            minimum's or a maximum's do not.
         facets_uniform: Whether every row shares one provenance and one
             measurementMethod (`facet_heterogeneous`).
 
@@ -188,6 +190,7 @@ class FrameFacts:
     composed_unit: bool | None
     ordinal: bool | None
     dimensionless: bool | None
+    additive: bool | None
     facets_uniform: bool | None
 
 
@@ -232,7 +235,9 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     than one unit blocks `rank`, `growth`, `aggregate` and `share_of`, and so do more
     than one StatVar and more than one facet, since each would sum or compare
     different measures; shares block `aggregate` and `share_of`, since a sum or share
-    of shares means nothing, and `growth` runs on them as `change="absolute"`. A fact
+    of shares means nothing, and `growth` runs on them as `change="absolute"`; values
+    that do not add up, such as means, block `aggregate` and `share_of` for the same
+    reason. A fact
     left unknown blocks what it guards.
 
     No complete call sums. `rank` is a complete call only when its ranked role is the
@@ -257,6 +262,8 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     ordinal = facts.ordinal is not False
     summable = one_unit and facts.composed_unit is False and not ordinal
     shares = facts.dimensionless is not False
+    # A sum or share of the values means something only when they add up.
+    adds_up = summable and not shares and facts.additive is True
 
     complete: list[Move] = []
     named: dict[str, Move] = {}
@@ -293,12 +300,12 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     # An aggregate grouped by every role that may mix sums across the rest, or across
     # periods, so it needs one of those to sum across.
     poolable = [role for role in plural if role.mixed_place_levels is False]
-    if (poolable or multi_period) and summable and not shares:
+    if (poolable or multi_period) and adds_up:
         named["aggregate"] = Move("aggregate")
     named[_CHART] = Move(_CHART)
     if plural or multi_period:
         named["compare"] = Move("compare")
-    if summable and not shares and not mixed:
+    if adds_up and not mixed:
         named["share_of"] = Move("share_of")
     named["filter"] = Move("filter")
     return (*complete, *(named[verb] for verb in (*_CATALOGUE, _CHART) if verb in named))

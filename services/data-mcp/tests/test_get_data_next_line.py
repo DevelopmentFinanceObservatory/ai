@@ -550,6 +550,33 @@ async def test_rank_and_growth_end_in_the_last_complete_served_year(
     assert "growth(frame_ref=" in line and f'window_start="2023", window_end="{last}"' in line
 
 
+@pytest.mark.parametrize(
+    ("entry", "last"),
+    [
+        ({"status": "partial", "partial_period": "2025"}, "2024"),
+        ({"status": "projected", "partial_period": "2025"}, "2024"),
+        ({"status": "unmarked"}, "2025"),
+        ({"status": "unknown"}, None),
+        ({"status": "partial"}, None),
+    ],
+    ids=["partial", "projected", "unmarked", "unknown", "partial-without-period"],
+)
+async def test_each_incomplete_after_status_ends_rank_and_growth_or_blocks_them(
+    monkeypatch: pytest.MonkeyPatch, entry: dict[str, Any], last: str | None
+) -> None:
+    # `unmarked` states its rows complete; an `unknown` group may hold a partial year.
+    manifest, frame = _every_party_over(
+        [2023, 2024, 2025], provider="country/AUT", incomplete_after=[entry]
+    )
+
+    line = await _line_of(monkeypatch, manifest, frame)
+
+    if last is None:
+        assert "growth" not in line and "window_" not in line
+    else:
+        assert f'window_start="2023", window_end="{last}"' in line
+
+
 async def test_a_sub_annual_frame_names_no_year(monkeypatch: pytest.MonkeyPatch) -> None:
     manifest, frame = _every_party_over([2025])
     table = pq.read_table(io.BytesIO(frame))

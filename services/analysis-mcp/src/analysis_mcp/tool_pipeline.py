@@ -252,6 +252,7 @@ async def run_on_runner(
     refine: Callable[[ToolRefusal], ToolRefusal] | None = None,
     heading: str | None = None,
     goal: str | None = None,
+    tool: str | None = None,
 ) -> ToolResult:
     """The reply every registered verb returns for `op_spec`, computed by the runner.
     A rolling call's `anchor_key` sends the roots of its anchor record beside the
@@ -267,7 +268,9 @@ async def run_on_runner(
     `refine`, when given, rewrites a runner refusal before it is returned. `heading`, when
     given, opens the digest of a `sum_of` or `quotient_of` computed under another tool's
     name. `goal` is read only to order the `Next:` line that ends the digest
-    (`common.next_moves.next_line`); it changes no digest line and no frame.
+    (`common.next_moves.next_line`); it changes no digest line and no frame. `tool` is
+    the name the call was made under, which the line's log records; the summary's verb
+    when `None`.
 
     `structured_content` is the summary's `VerbResult` fields and `content` the
     digest rendered from its facts, as the in-process tools built both. A frame
@@ -377,18 +380,26 @@ async def run_on_runner(
     )
     if labels.labels:
         digest = render_summary_digest(answer, heading=heading, labels=labels)
-    try:
-        moves = valid_moves(output_shape(answer))
-    except Exception:
-        logger.warning("no next line: its facts or moves failed", exc_info=True)
-        line = None
-    else:
-        line = await next_line(
-            moves, goal=goal, body=digest, tool=answer.verb, deadline=current_call_deadline()
-        )
+    line = await _next_line(answer, goal=goal, body=digest, tool=tool or answer.verb)
     content = "\n\n".join([" ".join(sentences), digest]) if sentences else digest
     return ToolResult(
         content=content if line is None else f"{content}\n\n{line}",
         structured_content=answer.verb_result().model_dump(mode="json"),
         is_error=False,
     )
+
+
+async def _next_line(answer: VerbSummary, *, goal: str | None, body: str, tool: str) -> str | None:
+    """The `Next:` line for the frame `answer` describes, or `None`.
+
+    The line is advice on a call that already succeeded, so a fault while reading the
+    summary's facts, building the moves, reading the Jev settings or rendering the line
+    gives no line and one warning, and the call answers as it would without one."""
+    try:
+        moves = valid_moves(output_shape(answer))
+        return await next_line(
+            moves, goal=goal, body=body, tool=tool, deadline=current_call_deadline()
+        )
+    except Exception:
+        logger.warning("%s: no Next line for %s", tool, answer.spec_id, exc_info=True)
+        return None

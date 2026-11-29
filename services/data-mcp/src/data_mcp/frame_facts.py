@@ -92,6 +92,9 @@ def frame_facts(
         composed_unit=False,
         ordinal=False,
         dimensionless=_dimensionless(units),
+        # A minted frame holds observations as their source reports them, which add up
+        # across disjoint rows unless they are shares (`dimensionless`).
+        additive=True,
         facets_uniform=table_facts.facets_uniform,
     )
 
@@ -104,7 +107,9 @@ def _years(manifest: Manifest, *, calendar_years: bool) -> tuple[str | None, str
     The window is the one the digest states (`served_window`). Its last year is the
     year before the first partial or projected year it reaches, from `coverage.held_back`
     and the manifest's `incomplete_after`, so a rank or growth never ends in a year
-    its source has not finished reporting or has projected."""
+    its source has not finished reporting or has projected. An `incomplete_after` entry
+    that leaves its rows' completeness unknown leaves the years unknown
+    (`_incomplete_starts`)."""
     if not calendar_years:
         return None, None
     coverage = manifest.coverage
@@ -137,12 +142,19 @@ def _period_count(manifest: Manifest, *, calendar_years: bool) -> int | None:
 
 
 def _incomplete_starts(entries: Sequence[IncompleteAfter]) -> list[int] | None:
-    """The first year of each partial or projected group of rows, or `None` when one
-    names no calendar year (an absent or sub-annual `partial_period`)."""
+    """The first year of each partial or projected group of rows, or `None` when an
+    entry leaves a group's completeness unknown: an `unknown` status, or a partial or
+    projected one that names no calendar year (an absent or sub-annual
+    `partial_period`).
+
+    `unmarked` is the one status that states its rows complete: the pipeline marks no
+    partial period they reach (dfo-apis `datasets_api.lineage_incomplete`)."""
     starts: list[int] = []
     for entry in entries:
-        if entry.status not in ("partial", "projected"):
+        if entry.status == "unmarked":
             continue
+        if entry.status not in ("partial", "projected"):
+            return None
         period = entry.partial_period
         if period is None or len(period) != _YEAR_DIGITS or not period.isdigit():
             return None

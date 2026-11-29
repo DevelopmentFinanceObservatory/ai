@@ -26,6 +26,7 @@ from analysis_mcp.runner_client import (
 )
 from analysis_mcp.summary import LIST_CAP, VerbSummary
 from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
+from common import next_moves
 from common.breakdown_labels import NODES_READ_TIMEOUT_S
 from common.call_limit import CallDeadline, use_call_deadline
 from common.materialisation import (
@@ -654,18 +655,25 @@ async def test_a_blank_goal_gives_the_same_reply_as_none(
     assert blank.structured_content == without.structured_content
 
 
+@pytest.mark.parametrize(
+    ("module", "name"),
+    [(tool_pipeline, "output_shape"), (next_moves, "jev_settings")],
+    ids=["facts", "jev-settings"],
+)
 async def test_a_failure_building_the_next_line_leaves_the_reply_and_logs_one_warning(
     store: InMemoryMaterialisationStore,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
+    module: object,
+    name: str,
 ) -> None:
     _install(httpx2.Response(200, json=_recorded_ready()))
     with_line = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
 
-    def broken(summary: object) -> None:
-        raise ValueError("no facts")
+    def broken(*_: object) -> None:
+        raise ValueError(name)
 
-    monkeypatch.setattr(tool_pipeline, "output_shape", broken)
+    monkeypatch.setattr(module, name, broken)
     with caplog.at_level(logging.WARNING, logger=tool_pipeline.logger.name):
         result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
 
@@ -2907,6 +2915,44 @@ async def test_a_merged_form_heads_its_digest_with_the_tool_its_caller_can_see(
 
     assert result.is_error is False, _text(result)
     assert _text(result).startswith(heading)
+
+
+@pytest.mark.parametrize(
+    ("tool", "verb", "logged"),
+    [
+        (functools.partial(verbs.compare, operation="sum"), "sum_of", "compare"),
+        (verbs.sum_of, "sum_of", "sum_of"),
+        (functools.partial(verbs.share_of, operation="quotient"), "quotient_of", "share_of"),
+        (verbs.quotient_of, "quotient_of", "quotient_of"),
+        (verbs.filter_verb, "filter", "filter"),
+    ],
+    ids=["compare-sum", "sum_of", "share_of-quotient", "quotient_of", "filter"],
+)
+async def test_the_next_line_names_the_tool_the_call_was_made_under(
+    store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: Callable[..., Any],
+    verb: str,
+    logged: str,
+) -> None:
+    _install(httpx2.Response(200, json=_recorded_ready(verb)))
+    named: list[str] = []
+    ranked = tool_pipeline.next_line
+
+    async def recording(*args: Any, tool: str, **kwargs: Any) -> str | None:
+        named.append(tool)
+        return await ranked(*args, tool=tool, **kwargs)
+
+    monkeypatch.setattr(tool_pipeline, "next_line", recording)
+    arguments = {
+        "sum_of": {"frame_ref": _FRAME, "right_frame_ref": _DERIVED},
+        "quotient_of": {"frame_ref": _FRAME, "denominator_frame_ref": _DERIVED},
+        "filter": {"frame_ref": _FRAME, "predicates": []},
+    }[verb]
+    result = await tool(**arguments)
+
+    assert result.is_error is False, _text(result)
+    assert named == [logged]
 
 
 _CONVERTED = {"base": "dcid:USDollar", "price_basis": "constant", "base_year": 2022}

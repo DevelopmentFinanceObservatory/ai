@@ -964,6 +964,7 @@ def test_a_digests_next_line_is_not_handed_back() -> None:
         composed_unit=False,
         ordinal=False,
         dimensionless=False,
+        additive=True,
         facets_uniform=True,
     )
     next_line = tier_one_line(valid_moves(facts))
