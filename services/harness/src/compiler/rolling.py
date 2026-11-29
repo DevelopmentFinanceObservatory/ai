@@ -193,6 +193,8 @@ def step_populations(
             series of a retrieval.
         dfo_analysis_engine.rolling.PopulationLevelColumnMissingError: A place-level filter
             reads a retrieval that carries no place types.
+        dfo_analysis_engine.refusal.AnalysisRefused: `op_spec_invalid`, for a predicate
+            in `written` that is no object.
     """
     index = {step_id: position for position, step_id in enumerate(roots)}
 

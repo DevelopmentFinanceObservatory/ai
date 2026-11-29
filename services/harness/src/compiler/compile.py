@@ -33,11 +33,7 @@ from typing import Any, Literal, NamedTuple
 
 from dfo_analysis_engine.place_type import type_column
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_analysis_engine.rolling import (
-    PairingKeysUnstatedError,
-    PopulationEmptyError,
-    PopulationLevelColumnMissingError,
-)
+from dfo_analysis_engine.rolling import PopulationEmptyError, PopulationLevelColumnMissingError
 from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, normalize_role_keys
 from harness.surface import studio_surface
@@ -2627,9 +2623,10 @@ class _Build:
                 requirement_id=retrieve.requirement_id,
             )
             return None
-        except (PairingKeysUnstatedError, AnalysisRefused) as exc:
-            # The walk refused the steps as a whole, so the issue names the first
-            # rolling step.
+        except AnalysisRefused as exc:
+            # The compiler writes every argument the walk reads, so a refusal is its own
+            # fault. It names no retrieval, so the issue names the first rolling step.
+            logger.error("the engine refused the compiled rolling steps: %s", exc)
             rolling = next(
                 self.operations[op_id]
                 for op_id in self.order
@@ -2637,7 +2634,8 @@ class _Build:
             )
             self._issue(
                 CompileIssueCode.ROLLING_POPULATION_UNUSABLE,
-                f"a period of this plan follows the newest data, and {exc}",
+                "a period of this plan follows the newest data, and the compiler wrote "
+                "steps whose population it cannot state",
                 operation_id=rolling.id,
                 requirement_id=rolling.requirement_id,
             )

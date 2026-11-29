@@ -1041,8 +1041,8 @@ async def test_a_card_that_narrows_nothing_is_written_on_a_frame_with_its_own_an
 async def test_a_card_on_a_tree_the_engine_cannot_walk_is_withheld(
     scene: Scene, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A stored tree whose predicate is no object is refused by the engine's walk
-    (`op_spec_invalid`), and the card is withheld rather than the write failing."""
+    """A tree whose predicate is no object is refused by the engine's walk
+    (`op_spec_invalid`), so the card is withheld as `rolling_replay_refused`."""
     ref, _ = await scene.rolling()
 
     def unwalkable(tree: Mapping[str, Any], *args: Any, **kwargs: Any) -> Any:
