@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from enum import Enum
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Union
 
 import pytest
 from common import refusal as refusal_module
@@ -20,7 +20,9 @@ from common.refusal import (
 from common.refusal_result import refusal_result
 from pydantic import (
     AliasChoices,
+    AliasPath,
     BaseModel,
+    ConfigDict,
     Field,
     RootModel,
     StringConstraints,
@@ -355,6 +357,58 @@ def test_render_validation_errors_follows_union_types_root_models_and_aliases(
 
     assert _LINK not in rendered
     assert location in [pair.split(": ")[0] for pair in rendered.split("; ")]
+
+
+class _Foreign:
+    """A type pydantic can validate only with `arbitrary_types_allowed`."""
+
+
+class _Leaf(BaseModel):
+    v: int
+
+
+class _Awkward(BaseModel):
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    x: _Foreign | int = 0
+    y: _Foreign | dict[str, _Leaf] = {}
+
+
+class _Node(RootModel[Union["_Node", list[int]]]):
+    pass
+
+
+class _Holder(BaseModel):
+    node: _Node
+
+
+class _Pathed(BaseModel):
+    f: int = Field(validation_alias=AliasPath("outer", 0, "inner"))
+
+
+def _render(model: type[BaseModel], payload: Any) -> list[str]:
+    with pytest.raises(ValidationError) as exc_info:
+        model.model_validate(payload)
+    rendered = render_validation_errors_without_input(exc_info.value, model)
+    assert _LINK not in rendered
+    return [pair.split(": ")[0] for pair in rendered.split("; ")]
+
+
+def test_a_union_with_a_type_pydantic_cannot_build_a_schema_for_still_renders() -> None:
+    assert "x.<key>" in _render(_Awkward, {"x": "a"})
+
+
+def test_a_root_model_that_contains_itself_renders_without_recursing() -> None:
+    assert "node.<key>" in _render(_Holder, {"node": "x"})
+
+
+def test_a_part_that_names_no_union_member_does_not_step_into_a_mapping_value() -> None:
+    # The `dict[str, _Leaf]` member's keys and `_Leaf`'s fields share the name `v`.
+    assert "y.<key>.<key>.<key>" in _render(_Awkward, {"y": {"v": {"v": "z"}}})
+
+
+def test_an_alias_path_renders_its_steps_and_then_the_field() -> None:
+    assert _render(_Pathed, {"outer": [{"inner": "z"}]}) == ["outer.0.inner"]
 
 
 def test_an_error_with_no_location_renders_without_a_prefix() -> None:
