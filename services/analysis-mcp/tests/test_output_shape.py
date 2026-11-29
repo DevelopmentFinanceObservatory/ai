@@ -12,8 +12,10 @@ from typing import Any, get_args
 
 import pytest
 from analysis_mcp.output_shape import _SHAPES, output_shape
-from analysis_mcp.summary import ResultFacts, VerbSummary
+from analysis_mcp.summary import DetailOmitted, ResultFacts, VerbSummary
+from common.move_facts import MoveFacts
 from common.next_moves import valid_moves
+from dfo_client_contract.analysis_summary import OVER_BUDGET_CODE
 from paired_frames import recorded_summary
 
 _IDENTITY = {
@@ -455,6 +457,14 @@ CASES = {
         _summary("filter", _kept(0, units=[_USD]), rows=0),
         [],
     ),
+    "a summary past the byte ceiling offers the row moves only": (
+        _summary(
+            "aggregate", _aggregate([_group("ZA"), _group("NG")]), rows=2, role_keys=("donor",)
+        ).model_copy(
+            update={"result": None, "detail_omitted": DetailOmitted(code=OVER_BUDGET_CODE)}
+        ),
+        ["filter", "write_component"],
+    ),
 }
 
 
@@ -531,10 +541,16 @@ def test_stated_move_facts_with_no_complete_period_name_no_year() -> None:
 
 
 # Each summary field that only feeds the `Next:` line: where it sits in the wire summary,
-# a value outside the contract, and how the parsed summary reads it.
+# a value outside the contract, how the parsed summary reads it, and what that reads as.
 _LINE_ONLY_FIELDS = {
-    "move_facts": ((), {"periods": 3}, lambda summary: summary.move_facts),
-    "filter-units": (("result",), [{"currency": 3}], lambda summary: summary.result.units),
+    "move_facts": ((), 3, lambda summary: summary.move_facts, None),
+    "move_facts-periods": (
+        (),
+        {"periods": 3, "additive_across_entities": True},
+        lambda summary: summary.move_facts,
+        MoveFacts(additive_across_entities=True),
+    ),
+    "filter-units": (("result",), [{"currency": 3}], lambda summary: summary.result.units, None),
 }
 
 
@@ -542,15 +558,15 @@ _LINE_ONLY_FIELDS = {
 def test_a_line_only_field_outside_the_contract_reads_as_absent(
     field: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    path, malformed, read = _LINE_ONLY_FIELDS[field]
+    path, malformed, read, absent = _LINE_ONLY_FIELDS[field]
     wire = _wire("filter", _kept(2, units=[_USD]), rows=2)
     target = wire["result"] if path else wire
     target["units" if path else "move_facts"] = malformed
 
-    with caplog.at_level(logging.WARNING, logger="analysis_mcp.summary"):
+    with caplog.at_level(logging.WARNING):
         parsed = VerbSummary.parse(wire)
 
-    assert read(parsed) is None
+    assert read(parsed) == absent
     assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1
     assert [m.verb for m in valid_moves(output_shape(parsed))] == ["filter", "write_component"]
 

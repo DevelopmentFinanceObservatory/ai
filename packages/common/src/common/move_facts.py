@@ -36,22 +36,26 @@ logger = logging.getLogger(__name__)
 CALENDAR_YEAR = re.compile(r"[0-9]{4}")
 
 
-def _absent_when_malformed(
-    value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo
-) -> object:
-    """`value` as its field reads it, or `None` with one warning when it is outside the
-    contract."""
-    try:
-        return handler(value)
-    except ValidationError:
-        logger.warning("dfo-apis stated %s outside the contract; read as absent", info.field_name)
-        return None
+def _line_only(absent: object) -> WrapValidator:
+    """A validator that reads a field as it is stated, or as `absent` with one warning
+    when it is outside the contract."""
+
+    def read(value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> object:
+        try:
+            return handler(value)
+        except ValidationError:
+            logger.warning(
+                "dfo-apis stated %s outside the contract; read as absent", info.field_name
+            )
+            return absent
+
+    return WrapValidator(read)
 
 
 # A field that only feeds the `Next:` line. The line is advice on a call that already
 # answered, so a malformed value leaves the line without it and the call answers as it
 # did before the field was read.
-LineOnly = WrapValidator(_absent_when_malformed)
+LineOnly = _line_only(None)
 
 
 class MovePeriods(BaseModel):
@@ -65,11 +69,13 @@ class MovePeriods(BaseModel):
 
 class MoveFacts(BaseModel):
     """The move facts over a frame that its `Next:` line reads. `additive_across_entities`
-    is whether a sum over the frame's entities is a total, `None` where no source says."""
+    is whether a sum over the frame's entities is a total, `None` where no source says.
+    Each field is read apart, so `periods` outside the contract reads as `MovePeriods()`
+    and leaves `additive_across_entities` as stated."""
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
-    periods: MovePeriods = MovePeriods()
+    periods: Annotated[MovePeriods, _line_only(MovePeriods())] = MovePeriods()
     additive_across_entities: Annotated[bool | None, LineOnly] = None
 
 
