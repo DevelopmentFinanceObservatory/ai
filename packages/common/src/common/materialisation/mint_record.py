@@ -76,9 +76,11 @@ request reached the store first. Once a second StatVar contributes the two diffe
 and a later mint of such a root cannot tell which one its frame was. A recipe root
 copied from such a record carries `rendering_shared` true, which dfo-apis' recipe
 migration (`normalise-recipes`) writes from the recorded dataset version and the
-pair, and `harness.recipe_replay` refuses it once its dataset moves to a version
-where the two renderings may differ. A root dfo-apis' analysis runner recorded states
-its rendering in `options` and is never judged. A copy the migration has not judged
+pair. A recipe holding such a root never replays: `harness.recipe_replay` refuses it
+`root_rendering_ambiguous` before any mint, and its card keeps its last frame. A
+replay could only send the recorded options, which do not say which rendering the
+frame was, and the runner would store its roots without the mark. A root dfo-apis'
+analysis runner recorded states its rendering in `options` and is never judged. A copy the migration has not judged
 (`awaits_recipe_migration`) may also hold a request apis' mint refuses or reads
 without party kinds: the `kind` column token, which the mint's columns do not name,
 or a flow request without the party kind, class and whole columns. The migration

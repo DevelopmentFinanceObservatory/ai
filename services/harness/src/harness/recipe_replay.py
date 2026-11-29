@@ -20,14 +20,14 @@ again on the data apis holds now:
    taken over those alone (step 3). A mint apis queues does not wait: the replay
    answers `Pending`, and the next call sends the same mint, which apis answers from
    the operation it already holds.
-2. A root dfo-apis' recipe migration marked `rendering_shared` refuses
-   `root_rendering_ambiguous` once its dataset has moved to a version where its
-   summed and unsummed frames may differ: one of several StatVars, or, for a root
-   that states a groupby, a collapse of its own. Such a root was copied from a store
-   mint record whose pair both renderings shared while one StatVar contributed, so
-   the record cannot say which of the two its frame was
-   (`common.materialisation.mint_record`). Every other root states its rendering in
-   `options` and replays.
+2. A recipe with a root dfo-apis' recipe migration marked `rendering_shared` true
+   refuses `root_rendering_ambiguous` before any mint, and never replays. Such a
+   root was copied from a store mint record whose pair a summed and an unsummed read
+   shared while one StatVar contributed, so the record cannot say which of the two
+   its frame was (`common.materialisation.mint_record`). A replay could only restate
+   the recorded options, and the runner would store its roots without the mark, so
+   the card keeps its last frame. Every other root states its rendering in `options`
+   and replays.
 3. A tree with a rolling op-spec has its latest period resolved once, over the
    new frames of the roots a path through a rolling op-spec reads
    (`common.rolling.rolling_roots`), or of the `anchor_roots` the runner stored on
@@ -309,13 +309,6 @@ def _rewritten(
     return rewritten
 
 
-_AMBIGUOUS_DETAIL = (
-    "the root {spec_id} was recorded while one StatVar contributed to it, when its "
-    "summed and unsummed frames were the same; they now differ, and the record does "
-    "not say which the frame was"
-)
-
-
 class _Replay:
     """One replay: the arguments of `replay_recipe`, and the frames found so far.
     Every method that cannot go on raises `_Stopped`."""
@@ -404,54 +397,11 @@ class _Replay:
                     stage="mint",
                 )
             )
-        if (ambiguity := await self._ambiguity(record, minted)) is not None:
-            raise _Stopped(
-                Refused(
-                    code="root_rendering_ambiguous",
-                    detail=ambiguity.format(spec_id=record.dataset.spec_id),
-                    stage="mint",
-                )
-            )
         if not await self._holds(minted.frame):
             # The mint confirmed the frame a moment ago, so the store has evicted
             # it since, and the next call mints it again.
             raise _Stopped(Pending(retry_after_s=RESUME_RETRY_AFTER_S, reason="busy"))
         return _Frame(ref=minted.frame)
-
-    async def _ambiguity(self, record: MintRecord, minted: RootMint) -> str | None:
-        """Why `record` cannot say which rendering its frame was, now that the two
-        differ, as a detail naming `{spec_id}`, or `None` when it can. See the module
-        docstring, step 2.
-
-        Only a root dfo-apis' recipe migration marked `rendering_shared` can be
-        either: one copied from a store mint record whose pair a summed and an
-        unsummed read shared while one StatVar contributed. A root the analysis
-        runner recorded states its rendering in `options`. A marked root whose
-        dataset has not moved reads the same bytes as before. Once it has moved, it
-        is ambiguous when the new mint holds several StatVars, groupby or not, and a
-        root that states a groupby also when the new version is a collapse of its own
-        and the recorded one was not, read from apis' versions.
-        """
-        if not record.rendering_shared or minted.dataset == record.dataset:
-            return None
-        if minted.stat_var_count > 1:
-            return _AMBIGUOUS_DETAIL
-        if "groupby" not in record.options:
-            return None
-        try:
-            versions = await self.apis.list_versions(spec_id=minted.dataset.spec_id)
-        except LiveApisError as exc:
-            raise _apis_stop(exc, stage="mint") from exc
-        collapses = {
-            version.content_version
-            for version in versions
-            if version.base_content_version is not None
-        }
-        collapsed = (
-            minted.dataset.content_version in collapses
-            and record.dataset.content_version not in collapses
-        )
-        return _AMBIGUOUS_DETAIL if collapsed else None
 
     async def _holds(self, ref: FrameRef) -> bool:
         """Whether the store holds a frame under `ref`."""
@@ -594,10 +544,12 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
     """The recipe's tree and its roots' mint records.
 
     Raises:
-        _Stopped: `recipe_invalid` for a recipe this build cannot read, and
-            `recipe_not_migrated` for one with a root dfo-apis' recipe migration has
-            not judged (`common.materialisation.awaits_recipe_migration`), which may
-            hold a request apis' mint refuses or a rendering its record cannot name.
+        _Stopped: `recipe_invalid` for a recipe this build cannot read,
+            `root_rendering_ambiguous` for one with a root dfo-apis' recipe migration
+            marked `rendering_shared` true, and `recipe_not_migrated` for one with a
+            root that migration has not judged
+            (`common.materialisation.awaits_recipe_migration`), which may hold a
+            request apis' mint refuses or a rendering its record cannot name.
     """
     tree, roots = recipe.get("tree"), recipe.get("roots")
     if (
@@ -610,6 +562,18 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
             Refused(
                 code="recipe_invalid",
                 detail="the recipe is not a schema version 1 recipe of a derived frame",
+                stage="recipe",
+            )
+        )
+    if any(isinstance(root, Mapping) and root.get("rendering_shared") is True for root in roots):
+        raise _Stopped(
+            Refused(
+                code="root_rendering_ambiguous",
+                detail=(
+                    "a root of the recipe was copied from a store mint record whose pair "
+                    "a summed and an unsummed read shared, so the record does not say "
+                    "which the frame was"
+                ),
                 stage="recipe",
             )
         )
@@ -720,7 +684,7 @@ async def replay_recipe(
             `resolve_anchor`.
         store: The process's materialisation store, `common.materialisation.get_store()`.
         apis: The apis client. `read_recipe` is called under the datasets
-            principal, and `list_versions`, which needs none.
+            principal.
         surface: The surface the replay serves, one of
             `common.caller.SHARED_SURFACES`, which its derived nodes' dfo-apis
             calls name with no caller (`common.caller.shared_work_context`):
@@ -735,8 +699,8 @@ async def replay_recipe(
 
     Returns:
         `Replayed`, `Pending`, or `Refused`. Own refusal codes: `recipe_invalid`,
-        `recipe_not_migrated`, `root_dataset_changed`, `root_rendering_ambiguous`, `stored_frame_unusable`,
-        `populations_not_applicable`, `rolling_populations_differ`,
+        `recipe_not_migrated`, `root_rendering_ambiguous`, `root_dataset_changed`,
+        `stored_frame_unusable`, `populations_not_applicable`, `rolling_populations_differ`,
         `rolling_period_invalid`, `recipe_unbuildable`, and
         `recipe_normal_form_changed`. Any other code is the mint's, the verb's or
         apis' own.
