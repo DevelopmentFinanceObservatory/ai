@@ -67,12 +67,6 @@ result's own stat_var, which nothing names). A quotient whose keys pair but
 share no period reuses `comparison_periods_disjoint` under the labels
 `numerator` and `denominator`.
 
-`compare_no_key_matched` and `sum_of_no_key_matched` are the same refusal
-for a `compare` or `sum_of` with `on`: no member of one side has a partner
-on the other. `fix` samples each side's members under its own column names,
-and a pairing whose members match but share no period refuses
-`comparison_periods_disjoint`.
-
 `composed_unit_sum_unsupported` fires when a verb is asked to add values in
 a composed unit, the unit a `quotient_of` result carries: `aggregate` and
 `rank` with `aggregation="sum"`, `sum_of` on either side, and `share_of`
@@ -272,8 +266,6 @@ class ToolErrorCode(StrEnum):
     SHARE_OF_KEY_UNMATCHED = "share_of_key_unmatched"
     QUOTIENT_OF_ZERO_DENOMINATOR = "quotient_of_zero_denominator"
     QUOTIENT_OF_NO_KEY_MATCHED = "quotient_of_no_key_matched"
-    COMPARE_NO_KEY_MATCHED = "compare_no_key_matched"
-    SUM_OF_NO_KEY_MATCHED = "sum_of_no_key_matched"
     QUOTIENT_OF_SIDE_UNIT_UNSUPPORTED = "quotient_of_side_unit_unsupported"
     COMPOSED_UNIT_SUM_UNSUPPORTED = "composed_unit_sum_unsupported"
     JOIN_OUTPUT_COLLISION = "join_output_collision"
@@ -340,8 +332,6 @@ _RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.SHARE_OF_KEY_UNMATCHED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.QUOTIENT_OF_ZERO_DENOMINATOR: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.QUOTIENT_OF_NO_KEY_MATCHED: RetryMode.CORRECT_AND_RETRY,
-    ToolErrorCode.COMPARE_NO_KEY_MATCHED: RetryMode.CORRECT_AND_RETRY,
-    ToolErrorCode.SUM_OF_NO_KEY_MATCHED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.QUOTIENT_OF_SIDE_UNIT_UNSUPPORTED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.COMPOSED_UNIT_SUM_UNSUPPORTED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.JOIN_OUTPUT_COLLISION: RetryMode.CORRECT_AND_RETRY,
