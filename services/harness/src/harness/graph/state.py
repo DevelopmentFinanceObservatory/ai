@@ -62,9 +62,12 @@ APPROVE_PAUSE: Final = "approve"
 # The orchestrator's turn state, written by its tools
 # (`harness.orchestrator_tools`) and read by the turn's nodes.
 ORCHESTRATOR_FRAMES_KEY = "orchestrator:frames"  # frame id -> {"ref", "view", "store_ref"}
-# The member of a frame's entry naming the plan step whose result it was
-# registered as (`register_frames`, `frame_plan_step`).
+# The members of a frame's entry naming the plan step whose result it was
+# registered as: the step's id and the revision of the plan it ran in
+# (`planner.plan.plan_revision`), read together by `frame_plan_ref`.
 FRAME_PLAN_STEP = "plan_step"
+FRAME_PLAN_REVISION = "plan_revision"
+_PLAN_MEMBERS: Final = frozenset({FRAME_PLAN_STEP, FRAME_PLAN_REVISION})
 # spec_id -> its search spec block, kept by the turn store as rows of their own.
 ORCHESTRATOR_SPECS_KEY = SPECS_KEY
 # The action the agent's `plan` or `ask_user` call recorded, which the
@@ -918,13 +921,32 @@ def frame_id_for(ref: dict[str, Any]) -> str:
 type DescribedFrame = tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]
 
 
+class PlanStepRef(NamedTuple):
+    """A plan step: the revision of the plan it ran in
+    (`planner.plan.plan_revision`) and its id. A replan reuses step ids and
+    a new plan line counts its versions from 1 again, so the revision names
+    the plan where the step id alone does not."""
+
+    revision: str
+    step_id: str
+
+
+def plan_step_ref(revision: object, step_id: object) -> PlanStepRef | None:
+    """The plan step `step_id` of the plan of `revision`, or None unless both
+    are non-empty strings, as a hand-back or kept ask stored without the
+    plan's revision has none."""
+    if isinstance(revision, str) and revision and isinstance(step_id, str) and step_id:
+        return PlanStepRef(revision, step_id)
+    return None
+
+
 def register_frames(
     state: SessionState,
     described: Sequence[DescribedFrame],
     *,
     fetch_args: dict[str, Any] | None = None,
     wholes: Mapping[str, str] | None = None,
-    plan_steps: Mapping[str, str] | None = None,
+    plan_steps: Mapping[str, PlanStepRef] | None = None,
 ) -> list[dict[str, Any]]:
     """Add each (frame ref, `describe_frame` view, store ref) to the frames in
     `state` (`ORCHESTRATOR_FRAMES_KEY`) under its id, and return the entries
@@ -940,10 +962,13 @@ def register_frames(
     `wholes` maps the id of a frame holding shares to the whole they divide
     by (`harness.plan_display.share_wholes`), kept as the entry's `whole`,
     which `make_charts` states in the card's title. `plan_steps` maps the id
-    of a frame a plan's final step returned to that step's id, kept as the
-    entry's `FRAME_PLAN_STEP`, which `make_charts` hands the card it draws
-    on the frame (`frame_plan_step`). Each registration writes the entry
-    whole, so a frame a `fetch` registers again carries no plan step.
+    of a frame a plan's final step returned to that step, kept as the
+    entry's `FRAME_PLAN_STEP` and `FRAME_PLAN_REVISION`, which `make_charts`
+    hands the card it draws on the frame (`frame_plan_ref`). The entry is
+    stored with the turn's state, so a card drawn after a replan carried the
+    frame forward, or after a restart, names the plan step it came from.
+    Each registration writes the entry whole, so a frame a `fetch` registers
+    again carries no plan step.
 
     A frame id the frames did not hold clears the turn's count of calls that
     drew nothing (`make_charts_failed`), so a chart of a frame that arrived
@@ -964,7 +989,8 @@ def register_frames(
         if wholes and frame_id in wholes:
             frames[frame_id]["whole"] = wholes[frame_id]
         if plan_steps and frame_id in plan_steps:
-            frames[frame_id][FRAME_PLAN_STEP] = plan_steps[frame_id]
+            frames[frame_id][FRAME_PLAN_STEP] = plan_steps[frame_id].step_id
+            frames[frame_id][FRAME_PLAN_REVISION] = plan_steps[frame_id].revision
         entries.append({"frame": frame_id, "view": view})
     state[ORCHESTRATOR_FRAMES_KEY] = frames
     calls = state.get(ORCHESTRATOR_CALLS_KEY) or {}
@@ -975,28 +1001,29 @@ def register_frames(
     return entries
 
 
-def frame_plan_step(entry: Mapping[str, Any]) -> str | None:
-    """The id of the plan step whose result `entry`, an entry of
+def frame_plan_ref(entry: Mapping[str, Any]) -> PlanStepRef | None:
+    """The plan step whose result `entry`, an entry of
     `ORCHESTRATOR_FRAMES_KEY`, was registered as (`register_frames`), or None
     for a frame registered outside a plan's hand-back."""
-    step = entry.get(FRAME_PLAN_STEP)
-    return step if isinstance(step, str) and step else None
+    return plan_step_ref(entry.get(FRAME_PLAN_REVISION), entry.get(FRAME_PLAN_STEP))
 
 
 def forget_plan_steps(state: SessionState, frame_ids: Iterable[str]) -> None:
     """Drop the plan step from the entries of `frame_ids` in `state`
-    (`ORCHESTRATOR_FRAMES_KEY`): the frames are handed out again outside a
-    plan, as a `fetch` the turn already made gives its frames back."""
+    (`ORCHESTRATOR_FRAMES_KEY`), for frames handed out again outside a plan,
+    as a `fetch` the turn already made gives its frames back."""
     frames = stored_mapping(state, ORCHESTRATOR_FRAMES_KEY)
     marked = [
-        f for f in frame_ids if isinstance(frames.get(f), Mapping) and FRAME_PLAN_STEP in frames[f]
+        f
+        for f in frame_ids
+        if isinstance(frames.get(f), Mapping) and not _PLAN_MEMBERS.isdisjoint(frames[f])
     ]
     if not marked:
         return
     state[ORCHESTRATOR_FRAMES_KEY] = {
         **frames,
         **{
-            frame_id: {k: v for k, v in frames[frame_id].items() if k != FRAME_PLAN_STEP}
+            frame_id: {k: v for k, v in frames[frame_id].items() if k not in _PLAN_MEMBERS}
             for frame_id in marked
         },
     }
