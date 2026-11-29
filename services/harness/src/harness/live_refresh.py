@@ -32,30 +32,25 @@ One refresh (`LiveRefresh._refresh`):
    nor a stamp whose current version lists a stamp is named under it only when
    its replay mints kinds, so its stored definition is read first to learn that
    (`LiveRefresh._settle_kinds`). A hit is rendered without replaying, so a card
-   replays once for each change of a root's pair or stamp: the replay publishes
-   under the key the next refresh looks up.
+   replays once for each change of a root's pair or stamp: the runner stores the
+   replay under the key the next refresh looks up.
 5. Otherwise replays the recipe (`harness.recipe_replay.replay_recipe`), which
-   mints the roots, runs the verbs, and publishes the frame with its recipe.
+   mints the roots and runs the verbs on dfo-apis' analysis runner, which stores
+   the frame with its recipe.
    The replay serves the website, where the share is viewed, so its dfo-apis
    calls name the `website` surface with no caller: each run is shared work
    (`common.caller.shared_work_context`), joined by every request for the card.
-   The replayer reads the replay key once more before it publishes, under the
-   key of the recipe it built, so a frame another instance published while this
-   one replayed is not sent twice.
 6. Has apis render the stored revision on the frame, and answers the render
    as apis gave it.
 
 Time. A refresh starts a deadline of `Settings.live_refresh_deadline_s`. The
-replayer starts no mint, verb, or publish after it. A step in flight is not cut
+replayer starts no mint or verb after it. A step in flight is not cut
 by the deadline, so the whole run is cancelled `HARD_STOP_GRACE_S` later and
-answers `pending`. The steps that finished are in the store and the next call
-skips them.
+answers `pending`. The runner holds the steps that finished and answers them
+again from what it stored.
 
 Load. Refreshes draw on a token bucket and an in-flight cap of their own, apart
-from the combined MCP server's, and on a row budget of their own
-(`common.row_budget.RowBudget`). A request over any of the three answers
-`pending`, except a replay step whose rows exceed the whole row budget, which is
-refused `rows_over_refresh_budget`. Requests for one `(component_id, revision)`
+from the combined MCP server's. A request over either answers `pending`. Requests for one `(component_id, revision)`
 share one run in this process, and the cap counts runs: a run holds its slot
 until it ends, even after every request waiting on it has gone, and a request
 that joins a run takes none.
@@ -87,7 +82,6 @@ from common.live_apis import (
 )
 from common.materialisation import MintRecord, get_store, read_mint_record
 from common.recipe import replay_key, root_identity
-from common.row_budget import RowBudget
 from common.telemetry import EventLevel, use_request_span
 from compiler.surface import McpSurface, ToolSurfaceUnavailableError
 from data_mcp.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
@@ -99,7 +93,6 @@ from fastapi.responses import JSONResponse
 from fastmcp.server.middleware.rate_limiting import TokenBucketRateLimiter
 from fastmcp.tools import ToolResult
 from planner.workflow import ToolId
-from presentation_mcp.client import PlatformAssembler
 from presentation_mcp.settings import Settings as PresentationSettings
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -110,7 +103,6 @@ from harness.recipe_replay import (
     RESUME_RETRY_AFTER_S,
     CallTool,
     Pending,
-    PublishFrame,
     Refused,
     Replayed,
     ToolAnswer,
@@ -174,7 +166,7 @@ NOT_CONFIGURED: Final = "refresh_not_configured"
 # answer is passed through unchanged from the service that refused, and is
 # permanent: an apis service refusal that is not retryable (frame refresh, replay
 # lookup, render), or a `harness.recipe_replay.Refused` (the replayer's own codes,
-# `rows_over_refresh_budget` among them, and the mint's, verb's, and publish's).
+# and the mint's and verb's).
 # `upstream_unavailable` is the only refusal a retry can clear. A wait is a 200
 # `pending`, not a refusal.
 REFRESH_CODES: Final[tuple[RefreshCode, ...]] = (
@@ -348,7 +340,7 @@ def _log_another_key(
     identities: Sequence[Mapping[str, Any]],
     replayed: Replayed,
 ) -> None:
-    """Log a replay published under another key than the refresh looked up. The
+    """Log a replay stored under another key than the refresh looked up. The
     replay then named a root under another stamp than the versions route listed
     (`_listed_stamp`), as when two apis instances on different code
     indexes answer the versions route and the mint during a deploy, and the next
@@ -409,8 +401,8 @@ def _listed_stamp(
     (`result`'s pair), which is the stamp of the kind file a mint of that version
     serves. apis lists one exactly when the version's frame holds a party role, and
     none on a frame with no party role, whose kind file carries none. A version the
-    route does not list gives `None`; the replay then publishes under the stamp the
-    next refresh finds listed.
+    route does not list gives `None`; the runner then stores the replay under the
+    stamp the next refresh finds listed.
 
     A root recorded with a stamp whose version lists none is logged, since the
     recorded stamp shows its frame held a party role when it was minted.
@@ -452,8 +444,6 @@ class LiveRefresh:
         *,
         apis: LiveApisClient,
         call_tool: CallTool,
-        publish: PublishFrame,
-        row_budget: RowBudget,
         deadline_s: float,
         requests_per_s: float,
         burst: int,
@@ -467,9 +457,6 @@ class LiveRefresh:
         Args:
             apis: The apis client, holding both principals.
             call_tool: Calls an analysis-mcp tool by name, for the replayer.
-            publish: Publishes a replayed frame with its recipe.
-            row_budget: The rows replays may hold at once, apart from the
-                process-wide budget.
             deadline_s: Seconds a refresh has before the replayer starts no new step.
             requests_per_s: Refill rate of the route's token bucket.
             burst: Capacity of that bucket.
@@ -480,8 +467,6 @@ class LiveRefresh:
         """
         self._apis = apis
         self._call_tool = call_tool
-        self.publish = publish
-        self.row_budget = row_budget
         self._deadline_s = deadline_s
         self._grace_s = grace_s
         self._bucket = TokenBucketRateLimiter(capacity=burst, refill_rate=requests_per_s)
@@ -497,13 +482,6 @@ class LiveRefresh:
         """Release the dependencies' connections."""
         for close in self._closers:
             await close()
-
-    async def dataset_versions(self, *, spec_id: str) -> tuple[DatasetVersion, ...]:
-        """The stored versions of the dataset `spec_id` names, newest first,
-        read through this refresh's apis client: the reader
-        `data_mcp.mint_recovery.recover_mint_record` rebuilds a root's mint
-        record from (`harness.mcp_client.McpExecutor.publish_result`)."""
-        return await self._apis.list_versions(spec_id=spec_id)
 
     async def answer(self, *, component_id: str, revision: int) -> _Answer:
         """The answer to one admitted request, drawing on the route's rate bucket
@@ -761,8 +739,7 @@ class LiveRefresh:
         surface: str,
         populations: Sequence[Mapping[str, Any]] | None = None,
     ) -> Replayed | Pending | Refused:
-        """Replay `recipe` with this refresh's clients, publisher, and row budget,
-        for `surface` (`harness.recipe_replay.replay_recipe`).
+        """Replay `recipe` with this refresh's clients, for `surface` (`harness.recipe_replay.replay_recipe`).
 
         A dataset that moved between a root's mint and its fetch refuses
         `upstream_version_changed`. The replay runs once more, and a second such
@@ -782,8 +759,6 @@ class LiveRefresh:
                 call_tool=self._call_tool,
                 store=get_store(),
                 apis=self._apis,
-                publish=self.publish,
-                row_budget=self.row_budget,
                 surface=surface,
                 populations=populations,
             )
@@ -798,25 +773,13 @@ class LiveRefresh:
 def build_live_refresh(*, settings: Settings) -> LiveRefresh:
     """The process's `LiveRefresh`, built from settings. Opens no connection.
 
-    apis' origin is `settings.dfo_apis_url`, for the refresh's reads, the
-    publish and the ID-token audience alike. The datasets principal is
-    presentation-mcp's (`DATASETS_FIRST_PARTY_PRINCIPAL`), since the publish goes
-    through its `PlatformAssembler`, built here so it does not depend on the
-    presentation tools having mounted. The verbs run on a tool surface of the
-    refresh's own over the loopback mounts.
-
-    Raises:
-        ValueError: `live_refresh_rows_in_flight_max` is below
-            `max_frame_rows`, so a replay publishing a full frame, the one claim
-            a replay makes, could never run.
+    apis' origin is `settings.dfo_apis_url`, for the refresh's reads and the
+    ID-token audience alike. The datasets principal is presentation-mcp's
+    (`DATASETS_FIRST_PARTY_PRINCIPAL`), which apis' recipe and replay routes ask
+    for. The verbs run on a tool surface of the refresh's own over the loopback
+    mounts.
     """
     presentation = PresentationSettings(dfo_apis_url=settings.dfo_apis_url)
-    if settings.live_refresh_rows_in_flight_max < presentation.max_frame_rows:
-        raise ValueError(
-            f"live_refresh_rows_in_flight_max ({settings.live_refresh_rows_in_flight_max}) is "
-            f"below max_frame_rows ({presentation.max_frame_rows}), so a replay publishing a "
-            "max_frame_rows frame could never run; raise LIVE_REFRESH_ROWS_IN_FLIGHT_MAX"
-        )
     auth = apis_auth_provider(base_url=settings.dfo_apis_url)
     apis = LiveApisClient(
         base_url=settings.dfo_apis_url,
@@ -824,18 +787,15 @@ def build_live_refresh(*, settings: Settings) -> LiveRefresh:
         live_refresh_principal=settings.live_refresh_principal,
         auth=auth,
     )
-    assembler = PlatformAssembler(settings=presentation, auth=auth)
     surface = build_tool_surface(settings=settings)
     return LiveRefresh(
         apis=apis,
         call_tool=_analysis_tools(surface),
-        publish=assembler.publish_frame,
-        row_budget=RowBudget(max_rows=settings.live_refresh_rows_in_flight_max),
         deadline_s=settings.live_refresh_deadline_s,
         requests_per_s=settings.live_refresh_requests_per_s,
         burst=settings.live_refresh_burst,
         max_in_flight=settings.live_refresh_max_in_flight,
-        closers=(apis.aclose, assembler.aclose, surface.aclose),
+        closers=(apis.aclose, surface.aclose),
     )
 
 

@@ -18,6 +18,7 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp.digest import render_rank_digest
+from analysis_mcp.execution_identity import ExecutionIdentity
 from analysis_mcp.summary import EntityRank, RankFacts
 from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
 from compiler.surface import ToolCallResult
@@ -75,9 +76,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .graph_turns import agent_read, opening_graph, visited
 from .plan_turns import approve_answer, approve_turn, plan_nodes
+from .replay_support import RUNNER_EXECUTION_IDENTITY
 from .scripted_genai import reply, text_part
 from .scripted_tools import ask_user_call, plan_call, scripted_orchestrator
-from .stored_verbs import EXECUTION_IDENTITY
 from .turn_driver import CONVERSATION, PRINCIPAL, ScriptedModels, TurnDriver, scripted_models
 
 # The spec_id `harness.scripted_plan.scripted_plan` retrieves when no search pinned one.
@@ -908,7 +909,7 @@ def _ranking(
         result=result,
         op_spec_hash="ops_" + "1" * 32,
         content_version="ocv_" + "1" * 32,
-        execution_identity=EXECUTION_IDENTITY,
+        execution_identity=ExecutionIdentity(**RUNNER_EXECUTION_IDENTITY),
     )
     ranked = len(ranks) if limit is not None else None
     return StepSummary(digest, "rank", len(result.kept_ranks), ranked)

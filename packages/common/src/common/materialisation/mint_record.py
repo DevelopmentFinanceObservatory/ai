@@ -6,11 +6,10 @@ A root frame is one data-mcp's `get_data` registered from an apis service mint. 
 the request that produced it, and that trace is written inside the frame's
 insert-only object, so it can gain no field for a frame the store already holds.
 The mint record is written separately, under the same pair, on every `get_data`
-call that registers or finds the frame. Four other writers cover a frame no `get_data`
+call that registers or finds the frame. Three other writers cover a frame no `get_data`
 named: `analysis_mcp.runner_tree.record_spec_reads` records the frame a Spec root read,
 from the stored recipe's root records, `rendering.record_bare_read` records the pair a
-bare `spec_id` resolved to, `data_mcp.mint_recovery` rebuilds a lost record, and
-`presentation_mcp.client._record_moved_pair` copies a lost frame's rendering to the
+bare `spec_id` resolved to, and `presentation_mcp.client._record_moved_pair` copies a lost frame's rendering to the
 pair `frame_ref_for` derives from the version dfo-apis' frame refresh moved it to.
 That pair names no file digest, and `get_data` names every rendering by its file's
 digest, so no mint stores a frame under it: it keys the moved record alone.
@@ -41,7 +40,7 @@ A record holds:
   `dataset.spec_id` leaves that identity as it is.
 - `stat_var_count`: how many distinct StatVars the frame's rows hold, read off
   the frame (`data_mcp.frame_materialisation.observed_shape`). `None` on a record
-  written before the count was kept, on one rebuilt (`data_mcp.mint_recovery`)
+  written before the count was kept, on one rebuilt from apis' versions
   for a `groupby` sum with a version of its own whose frame the store no longer
   holds, on one a bare read wrote (`rendering.record_bare_read`), which saw no
   frame, and on one a frame refresh moved (`presentation_mcp.client
@@ -95,24 +94,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from common.materialisation.frame_ref import FrameRef
 
 MINT_RECORD_SCHEMA_VERSION = 1
-
-# Why a root's mint record could not be rebuilt: no stored version of its dataset
-# reproduces the frame's pair, the version that does is a `groupby` sum whose
-# `groupby` apis did not record, or the version is unsummed and the store no
-# longer holds the frame its StatVar count is read from.
-UnrecoverableReason = Literal["no_version_matches", "groupby_unrecorded", "frame_not_held"]
-
-
-class MintRecordUnrecoverableError(Exception):
-    """The store holds no mint record for the root frame `ref`, and none could be
-    rebuilt for it. `reason` says why."""
-
-    def __init__(self, ref: FrameRef, *, reason: UnrecoverableReason) -> None:
-        self.ref = ref
-        self.reason: UnrecoverableReason = reason
-        super().__init__(
-            f"no mint record is recoverable for {ref.spec_id}, {ref.content_version}: {reason}"
-        )
 
 
 class MintRecord(BaseModel):

@@ -5340,13 +5340,15 @@ class RollingPlatform(FakeExecutor):
         return {"outcome": "ok", "component": self.written}
 
 
-async def test_a_chart_over_the_cap_on_a_rolling_frame_is_refused_and_nothing_is_cut() -> None:
+async def test_a_chart_over_the_cap_on_a_rolling_frame_is_refused_and_nothing_is_cut(
+    runner: Any,
+) -> None:
     """A frame the rolling-card rules call rolling is described as rolling,
     so a select over the cap on it is not cut: its empty select names no
     series the view lists in full, and no write reaches those rules. They would refuse the title a cut writes, for
     naming the frame's latest period, and would admit a window of that period
     under a title that leaves it out."""
-    async with rolling_scene.one_reporter_ahead() as scene:
+    async with rolling_scene.one_reporter_ahead(runner) as scene:
         ref, recipe = await scene.rolling()
         cards = RollingCards(replay=rolling_scene.Replays(scene))
         platform = RollingPlatform(cards, ref.model_dump())

@@ -232,17 +232,6 @@ class Settings(BaseServiceSettings):
     The cap of 8 is half the combined server's 16, since a refresh that replays
     holds its slot for up to 53 s against a tool call's 45.
 
-    `live_refresh_rows_in_flight_max` sizes a second `common.row_budget.RowBudget`
-    that `harness.recipe_replay.replay_recipe` claims from: the rows of a frame
-    the replay publishes. The verbs and anchor calls compute on dfo-apis'
-    analysis runner and claim none. It caps the rows all replays in this process
-    publish at once. The publish also claims the same rows from the process-wide
-    budget (`frame_rows_in_flight_max`), and a root mint claims there only. The
-    default of 500,000 is two full frames, and leaves 600,000 of the process-wide
-    1,100,000 to Studio conversations and outside MCP callers. A claim the rows in
-    flight leave no room for, in either budget, answers `pending`. A publish whose
-    rows exceed this whole budget is refused `rows_over_refresh_budget`.
-
     The `turn_*` and `model_first_chunk_s` fields bound one request (one POST
     to `/api/studio/turn` or `/api/studio/interrupt`) through
     `harness.turn_budget.TurnBudget`, which every orchestrator and planner
@@ -362,7 +351,6 @@ class Settings(BaseServiceSettings):
     live_refresh_requests_per_s: float = Field(default=2.0, gt=0, allow_inf_nan=False)
     live_refresh_burst: int = Field(default=20, ge=1)
     live_refresh_max_in_flight: int = Field(default=8, ge=1)
-    live_refresh_rows_in_flight_max: int = Field(default=500_000, ge=1)
     # One request's model-call bounds; see the class docstring.
     turn_model_time_s: float = Field(default=90.0, gt=0, allow_inf_nan=False)
     turn_model_calls_max: int = Field(default=30, ge=1)

@@ -19,7 +19,6 @@ from typing import Any
 import pytest
 from common.call_limit import CallDeadline
 from common.materialisation import FrameRef, get_store
-from common.row_budget import RowBudget
 from compiler.surface import McpSurface, ToolCallResult
 from data_mcp import client_holder, frame_materialisation
 from harness.recipe_replay import Pending, Refused, Replayed, replay_recipe
@@ -67,7 +66,6 @@ class Services:
         self.surface = surface
         self.upstream = upstream
         self.apis = FakeApis(runner)
-        self.assembler = self.apis.assembler()
         self.verbs: list[tuple[str, dict[str, Any]]] = []
 
     async def call(self, server: str, name: str, arguments: Mapping[str, object]) -> dict[str, Any]:
@@ -101,8 +99,6 @@ class Services:
                 call_tool=self.analysis,
                 store=get_store(),
                 apis=client,
-                publish=self.assembler.publish_frame,
-                row_budget=RowBudget(max_rows=100_000),
                 surface="studio",
             )
 
@@ -139,7 +135,6 @@ async def services(
         )
         made = Services(surface, upstream, runner)
         yield made
-        await made.assembler.aclose()
         await surface.aclose()
 
 
@@ -173,9 +168,6 @@ async def test_a_filter_then_growth_recipe_is_replayed_after_its_dataset_moves(
 
     assert isinstance(replayed, Replayed), replayed
     assert replayed.frame != original
-    # The runner stored the replayed frame as it computed it, so nothing is published.
-    assert replayed.newly_published is False
-    assert services.apis.published() == []
     assert replayed.recipe["normal_form_hash"] == recipe["normal_form_hash"]
     assert replayed.recipe["replay_key"] != recipe["replay_key"]
     assert recipe["roots"][0]["dataset"] == {"spec_id": SPEC, "content_version": FIRST}
@@ -192,14 +184,9 @@ async def test_a_filter_then_growth_recipe_is_replayed_after_its_dataset_moves(
     again = await services.replay(recipe)
 
     assert isinstance(again, Replayed)
-    assert (again.frame, again.recipe, again.newly_published) == (
-        replayed.frame,
-        replayed.recipe,
-        False,
-    )
+    assert (again.frame, again.recipe) == (replayed.frame, replayed.recipe)
     # The verbs run again, and the runner answers them from the frames it stored.
     assert [name for name, _ in services.verbs] == ["filter", "growth"] * 2
-    assert services.apis.published() == []
     # The root is minted again on every replay.
     assert services.upstream.mints == mints + 1
 

@@ -41,7 +41,6 @@ from common.materialisation.holder import (
 from common.materialisation.memory_store import InMemoryMaterialisationStore
 from common.materialisation.mint_record import (
     MintRecord,
-    MintRecordUnrecoverableError,
     decode_mint_record,
     encode_mint_record,
     groupby_axes,
@@ -98,7 +97,6 @@ __all__ = [
     "MaterialisationStore",
     "MaterialisationTrace",
     "MintRecord",
-    "MintRecordUnrecoverableError",
     "RecordUnread",
     "RenderingUnknown",
     "StoredFrameTrace",

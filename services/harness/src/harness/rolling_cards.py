@@ -1,7 +1,7 @@
 """The rules for a card on a frame whose period follows the latest data.
 
 A rolling frame is a derived frame whose recipe states a period against the
-latest one (`common.recipe.build_recipe` gives it an `anchor`). The latest
+latest one (the runner's recipe gives it an `anchor`). The latest
 period is the newest one at least half of a population of series hold, and the
 population is hashed into the frame's rolling op-specs, so a frame stands for
 one population. A card must stand on the frame of the series it draws, and a
@@ -23,9 +23,8 @@ A create (an intent with a `frame_ref` and no `component_id`):
    select that say which series count: one the frame's population already
    binds, and one that lists fewer values than the frame's view holds for it.
    A dimension pinned to the only value the frame holds narrows nothing.
-3. A selection that keeps nothing, on a frame with an anchor of its own, leaves
-   the write as it is, since the card draws the series that anchor was resolved
-   over.
+3. A selection that keeps nothing leaves the write as it is, since the card
+   draws the series the frame's anchor was resolved over.
    Otherwise `common.rolling.anchor_populations` builds the card's populations
    from the recipe's tree, that selection, and each root frame's column names.
 4. Populations equal to the frame's own leave the write as it is. Otherwise
@@ -68,8 +67,7 @@ it was refused, ran past its hard stop, or had no replayer. Each replay has
 
 Whether a frame rolls is read from its recipe alone (`RollingCards.frame`), so it
 is the same answer whenever it is asked. The recipe is the one dfo-apis'
-analysis runner stored with the frame or, for a derived frame the
-materialisation store still holds, the one the store builds.
+analysis runner stored with the frame.
 
 A card, created or revised, that states a relative period on a frame that
 does not roll is refused `relative_period_on_closed_window` when the dataset's definition ends at a
@@ -100,7 +98,6 @@ from common.materialisation import (
     FrameTooLarge,
     get_store,
 )
-from common.recipe import RecipeAncestorMissingError, RecipeAnchorError, RecipeError, build_recipe
 from common.rolling import (
     PairingKeysUnstatedError,
     PopulationEmptyError,
@@ -214,10 +211,8 @@ def holds_relative_period(intent: Mapping[str, Any]) -> bool:
 def frame_periods(recipe: Mapping[str, Any]) -> frozenset[str]:
     """The periods of a rolling recipe that were worked out from the latest data:
     its anchor's period, and each window bound and filter value a rolling
-    reference governs. A bound the plan stated as a fixed year is not one. A
-    recipe with a null anchor (see `RollingCards.frame`) gives the latter alone."""
-    anchor = recipe["anchor"]
-    periods = {str(anchor["period"])} if anchor is not None else set()
+    reference governs. A bound the plan stated as a fixed year is not one."""
+    periods = {str(recipe["anchor"]["period"])}
 
     def walk(node: Mapping[str, Any]) -> None:
         if "root" in node:
@@ -316,7 +311,7 @@ class RollingFrame:
 
 
 def _rolling_populations(tree: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The populations the rolling op-specs of `tree` carry. `build_recipe` gives
+    """The populations the rolling op-specs of `tree` carry. The runner gives
     an anchor only to a tree whose rolling op-specs all carry one list."""
     if "root" in tree:
         return []
@@ -425,21 +420,13 @@ _ReplayKey = tuple[str, str, bytes]
 
 
 async def _recipe_of(frame: FrameRef) -> dict[str, Any]:
-    """The recipe of the derived frame `frame`. It is built from the store when the
-    store still holds the frame, though no service writes a derived pair there,
-    and otherwise is the one dfo-apis' analysis runner stored with it
+    """The recipe dfo-apis' analysis runner stored with the derived frame `frame`
     (`harness.derived_frames.derived_recipe`).
 
     Raises:
-        RecipeError: The store holds the frame and builds no recipe for it.
         DerivedUnread: dfo-apis does not serve the frame, or stored it without a
             recipe (`recipe_not_found`).
     """
-    try:
-        return await build_recipe(frame, store=get_store())
-    except RecipeAncestorMissingError as exc:
-        if exc.ref != frame:
-            raise
     recipe = await derived_recipe(frame)
     if recipe is None:
         raise DerivedUnread(
@@ -534,15 +521,14 @@ class RollingCards:
         A dataset frame, a derived frame of fixed periods, and a derived frame
         with no recipe to be had (`_recipe_of`) all answer `None`: none of them is
         replayed when data moves, so a card on one shows the periods it was
-        written with. A rolling frame whose populations name a dataset no
-        rolling period of its tree reads has no anchor of its own; it answers
-        with the recipe `build_recipe` puts on its `RecipeAnchorError`, whose
-        `anchor` is null, and a card on it is always replayed.
+        written with.
 
         Raises:
             CardWithheld: `rolling_replay_pending` when dfo-apis failed a read of the
                 frame's recipe that may succeed if tried again (`DerivedUnread` with
-                `retryable`), so whether the frame rolls is not known.
+                `retryable`), so whether the frame rolls is not known, and
+                `rolling_replay_refused` for a recipe whose tree rolls and that
+                carries no anchor, which dfo-apis' runner never stores.
         """
         if not str(ref.get("spec_id", "")).startswith(_DERIVED_PREFIX):
             return None
@@ -557,31 +543,22 @@ class RollingCards:
             return self._frames[key]
         try:
             recipe = await _recipe_of(frame)
-        except RecipeAnchorError as exc:
-            if exc.recipe is None:
-                _log_no_recipe(frame, exc)
-                return None
-            # Its populations name a dataset no rolling period of its tree reads,
-            # so it has no anchor of its own. Its cards are replayed over the
-            # populations of its own tree (`_populations`), which differ.
-            recipe = exc.recipe
-        except (
-            RecipeError,
-            FrameExpired,
-            FrameIntegrityError,
-            FrameTooLarge,
-            DerivedUnread,
-        ) as exc:
-            if isinstance(exc, DerivedUnread) and exc.retryable:
+        except DerivedUnread as exc:
+            if exc.retryable:
                 # The same read may succeed shortly, so whether the frame rolls is
                 # unknown, and a card written now would be fixed or refused wrongly.
                 raise _withheld(HarnessCode.ROLLING_REPLAY_PENDING, _PENDING_MESSAGE, exc) from exc
-            # Not kept, because the store or dfo-apis may hold the missing part on a
-            # later read.
+            # Not kept, because dfo-apis may hold the missing part on a later read.
             _log_no_recipe(frame, exc)
             return None
         # A tree with no rolling op-spec carries no population.
         populations = _rolling_populations(recipe["tree"])
+        if populations and recipe["anchor"] is None:
+            raise _withheld(
+                HarnessCode.ROLLING_REPLAY_REFUSED,
+                _REFUSED_MESSAGE,
+                f"the rolling recipe of {frame.spec_id} at {frame.content_version} has no anchor",
+            )
         found = (
             RollingFrame(ref=frame, recipe=recipe, populations=populations) if populations else None
         )
@@ -710,7 +687,7 @@ class RollingCards:
                 cannot be read for its columns, or the replay gave no frame.
         """
         selection = self._selection(frame, select=select, view=view or {})
-        if not selection and frame.recipe["anchor"] is not None:
+        if not selection:
             # The card draws the series the frame's own anchor was resolved over.
             return frame.ref
         populations = await self._populations(frame, selection=selection)

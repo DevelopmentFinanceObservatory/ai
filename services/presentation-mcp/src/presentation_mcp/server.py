@@ -912,7 +912,7 @@ async def _platform_lifespan() -> AsyncIterator[None]:
     of this service against a durable bucket. This service never installs
     the in-memory fallback itself and never closes what it did not
     install -- reading through the holder's own lazy default (`get_store()`)
-    is enough for the publish hook below, and whichever of the other two
+    is enough for the mint record a bare read writes, and whichever of the other two
     services' lifespans installed a real store also owns closing it.
 
     That install can raise `ContentVersionDeriverUnregistered` -- a
