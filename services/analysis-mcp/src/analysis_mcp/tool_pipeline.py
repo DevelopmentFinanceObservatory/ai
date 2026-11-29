@@ -383,7 +383,9 @@ async def run_on_runner(
         logger.warning("no next line: its facts or moves failed", exc_info=True)
         line = None
     else:
-        line = await next_line(moves, goal=goal, body=digest, tool=answer.verb)
+        line = await next_line(
+            moves, goal=goal, body=digest, tool=answer.verb, deadline=current_call_deadline()
+        )
     content = "\n\n".join([" ".join(sentences), digest]) if sentences else digest
     return ToolResult(
         content=content if line is None else f"{content}\n\n{line}",

@@ -13,9 +13,10 @@ span and names no year, so a result whose rows each carry a span (an `aggregate`
 without time grouping, a `growth`, a collapsing `rank`) states no first or last year.
 That is why a `growth` result offers no `growth` and no `rank`.
 
-A role column carries a place level mix (`place_levels_mixed`) only when the frame also
-carries its enrichment columns (`{role}_type`, `{role}_party_kind`, and so on), so a
-role with none of them cannot mix, and a role with any is left unknown.
+Whether a role's places mix levels (`place_levels_mixed`) comes from the frame's columns
+alone (`common.place_type.pooling_refused_by_columns`): a flow party role without its
+`{role}_party_kind` column mixes, any other role without its `{role}_type` column cannot,
+and a role whose verdict turns on its enrichment cells is left unknown.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from typing import Any
 
 from common.materialisation import FrameRef
 from common.next_moves import FrameFacts, RoleFacts
-from common.place_type import role_columns
+from common.place_type import pooling_refused_by_columns, role_columns
 from common.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.grammar import ComposedUnit, UnitCell
 
@@ -58,15 +59,16 @@ def output_shape(summary: VerbSummary) -> FrameFacts:
     shape = _SHAPES.get(type(summary.result))
     if shape is None:
         raise TypeError(f"no output shape for a {type(summary.result).__name__}")
-    return shape(_Shape(summary=summary, columns=_plain_roles(summary.role_keys)), summary.result)
+    columns = _role_verdicts(summary.role_keys)
+    return shape(_Shape(summary=summary, columns=columns), summary.result)
 
 
 class _Shape:
     """A summary and its role columns, with the `FrameFacts` they build."""
 
-    def __init__(self, *, summary: VerbSummary, columns: Mapping[str, bool]) -> None:
+    def __init__(self, *, summary: VerbSummary, columns: Mapping[str, bool | None]) -> None:
         self.summary = summary
-        # Each role column, and whether the frame carries no enrichment column of it.
+        # Each role column, and whether pooling its values refuses `place_levels_mixed`.
         self.columns = columns
 
     def facts(
@@ -94,9 +96,9 @@ class _Shape:
                 RoleFacts(
                     column=column,
                     count=len(cells[column]) if column in cells else None,
-                    mixed_place_levels=False if plain else None,
+                    mixed_place_levels=mixed,
                 )
-                for column, plain in self.columns.items()
+                for column, mixed in self.columns.items()
             ),
             first_year=first,
             last_year=last,
@@ -109,10 +111,10 @@ class _Shape:
         )
 
 
-def _plain_roles(role_keys: Sequence[str]) -> dict[str, bool]:
-    """The role columns of `role_keys`, each with whether the frame holds none of its
-    enrichment columns (`common.place_type.role_columns`)."""
-    return {role: not enrichment for role, enrichment in role_columns(role_keys).items()}
+def _role_verdicts(role_keys: Sequence[str]) -> dict[str, bool | None]:
+    """The role columns of `role_keys` (`common.place_type.role_columns`), each with
+    whether pooling its values refuses `place_levels_mixed`, as the columns settle it."""
+    return {role: pooling_refused_by_columns(role, role_keys) for role in role_columns(role_keys)}
 
 
 def _cells(entries: Sequence[KeyPairs], *, rows: int) -> Cells:

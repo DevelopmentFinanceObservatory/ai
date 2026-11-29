@@ -16,10 +16,13 @@ from typing import Any, TypedDict, cast
 import httpx2
 import pytest
 from common import next_moves
+from common.call_limit import CallDeadline
 from common.logging import JSON_FIELDS
 from common.materialisation import FrameRef
 from common.next_moves import (
     GOAL_MAX_CHARS,
+    JEV_MIN_WAIT_S,
+    JEV_TIMEOUT_S,
     JEV_URL,
     NEXT_LINE_LOG,
     NEXT_LINE_PREFIX,
@@ -124,20 +127,6 @@ def verbs(facts: FrameFacts) -> list[str]:
             replace(FLOW, roles=(ONE_RECIPIENT,), first_year="2022"),
             ["share_of", "filter", "write_component"],
             id="one-value-no-compare",
-        ),
-        pytest.param(
-            replace(FLOW, second_frame=True),
-            [
-                "rank()",
-                "growth()",
-                "aggregate",
-                "compare",
-                "share_of",
-                "join",
-                "filter",
-                "write_component",
-            ],
-            id="second-frame-join",
         ),
         pytest.param(
             replace(FLOW, rows=0),
@@ -528,20 +517,28 @@ async def test_jev_failure_gives_tier_one(
     assert fields["jev_ms"] is not None
 
 
+def _leaving(seconds: float) -> CallDeadline:
+    """A deadline that leaves `seconds` whenever it is read."""
+    return CallDeadline(expires_at=seconds, clock=lambda: 0.0)
+
+
 @pytest.mark.parametrize(
-    ("moves", "goal", "settings", "fallback"),
+    ("moves", "goal", "settings", "deadline", "fallback"),
     [
-        (MOVES, None, KEY, "no_goal"),
-        (MOVES, "  ", KEY, "no_goal"),
-        (MOVES, "top donors", NO_KEY, "no_key"),
-        (MOVES, "top donors", JevSettings(dfo_jev_api_key="  "), "no_key"),
-        (MOVES[:1], "top donors", KEY, "one_move"),
+        (MOVES, None, KEY, None, "no_goal"),
+        (MOVES, "  ", KEY, None, "no_goal"),
+        (MOVES, "top donors", NO_KEY, None, "no_key"),
+        (MOVES, "top donors", JevSettings(dfo_jev_api_key="  "), None, "no_key"),
+        (MOVES[:1], "top donors", KEY, None, "one_move"),
+        (MOVES, "top donors", KEY, _leaving(JEV_MIN_WAIT_S - 0.01), "deadline"),
+        (MOVES, "top donors", KEY, _leaving(-1.0), "deadline"),
     ],
 )
 async def test_tier_one_without_calling_jev(
     moves: tuple[Move, ...],
     goal: str | None,
     settings: JevSettings,
+    deadline: CallDeadline | None,
     fallback: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -549,7 +546,13 @@ async def test_tier_one_without_calling_jev(
 
     with caplog.at_level(logging.INFO, logger="common.next_moves"):
         line = await next_line(
-            moves, goal=goal, body=BODY, tool="get_data", client=jev.client(), settings=settings
+            moves,
+            goal=goal,
+            body=BODY,
+            tool="get_data",
+            client=jev.client(),
+            settings=settings,
+            deadline=deadline,
         )
 
     assert line == tier_one_line(moves)
@@ -558,6 +561,46 @@ async def test_tier_one_without_calling_jev(
     fields = getattr(record, JSON_FIELDS)
     assert (fields["tier"], fields["fallback"], fields["jev_ms"]) == (1, fallback, None)
     assert fields["top_score"] is None
+
+
+@pytest.mark.parametrize(
+    ("deadline", "wait_s"),
+    [
+        (None, JEV_TIMEOUT_S),
+        (_leaving(JEV_TIMEOUT_S + 5), JEV_TIMEOUT_S),
+        (_leaving(JEV_MIN_WAIT_S + 0.05), JEV_MIN_WAIT_S + 0.05),
+    ],
+    ids=["no-deadline", "deadline-far", "deadline-near"],
+)
+async def test_jev_waits_at_most_what_the_deadline_leaves(
+    deadline: CallDeadline | None, wait_s: float
+) -> None:
+    timeouts: list[dict[str, float]] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        timeouts.append(request.extensions["timeout"])
+        return scored({})(json.loads(request.content))
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(answer))
+    await next_line(
+        MOVES,
+        goal="top donors",
+        body=BODY,
+        tool="get_data",
+        client=client,
+        settings=KEY,
+        deadline=deadline,
+    )
+
+    assert [set(timeout.values()) for timeout in timeouts] == [{wait_s}]
+
+
+def test_join_is_offered_nowhere() -> None:
+    # Only the planner knows a conversation's other frames, so no service can fill
+    # `join`'s second frame, and Jev is never asked about it.
+    assert "join" not in next_moves._DESCRIPTIONS
+    assert "join" not in next_moves._CATALOGUE
+    assert not hasattr(FLOW, "second_frame")
 
 
 async def test_over_long_goal_reaches_jev_cut() -> None:
@@ -617,7 +660,6 @@ def test_the_longest_line_fits_the_budget() -> None:
         roles=roles,
         first_year="2015",
         last_year="2022",
-        second_frame=True,
         **MEASURED,
     )
     shares = replace(measured, frame_ref=OPS, dimensionless=True)
@@ -626,13 +668,11 @@ def test_the_longest_line_fits_the_budget() -> None:
         for name, facts in (("measured", measured), ("shares", shares))
     }
 
-    assert lines["measured"].endswith(
-        "also: aggregate, compare, share_of, join, filter, write_component"
-    )
+    assert lines["measured"].endswith("also: aggregate, compare, share_of, filter, write_component")
     assert '"change":' not in lines["measured"]
     assert 'change="absolute"' in lines["shares"]
     longest = max(len(line) for line in lines.values())
-    # The line is under 800 characters (two calls, every named verb). Each complete call
+    # The line is under 800 characters (two calls, every offered named verb). Each complete call
     # repeats the frame ref so a caller can send it as written.
     assert longest <= 800, f"the longest Next: line is {longest} characters: {lines}"
     print(f"longest Next: line: {longest} characters")

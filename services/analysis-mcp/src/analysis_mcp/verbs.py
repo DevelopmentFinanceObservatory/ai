@@ -256,8 +256,8 @@ def _on_runner(
     place_level_description: str | None = None,
 ) -> Tool:
     """The registered tool for the signature `signed`. It keeps that function's
-    signature and docstring, with `FOLLOWS_TREE` and `REBUILD_LOST_FRAMES` added, builds its op-spec
-    with `build` from the bound arguments, and computes it on the runner. `refine`
+    signature and docstring, with `goal`, `FOLLOWS_TREE` and `REBUILD_LOST_FRAMES` added,
+    builds its op-spec with `build` from the bound arguments, and computes it on the runner. `refine`
     rewrites a runner refusal given the call's arguments. `place_level_description`,
     when given, adds `place_level` to the signature with that description."""
     signature = inspect.signature(signed)

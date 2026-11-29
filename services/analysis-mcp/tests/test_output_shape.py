@@ -212,6 +212,48 @@ CASES = {
         ),
         ["rank", "aggregate", "compare", "share_of", "filter", "write_component"],
     ),
+    # The engine refuses `place_levels_mixed` on two parties without their kind column.
+    "donors without a kind column offer no rank or share_of": (
+        _summary(
+            "rank",
+            _rank(
+                False,
+                [
+                    {
+                        **_entry_rank(d, i, "2021"),
+                        "entity_key": [["financingProvider", d]],
+                    }
+                    for i, d in enumerate(("a", "b"))
+                ],
+                ["2021"],
+            ),
+            rows=2,
+            role_keys=("financingProvider",),
+        ),
+        ["aggregate", "compare", "filter", "write_component"],
+    ),
+    "donors with a kind column offer no rank or share_of": (
+        _summary(
+            "rank",
+            _rank(
+                False,
+                [
+                    {
+                        **_entry_rank(d, i, "2021"),
+                        "entity_key": [
+                            ["financingProvider", d],
+                            ["financingProvider_party_kind", "party"],
+                        ],
+                    }
+                    for i, d in enumerate(("a", "b"))
+                ],
+                ["2021"],
+            ),
+            rows=2,
+            role_keys=("financingProvider", "financingProvider_party_kind"),
+        ),
+        ["aggregate", "compare", "filter", "write_component"],
+    ),
     "aggregate by time offers growth over its years": (
         _summary(
             "aggregate",

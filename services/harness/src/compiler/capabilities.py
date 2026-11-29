@@ -136,6 +136,8 @@ def _analysis(name: str) -> ToolId:
 _FRAME_IN = ToolInput(parameter="frame_ref", artifact=ArtifactKind.FRAME_REF)
 _FRAME_OUT = ToolOutput(extract=Extract.FRAME_REF_PAIR, artifact=ArtifactKind.FRAME_REF)
 
+# The pins of `get_data` and of every verb returning a frame cover its `goal` parameter,
+# which orders the `Next:` line its digest ends with (`common.next_moves.next_line`).
 CAPABILITIES: tuple[ToolCapability, ...] = (
     ToolCapability(
         tool=_data("search"),

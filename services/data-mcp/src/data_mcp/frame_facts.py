@@ -9,7 +9,8 @@ years are the digest's served window (`common.held_back.served_window`) less its
 and projected years, and are known only for a frame of calendar years. The units come
 from the per-series statistics when they cover every series (`statistics_needs_fetch`),
 else from the `unit` facet the mint chose for the frame or for each `trace.components`
-entry. The pooling verdicts, the grain and the facets come from the frame's table.
+entry. The pooling verdicts, the grain and the facets come from the frame's cells, read
+while its rows were claimed (`frame_materialisation.TableFacts`).
 """
 
 from __future__ import annotations
@@ -17,19 +18,16 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 
-import pyarrow as pa
 from common.held_back import HeldBack, served_window
 from common.materialisation import FrameRef
 from common.next_moves import FrameFacts, RoleFacts
 from common.place_type import TYPED_ROLES, role_columns
 from common.unit_refs import PERCENT_UNIT
-from dfo_frame_grammar import FACET_IDENTITY_COLUMNS, TIME_PERIOD_COLUMN, array_kernel
 
-from data_mcp.frame_materialisation import pooling_refused_by_role
+from data_mcp.frame_materialisation import TableFacts
 from data_mcp.manifest import IncompleteAfter, Manifest, SeriesStatisticsModel
 
 _YEARS = "years"
-_CALENDAR_YEAR = r"^\d{4}$"
 _YEAR_DIGITS = 4
 
 
@@ -37,7 +35,7 @@ def frame_facts(
     *,
     manifest: Manifest,
     frame_ref: FrameRef,
-    table: pa.Table,
+    table_facts: TableFacts,
     role_keys: Sequence[str],
     stat_var_count: int | None,
     series_stats: Sequence[SeriesStatisticsModel] | None,
@@ -48,7 +46,7 @@ def frame_facts(
     Args:
         manifest: The call's manifest, narrowed to the rendering served.
         frame_ref: The reference the frame is held under.
-        table: The frame's table, which the call read.
+        table_facts: What the call read from the frame's cells.
         role_keys: The frame's columns outside the reserved ones
             (`frame_materialisation.observed_shape`). An enrichment column
             (`common.place_type.role_columns`) among them is no role. A role the
@@ -61,7 +59,7 @@ def frame_facts(
     """
     coverage = manifest.coverage
     counts = {dim.label: dim.count for dim in coverage.dimensions if dim.label != _YEARS}
-    pooling_refused = pooling_refused_by_role(table)
+    pooling_refused = table_facts.pooling_refused
     roles = tuple(
         RoleFacts(
             column=column,
@@ -72,7 +70,7 @@ def frame_facts(
         )
         for column in role_columns(role_keys)
     )
-    first_year, last_year = _years(manifest, table)
+    first_year, last_year = _years(manifest, calendar_years=table_facts.calendar_years)
     series_complete = (
         not statistics_fetch_failed
         and series_stats is not None
@@ -93,20 +91,20 @@ def frame_facts(
         composed_unit=False,
         ordinal=False,
         dimensionless=_dimensionless(units),
-        facets_uniform=_facets_uniform(table),
+        facets_uniform=table_facts.facets_uniform,
     )
 
 
-def _years(manifest: Manifest, table: pa.Table) -> tuple[str | None, str | None]:
+def _years(manifest: Manifest, *, calendar_years: bool) -> tuple[str | None, str | None]:
     """The first and last complete calendar year of the served window, when the frame's
-    periods are calendar years and every year of the window holds rows (the `years`
+    periods are calendar years (`calendar_years`) and every year of the window holds rows (the `years`
     count equals its length), else `(None, None)`.
 
     The window is the one the digest states (`served_window`). Its last year is the
     year before the first partial or projected year it reaches, from `coverage.held_back`
     and the manifest's `incomplete_after`, so a rank or growth never ends in a year
     its source has not finished reporting or has projected."""
-    if not _calendar_years(table):
+    if not calendar_years:
         return None, None
     coverage = manifest.coverage
     counted = next((dim.count for dim in coverage.dimensions if dim.label == _YEARS), None)
@@ -123,20 +121,6 @@ def _years(manifest: Manifest, table: pa.Table) -> tuple[str | None, str | None]
     if last < start:
         return None, None
     return str(start), str(last)
-
-
-def _calendar_years(table: pa.Table) -> bool:
-    """Whether every `time_period` cell of `table` is a calendar year, such as `2024`."""
-    if TIME_PERIOD_COLUMN not in table.schema.names:
-        return False
-    periods = table.column(TIME_PERIOD_COLUMN)
-    if not (pa.types.is_string(periods.type) or pa.types.is_large_string(periods.type)):
-        return False
-    if periods.null_count:
-        return False
-    distinct = array_kernel("unique", periods)
-    matched = array_kernel("match_substring_regex", distinct, pattern=_CALENDAR_YEAR)
-    return bool(len(distinct)) and matched.false_count == 0
 
 
 def _incomplete_starts(entries: Sequence[IncompleteAfter]) -> list[int] | None:
@@ -195,19 +179,6 @@ def _dimensionless(units: Sequence[object] | None) -> bool | None:
     if all(percent):
         return True
     return None if any(percent) else False
-
-
-def _facets_uniform(table: pa.Table) -> bool | None:
-    """Whether the rows hold at most one provenance and one measurementMethod, as the
-    engine's `facet_heterogeneous` check reads the frame, or `None` when a facet column
-    is missing."""
-    names = table.schema.names
-    if not all(column in names for column in FACET_IDENTITY_COLUMNS):
-        return None
-    return all(
-        len(array_kernel("drop_null", array_kernel("unique", table.column(column)))) <= 1
-        for column in FACET_IDENTITY_COLUMNS
-    )
 
 
 def _component_unit(component: object) -> object | None:

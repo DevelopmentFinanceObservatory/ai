@@ -971,8 +971,8 @@ async def _finish_mint_response(
             the digest (`common.next_moves.next_line`).
 
     Returns:
-        A successful `ToolResult` carrying the digest (ending in its `Next:` line) and stripped manifest,
-        plus the frame's reference as `frame_ref`, and its `role_keys` and
+        A successful `ToolResult` carrying the digest, ending in its `Next:` line
+        on a registered frame, and stripped manifest, plus the frame's reference as `frame_ref`, and its `role_keys` and
         `stat_var_count` whenever
         `materialise_and_register` read or parsed the frame, and
         `summed_stat_var_count` and `summed_stat_var_label`
@@ -1070,6 +1070,7 @@ async def _finish_mint_response(
             statistics_fetch_failed=statistics_fetch_failed,
             goal=goal,
             body=content,
+            deadline=deadline,
         )
         if line is not None:
             content = f"{content}\n\n{line}"
@@ -1111,19 +1112,21 @@ async def _next_line(
     statistics_fetch_failed: bool,
     goal: str | None,
     body: str,
+    deadline: CallDeadline,
 ) -> str | None:
-    """The `Next:` line for the registered frame `outcome` read, or `None`.
+    """The `Next:` line for the registered frame `outcome` read, or `None`. Jev's
+    ranking waits only for what `deadline` leaves (`common.next_moves.next_line`).
 
     The line is advice on a call that already succeeded, so a fault while building the
     frame's facts or moves gives no line and one warning, and the call answers as it
     would without one. The caller asks only for a registered outcome: a degraded one's
     frame is not held, so every verb would refuse `frame_not_held`."""
     try:
-        assert outcome.table is not None and outcome.role_keys is not None
+        assert outcome.table_facts is not None and outcome.role_keys is not None
         facts = frame_facts(
             manifest=manifest,
             frame_ref=frame_ref,
-            table=outcome.table,
+            table_facts=outcome.table_facts,
             role_keys=outcome.role_keys,
             stat_var_count=(
                 outcome.stat_var_count
@@ -1135,7 +1138,12 @@ async def _next_line(
         )
         moves = valid_moves(facts)
         return await next_line(
-            moves, goal=goal, body=body, tool="get_data", settings=jev_settings()
+            moves,
+            goal=goal,
+            body=body,
+            tool="get_data",
+            settings=jev_settings(),
+            deadline=deadline,
         )
     except Exception:
         logger.warning(
@@ -1950,11 +1958,13 @@ async def get_data(
             recipient column it leaves the rows as they are.
         breakdown: The code system and hierarchy level to sum the family
             within, as described above.
+        goal: What the user wants to find out.
 
     Returns:
         A digest: an acknowledgement of what was retrieved, its coverage,
         the frame reference `{spec_id, content_version}` for downstream
-        tools, then the citation, and any dropped-role notes. The
+        tools, then the citation, any dropped-role notes, and a `Next:` line
+        of the calls the frame admits. The
         artifact resource is a URI template, listed by
         resources/templates/list and absent from resources/list.
     """
