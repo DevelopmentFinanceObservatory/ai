@@ -216,12 +216,26 @@ def _is_rolling_ref(value: object) -> bool:
     return isinstance(value, Mapping) and "anchor" in value
 
 
-def _predicates_are_objects(parameters: Mapping[str, Any]) -> bool:
-    """Whether the `predicates` of an op-spec's `parameters`, when it has any, are a list
-    of objects, as `_rewritten` reads them. The engine's walk refuses the same tree
-    itself, but a tree that names its `anchor_roots` is never walked."""
+def _has_integer_offset(value: object) -> bool:
+    """Whether `value` is no rolling reference, or one whose `offset` is an integer."""
+    if not isinstance(value, Mapping) or "anchor" not in value:
+        return True
+    offset = value.get("offset")
+    return isinstance(offset, int) and not isinstance(offset, bool)
+
+
+def _parameters_are_readable(parameters: Mapping[str, Any]) -> bool:
+    """Whether an op-spec's `parameters` hold what `_rewritten` reads: `predicates`,
+    when present, a list of objects, and every rolling reference an integer `offset`.
+    The engine's walk refuses a predicate that is no object itself, but a tree that
+    names its `anchor_roots` is never walked."""
     predicates = parameters.get("predicates", [])
-    return isinstance(predicates, list) and all(isinstance(one, Mapping) for one in predicates)
+    if not isinstance(predicates, list) or not all(isinstance(one, Mapping) for one in predicates):
+        return False
+    overlay = parameters.get(_ROLLING)
+    references = list(overlay.values()) if isinstance(overlay, Mapping) else []
+    references.extend(one.get(_ROLLING) for one in predicates)
+    return all(_has_integer_offset(reference) for reference in references)
 
 
 def _derived_nodes(tree: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
@@ -483,13 +497,13 @@ class _Replay:
             else []
         )
         if anchors and not all(
-            _predicates_are_objects(node["op_spec"]["parameters"])
+            _parameters_are_readable(node["op_spec"]["parameters"])
             for node in _derived_nodes(self.tree)
         ):
             raise _Stopped(
                 Refused(
                     code="op_spec_invalid",
-                    detail="the recipe's tree holds a predicate that is no object",
+                    detail="the recipe's tree holds a predicate that is no object or a rolling reference without an integer offset",
                     stage="anchor",
                 )
             )

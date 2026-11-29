@@ -410,10 +410,26 @@ class _Withheld:
 
 
 def _withheld(
-    code: HarnessCode, message: str, cause: object, *, held_for_s: float = WITHHELD_FOR_S
+    code: HarnessCode,
+    message: str,
+    cause: object,
+    *,
+    held_for_s: float = WITHHELD_FOR_S,
+    engine_fault: bool = False,
 ) -> CardWithheld:
-    """The refusal `code` with `message`, the cause logged beside it."""
-    logger.warning("a card on a rolling frame was withheld as %s: %s", code, cause)
+    """The refusal `code` with `message`, the cause logged beside it. `engine_fault`
+    marks a builtin exception out of the engine's walk, which a malformed stored tree
+    or an engine regression can both raise, and logs it at error."""
+    if engine_fault:
+        logger.error(
+            "a card on a rolling frame was withheld as %s: the engine's walk raised "
+            "%r, an engine fault or a stored tree it cannot read",
+            code,
+            cause,
+            exc_info=cause if isinstance(cause, BaseException) else None,
+        )
+    else:
+        logger.warning("a card on a rolling frame was withheld as %s: %s", code, cause)
     return CardWithheld(harness_refusal(code=code, message=message), held_for_s=held_for_s)
 
 
@@ -804,12 +820,15 @@ class RollingCards:
             PairingKeysUnstatedError,
             # A stored tree the engine cannot walk, such as a predicate that is no object.
             AnalysisRefused,
-            # One that lacks a column, a binding mapping or a verb the walk reads.
-            KeyError,
-            TypeError,
-            AttributeError,
         ) as exc:
             raise _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc) from exc
+        except (KeyError, TypeError, AttributeError) as exc:
+            # A stored tree that lacks a column, a binding mapping or a verb the walk
+            # reads is refused too, but the same builtins are what an engine
+            # regression raises, so this logs at error.
+            raise _withheld(
+                HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc, engine_fault=True
+            ) from exc
 
     async def _columns(self, frame: RollingFrame) -> list[frozenset[str]]:
         """The column names of each root frame of `frame`'s recipe, indexed by root
