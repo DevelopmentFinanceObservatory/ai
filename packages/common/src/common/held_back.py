@@ -129,13 +129,9 @@ def newest_complete_year(end_year: int, runs: Iterable[HeldBack]) -> int:
     before that run starts, checked again against the other runs. A CRS
     window ending in 2025 whose partly reported 2025 was left out ends in
     2024; a window ending in a served projected year keeps its end."""
-    left_out = [run for run in runs if not run.served]
-    year = end_year
-    while covering := next(
-        (run for run in left_out if run.start_year <= year <= run.end_year), None
-    ):
-        year = covering.start_year - 1
-    return year
+    return last_complete_year(
+        end_year, ((run.start_year, run.end_year) for run in runs if not run.served)
+    )
 
 
 def served_window(window: Mapping[str, Any], runs: Iterable[HeldBack]) -> Mapping[str, Any]:

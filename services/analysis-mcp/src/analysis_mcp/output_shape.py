@@ -8,10 +8,10 @@ guards.
 Counts come from what the summary states whole: `rows`, and a list of per-row entries
 only when its length equals `rows`, since the lists a digest caps (a join's matched
 keys, a filter's kept rows) never match. A distinct count of a role column comes from
-those entries' keys. The periods are counted from the same entries, or from the one
-label every row carries. The `Interval` a collapsed result carries (`summary.time`) is
-a span, so a result whose rows each carry a span (an `aggregate` without time grouping,
-a `growth`, a collapsing `rank`) holds no periods to count.
+those entries' keys. The periods are counted from the same entries. An `aggregate`
+without time grouping gives every row one `period_label`, so it holds one period, a
+calendar year when it summed one year and a span otherwise. A `growth` or a collapsing
+`rank` over several periods states no such label, so its period count is unknown.
 
 The first and last year are the earliest and latest of those periods when each is a
 calendar year. The last year is cut at the `complete_through` dfo-apis states in the

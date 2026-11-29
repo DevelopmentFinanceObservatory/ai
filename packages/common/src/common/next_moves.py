@@ -340,7 +340,7 @@ async def next_line(
     """The `Next:` line for `moves`, ordered by Jev for `goal` when it can be.
 
     Every Jev failure gives `tier_one_line(moves)`. Writes one `NEXT_LINE_LOG` line
-    with `tool`, whether a goal came and its length, the tier that rendered, the
+    for each line it renders, none for no moves, with `tool`, whether a goal came and its length, the tier that rendered, the
     reason when that was tier one, Jev's latency, the part of it spent opening a
     connection (`connect_ms`, `None` when the call reused one), and on tier two the
     highest score Jev gave a move.
@@ -360,6 +360,8 @@ async def next_line(
     Returns:
         The line, or `None` when there are no moves.
     """
+    if not moves:
+        return None
     question = normalise_goal(goal)
     key = (settings or jev_settings()).dfo_jev_api_key
     fallback: Fallback | None = None

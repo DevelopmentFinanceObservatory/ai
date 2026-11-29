@@ -33,7 +33,8 @@ header and points to the frame.
 `move_facts` keeps the one move fact the `Next:` line reads
 (`dfo_analysis_engine.engine.move_facts.MoveFacts` in dfo-apis): `periods.complete_through`,
 the last period no root of the result serves partly reported or projected. dfo-apis
-states it optionally, and one in a shape outside the contract reads as absent.
+states it optionally. It and `FilterFacts.units` only feed that line, so either one in
+a shape outside the contract reads as absent (`LineOnly`).
 
 A `compare` or `sum_of` with `on` gives its result in the paired form
 (`dfo_analysis_engine.engine.paired.PairedResult`), which `PairedFacts` reads in
@@ -82,6 +83,7 @@ from pydantic import (
     ValidationError,
     ValidationInfo,
     ValidatorFunctionWrapHandler,
+    WrapValidator,
     create_model,
     field_validator,
     model_validator,
@@ -117,6 +119,24 @@ def _composed_unit(value: object) -> ComposedUnit:
 
 # A unit cell read from its pin form.
 Unit = Annotated[UnitCell | None, PlainValidator(_unit)]
+
+
+def _absent_when_malformed(
+    value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo
+) -> object:
+    """`value` as its field reads it, or `None` with one warning when it is outside the
+    contract."""
+    try:
+        return handler(value)
+    except ValidationError:
+        logger.warning("dfo-apis stated %s outside the contract; read as absent", info.field_name)
+        return None
+
+
+# A field that only feeds the `Next:` line (`analysis_mcp.output_shape`). The line is
+# advice on a call that already answered, so a malformed value leaves the line without
+# it and the call answers as it did before the field was read.
+LineOnly = WrapValidator(_absent_when_malformed)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -666,13 +686,14 @@ class FilterRowSummary(_Facts):
 class FilterFacts(_BoundedFacts):
     """`kept_row_summaries` holds the rows a digest shows, beside the count of every
     kept row's summary. `units` holds the distinct units the kept rows declare, beside
-    their count, and is `None` when the summary states none."""
+    their count, and is `None` when the summary states none or states them outside the
+    contract (`LineOnly`)."""
 
     total_row_count: int
     kept_row_count: int
     dropped_row_count: int
     kept_row_summaries: Bounded[FilterRowSummary]
-    units: Bounded[Unit] | None = None
+    units: Annotated[Bounded[Unit] | None, LineOnly] = None
 
 
 type ResultFacts = (
@@ -1261,20 +1282,7 @@ class VerbSummary(BaseModel):
     exclusion_counts: tuple[ExclusionCount, ...] | None = None
     rolling: Rolling | None = None
     stat_vars_summed: tuple[StatVarsSummed, ...] = ()
-    move_facts: SummaryMoveFacts | None = None
-
-    @field_validator("move_facts", mode="wrap")
-    @classmethod
-    def _malformed_move_facts_are_absent(
-        cls, value: object, handler: ValidatorFunctionWrapHandler
-    ) -> SummaryMoveFacts | None:
-        # The facts only order and fill the `Next:` line, so a shape outside the
-        # contract leaves the line without them and the call answers as before.
-        try:
-            return handler(value)
-        except ValidationError:
-            logger.warning("dfo-apis stated move_facts outside the contract; read as absent")
-            return None
+    move_facts: Annotated[SummaryMoveFacts | None, LineOnly] = None
 
     @property
     def minimal_header(self) -> bool:
