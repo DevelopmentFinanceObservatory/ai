@@ -15,20 +15,25 @@ from __future__ import annotations
 import copy
 import json
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from analysis_mcp.digest import digest_cells, render_summary_digest
+from analysis_mcp.digest import digest_cells, render_rank_digest, render_summary_digest
+from analysis_mcp.execution_identity import ExecutionIdentity
 from analysis_mcp.summary import (
     LIST_CAP,
     LIST_CAP_STAMP,
     NAMED_CAP,
     AggregateFacts,
+    EntityRank,
+    RankFacts,
     VerbSummary,
     reduce_raw,
 )
+from digest_facts import facts
 from pydantic import ValidationError
 from runner_replay import REPLIES_PATH
 
@@ -527,3 +532,68 @@ def test_dfo_apis_states_rank_numbers_limits_and_per_period_as_json_integers_and
     assert {type(result["limit"]) for result in ranks} <= {int, type(None)}
     assert int in {type(result["limit"]) for result in ranks}
     assert {type(rank["rank"]) for result in ranks for rank in result["entity_ranks"]} == {int}
+
+
+class _CountedRanks(tuple):
+    """A tuple of ranks that counts the passes made over it."""
+
+    passes = 0
+
+    def __iter__(self) -> Iterator[Any]:
+        type(self).passes += 1
+        return super().__iter__()
+
+
+def _passes_over_ranks(periods: int, *, partition_by: tuple[str, ...]) -> int:
+    """The passes made over the shown ranks of a ranking of 3 entities in each of
+    `periods` periods, by its facts model's checks and its digest. Ranked within
+    `destination`, each entity is a partition of its own."""
+    partitioned = bool(partition_by)
+    ranks = tuple(
+        EntityRank(
+            entity_key=(("destination", f"dcid:D{entity}"), ("reporter", f"dcid:R{entity}"))
+            if partitioned
+            else (("reporter", f"dcid:R{entity}"),),
+            value=float(10 - entity),
+            rank=1 if partitioned else entity + 1,
+            row_count=1,
+            coverage_fraction=1.0,
+            time_period=str(1000 + period),
+        )
+        for period in range(periods)
+        for entity in range(3)
+    )
+    bounded = facts(
+        RankFacts,
+        partition_by=partition_by,
+        periods_in_window=(),
+        overall_coverage_fraction=1.0,
+        entity_ranks=ranks,
+        per_period=True,
+    )
+    counted = RankFacts.model_construct(
+        **(dict(bounded) | {"entity_ranks": _CountedRanks(bounded.entity_ranks)})
+    )
+    _CountedRanks.passes = 0
+    counted._bounded(SimpleNamespace(context={"partition_by": partition_by}))  # its validator
+    render_rank_digest(
+        rank_by=("reporter",),
+        partition_by=partition_by,
+        result=counted,
+        op_spec_hash="ops_" + "a" * 32,
+        content_version="ocv_" + "b" * 32,
+        execution_identity=ExecutionIdentity(
+            engine_version="0.1.0", frame_grammar_version="1.0.0", reduction_policy_version="0.1.0"
+        ),
+    )
+    return _CountedRanks.passes
+
+
+@pytest.mark.parametrize("partition_by", [(), ("destination",)], ids=["overall", "partitioned"])
+def test_a_ranking_per_period_is_checked_and_rendered_in_passes_that_do_not_grow(
+    partition_by: tuple[str, ...],
+) -> None:
+    """The ranks are grouped by period once for the checks and once for the digest
+    (`summary.ranks_by_block`), so 40 periods take as many passes over them as 4."""
+    many = _passes_over_ranks(40, partition_by=partition_by)
+    assert many == _passes_over_ranks(4, partition_by=partition_by)

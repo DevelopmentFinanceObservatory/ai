@@ -173,7 +173,9 @@ class _BoundedFacts(_Facts):
     def _bounded(self, info: ValidationInfo) -> Self:
         _check_bounded(self)
         if isinstance(self, RankFacts):
-            check_rank_blocks(self, partition_by=(info.context or {}).get(_PARTITION_BY))
+            blocks = ranks_by_block(self)
+            _check_ranks(self, blocks)
+            check_rank_blocks(blocks, partition_by=(info.context or {}).get(_PARTITION_BY))
         return self
 
 
@@ -673,8 +675,6 @@ def _check_bounded(facts: _BoundedFacts) -> None:
         _check_shares(facts)
     if isinstance(facts, QuotientOfFacts):
         _check_quotients(facts)
-    if isinstance(facts, RankFacts):
-        _check_ranks(facts)
 
 
 def _check_one_sided(facts: ShareOfFacts | QuotientOfFacts) -> None:
@@ -749,34 +749,46 @@ def _check_quotients(facts: QuotientOfFacts) -> None:
         raise ValueError("key_count does not fit the quotients")
 
 
-def _check_ranks(facts: RankFacts) -> None:
+type BlockRanks = Sequence[tuple[RankBlock, Sequence[EntityRank]]]
+
+
+def ranks_by_block(facts: RankFacts) -> BlockRanks:
+    """Each of `facts`' rank blocks beside the shown ranks it holds, in list order:
+    every shown rank for a ranking overall, else those of the block's `time_period`.
+    The ranks are grouped in one pass, so a check or a renderer that reads each
+    block's ranks costs one pass over them however many periods there are."""
+    if not facts.per_period:
+        return [(block, facts.entity_ranks) for block in facts.rank_blocks]
+    by_period: dict[str | None, list[EntityRank]] = {}
+    for rank in facts.entity_ranks:
+        by_period.setdefault(rank.time_period, []).append(rank)
+    return [(block, by_period.get(block.time_period, [])) for block in facts.rank_blocks]
+
+
+def _check_ranks(facts: RankFacts, blocks: BlockRanks) -> None:
     """Refuse ranks unless `kept_rank_count` is at most `entity_rank_count` and the
     blocks' counts sum to it; no shown rank is past `limit`; there is one block of no
     `time_period` for a ranking overall, or one per distinct `time_period` per period;
     each block holds `min(count, LIST_CAP)` of the shown ranks; and each ranking a
     block shows (the block, or each partition it shows) starts at rank 1 and never
     decreases, in list order."""
-    blocks = facts.rank_blocks
     if facts.kept_rank_count > facts.entity_rank_count:
         raise ValueError("kept_rank_count is more than entity_rank_count")
-    if sum(block.count for block in blocks) != facts.kept_rank_count:
+    if sum(block.count for block, _ in blocks) != facts.kept_rank_count:
         raise ValueError("the rank blocks do not count kept_rank_count ranks")
     if facts.limit is not None and any(rank.rank > facts.limit for rank in facts.entity_ranks):
         raise ValueError(f"entity_ranks holds a rank past the limit of {facts.limit}")
     if not facts.per_period:
-        if len(blocks) != 1 or blocks[0].time_period is not None:
+        if len(blocks) != 1 or blocks[0][0].time_period is not None:
             raise ValueError("a ranking overall states one rank block, of no time_period")
-        _check_held("entity_ranks", facts.entity_ranks, blocks[0].count, LIST_CAP)
-        _check_heads(blocks[0], facts.entity_ranks)
-        return
-    periods = [block.time_period for block in blocks]
-    if None in periods or len(set(periods)) != len(periods):
-        raise ValueError("a ranking per period states one rank block per time_period")
-    for block in blocks:
-        ranks = [rank for rank in facts.entity_ranks if rank.time_period == block.time_period]
+    else:
+        periods = [block.time_period for block, _ in blocks]
+        if None in periods or len(set(periods)) != len(periods):
+            raise ValueError("a ranking per period states one rank block per time_period")
+    for block, ranks in blocks:
         _check_held(f"entity_ranks of {block.time_period}", ranks, block.count, LIST_CAP)
         _check_heads(block, ranks)
-    if sum(min(block.count, LIST_CAP) for block in blocks) != len(facts.entity_ranks):
+    if sum(min(block.count, LIST_CAP) for block, _ in blocks) != len(facts.entity_ranks):
         raise ValueError("entity_ranks holds ranks of no rank block")
 
 
@@ -796,11 +808,12 @@ def _check_heads(block: RankBlock, ranks: Sequence[EntityRank]) -> None:
             )
 
 
-def check_rank_blocks(facts: RankFacts, *, partition_by: Sequence[str] | None) -> None:
-    """Refuse rank blocks that state partitions for a call ranked within none, or none
-    for a call ranked within some, and partitioned blocks whose shown ranks fall in no
-    partition they show, or show other than `preview_counts` gives each partition from
-    its count. `partition_by` is `None` when unknown.
+def check_rank_blocks(blocks: BlockRanks, *, partition_by: Sequence[str] | None) -> None:
+    """Refuse rank blocks, each beside its shown ranks (`ranks_by_block`), that state
+    partitions for a call ranked within none, or none for a call ranked within some,
+    and partitioned blocks whose shown ranks fall in no partition they show, or show
+    other than `preview_counts` gives each partition from its count. `partition_by` is
+    `None` when unknown.
 
     Raises:
         ValueError: The blocks do not fit a call ranked within `partition_by`.
@@ -808,7 +821,7 @@ def check_rank_blocks(facts: RankFacts, *, partition_by: Sequence[str] | None) -
     if partition_by is None:
         return
     within = frozenset(partition_by)
-    for block in facts.rank_blocks:
+    for block, ranks in blocks:
         stated = bool(block.partitions or block.omitted_partitions)
         if partition_by and block.count and not stated:
             raise ValueError("a rank block of a partitioned call states no partitions")
@@ -818,9 +831,7 @@ def check_rank_blocks(facts: RankFacts, *, partition_by: Sequence[str] | None) -
             continue
         counts = {partition.key: partition.count for partition in block.partitions}
         shown: dict[KeyPairs, int] = {}
-        for rank in facts.entity_ranks:
-            if facts.per_period and rank.time_period != block.time_period:
-                continue
+        for rank in ranks:
             key = tuple(pair for pair in rank.entity_key if pair[0] in within)
             if key not in counts:
                 raise ValueError(f"a shown rank's partition {key} is not among its block's")
