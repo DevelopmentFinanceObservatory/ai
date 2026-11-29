@@ -134,6 +134,30 @@
     "name": "aggregate",
     "outputSchema": {
       "$defs": {
+        "AnalysisWarning": {
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "severity": {
+              "title": "Severity",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "severity",
+            "message"
+          ],
+          "title": "AnalysisWarning",
+          "type": "object"
+        },
         "Exclusion": {
           "additionalProperties": false,
           "description": "Rows one narrowing step dropped, and why.\n\n`entities` names, per role column the output frame declares, every\ndistinct value a dropped row carried on that column, capped at\n`ENTITY_CAP` values per role. `entities_truncated` is set when a role's\ndistinct-value count exceeded that cap; `rows` still names the true\ntotal dropped. A per-period `rank`'s `beyond_limit` names only the\nentities cut from every period they were ranked in; an entity kept in\nsome period is still in the output, though its other periods' rows\ncount in `rows`.\n\n`side` names which of a two-input verb's two sides these rows came from\n(`compare`/`join`'s `left`/`right`, `share_of`'s\n`numerator`/`denominator`). `None` for a single-input verb (`aggregate`,\n`growth`, `rank`, `filter`).",
@@ -297,7 +321,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -387,6 +411,14 @@
             }
           ],
           "title": "Time"
+        },
+        "warnings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AnalysisWarning"
+          },
+          "title": "Warnings",
+          "type": "array"
         }
       },
       "required": [
@@ -585,6 +617,30 @@
     "name": "compare",
     "outputSchema": {
       "$defs": {
+        "AnalysisWarning": {
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "severity": {
+              "title": "Severity",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "severity",
+            "message"
+          ],
+          "title": "AnalysisWarning",
+          "type": "object"
+        },
         "Exclusion": {
           "additionalProperties": false,
           "description": "Rows one narrowing step dropped, and why.\n\n`entities` names, per role column the output frame declares, every\ndistinct value a dropped row carried on that column, capped at\n`ENTITY_CAP` values per role. `entities_truncated` is set when a role's\ndistinct-value count exceeded that cap; `rows` still names the true\ntotal dropped. A per-period `rank`'s `beyond_limit` names only the\nentities cut from every period they were ranked in; an entity kept in\nsome period is still in the output, though its other periods' rows\ncount in `rows`.\n\n`side` names which of a two-input verb's two sides these rows came from\n(`compare`/`join`'s `left`/`right`, `share_of`'s\n`numerator`/`denominator`). `None` for a single-input verb (`aggregate`,\n`growth`, `rank`, `filter`).",
@@ -748,7 +804,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -838,6 +894,14 @@
             }
           ],
           "title": "Time"
+        },
+        "warnings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AnalysisWarning"
+          },
+          "title": "Warnings",
+          "type": "array"
         }
       },
       "required": [
@@ -1189,6 +1253,30 @@
     "name": "filter",
     "outputSchema": {
       "$defs": {
+        "AnalysisWarning": {
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "severity": {
+              "title": "Severity",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "severity",
+            "message"
+          ],
+          "title": "AnalysisWarning",
+          "type": "object"
+        },
         "Exclusion": {
           "additionalProperties": false,
           "description": "Rows one narrowing step dropped, and why.\n\n`entities` names, per role column the output frame declares, every\ndistinct value a dropped row carried on that column, capped at\n`ENTITY_CAP` values per role. `entities_truncated` is set when a role's\ndistinct-value count exceeded that cap; `rows` still names the true\ntotal dropped. A per-period `rank`'s `beyond_limit` names only the\nentities cut from every period they were ranked in; an entity kept in\nsome period is still in the output, though its other periods' rows\ncount in `rows`.\n\n`side` names which of a two-input verb's two sides these rows came from\n(`compare`/`join`'s `left`/`right`, `share_of`'s\n`numerator`/`denominator`). `None` for a single-input verb (`aggregate`,\n`growth`, `rank`, `filter`).",
@@ -1352,7 +1440,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -1442,6 +1530,14 @@
             }
           ],
           "title": "Time"
+        },
+        "warnings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AnalysisWarning"
+          },
+          "title": "Warnings",
+          "type": "array"
         }
       },
       "required": [
@@ -1796,6 +1892,30 @@
     "name": "growth",
     "outputSchema": {
       "$defs": {
+        "AnalysisWarning": {
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "severity": {
+              "title": "Severity",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "severity",
+            "message"
+          ],
+          "title": "AnalysisWarning",
+          "type": "object"
+        },
         "Exclusion": {
           "additionalProperties": false,
           "description": "Rows one narrowing step dropped, and why.\n\n`entities` names, per role column the output frame declares, every\ndistinct value a dropped row carried on that column, capped at\n`ENTITY_CAP` values per role. `entities_truncated` is set when a role's\ndistinct-value count exceeded that cap; `rows` still names the true\ntotal dropped. A per-period `rank`'s `beyond_limit` names only the\nentities cut from every period they were ranked in; an entity kept in\nsome period is still in the output, though its other periods' rows\ncount in `rows`.\n\n`side` names which of a two-input verb's two sides these rows came from\n(`compare`/`join`'s `left`/`right`, `share_of`'s\n`numerator`/`denominator`). `None` for a single-input verb (`aggregate`,\n`growth`, `rank`, `filter`).",
@@ -1959,7 +2079,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -2049,6 +2169,14 @@
             }
           ],
           "title": "Time"
+        },
+        "warnings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AnalysisWarning"
+          },
+          "title": "Warnings",
+          "type": "array"
         }
       },
       "required": [
@@ -2240,6 +2368,30 @@
     "name": "join",
     "outputSchema": {
       "$defs": {
+        "AnalysisWarning": {
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "severity": {
+              "title": "Severity",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "severity",
+            "message"
+          ],
+          "title": "AnalysisWarning",
+          "type": "object"
+        },
         "Exclusion": {
           "additionalProperties": false,
           "description": "Rows one narrowing step dropped, and why.\n\n`entities` names, per role column the output frame declares, every\ndistinct value a dropped row carried on that column, capped at\n`ENTITY_CAP` values per role. `entities_truncated` is set when a role's\ndistinct-value count exceeded that cap; `rows` still names the true\ntotal dropped. A per-period `rank`'s `beyond_limit` names only the\nentities cut from every period they were ranked in; an entity kept in\nsome period is still in the output, though its other periods' rows\ncount in `rows`.\n\n`side` names which of a two-input verb's two sides these rows came from\n(`compare`/`join`'s `left`/`right`, `share_of`'s\n`numerator`/`denominator`). `None` for a single-input verb (`aggregate`,\n`growth`, `rank`, `filter`).",
@@ -2403,7 +2555,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -2493,6 +2645,14 @@
             }
           ],
           "title": "Time"
+        },
+        "warnings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AnalysisWarning"
+          },
+          "title": "Warnings",
+          "type": "array"
         }
       },
       "required": [
@@ -2696,6 +2856,30 @@
     "name": "quotient_of",
     "outputSchema": {
       "$defs": {
+        "AnalysisWarning": {
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "severity": {
+              "title": "Severity",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "severity",
+            "message"
+          ],
+          "title": "AnalysisWarning",
+          "type": "object"
+        },
         "Exclusion": {
           "additionalProperties": false,
           "description": "Rows one narrowing step dropped, and why.\n\n`entities` names, per role column the output frame declares, every\ndistinct value a dropped row carried on that column, capped at\n`ENTITY_CAP` values per role. `entities_truncated` is set when a role's\ndistinct-value count exceeded that cap; `rows` still names the true\ntotal dropped. A per-period `rank`'s `beyond_limit` names only the\nentities cut from every period they were ranked in; an entity kept in\nsome period is still in the output, though its other periods' rows\ncount in `rows`.\n\n`side` names which of a two-input verb's two sides these rows came from\n(`compare`/`join`'s `left`/`right`, `share_of`'s\n`numerator`/`denominator`). `None` for a single-input verb (`aggregate`,\n`growth`, `rank`, `filter`).",
@@ -2859,7 +3043,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -2949,6 +3133,14 @@
             }
           ],
           "title": "Time"
+        },
+        "warnings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AnalysisWarning"
+          },
+          "title": "Warnings",
+          "type": "array"
         }
       },
       "required": [
@@ -3340,6 +3532,30 @@
     "name": "rank",
     "outputSchema": {
       "$defs": {
+        "AnalysisWarning": {
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "severity": {
+              "title": "Severity",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "severity",
+            "message"
+          ],
+          "title": "AnalysisWarning",
+          "type": "object"
+        },
         "Exclusion": {
           "additionalProperties": false,
           "description": "Rows one narrowing step dropped, and why.\n\n`entities` names, per role column the output frame declares, every\ndistinct value a dropped row carried on that column, capped at\n`ENTITY_CAP` values per role. `entities_truncated` is set when a role's\ndistinct-value count exceeded that cap; `rows` still names the true\ntotal dropped. A per-period `rank`'s `beyond_limit` names only the\nentities cut from every period they were ranked in; an entity kept in\nsome period is still in the output, though its other periods' rows\ncount in `rows`.\n\n`side` names which of a two-input verb's two sides these rows came from\n(`compare`/`join`'s `left`/`right`, `share_of`'s\n`numerator`/`denominator`). `None` for a single-input verb (`aggregate`,\n`growth`, `rank`, `filter`).",
@@ -3503,7 +3719,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -3593,6 +3809,14 @@
             }
           ],
           "title": "Time"
+        },
+        "warnings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AnalysisWarning"
+          },
+          "title": "Warnings",
+          "type": "array"
         }
       },
       "required": [
@@ -4033,6 +4257,30 @@
     "name": "share_of",
     "outputSchema": {
       "$defs": {
+        "AnalysisWarning": {
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "severity": {
+              "title": "Severity",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "severity",
+            "message"
+          ],
+          "title": "AnalysisWarning",
+          "type": "object"
+        },
         "Exclusion": {
           "additionalProperties": false,
           "description": "Rows one narrowing step dropped, and why.\n\n`entities` names, per role column the output frame declares, every\ndistinct value a dropped row carried on that column, capped at\n`ENTITY_CAP` values per role. `entities_truncated` is set when a role's\ndistinct-value count exceeded that cap; `rows` still names the true\ntotal dropped. A per-period `rank`'s `beyond_limit` names only the\nentities cut from every period they were ranked in; an entity kept in\nsome period is still in the output, though its other periods' rows\ncount in `rows`.\n\n`side` names which of a two-input verb's two sides these rows came from\n(`compare`/`join`'s `left`/`right`, `share_of`'s\n`numerator`/`denominator`). `None` for a single-input verb (`aggregate`,\n`growth`, `rank`, `filter`).",
@@ -4196,7 +4444,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -4286,6 +4534,14 @@
             }
           ],
           "title": "Time"
+        },
+        "warnings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AnalysisWarning"
+          },
+          "title": "Warnings",
+          "type": "array"
         }
       },
       "required": [
@@ -4475,6 +4731,30 @@
     "name": "sum_of",
     "outputSchema": {
       "$defs": {
+        "AnalysisWarning": {
+          "description": "A warning dfo-apis' analysis answer raises for the whole answer, from the\nDatasets warning catalogue: its `code`, `severity` and `message`. The answer\nraises it whichever step of the tree it holds for, an input root and an inner\nstep included. `reporters_summed` says a value adds the rows of two or more\nreporting organisations whose accounts may overlap. A code this service does\nnot name is kept as dfo-apis states it, since the catalogue grows.",
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "severity": {
+              "title": "Severity",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "severity",
+            "message"
+          ],
+          "title": "AnalysisWarning",
+          "type": "object"
+        },
         "Exclusion": {
           "additionalProperties": false,
           "description": "Rows one narrowing step dropped, and why.\n\n`entities` names, per role column the output frame declares, every\ndistinct value a dropped row carried on that column, capped at\n`ENTITY_CAP` values per role. `entities_truncated` is set when a role's\ndistinct-value count exceeded that cap; `rows` still names the true\ntotal dropped. A per-period `rank`'s `beyond_limit` names only the\nentities cut from every period they were ranked in; an entity kept in\nsome period is still in the output, though its other periods' rows\ncount in `rows`.\n\n`side` names which of a two-input verb's two sides these rows came from\n(`compare`/`join`'s `left`/`right`, `share_of`'s\n`numerator`/`denominator`). `None` for a single-input verb (`aggregate`,\n`growth`, `rank`, `filter`).",
@@ -4638,7 +4918,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -4728,6 +5008,14 @@
             }
           ],
           "title": "Time"
+        },
+        "warnings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AnalysisWarning"
+          },
+          "title": "Warnings",
+          "type": "array"
         }
       },
       "required": [
