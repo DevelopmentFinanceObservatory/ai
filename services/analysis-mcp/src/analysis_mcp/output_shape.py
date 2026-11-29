@@ -55,7 +55,7 @@ from common.materialisation import FrameRef
 from common.move_facts import calendar_year, complete_years
 from common.next_moves import FrameFacts, RoleFacts
 from common.place_type import pooling_refused_by_columns, role_columns
-from common.unit_refs import PERCENT_UNIT
+from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.grammar import ComposedUnit, UnitCell
 
 from analysis_mcp.summary import (

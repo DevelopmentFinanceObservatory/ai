@@ -25,7 +25,6 @@ from common.breakdown_labels import NO_LABELS
 from common.call_limit import CallDeadline
 from common.logging import JSON_FIELDS
 from common.next_moves import JevSettings, jev_settings
-from common.place_type import UNTYPED
 from common.row_budget import RowBudget
 from data_mcp import frame_materialisation, get_data_tool
 from data_mcp.definition_store import StoredDefinition, canonicalize, spec_id_for
@@ -43,6 +42,7 @@ from data_mcp.frame_materialisation import (
     table_facts,
 )
 from data_mcp.manifest import Manifest
+from dfo_analysis_engine.place_type import UNTYPED
 from fastmcp.client.client import CallToolResult
 
 from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
