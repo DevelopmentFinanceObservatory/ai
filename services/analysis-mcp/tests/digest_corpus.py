@@ -43,7 +43,6 @@ from analysis_mcp.summary import (
     ShareOfFacts,
     SumOfFacts,
     VerbSummary,
-    ZeroDenominatorCell,
 )
 from dfo_analysis_engine.artifact import Exclusion
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
@@ -504,16 +503,16 @@ QUOTIENT_OF_CASES: tuple[CorpusCase, ...] = (
                 unmatched_keys=((("recipient", "dcid:GTM"),),),
                 keys_with_zero_denominator=((("recipient", "dcid:TZA"),),),
                 zero_denominator_cells=(
-                    ZeroDenominatorCell(
-                        time_period="2002",
-                        numerator_value=4.0,
-                        key=(("recipient", "dcid:KEN"),),
-                    ),
-                    ZeroDenominatorCell(
-                        time_period="2002",
-                        numerator_value=9.0,
-                        key=(("recipient", "dcid:TZA"),),
-                    ),
+                    {
+                        "time_period": "2002",
+                        "numerator_value": 4.0,
+                        "key": [["recipient", "dcid:KEN"]],
+                    },
+                    {
+                        "time_period": "2002",
+                        "numerator_value": 9.0,
+                        "key": [["recipient", "dcid:TZA"]],
+                    },
                 ),
                 matched_periods=("2000", "2001", "2002"),
             )

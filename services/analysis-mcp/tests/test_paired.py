@@ -305,51 +305,52 @@ def test_a_paired_summary_reads_only_the_cells_its_digest_shows() -> None:
 
     result = summary.result
     assert isinstance(result, PairedFacts)
-    assert (len(result.cells), result.cell_count, result.member_count) == (LIST_CAP, 480, 40)
+    assert (len(result.cells.shown), result.cells.count, result.member_count) == (LIST_CAP, 480, 40)
     # The largest cells by magnitude, in the order the runner listed them.
     every = recorded_summary("compare", members=40)["result"]["cells"]
     largest = sorted(abs(cell["value"]) for cell in every)[-LIST_CAP:]
-    assert sorted(abs(cell.value) for cell in result.cells) == largest
+    assert sorted(abs(cell.value) for cell in result.cells.shown) == largest
     listed = [(repr(cell["key"]), cell["time_period"]) for cell in every]
     positions = [
         listed.index((repr([list(pair) for pair in cell.key]), cell.time_period))
-        for cell in result.cells
+        for cell in result.cells.shown
     ]
     assert positions == sorted(positions)
 
 
 @pytest.mark.parametrize(
-    ("change", "error"),
+    ("change", "errors"),
     [
         pytest.param(
             lambda result: {k: v for k, v in result.items() if k != "cells"},
-            ("missing", ("result", "cells")),
+            [("missing", ("result", "cells")), ("missing", ("result", "member_count"))],
             id="no-cells",
         ),
         pytest.param(
             lambda result: {**result, "cells": "absent"},
-            ("malformed_summary", ("result", "cells")),
+            [("malformed_summary", ("result", "cells"))],
             id="cells-not-a-list",
         ),
         pytest.param(
             lambda result: {**result, "cells": [{"value": 1.0}]},
-            ("malformed_summary", ("result", "cells", 0, "key")),
+            [("malformed_summary", ("result", "cells", 0, "key"))],
             id="cell-without-key",
         ),
         pytest.param(
             lambda result: {**result, "cells": []},
-            ("too_short", ("result", "cells")),
+            [("value_error", ("result",))],
             id="empty-cells",
         ),
         pytest.param(
             lambda result: {**result, "intersected_periods": []},
-            ("too_short", ("result", "intersected_periods")),
+            [("value_error", ("result",))],
             id="no-shared-period",
         ),
     ],
 )
 def test_a_paired_result_with_no_cells_to_show_does_not_parse(
-    change: Callable[[dict[str, Any]], dict[str, Any]], error: tuple[str, tuple[str | int, ...]]
+    change: Callable[[dict[str, Any]], dict[str, Any]],
+    errors: list[tuple[str, tuple[str | int, ...]]],
 ) -> None:
     """dfo-apis refuses a pairing no member shares a period in, so a result
     holding no cell or no shared period is not one it gives."""
@@ -359,4 +360,4 @@ def test_a_paired_result_with_no_cells_to_show_does_not_parse(
     with pytest.raises(ValidationError) as raised:
         VerbSummary.parse(summary)
 
-    assert [(e["type"], e["loc"]) for e in raised.value.errors()] == [error]
+    assert [(e["type"], e["loc"]) for e in raised.value.errors()] == errors

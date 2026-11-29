@@ -910,14 +910,11 @@ async def test_a_summary_with_a_malformed_partition_by_refuses_naming_it(
 
 
 @pytest.mark.parametrize(
-    ("verb", "entries", "count", "value"),
-    [
-        ("join", "matched_keys", "matched_key_count", "left_value"),
-        ("filter", "kept_row_summaries", "kept_row_summary_count", "value"),
-    ],
+    ("verb", "entries", "value"),
+    [("join", "matched_keys", "left_value"), ("filter", "kept_row_summaries", "value")],
 )
 def test_a_summary_holds_only_the_entries_its_digest_shows(
-    verb: str, entries: str, count: str, value: str
+    verb: str, entries: str, value: str
 ) -> None:
     summary = _recorded_ready(verb)["summary"]
     entry = summary["result"][entries][0]
@@ -926,9 +923,9 @@ def test_a_summary_holds_only_the_entries_its_digest_shows(
     parsed = VerbSummary.parse({**summary, "result": {**summary["result"], entries: listed}})
 
     held = getattr(parsed.result, entries)
-    assert getattr(parsed.result, count) == LIST_CAP * 5
+    assert held.count == LIST_CAP * 5
     # The largest values, in the order the runner listed them.
-    assert [getattr(item, value) for item in held] == [
+    assert [getattr(item, value) for item in held.shown] == [
         float(index) for index in range(LIST_CAP * 4, LIST_CAP * 5)
     ]
     assert f"{LIST_CAP * 5} " in render_summary_digest(parsed)

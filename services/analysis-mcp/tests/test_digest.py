@@ -1799,7 +1799,7 @@ def _keyed_share_digest(
     )
     return (
         render_share_of_digest(result=result, **_identity()),
-        [share.percent for share in result.period_shares],
+        [share.percent for share in result.period_shares.shown],
     )
 
 
@@ -1876,7 +1876,7 @@ def test_a_private_donor_only_in_a_period_left_out_is_not_disclosed(verb, render
         denominator_entity={},
     )
 
-    (pooled,) = result.numerator_pooled
+    (pooled,) = result.numerator_pooled.shown
     assert (pooled.count, pooled.periods, pooled.private_count, pooled.private_value) == (
         2,
         1,
