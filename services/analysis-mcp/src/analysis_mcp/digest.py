@@ -1897,13 +1897,15 @@ def _exclusion_counts_block(exclusion_counts: Sequence[ExclusionCount]) -> str |
 def _unstated_line(summary: VerbSummary) -> str | None:
     """`not stated: ...`, naming the frame's role keys, exclusions and time where the
     summary states neither them nor their counts, as a minimal header states no time,
-    or `None` when it states all three."""
+    and the derived marker where the summary is a minimal header, which leaves it out;
+    `None` when it states all four."""
     unstated = [
         name
         for name, stated in (
             ("role keys", summary.role_keys is not None or summary.role_key_count is not None),
             ("exclusions", summary.exclusions is not None or summary.exclusion_counts is not None),
             ("time", summary.time is not None),
+            ("derived marker", not summary.minimal_header),
         )
         if not stated
     ]
@@ -1914,9 +1916,10 @@ def render_header_digest(summary: VerbSummary) -> str:
     """The digest of a summary that states its header alone, its result past the byte
     ceiling (`VerbSummary.detail_omitted`): the verb, its rows and role keys, the line
     pointing to the frame, the warnings, exclusions and time it states, and the
-    identity. A minimal header names its role keys and warnings by count where it
-    leaves them out, and its exclusions by rows per reason and side; what it states
-    neither whole nor by count is named as not stated (`_unstated_line`)."""
+    identity. The first `LIST_CAP` warnings are listed with the count of all of them
+    where there are more. A minimal header names its role keys by count, and its
+    exclusions by rows per reason and side; what it states neither whole nor by count
+    is named as not stated (`_unstated_line`)."""
     if summary.role_keys is not None:
         keys = (
             f", role keys {', '.join(summary.role_keys)}" if summary.role_keys else ", no role keys"
@@ -1931,12 +1934,11 @@ def render_header_digest(summary: VerbSummary) -> str:
         keys = ""
     sections = [f"{summary.verb}: {summary.rows} row(s){keys}", f"{DETAIL_OMITTED_LINE}."]
     if summary.warnings:
-        warnings = [
-            "warnings:",
-            *(f"  - {truncate_value(warning)}" for warning in summary.warnings),
-        ]
-        if summary.warning_count is not None and summary.warning_count > len(summary.warnings):
-            warnings.append(f"  ... {summary.warning_count} warnings in all")
+        shown = summary.warnings[:LIST_CAP]
+        total = len(summary.warnings) if summary.warning_count is None else summary.warning_count
+        warnings = ["warnings:", *(f"  - {truncate_value(warning)}" for warning in shown)]
+        if total > len(shown):
+            warnings.append(f"  ... {total} warnings in all")
         sections.append("\n".join(warnings))
     if summary.exclusions is None and summary.exclusion_counts is not None:
         exclusions = _exclusion_counts_block(summary.exclusion_counts)

@@ -989,14 +989,23 @@ def _bounded_summary(summary: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def _caps(summary: Mapping[str, Any]) -> Caps:
-    """The caps a bounded summary is stamped with.
+    """The caps a bounded summary is stamped with, each the rule's own (`CAP_STAMPS`),
+    since the digest states what a cut list leaves out by the rule's caps.
 
     Raises:
-        pydantic.ValidationError: A stamp is missing or is not a cap.
+        pydantic.ValidationError: A stamp is missing, is not a cap, or is not the
+            rule's.
     """
     if missing := [name for name in CAP_STAMPS if name not in summary]:
         raise _refusal((missing[0],), "a bounded summary is stamped with each cap", None)
-    return Caps.model_validate({name: summary[name] for name in CAP_STAMPS})
+    caps = Caps.model_validate({name: summary[name] for name in CAP_STAMPS})
+    if other := [name for name, cap in CAP_STAMPS.items() if getattr(caps, name) != cap]:
+        raise _refusal(
+            (other[0],),
+            f"a bounded summary is stamped with the rule's {other[0]}, {CAP_STAMPS[other[0]]}",
+            summary[other[0]],
+        )
+    return caps
 
 
 def _validated_call(
@@ -1229,6 +1238,12 @@ class VerbSummary(BaseModel):
     exclusion_counts: tuple[ExclusionCount, ...] | None = None
     rolling: Rolling | None = None
     stat_vars_summed: tuple[StatVarsSummed, ...] = ()
+
+    @property
+    def minimal_header(self) -> bool:
+        """Whether the summary states its minimal header, the one form that states
+        `warning_count`."""
+        return self.warning_count is not None
 
     @model_validator(mode="after")
     def _counts_fit_the_result(self) -> Self:
