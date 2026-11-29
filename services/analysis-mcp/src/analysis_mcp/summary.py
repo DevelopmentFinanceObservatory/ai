@@ -17,19 +17,16 @@ parameters a digest reads (`*Parameters`) are checked as the facts are, so a
 summary that lacks one is refused as an answer outside the contract.
 
 A result's lists can number in the hundreds of thousands of entries, and a
-digest shows at most `LIST_CAP` of each. Every body dfo-apis sends today is
-full. The facts models accept one shape, the bounded one dfo-apis' bounded verb
-bodies will send, stamped `LIST_CAP` under `LIST_CAP_STAMP`: every count stated,
-and each list cut to the entries a digest shows, `min(count, cap)` of them. Each
+digest shows at most `LIST_CAP` of each. The facts models accept one shape, the
+bounded one, stamped `LIST_CAP` under `LIST_CAP_STAMP`: every count stated, and
+each list cut to the entries a digest shows, `min(count, cap)` of them. Each
 model checks that shape and changes nothing (`_check_bounded`). A summary's
-parameters are checked first, and a full summary, which has no stamp, is then
-cut to the bounded shape on its JSON (`reduce_raw`): each cut reads only the
-scalar leaves it ranks or groups on, which the models also read strictly
-(`ReadNumber` and the rest), states each count as the length of the whole list,
-and leaves the entries it drops unread. A full summary that states a count
-already is refused, and a stamped one is validated as sent. `reduce_raw` serves
-full bodies and goes once dfo-apis reduces every body it serves, including the
-stored-body fallback. Entries ordered by a
+parameters are checked first. A full summary, which has no stamp, is then cut
+to the bounded shape on its JSON (`reduce_raw`): each cut reads only the scalar
+leaves it ranks or groups on, which the models also read strictly (`ReadNumber`
+and the rest), states each count as the length of the whole list, and leaves
+the entries it drops unread. A full summary that states a count already is
+refused. A stamped summary is validated as sent. Entries ordered by a
 framework rule (canonical, chronological) are chosen by magnitude (`capped`),
 ties to the earlier entry, and kept in list order; ranks are kept in rank order,
 the head of each block.
@@ -683,8 +680,12 @@ def _check_quotients(facts: QuotientOfFacts) -> None:
 
 
 def _check_ranks(facts: RankFacts) -> None:
-    """Refuse ranks unless their blocks count every rank kept, one block per period
-    ranked or one overall, and each holds the head of its ranks, `LIST_CAP` at most."""
+    """Refuse ranks unless `kept_rank_count` is at most `entity_rank_count` and the
+    blocks' counts sum to it; no shown rank is past `limit`; there is one block of no
+    `time_period` for a ranking overall, or one per distinct `time_period` per period;
+    each block holds `min(count, LIST_CAP)` of the shown ranks; and each ranking a
+    block shows (the block, or each partition it shows) starts at rank 1 and never
+    decreases, in list order."""
     blocks = facts.rank_blocks
     if facts.kept_rank_count > facts.entity_rank_count:
         raise ValueError("kept_rank_count is more than entity_rank_count")
@@ -696,6 +697,7 @@ def _check_ranks(facts: RankFacts) -> None:
         if len(blocks) != 1 or blocks[0].time_period is not None:
             raise ValueError("a ranking overall states one rank block, of no time_period")
         _check_held("entity_ranks", facts.entity_ranks, blocks[0].count, LIST_CAP)
+        _check_heads(blocks[0], facts.entity_ranks)
         return
     periods = [block.time_period for block in blocks]
     if None in periods or len(set(periods)) != len(periods):
@@ -703,8 +705,25 @@ def _check_ranks(facts: RankFacts) -> None:
     for block in blocks:
         ranks = [rank for rank in facts.entity_ranks if rank.time_period == block.time_period]
         _check_held(f"entity_ranks of {block.time_period}", ranks, block.count, LIST_CAP)
+        _check_heads(block, ranks)
     if sum(min(block.count, LIST_CAP) for block in blocks) != len(facts.entity_ranks):
         raise ValueError("entity_ranks holds ranks of no rank block")
+
+
+def _check_heads(block: RankBlock, ranks: Sequence[EntityRank]) -> None:
+    """Refuse `ranks`, those `block` shows, unless each ranking among them starts at
+    rank 1 and never decreases: the block's, or each shown partition's, keyed by the
+    columns its partitions name."""
+    within = {column for partition in block.partitions for column, _ in partition.key}
+    rankings: dict[KeyPairs, list[int]] = {}
+    for rank in ranks:
+        key = tuple(pair for pair in rank.entity_key if pair[0] in within)
+        rankings.setdefault(key, []).append(rank.rank)
+    for numbers in rankings.values():
+        if numbers[0] != 1 or numbers != sorted(numbers):
+            raise ValueError(
+                f"a rank block shows ranks {numbers[:3]}..., not the head of a ranking"
+            )
 
 
 def check_rank_blocks(facts: RankFacts, *, partition_by: Sequence[str] | None) -> None:

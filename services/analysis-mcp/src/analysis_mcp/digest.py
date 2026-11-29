@@ -550,12 +550,12 @@ def render_aggregate_digest(
     if result.period_label is not None:
         header += f"; every row's time_period is {result.period_label}"
 
-    # Magnitude, not positional: `group_summaries` is ordered by the
-    # group_key's canonical sort, not a criterion the caller stated (see
-    # this module's docstring). When `group_by` names `time_period`, the
-    # group key is the time axis, so a magnitude cap can drop a scattered
-    # subset of years out of an otherwise-contiguous run, and a model
-    # scanning the shown years reads a gapped chronology as contiguous.
+    # The facts hold the groups of largest magnitude (`summary.reduce_raw`), in
+    # the group_key's canonical sort, which the caller did not choose (see this
+    # module's docstring). When `group_by` names `time_period`, the group key is
+    # the time axis, so the shown years can be a scattered subset of a
+    # contiguous run, and a model scanning them reads a gapped chronology as
+    # contiguous.
     shown = result.group_summaries
     group_lines = [_group_line(summary, period_label=result.period_label) for summary in shown]
     groups_block = "\n".join([f"{result.group_summary_count} group(s):", *group_lines])
@@ -800,10 +800,9 @@ def render_compare_digest(
     )
     label_line = f"stat_var {result.stat_var}: {_difference_label(result)}"
 
-    # Magnitude, not positional: `period_comparisons` is ordered
-    # chronologically, not by the caller's own criterion. A magnitude cap
-    # drops the smallest-delta periods, which are often the direct answer
-    # to "in which years did these two match?"
+    # The facts hold the periods of largest delta (`summary.reduce_raw`), in
+    # chronological order. The periods of smallest delta are left out, and they
+    # are often the direct answer to "in which years did these two match?"
     shown = result.period_comparisons
     lines = [_comparison_line(comparison) for comparison in shown]
     comparisons_block = "\n".join([f"{result.period_comparison_count} compared period(s):", *lines])
@@ -907,7 +906,8 @@ def render_sum_of_digest(
         f"{_side_refs(result.right_stat_vars)}"
     )
 
-    # Magnitude, not positional, as `render_compare_digest` caps its periods.
+    # The facts hold the periods of largest sum (`summary.reduce_raw`), in
+    # chronological order, as `render_compare_digest`'s do.
     shown = result.period_sums
     sums_block = "\n".join(
         [f"{result.period_sum_count} summed period(s):", *(_sum_line(entry) for entry in shown)]
@@ -1202,10 +1202,10 @@ def render_share_of_digest(
                     result.first_share, result.latest_share, count=result.period_share_count
                 )
             )
-        # Magnitude, not positional: `period_shares` is ordered
-        # chronologically. A magnitude cap hides periods with the smallest
-        # share, often the direct answer to "in which periods was this
-        # share near zero?"
+        # The facts hold the largest shares (`summary.reduce_raw`), in
+        # chronological order. The periods of smallest share are left out, and
+        # they are often the direct answer to "in which periods was this share
+        # near zero?"
         shown = result.period_shares
         lines = [_share_line(share) for share in shown]
         shares_block = "\n".join([f"{result.period_share_count} period share(s):", *lines])
@@ -1254,7 +1254,11 @@ def render_share_of_digest(
     sections.extend(
         _artifact_sections(
             exclusions=[
-                exclusion for exclusion in exclusions if not _dropped_line_covers(exclusion)
+                exclusion
+                for exclusion in exclusions
+                if not _dropped_line_covers(
+                    exclusion, unmatched_key_count=result.unmatched_key_count
+                )
             ],
             time_line=_time_line(time),
         )
@@ -1272,16 +1276,18 @@ def render_share_of_digest(
     return "\n\n".join(sections)
 
 
-def _dropped_line_covers(exclusion: Exclusion) -> bool:
+def _dropped_line_covers(exclusion: Exclusion, *, unmatched_key_count: int) -> bool:
     """Whether a `share_of` or `quotient_of` digest's own left-out lines
     state all `exclusion` holds, so its exclusions block leaves the record
-    out. The dropped-keys line names every unmatched key. The
-    zero-denominator line gives cells and periods and no key, so it covers a
-    `zero_denominator` record only when that record names no key either; a
-    `share_of` call records none, since it refuses a zero denominator."""
-    return exclusion.reason == "unmatched_key" or (
-        exclusion.reason == "zero_denominator" and not any(exclusion.entities.values())
-    )
+    out. The dropped-keys line names the first `NAMED_CAP` unmatched keys, so
+    it covers an `unmatched_key` record only when there are no more of
+    them than that. The zero-denominator line gives cells and periods and no
+    key, so it covers a `zero_denominator` record only when that record names
+    no key either; a `share_of` call records none, since it refuses a zero
+    denominator."""
+    if exclusion.reason == "unmatched_key":
+        return unmatched_key_count <= NAMED_CAP
+    return exclusion.reason == "zero_denominator" and not any(exclusion.entities.values())
 
 
 def _named[T](
@@ -1591,7 +1597,8 @@ def render_quotient_of_digest(
         f"{_side_text(result.denominator_stat_var, result.denominator_resolved_unit)}"
     )
 
-    # Magnitude, not positional, as `render_share_of_digest` caps its shares.
+    # The facts hold the largest quotients across every (key, period)
+    # (`summary.reduce_raw`), as `render_share_of_digest`'s hold its shares.
     quotients_block = "\n".join(
         [
             f"{result.period_quotient_count} quotient(s), numerator / denominator, in {unit_text}:",
@@ -1616,7 +1623,11 @@ def render_quotient_of_digest(
     sections.extend(
         _artifact_sections(
             exclusions=[
-                exclusion for exclusion in exclusions if not _dropped_line_covers(exclusion)
+                exclusion
+                for exclusion in exclusions
+                if not _dropped_line_covers(
+                    exclusion, unmatched_key_count=result.unmatched_key_count
+                )
             ],
             time_line=_time_line(time),
         )
