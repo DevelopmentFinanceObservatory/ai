@@ -23,13 +23,16 @@ A create (an intent with a `frame_ref` and no `component_id`):
    select that say which series count: one the frame's population already
    binds, and one that lists fewer values than the frame's view holds for it.
    A dimension pinned to the only value the frame holds narrows nothing.
-3. A selection that keeps nothing leaves the write as it is, since the card
-   draws the series the frame's anchor was resolved over.
-   Otherwise `common.rolling.anchor_populations` builds the card's populations
-   from the recipe's tree, that selection, and each root frame's column names.
+3. A selection that keeps nothing, on a frame whose anchor was resolved over
+   the roots its own rolling steps read (`RollingFrame.own_anchor`), leaves the
+   write as it is, since the card draws the series that anchor was resolved
+   over. Otherwise `common.rolling.anchor_populations` builds the card's
+   populations from the recipe's tree, that selection, and each root frame's
+   column names.
 4. Populations equal to the frame's own leave the write as it is. Otherwise
-   the recipe is replayed with them, which resolves the latest period again,
-   runs the rolling steps on it, and publishes a new frame with its recipe,
+   the recipe is replayed with them, which resolves the latest period again
+   over the tree's own rolling roots, runs the rolling steps on it, and gives
+   the new frame dfo-apis' analysis runner stored with its recipe,
    and the write is sent with that frame in place of the one it named, once
    the title has passed the new frame's resolved periods too.
 5. An intent that itself states a relative period has its periods resolved by
@@ -82,7 +85,7 @@ import logging
 import re
 import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Protocol
 
@@ -105,6 +108,7 @@ from common.rolling import (
     anchor_populations,
     canonical_populations,
     flat_populations,
+    rolling_roots,
 )
 from common.row_budget import RowBudgetExhausted, row_budget
 from compiler.surface import ToolSurfaceUnavailableError
@@ -185,6 +189,7 @@ MAX_REPLAYS_KEPT: Final = 1024
 
 _DERIVED_PREFIX = "ops_"
 _ROLLING = "rolling"
+_ANCHOR_ROOTS = "anchor_roots"
 
 _YEAR = re.compile(r"\d{4}")
 # The members of a revise patch that can move the periods a card resolves.
@@ -303,11 +308,33 @@ def resolved_basis(envelope: object) -> Sequence[object] | None:
 @dataclass(frozen=True, kw_only=True)
 class RollingFrame:
     """A derived frame whose recipe rolls: its pair, its recipe, and the
-    populations its latest period was taken over, in canonical form."""
+    populations its latest period was taken over, in canonical form.
+
+    `own_anchor` is whether that period was taken over the roots the tree's own
+    rolling steps read (`common.rolling.rolling_roots`). The runner stores the
+    roots it took the period over on each rolling node as `anchor_roots`, which
+    name every dataset of a plan's shared anchor, so a frame on part of that
+    plan holds an anchor that moves with roots its tree never reads."""
 
     ref: FrameRef
     recipe: Mapping[str, Any]
     populations: list[dict[str, Any]]
+    own_anchor: bool
+
+
+def _own_anchor(tree: Mapping[str, Any]) -> bool:
+    """Whether the `anchor_roots` `tree` stores, when it stores any, are the
+    roots its rolling steps read."""
+    stored = {root["root"] for node in _derived_nodes(tree) for root in node.get(_ANCHOR_ROOTS, ())}
+    return not stored or stored == {root["root"] for root in rolling_roots(tree)}
+
+
+def _derived_nodes(tree: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
+    if "root" in tree:
+        return
+    yield tree
+    for node in tree["inputs"].values():
+        yield from _derived_nodes(node)
 
 
 def _rolling_populations(tree: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -560,7 +587,14 @@ class RollingCards:
                 f"the rolling recipe of {frame.spec_id} at {frame.content_version} has no anchor",
             )
         found = (
-            RollingFrame(ref=frame, recipe=recipe, populations=populations) if populations else None
+            RollingFrame(
+                ref=frame,
+                recipe=recipe,
+                populations=populations,
+                own_anchor=_own_anchor(recipe["tree"]),
+            )
+            if populations
+            else None
         )
         self._frames[key] = found
         while len(self._frames) > MAX_FRAMES_KEPT:
@@ -687,7 +721,7 @@ class RollingCards:
                 cannot be read for its columns, or the replay gave no frame.
         """
         selection = self._selection(frame, select=select, view=view or {})
-        if not selection:
+        if not selection and frame.own_anchor:
             # The card draws the series the frame's own anchor was resolved over.
             return frame.ref
         populations = await self._populations(frame, selection=selection)

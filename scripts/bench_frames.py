@@ -12,20 +12,17 @@ Single stages:
 - store_put, store_get: `GcsMaterialisationStore` over an in-memory fake bucket, so the
   Parquet codec runs exactly as in production.
 - frame_sha256: the grammar's content hash of the frame.
-- wire: presentation-mcp's `publish_body`, the encoded publish request body.
 
-Whole calls, each starting from an empty process with its inputs held only in the fake
+The whole call starts from an empty process with its inputs held only in the fake
 bucket, as a deployed instance holds them in GCS:
 
 - get_data: data-mcp's `_verify_parse_and_register` over the fetched artifact bytes
   (digest check, footer row count, decode, store write).
-- publish_call: presentation-mcp's `publish_body_for` (store read, then `publish_body`).
 
 Each step reports `peak_rss_mb` (the process high-water mark, `ru_maxrss`, which includes
 the input build) and `delta_mb` (the highest sampled RSS during the step minus the RSS
 just before it). Compare `delta_mb` across runs; `peak_rss_mb` is what a container sees.
-A whole call's `delta_mb` is what one call adds to an idle instance. `wire` and
-`publish_call` also report `body_bytes`, the size of the publish request body.
+A whole call's `delta_mb` is what one call adds to an idle instance.
 
 A whole call also reports `claimed_rows`, the most rows it held at once in the process's
 frame row budget (`common.row_budget`). Every step lifts every ceiling. After the
@@ -68,11 +65,7 @@ from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from analysis_mcp.execution_identity import ExecutionIdentity
-from analysis_mcp.identity import op_spec_hash_for
-from analysis_mcp.op_spec import AggregateOpSpec
-from analysis_mcp.trace import AppliedPolicy, ExecutionRecord, Trace
-from common.materialisation import FrameRef, MaterialisationTrace, StoredFrameTrace, set_store
+from common.materialisation import FrameRef, MaterialisationTrace
 from common.materialisation.gcs_store import GcsMaterialisationStore
 from common.place_type import kind_column
 from common.row_budget import RowBudget, row_budget, set_row_budget
@@ -84,7 +77,6 @@ from data_mcp.frame_materialisation import (
 from data_mcp.manifest import strip_manifest
 from data_mcp.settings import Settings as DataSettings
 from dfo_frame_grammar import Frame, build_frame_from_arrow, frame_sha256
-from presentation_mcp.frame_publish import publish_body, publish_body_for
 
 DEFAULT_ROWS = (50_000, 60_000, 250_000)
 N_STAT_VARS = 174
@@ -112,12 +104,10 @@ STEPS = (
     "store_put",
     "store_get",
     "frame_sha256",
-    "wire",
     "get_data",
-    "publish_call",
 )
 # The steps that run a whole call; the budget check needs every one of them.
-WHOLE_CALL_STEPS = tuple(step for step in STEPS if step == "get_data" or step.endswith("_call"))
+WHOLE_CALL_STEPS = ("get_data",)
 
 
 def _labels(prefix: str, count: int) -> pa.Array:
@@ -245,10 +235,8 @@ def _store(client: _FakeClient) -> GcsMaterialisationStore:
     )
 
 
-def _ref(tag: str, *, derived: bool = False) -> FrameRef:
+def _ref(tag: str) -> FrameRef:
     digest = hashlib.sha256(tag.encode()).hexdigest()[:32]
-    if derived:
-        return FrameRef(spec_id=f"ops_{digest}", content_version=f"ocv_{digest}")
     return FrameRef(spec_id=f"spec_{digest}", content_version=f"cv_{digest}")
 
 
@@ -275,29 +263,6 @@ def _materialisation_trace(ref: FrameRef, frame: Frame) -> MaterialisationTrace:
     )
 
 
-def _verb_trace(ref: FrameRef, frame: Frame) -> Trace:
-    """What an analysis verb stores beside its result frame, which is what gets published."""
-    del frame
-    op_spec = AggregateOpSpec(frame_ref=_ref("bench-input"), group_by=(), aggregation="sum")
-    return Trace(
-        upstream_trace={
-            "graph_revision": "rev_bench",
-            "source_revisions": [{"source": "bench", "revision": "1"}],
-            "facets": [],
-            "conversion": None,
-        },
-        frame_content_version="cv_" + "d" * 32,
-        op_spec_hash=op_spec_hash_for(op_spec),
-        execution_record=ExecutionRecord(content="{}"),
-        applied_policy=AppliedPolicy(),
-        content_version=ref.content_version,
-        input_content_versions=[_ref("bench-input").content_version],
-        execution_identity=ExecutionIdentity(
-            engine_version="bench", frame_grammar_version="bench", reduction_policy_version="bench"
-        ),
-    )
-
-
 @dataclass(frozen=True)
 class _Inputs:
     """A step's inputs as a deployed instance holds them: objects in the bucket, and for
@@ -309,18 +274,15 @@ class _Inputs:
     artifact: bytes = b""
 
 
-def _stored_inputs(
-    frames: dict[str, Frame],
-    *,
-    trace: Callable[[FrameRef, Frame], StoredFrameTrace] = _materialisation_trace,
-    derived: bool = False,
-) -> _Inputs:
+def _stored_inputs(frames: dict[str, Frame]) -> _Inputs:
     client = _FakeClient()
     store = _store(client)
     refs = []
     for tag, frame in frames.items():
-        ref = _ref(tag, derived=derived)
-        asyncio.run(store.put(ref, frame=frame, trace=trace(ref, frame), writer="bench"))
+        ref = _ref(tag)
+        asyncio.run(
+            store.put(ref, frame=frame, trace=_materialisation_trace(ref, frame), writer="bench")
+        )
         refs.append(ref)
     return _Inputs(client.objects, client.metadata, tuple(refs))
 
@@ -331,10 +293,6 @@ def _crs_inputs(n: int) -> _Inputs:
 
 def _artifact_inputs(n: int) -> _Inputs:
     return _Inputs({}, {}, artifact=_artifact_bytes(n))
-
-
-def _published_inputs(n: int) -> _Inputs:
-    return _stored_inputs({"published": _crs_frame(n)}, trace=_verb_trace, derived=True)
 
 
 def _read(store: GcsMaterialisationStore, ref: FrameRef) -> Frame:
@@ -388,21 +346,6 @@ def _setup_frame_sha256(store: GcsMaterialisationStore, inputs: _Inputs) -> _Run
 
     def run() -> None:
         frame_sha256(frame)
-
-    return run
-
-
-def _setup_wire(store: GcsMaterialisationStore, inputs: _Inputs) -> _Run:
-    frame = _read(store, inputs.refs[0])
-
-    def run() -> dict[str, int]:
-        body = publish_body(
-            frame,
-            spec_id=inputs.refs[0].spec_id,
-            content_version=inputs.refs[0].content_version,
-            input_content_versions=["cv_" + "c" * 32],
-        )
-        return {"body_bytes": len(body)}
 
     return run
 
@@ -462,32 +405,12 @@ def _setup_get_data(store: GcsMaterialisationStore, inputs: _Inputs) -> _Run:
     return run
 
 
-def _setup_publish_call(store: GcsMaterialisationStore, inputs: _Inputs) -> _Run:
-    set_store(store)
-    ref = inputs.refs[0]
-
-    async def body_bytes() -> int:
-        async with publish_body_for(
-            spec_id=ref.spec_id,
-            content_version=ref.content_version,
-            max_frame_rows=UNBOUNDED_ROWS,
-        ) as body:
-            return len(body.data)
-
-    def run() -> dict[str, int]:
-        return {"body_bytes": asyncio.run(body_bytes())}
-
-    return run
-
-
 SETUPS: dict[str, tuple[Callable[[int], _Inputs], _Setup]] = {
     "decode": (_artifact_inputs, _setup_decode),
     "store_put": (_crs_inputs, _setup_store_put),
     "store_get": (_crs_inputs, _setup_store_get),
     "frame_sha256": (_crs_inputs, _setup_frame_sha256),
-    "wire": (_crs_inputs, _setup_wire),
     "get_data": (_artifact_inputs, _setup_get_data),
-    "publish_call": (_published_inputs, _setup_publish_call),
 }
 
 
@@ -578,20 +501,16 @@ def _run_in_subprocess(step: str, rows: int) -> dict[str, Any]:
 
 
 def _print_table(results: list[dict[str, Any]]) -> None:
-    header = (
-        f"{'step':<24}{'rows':>9}{'wall_s':>9}{'peak_mb':>10}{'base_mb':>10}{'delta_mb':>10}"
-        f"{'body_mb':>10}"
-    )
+    header = f"{'step':<24}{'rows':>9}{'wall_s':>9}{'peak_mb':>10}{'base_mb':>10}{'delta_mb':>10}"
     print(header)
     print("-" * len(header))
     for r in results:
         if "error" in r:
             print(f"{r['step']:<24}{r['rows']:>9}  ERROR: {r['error']}")
             continue
-        body = f"{r['body_bytes'] / 2**20:>10.1f}" if "body_bytes" in r else ""
         print(
             f"{r['step']:<24}{r['rows']:>9}{r['wall_s']:>9.2f}"
-            f"{r['peak_rss_mb']:>10.0f}{r['base_rss_mb']:>10.0f}{r['delta_mb']:>10.0f}{body}"
+            f"{r['peak_rss_mb']:>10.0f}{r['base_rss_mb']:>10.0f}{r['delta_mb']:>10.0f}"
         )
 
 

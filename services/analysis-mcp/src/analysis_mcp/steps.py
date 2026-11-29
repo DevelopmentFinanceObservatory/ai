@@ -9,8 +9,8 @@ of its inputs holds. A member the schema makes optional is absent until set,
 and a model dumps only the members it holds. A unit is `None` only where the data
 declares none and the values are no ratio.
 
-A stored frame that an in-process verb wrote carries its step on its `Trace`,
-naming each input by the frame pair it read (`VersionRef`). The reason names in `left_out` follow the
+A `Trace` carries its operation's step, naming each input by the frame pair it
+read (`VersionRef`). The reason names in `left_out` follow the
 exclusion reasons (`analysis_mcp.artifact.ExclusionReason`), which the kit's
 operation list uses too.
 """

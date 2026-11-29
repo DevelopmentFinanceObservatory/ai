@@ -120,7 +120,7 @@ _ROLLING = "rolling"
 _ANCHOR_ROOTS = "anchor_roots"
 _RETRY_AFTER_DELAY = "retry_after_delay"
 
-Stage = Literal["recipe", "mint", "anchor", "verb", "publish"]
+Stage = Literal["recipe", "mint", "anchor", "verb"]
 
 
 class ToolAnswer(Protocol):
@@ -408,11 +408,9 @@ class _Replay:
         A record with no `stat_var_count` cannot be tested for the first case and is
         replayed as recorded: refusing it would refuse every older root that has
         always held several StatVars. Such a record either holds the `options` the
-        mint sent, written before the count was kept, was written by a bare read
-        (`common.materialisation.record_bare_read`) with no `groupby`, or was rebuilt
-        from apis' versions for a `groupby` sum with a version of its own, whose
-        `groupby` apis recorded. The second case
-        reads apis' versions and needs no count, and apis' own frame refresh
+        mint sent, written before the count was kept, or was written by a bare read
+        (`common.materialisation.record_bare_read`) with no `groupby`. The second
+        case reads apis' versions and needs no count, and apis' own frame refresh
         refuses a version that links both renderings.
 
         A record whose frame is held under the pair that names its `groupby`
@@ -495,9 +493,13 @@ class _Replay:
         # The period is taken over only these roots, since a dataset joined beside
         # a rolling step does not move it (`common.rolling.rolling_roots`), unless
         # the tree names its anchor roots, as dfo-apis' runner reads them.
-        anchors = [
-            root for node in _derived_nodes(self.tree) for root in node.get(_ANCHOR_ROOTS, ())
-        ]
+        # Replacement populations are built from the tree's own rolling roots
+        # (`common.rolling.anchor_populations`), so the period is taken over those.
+        anchors = (
+            [root for node in _derived_nodes(self.tree) for root in node.get(_ANCHOR_ROOTS, ())]
+            if replacement is None
+            else []
+        )
         reached = [self.root_frames[node["root"]] for node in anchors or rolling_roots(self.tree)]
         roots = {(frame.ref.spec_id, frame.ref.content_version): frame for frame in reached}
         answer = await self.call_tool(
@@ -615,7 +617,7 @@ async def _final_recipe(frame: _Frame, *, replay: _Replay) -> dict[str, Any]:
             spec_id=frame.ref.spec_id, content_version=frame.ref.content_version
         )
     except LiveApisError as exc:
-        raise _apis_stop(exc, stage="publish") from exc
+        raise _apis_stop(exc, stage="recipe") from exc
     if stored is None:
         raise _Stopped(
             Refused(
@@ -623,7 +625,7 @@ async def _final_recipe(frame: _Frame, *, replay: _Replay) -> dict[str, Any]:
                 detail=(
                     f"dfo-apis holds no recipe for {frame.ref.spec_id}/{frame.ref.content_version}"
                 ),
-                stage="publish",
+                stage="recipe",
             )
         )
     return dict(stored)
@@ -655,7 +657,7 @@ async def _replayed(
                     f"the replayed recipe has the normal form {replayed['normal_form_hash']}, "
                     f"and the stored recipe {recipe.get('normal_form_hash')}"
                 ),
-                stage="publish",
+                stage="recipe",
             )
         )
     return Replayed(frame=frame.ref, recipe=replayed, normal_form_changed=changed)

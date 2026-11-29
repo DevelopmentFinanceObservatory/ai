@@ -40,11 +40,10 @@ A record holds:
   `dataset.spec_id` leaves that identity as it is.
 - `stat_var_count`: how many distinct StatVars the frame's rows hold, read off
   the frame (`data_mcp.frame_materialisation.observed_shape`). `None` on a record
-  written before the count was kept, on one rebuilt from apis' versions
-  for a `groupby` sum with a version of its own whose frame the store no longer
-  holds, on one a bare read wrote (`rendering.record_bare_read`), which saw no
-  frame, and on one a frame refresh moved (`presentation_mcp.client
-  ._record_moved_pair`), which saw none of the new version. A record without the
+  written before the count was kept, on one a bare read wrote
+  (`rendering.record_bare_read`), which saw no frame, and on one a frame refresh
+  moved (`presentation_mcp.client._record_moved_pair`), which saw none of the
+  new version. A record without the
   count stands for good once written. A bare read's is safe, since it holds no
   `groupby` and a pair naming a `groupby` differs from it, and a moved frame's since
   its pair names its rendering.

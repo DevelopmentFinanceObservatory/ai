@@ -579,6 +579,7 @@ name = "common"
 version = "0.1.0"
 source = { editable = "packages/common" }
 dependencies = [
+    { name = "dfo-spec-kit-frame-grammar" },
     { name = "fastmcp" },
     { name = "google-cloud-storage" },
     { name = "httpx2" },
@@ -590,6 +591,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "dfo-spec-kit-frame-grammar", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fframe-grammar&rev=6d0ab227bf0703637b8df1963cc3410078fb3ab0" },
     { name = "fastmcp", specifier = ">=4.1.2,<5" },
     { name = "google-cloud-storage", specifier = ">=2.18" },
     { name = "httpx2", specifier = ">=2.13.0" },
