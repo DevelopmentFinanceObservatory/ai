@@ -1541,15 +1541,22 @@ def test_a_rolling_step_over_a_pairing_keys_it_as_the_tool_reads_on(
         ("sum_of", [{"a": "b"}]),
         ("sum_of", {"recipient": "place", "donor": "place"}),
         ("compare", {"recipient": "place", "donor": "place"}),
+        ("compare", {"recipient": ["place"]}),
     ],
-    ids=["repeated", "not-a-column", "sum-of-two-to-one", "compare-two-to-one"],
+    ids=[
+        "repeated",
+        "not-a-column",
+        "sum-of-two-to-one",
+        "compare-two-to-one",
+        "compare-maps-not-a-column",
+    ],
 )
 def test_a_pairing_of_no_columns_member_by_member_is_refused_as_the_tool_refuses_it(
     tool: str, on: object
 ) -> None:
     """`on` is read by the tool's own rule (`analysis_mcp.op_spec.pairing_mapping`),
-    so a column named twice, a list item that is no column name, or two columns
-    paired with one is refused, not collapsed into a key map or left to fail on an
-    unhashable item."""
+    so a column named twice, a list item or mapping entry that is no column name,
+    or two columns paired with one is refused, not collapsed into a key map or left
+    to fail on an unhashable item."""
     with pytest.raises(PairingInvalidError):
         compiler_rolling._op_spec(tool, {"on": on})

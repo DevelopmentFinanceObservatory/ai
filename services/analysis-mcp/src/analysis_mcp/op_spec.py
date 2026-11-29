@@ -652,7 +652,7 @@ _Column = Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)]
 class PairingInvalidError(ValueError):
     """An `on` that pairs no columns member by member: a list naming a column
     twice or holding something other than a column name, or a mapping pairing
-    two columns with one."""
+    two columns with one or holding something other than column names."""
 
 
 def _listed_columns(columns: Sequence[object]) -> dict[str, str]:
@@ -672,7 +672,10 @@ def _listed_pairing(value: object) -> object:
 
 
 def _one_partner_each(on: Mapping[Any, Any]) -> dict[str, str]:
-    """`on` as a dict, refused when two of its columns pair with one column."""
+    """`on` as a dict, refused when a key or value is not a column name or two
+    of its columns pair with one column."""
+    if not all(isinstance(column, str) for pair in on.items() for column in pair):
+        raise PairingInvalidError(f"on maps something other than column names: {dict(on)}")
     partners = list(on.values())
     if len(set(partners)) != len(partners):
         raise PairingInvalidError(f"on pairs two columns with one column: {dict(on)}")
@@ -686,7 +689,8 @@ def pairing_mapping(on: object) -> dict[str, str]:
 
     Raises:
         PairingInvalidError: A list names a column twice or holds something
-            other than a column name, or a mapping pairs two columns with one.
+            other than a column name, or a mapping pairs two columns with one
+            or holds something other than column names.
     """
     if isinstance(on, Mapping):
         return _one_partner_each(on)
