@@ -23,6 +23,7 @@ from analysis_mcp.digest import (
 )
 from analysis_mcp.summary import (
     LIST_CAP,
+    NAMED_CAP,
     AggregateFacts,
     CompareFacts,
     EntityGrowth,
@@ -769,22 +770,27 @@ def _tagged_rank_digest(
     private: tuple[tuple[str, str], ...],
     per_period: bool = False,
 ) -> str:
-    ranks = tuple(
-        EntityRank(
-            entity_key=key,
-            value=float(100 - index),
-            rank=index + 1,
-            row_count=1,
-            coverage_fraction=1.0,
-            time_period="2024",
+    # Each partition is its own ranking, numbered from 1.
+    numbers: dict[KeyPairs, int] = {}
+    ranks = []
+    for index, key in enumerate(keys):
+        partition = tuple(pair for pair in key if pair[0] in partition_by)
+        numbers[partition] = numbers.get(partition, 0) + 1
+        ranks.append(
+            EntityRank(
+                entity_key=key,
+                value=float(100 - index),
+                rank=numbers[partition],
+                row_count=1,
+                coverage_fraction=1.0,
+                time_period="2024",
+            )
         )
-        for index, key in enumerate(keys)
-    )
     result = _partitioned_ranks(
         1,
         1,
         partition_by=partition_by,
-        entity_ranks=ranks,
+        entity_ranks=tuple(ranks),
         private_parties=private,
         per_period=per_period,
         limit=None,
@@ -1295,6 +1301,42 @@ def test_quotient_of_digest_names_the_keys_dropped_for_a_zero_denominator() -> N
     assert "dcid:R5" in digest
     assert "zero_denominator, denominator" not in digest
     assert "unmatched_key" not in digest
+
+
+@pytest.mark.parametrize(("unmatched", "kept"), [(NAMED_CAP, False), (NAMED_CAP + 1, True)])
+def test_the_unmatched_key_record_stays_when_the_dropped_keys_line_names_only_some(
+    unmatched: int, kept: bool
+) -> None:
+    """The dropped-keys line names the first `NAMED_CAP` unmatched keys, so it stands in
+    for the `unmatched_key` record only when there are no more than that."""
+    keys = tuple((("recipient", f"dcid:U{i}"),) for i in range(unmatched))
+    digest = render_quotient_of_digest(
+        result=quotient_of_result(
+            (
+                PeriodQuotient(
+                    time_period="2021",
+                    numerator_value=10.0,
+                    denominator_value=4.0,
+                    quotient=2.5,
+                    key=(("recipient", "dcid:KEN"),),
+                ),
+            ),
+            unmatched_keys=keys,
+        ),
+        op_spec_hash="ops_" + "a" * 32,
+        content_version="ocv_" + "b" * 32,
+        execution_identity=_EI,
+        exclusions=(
+            Exclusion(
+                reason="unmatched_key",
+                rows=unmatched,
+                entities={"recipient": tuple(key[0][1] for key in keys)},
+                side="numerator",
+            ),
+        ),
+    )
+
+    assert ("unmatched_key, numerator" in digest) is kept
 
 
 def _quotient_digest(**overrides: object) -> str:

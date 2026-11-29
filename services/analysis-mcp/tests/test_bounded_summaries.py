@@ -409,14 +409,38 @@ def _rank_past_the_limit(result: dict[str, Any]) -> None:
     result["entity_ranks"][0]["rank"] = result["limit"] + 1
 
 
+def _swapped_head(result: dict[str, Any]) -> None:
+    """The head swapped with the first rank after it of another number."""
+    ranks = result["entity_ranks"]
+    later = next(i for i, rank in enumerate(ranks) if rank["rank"] != ranks[0]["rank"])
+    ranks[0], ranks[later] = ranks[later], ranks[0]
+
+
+def _head_past_rank_one(result: dict[str, Any]) -> None:
+    for rank in result["entity_ranks"]:
+        rank["rank"] += 1
+
+
 @pytest.mark.parametrize(
     ("name", "change"),
     [
         ("rank_partitioned_many", _misplaced_partition),
         ("rank_partitioned_deep", _undercounted_partition),
         ("rank_limit", _rank_past_the_limit),
+        ("rank", _swapped_head),
+        ("rank_partitioned_deep", _swapped_head),
+        ("rank", _head_past_rank_one),
+        ("rank_per_period", _head_past_rank_one),
     ],
-    ids=["rank outside its partitions", "partition counts fewer", "rank past the limit"],
+    ids=[
+        "rank outside its partitions",
+        "partition counts fewer",
+        "rank past the limit",
+        "ranks out of order",
+        "partition's ranks out of order",
+        "head past rank 1",
+        "period's head past rank 1",
+    ],
 )
 def test_a_stamped_rank_its_digest_would_misstate_is_refused(
     name: str, change: Callable[[dict[str, Any]], None]
@@ -424,3 +448,19 @@ def test_a_stamped_rank_its_digest_would_misstate_is_refused(
     summary = _stamped(name)
     change(summary["result"])
     _refused(summary)
+
+
+def test_dfo_apis_states_rank_numbers_limits_and_per_period_as_json_integers_and_booleans() -> None:
+    """The strict `ReadInteger` and boolean leaves of a rank result fit what dfo-apis'
+    engine states: every recorded rank summary's `rank` and `limit` are JSON integers
+    and its `per_period` a JSON boolean."""
+    ranks = [
+        summary["result"]
+        for summary in (*_SUMMARIES.values(), *_RECORDED.values())
+        if summary["verb"] == "rank"
+    ]
+    assert len(ranks) > 10
+    assert {type(result["per_period"]) for result in ranks} == {bool}
+    assert {type(result["limit"]) for result in ranks} <= {int, type(None)}
+    assert int in {type(result["limit"]) for result in ranks}
+    assert {type(rank["rank"]) for result in ranks for rank in result["entity_ranks"]} == {int}
