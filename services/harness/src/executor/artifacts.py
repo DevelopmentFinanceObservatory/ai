@@ -18,7 +18,7 @@ from data_mcp.manifest import Manifest
 from dfo_frame_grammar.grammar import FrameError, normalize_role_keys
 from pydantic import ValidationError
 
-from executor.outcomes import SummedRead
+from executor.outcomes import AnalysisWarning, SummedRead, unique_warnings
 
 logger = logging.getLogger(__name__)
 
@@ -181,6 +181,25 @@ def declared_stat_vars_summed(
         except ValidationError as exc:
             logger.warning("stat_vars_summed entry %r left out: %s", entry, exc)
     return tuple(reads)
+
+
+def declared_warnings(
+    structured_content: Mapping[str, object] | None,
+) -> tuple[AnalysisWarning, ...]:
+    """The warnings a successful call's answer raised
+    (`analysis_mcp.result.VerbResult.warnings`), each code once, or `()` when
+    it raised none. A code this harness does not name is kept as sent. An
+    entry `AnalysisWarning` does not read is left out and logged."""
+    entries = (structured_content or {}).get("warnings")
+    if not isinstance(entries, list | tuple):
+        return ()
+    warnings: list[AnalysisWarning] = []
+    for entry in entries:
+        try:
+            warnings.append(AnalysisWarning.model_validate(entry))
+        except ValidationError as exc:
+            logger.warning("warnings entry %r left out: %s", entry, exc)
+    return unique_warnings(warnings)
 
 
 def retrieved_frame_columns(

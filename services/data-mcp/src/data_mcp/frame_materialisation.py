@@ -88,6 +88,7 @@ from dfo_frame_grammar import (
     array_kernel,
     build_frame_from_arrow,
     canonical_frame_schema,
+    derive_columns,
     frame_sha256,
     map_units,
     mint_content_version,
@@ -276,14 +277,10 @@ def replayed_mint_options(
     return {**options, "columns": selected}
 
 
-# Every reserved column name `build_frame_from_arrow` recognises -- everything else in a
-# fetched artifact's own schema is a role key. Imported from `dfo_frame_grammar.grammar`'s
-# own constants rather than hardcoded here, so this set can never drift from what
-# `build_frame_from_arrow` enforces.
-_RESERVED_COLUMNS = frozenset(
-    {STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN, UNIT_COLUMN, STATUS_COLUMN}
-    | set(FACET_IDENTITY_COLUMNS)
-)
+# Every column name the frame grammar reserves (`derive_columns` of no role, with the
+# optional `reporting_organisation`). Everything else in a fetched artifact's schema is a
+# role key, as `build_frame_from_arrow` reads it.
+_RESERVED_COLUMNS = frozenset(derive_columns((), reporting_organisation=True))
 
 
 # Why a `"degraded"` outcome holds no confirmed frame. `"fetch"`: the store answered

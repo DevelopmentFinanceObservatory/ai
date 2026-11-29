@@ -126,6 +126,9 @@ from pydantic import Field, JsonValue, ValidationError
 METHOD_CHOICE_CODES = frozenset(
     {
         "entity_ambiguous",
+        # dfo-apis Analysis: a breakdown filter value is a label naming several codes of
+        # its axis; the plan names one of the codes.
+        "breakdown_label_ambiguous",
         "unit_heterogeneous",
         "facet_heterogeneous",
         "growth_gap_year",
@@ -180,6 +183,10 @@ TRANSIENT_CODES = frozenset(
         "operation_still_processing",
         # dfo-apis: the request did not complete before its deadline.
         "timeout",
+        # dfo-apis Analysis: the caller already has its share of requests in flight on
+        # the instance that answered; a retry after Retry-After finds room once one of
+        # them ends.
+        "caller_over_share",
     }
 )
 

@@ -38,7 +38,7 @@ from pydantic import BaseModel, ConfigDict, Field, PlainValidator, create_model,
 
 from analysis_mcp.artifact import Exclusion, ExclusionReason, ExclusionSide, Interval, Observation
 from analysis_mcp.execution_identity import ExecutionIdentity
-from analysis_mcp.result import StatVarsSummed, VerbResult
+from analysis_mcp.result import AnalysisWarning, StatVarsSummed, VerbResult
 
 logger = logging.getLogger(__name__)
 
@@ -494,7 +494,8 @@ class VerbSummary(BaseModel):
     `rolling` is the latest year the call's relative periods were filled from,
     which the answer states beside the summary, `None` for a call with none.
     `stat_vars_summed` is each dataset version the call read summed over its
-    StatVars, which the answer also states beside the summary.
+    StatVars, which the answer also states beside the summary, and `warnings`
+    each warning the answer raises for the whole answer (`AnalysisWarning`).
     """
 
     model_config = ConfigDict(extra="ignore", frozen=True, arbitrary_types_allowed=True)
@@ -517,6 +518,7 @@ class VerbSummary(BaseModel):
     result: Any
     rolling: Rolling | None = None
     stat_vars_summed: tuple[StatVarsSummed, ...] = ()
+    warnings: tuple[AnalysisWarning, ...] = ()
 
     @classmethod
     def parse(cls, summary: Mapping[str, Any]) -> VerbSummary:

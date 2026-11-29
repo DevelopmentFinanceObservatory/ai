@@ -3249,3 +3249,28 @@ async def test_a_kinds_request_needs_the_kinds_of_every_flow_party_role_within_t
     assert result.refusal is not None
     assert result.refusal.code.value == outcome
     assert await store.list_frames() == []
+
+
+def test_a_frame_naming_its_reporting_organisations_reads_with_its_own_roles() -> None:
+    """An apis frame of a declared dataset carries `reporting_organisation`, the member
+    provenance that reported each row, null where a value folds several. It is a grammar
+    column outside the grain, so the frame reads back with the frame's own role keys."""
+    frame = Frame.build(
+        role_keys=["observationAbout"],
+        rows=[
+            {
+                "stat_var": "dcid:Test",
+                "observationAbout": "country/FRA",
+                "time_period": period,
+                "value": value,
+                "reporting_organisation": reporter,
+            }
+            for period, value, reporter in (("2020", 1.5, "provenance/North"), ("2021", 2.5, None))
+        ],
+    )
+
+    read = frame_materialisation.frame_from_parquet_bytes(frame_to_parquet_bytes(frame))
+
+    assert frame_materialisation.observed_shape(read) == (("observationAbout",), 1)
+    reporter = read.columns.index("reporting_organisation")
+    assert [row[reporter] for row in read.rows] == ["provenance/North", None]

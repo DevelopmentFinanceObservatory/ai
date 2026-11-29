@@ -70,7 +70,7 @@ from planner.records import SpecId, StrictModel
 from pydantic import AfterValidator, BaseModel, Field, JsonValue
 
 from executor.classify import ExecutorCode
-from executor.outcomes import SummedRead
+from executor.outcomes import AnalysisWarning, SummedRead
 
 
 class RunStatus(StrEnum):
@@ -232,7 +232,9 @@ class RunRecord(StrictModel):
     (`Undelivered`). `undelivered` counts the turns that carried a completed
     run on without delivering its result. `stat_vars_summed` holds, by step
     id, the roots each step of `outcome` read summed, which a stored outcome
-    leaves out (`executor.outcomes.summed_reads`), recorded with it."""
+    leaves out (`executor.outcomes.summed_reads`), recorded with it, and
+    `warnings`, by step id, the warnings each analysis step's answer raised
+    (`executor.outcomes.step_warnings`), which it leaves out too."""
 
     run_id: str
     idempotency_key: str
@@ -247,6 +249,7 @@ class RunRecord(StrictModel):
     failure: RunFailure | None = None
     outcome: JsonValue = None
     stat_vars_summed: dict[str, tuple[SummedRead, ...]] = Field(default_factory=dict)
+    warnings: dict[str, tuple[AnalysisWarning, ...]] = Field(default_factory=dict)
     resumes: int = 0
     delivered: bool = False
     undelivered: int = 0
@@ -292,12 +295,14 @@ class Seal:
 @dataclass(frozen=True)
 class Publishing:
     """`running` to `publishing` with the run's terminal frames and the
-    outcome that names them, and the roots its steps read summed
-    (`RunRecord.stat_vars_summed`), once its inputs are sealed."""
+    outcome that names them, the roots its steps read summed
+    (`RunRecord.stat_vars_summed`) and the warnings they raised
+    (`RunRecord.warnings`), once its inputs are sealed."""
 
     results: tuple[ResultFrame, ...]
     outcome: JsonValue = None
     stat_vars_summed: dict[str, tuple[SummedRead, ...]] = field(default_factory=dict)
+    warnings: dict[str, tuple[AnalysisWarning, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -336,12 +341,14 @@ class Complete:
 class Fail:
     """Any unfinished run to `failed`, with the reason it cannot finish, and
     the outcome of a computation that stopped with the roots its steps read
-    summed. A run that already holds an outcome keeps it and its reads."""
+    summed and the warnings they raised. A run that already holds an outcome
+    keeps it, its reads and its warnings."""
 
     code: str
     reason: str
     outcome: JsonValue = None
     stat_vars_summed: dict[str, tuple[SummedRead, ...]] = field(default_factory=dict)
+    warnings: dict[str, tuple[AnalysisWarning, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -605,6 +612,7 @@ def _with_results(run: RunRecord, change: Publishing) -> RunRecord:
             "results": results,
             "outcome": change.outcome,
             "stat_vars_summed": change.stat_vars_summed,
+            "warnings": change.warnings,
         }
     )
 
@@ -706,7 +714,9 @@ def advance(run: RunRecord, change: RunChange, *, now: datetime) -> RunRecord:  
             if waiting := _awaiting_publication(run):
                 raise IllegalTransitionError(run, change, f"{waiting} result(s) await publication")
             return run.model_copy(update={"status": RunStatus.COMPLETED})
-        case Fail(code=code, reason=reason, outcome=outcome, stat_vars_summed=reads):
+        case Fail(
+            code=code, reason=reason, outcome=outcome, stat_vars_summed=reads, warnings=warnings
+        ):
             failure = RunFailure(code=code, reason=reason)
             kept = run.outcome is not None
             return run.model_copy(
@@ -715,6 +725,7 @@ def advance(run: RunRecord, change: RunChange, *, now: datetime) -> RunRecord:  
                     "failure": failure,
                     "outcome": run.outcome if kept else outcome,
                     "stat_vars_summed": run.stat_vars_summed if kept else reads,
+                    "warnings": run.warnings if kept else warnings,
                     "pending": None,
                 }
             )
