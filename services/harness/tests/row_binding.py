@@ -7,8 +7,9 @@ passes to them."""
 
 from __future__ import annotations
 
+import json
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -200,3 +201,18 @@ PASSES = {
     "_plan_cut": plan_cut,
     "_coordinate_rows": coordinate_rows,
 }
+
+
+def checked_pass(name: str) -> Callable[..., Any]:
+    """The pass `name` of `harness.orchestrator_tools`, failing where its result
+    differs from its row form's, compared as JSON text so key order counts."""
+    columnar, rows = getattr(orchestrator_tools, name), PASSES[name]
+
+    def both(held: Any, **arguments: Any) -> Any:
+        got = columnar(held, **arguments)
+        assert json.dumps(got, default=repr) == json.dumps(rows(held, **arguments), default=repr), (
+            name
+        )
+        return got
+
+    return both

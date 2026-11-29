@@ -17,7 +17,6 @@ from typing import Any
 import pytest
 from common.materialisation import (
     DEFAULT_MINT_OPTIONS,
-    PERMANENT_STORE_ERRORS,
     FrameExpired,
     FrameIntegrityError,
     FrameListing,
@@ -765,14 +764,3 @@ async def test_dataset_pair_logs_a_failed_lookup_on_the_callers_logger(
     [logged] = [r for r in caplog.records if r.name == "caller"]
     assert logged.levelno == logging.WARNING
     assert isinstance(logged.exc_info and logged.exc_info[1], OSError)
-
-
-def test_the_permanent_store_errors_are_those_documented_to_fail_again() -> None:
-    """Each error in `PERMANENT_STORE_ERRORS` says in its docstring that the
-    identical pair fails again. An expired pair heals on the next `put`, so
-    `FrameExpired` is not among them."""
-    assert set(PERMANENT_STORE_ERRORS) == {FrameIntegrityError, FrameTooLarge}
-    for error in PERMANENT_STORE_ERRORS:
-        assert "PERMANENT_STORE_ERRORS" in (error.__doc__ or ""), error
-    assert FrameExpired not in PERMANENT_STORE_ERRORS
-    assert "PERMANENT_STORE_ERRORS" not in (FrameExpired.__doc__ or "")

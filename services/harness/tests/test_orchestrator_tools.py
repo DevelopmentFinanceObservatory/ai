@@ -22,7 +22,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from analysis_mcp import verbs as analysis_verbs
-from analysis_mcp.runner_client import RunnerClient, runner_holder
+from analysis_mcp.runner_client import DerivedUnread, RunnerClient, runner_holder
 from common.live_apis import LiveApisError
 from common.materialisation import (
     FrameExpired,
@@ -140,7 +140,7 @@ from presentation_mcp import server as presentation_server
 from presentation_mcp.platform_contract import Refusal, RetryMode
 from submission import service as submission_service
 
-from . import drawn_cards
+from . import drawn_cards, row_binding
 from . import test_rolling_cards as rolling_scene
 from .resolved_revision import resolved_revision
 from .runner_frames import hold_root
@@ -153,6 +153,38 @@ from .test_turn_records import (
     _top_donors,
 )
 from .unreachable_surface import unreachable_surface
+
+# The `make_charts` tests whose charts run the passes over a frame's rows, each
+# pass checked against its row form (`row_binding.checked_pass`).
+_ROW_FORM_CHECKED = frozenset(
+    {
+        "test_a_chart_over_its_limit_ends_cut_or_refused",
+        "test_make_charts_cuts_a_chart_the_platform_refuses_over_its_limit",
+        "test_make_charts_cuts_a_select_over_the_cap_at_one_period",
+        "test_a_cut_cards_figures_cover_every_bar_it_draws",
+        "test_make_charts_pins_a_cut_bar_chart_to_the_period_it_ranked_at",
+        "test_make_charts_writes_the_period_a_card_shows_into_its_title",
+        "test_make_charts_refuses_a_cut_whose_members_share_no_period",
+        "test_make_charts_binds_an_empty_select_only_to_a_dimension_naming_every_series",
+        "test_a_named_series_is_placed_by_the_rows_of_the_frame_the_card_draws",
+        "test_make_charts_reads_a_frames_kinds_once_a_turn",
+        "test_make_charts_orders_by_value_without_reading_the_frame",
+        "test_make_charts_names_every_series_of_a_quotient_with_a_composed_unit",
+        "test_make_charts_reads_a_derived_frame_once_a_call",
+    }
+)
+
+
+@pytest.fixture(autouse=True)
+def _passes_decide_as_their_row_forms(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In each test of `_ROW_FORM_CHECKED`, every frame pass fails where it
+    decides otherwise than its row form."""
+    if request.node.originalname in _ROW_FORM_CHECKED:
+        for name in row_binding.PASSES:
+            monkeypatch.setattr(orchestrator_tools, name, row_binding.checked_pass(name))
+
 
 SPEC_AID = "spec_" + "a" * 32
 SPEC_LIFE = "spec_" + "b" * 32
@@ -4921,6 +4953,97 @@ async def test_a_failed_stored_read_is_tried_again_unless_it_fails_for_good(
 
 
 _DERIVED_REF = {"spec_id": "ops_" + "d" * 32, "content_version": "ocv_" + "d" * 32}
+_THREE_DERIVED_ROWS = [
+    {
+        "stat_var": "dcid:x",
+        "observationAbout": f"country/{code}",
+        "time_period": "2024",
+        "value": 1.0,
+    }
+    for code in ("KEN", "NGA", "GHA")
+]
+_UNDECODABLE_FILE = DerivedFile(data=b"not parquet", num_rows=3, rank_positions=False)
+
+
+@pytest.mark.parametrize(
+    ("first", "rows", "reads", "decode_errors"),
+    [
+        pytest.param(TimeoutError("dfo-apis timeout"), [None, 3, 3], 2, 0, id="timeout"),
+        pytest.param(
+            DerivedUnread(code="upstream_error", retryable=True, detail="503"),
+            [None, 3, 3],
+            2,
+            0,
+            id="retryable",
+        ),
+        pytest.param(
+            DerivedUnread(code="frame_not_held", retryable=False, detail="no such frame"),
+            [None, None, None],
+            1,
+            0,
+            id="not-retryable",
+        ),
+        pytest.param(_UNDECODABLE_FILE, [None, None, None], 1, 1, id="undecodable"),
+    ],
+)
+async def test_a_failed_derived_read_is_tried_again_unless_it_fails_for_good(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    first: Exception | DerivedFile,
+    rows: list[int | None],
+    reads: int,
+    decode_errors: int,
+) -> None:
+    """Three passes of one make_charts call read a derived frame whose first
+    read fails. A timeout or a failure dfo-apis marks retryable costs that pass
+    alone. A frame dfo-apis marks not retryable, or a file that does not
+    decode, stays unread for the call: read once and decoded once."""
+    served: list[FrameRef] = []
+
+    async def derived(ref: FrameRef) -> DerivedFile:
+        served.append(ref)
+        if len(served) > 1:
+            return _runner_file(_THREE_DERIVED_ROWS)
+        if isinstance(first, Exception):
+            raise first
+        return first
+
+    monkeypatch.setattr(orchestrator_tools, "derived_file", derived)
+
+    with (
+        caplog.at_level(logging.ERROR, logger=orchestrator_tools.logger.name),
+        orchestrator_tools._frame_reads_once(),
+    ):
+        read = [
+            await orchestrator_tools._frame_work(_DERIVED_REF, lambda held: held.frame.num_rows)
+            for _ in range(3)
+        ]
+
+    assert read == rows
+    assert len(served) == reads
+    assert len([r for r in caplog.records if r.levelno == logging.ERROR]) == decode_errors
+
+
+async def test_a_frame_a_call_keeps_holds_its_rows_on_the_budget_until_the_call_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stored frame read in one make_charts call is decoded once and its rows
+    stay claimed between its passes, so the columns every pass reads are on the
+    row budget. They are given back when the call ends."""
+    budget = RowBudget(max_rows=1_000)
+    store = FirstReadFails()
+    monkeypatch.setattr(orchestrator_tools, "row_budget", lambda: budget)
+    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: store)
+    between: list[int] = []
+
+    with orchestrator_tools._frame_reads_once():
+        for _ in range(3):
+            await orchestrator_tools._frame_work(WIDE_STORE_REF, lambda held: held.frame.num_rows)
+            between.append(budget.in_flight)
+
+    assert between == [_THREE_ROWS.num_rows] * 3
+    assert budget.in_flight == 0
+    assert store.reads == 1
 
 
 @pytest.mark.parametrize(
@@ -7262,6 +7385,18 @@ _CUT_CASES = {
         1,
         1,
         refused_select={},
+    ),
+    # A derived frame carries no kinds and none are read for it, so a chart of
+    # twenty providers is not cut and is written as given.
+    "derived-frame": _Cut(
+        lambda: HeldFrames(providers=20),
+        20,
+        None,
+        {"financingRecipient": "country/KEN"},
+        _PLATFORM,
+        1,
+        0,
+        derived=True,
     ),
     # A derived frame carries no kinds and none are read for it, so the
     # covering select of ten providers is no cut, and the model's empty select

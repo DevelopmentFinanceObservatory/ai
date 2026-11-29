@@ -59,20 +59,16 @@ import httpx2
 import pyarrow as pa
 from analysis_mcp.frame_ref_resolution import read_derived_marker
 from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
-from analysis_mcp.runner_client import read_graph_nodes
+from analysis_mcp.runner_client import DerivedUnread, read_graph_nodes
 from common.breakdown_labels import CellLabels, label_cells
 from common.held_note import held_lines
-from common.materialisation import PERMANENT_STORE_ERRORS, FrameRef, HeldFrame
+from common.materialisation import PERMANENT_STORE_ERRORS, FrameRef
 from common.materialisation import get_store as get_frame_store
-from common.materialisation.frame_codec import (
-    frame_from_verified_parquet_bytes,
-    frame_to_parquet_bytes,
-)
 from common.place_type import (
     TYPED_ROLES,
     enrichment_role,
 )
-from common.row_budget import RowBudgetExhausted, row_budget
+from common.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from compiler.sources import (
     default_reading,
     is_family,
@@ -82,7 +78,7 @@ from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.get_data_tool import Breakdown, GetDataScope
 from data_mcp.search_tool import MAX_RAW_QUERY_CHARS, SearchContext, SearchPart
 from data_mcp.tool_errors import ToolErrorCode
-from dfo_frame_grammar import Frame, FrameError
+from dfo_frame_grammar import FrameError
 from dfo_frame_grammar.grammar import TimeGrain
 from dfo_frame_grammar.rolling import RollingError
 from mcp import MCPError
@@ -145,7 +141,7 @@ from harness.chart_binding import (
     unsplit_facets,
 )
 from harness.conversation import current_user_message
-from harness.derived_frames import DerivedFile, derived_file
+from harness.derived_frames import derived_file
 from harness.dfo_faq import (
     CANNOT_DESCRIBE_DFO,
     DfoFaqUnavailable,
@@ -523,50 +519,79 @@ class _FrameRows:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _StoredFile:
-    """A stored frame as compressed Parquet (`frame_to_parquet_bytes`), written
-    from the store's first read of it in a make_charts call, with its row
-    count and whether its values are rank positions."""
+class _HeldColumns:
+    """A frame one make_charts call has read, decoded column by column, whether
+    its values are rank positions, and the claim on the row budget that holds
+    its rows while the call keeps it."""
 
-    data: bytes
-    num_rows: int
+    frame: FrameColumns
     rank_positions: bool
-
-    def frame(self) -> Frame:
-        """The frame the bytes hold. Decodes the whole file."""
-        return frame_from_verified_parquet_bytes(self.data)
+    claim: RowClaim
 
 
-# The frame files one make_charts call has read, by frame pair: a stored frame's
-# (`_StoredFile`) or a derived frame's from dfo-apis (`DerivedFile`), `None` for a
-# read that failed for good, or no mapping outside a call. A chart can read the
-# same frame for its drawn period, its ranking, its coordinates and its covering
-# select, and a frame pair is immutable, so each pair is read once a call. A failed
-# derived read is kept. A failed stored read is kept when the same pair can only
-# fail again: the store's permanent errors (`PERMANENT_STORE_ERRORS`), an object
-# stored with no row count, and a frame `FrameColumns` cannot decode. A store miss
-# is tried again on the next pass, since data-mcp hands back a pair whose write may
-# land later. So is any other failure, such as a timeout or an expired object, and
-# a read the row budget had no room for. The held bytes are compressed
-# Parquet, and they go when the call ends. Each pass decodes them under its own
-# claim on the row budget.
-_frame_reads: ContextVar[dict[tuple[str, str], _StoredFile | DerivedFile | None] | None] = (
-    ContextVar("frame_reads", default=None)
+@dataclass(frozen=True, kw_only=True)
+class _Readable:
+    """A frame found and not yet decoded: its row count, which a claim covers
+    before `load` decodes it, and `load`, which gives its columns and whether
+    its values are rank positions."""
+
+    num_rows: int
+    load: Callable[[], Awaitable[tuple[FrameColumns, bool]]]
+
+
+# The frames one make_charts call has read, by frame pair, decoded column by
+# column (`_HeldColumns`), `None` for a read that fails again (`_fails_again`), or
+# no mapping outside a call. A chart can read the same frame for its drawn period,
+# its ranking, its coordinates and its covering select, and a frame pair is
+# immutable, so each pair is read and decoded once a call. A kept frame's rows stay
+# claimed on the row budget until the call ends, so every pass reads the same
+# columns under the one claim. A store miss is tried again on the next pass, since
+# data-mcp hands back a pair whose write may land later. So is any other failure,
+# such as a timeout, an expired object or a 5xx from dfo-apis, and a read the row
+# budget had no room for.
+_frame_reads: ContextVar[dict[tuple[str, str], _HeldColumns | None] | None] = ContextVar(
+    "frame_reads", default=None
 )
+
+# The decode failures of a frame file: the same file fails the same way again.
+_UNDECODABLE = (FrameError, pa.ArrowException, KeyError)
 
 
 @contextmanager
 def _frame_reads_once() -> Iterator[None]:
-    """Read each frame pair at most once inside the block."""
-    token = _frame_reads.set({})
+    """Read each frame pair at most once inside the block, and give the rows of
+    every frame it kept back to the row budget when it ends, or once the last
+    pass still running on one ends."""
+    reads: dict[tuple[str, str], _HeldColumns | None] = {}
+    token = _frame_reads.set(reads)
     try:
         yield
     finally:
         _frame_reads.reset(token)
+        for held in reads.values():
+            if held is not None:
+                held.claim.release()
 
 
 def _pair(ref: Mapping[str, Any]) -> tuple[str, str]:
     return str(ref["spec_id"]), str(ref["content_version"])
+
+
+def _fails_again(error: Exception) -> bool:
+    """Whether reading the same frame pair again meets `error` again: one of the
+    store's permanent errors (`PERMANENT_STORE_ERRORS`), a derived frame dfo-apis
+    marks not retryable (`DerivedUnread.retryable`), or a file that does not
+    decode."""
+    return isinstance(error, (*PERMANENT_STORE_ERRORS, *_UNDECODABLE)) or (
+        isinstance(error, DerivedUnread) and not error.retryable
+    )
+
+
+def _keep_failed(ref: Mapping[str, Any], error: Exception) -> None:
+    """Keep the pair `ref` names as unread for this call when `error` fails again."""
+    reads = _frame_reads.get()
+    if reads is not None and _fails_again(error):
+        reads[_pair(ref)] = None
 
 
 async def _frame_work[T](ref: Mapping[str, Any], work: Callable[[_FrameRows], T]) -> T | None:
@@ -579,7 +604,7 @@ async def _frame_work[T](ref: Mapping[str, Any], work: Callable[[_FrameRows], T]
     frame's rows stay claimed on the process's row budget until that thread
     returns, also when the task awaiting it is cancelled first."""
     if not _pair(ref)[0].startswith(OP_SPEC_HASH_PREFIX):
-        return await _stored_frame_work(ref, work)
+        return await _columns_work(ref, work, _open_stored)
     try:
         return await _derived_frame_work(ref, work)
     except Exception:
@@ -589,70 +614,104 @@ async def _frame_work[T](ref: Mapping[str, Any], work: Callable[[_FrameRows], T]
         return None
 
 
-async def _stored_frame_work[T](
+async def _derived_frame_work[T](
     ref: Mapping[str, Any], work: Callable[[_FrameRows], T]
 ) -> T | None:
-    """`_frame_work` for a frame the store holds."""
+    """`_frame_work` for a derived frame, read from dfo-apis."""
+    return await _columns_work(ref, work, _open_derived)
+
+
+async def _columns_work[T](
+    ref: Mapping[str, Any],
+    work: Callable[[_FrameRows], T],
+    find: Callable[[Mapping[str, Any]], Awaitable[_Readable | None]],
+) -> T | None:
+    """`work` over the columns of the frame `ref` names: the ones this call
+    keeps, or those `find` finds, decoded under a claim on their rows. Inside a
+    make_charts call the columns and their claim are kept for the call's later
+    passes; outside one the claim ends with this pass."""
     reads, pair = _frame_reads.get(), _pair(ref)
     if reads is not None and pair in reads:
-        held_file = reads[pair]
-        return None if held_file is None else await _file_work(ref, held_file, work)
+        held = reads[pair]
+        if held is None:
+            return None
+        rows = _FrameRows(frame=held.frame, rank_positions=held.rank_positions)
+        return await held.claim.hold_through(asyncio.to_thread(work, rows))
+    readable = await find(ref)
+    if readable is None:
+        return None
+    try:
+        claim = row_budget().claim(readable.num_rows)
+    except RowBudgetExhausted:
+        logger.warning("make_charts: no row budget left for %s", ref, exc_info=True)
+        return None
+    kept = False
+    try:
+        try:
+            frame, rank_positions = await claim.hold_through(readable.load())
+        except Exception as error:
+            if isinstance(error, _UNDECODABLE):
+                _undecoded(ref)
+            else:
+                logger.warning("make_charts: could not read %s", ref, exc_info=True)
+            _keep_failed(ref, error)
+            return None
+        if reads is not None:
+            reads[pair] = _HeldColumns(frame=frame, rank_positions=rank_positions, claim=claim)
+            kept = True
+        rows = _FrameRows(frame=frame, rank_positions=rank_positions)
+        return await claim.hold_through(asyncio.to_thread(work, rows))
+    finally:
+        if not kept:
+            claim.release()
+
+
+async def _open_stored(ref: Mapping[str, Any]) -> _Readable | None:
+    """The stored frame `ref` names as the store opens it, before any byte of
+    it is read, or None when the store holds none or it cannot be opened."""
+    pair = _pair(ref)
     try:
         held = await get_frame_store().open(FrameRef(spec_id=pair[0], content_version=pair[1]))
     except Exception as error:
         logger.warning("make_charts: could not read %s", ref, exc_info=True)
-        if isinstance(error, PERMANENT_STORE_ERRORS):
-            _keep_read(reads, pair, None)
+        _keep_failed(ref, error)
         return None
     if held is None:
         logger.warning("make_charts: the store holds no frame under %s", ref)
         return None
-    if held.num_rows is None:
+    num_rows = held.num_rows
+    if num_rows is None:
         logger.warning("make_charts: the frame under %s states no row count", ref)
-        _keep_read(reads, pair, None)
+        # An insert-only object never gains a row count.
+        if (reads := _frame_reads.get()) is not None:
+            reads[pair] = None
         return None
-    return await _stored_work(ref, held, held.num_rows, work)
+
+    async def load() -> tuple[FrameColumns, bool]:
+        frame, trace = await held.read(max_rows=num_rows)
+        marker = read_derived_marker(trace)
+        return await asyncio.to_thread(FrameColumns, frame), (marker is not None and marker.ordinal)
+
+    return _Readable(num_rows=num_rows, load=load)
 
 
-async def _stored_work[T](
-    ref: Mapping[str, Any], held: HeldFrame, num_rows: int, work: Callable[[_FrameRows], T]
-) -> T | None:
-    """`_frame_work`'s first read of a stored frame `held` in this call, kept
-    as a `_StoredFile` for the call's later passes when a make_charts call is
-    reading (`_frame_reads_once`)."""
-    reads, pair = _frame_reads.get(), _pair(ref)
+async def _open_derived(ref: Mapping[str, Any]) -> _Readable | None:
+    """The derived frame `ref` names as dfo-apis serves its file, or None when
+    it could not be read."""
+    pair = _pair(ref)
     try:
-        claim = row_budget().claim(num_rows)
-    except RowBudgetExhausted:
-        logger.warning("make_charts: no row budget left for %s", ref, exc_info=True)
+        derived = await derived_file(FrameRef(spec_id=pair[0], content_version=pair[1]))
+    except Exception as error:
+        # As an unread stored frame: the select stays as written.
+        logger.warning("make_charts: could not read %s from dfo-apis", ref, exc_info=True)
+        _keep_failed(ref, error)
         return None
-    with claim:
-        try:
-            data, trace = await claim.hold_through(held.read(max_rows=num_rows))
-        except Exception as error:
-            logger.warning("make_charts: could not read %s", ref, exc_info=True)
-            if isinstance(error, PERMANENT_STORE_ERRORS):
-                _keep_read(reads, pair, None)
-            return None
 
-        def rows_work() -> T | None:
-            marker = read_derived_marker(trace)
-            rank_positions = marker is not None and marker.ordinal
-            try:
-                frame = FrameColumns(data)
-            except (FrameError, pa.ArrowException, KeyError):
-                _undecoded(ref)
-                _keep_read(reads, pair, None)
-                return None
-            if reads is not None:
-                reads[pair] = _StoredFile(
-                    data=frame_to_parquet_bytes(data),
-                    num_rows=num_rows,
-                    rank_positions=rank_positions,
-                )
-            return work(_FrameRows(frame=frame, rank_positions=rank_positions))
+    async def load() -> tuple[FrameColumns, bool]:
+        frame = await asyncio.to_thread(lambda: FrameColumns(derived.frame()))
+        return frame, derived.rank_positions
 
-        return await claim.hold_through(asyncio.to_thread(rows_work))
+    return _Readable(num_rows=derived.num_rows, load=load)
 
 
 def _undecoded(ref: Mapping[str, Any]) -> None:
@@ -664,63 +723,6 @@ def _undecoded(ref: Mapping[str, Any]) -> None:
         ref["content_version"],
         exc_info=True,
     )
-
-
-def _keep_read(
-    reads: dict[tuple[str, str], _StoredFile | DerivedFile | None] | None,
-    pair: tuple[str, str],
-    held: _StoredFile | DerivedFile | None,
-) -> None:
-    if reads is not None:
-        reads[pair] = held
-
-
-async def _read_derived(ref: Mapping[str, Any]) -> DerivedFile | None:
-    """The derived file `ref` names, or `None` when it could not be read."""
-    pair = _pair(ref)
-    try:
-        derived = await derived_file(FrameRef(spec_id=pair[0], content_version=pair[1]))
-    except Exception:
-        # As for an unread stored frame, the select stays as written.
-        logger.warning("make_charts: could not read %s from dfo-apis", ref, exc_info=True)
-        derived = None
-    _keep_read(_frame_reads.get(), pair, derived)
-    return derived
-
-
-async def _derived_frame_work[T](
-    ref: Mapping[str, Any], work: Callable[[_FrameRows], T]
-) -> T | None:
-    """`_frame_work` for a derived frame, read from dfo-apis once a call."""
-    reads, pair = _frame_reads.get(), _pair(ref)
-    if reads is not None and pair in reads:
-        held_file = reads[pair]
-        return None if held_file is None else await _file_work(ref, held_file, work)
-    derived = await _read_derived(ref)
-    return None if derived is None else await _file_work(ref, derived, work)
-
-
-async def _file_work[T](
-    ref: Mapping[str, Any], held: _StoredFile | DerivedFile, work: Callable[[_FrameRows], T]
-) -> T | None:
-    """`_frame_work` over a frame file this call holds, decoded under a claim
-    on the row budget for its rows."""
-    try:
-        claim = row_budget().claim(held.num_rows)
-    except RowBudgetExhausted:
-        logger.warning("make_charts: no row budget left for %s", ref, exc_info=True)
-        return None
-    with claim:
-
-        def rows_work() -> T | None:
-            try:
-                frame = FrameColumns(held.frame())
-            except (FrameError, pa.ArrowException, KeyError):
-                _undecoded(ref)
-                return None
-            return work(_FrameRows(frame=frame, rank_positions=held.rank_positions))
-
-        return await claim.hold_through(asyncio.to_thread(rows_work))
 
 
 def _stated_frames(data: Mapping[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any] | None]]:

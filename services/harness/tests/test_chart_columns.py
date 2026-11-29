@@ -2,17 +2,14 @@
 (`harness.chart_binding.FrameColumns`). Each must decide as its row form
 (`row_binding`) decides: the covering select, the kinds read, the drawn
 period, the cut and the coordinates, over seeded frames holding every cell
-form a stored frame holds, over the recorded bar chart of 24 donors, and on
-every call the `make_charts` tests of `test_orchestrator_tools` make."""
+form a stored frame holds, and over the recorded bar chart of 24 donors.
+`test_orchestrator_tools` checks every pass its `make_charts` tests run the
+same way (`row_binding.checked_pass`)."""
 
 from __future__ import annotations
 
-import inspect
-import itertools
 import json
 import random
-from collections import Counter
-from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, cast
 
@@ -25,7 +22,6 @@ from harness.chart_binding import FrameColumns
 from harness.reply_figures import DrawnSeries, Point, drawn_series
 
 from . import row_binding
-from . import test_orchestrator_tools as tools_tests
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -247,66 +243,3 @@ def test_the_columnar_coordinates_place_the_recorded_bar_of_24_donors() -> None:
     assert placed == row_binding.coordinate_rows(held, series=series)
     assert unplaced
     assert sum(one.coordinates is not None for one in placed) > len(series) - len(unplaced)
-
-
-# The `make_charts` tests whose charts run the passes over a stored frame.
-_CHART_TESTS = [
-    "test_a_chart_over_its_limit_ends_cut_or_refused",
-    "test_make_charts_cuts_a_chart_the_platform_refuses_over_its_limit",
-    "test_make_charts_cuts_a_select_over_the_cap_at_one_period",
-    "test_a_cut_cards_figures_cover_every_bar_it_draws",
-    "test_make_charts_pins_a_cut_bar_chart_to_the_period_it_ranked_at",
-    "test_make_charts_writes_the_period_a_card_shows_into_its_title",
-    "test_make_charts_refuses_a_cut_whose_members_share_no_period",
-    "test_make_charts_binds_an_empty_select_only_to_a_dimension_naming_every_series",
-    "test_a_named_series_is_placed_by_the_rows_of_the_frame_the_card_draws",
-    "test_make_charts_reads_a_frames_kinds_once_a_turn",
-    "test_make_charts_orders_by_value_without_reading_the_frame",
-    "test_make_charts_names_every_series_of_a_quotient_with_a_composed_unit",
-    "test_make_charts_reads_a_derived_frame_once_a_call",
-]
-
-
-def _parameter_sets(test: Callable[..., Any]) -> Iterator[dict[str, Any]]:
-    """Every set of arguments `test`'s `parametrize` marks give it."""
-    axes = []
-    for mark in getattr(test, "pytestmark", []):
-        if mark.name != "parametrize":
-            continue
-        names, values = mark.args[0], mark.args[1]
-        names = [name.strip() for name in names.split(",")] if isinstance(names, str) else names
-        rows = [getattr(value, "values", value if len(names) > 1 else (value,)) for value in values]
-        axes.append([dict(zip(names, row, strict=True)) for row in rows])
-    for combination in itertools.product(*axes):
-        yield {name: value for axis in combination for name, value in axis.items()}
-
-
-def _checked(name: str, checks: Counter[str]) -> Callable[..., Any]:
-    """The pass `name` of `harness.orchestrator_tools`, failing where its
-    result differs from its row form's."""
-    columnar, rows = getattr(orchestrator_tools, name), row_binding.PASSES[name]
-
-    def both(held: Any, **arguments: Any) -> Any:
-        got = columnar(held, **arguments)
-        assert json.dumps(got, default=repr) == json.dumps(rows(held, **arguments), default=repr), (
-            name
-        )
-        checks[name] += 1
-        return got
-
-    return both
-
-
-async def test_every_make_charts_pass_decides_as_its_row_form() -> None:
-    """Each `make_charts` test of `_CHART_TESTS`, run with every pass checked
-    against its row form, passes, and every pass is checked."""
-    checks: Counter[str] = Counter()
-    for name in _CHART_TESTS:
-        test = getattr(tools_tests, name)
-        takes_patch = "monkeypatch" in inspect.signature(test).parameters
-        for arguments in _parameter_sets(test):
-            with pytest.MonkeyPatch.context() as patch:
-                for pass_name in row_binding.PASSES:
-                    patch.setattr(orchestrator_tools, pass_name, _checked(pass_name, checks))
-                await (test(patch, **arguments) if takes_patch else test(**arguments))
-    assert set(checks) == set(row_binding.PASSES), checks
