@@ -1091,7 +1091,7 @@ def test_a_pairing_that_states_no_keys_leaves_no_population(
         discovered={"annual_debt_service": wide_source()},
     )
 
-    assert _codes(result) == [CompileIssueCode.ROLLING_POPULATION_UNUSABLE]
+    assert _codes(result) == [CompileIssueCode.ROLLING_STEPS_REFUSED]
     assert result.issues[0].operation_id == "newest"
     assert result.workflow is None
 
