@@ -9,8 +9,9 @@ dependencies = [
     "dfo-spec-kit-frame-grammar",
     # dfo-apis' analysis engine: `common` imports its `rolling`,
     # `place_type` and `recipe` (`replay_key`, `root_identity`).
-    # Its spec-kit pin is held to the services' rev by the root pyproject's
-    # `override-dependencies`.
+    # Its spec-kit sources pin the services' spec-kit rev, or `uv lock` refuses
+    # the two URLs. Spec-kit 78b20c7 maps the compare and sum_of no-key-matched
+    # codes to the MCP tools, and apis 85bbf0d8 pins the engine to it.
     "dfo-analysis-engine",
     "fastmcp>=4.1.2,<5",
     "pydantic-settings>=2.0",
@@ -68,4 +69,4 @@ precision = 2
 
 [tool.uv.sources]
 dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "78b20c7fa23bd3990c31481674596ec8db3913a0", subdirectory = "python/frame-grammar" }
-dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "858ca691efa647285c3df4fbf62bc24c4ca885a6", subdirectory = "packages/dfo-analysis-engine" }
+dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "85bbf0d8cf873ce3879a75fdc9ae8ca600e4a187", subdirectory = "packages/dfo-analysis-engine" }
