@@ -19,7 +19,7 @@ own discipline of bounding the model-facing text while the full result stays
 reachable, here by resolving the same `{spec_id, content_version}` pair as a
 downstream verb's `frame_ref`. `tests/test_digest_budget.py` catches a leak
 of that bound. The facts hold only the entries a digest shows, beside the
-count of each whole list (`summary.reduce_result`), and a renderer reads
+count of each whole list (`summary.reduce_summary`), and a renderer reads
 those. A rank digest shows the head of each block of the caller-ordered
 ranks within the limit, since `ascending` states which end of the ranking
 the caller wants. Every other renderer's own order is framework-defined
@@ -1005,7 +1005,7 @@ def _rank_block(
     partition_by: Sequence[str] = (),
 ) -> str:
     """`block`'s shown `ranks`, already in rank order, as a `_rank_line`-per-entity
-    block under its count -- the collapse mode's own single block, or one
+    block under its count: the collapse mode's own single block, or one
     period's own ranking when ranked per period. Ranked within partitions, the
     lines are shared across them (`_partitioned_rank_block`)."""
     if partition_by:
@@ -1018,10 +1018,16 @@ def _rank_block(
 def _rank_blocks(
     result: RankFacts, *, private: frozenset[tuple[str, str]], partition_by: Sequence[str]
 ) -> str:
-    """Every block of `result`: one ranking, or one per period, each capped and
-    truncation-noted alike, under its period's heading."""
+    """Every block of `result`, facts `summary.reduced_rank` gives: one ranking, or
+    one per period, each capped and truncation-noted alike, under its period's
+    heading.
+
+    Raises:
+        ValueError: `result` states no blocks.
+    """
     blocks = result.rank_blocks
-    assert blocks is not None, "reduced_rank states the blocks"
+    if blocks is None:
+        raise ValueError("rank facts render only once reduced (summary.reduced_rank)")
     if not result.per_period:
         return _rank_block(
             result.entity_ranks, blocks[0], private=private, partition_by=partition_by
@@ -1061,6 +1067,9 @@ def render_rank_digest(
     ranking was split by in the header, and the limit is then per partition.
     Facts not yet reduced are reduced for `partition_by` first
     (`summary.reduced_rank`).
+
+    Raises:
+        ValueError: `result`'s blocks do not fit a call ranked within `partition_by`.
     """
     result = reduced_rank(result, partition_by=partition_by)
     reduction_text = result.aggregation if result.aggregation is not None else "(raw value)"
