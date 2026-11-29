@@ -22,9 +22,10 @@ of that bound. The facts hold only the entries a digest shows, beside the
 count of each whole list (`summary.reduce_raw`), and a renderer reads
 those. A rank digest shows the head of each block of the caller-ordered
 ranks within the limit, since `ascending` states which end of the ranking
-the caller wants. Every other renderer's own order is framework-defined
-(canonical, chronological, or grain-based) rather than caller-stated, so
-those show the entries of largest magnitude instead (`summary.capped`).
+the caller wants. Every other renderer lists its entries in an order the
+framework sets (canonical, chronological, or by grain), which says nothing
+about what the caller wants, so those show the entries of largest magnitude
+(`summary.capped`).
 Each renderer's `_truncation_note` call names which rule it used.
 """
 
@@ -1085,11 +1086,11 @@ def render_rank_digest(
             f"{result.entity_rank_count} ranked {counted})"
         )
 
-    # Positional, not `summary.capped`: the ranks within the limit are already
-    # ordered by the caller's own criterion (`ascending`, or its default)
-    # within each period, so the head of each block is what a caller asking
-    # for "the 20 lowest/highest" wants. A magnitude selection would show the
-    # opposite end of the ranking from rank 1.
+    # Each block shows the head of its ranks. The ranks within the limit come in
+    # the order the caller asked for (`ascending`, or its default) within each
+    # period, so the head is what a caller asking for "the 20 lowest" or "the 20
+    # highest" wants. The largest magnitudes (`summary.capped`) would show the
+    # far end of the ranking from rank 1.
     private = frozenset(result.private_parties)
     ranks_block = _rank_blocks(result, private=private, partition_by=partition_by)
 

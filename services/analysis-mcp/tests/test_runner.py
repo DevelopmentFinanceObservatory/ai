@@ -886,6 +886,25 @@ async def test_a_summary_without_a_parameter_its_digest_reads_refuses_naming_it(
     assert f"parameters.{field}" in structured["fix"]["detail"]
 
 
+async def test_a_summary_with_a_malformed_partition_by_refuses_naming_it(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    body = _recorded_ready("rank")
+    summary = body["summary"]
+    parameters = {**summary["parameters"], "partition_by": [["destination"]]}
+    _install(httpx2.Response(200, json={**body, "summary": {**summary, "parameters": parameters}}))
+
+    result = await verbs.rank(frame_ref=_FRAME, rank_by=["donor"])
+
+    structured = result.structured_content
+    assert structured is not None
+    assert (structured["code"], structured["upstream_code"]) == (
+        "upstream_error",
+        "response_invalid",
+    )
+    assert "parameters.partition_by" in structured["fix"]["detail"]
+
+
 @pytest.mark.parametrize(
     ("verb", "entries", "count", "value"),
     [
