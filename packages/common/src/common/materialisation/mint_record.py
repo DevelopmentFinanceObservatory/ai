@@ -30,10 +30,8 @@ A record holds:
   `groupby.by` sorted (`normal_groupby`), as apis records it, and a record decodes
   with the options as written, so a stored recipe root keeps the normal form it was
   published under. A record written before `get_data` sorted `by` keeps its own
-  order, and its frame is held under the pair named with that order, which
-  `data_mcp.frame_materialisation.named_groupbys` lists. A mint sent with them
-  again registers the same rendering, since `frame_ref_for` sorts `by` before it
-  names the pair.
+  order. A mint sent with them again registers the sorted rendering, since
+  `frame_ref_for` sorts `by` before it names the pair.
 - `scope`: the mint request's `scope` as `get_data` sent it. `dataset.spec_id`
   is the identity apis served after applying it, and each scope member
   replaces a whole member of the identity, so sending the same scope with
@@ -56,6 +54,8 @@ A record holds:
   `None`. It is also `None` on a record written before `frame_ref_for` named frames by it,
   and on one a bare read, a Spec read or a frame refresh wrote, which saw no file.
   `frame_ref_for` takes it back to reproduce `frame`.
+- `rendering_shared`: true on a recipe root whose pair a summed and an unsummed read
+  may share (below), left out of the record when false. No mint writes it.
 
 `encode_mint_record` is the RFC 8785 form of the record, so two writers
 recording the same request write the same bytes. `frame`, `dataset`,
@@ -67,17 +67,15 @@ Either record mints the frame the pair names, and the store keeps the first.
 
 A record written before `frame_ref_for` named a groupby may share its pair with
 another: a `groupby` sum and no `groupby` over a dataset one StatVar contributes
-to were both held under the version's own pair. That is why the count is kept.
-While one StatVar contributes, the summed and the unsummed frame are the same
-bytes, and the record says only which request reached the store first. Once a
-second StatVar contributes the two differ, so a later mint of a root recorded
-with a count of 1 cannot tell which one its frame was. `harness.recipe_replay`
-reads the count only when the new mint holds several StatVars, from the record or,
-when it holds none, from the count dfo-apis states for the recorded dataset version
-(`common.live_apis.LiveApisClient.read_stat_var_count`). It refuses a root of a count
-of 1, and a groupby root held under its version's own pair whose count neither gives. A groupby root held under a pair of its own was named
-for its groupby and replays, and so does a root that states no groupby and has no
-count, such as a bare read's.
+to were both held under the version's own pair. While one StatVar contributes, the
+summed and the unsummed frame are the same bytes, and the record says only which
+request reached the store first. Once a second StatVar contributes the two differ,
+and a later mint of such a root cannot tell which one its frame was. A recipe root
+copied from such a record carries `rendering_shared`, which dfo-apis' recipe
+migration (`normalise-recipes`) writes from the recorded dataset version and the
+pair, and `harness.recipe_replay` refuses it once its dataset moves to a version
+where the two renderings differ. A root dfo-apis' analysis runner recorded states
+its rendering in `options` and never carries the mark.
 
 `holder.dataset_pair` maps a frame's pair to the dataset pair its record names, the
 pair apis holds, for a caller that sends a frame to apis. `rendering.frame_rendering`
@@ -111,6 +109,7 @@ class MintRecord(BaseModel):
     stat_var_count: int | None = Field(default=None, ge=0)
     enrichment_stamp: str | None = Field(default=None, exclude_if=lambda stamp: stamp is None)
     artifact_digest: str | None = Field(default=None, exclude_if=lambda digest: digest is None)
+    rendering_shared: bool = Field(default=False, exclude_if=lambda shared: shared is False)
 
     @field_validator("options")
     @classmethod

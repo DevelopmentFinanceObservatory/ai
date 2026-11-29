@@ -66,7 +66,6 @@ from common.materialisation.store import (
     FrameTooLarge,
     HeldFrame,
     MaterialisationStore,
-    StoreUnavailable,
 )
 from common.materialisation.trace import MaterialisationTrace, StoredFrameTrace
 from common.materialisation.trace_codec import (
@@ -100,7 +99,6 @@ __all__ = [
     "MintRecord",
     "RecordUnread",
     "RenderingUnknown",
-    "StoreUnavailable",
     "StoredFrameTrace",
     "TraceCodecUnknown",
     "aclose_store",

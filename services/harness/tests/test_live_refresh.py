@@ -386,6 +386,15 @@ def card_whose_recipe_has_no_mint_record(apis: RecordedApis) -> str:
     return CARD
 
 
+def card_whose_root_asks_for_the_retired_kind_column(apis: RecordedApis) -> str:
+    """A root recorded before the party kind, class and whole columns, which dfo-apis'
+    recipe migration has not rewritten. Its party kinds cannot be told, so the
+    refresh does not guess none."""
+    (root,) = apis.recipes[STORED]["roots"]
+    root["options"] = {**root["options"], "columns": ["kind"]}
+    return CARD
+
+
 def card_whose_recipe_has_no_normal_form(apis: RecordedApis) -> str:
     del apis.recipes[STORED]["normal_form_hash"]
     return CARD
@@ -400,6 +409,7 @@ def card_whose_recipe_has_no_normal_form(apis: RecordedApis) -> str:
         (card_without_a_recipe, "recipe_missing"),
         (card_whose_recipe_has_no_mint_record, "recipe_invalid"),
         (card_whose_recipe_has_no_normal_form, "recipe_invalid"),
+        (card_whose_root_asks_for_the_retired_kind_column, "recipe_not_migrated"),
     ],
 )
 async def test_a_card_that_cannot_be_replayed_is_refused_before_any_root_is_asked_about(

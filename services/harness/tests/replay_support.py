@@ -131,8 +131,6 @@ class FakeApis:
 
     `recipes` holds each pair's recipe, `versions` each dataset's listed versions,
     and `enrichment_stamp` the stamp the versions answer lists, none when `None`.
-    `stat_var_counts` holds the StatVar count a dataset version's snapshot states; a
-    version it lacks is answered `snapshot_not_found`.
 
     `runner` is the replayed analysis runner (`conftest.runner`), which stored
     every frame a verb of this test returned with its recipe: a recipe or replay
@@ -145,7 +143,6 @@ class FakeApis:
     def __init__(self, runner: Any = None) -> None:
         self.recipes: dict[Pair, dict[str, Any]] = {}
         self.versions: dict[str, list[dict[str, Any]]] = {}
-        self.stat_var_counts: dict[Pair, int] = {}
         self.enrichment_stamp: str | None = None
         self.requests: list[httpx2.Request] = []
         self.runner = runner
@@ -187,9 +184,6 @@ class FakeApis:
             return self._capabilities()
         if path.endswith("/versions"):
             return self._versions(path.split("/")[-2])
-        segments = path.split("/")
-        if len(segments) == 5 and segments[3].startswith("spec_"):
-            return self._snapshot((segments[3], segments[4]))
         if request.headers.get(PRINCIPAL_HEADER) != PRINCIPAL:
             return problem(403, "publish_not_permitted")
         if path.startswith("/api/datasets/recipes/replays/"):
@@ -210,18 +204,6 @@ class FakeApis:
         if held is None:
             return problem(404, "recipe_not_found")
         return httpx2.Response(200, json=held)
-
-    def _snapshot(self, key: Pair) -> httpx2.Response:
-        """The snapshot of the dataset version `key`, its `output_options` alone."""
-        if key not in self.stat_var_counts:
-            return problem(404, "snapshot_not_found")
-        column = {"name": "stat_var", "kind": "grain", "droppable": False}
-        return httpx2.Response(
-            200,
-            json={
-                "output_options": {"columns": [column | {"distinct": self.stat_var_counts[key]}]}
-            },
-        )
 
     def _versions(self, spec_id: str) -> httpx2.Response:
         """The versions answer of `spec_id`, in one page."""

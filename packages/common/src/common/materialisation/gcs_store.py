@@ -166,15 +166,7 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame, FrameError
-from google.api_core.exceptions import (
-    DeadlineExceeded,
-    NotFound,
-    PreconditionFailed,
-    RetryError,
-    ServerError,
-    TooManyRequests,
-)
-from google.auth.exceptions import TransportError
+from google.api_core.exceptions import NotFound, PreconditionFailed
 from google.cloud import storage
 from pydantic import ValidationError
 
@@ -196,27 +188,12 @@ from common.materialisation.store import (
     FrameListing,
     FrameTooLarge,
     HeldFrame,
-    StoreUnavailable,
 )
 from common.materialisation.trace_codec import decode_trace, encode_trace
 from common.place_type import PARTY_ROLES, kind_column
 
 if TYPE_CHECKING:
     from common.materialisation.trace import StoredFrameTrace
-
-# The faults a read meets that pass: a 429 or any 5xx from the bucket
-# (`ServerError`), a deadline the call ran past, the client's own retry running out
-# of time (`RetryError`), a failed token refresh (`TransportError`), and a socket or
-# connection failure, which the HTTP client raises as an `OSError`. A read that
-# meets one raises `StoreUnavailable`.
-_PASSING_FAULTS = (
-    TooManyRequests,
-    ServerError,
-    DeadlineExceeded,
-    RetryError,
-    TransportError,
-    OSError,
-)
 
 _PARQUET_CONTENT_TYPE = "application/octet-stream"
 _RECORD_CONTENT_TYPE = "application/json"
@@ -691,8 +668,6 @@ class GcsMaterialisationStore:
             data = blob.download_as_bytes()
         except NotFound:
             return None
-        except _PASSING_FAULTS as exc:
-            raise StoreUnavailable(ref, reason=f"{type(exc).__name__}: {exc}") from exc
         try:
             record = decode_mint_record(data)
         except ValueError as exc:

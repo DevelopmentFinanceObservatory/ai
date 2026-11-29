@@ -66,7 +66,6 @@ PRINCIPAL_HEADER = "x-dfo-principal"
 _RECIPE_PATH = "/api/datasets/frames/{spec_id}/{content_version}/recipe"
 _REPLAY_PATH = "/api/datasets/recipes/replays/{replay_key}"
 _VERSIONS_PATH = "/api/datasets/{spec_id}/versions"
-_SNAPSHOT_PATH = "/api/datasets/{spec_id}/{content_version}"
 _REFRESH_PATH = "/api/datasets/frames/refresh"
 _COMPONENT_PATH = "/api/presentation/components/{component_id}"
 _RENDER_PATH = "/api/presentation/components/{component_id}/revisions/{revision}/render"
@@ -88,14 +87,6 @@ SPEC_NOT_FOUND = "spec_not_found"
 FRAME_NOT_REFRESHABLE = "frame_not_refreshable"
 RENDERING_NOT_RECORDED = "rendering_not_recorded"
 RENDER_TARGET_MISMATCH = "render_target_mismatch"
-
-# The snapshot refusals that say apis serves no version at a pair, so its StatVar count
-# cannot be read (`LiveApisClient.read_stat_var_count`).
-_SNAPSHOT_UNSERVED = frozenset(
-    {SPEC_NOT_FOUND, "snapshot_not_found", "snapshot_revoked", "artifact_expired"}
-)
-# The frame column a snapshot's `output_options.columns` counts the StatVars under.
-_STAT_VAR_COLUMN = "stat_var"
 
 # The one code this module mints itself, for a 2xx answer outside the contract.
 RESPONSE_INVALID = "response_invalid"
@@ -699,44 +690,6 @@ class LiveApisClient:
             page, cursor = _versions_page(response)
             versions.extend(page)
         return tuple(versions)
-
-    async def read_stat_var_count(self, *, spec_id: str, content_version: str) -> int | None:
-        """How many StatVars the stored version `content_version` of `spec_id` holds: the
-        distinct count of its frame's `stat_var` column, which the version's snapshot
-        (`GET /api/datasets/{spec_id}/{content_version}`) states in `output_options` from
-        the profile stored with the version. `None` when apis serves no version at the
-        pair (`spec_not_found`, `snapshot_not_found`, `snapshot_revoked`,
-        `artifact_expired`), or when the snapshot states no count, as a version minted
-        before versions stored a profile does.
-
-        Raises:
-            LiveApisError: apis refused or failed the read for another cause, or
-                answered outside the contract (`response_invalid`).
-        """
-        path = _SNAPSHOT_PATH.format(
-            spec_id=_segment(spec_id), content_version=_segment(content_version)
-        )
-        try:
-            response = await self._send("GET", path)
-        except LiveApisError as exc:
-            if exc.code in _SNAPSHOT_UNSERVED:
-                return None
-            raise
-        options = _json_object(response, "snapshot").get("output_options")
-        if options is None:
-            return None
-        columns = options.get("columns") if isinstance(options, Mapping) else None
-        if not isinstance(columns, list):
-            raise _invalid(response, "snapshot")
-        for column in columns:
-            if isinstance(column, Mapping) and column.get("name") == _STAT_VAR_COLUMN:
-                distinct = column.get("distinct")
-                if distinct is None:
-                    return None
-                if isinstance(distinct, bool) or not isinstance(distinct, int) or distinct < 0:
-                    raise _invalid(response, "snapshot")
-                return distinct
-        return None
 
     async def read_component(
         self, *, component_id: str, revision: int | None = None

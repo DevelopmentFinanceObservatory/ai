@@ -33,18 +33,15 @@ from common.caller import (
     vouched_caller_headers,
 )
 from common.materialisation import (
-    FrameIntegrityError,
     FrameRef,
     InMemoryMaterialisationStore,
     MaterialisationTrace,
     MintRecord,
-    StoreUnavailable,
     normal_groupby,
     set_store,
 )
 from compiler.caller_clients import CallerTurn, caller_transport
 from data_mcp.frame_materialisation import (
-    KIND_COLUMNS,
     WITHOUT_PARTY_TOTALS,
     frame_ref_for,
 )
@@ -53,7 +50,7 @@ from data_mcp.operations import QueuedOperation
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
 from fastmcp.tools import ToolResult
 from harness.conversation import current_caller_turn, current_conversation_id, current_turn_id
-from harness.recipe_replay import BUSY_RETRY_AFTER_S, Pending, Refused, Replayed, replay_recipe
+from harness.recipe_replay import Pending, Refused, Replayed, replay_recipe
 
 from .replay_support import (
     FIRST,
@@ -129,9 +126,8 @@ class Dataset:
     its groupby by, and writes its mint record. `answers` are returned first, one for each call. `others`
     holds the frame of any other dataset, by spec id. With `names_groupby` off, a
     groupby mint registers under the version's own pair, as data-mcp did before
-    `frame_ref_for` named a groupby. With `sorts_by` off, a groupby mint is sent, named
-    and recorded with `by` in the order the record holds, as data-mcp did before it
-    sorted `by`. A mint with `without_party_totals` names the cut in its pair. With an
+    `frame_ref_for` named a groupby. With `sorts_by` off, a groupby mint is recorded with
+    `by` in the order the record holds, as data-mcp did before it sorted `by`. A mint with `without_party_totals` names the cut in its pair. With an
     `enrichment_stamp`, a mint also names its columns and the stamp in its pair and keeps
     the stamp in its record, as data-mcp does for a flow root minted with kinds."""
 
@@ -170,7 +166,6 @@ class Dataset:
             groupby=options.get("groupby") if self.names_groupby else None,
             without_party_totals=options.get(WITHOUT_PARTY_TOTALS) is True,
             enrichment_stamp=self.enrichment_stamp,
-            keep_by_order=True,
         )
         trace = MaterialisationTrace(
             upstream_trace={
@@ -620,197 +615,74 @@ async def test_the_anchor_roots_a_recipe_names_are_the_roots_its_period_is_read_
     assert sorted(read) == sorted([SPEC, _BESIDE])
 
 
+def _marked(recipe: dict[str, Any]) -> dict[str, Any]:
+    """`recipe` with its one root marked `rendering_shared`, as dfo-apis' recipe
+    migration marks a root copied from a store mint record whose pair a summed and an
+    unsummed read shared."""
+    (root,) = recipe["roots"]
+    return {**recipe, "roots": [{**root, "rendering_shared": True}]}
+
+
 @pytest.mark.parametrize(
-    ("held", "options", "version_count", "expected"),
+    ("marked", "moved_to", "ambiguous"),
     [
-        ("recorded", OPTIONS, None, ("root_rendering_ambiguous", "mint")),
-        ("unheld", OPTIONS, 1, ("root_rendering_ambiguous", "mint")),
-        ("unheld", OPTIONS, 2, "replayed"),
-        ("unheld", OPTIONS | {"groupby": _GROUPBY}, 2, "replayed"),
-        ("unheld", OPTIONS | {"groupby": _GROUPBY}, None, ("root_rendering_ambiguous", "mint")),
-        ("unheld", OPTIONS, None, "replayed"),
-        ("undecodable", OPTIONS, None, ("stored_frame_unusable", "mint")),
-        ("unavailable", OPTIONS, None, "busy"),
+        (True, "two-stat-vars", True),
+        (True, "one-stat-var", False),
+        (True, "unmoved", False),
+        (False, "two-stat-vars", False),
     ],
-    ids=[
-        "recorded-one",
-        "no-record-version-of-one",
-        "no-record-version-of-several",
-        "groupby-on-its-versions-pair-version-of-several",
-        "groupby-on-its-versions-pair-uncounted",
-        "default-options-uncounted",
-        "undecodable",
-        "store-unavailable",
-    ],
+    ids=["marked-two", "marked-one", "marked-unmoved", "unmarked-two"],
 )
-async def test_a_root_recorded_with_one_stat_var_that_now_holds_two_is_refused(
-    scene: Scene,
-    monkeypatch: pytest.MonkeyPatch,
-    held: str,
-    options: dict[str, Any],
-    version_count: int | None,
-    expected: Any,
+async def test_a_marked_root_that_moved_to_several_stat_vars_is_refused(
+    scene: Scene, marked: bool, moved_to: str, ambiguous: bool
 ) -> None:
-    """The runner's recipe root carries no StatVar count, so the count is the one
-    the mint record under the root's pair holds, else the one dfo-apis states for the
-    recorded dataset version. A count of one is ambiguous. No count from either is
-    ambiguous for a groupby root held under its version's own pair, which a sum and
-    an unsummed read could share, and a root of default options, which names its
-    rendering, replays without one. A record that does not decode refuses, and a
-    store that may answer when asked again waits."""
-    scene.dataset.names_groupby = False
-    _, recipe = await scene.fixed(options)
-    scene.dataset.names_groupby = True
-    if "groupby" in options:
-        # The runner names a groupby root's frame for its groupby, so a root held
-        # under its version's own pair is one data-mcp registered before it named a
-        # groupby, published with its whole mint record but the count.
-        recipe = scene.published_from_the_store(recipe)
-        del recipe["roots"][0]["stat_var_count"]
-    assert recipe["roots"][0]["frame"] == recipe["roots"][0]["dataset"]
-    assert "stat_var_count" not in recipe["roots"][0]
-    scene.dataset.serve(
-        Frame.build(
-            role_keys=["reporter"],
-            rows=reporter_rows(SECOND_VALUES) + reporter_rows(SECOND_VALUES, stat_var="dcid:Other"),
+    """A root marked `rendering_shared` may have been the sum or the unsummed read,
+    which were one frame while one StatVar contributed. Once its dataset moves to a
+    version of several StatVars the two differ, and the replay refuses it. A marked
+    root that did not move, or moved to one StatVar, replays, and so does an
+    unmarked root at any count, which states its rendering in `options`."""
+    _, recipe = await scene.fixed()
+    if marked:
+        recipe = _marked(recipe)
+    if moved_to == "two-stat-vars":
+        scene.dataset.serve(
+            Frame.build(
+                role_keys=["reporter"],
+                rows=reporter_rows(SECOND_VALUES)
+                + reporter_rows(SECOND_VALUES, stat_var="dcid:Other"),
+            )
         )
-    )
-    stored = scene.store.get_mint_record
-    root = FrameRef.model_validate(recipe["roots"][0]["frame"])
-
-    async def answered(ref: FrameRef) -> MintRecord | None:
-        if ref != root or held == "recorded":
-            return await stored(ref)
-        if held == "undecodable":
-            raise FrameIntegrityError(ref, reason="stored mint record does not decode")
-        if held == "unavailable":
-            raise StoreUnavailable(ref, reason="ServiceUnavailable: 503")
-        return None
-
-    monkeypatch.setattr(scene.store, "get_mint_record", answered)
-    if version_count is not None:
-        dataset = recipe["roots"][0]["dataset"]
-        scene.apis.stat_var_counts[(dataset["spec_id"], dataset["content_version"])] = version_count
+    elif moved_to == "one-stat-var":
+        scene.dataset.move(SECOND_VALUES)
     # A root past the mint stage reaches the verb, which answers busy.
     scene.tools.answers["filter"] = _BUSY
 
     outcome = await scene.replay(recipe)
 
-    if expected == "replayed":
+    if ambiguous:
+        assert isinstance(outcome, Refused)
+        assert (outcome.code, outcome.stage) == ("root_rendering_ambiguous", "mint")
+        assert scene.tools.calls == []
+    else:
         assert isinstance(outcome, Pending), outcome
         assert scene.tools.names == ["filter"]
-        return
-    if expected == "busy":
-        assert outcome == Pending(retry_after_s=BUSY_RETRY_AFTER_S, reason="busy")
-    else:
-        assert isinstance(outcome, Refused)
-        assert (outcome.code, outcome.stage) == expected
-    assert scene.tools.calls == []
-
-
-@pytest.mark.parametrize("fault", ["undecodable", "unavailable"])
-async def test_a_root_that_still_holds_one_stat_var_replays_without_reading_its_count(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch, fault: str
-) -> None:
-    """A new mint of one StatVar names one frame for both renderings, so the
-    recorded count does not matter and is not read: a store that cannot answer for
-    the root's pair leaves the replay alone."""
-    _, recipe = await scene.fixed()
-    scene.dataset.move(SECOND_VALUES)
-    stored = scene.store.get_mint_record
-    root = FrameRef.model_validate(recipe["roots"][0]["frame"])
-    reads: list[FrameRef] = []
-
-    async def failing(ref: FrameRef) -> MintRecord | None:
-        if ref != root:
-            return await stored(ref)
-        reads.append(ref)
-        if fault == "undecodable":
-            raise FrameIntegrityError(ref, reason="stored mint record does not decode")
-        raise StoreUnavailable(ref, reason="TooManyRequests: 429")
-
-    monkeypatch.setattr(scene.store, "get_mint_record", failing)
-
-    replayed = await scene.replay(recipe)
-
-    assert isinstance(replayed, Replayed), replayed
-    assert reads == []
 
 
 @pytest.mark.parametrize(
-    ("columns", "edit"),
-    [
-        (["party_kind"], "as-stored"),
-        (["party_kind"], "stamp-dropped"),
-        ([], "digest-dropped"),
-        (["kind"], "kind-rewritten"),
-    ],
-    ids=["as-stored", "stamp-dropped", "digest-dropped", "kind-rewritten"],
+    ("marked", "recorded_base", "ambiguous"),
+    [(True, None, True), (True, "cv_" + "9" * 32, False), (False, None, False)],
+    ids=["marked-raw-version", "marked-collapse", "unmarked"],
 )
-async def test_a_groupby_sum_held_under_a_pair_of_its_own_is_recognised_as_the_sum(
-    scene: Scene, columns: list[str], edit: str
+async def test_a_marked_sum_that_comes_back_as_a_collapse_is_refused_unless_recorded_as_one(
+    scene: Scene, marked: bool, recorded_base: str | None, ambiguous: bool
 ) -> None:
-    """A groupby root's pair was named from the options it was minted with, so a
-    pair apart from its version's holds the sum, whatever the record keeps of the
-    stamp or the file digest. dfo-apis' `normalise-recipes` rewrites a root that
-    asked for the retired `kind` token to ask for the party kind, class and whole
-    columns, and keeps its frame, stamp and digest: the frame was named from the old
-    options, so naming it again from the new ones would read the sum as unsummed
-    once a second StatVar contributes."""
-    scene.dataset.enrichment_stamp = "stamp-a"
-    options = OPTIONS | {"groupby": _GROUPBY}
-    if columns:
-        options |= {"columns": columns}
-    _, stored = await scene.fixed(options)
-    recipe = scene.published_from_the_store(stored)
-    (root,) = recipe["roots"]
-    if edit == "stamp-dropped":
-        del root["enrichment_stamp"]
-    elif edit == "digest-dropped":
-        root["frame"] = frame_ref_for(
-            spec_id=root["dataset"]["spec_id"],
-            content_version=root["dataset"]["content_version"],
-            groupby=_GROUPBY,
-            artifact_digest="sha256:" + "d" * 64,
-        ).model_dump()
-    elif edit == "kind-rewritten":
-        root["options"] = root["options"] | {"columns": sorted(KIND_COLUMNS)}
-    assert root["frame"] != root["dataset"]
-    scene.dataset.serve(
-        Frame.build(
-            role_keys=["reporter"],
-            rows=reporter_rows(SECOND_VALUES) + reporter_rows(SECOND_VALUES, stat_var="dcid:Other"),
-        )
-    )
-    # A root past the mint stage reaches the verb, which answers busy.
-    scene.tools.answers["filter"] = _BUSY
-
-    outcome = await scene.replay(recipe)
-
-    assert isinstance(outcome, Pending), outcome
-    if edit == "kind-rewritten":
-        # The replay mints the rewritten options as they are.
-        assert scene.dataset.minted[-1].options["columns"] == sorted(KIND_COLUMNS)
-
-
-@pytest.mark.parametrize(
-    ("recorded_base", "names_groupby", "ambiguous"),
-    [(None, False, True), ("cv_" + "9" * 32, False, False), (None, True, False)],
-    ids=[
-        "recorded-under-a-raw-version",
-        "recorded-as-a-collapse",
-        "recorded-under-the-pair-naming-its-groupby",
-    ],
-)
-async def test_a_summed_root_that_comes_back_as_a_collapse_is_refused_unless_recorded_as_one(
-    scene: Scene, recorded_base: str | None, names_groupby: bool, ambiguous: bool
-) -> None:
-    """A sum registered under its raw version's own pair shared it with the unsummed
-    frame, so its record cannot say which it was. One registered under the pair
-    naming its groupby was the sum, whatever version it comes back under."""
-    scene.dataset.names_groupby = names_groupby
-    _, stored = await scene.fixed(OPTIONS | {"groupby": _GROUPBY})
-    recipe = scene.published_from_the_store(stored)
+    """A marked groupby root recorded under a raw version shared its pair with the
+    unsummed read, so once it comes back as a collapse of its own the record cannot
+    say which it was. One recorded under a collapse was the sum, and an unmarked root
+    states its rendering in `options`."""
+    _, recipe = await scene.fixed(OPTIONS | {"groupby": _GROUPBY})
+    if marked:
+        recipe = _marked(recipe)
     scene.dataset.move(SECOND_VALUES)
     scene.apis.versions[SPEC] = [
         {
@@ -834,7 +706,7 @@ async def test_a_summed_root_that_comes_back_as_a_collapse_is_refused_unless_rec
         assert (outcome.code, outcome.stage) == ("root_rendering_ambiguous", "mint")
         assert scene.tools.calls == []
     else:
-        assert isinstance(outcome, Replayed)
+        assert isinstance(outcome, Replayed), outcome
 
 
 @pytest.mark.parametrize(

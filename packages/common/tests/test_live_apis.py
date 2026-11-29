@@ -234,69 +234,6 @@ async def test_find_replay_is_none_on_recipe_not_found() -> None:
         assert await client.find_replay(replay_key="rpk_" + "1" * 32) is None
 
 
-# read_stat_var_count
-
-
-def _stat_var_column(**distinct: object) -> dict[str, object]:
-    return {"name": "stat_var", "kind": "grain", "droppable": False, **distinct}
-
-
-@pytest.mark.parametrize(
-    ("answer", "expected"),
-    [
-        (ok({"output_options": {"columns": [_stat_var_column(distinct=3)]}}), 3),
-        (ok({"output_options": {"columns": [_stat_var_column()]}}), None),
-        (ok({"output_options": {"columns": []}}), None),
-        (ok({"content_version": "cv_1"}), None),
-        (problem(404, "snapshot_not_found"), None),
-        (problem(404, SPEC_NOT_FOUND), None),
-        (problem(410, "snapshot_revoked"), None),
-        (problem(410, "artifact_expired"), None),
-    ],
-    ids=[
-        "stated",
-        "no-distinct",
-        "no-stat-var-column",
-        "no-output-options",
-        "snapshot-not-found",
-        "spec-not-found",
-        "revoked",
-        "expired",
-    ],
-)
-async def test_read_stat_var_count_reads_the_snapshots_stat_var_column(
-    answer: httpx2.Response, expected: int | None
-) -> None:
-    calls = Calls(answer)
-
-    async with make_client(calls, datasets_principal=None, live_refresh_principal=None) as client:
-        count = await client.read_stat_var_count(spec_id=SPEC, content_version="cv_1")
-
-    (request,) = calls.requests
-    assert (request.method, request.url.path) == ("GET", f"/api/datasets/{SPEC}/cv_1")
-    assert PRINCIPAL_HEADER not in request.headers
-    assert count == expected
-
-
-@pytest.mark.parametrize(
-    ("answer", "code"),
-    [
-        (ok({"output_options": {"columns": [_stat_var_column(distinct="3")]}}), RESPONSE_INVALID),
-        (ok({"output_options": {"columns": "stat_var"}}), RESPONSE_INVALID),
-        (problem(503, "service_unavailable", retryable=True), "service_unavailable"),
-    ],
-    ids=["distinct-not-a-count", "columns-not-a-list", "unavailable"],
-)
-async def test_read_stat_var_count_raises_for_any_other_answer(
-    answer: httpx2.Response, code: str
-) -> None:
-    async with make_client(Calls(answer)) as client:
-        with pytest.raises(LiveApisError) as raised:
-            await client.read_stat_var_count(spec_id=SPEC, content_version="cv_1")
-
-    assert raised.value.code == code
-
-
 # list_versions
 
 _GROUPBY = {"by": ["recipient"], "op": "sum"}

@@ -30,7 +30,7 @@ from common.caller import (
     set_supplied_caller,
     set_supplied_turn,
 )
-from common.materialisation import FrameRef, InMemoryMaterialisationStore, set_store
+from common.materialisation import FrameExpired, FrameRef, InMemoryMaterialisationStore, set_store
 from common.telemetry import record_event, turn_segment
 from compiler.caller_clients import CallerTurn
 from compiler.surface import current_spec_uses
@@ -769,14 +769,16 @@ async def _other_datasets(scene: Scene, *spec_ids: str) -> None:
         )
 
 
-async def test_a_card_on_a_frame_whose_anchor_reaches_past_its_tree_is_replayed_over_its_own(
-    scene: Scene,
+async def test_a_card_on_a_frame_whose_anchor_reaches_past_its_tree_reads_only_the_roots_it_reads(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """S1 on A, S2 on B and S3 on C are filters on one latest year over all
-    three, because T3 joins S2 with S3 as T2 joins S1 with S2. The runner stores
-    T2's anchor as resolved over A, B and C, though T2 reads A and B alone, so a
-    card on it drawing every series is written on a frame replayed over A and B,
-    paired on the reporter T2 joins on, whose anchor is its own."""
+    """S1 on A, S2 on B and S3 on C are filters on one latest year over all three,
+    because T3 joins S2 with S3 as T2 joins S1 with S2. The runner stores T2's
+    anchor as resolved over A, B and C, though T2 reads A and B alone, so T2's
+    recipe names C among its roots. C's frame has expired from the store. A card
+    drawing every series on T2 is written on it as asked, the frame its recipe
+    describes, and a card selecting one reporter is replayed over T2's own pairing
+    without opening C."""
     gni, debt = "spec_" + "b" * 32, "spec_" + "c" * 32
     await _other_datasets(scene, gni, debt)
     every = [SPEC, gni, debt]
@@ -791,28 +793,39 @@ async def test_a_card_on_a_frame_whose_anchor_reaches_past_its_tree_is_replayed_
     replays = Replays(scene)
     cards = RollingCards(replay=replays)
     held = await cards.frame(t2.model_dump())
-    assert held is not None and not held.own_anchor
-
-    drawn = FrameRef.model_validate((await _admit(cards, _card(t2.model_dump())))["frame_ref"])
-
-    paired = {
-        "pair": [[{"spec_id": SPEC, "bindings": {}}], [{"spec_id": gni, "bindings": {}}]],
-        "keys": {"reporter": "reporter"},
-    }
-    assert drawn != t2
-    assert [list(call) for call in replays.populations] == [[paired]]
-    replayed = await cards.frame(drawn.model_dump())
-    assert replayed is not None
-    assert replayed.own_anchor
-    assert replayed.populations == [paired]
-    # A card drawing every series on that frame is written on it.
-    assert (await _admit(cards, _card(drawn.model_dump())))["frame_ref"] == drawn.model_dump()
-    # A card selecting one reporter on that frame narrows each side of the pairing.
-    await _admit(cards, _card(drawn.model_dump(), select={"reporter": "dcid:FRA"}))
-    fra = {"spec_id": SPEC, "bindings": {"reporter": ["dcid:FRA"]}}
-    assert list(replays.populations[-1]) == [
-        {"pair": [[fra], [{**fra, "spec_id": gni}]], "keys": {"reporter": "reporter"}}
+    assert held is not None
+    (unread,) = [
+        FrameRef.model_validate(root["frame"])
+        for root in held.recipe["roots"]
+        if root["dataset"]["spec_id"] == debt
     ]
+    store = rolling_cards.get_store()
+    opened: list[FrameRef] = []
+
+    class Expired:
+        """The store as the card rules read root columns from it, C's frame expired.
+        The replay reads the store itself, which mints C again."""
+
+        async def open(self, ref: FrameRef) -> Any:
+            opened.append(ref)
+            if ref == unread:
+                raise FrameExpired(ref)
+            return await store.open(ref)
+
+    monkeypatch.setattr(rolling_cards, "get_store", Expired)
+
+    drawn = await _admit(cards, _card(t2.model_dump()))
+
+    assert drawn["frame_ref"] == t2.model_dump()
+    assert replays.populations == []
+
+    await _admit(cards, _card(t2.model_dump(), select={"reporter": "dcid:FRA"}))
+
+    fra = {"spec_id": SPEC, "bindings": {"reporter": ["dcid:FRA"]}}
+    assert [list(call) for call in replays.populations] == [
+        [{"pair": [[fra], [{**fra, "spec_id": gni}]], "keys": {"reporter": "reporter"}}]
+    ]
+    assert unread not in opened
 
 
 async def test_a_card_drawing_every_series_on_a_rolling_step_joined_beside_its_anchors_other_root_is_written_as_asked(
@@ -820,42 +833,15 @@ async def test_a_card_drawing_every_series_on_a_rolling_step_joined_beside_its_a
 ) -> None:
     """A rolling filter on A whose anchor was taken over A and B, joined beside
     the whole of B: the runner stores the anchor as resolved over both roots,
-    and the tree reads both, though it rolls over A alone. The anchor is the
-    frame's own, so a card drawing every series is written on it."""
+    and the tree reads both, though it rolls over A alone. A card drawing every
+    series is written on it."""
     gni = "spec_" + "b" * 32
     await _other_datasets(scene, gni)
     kept = await scene.since(await scene.root(), spec_ids=[SPEC, gni])
     ref = await scene.joined(kept, await scene.root(spec_id=gni), join_keys=("reporter",))
     replays = Replays(scene)
     cards = RollingCards(replay=replays)
-    held = await cards.frame(ref.model_dump())
-    assert held is not None and held.own_anchor
-
     assert (await _admit(cards, _card(ref.model_dump())))["frame_ref"] == ref.model_dump()
-    assert replays.populations == []
-
-
-async def test_a_card_drawing_every_series_on_a_frame_whose_anchor_reaches_past_its_tree_is_refused_with_no_pairing(
-    scene: Scene,
-) -> None:
-    """T2 joins S1 with S2 and leaves the join keys to auto-detection, while the
-    anchor S1 and S2 share also covers C. A card drawing every series of T2
-    cannot be replayed over T2's own pairing, which states no keys, and written
-    on T2 it would state a latest period that moves with C, so it is refused."""
-    gni, debt = "spec_" + "b" * 32, "spec_" + "c" * 32
-    await _other_datasets(scene, gni, debt)
-    every = [SPEC, gni, debt]
-    s1, s2, _ = [
-        await scene.since(await scene.root(spec_id=spec_id), spec_ids=every) for spec_id in every
-    ]
-    t2 = await scene.joined(s1, s2)
-    replays = Replays(scene)
-    cards = RollingCards(replay=replays)
-
-    with pytest.raises(CardWithheld) as withheld:
-        await _admit(cards, _card(t2.model_dump()))
-
-    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
     assert replays.populations == []
 
 
