@@ -1031,6 +1031,10 @@ def _rank_blocks(
     if not result.per_period:
         block, ranks = blocks[0]
         return _rank_block(ranks, block, private=private, partition_by=partition_by)
+    if not blocks:
+        # A limit that keeps no rank leaves no period to head: the count line a
+        # ranking overall of no ranks renders.
+        return "0 ranked entit(y/ies):"
     texts = []
     for block, ranks in blocks:
         text = _rank_block(ranks, block, private=private, partition_by=partition_by)

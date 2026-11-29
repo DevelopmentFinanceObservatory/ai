@@ -660,6 +660,22 @@ def _check_bounded(facts: _BoundedFacts) -> None:
         _check_quotients(facts)
     if isinstance(facts, PairedFacts):
         _check_paired(facts)
+    if isinstance(facts, CompareFacts) and facts.period_comparison_count != len(
+        facts.intersected_periods
+    ):
+        raise ValueError("period_comparison_count is not the count of intersected_periods")
+    if isinstance(facts, SumOfFacts):
+        _check_sum_of(facts)
+
+
+def _check_sum_of(facts: SumOfFacts) -> None:
+    """Refuse a `sum_of` whose counts differ from its periods: one sum per intersected
+    period, and one left-out entry per period only one side reports."""
+    if facts.period_sum_count != len(facts.intersected_periods):
+        raise ValueError("period_sum_count is not the count of intersected_periods")
+    one_sided = set(facts.left_periods) ^ set(facts.right_periods)
+    if facts.left_out_count != len(one_sided):
+        raise ValueError("left_out_count is not the count of periods one side alone reports")
 
 
 def _check_one_sided(facts: ShareOfFacts | QuotientOfFacts) -> None:
@@ -686,6 +702,8 @@ def _check_shares(facts: ShareOfFacts) -> None:
     for share in shares:
         held[share.key] = held.get(share.key, 0) + 1
     if any(share.key for share in shares):
+        if facts.first_share is not None or facts.latest_share is not None:
+            raise ValueError("a keyed share_of states a first_share or latest_share")
         _check_held("the keys of period_shares", tuple(held), facts.key_count, LIST_CAP)
         stated = {entry.key: entry.count for entry in facts.key_share_counts}
         if len(stated) != len(facts.key_share_counts) or stated != held:
@@ -693,6 +711,8 @@ def _check_shares(facts: ShareOfFacts) -> None:
         return
     if facts.key_share_counts:
         raise ValueError("an un-keyed share_of states key_share_counts")
+    if facts.period_share_count != len(facts.matched_periods):
+        raise ValueError("period_share_count is not the count of matched_periods")
     _check_held("period_shares", shares, facts.period_share_count, LIST_CAP)
     _check_held("the keys of period_shares", tuple(held), facts.key_count, 1)
     _check_first_latest(facts)
@@ -710,6 +730,11 @@ def _check_first_latest(facts: ShareOfFacts) -> None:
         return
     if first is None or latest is None:
         raise ValueError("an un-keyed share_of states no first_share or latest_share")
+    if (
+        first.time_period != facts.matched_periods[0]
+        or latest.time_period != facts.matched_periods[-1]
+    ):
+        raise ValueError("first_share or latest_share is of a period other than the matched ones")
     periods = [share.time_period for share in facts.period_shares]
     if not first.time_period <= min(periods) <= max(periods) <= latest.time_period:
         raise ValueError("first_share is later, or latest_share earlier, than a shown share")
@@ -740,6 +765,11 @@ def _check_paired(facts: PairedFacts) -> None:
     shares one."""
     shown = len({cell.key for cell in facts.cells})
     paired = facts.member_count - facts.key_without_shared_period_count
+    if facts.cell_count > facts.member_count * len(facts.intersected_periods):
+        raise ValueError(
+            f"{facts.cell_count} cell(s) are more than {facts.member_count} member(s) "
+            f"over {len(facts.intersected_periods)} intersected period(s)"
+        )
     if paired < shown or facts.cell_count < paired:
         raise ValueError(
             f"{facts.member_count} paired member(s), {facts.key_without_shared_period_count} "
@@ -773,6 +803,8 @@ def _check_ranks(facts: RankFacts, blocks: BlockRanks) -> None:
     decreases, in list order."""
     if facts.kept_rank_count > facts.entity_rank_count:
         raise ValueError("kept_rank_count is more than entity_rank_count")
+    if facts.limit is None and facts.kept_rank_count != facts.entity_rank_count:
+        raise ValueError("a ranking with no limit keeps every rank, and kept_rank_count does not")
     if sum(block.count for block, _ in blocks) != facts.kept_rank_count:
         raise ValueError("the rank blocks do not count kept_rank_count ranks")
     if facts.limit is not None and any(rank.rank > facts.limit for rank in facts.entity_ranks):
@@ -1595,6 +1627,18 @@ class VerbSummary(BaseModel):
     result: Any
     rolling: Rolling | None = None
     stat_vars_summed: tuple[StatVarsSummed, ...] = ()
+
+    @model_validator(mode="after")
+    def _counts_fit_the_result(self) -> Self:
+        """A rank result's counts agree with `rows` (the ranks kept) and, where stated,
+        `ranked_before_limit` (the ranks before the limit)."""
+        if isinstance(self.result, RankFacts):
+            if self.rows != self.result.kept_rank_count:
+                raise ValueError("rows is not the result's kept_rank_count")
+            before = self.ranked_before_limit
+            if before is not None and before != self.result.entity_rank_count:
+                raise ValueError("ranked_before_limit is not the result's entity_rank_count")
+        return self
 
     @classmethod
     def parse(cls, summary: Mapping[str, Any]) -> VerbSummary:
