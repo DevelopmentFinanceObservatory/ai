@@ -958,6 +958,7 @@ def test_a_digests_next_line_is_not_handed_back() -> None:
         roles=(RoleFacts(column="observationAbout", count=4),),
         first_year="2015",
         last_year="2022",
+        period_count=8,
         unit_count=1,
         stat_var_count=1,
         composed_unit=False,

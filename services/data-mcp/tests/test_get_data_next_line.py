@@ -20,15 +20,18 @@ import pyarrow.parquet as pq
 import pytest
 from common import next_moves
 from common.call_limit import CallDeadline
-from common.next_moves import JevSettings
+from common.next_moves import JevSettings, jev_settings
 from common.place_type import UNTYPED
-from data_mcp import get_data_tool
+from data_mcp import frame_materialisation, get_data_tool
 from data_mcp.definition_store import StoredDefinition, canonicalize, spec_id_for
 from data_mcp.frame_materialisation import (
+    NEXT_LINE_FACTS_FAILED,
     MaterialisationOutcome,
+    TableFacts,
     _read_outcome,
     frame_from_parquet_bytes,
     pooling_refused_by_role,
+    table_facts,
 )
 from data_mcp.manifest import Manifest
 from fastmcp.client.client import CallToolResult
@@ -95,6 +98,7 @@ def _outcome_for(
         ref=mint_pair(manifest),
         attempts=1,
         degraded_reason="store_write" if degraded else None,
+        read_table_facts=True,
     )
     return replace(outcome, frame_ref=mint_pair(manifest))
 
@@ -302,6 +306,88 @@ def test_two_parties_without_their_kind_column_are_refused() -> None:
     )
 
     assert pooling_refused_by_role(table) == {"financingProvider": True}
+
+
+# A frame of every column `table_facts` reads: a whole total beside two donors, which
+# refuses, a member and a residual recipient, countries of one level, two calendar years,
+# and one provenance beside a null, which the engine's `_resolve_facets` passes.
+_FACTS_TABLE = pa.table(
+    {
+        "stat_var": ["dcid:ODA"] * 4,
+        "financingProvider": ["dac/USA", "dac/FRA", "dac/DAC", "dac/USA"],
+        "financingProvider_party_kind": ["party", "party", "total", "party"],
+        "financingProvider_party_whole": ["false", "false", "true", "false"],
+        "financingRecipient": ["country/KEN", "dac/AfricaRegional"] * 2,
+        "financingRecipient_party_kind": ["party", "residual"] * 2,
+        "observationAbout": ["country/KEN", "country/GHA"] * 2,
+        "observationAbout_type": ["Country", "Country,Place"] * 2,
+        "time_period": ["2020", "2021"] * 2,
+        "value": [1.0, 2.0, 3.0, 4.0],
+        "provenance": ["dc/p", None, "dc/p", "dc/p"],
+        "measurementMethod": pa.nulls(4, pa.string()),
+    }
+)
+_FACTS = TableFacts(
+    pooling_refused={
+        "financingProvider": True,
+        "financingRecipient": False,
+        "observationAbout": False,
+    },
+    calendar_years=True,
+    facets_uniform=True,
+)
+
+
+def _recoded(table: pa.Table, column: str, cells: pa.ChunkedArray) -> pa.Table:
+    return table.set_column(table.schema.get_field_index(column), column, cells)
+
+
+def _dictionary(column: str) -> pa.Table:
+    return _recoded(_FACTS_TABLE, column, _FACTS_TABLE.column(column).dictionary_encode())
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        pytest.param(_FACTS_TABLE, id="strings"),
+        *(
+            pytest.param(_dictionary(column), id=f"dictionary-{column}")
+            for column in _FACTS_TABLE.schema.names
+            if column not in {"value", "measurementMethod"}
+        ),
+        pytest.param(
+            _recoded(
+                _FACTS_TABLE,
+                "financingProvider_party_whole",
+                pa.chunked_array([pa.array([False, False, True, False])]),
+            ),
+            id="boolean-whole",
+        ),
+        pytest.param(
+            _recoded(_FACTS_TABLE, "measurementMethod", pa.chunked_array([pa.nulls(4)])),
+            id="null-typed-facet",
+        ),
+    ],
+)
+def test_table_facts_read_every_column_encoding_alike(table: pa.Table) -> None:
+    assert table_facts(table) == _FACTS
+
+
+def test_a_frame_whose_facts_fail_registers_without_a_line(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def unreadable(table: pa.Table) -> TableFacts:
+        raise pa.ArrowNotImplementedError("Unsupported cast from struct to utf8")
+
+    monkeypatch.setattr(frame_materialisation, "table_facts", unreadable)
+    frame = frame_from_parquet_bytes(_KINDS_FRAME)
+    ref = mint_pair(Manifest.model_validate(_EVERY_PARTY["kinds"]["manifest"]))
+
+    with caplog.at_level(logging.WARNING, logger=frame_materialisation.__name__):
+        outcome = _read_outcome(frame, ref=ref, attempts=1, read_table_facts=True)
+
+    assert (outcome.status, outcome.table_facts) == ("registered", None)
+    assert [r.getMessage() for r in caplog.records] == [NEXT_LINE_FACTS_FAILED]
 
 
 def _every_party_over(
@@ -625,3 +711,11 @@ async def test_a_recorded_call_naming_an_unknown_argument_fails_its_tool_schema(
     with pytest.raises(jsonschema.ValidationError):
         for name, arguments in calls:
             jsonschema.validate(arguments, schemas[name])
+
+
+def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / ".env").write_text("DFO_JEV_API_KEY=live-key\n")
+    monkeypatch.chdir(tmp_path)
+    jev_settings.cache_clear()
+
+    assert jev_settings().dfo_jev_api_key is None

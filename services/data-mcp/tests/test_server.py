@@ -11,6 +11,7 @@ import httpx2
 import pytest
 from analysis_mcp import server as analysis_server
 from analysis_mcp.server import mcp as analysis_mcp
+from common import next_moves
 from common.materialisation import ContentVersionDeriverUnregistered, InMemoryMaterialisationStore
 from common.materialisation import content_version as content_version_module
 from common.materialisation import factory as materialisation_factory
@@ -206,6 +207,13 @@ class _FakeGcsMaterialisationStore:
 
     async def aclose(self) -> None:
         pass
+
+
+async def test_lifespan_closes_the_jev_client() -> None:
+    async with server._lifespan(mcp):
+        client = next_moves._shared_client()
+
+    assert client.is_closed
 
 
 async def test_lifespan_does_not_touch_the_frame_store_when_no_bucket_is_configured() -> None:

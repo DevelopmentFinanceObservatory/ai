@@ -10,6 +10,7 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable, Iterator
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -38,7 +39,7 @@ from common.materialisation import (
     rendering,
     set_store,
 )
-from common.next_moves import NEXT_LINE_PREFIX
+from common.next_moves import NEXT_LINE_PREFIX, jev_settings
 from common.refusal import SERVICE_FAILURE
 from fastmcp.server.http import set_http_request
 from pydantic import ValidationError
@@ -2997,3 +2998,11 @@ async def test_resolve_anchor_asks_the_anchor_route_and_stores_the_record(
     record = await store.get_anchor_record(structured["anchor_key"])
     assert record is not None
     assert record.period == "2022"
+
+
+def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / ".env").write_text("DFO_JEV_API_KEY=live-key\n")
+    monkeypatch.chdir(tmp_path)
+    jev_settings.cache_clear()
+
+    assert jev_settings().dfo_jev_api_key is None

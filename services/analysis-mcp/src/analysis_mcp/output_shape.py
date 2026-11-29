@@ -8,10 +8,15 @@ guards.
 Counts come from what the summary states whole: `rows`, and a list of per-row entries
 only when its length equals `rows`, since the lists a digest caps (a join's matched
 keys, a filter's kept rows) never match. A distinct count of a role column comes from
-those entries' keys. The `Interval` a collapsed result carries (`summary.time`) is a
-span and names no year, so a result whose rows each carry a span (an `aggregate`
-without time grouping, a `growth`, a collapsing `rank`) states no first or last year.
-That is why a `growth` result offers no `growth` and no `rank`.
+those entries' keys. The periods are counted from the same entries, or from the one
+label every row carries. The `Interval` a collapsed result carries (`summary.time`) is
+a span, so a result whose rows each carry a span (an `aggregate` without time grouping,
+a `growth`, a collapsing `rank`) holds no periods to count.
+
+A result states no first or last year, so its line offers no `rank` or `growth` call.
+`get_data` ends those calls in the last year the source has finished reporting and has
+not projected, cutting held-back runs and partial periods (`data_mcp.frame_facts`), and
+a runner summary states neither.
 
 Whether a role's places mix levels (`place_levels_mixed`) comes from the frame's columns
 alone (`common.place_type.pooling_refused_by_columns`): a flow party role without its
@@ -45,7 +50,6 @@ from analysis_mcp.summary import (
 )
 
 _TIME = "time_period"
-_YEAR_DIGITS = 4
 
 # The distinct values each column holds, for a column every entry names.
 type Cells = Mapping[str, frozenset[str]]
@@ -75,7 +79,7 @@ class _Shape:
         self,
         *,
         cells: Cells | None = None,
-        years: Collection[str] = (),
+        periods: Collection[str] | None = None,
         unit_count: int | None,
         composed_unit: bool | None,
         ordinal: bool,
@@ -84,7 +88,6 @@ class _Shape:
     ) -> FrameFacts:
         summary = self.summary
         cells = cells or {}
-        first, last = _first_and_last(years)
         ordinal = ordinal or bool(summary.derived and summary.derived.get("ordinal"))
         # A derived marker states a ratio result whatever the verb.
         if summary.derived and summary.derived.get("dimensionless"):
@@ -100,8 +103,7 @@ class _Shape:
                 )
                 for column, mixed in self.columns.items()
             ),
-            first_year=first,
-            last_year=last,
+            period_count=None if periods is None else len(periods),
             unit_count=unit_count,
             composed_unit=composed_unit,
             ordinal=ordinal,
@@ -131,13 +133,6 @@ def _cells(entries: Sequence[KeyPairs], *, rows: int) -> Cells:
     }
 
 
-def _first_and_last(periods: Collection[str]) -> tuple[str | None, str | None]:
-    """The earliest and latest of `periods` when each is a calendar year."""
-    if not periods or not all(len(p) == _YEAR_DIGITS and p.isdigit() for p in periods):
-        return None, None
-    return min(periods), max(periods)
-
-
 def _percent(unit: UnitCell | None) -> bool:
     return unit == PERCENT_UNIT
 
@@ -157,12 +152,12 @@ def _aggregate(base: _Shape, result: AggregateFacts) -> FrameFacts:
     cells = _cells(entries, rows=rows)
     # Under time grouping every row carries its own year. Without it every row carries
     # the one label, which names a year only when it is one.
-    years = cells.get(_TIME, frozenset())
-    if not years and result.period_label is not None:
-        years = frozenset({result.period_label})
+    periods = cells.get(_TIME)
+    if periods is None and result.period_label is not None:
+        periods = frozenset({result.period_label})
     return base.facts(
         cells=cells,
-        years=years,
+        periods=periods,
         unit_count=1,
         composed_unit=_composed(result.resolved_unit),
         dimensionless=_percent(result.resolved_unit),
@@ -174,7 +169,7 @@ def _aggregate(base: _Shape, result: AggregateFacts) -> FrameFacts:
 def _growth(base: _Shape, result: GrowthFacts) -> FrameFacts:
     cells = _cells([g.entity_key for g in result.entity_growths], rows=base.summary.rows)
     # A relative rate is a ratio of values and carries no unit. An absolute change keeps
-    # the input's, composed or not. Each row is a span, so no year.
+    # the input's, composed or not. Each row is a span, so no period is counted.
     composed = result.change == "absolute" and _composed(result.resolved_unit)
     return base.facts(
         cells=cells,
@@ -191,14 +186,14 @@ def _rank(base: _Shape, result: RankFacts) -> FrameFacts:
     kept = result.kept_ranks
     if result.per_period:
         entries = _with_time([r.entity_key for r in kept], [r.time_period for r in kept])
-        years = result.periods_in_window
+        periods = result.periods_in_window
     else:
         entries = [r.entity_key for r in kept]
-        # Every row carries the one label, a year only for a window of one period.
-        years = result.periods_in_window if len(result.periods_in_window) == 1 else ()
+        # Every row carries the one label, a period only for a window of one period.
+        periods = result.periods_in_window if len(result.periods_in_window) == 1 else None
     return base.facts(
         cells={c: v for c, v in _cells(entries, rows=rows).items() if c != _TIME},
-        years=years,
+        periods=periods,
         unit_count=1,
         composed_unit=_composed(result.resolved_unit),
         # A limited per-period rank keeps the measured values and writes no marker.
@@ -210,15 +205,16 @@ def _rank(base: _Shape, result: RankFacts) -> FrameFacts:
 
 def _compare(base: _Shape, result: CompareFacts) -> FrameFacts:
     comparisons = result.period_comparisons
-    # Years come from a result of one row per period. A keyed result has no complete list.
-    years = (
+    # Periods come from a result of one row per period. A keyed result has no complete
+    # list.
+    periods = (
         result.intersected_periods
         if not base.columns and len(comparisons) == base.summary.rows
-        else ()
+        else None
     )
     same_unit = result.left_resolved_unit == result.right_resolved_unit
     return base.facts(
-        years=years,
+        periods=periods,
         unit_count=1 if same_unit else None,
         composed_unit=_composed(result.left_resolved_unit) if same_unit else None,
         dimensionless=_percent(result.left_resolved_unit) if same_unit else None,
@@ -227,13 +223,13 @@ def _compare(base: _Shape, result: CompareFacts) -> FrameFacts:
 
 
 def _sum_of(base: _Shape, result: SumOfFacts) -> FrameFacts:
-    years = (
-        [s.time_period for s in result.period_sums]
+    periods = (
+        {s.time_period for s in result.period_sums}
         if not base.columns and len(result.period_sums) == base.summary.rows
-        else ()
+        else None
     )
     return base.facts(
-        years=years,
+        periods=periods,
         unit_count=1,
         composed_unit=_composed(result.unit),
         dimensionless=_percent(result.unit),
@@ -250,7 +246,7 @@ def _share_of(base: _Shape, result: ShareOfFacts) -> FrameFacts:
     # The values are per cent, one unit with no composition.
     return base.facts(
         cells=cells,
-        years=cells.get(_TIME, frozenset()),
+        periods=cells.get(_TIME),
         unit_count=1,
         composed_unit=False,
         dimensionless=True,
@@ -266,7 +262,7 @@ def _quotient_of(base: _Shape, result: QuotientOfFacts) -> FrameFacts:
     )
     return base.facts(
         cells=cells,
-        years=cells.get(_TIME, frozenset()),
+        periods=cells.get(_TIME),
         unit_count=1,
         composed_unit=_composed(result.unit),
         # A ratio of two measures is no share, yet the facts do not say it adds up.

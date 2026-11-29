@@ -21,6 +21,7 @@ from common.logging import configure_logging
 from common.materialisation import aclose_store as aclose_frame_store
 from common.materialisation import install_store_if_unset
 from common.mcp_telemetry import LangfuseSessionMiddleware, LangfuseToolIoMiddleware
+from common.next_moves import aclose_jev_client
 from common.public_shape import PublicShape
 from common.telemetry import init_telemetry
 from common.tool_annotations import READ_ONLY_CATALOGUE
@@ -82,8 +83,9 @@ def _build_store(settings: Settings) -> DefinitionStore:
 
 @asynccontextmanager
 async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
-    """Builds the definition store on startup; closes the store, the upstream client, and
-    the shared frame materialisation store on shutdown.
+    """Builds the definition store on startup; closes the store, the upstream client, the
+    Jev client (`common.next_moves`), and the shared frame materialisation store on
+    shutdown.
 
     This lifespan, not `main()`, is what actually runs in production: the
     harness mounts this app's ASGI sub-app via `combine_lifespans` and never
@@ -116,6 +118,7 @@ async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
     finally:
         await aclose_background_mints()
         await aclose_client()
+        await aclose_jev_client()
         await aclose_store()
         await aclose_frame_store()
 

@@ -46,6 +46,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from common.call_limit import CallDeadline
+from common.logging import JSON_FIELDS
 from common.materialisation import (
     DEFAULT_MINT_OPTIONS,
     KIND_COLUMNS,
@@ -124,6 +125,9 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
+
+# The warning `_read_outcome` logs when a frame's `TableFacts` cannot be read.
+NEXT_LINE_FACTS_FAILED = "next_line_facts_failed"
 
 # The mint option that asks apis to add the enrichment the version's own role columns take
 # (apis' `MintOptions.enrichment`). apis answers as a mint naming the columns it resolved to,
@@ -289,6 +293,7 @@ async def materialise_and_register(
     transport: httpx2.AsyncBaseTransport | None = None,
     deadline: CallDeadline | None = None,
     kinds_asked: bool = False,
+    read_table_facts: bool = False,
 ) -> MaterialisationOutcome:
     """Fetch, parse, and register the frame `manifest` names, or report why it couldn't.
 
@@ -345,6 +350,10 @@ async def materialise_and_register(
     its reference names could not be checked. A genuinely unusable manifest or artifact
     refuses -- see each refusal branch below for which.
 
+    `read_table_facts` asks a registered outcome to carry the frame's `TableFacts`,
+    read under the same row claim as the frame, for a caller that renders a `Next:`
+    line (`get_data`).
+
     `deadline` bounds each step. The store read must end with `_MIN_FETCH_BUDGET_S`
     plus `_STORE_WRITE_RESERVE_S` left, and one that runs out is followed by a fetch
     whose failure degrades with `degraded_reason="store_unchecked"`. The
@@ -369,6 +378,7 @@ async def materialise_and_register(
         transport=transport,
         deadline=deadline,
         kinds_asked=kinds_asked,
+        read_table_facts=read_table_facts,
     )
     if outcome.status == "refused":
         return outcome
@@ -433,6 +443,7 @@ async def _register(
     transport: httpx2.AsyncBaseTransport | None,
     deadline: CallDeadline | None,
     kinds_asked: bool,
+    read_table_facts: bool,
 ) -> MaterialisationOutcome:
     """`materialise_and_register` for the frame held under `ref`, named under `stamp`
     (`_named_stamp`) and the requested artifact's digest (`_requested_digest`)."""
@@ -449,7 +460,11 @@ async def _register(
 
     store = get_store()
     checked = await _check_store(
-        store, ref, max_frame_rows=settings.max_frame_rows, deadline=deadline
+        store,
+        ref,
+        max_frame_rows=settings.max_frame_rows,
+        deadline=deadline,
+        read_table_facts=read_table_facts,
     )
     if isinstance(checked, MaterialisationOutcome):
         return _held_kinds_checked(checked, spec_id=ref.spec_id, kinds_asked=kinds_asked)
@@ -510,6 +525,7 @@ async def _register(
         writer=writer,
         store=store,
         kinds_asked=kinds_asked,
+        read_table_facts=read_table_facts,
         write_deadline=deadline.reserving(_AFTER_WRITE_RESERVE_S) if deadline is not None else None,
     )
 
@@ -584,6 +600,7 @@ async def _check_store(
     ref: FrameRef,
     *,
     max_frame_rows: int,
+    read_table_facts: bool,
     deadline: CallDeadline | None,
 ) -> MaterialisationOutcome | DegradedReason:
     """The outcome the store read settles on its own, or the reason a failed fetch
@@ -604,7 +621,9 @@ async def _check_store(
     )
     try:
         async with asyncio.timeout(_seconds_left(read_deadline)):
-            held = await _read_held(store, ref, max_frame_rows=max_frame_rows)
+            held = await _read_held(
+                store, ref, max_frame_rows=max_frame_rows, read_table_facts=read_table_facts
+            )
     except TimeoutError:
         logger.warning(
             "materialise_and_register: the store read for %s/%s ran out of deadline; "
@@ -648,7 +667,7 @@ async def _check_store(
 
 
 async def _read_held(
-    store: MaterialisationStore, ref: FrameRef, *, max_frame_rows: int
+    store: MaterialisationStore, ref: FrameRef, *, max_frame_rows: int, read_table_facts: bool
 ) -> MaterialisationOutcome | None:
     """The no-op outcome of the frame the store holds under `ref` (`_read_outcome`), or
     `None` when the store does not hold `ref`. The frame is read in full under a claim on its rows
@@ -675,7 +694,7 @@ async def _read_held(
     rows = max_frame_rows if held.num_rows is None else held.num_rows
     with row_budget().claim(rows) as claim:
         frame, _trace = await claim.hold_through(held.read(max_rows=rows))
-        return _read_outcome(frame, ref=ref, attempts=0)
+        return _read_outcome(frame, ref=ref, attempts=0, read_table_facts=read_table_facts)
 
 
 def _seconds_left(deadline: CallDeadline | None) -> float | None:
@@ -697,6 +716,7 @@ async def _verify_parse_and_register(
     store: MaterialisationStore,
     kinds_asked: bool,
     write_deadline: CallDeadline | None,
+    read_table_facts: bool,
 ) -> MaterialisationOutcome:
     """Verify `fetched` against `artifact_digest`, bound and parse it into a
     `Frame`, and register the result under `ref` before `write_deadline` -- or the
@@ -769,6 +789,7 @@ async def _verify_parse_and_register(
             store=store,
             claim=claim,
             write_deadline=write_deadline,
+            read_table_facts=read_table_facts,
         )
 
 
@@ -795,6 +816,7 @@ async def _parse_and_register(
     store: MaterialisationStore,
     claim: RowClaim,
     write_deadline: CallDeadline | None,
+    read_table_facts: bool,
 ) -> MaterialisationOutcome:
     """Parse `fetched` into a `Frame` and register it under `ref` before
     `write_deadline`, or the outcome for whichever step failed. `claim` holds the
@@ -877,16 +899,28 @@ async def _parse_and_register(
             attempts=1,
             refusal=ToolRefusal.over_ceiling(detail=exc.reason, ceiling_kind="rows"),
         )
-    return _read_outcome(frame, ref=ref, attempts=1)
+    return _read_outcome(frame, ref=ref, attempts=1, read_table_facts=read_table_facts)
 
 
 def _read_outcome(
-    frame: Frame, *, ref: FrameRef, attempts: int, degraded_reason: DegradedReason | None = None
+    frame: Frame,
+    *,
+    ref: FrameRef,
+    attempts: int,
+    degraded_reason: DegradedReason | None = None,
+    read_table_facts: bool = False,
 ) -> MaterialisationOutcome:
     """The outcome of a call that read or parsed `frame`, registered unless
     `degraded_reason` says otherwise, carrying what the frame itself shows. Every
-    caller holds the claim on `frame`'s rows while this runs."""
+    caller holds the claim on `frame`'s rows while this runs. A registered outcome
+    carries `TableFacts` when `read_table_facts` asks for them and they can be read
+    (`_table_facts_or_none`)."""
     role_keys, stat_var_count = observed_shape(frame)
+    facts = (
+        _table_facts_or_none(frame.table, ref=ref)
+        if read_table_facts and degraded_reason is None
+        else None
+    )
     return MaterialisationOutcome(
         status="registered" if degraded_reason is None else "degraded",
         attempts=attempts,
@@ -894,8 +928,29 @@ def _read_outcome(
         role_keys=role_keys,
         stat_var_count=stat_var_count,
         family_summed=holds_family_ref(frame, spec_id=ref.spec_id),
-        table_facts=table_facts(frame.table),
+        table_facts=facts,
     )
+
+
+def _table_facts_or_none(table: pa.Table, *, ref: FrameRef) -> TableFacts | None:
+    """`table_facts(table)`, or `None` with one `NEXT_LINE_FACTS_FAILED` warning when a
+    column holds cells it cannot read. The facts only feed the `Next:` line, so a frame
+    they fail on is registered without them."""
+    try:
+        return table_facts(table)
+    except (pa.ArrowException, TypeError, ValueError) as exc:
+        logger.warning(
+            NEXT_LINE_FACTS_FAILED,
+            extra={
+                JSON_FIELDS: {
+                    "spec_id": ref.spec_id,
+                    "content_version": ref.content_version,
+                    "error": type(exc).__name__,
+                }
+            },
+            exc_info=True,
+        )
+        return None
 
 
 def recorded_stamp(columns: Iterable[str], stamp: str | None) -> str | None:
@@ -1378,7 +1433,10 @@ def observed_shape(frame: Frame) -> tuple[tuple[str, ...], int]:
 
 
 def table_facts(table: pa.Table) -> TableFacts:
-    """The `TableFacts` of `table`."""
+    """The `TableFacts` of `table`, whatever encoding its columns take: a dictionary-encoded
+    column reads as its values, and a non-string enrichment or `time_period` column as
+    its cells cast to text, so a `{role}_party_whole` of booleans reads `true` and `false`.
+    Raises `pyarrow.ArrowException` for a column no cast turns into text."""
     return TableFacts(
         pooling_refused=pooling_refused_by_role(table),
         calendar_years=_calendar_years(table),
@@ -1419,33 +1477,44 @@ def pooling_refused_by_role(table: pa.Table) -> dict[str, bool]:
         elif role in PARTY_ROLES:
             refused[role] = _party_pooling_refused(table, role, names)
         else:
-            cells = [
-                cell or UNTYPED
-                for cell in array_kernel("unique", table.column(type_column(role))).to_pylist()
-            ]
+            types = _text(array_kernel("unique", table.column(type_column(role))))
+            cells = [cell or UNTYPED for cell in array_kernel("unique", types).to_pylist()]
             shared = frozenset.intersection(*(levels_of(cell) for cell in cells)) & PLACE_LEVELS
             refused[role] = not shared
     return refused
 
 
+# The `{role}_party_kind` cell of a total (`common.place_type.PartyKind`).
+_TOTAL_KIND = "total"
+
+
 def _party_pooling_refused(table: pa.Table, role: str, names: set[str]) -> bool:
     """`pooling_refused_by_role`'s verdict on a party role of several parties that
     carries its kind column."""
-    kind_cells = table.column(kind_column(role))
+    kind_cells = _text(table.column(kind_column(role)))
     present = set(array_kernel("unique", kind_cells).to_pylist())
     if not present <= PARTY_KINDS:
         return True
-    if "total" not in present:
+    if _TOTAL_KIND not in present:
         return False
     whole = whole_column(role)
     if whole not in names:
         return True
-    is_total = call_kernel("equal", kind_cells, pa.scalar("total", kind_cells.type))
-    totals = table.select([whole]).filter(is_total).column(whole)
+    is_total = call_kernel("equal", kind_cells, pa.scalar(_TOTAL_KIND, kind_cells.type))
+    totals = _text(table.column(whole).filter(is_total))
     wholes = set(array_kernel("unique", totals).to_pylist())
-    if present == {"total"}:
+    if present == {_TOTAL_KIND}:
         return wholes != {WHOLE_CELL}
     return WHOLE_CELL in wholes
+
+
+def _text[A: (pa.Array, pa.ChunkedArray)](cells: A) -> A:
+    """`cells` as text: a dictionary's values, and any other type cast to `string`."""
+    if pa.types.is_dictionary(cells.type):
+        cells = cells.cast(cells.type.value_type)
+    if pa.types.is_string(cells.type) or pa.types.is_large_string(cells.type):
+        return cells
+    return cells.cast(pa.string())
 
 
 _CALENDAR_YEAR = r"^\d{4}$"
@@ -1456,21 +1525,22 @@ def _calendar_years(table: pa.Table) -> bool:
     if TIME_PERIOD_COLUMN not in table.schema.names:
         return False
     periods = table.column(TIME_PERIOD_COLUMN)
-    if not (pa.types.is_string(periods.type) or pa.types.is_large_string(periods.type)):
-        return False
     if periods.null_count:
         return False
-    distinct = array_kernel("unique", periods)
+    distinct = _text(array_kernel("unique", periods))
     matched = array_kernel("match_substring_regex", distinct, pattern=_CALENDAR_YEAR)
     return bool(len(distinct)) and matched.false_count == 0
 
 
 def _facets_uniform(table: pa.Table) -> bool | None:
+    """Whether the rows declare at most one provenance and one measurementMethod, or
+    `None` when a facet column is missing. A null cell declares none, as the engine's
+    `_resolve_facets` reads it: one declared value beside nulls passes there."""
     names = table.schema.names
     if not all(column in names for column in FACET_IDENTITY_COLUMNS):
         return None
     return all(
-        len(array_kernel("drop_null", array_kernel("unique", table.column(column)))) <= 1
+        len(array_kernel("drop_null", _text(array_kernel("unique", table.column(column))))) <= 1
         for column in FACET_IDENTITY_COLUMNS
     )
 

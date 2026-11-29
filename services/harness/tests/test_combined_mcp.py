@@ -40,9 +40,7 @@ import tiktoken
 from analysis_mcp import server as analysis_server
 from analysis_mcp import tool_errors as analysis_tool_errors
 from analysis_mcp.fixtures import seed_fixture_store
-from analysis_mcp.output_shape import output_shape
 from analysis_mcp.runner_client import RunnerClient, runner_holder
-from analysis_mcp.summary import VerbSummary
 from analysis_mcp.verbs import FOLLOWS_TREE
 from common import auth as mcp_auth
 from common import refusal as refusal_module
@@ -4015,6 +4013,7 @@ _NEXT_FRAMES = {
         roles=_NEXT_ROLES,
         first_year="2015",
         last_year="2022",
+        period_count=8,
         unit_count=1,
         stat_var_count=1,
         composed_unit=False,
@@ -4028,6 +4027,7 @@ _NEXT_FRAMES = {
         roles=(RoleFacts(column="financingProvider", count=1),),
         first_year="2015",
         last_year="2022",
+        period_count=8,
         unit_count=1,
         stat_var_count=1,
         composed_unit=False,
@@ -4041,6 +4041,7 @@ _NEXT_FRAMES = {
         roles=(_NEXT_ROLES[0], RoleFacts(column="financingRecipient", count=1)),
         first_year="2022",
         last_year="2022",
+        period_count=1,
         unit_count=1,
         stat_var_count=1,
         composed_unit=False,
@@ -4054,6 +4055,7 @@ _NEXT_FRAMES = {
         roles=_NEXT_ROLES,
         first_year="2015",
         last_year="2022",
+        period_count=8,
         unit_count=1,
         stat_var_count=1,
         composed_unit=False,
@@ -4084,25 +4086,6 @@ def _complete_calls(line: str) -> list[tuple[str, dict[str, Any]]]:
     return calls
 
 
-_ANALYSIS_REPLIES = (
-    Path(__file__).resolve().parents[2]
-    / "analysis-mcp"
-    / "tests"
-    / "fixtures"
-    / "runner_replies.json"
-)
-
-
-def _recorded_summaries() -> list[VerbSummary]:
-    """The summary of every runner reply analysis-mcp's tests replay."""
-    replies = json.loads(_ANALYSIS_REPLIES.read_text())
-    return [
-        VerbSummary.parse(reply["body"]["summary"])
-        for reply in replies.values()
-        if isinstance(reply["body"], dict) and "summary" in reply["body"]
-    ]
-
-
 def _lines_of(facts: Iterable[FrameFacts]) -> list[str]:
     lines = [tier_one_line(valid_moves(one)) for one in facts]
     return [line for line in lines if line is not None]
@@ -4131,20 +4114,6 @@ async def test_every_complete_next_call_validates_against_the_public_tool_schema
         jsonschema.validate(arguments, schemas[name])
     # `change` is the optional shape the frames above cover.
     assert any("change" in arguments for name, arguments in calls if name == "growth")
-
-
-async def test_every_complete_call_over_analysis_mcps_recorded_results_validates(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    summaries = _recorded_summaries()
-    facts = [output_shape(summary) for summary in summaries]
-
-    calls, schemas = await _rendered_calls_and_schemas(monkeypatch, facts)
-
-    assert len(summaries) > 10
-    assert calls, "no recorded result renders a complete call"
-    for name, arguments in calls:
-        jsonschema.validate(arguments, schemas[name])
 
 
 async def test_a_next_call_naming_an_unknown_argument_fails_the_public_schema(
