@@ -6,7 +6,9 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from analysis_mcp.summary import VerbSummary
 from compiler.capabilities import Extract
+from dfo_client_contract import rule
 from executor.artifacts import (
     ArtifactError,
     declared_shape,
@@ -84,6 +86,20 @@ def test_declared_shape_reads_a_verb_results_own_wire_fields() -> None:
     content = {"rows": 3, "role_keys": ["reporter"], "stat_var_count": 1}
 
     assert declared_shape(content) == (3, ("reporter",), 1)
+
+
+def test_declared_shape_reads_unstated_role_keys_as_unknown() -> None:
+    """A verb result cut to its minimal header states its role keys as `null`, which
+    reads as unknown, so no step's expected keys are compared against them."""
+    (vector,) = (
+        vector
+        for vector in rule("analysis-summary")["vectors"]
+        if vector["name"] == "rank-party-totals-long-keys"
+    )
+    content = VerbSummary.parse(vector["bounded"]).verb_result().model_dump(mode="json")
+
+    assert content["role_keys"] is None
+    assert declared_shape(content) == (vector["bounded"]["rows"], None, 1)
 
 
 def test_declared_shape_is_all_none_for_a_manifest() -> None:

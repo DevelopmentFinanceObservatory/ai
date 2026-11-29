@@ -140,6 +140,14 @@ class Bounded[T]:
         """Whether `shown` holds the whole list."""
         return len(self.shown) == self.count
 
+    def same_entries(self, other: Bounded[T]) -> bool:
+        """Whether this list and `other` hold the same entries in the same order. Two
+        lists are the same only when both are whole: the rule states nothing of what
+        a cut list leaves out, so a cut list reads as differing from every other,
+        whatever it shows. `==` compares how two lists are stated, not what they
+        hold."""
+        return self.complete and other.complete and self.shown == other.shown
+
 
 def _none[T]() -> Bounded[T]:
     """The list a result does not state: no entries."""
@@ -975,7 +983,9 @@ def _bounded_summary(summary: Mapping[str, Any]) -> Mapping[str, Any]:
     try:
         return bound_summary(summary)
     except MalformedSummaryError as exc:
-        raise _refusal(exc.loc, str(exc), None) from None
+        # The error's text is its loc and its message; the refusal places the loc.
+        message = str(exc).removeprefix(f"{'/'.join(map(str, exc.loc))}: ")
+        raise _refusal(exc.loc, message, None) from None
 
 
 def _caps(summary: Mapping[str, Any]) -> Caps:
@@ -1183,8 +1193,11 @@ class VerbSummary(BaseModel):
     `result` is the verb's `*Facts`, `None` when the summary states `detail_omitted`
     in its place: its header alone, past the rule's byte ceiling. Such a header states
     the result's `warnings` beside it, and its minimal form states `warning_count`,
-    `role_key_count` and `exclusion_counts` in place of what it leaves out. `derived`
-    is the derived marker's detail (`frame_ref_resolution.DerivedMarker`), `None` when
+    `role_key_count` and `exclusion_counts` in place of what it leaves out.
+    `role_keys`, `exclusions` and `time` are `None` when the summary does not state
+    them, as a minimal header does not (`MINIMAL_HEADER_MEMBERS`): the frame's role
+    keys, its exclusions and its time are then unknown, and `verb_result` states them
+    as unknown. `derived` is the derived marker's detail (`frame_ref_resolution.DerivedMarker`), `None` when
     the result carries none. `rolling` is the latest year the call's relative periods
     were filled from, which the answer states beside the summary, `None` for a call
     with none. `stat_vars_summed` is each dataset version the call read summed over
@@ -1199,13 +1212,13 @@ class VerbSummary(BaseModel):
     content_version: str
     frame_content_version: str
     rows: int = Field(ge=0)
-    role_keys: tuple[str, ...] = ()
+    role_keys: tuple[str, ...] | None = None
     stat_var_count: int = Field(ge=0)
     dropped_key_count: int = Field(default=0, ge=0)
     right_dropped_key_count: int = Field(default=0, ge=0)
     ranked_before_limit: int | None = Field(default=None, ge=0)
-    exclusions: tuple[SummaryExclusion, ...] = ()
-    time: SummaryTime = Field(default_factory=SummaryObservation)
+    exclusions: tuple[SummaryExclusion, ...] | None = None
+    time: SummaryTime | None = None
     execution_identity: ExecutionIdentity
     derived: dict[str, Any] | None = None
     result: Any
@@ -1213,7 +1226,7 @@ class VerbSummary(BaseModel):
     warnings: tuple[str, ...] = ()
     warning_count: int | None = Field(default=None, ge=0)
     role_key_count: int | None = Field(default=None, ge=0)
-    exclusion_counts: tuple[ExclusionCount, ...] = ()
+    exclusion_counts: tuple[ExclusionCount, ...] | None = None
     rolling: Rolling | None = None
     stat_vars_summed: tuple[StatVarsSummed, ...] = ()
 
@@ -1244,10 +1257,11 @@ class VerbSummary(BaseModel):
         return cls.model_validate({**header, "result": result})
 
     def verb_result(self) -> VerbResult:
-        """The `VerbResult` a tool returns as `structuredContent`. An exclusion whose
-        reason or side the declared output schema does not hold is left out of it and
-        logged; the digest still names it."""
-        undeclared = [exclusion for exclusion in self.exclusions if not exclusion.declared()]
+        """The `VerbResult` a tool returns as `structuredContent`, `None` for each of
+        `role_keys`, `exclusions` and `time` the summary does not state. An exclusion
+        whose reason or side the declared output schema does not hold is left out of it
+        and logged; the digest still names it."""
+        undeclared = [exclusion for exclusion in self.exclusions or () if not exclusion.declared()]
         for exclusion in undeclared:
             logger.warning(
                 "dfo-apis stated exclusion reason %r, side %r, which VerbResult does not "
@@ -1256,9 +1270,13 @@ class VerbSummary(BaseModel):
                 exclusion.side,
             )
         fields = self.model_dump(include=set(VerbResult.model_fields), mode="json")
-        fields["exclusions"] = [
-            exclusion.model_dump(mode="json")
-            for exclusion in self.exclusions
-            if exclusion.declared()
-        ]
+        fields["exclusions"] = (
+            None
+            if self.exclusions is None
+            else [
+                exclusion.model_dump(mode="json")
+                for exclusion in self.exclusions
+                if exclusion.declared()
+            ]
+        )
         return VerbResult.model_validate(fields)

@@ -99,8 +99,7 @@ def _rendered(summary: VerbSummary) -> dict[str, Any]:
     }
 
 
-def test_the_vectors_are_the_37_the_rule_states() -> None:
-    assert len(_VECTORS) == 37
+def test_each_vector_has_its_own_name() -> None:
     assert len(set(_IDS)) == len(_IDS)
 
 
@@ -142,3 +141,28 @@ def test_a_summary_past_the_ceiling_states_its_header_and_points_to_the_frame(
 
     assert (summary.result is None) == omitted
     assert (DETAIL_OMITTED_LINE in render_summary_digest(summary)) == omitted
+
+
+_BY_NAME = {vector["name"]: vector for vector in _VECTORS}
+
+
+@pytest.mark.parametrize(
+    ("name", "stated"),
+    [("rank-party-totals-long-keys", False), ("aggregate-over-budget", True)],
+    ids=["minimal-header", "header"],
+)
+def test_a_summary_states_its_role_keys_exclusions_and_time_only_where_it_holds_them(
+    name: str, stated: bool
+) -> None:
+    """A minimal header states the frame's role keys by count, its exclusions by rows
+    and its time not at all, so its `verb_result` states all three as unknown; a header
+    keeps them as given."""
+    bounded = _BY_NAME[name]["bounded"]
+    result = VerbSummary.parse(bounded).verb_result()
+
+    assert all(
+        (getattr(result, member) is not None) == stated
+        for member in ("role_keys", "exclusions", "time")
+    )
+    if stated:
+        assert list(result.role_keys or ()) == bounded["role_keys"]

@@ -12,6 +12,7 @@ from analysis_mcp import digest as digest_module
 from analysis_mcp.digest import (
     _absent_clause,
     _format_number,
+    _two_sided_pooled_lines,
     render_aggregate_digest,
     render_compare_digest,
     render_filter_digest,
@@ -24,6 +25,7 @@ from analysis_mcp.digest import (
 from analysis_mcp.summary import (
     LIST_CAP,
     AggregateFacts,
+    Bounded,
     CompareFacts,
     EntityGrowth,
     EntityRank,
@@ -37,6 +39,8 @@ from analysis_mcp.summary import (
     PeriodComparison,
     PeriodQuotient,
     PeriodShare,
+    PooledParties,
+    QuotientOfFacts,
     RankFacts,
     ShareOfFacts,
 )
@@ -583,6 +587,13 @@ def test_absolute_growth_digest_over_an_ordinal_input_states_no_change_at_zero()
             {"donor": "dcid:FRA"},
             "dcid:A0 and 2 more, dcid:FRA minus dcid:GBR",
         ),
+        (
+            tuple(f"dcid:A{at}" for at in range(LIST_CAP + 5)),
+            (*(f"dcid:A{at}" for at in range(LIST_CAP)), *(f"dcid:B{at}" for at in range(5))),
+            {"donor": "dcid:GBR"},
+            {"donor": "dcid:FRA"},
+            f"dcid:A0 and {LIST_CAP + 4} more minus dcid:A0 and {LIST_CAP + 4} more",
+        ),
     ],
     ids=[
         "two-variables",
@@ -592,6 +603,7 @@ def test_absolute_growth_digest_over_an_ordinal_input_states_no_change_at_zero()
         "one-variable",
         "several-variables-per-side",
         "several-variables-two-entities",
+        "cut-sides-alike-in-what-they-show",
     ],
 )
 def test_compare_digest_names_its_difference_and_carries_the_identity_block(
@@ -1455,7 +1467,27 @@ def test_quotient_of_digest_has_no_pairs_line_when_no_key_holds_a_one_sided_peri
     assert "pairs left out" not in _quotient_digest()
 
 
-def test_join_digest_carries_the_identity_block() -> None:
+# A join on more key columns than a list shows, each holding one entity.
+_MANY_JOIN_KEYS = ("reporter", *(f"role{at}" for at in range(LIST_CAP + 2)))
+
+
+@pytest.mark.parametrize(
+    ("join_keys", "header"),
+    [
+        (("reporter",), "join: on reporter + time_period, 1 matched key(s)"),
+        (
+            _MANY_JOIN_KEYS,
+            "join: on "
+            + ", ".join(_MANY_JOIN_KEYS[:LIST_CAP])
+            + " and 3 more + time_period, 1 matched key(s)",
+        ),
+    ],
+    ids=["whole", "cut"],
+)
+def test_join_digest_names_its_keys_and_carries_the_identity_block(
+    join_keys: tuple[str, ...], header: str
+) -> None:
+    """The header names the join's key columns, and how many more past the list's cap."""
     digest = render_join_digest(
         result=facts(
             JoinFacts,
@@ -1465,12 +1497,12 @@ def test_join_digest_carries_the_identity_block() -> None:
             left_facet_selections=(),
             right_facet_selections=(),
             warnings=(),
-            join_keys=("reporter",),
-            right_key_columns=("reporter",),
+            join_keys=join_keys,
+            right_key_columns=join_keys,
             matched_keys=(
                 (
                     MatchedKey(
-                        key=(("reporter", "dcid:USA"),),
+                        key=tuple((column, "dcid:USA") for column in join_keys),
                         time_period="2021",
                         left_value=100.0,
                         right_value=200.0,
@@ -1486,6 +1518,7 @@ def test_join_digest_carries_the_identity_block() -> None:
         content_version="ocv_" + "b" * 32,
         execution_identity=_EI,
     )
+    assert digest.startswith(header)
     assert "frame reference: spec_id=ops_" + "a" * 32 in digest
     assert "content_version=ocv_" + "b" * 32 in digest
     assert "execution_identity: 0.1.0|1.0.0|0.1.0" in digest
@@ -1851,6 +1884,50 @@ def test_a_quotient_over_the_pooled_donors_names_the_denominators_private_donors
     digest = render_quotient_of_digest(result=result, **_identity())
 
     assert "The denominator sum of 3 providers includes 1 private donor (30)." in digest
+
+
+def _pools(count: int) -> Bounded[PooledParties]:
+    """`count` pooled roles with no private party, cut as the rule cuts them."""
+    shown = tuple(
+        PooledParties(role=f"role{at}", count=2, total_count=2, periods=1)
+        for at in range(min(count, LIST_CAP))
+    )
+    return Bounded(shown=shown, count=count, cap=LIST_CAP)
+
+
+@pytest.mark.parametrize(
+    ("member", "subject"),
+    [
+        ("numerator_pooled", "The numerator sum"),
+        ("denominator_pooled", "The denominator sum"),
+    ],
+)
+@pytest.mark.parametrize("model", [QuotientOfFacts, ShareOfFacts])
+def test_a_two_sided_sum_counts_the_pooled_roles_it_does_not_show(
+    model: type[QuotientOfFacts | ShareOfFacts], member: str, subject: str
+) -> None:
+    whole = {"numerator_pooled": _pools(1), "denominator_pooled": _pools(1)}
+    cut = model.model_construct(**{**whole, member: _pools(LIST_CAP + 3)})
+
+    assert _two_sided_pooled_lines(model.model_construct(**whole)) == []
+    assert _two_sided_pooled_lines(cut) == [f"{subject} pools 3 more role(s) not shown."]
+
+
+def test_an_aggregate_sum_counts_the_pooled_roles_it_does_not_show() -> None:
+    result = _result(group_summaries=(_summary("dcid:USA", 100.0),))
+
+    def digest(pooled: Bounded[PooledParties]) -> list[str]:
+        return render_aggregate_digest(
+            group_by=("reporter",),
+            aggregation="sum",
+            result=result.model_copy(update={"pooled_parties": pooled}),
+            op_spec_hash="ops_" + "a" * 32,
+            content_version="ocv_" + "b" * 32,
+            execution_identity=_EI,
+        ).split("\n\n")
+
+    assert "This sum pools 3 more role(s) not shown." in digest(_pools(LIST_CAP + 3))
+    assert not any("more role(s)" in section for section in digest(_pools(1)))
 
 
 @pytest.mark.parametrize(

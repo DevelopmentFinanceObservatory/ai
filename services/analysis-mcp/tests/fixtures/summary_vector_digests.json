@@ -4576,22 +4576,20 @@
   },
   "rank-party-totals-long-keys": {
     "cells": [],
-    "digest": "rank: 3 row(s), 2 role key(s)\n\nthe result's detail is too large to state; read the frame.\n\nexclusions:\n  party_total (totals of other parties, left out so no figure counts twice): 21 row(s)\n\nframe reference: spec_id=ops_c5e021d82a4a9a13b15d0c238643ec3c, content_version=ocv_6da2d932bef3720a720801933d909878 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.3.0",
+    "digest": "rank: 3 row(s), 2 role key(s)\n\nthe result's detail is too large to state; read the frame.\n\nexclusions:\n  party_total (totals of other parties, left out so no figure counts twice): 21 row(s)\n\nnot stated: time\n\nframe reference: spec_id=ops_c5e021d82a4a9a13b15d0c238643ec3c, content_version=ocv_6da2d932bef3720a720801933d909878 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.2.0|0.3.0",
     "verb_result": {
       "content_version": "ocv_6da2d932bef3720a720801933d909878",
       "dropped_key_count": 0,
-      "exclusions": [],
+      "exclusions": null,
       "frame_content_version": "cv_4cb88f33c8b492f9e3d00748aa1511ce",
       "ranked_before_limit": null,
       "right_dropped_key_count": 0,
-      "role_keys": [],
+      "role_keys": null,
       "rows": 3,
       "spec_id": "ops_c5e021d82a4a9a13b15d0c238643ec3c",
       "stat_var_count": 1,
       "stat_vars_summed": [],
-      "time": {
-        "kind": "observation"
-      }
+      "time": null
     }
   },
   "rank-per-period": {

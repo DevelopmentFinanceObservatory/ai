@@ -55,6 +55,7 @@ from analysis_mcp.summary import (
     CompareFacts,
     EntityGrowth,
     EntityRank,
+    ExclusionCount,
     FilterFacts,
     FilterRowSummary,
     GroupSummary,
@@ -247,13 +248,24 @@ def _private_lines(pooled: Sequence[PooledParties], *, subject: str) -> list[str
     ]
 
 
+def _unshown_pools_lines(pooled: Bounded[PooledParties], *, subject: str) -> list[str]:
+    """The line counting the pooled roles a cut `pooled` does not show, so `_private_lines`
+    over its shown roles never reads as every role the sum pooled; no line when it is whole."""
+    if pooled.complete:
+        return []
+    return [f"{subject} pools {pooled.count - len(pooled.shown)} more role(s) not shown."]
+
+
 def _two_sided_pooled_lines(
     result: QuotientOfFacts | ShareOfFacts, *, keyed_roles: frozenset[str] = frozenset()
 ) -> list[str]:
     """The private-party lines of a two-input verb's sums. A denominator that pools a role the
     numerator is keyed by ("each donor's share") divides by the sum of the listed parties, and
     says so, whether or not private parties are among them."""
-    lines = _private_lines(result.numerator_pooled.shown, subject="The numerator sum")
+    lines = [
+        *_private_lines(result.numerator_pooled.shown, subject="The numerator sum"),
+        *_unshown_pools_lines(result.numerator_pooled, subject="The numerator sum"),
+    ]
     listed = [entry for entry in result.denominator_pooled.shown if entry.role in keyed_roles]
     for entry in listed:
         text = f"Shares of the sum of the {_pool_text(entry, qualifier='listed ')}"
@@ -266,6 +278,7 @@ def _two_sided_pooled_lines(
             subject="The denominator sum",
         )
     )
+    lines.extend(_unshown_pools_lines(result.denominator_pooled, subject="The denominator sum"))
     return lines
 
 
@@ -583,6 +596,7 @@ def render_aggregate_digest(
     sections = [header, groups_block, unit_line, coverage_line]
     if aggregation == "sum":
         sections.extend(_private_lines(result.pooled_parties.shown, subject="This sum"))
+        sections.extend(_unshown_pools_lines(result.pooled_parties, subject="This sum"))
 
     if result.warnings:
         sections.append(
@@ -746,11 +760,12 @@ def _difference_label(result: CompareFacts | PairedFacts) -> str:
     entity>" when exactly one entity column both sides hold
     (`left_entities`, `right_entities`) holds a different value on each,
     and "difference in <StatVar>" otherwise. A side names its
-    first StatVar and how many more it measured (`_side_refs`).
+    first StatVar and how many more it measured (`_side_refs`). Two sides hold
+    one StatVar only when both lists are whole and alike (`Bounded.same_entries`).
     """
     left = _side_refs(result.left_stat_vars)
     right = _side_refs(result.right_stat_vars)
-    if result.left_stat_vars != result.right_stat_vars:
+    if not result.left_stat_vars.same_entries(result.right_stat_vars):
         return f"{right} minus {left}"
     if column := _differing_entity(result.left_entities, result.right_entities):
         return (
@@ -778,9 +793,10 @@ def _sum_label(result: PairedFacts) -> str:
     difference: "sum of <StatVar>, <left entity> and <right entity>" for two
     sides holding one StatVar with exactly one entity column differing
     (`_differing_entity`), "sum of <StatVar>" for two holding one StatVar with no
-    entity differing, and "sum of <left> and <right>" otherwise."""
+    entity differing, and "sum of <left> and <right>" otherwise, sameness read by
+    `Bounded.same_entries`."""
     left = _side_refs(result.left_stat_vars)
-    if result.left_stat_vars == result.right_stat_vars:
+    if result.left_stat_vars.same_entries(result.right_stat_vars):
         if column := _differing_entity(result.left_entities, result.right_entities):
             return (
                 f"sum of {left}, {_cell(column, result.left_entities[column])} and "
@@ -1690,6 +1706,8 @@ def render_join_digest(
         )
         or "(none -- time_period only)"
     )
+    if not result.join_keys.complete:
+        join_keys_text += f" and {result.join_keys.count - len(result.join_keys.shown)} more"
     header = (
         f"join: on {join_keys_text} + time_period, {result.matched_keys.count} matched key(s) "
         f"({result.left_dropped_key_count} left-only, {result.right_dropped_key_count} "
@@ -1865,15 +1883,31 @@ def render_summary_digest(
 DETAIL_OMITTED_LINE = "the result's detail is too large to state; read the frame"
 
 
-def _exclusion_counts_block(summary: VerbSummary) -> str | None:
+def _exclusion_counts_block(exclusion_counts: Sequence[ExclusionCount]) -> str | None:
     """The rows a minimal header states left out, one line per reason and side, as
     `_exclusions_block` counts them, or `None` when it states none to show."""
     lines = [
         f"  {_exclusion_group_label(entry.reason, entry.side)}: {entry.rows} row(s)"
-        for entry in summary.exclusion_counts
+        for entry in exclusion_counts
         if entry.reason not in _DIGEST_HIDDEN_EXCLUSION_REASONS
     ]
     return "\n".join(["exclusions:", *lines]) if lines else None
+
+
+def _unstated_line(summary: VerbSummary) -> str | None:
+    """`not stated: ...`, naming the frame's role keys, exclusions and time where the
+    summary states neither them nor their counts, as a minimal header states no time,
+    or `None` when it states all three."""
+    unstated = [
+        name
+        for name, stated in (
+            ("role keys", summary.role_keys is not None or summary.role_key_count is not None),
+            ("exclusions", summary.exclusions is not None or summary.exclusion_counts is not None),
+            ("time", summary.time is not None),
+        )
+        if not stated
+    ]
+    return f"not stated: {', '.join(unstated)}" if unstated else None
 
 
 def render_header_digest(summary: VerbSummary) -> str:
@@ -1881,15 +1915,21 @@ def render_header_digest(summary: VerbSummary) -> str:
     ceiling (`VerbSummary.detail_omitted`): the verb, its rows and role keys, the line
     pointing to the frame, the warnings, exclusions and time it states, and the
     identity. A minimal header names its role keys and warnings by count where it
-    leaves them out, and its exclusions by rows per reason and side."""
-    keys = (
-        f"role keys {', '.join(summary.role_keys)}"
-        if summary.role_keys
-        else f"{summary.role_key_count} role key(s)"
-        if summary.role_key_count
-        else "no role keys"
-    )
-    sections = [f"{summary.verb}: {summary.rows} row(s), {keys}", f"{DETAIL_OMITTED_LINE}."]
+    leaves them out, and its exclusions by rows per reason and side; what it states
+    neither whole nor by count is named as not stated (`_unstated_line`)."""
+    if summary.role_keys is not None:
+        keys = (
+            f", role keys {', '.join(summary.role_keys)}" if summary.role_keys else ", no role keys"
+        )
+    elif summary.role_key_count is not None:
+        keys = (
+            f", {summary.role_key_count} role key(s)"
+            if summary.role_key_count
+            else ", no role keys"
+        )
+    else:
+        keys = ""
+    sections = [f"{summary.verb}: {summary.rows} row(s){keys}", f"{DETAIL_OMITTED_LINE}."]
     if summary.warnings:
         warnings = [
             "warnings:",
@@ -1898,15 +1938,19 @@ def render_header_digest(summary: VerbSummary) -> str:
         if summary.warning_count is not None and summary.warning_count > len(summary.warnings):
             warnings.append(f"  ... {summary.warning_count} warnings in all")
         sections.append("\n".join(warnings))
-    exclusions = _exclusion_counts_block(summary)
-    if exclusions is not None:
-        sections.append(exclusions)
+    if summary.exclusions is None and summary.exclusion_counts is not None:
+        exclusions = _exclusion_counts_block(summary.exclusion_counts)
+        if exclusions is not None:
+            sections.append(exclusions)
     sections.extend(
-        _artifact_sections(exclusions=summary.exclusions, time_line=_time_line(summary.time))
+        _artifact_sections(exclusions=summary.exclusions or (), time_line=_time_line(summary.time))
     )
     derived_note = _derived_note(summary.derived)
     if derived_note is not None:
         sections.append(derived_note)
+    unstated = _unstated_line(summary)
+    if unstated is not None:
+        sections.append(unstated)
     sections.append(
         _identity_block(
             op_spec_hash=summary.spec_id,
@@ -1975,10 +2019,13 @@ def _render_summary_digest(summary: VerbSummary, *, heading: str | None) -> str:
         content_version=summary.content_version,
         execution_identity=summary.execution_identity,
         derived=summary.derived,
-        exclusions=summary.exclusions,
+        exclusions=summary.exclusions or (),
         time=summary.time,
     )
-    return _with_added(summary, digest)
+    unstated = _unstated_line(summary)
+    return _with_added(
+        summary, digest if unstated is None else _before_identity(digest, [unstated])
+    )
 
 
 def _with_added(summary: VerbSummary, digest: str) -> str:
@@ -1988,8 +2035,11 @@ def _with_added(summary: VerbSummary, digest: str) -> str:
         *([] if summary.rolling is None else [_rolling_section(summary.rolling)]),
         *([_summed_line(summary.stat_vars_summed)] if summary.stat_vars_summed else []),
     ]
-    if not added:
-        return digest
-    # Before the identity block, the one section every digest ends with.
+    return _before_identity(digest, added) if added else digest
+
+
+def _before_identity(digest: str, sections: Sequence[str]) -> str:
+    """`digest` with `sections` before its identity block, the one section every
+    digest ends with."""
     head, _, identity = digest.rpartition("\n\n")
-    return "\n\n".join([head, *added, identity])
+    return "\n\n".join([head, *sections, identity])
