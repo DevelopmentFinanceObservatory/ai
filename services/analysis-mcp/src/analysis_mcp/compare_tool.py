@@ -71,6 +71,18 @@ async def compare(
             ),
         ),
     ] = None,
+    on: Annotated[
+        dict[str, str] | list[str] | None,
+        Field(
+            default=None,
+            description=(
+                "Pairs the sides member by member: maps each right-side column to the "
+                "left-side column holding the same entities, as "
+                '{"destination": "observationAbout"}, or lists columns both sides '
+                "name alike. Omit for one series a side."
+            ),
+        ),
+    ] = None,
     operation: Annotated[
         Literal["difference", "sum"],
         Field(
@@ -93,8 +105,10 @@ async def compare(
     same unit (`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`);
     differing provenance or measurement method is a warning, and the result
     leaves that facet unbound. The result is one series under its own
-    stat_var. Use `join` instead to set two different variables side by side
-    for one entity.
+    stat_var. With `on`, each side holds one row per member and period, the
+    result holds one series per paired member, and a member one side lacks is
+    left out and named. Use `join` instead to set two different variables side
+    by side for one entity.
 
     Args:
         frame_ref: The left side's frame_ref.
@@ -103,6 +117,7 @@ async def compare(
         right_entity: Narrows the right side to one entity's series.
         left_unit: Pins the left side's unit.
         right_unit: Pins the right side's unit.
+        on: Pairs the sides member by member.
         operation: `difference` subtracts, `sum` adds (`sum_of_tool.sum_of`).
 
     Returns:

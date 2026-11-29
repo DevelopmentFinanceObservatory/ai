@@ -16,6 +16,7 @@ from analysis_mcp.digest import (
     render_filter_digest,
     render_growth_digest,
     render_join_digest,
+    render_paired_digest,
     render_quotient_of_digest,
     render_rank_digest,
     render_share_of_digest,
@@ -40,6 +41,7 @@ from analysis_mcp.summary import (
     RankFacts,
     ShareOfFacts,
     SumOfFacts,
+    VerbSummary,
     ZeroDenominatorCell,
 )
 from dfo_analysis_engine.artifact import Exclusion
@@ -47,6 +49,7 @@ from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
 from digest_facts import facts
+from paired_frames import recorded_summary
 
 _EI = ExecutionIdentity(
     engine_version="0.1.0", frame_grammar_version="1.0.0", reduction_policy_version="0.1.0"
@@ -368,6 +371,34 @@ SUM_OF_CASES: tuple[CorpusCase, ...] = (
         ),
         render=render_sum_of_digest,
     ),
+)
+
+
+# compare and sum_of with `on` ----------------------------------------------------
+
+
+def _paired_digest_kwargs(verb: str, *, members: int) -> dict:
+    """The digest arguments of the paired `verb` call dfo-apis' runner recorded over
+    `paired_frames`' frames with `members` paired members."""
+    summary = VerbSummary.parse(recorded_summary(verb, members=members))
+    return {
+        "result": summary.result,
+        "verb": verb,
+        "op_spec_hash": summary.spec_id,
+        "content_version": summary.content_version,
+        "execution_identity": summary.execution_identity,
+        "exclusions": summary.exclusions,
+    }
+
+
+PAIRED_CASES: tuple[CorpusCase, ...] = tuple(
+    CorpusCase(
+        id=f"{verb}_on_{name}",
+        kwargs=_paired_digest_kwargs(verb, members=members),
+        render=render_paired_digest,
+    )
+    for verb in ("compare", "sum_of")
+    for name, members in (("one_member_three_left_out", 1), ("capped_30_members_14_unmatched", 30))
 )
 
 

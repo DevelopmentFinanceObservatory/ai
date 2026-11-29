@@ -130,7 +130,11 @@ _FRAME_SLOTS = frozenset({"verb", "frame_ref", *_SECOND_SLOT.values()})
 
 # Arguments a tree states only when set, so a call that leaves them at their default
 # sends the tree it sent before they existed, and the runner reads the default.
-_SENT_WHEN_SET: Mapping[str, object] = {"partition_by": (), "allow_sparse_breakdowns": False}
+_SENT_WHEN_SET: Mapping[str, object] = {
+    "partition_by": (),
+    "allow_sparse_breakdowns": False,
+    "on": {},
+}
 
 # The content_version a bare `spec_id` argument is held under until the runner reads
 # the Spec (`newest_ref`). It names no version: `verb_tree` sends the Spec root in
