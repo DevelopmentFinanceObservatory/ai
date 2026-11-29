@@ -12,7 +12,8 @@ dependencies = [
     "cloud-sql-python-connector[asyncpg]>=1.15",
     "common",
     "data_mcp",
-    # `compiler.rolling` builds a plan's rolling populations with the engine's.
+    # dfo-apis' analysis engine: the harness imports its `rolling`, `place_type`,
+    # `hashed_fields`, `unit_refs`, `refusal` and `execution_identity`.
     "dfo-analysis-engine",
     # `compiler.compile` reads the frame grammar's column names, and
     # `compiler.evidence` runs its Arrow kernels over the series-statistics table.

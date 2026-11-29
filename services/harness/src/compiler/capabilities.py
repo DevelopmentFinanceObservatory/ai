@@ -209,7 +209,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         outputs=(_FRAME_OUT,),
         implementation_version="1",
         # Pins the `change`, `rolling` and `anchor_key` parameters.
-        input_schema_hash="1aaa79236f36d884de17d15ef0c40a2ee4694438881a5e3ccb08308bb0b92300",
+        input_schema_hash="91c82a60907fe36252a23043a0502f2197120c7ac2cf581620050ea84cb623b1",
         output_schema_hash="44b06d89c36976895baaaa443635e7b4e127df60d32de5d821b87e910845b799",
     ),
     ToolCapability(
@@ -230,7 +230,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         outputs=(_FRAME_OUT,),
         implementation_version="1",
         # Pins the `per_period`, `limit`, `rolling` and `anchor_key` parameters.
-        input_schema_hash="4c50e210f2401d701e682453cc54332dafe4072aff60b6928f4fa26c0f2ad31f",
+        input_schema_hash="c7af45a0e5a42858e419d5ce4134d3aab6912f27bea8e74825ddc63cb3a6bf2b",
         output_schema_hash="44b06d89c36976895baaaa443635e7b4e127df60d32de5d821b87e910845b799",
     ),
     ToolCapability(
@@ -279,7 +279,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         implementation_version="1",
         # Pins the `place_level` predicate, the 21-character period operand, a
         # threshold's `rolling`, and the `rolling` and `anchor_key` parameters.
-        input_schema_hash="bb69a5ce49d731c1f58f36c426d2351fdb5cb4d8887efa845f07c7db37be7174",
+        input_schema_hash="94686a6293e94d1c1bfa4873f2e2da9b5d2438e348b1818ec12ec541096a17a7",
         output_schema_hash="44b06d89c36976895baaaa443635e7b4e127df60d32de5d821b87e910845b799",
         empty_is_an_answer=True,
     ),
@@ -300,7 +300,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         tool=_analysis("resolve_anchor"),
         phase=Phase.WORKFLOW,
         implementation_version="1",
-        input_schema_hash="9d038bd440396bf47e0424b282e2682bff09d4d11d2c617759e128a816ce28a5",
+        input_schema_hash="c14986c3b4357c6470a693203942d9bd387a905251a5d2a2cb2878a5a4cd4ec5",
         output_schema_hash="8869a613e4373434d7b1024eede77d1dc6dc57968b2a71690e618ca59794358c",
     ),
 )

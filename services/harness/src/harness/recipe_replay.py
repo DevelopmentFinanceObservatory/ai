@@ -95,7 +95,6 @@ from data_mcp.deadline import EXTERNAL_CALL_BUDGET, CallBudget, use_call_budget
 from data_mcp.get_data_tool import RootMint, mint_recorded_root
 from data_mcp.operations import QueuedOperation
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
-from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.rolling import canonical_populations, rolling_roots
 from dfo_frame_grammar import FrameError, RollingError, shift_period
 from fastmcp.tools import ToolResult
@@ -214,6 +213,14 @@ def _pair(ref: FrameRef) -> dict[str, str]:
 
 def _is_rolling_ref(value: object) -> bool:
     return isinstance(value, Mapping) and "anchor" in value
+
+
+def _predicates_are_objects(parameters: Mapping[str, Any]) -> bool:
+    """Whether the `predicates` of an op-spec's `parameters`, when it has any, are a list
+    of objects. The engine's rolling walk and `_rewritten` read each predicate as an
+    object."""
+    predicates = parameters.get("predicates", [])
+    return isinstance(predicates, list) and all(isinstance(one, Mapping) for one in predicates)
 
 
 def _derived_nodes(tree: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
@@ -464,6 +471,17 @@ class _Replay:
         if populations is None:
             return
         self.check_deadline()
+        if not all(
+            _predicates_are_objects(node["op_spec"]["parameters"])
+            for node in _derived_nodes(self.tree)
+        ):
+            raise _Stopped(
+                Refused(
+                    code="op_spec_invalid",
+                    detail="the recipe's tree holds a predicate that is no object",
+                    stage="anchor",
+                )
+            )
         # The period is taken over only these roots, since a dataset joined beside
         # a rolling step does not move it (`dfo_analysis_engine.rolling.rolling_roots`), unless
         # the tree names its anchor roots, as dfo-apis' runner reads them.
@@ -474,14 +492,7 @@ class _Replay:
             if replacement is None
             else []
         )
-        try:
-            counted = anchors or rolling_roots(self.tree)
-        except AnalysisRefused as exc:
-            # A stored tree the engine cannot walk, such as a predicate that is no object.
-            raise _Stopped(
-                Refused(code=exc.code.value, detail=exc.refusal.message, stage="anchor")
-            ) from exc
-        reached = [self.root_frames[node["root"]] for node in counted]
+        reached = [self.root_frames[node["root"]] for node in anchors or rolling_roots(self.tree)]
         roots = {(frame.ref.spec_id, frame.ref.content_version): frame for frame in reached}
         answer = await self.call_tool(
             name=RESOLVE_ANCHOR_TOOL,

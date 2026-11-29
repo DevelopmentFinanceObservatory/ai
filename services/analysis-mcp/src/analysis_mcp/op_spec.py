@@ -247,12 +247,13 @@ class RootPopulation(BaseModel):
 
 class PairingPopulation(BaseModel):
     """The series a keyed verb (`share_of` with `denominator_by`, `join` with
-    `join_keys`) pairs key by key.
+    `join_keys`, `compare` or `sum_of` with `on`) pairs key by key.
 
-    `pair` holds the populations of the verb's two sides, left then right,
-    each flat or pairing. `keys` maps each key column of the left side's frame
-    to the right side's column holding the same entities, as the verb's own
-    arguments state them.
+    `pair` holds the populations of the verb's two sides, `frame_ref` side
+    first, each flat or pairing. `keys` maps each key column of the `frame_ref`
+    side's frame to the other side's column holding the same entities, as the
+    verb's own arguments state them. A `compare`'s `on` runs the other way, so
+    its keys are `on` turned.
     """
 
     model_config = ConfigDict(extra="forbid")
