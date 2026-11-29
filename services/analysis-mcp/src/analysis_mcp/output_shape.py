@@ -24,8 +24,10 @@ period is partial, states no year, and its line offers no `rank` or `growth` cal
 `rank` over one period states no year either, since a `rank` on that period would
 rebuild it.
 
-An `aggregate` or `rank` result adds up across rows only under `aggregation="sum"`, so
-a mean, minimum or maximum offers no `aggregate` or `share_of` of it. A `rank` with no
+An `aggregate` or `rank` result adds up across rows only under `aggregation="sum"` over
+values the summary's `move_facts.additive_across_entities` states additive, so a mean,
+minimum or maximum, or a sum over values that state otherwise or nothing, offers no
+`aggregate` or `share_of` of it. A `rank` with no
 `aggregation` and a `growth` keep or difference their input's values, which add up only
 where the summary's `move_facts.additive_across_entities` says so.
 
@@ -109,7 +111,7 @@ class _Shape:
         composed_unit: bool | None,
         ordinal: bool,
         dimensionless: bool | None,
-        additive: bool | None = True,
+        additive: bool | None,
         facets_uniform: bool | None = None,
     ) -> FrameFacts:
         summary = self.summary
@@ -184,11 +186,14 @@ def _composed(unit: UnitCell | None) -> bool:
 
 def _adds_up(aggregation: object, summary: VerbSummary) -> bool | None:
     """Whether values reduced by `aggregation` add up across rows: a sum's do, and a
-    mean's, a minimum's or a maximum's do not. With no `aggregation` the values are the
-    input's, which add up only where the summary says so (`_stated_additive`)."""
+    mean's, a minimum's or a maximum's do not. A sum adds up only where the summary
+    says its input's values do (`_stated_additive`), since a sum of values that do not
+    add up across entities does not either. With no `aggregation` the values are the
+    input's, with the same condition."""
+    stated = _stated_additive(summary)
     if aggregation is None:
-        return _stated_additive(summary)
-    return aggregation == "sum"
+        return stated
+    return aggregation == "sum" and stated is True
 
 
 def _stated_additive(summary: VerbSummary) -> bool | None:
@@ -311,6 +316,7 @@ def _compare(base: _Shape, result: CompareFacts) -> FrameFacts:
         unit_count=1 if same_unit else None,
         composed_unit=_composed(result.left_resolved_unit) if same_unit else None,
         dimensionless=_percent(result.left_resolved_unit) if same_unit else None,
+        additive=_stated_additive(base.summary),
         ordinal=False,
     )
 
@@ -331,6 +337,7 @@ def _sum_of(base: _Shape, result: SumOfFacts) -> FrameFacts:
         unit_count=1,
         composed_unit=_composed(result.unit),
         dimensionless=_percent(result.unit),
+        additive=_stated_additive(base.summary),
         ordinal=False,
     )
 
@@ -369,6 +376,8 @@ def _share_of(base: _Shape, result: ShareOfFacts) -> FrameFacts:
         unit_count=1,
         composed_unit=False,
         dimensionless=True,
+        # Shares of a whole are not a measure to total or take a share of.
+        additive=False,
         ordinal=False,
     )
 
@@ -385,6 +394,8 @@ def _quotient_of(base: _Shape, result: QuotientOfFacts) -> FrameFacts:
         composed_unit=_composed(result.unit),
         # A ratio of two measures is no share, yet the facts do not say it adds up.
         dimensionless=None,
+        # A ratio of two measures does not add up across rows.
+        additive=False,
         ordinal=False,
     )
 
@@ -397,6 +408,8 @@ def _join(base: _Shape, result: JoinFacts) -> FrameFacts:
         unit_count=1 if same_unit else None,
         composed_unit=_composed(result.left_resolved_unit) if same_unit else None,
         dimensionless=_percent(result.left_resolved_unit) if same_unit else None,
+        # Both sides' measures sit in one frame, so no one statement covers them.
+        additive=None,
         ordinal=False,
     )
 
@@ -404,16 +417,28 @@ def _join(base: _Shape, result: JoinFacts) -> FrameFacts:
 def _filter(base: _Shape, result: FilterFacts) -> FrameFacts:
     units = result.units
     if units is None:
-        return base.facts(unit_count=None, composed_unit=None, dimensionless=None, ordinal=False)
+        return base.facts(
+            unit_count=None,
+            composed_unit=None,
+            dimensionless=None,
+            additive=_stated_additive(base.summary),
+            ordinal=False,
+        )
     if not units.complete:
         # A cut list states how many units there are, not what each one is.
         return base.facts(
-            unit_count=units.count, composed_unit=None, dimensionless=None, ordinal=False
+            unit_count=units.count,
+            composed_unit=None,
+            dimensionless=None,
+            additive=_stated_additive(base.summary),
+            ordinal=False,
         )
     return base.facts(
         unit_count=units.count,
         composed_unit=any(_composed(unit) for unit in units.shown),
         dimensionless=bool(units.shown) and all(_percent(unit) for unit in units.shown),
+        # A filter keeps the input's values.
+        additive=_stated_additive(base.summary),
         ordinal=False,
     )
 

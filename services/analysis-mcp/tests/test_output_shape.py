@@ -44,7 +44,7 @@ def _summary(
     time: dict[str, Any] | None = None,
     stat_vars: int = 1,
     complete_through: str | None = _ALL_COMPLETE,
-    additive: bool | None = None,
+    additive: bool | None = True,
 ) -> VerbSummary:
     """A summary of `verb`, with move facts stating `complete_through` and `additive`, or
     none when `complete_through` is `None`, as a dfo-apis without move facts answers."""
@@ -317,7 +317,7 @@ CASES = {
             parameters={"aggregation": "sum", "group_by": ["donor", "time_period"]},
             complete_through=None,
         ),
-        ["aggregate", "compare", "share_of", "filter", "write_component"],
+        ["compare", "filter", "write_component"],
     ),
     "aggregate under one label names no year": (
         _summary(
@@ -618,6 +618,26 @@ def test_only_summed_values_offer_an_aggregate_or_share_of_them(
         assert ("aggregate" in verbs, "share_of" in verbs) == (sums, sums)
 
 
+@pytest.mark.parametrize("additive", [False, None], ids=["stated-not-additive", "unstated"])
+def test_a_sum_of_values_that_do_not_add_up_offers_no_aggregate_or_share_of(
+    additive: bool | None,
+) -> None:
+    # A sum over a mean frame is no total across entities, so the summary's own
+    # statement gates it as it gates an unreduced rank.
+    aggregate = _summary(
+        "aggregate",
+        _aggregate(_donors(["a", "b"], ["2020", "2021"])),
+        rows=4,
+        role_keys=("donor",),
+        parameters={"aggregation": "sum", "group_by": ["donor", "time_period"]},
+        additive=additive,
+    )
+    facts = output_shape(aggregate)
+    verbs = {move.verb for move in valid_moves(facts)}
+    assert facts.additive is False
+    assert not verbs & {"aggregate", "share_of"}
+
+
 @pytest.mark.parametrize(
     ("groups", "complete"),
     [
@@ -677,7 +697,7 @@ def _unreduced_rank(**fields: Any) -> VerbSummary:
 @pytest.mark.parametrize("result", [_unreduced_rank, _absolute_growth], ids=["rank", "growth"])
 @pytest.mark.parametrize(
     ("stated", "sums"),
-    [({"additive": True}, True), ({"additive": False}, False), ({}, False)],
+    [({"additive": True}, True), ({"additive": False}, False), ({"additive": None}, False)],
     ids=["stated-additive", "stated-not-additive", "unstated"],
 )
 def test_input_values_add_up_only_where_the_summary_says(

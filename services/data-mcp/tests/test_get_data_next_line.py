@@ -855,6 +855,33 @@ async def test_a_fault_building_the_line_leaves_the_call_answering_without_it(
     assert len(warnings) == 1 and warnings[0].levelno == logging.WARNING
 
 
+async def test_a_digest_that_cannot_render_starts_no_line_and_logs_no_failure(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def unusable(**_: object) -> str:
+        raise ValueError("unusable manifest")
+
+    manifest = _EVERY_PARTY["kinds"]["manifest"]
+    identity = manifest["definition"]["identity"]
+    stored = StoredDefinition(
+        spec_id=manifest["definition"]["spec_id"],
+        schema_version=1,
+        canonical_bytes=canonicalize(identity),
+    )
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/datasets":
+            return httpx2.Response(200, json=copy.deepcopy(dict(manifest)))
+        return httpx2.Response(404, json={})
+
+    monkeypatch.setattr(get_data_tool, "render_get_data_digest", unusable)
+    with caplog.at_level(logging.WARNING, logger=get_data_tool.logger.name):
+        result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
+
+    assert result.is_error
+    assert not [r for r in caplog.records if r.getMessage() == get_data_tool.NEXT_LINE_FAILED]
+
+
 async def test_a_frame_of_two_provenances_offers_no_sum_rank_or_growth(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

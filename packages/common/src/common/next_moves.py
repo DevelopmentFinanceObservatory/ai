@@ -158,7 +158,7 @@ class RoleFacts:
 
     column: str
     count: int | None
-    mixed_place_levels: bool | None = False
+    mixed_place_levels: bool | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -441,7 +441,7 @@ async def start_next_line(
         pending.started = time.monotonic()
         pending.wait_until = pending.started + wait_s
         try:
-            pending.exchange = _in_background(
+            pending.exchange = exchange = _in_background(
                 _jev_scores(
                     client or await _shared_client(),
                     key=key.get_secret_value(),
@@ -451,6 +451,7 @@ async def start_next_line(
                     connect=pending.connect,
                 )
             )
+            exchange.add_done_callback(pending._mark_finished)
         # The line is advice on a call that already succeeded, so any exception from
         # Jev gives tier one and reaches no caller.
         except Exception as exc:
@@ -481,7 +482,12 @@ class PendingLine:
     exchange: asyncio.Task[dict[str, float]] | None = None
     started: float | None = None
     wait_until: float | None = None
+    finished: float | None = None
     connect: _ConnectTimer = field(default_factory=_new_connect_timer)
+
+    def _mark_finished(self, _exchange: asyncio.Task[dict[str, float]]) -> None:
+        """Record when the exchange ended, whether or not its caller was waiting."""
+        self.finished = time.monotonic()
 
     async def line(self) -> str | None:
         """The line: Jev's order when its answer comes by the wait's end, else the
@@ -512,7 +518,10 @@ class PendingLine:
             else:
                 ordered = sorted(self.moves, key=lambda move: -scores[move.verb])
                 top_score = round(max(scores.values()), 3)
-            jev_ms = round((time.monotonic() - self.started) * 1000, 1)
+            # The exchange's own length, from its start to when it ended, cut at the end of
+            # the wait: a caller that renders late does not stretch it.
+            ended = min(self.finished or time.monotonic(), self.wait_until)
+            jev_ms = round((ended - self.started) * 1000, 1)
         fields: dict[str, object] = {
             "tool": self.tool,
             "goal_present": self.question is not None,
@@ -634,13 +643,16 @@ async def _jev_scores(
     timeout_s: float,
     connect: _ConnectTimer,
 ) -> dict[str, float]:
-    response = await client.post(
-        JEV_URL,
-        json=request,
-        headers={"Authorization": f"Bearer {key}", "User-Agent": _USER_AGENT},
-        timeout=timeout_s,
-        extensions={"trace": connect.trace},
-    )
+    # httpx's timeout restarts for each chunk read, so a trickling answer outlasts it;
+    # `asyncio.timeout` bounds the whole exchange.
+    async with asyncio.timeout(timeout_s):
+        response = await client.post(
+            JEV_URL,
+            json=request,
+            headers={"Authorization": f"Bearer {key}", "User-Agent": _USER_AGENT},
+            timeout=timeout_s,
+            extensions={"trace": connect.trace},
+        )
     response.raise_for_status()
     try:
         answers = response.json()["answers"]
