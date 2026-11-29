@@ -38,7 +38,9 @@ rank order, the head of each block.
 
 A `compare` or `sum_of` with `on` gives its result in the paired form
 (`dfo_analysis_engine.engine.paired.PairedResult`), which `PairedFacts` reads in
-place of the verb's own facts, chosen by the `on` its parameters state.
+place of the verb's own facts, chosen by the `on` its parameters state. It is
+bounded as the other results are: its cells are the `LIST_CAP` largest, and each
+list of what it leaves out holds its head, the first `NAMED_CAP` (`_paired_cut`).
 """
 
 from __future__ import annotations
@@ -389,40 +391,30 @@ class SumOfFacts(_BoundedFacts):
     left_out_count: int = Field(ge=0)
 
 
-def _shown(data: object, *, entries: str, count: str, magnitude: Callable[[Any], float]) -> object:
-    """`data`, a facts object as JSON, with its list `entries` cut to the entries a
-    digest shows (`capped`) and `count` set to the length of the whole list."""
-    if not isinstance(data, Mapping) or not isinstance(listed := data.get(entries), list):
-        return data
-    try:
-        shown = capped(listed, magnitude=magnitude)
-    except (KeyError, TypeError, ValueError) as exc:
-        raise ValueError(f"an entry of {entries} has no number to order it by") from exc
-    return {**data, entries: list(shown), count: len(listed)}
-
-
 class PairedCell(_Facts):
     """One paired member and period: both sides' values and the result's, `key`
     naming the member as the call's `data` side names it."""
 
-    key: KeyPairs
+    key: ReadKey
     time_period: str
     left_value: float
     right_value: float
-    value: float
+    value: ReadNumber
 
 
-class PairedFacts(_Facts):
+class PairedFacts(_BoundedFacts):
     """A `compare` or `sum_of` paired member by member with `on`. `value` is right
     minus left for a `compare` and left plus right for a `sum_of`. Each member a side
     holds and the other lacks is under that side's own column names; every other
     key is under the names of the `data_side`.
 
-    `cells` holds the cells a digest shows, the largest by magnitude (`capped`),
-    chosen from the summary's JSON before any is read into a model. `cell_count`
-    counts every cell, and `member_count` every paired member, those sharing no
-    period included. `left_entities` and `right_entities` are the entity columns
-    each side was narrowed to, as `CompareFacts` states them.
+    `cells` holds the cells a digest shows, the `LIST_CAP` largest by magnitude
+    (`capped`), and `cell_count` counts every cell. `member_count` counts every
+    paired member, those sharing no period included. Each list of what the result
+    leaves out holds its first `NAMED_CAP` entries beside its count; a one-sided
+    pair keeps every period it holds, since the digest names no period apart from
+    its pair. `left_entities` and `right_entities` are the entity columns each side
+    was narrowed to, as `CompareFacts` states them.
 
     dfo-apis refuses a pairing in which no member shares a period
     (`ComparisonPeriodsDisjointError`), so a result holds at least one cell and
@@ -449,32 +441,15 @@ class PairedFacts(_Facts):
     cell_count: int = Field(ge=0)
     member_count: int = Field(ge=0)
     left_unmatched_keys: tuple[KeyPairs, ...] = ()
+    left_unmatched_key_count: int = Field(ge=0)
     right_unmatched_keys: tuple[KeyPairs, ...] = ()
+    right_unmatched_key_count: int = Field(ge=0)
     keys_without_shared_period: tuple[KeyPairs, ...] = ()
+    key_without_shared_period_count: int = Field(ge=0)
     left_only_periods: tuple[KeyPeriods, ...] = ()
+    left_only_key_count: int = Field(ge=0)
     right_only_periods: tuple[KeyPeriods, ...] = ()
-
-    @model_validator(mode="before")
-    @classmethod
-    def _shown_cells(cls, data: object) -> object:
-        if not isinstance(data, Mapping):
-            return data
-        cells = data.get("cells")
-        keys = [
-            repr(cell.get("key"))
-            for cell in (cells if isinstance(cells, list) else ())
-            if isinstance(cell, Mapping) and "key" in cell
-        ]
-        if not isinstance(cells, list) or len(keys) != len(cells):
-            raise ValueError("a paired result states its cells as a list of keyed cells")
-        # Every paired member: those with a cell, and those sharing no period.
-        members = set(keys)
-        unshared = data.get("keys_without_shared_period")
-        unshared_count = len(unshared) if isinstance(unshared, list) else 0
-        data = {**data, "member_count": len(members) + unshared_count}
-        return _shown(
-            data, entries="cells", count="cell_count", magnitude=lambda cell: abs(cell["value"])
-        )
+    right_only_key_count: int = Field(ge=0)
 
 
 class PeriodShare(_Facts):
@@ -653,6 +628,14 @@ _CAPPED: Mapping[type[_BoundedFacts], _Capped] = {
     JoinFacts: (("matched_keys", "matched_key_count", LIST_CAP),),
     FilterFacts: (("kept_row_summaries", "kept_row_summary_count", LIST_CAP),),
     RankFacts: (),
+    PairedFacts: (
+        ("cells", "cell_count", LIST_CAP),
+        ("left_unmatched_keys", "left_unmatched_key_count", NAMED_CAP),
+        ("right_unmatched_keys", "right_unmatched_key_count", NAMED_CAP),
+        ("keys_without_shared_period", "key_without_shared_period_count", NAMED_CAP),
+        ("left_only_periods", "left_only_key_count", NAMED_CAP),
+        ("right_only_periods", "right_only_key_count", NAMED_CAP),
+    ),
 }
 
 
@@ -675,6 +658,8 @@ def _check_bounded(facts: _BoundedFacts) -> None:
         _check_shares(facts)
     if isinstance(facts, QuotientOfFacts):
         _check_quotients(facts)
+    if isinstance(facts, PairedFacts):
+        _check_paired(facts)
 
 
 def _check_one_sided(facts: ShareOfFacts | QuotientOfFacts) -> None:
@@ -747,6 +732,20 @@ def _check_quotients(facts: QuotientOfFacts) -> None:
     keys = {quotient.key for quotient in facts.period_quotients}
     if not len(keys) <= facts.key_count <= facts.period_quotient_count:
         raise ValueError("key_count does not fit the quotients")
+
+
+def _check_paired(facts: PairedFacts) -> None:
+    """Refuse a paired result unless `member_count` holds the members its shown cells
+    name and those sharing no period, and `cell_count` a cell of each member that
+    shares one."""
+    shown = len({cell.key for cell in facts.cells})
+    paired = facts.member_count - facts.key_without_shared_period_count
+    if paired < shown or facts.cell_count < paired:
+        raise ValueError(
+            f"{facts.member_count} paired member(s), {facts.key_without_shared_period_count} "
+            f"sharing no period, do not fit {facts.cell_count} cell(s) of which {shown} "
+            "member(s) are shown"
+        )
 
 
 type BlockRanks = Sequence[tuple[RankBlock, Sequence[EntityRank]]]
@@ -1125,6 +1124,28 @@ def _quotient_of_cut(result: Mapping[str, Any]) -> _Cut:
     )
 
 
+def _paired_cut(result: Mapping[str, Any]) -> _Cut:
+    """The `LIST_CAP` largest cells by magnitude, the first `NAMED_CAP` of each list of
+    what the pairing leaves out, and `member_count`: the members the cells name and
+    those sharing no period. Every cell's key is read, to count the members."""
+    name = "cells"
+    cells = _listed(result, name) or ()
+    for position in range(len(cells)):
+        if "key" not in _entry(cells, name, position):
+            raise _MalformedError((name, position, "key"), "a paired cell states its key", None)
+    keys = {_entry_key(cells, name, position, "key") for position in range(len(cells))}
+    unshared = _listed(result, "keys_without_shared_period") or ()
+    return _merged(
+        _field_cut(result, name, "cell_count", "value"),
+        _head(result, "left_unmatched_keys", "left_unmatched_key_count", NAMED_CAP),
+        _head(result, "right_unmatched_keys", "right_unmatched_key_count", NAMED_CAP),
+        _head(result, "keys_without_shared_period", "key_without_shared_period_count", NAMED_CAP),
+        _head(result, "left_only_periods", "left_only_key_count", NAMED_CAP),
+        _head(result, "right_only_periods", "right_only_key_count", NAMED_CAP),
+        _Cut(stated={"member_count": len(keys) + len(unshared)}),
+    )
+
+
 def _key_json(key: KeyPairs) -> list[list[str]]:
     return [list(pair) for pair in key]
 
@@ -1230,6 +1251,22 @@ def _rank_cut(result: Mapping[str, Any], *, partition_by: Sequence[str]) -> _Cut
     )
 
 
+# The kind of a `compare` or `sum_of` call whose parameters set `on`: its result is
+# `PairedFacts`, cut and checked under this kind in place of its verb.
+PAIRED = "paired"
+_PAIRED_VERBS = frozenset({"compare", "sum_of"})
+
+
+def _kind(summary: Mapping[str, Any]) -> str:
+    """The facts `summary`'s result is read as: `PAIRED` for a `compare` or `sum_of`
+    whose parameters set `on`, else its verb."""
+    verb = str(summary.get("verb"))
+    parameters = summary.get("parameters")
+    if verb in _PAIRED_VERBS and isinstance(parameters, Mapping) and parameters.get("on"):
+        return PAIRED
+    return verb
+
+
 _CUTS: Mapping[str, Callable[[Mapping[str, Any]], _Cut]] = {
     "aggregate": _aggregate_cut,
     "growth": _growth_cut,
@@ -1239,6 +1276,7 @@ _CUTS: Mapping[str, Callable[[Mapping[str, Any]], _Cut]] = {
     "quotient_of": _quotient_of_cut,
     "join": _join_cut,
     "filter": _filter_cut,
+    PAIRED: _paired_cut,
 }
 
 # The fields only a bounded result states, by verb: a full result stating one is
@@ -1273,6 +1311,15 @@ _BOUNDED_ONLY: Mapping[str, tuple[str, ...]] = {
     "join": ("matched_key_count",),
     "filter": ("kept_row_summary_count",),
     "rank": ("entity_rank_count", "kept_rank_count", "rank_blocks"),
+    PAIRED: (
+        "cell_count",
+        "member_count",
+        "left_unmatched_key_count",
+        "right_unmatched_key_count",
+        "key_without_shared_period_count",
+        "left_only_key_count",
+        "right_only_key_count",
+    ),
 }
 
 
@@ -1317,20 +1364,21 @@ def reduce_raw(summary: Mapping[str, Any]) -> Mapping[str, Any]:
             full result states a field only a bounded one states, or a field a cut
             reads is malformed.
     """
-    verb = str(summary.get("verb"))
-    if summary.get(LIST_CAP_STAMP) is not None or verb not in _BOUNDED_ONLY:
+    kind = _kind(summary)
+    if summary.get(LIST_CAP_STAMP) is not None or kind not in _BOUNDED_ONLY:
         return summary
-    return _reduced(summary, verb=verb, partition_by=_ranked_within(_parameters(summary, verb)))
+    return _reduced(summary, kind=kind, partition_by=_ranked_within(_parameters(summary, kind)))
 
 
 def _reduced(
-    summary: Mapping[str, Any], *, verb: str, partition_by: tuple[str, ...]
+    summary: Mapping[str, Any], *, kind: str, partition_by: tuple[str, ...]
 ) -> Mapping[str, Any]:
-    """`reduce_raw`'s summary, for a call of `verb` ranked within `partition_by`."""
+    """`reduce_raw`'s summary, for a call of `kind` (`_kind`) ranked within
+    `partition_by`."""
     result = summary.get("result")
     if summary.get(LIST_CAP_STAMP) is not None or not isinstance(result, Mapping):
         return summary
-    if stated := [name for name in _BOUNDED_ONLY[verb] if name in result]:
+    if stated := [name for name in _BOUNDED_ONLY[kind] if name in result]:
         raise _refusal(
             ("result", stated[0]),
             f"a summary with no {LIST_CAP_STAMP} states the full result, which has no {stated[0]}",
@@ -1338,7 +1386,7 @@ def _reduced(
         )
     try:
         cut = (
-            _rank_cut(result, partition_by=partition_by) if verb == "rank" else _CUTS[verb](result)
+            _rank_cut(result, partition_by=partition_by) if kind == "rank" else _CUTS[kind](result)
         )
     except _MalformedError as exc:
         raise _refusal(("result", *exc.loc), exc.message, exc.value) from None
@@ -1355,32 +1403,30 @@ def _validated_call(summary: Mapping[str, Any]) -> _Call:
         KeyError: `summary` names a verb with no facts model.
     """
     verb = str(summary.get("verb"))
-    if verb not in _CALL_BY_VERB:
+    if verb not in FACTS_BY_VERB:
         raise KeyError(verb)
-    parameters = _parameters(summary, verb)
+    kind = _kind(summary)
+    parameters = _parameters(summary, kind)
     partition_by = _ranked_within(parameters)
-    bounded = _reduced(summary, verb=verb, partition_by=partition_by)
+    bounded = _reduced(summary, kind=kind, partition_by=partition_by)
     if (stamp := bounded.get(LIST_CAP_STAMP)) is not None and stamp != LIST_CAP:
         raise _refusal(
             (LIST_CAP_STAMP,), f"the summary's {LIST_CAP_STAMP} is not {LIST_CAP}", stamp
         )
-    raw = summary.get("parameters", {})
-    if verb in _PAIRED_VERBS and isinstance(raw, Mapping) and raw.get("on"):
-        return _PAIRED_CALL.model_validate({"result": bounded.get("result"), "parameters": raw})
-    return _CALL_BY_VERB[verb].model_validate(
+    return _CALL_BY_KIND[kind].model_validate(
         {"result": bounded.get("result"), "parameters": parameters},
         context={_PARTITION_BY: partition_by},
     )
 
 
-def _parameters(summary: Mapping[str, Any], verb: str) -> _Facts:
-    """`summary`'s parameters checked against those `verb`'s digest reads, checked
-    before any cut reads them, an error placed under `parameters`.
+def _parameters(summary: Mapping[str, Any], kind: str) -> _Facts:
+    """`summary`'s parameters checked against those its `kind`'s digest reads
+    (`_kind`), checked before any cut reads them, an error placed under `parameters`.
 
     Raises:
         pydantic.ValidationError: They do not fit.
     """
-    checked = _PARAMETERS_CALL_BY_VERB[verb].model_validate(
+    checked = _PARAMETERS_CALL_BY_KIND[kind].model_validate(
         {"parameters": summary.get("parameters", {})}
     )
     return checked.parameters
@@ -1410,16 +1456,24 @@ class FilterParameters(_Facts):
     predicates: tuple[Any, ...] = ()
 
 
+class PairedParameters(_Facts):
+    """The canonical `on` of a paired call: each `data`-side column to the other
+    side's column holding the same entities."""
+
+    on: dict[str, str] = Field(min_length=1)
+
+
 class _NoParameters(_Facts):
     pass
 
 
-# The canonical op-spec parameters a verb's digest reads.
-_PARAMETERS_BY_VERB: Mapping[str, type[_Facts]] = {
+# The canonical op-spec parameters each kind's digest reads (`_kind`).
+_PARAMETERS_BY_KIND: Mapping[str, type[_Facts]] = {
     "aggregate": AggregateParameters,
     "growth": GrowthParameters,
     "rank": RankParameters,
     "filter": FilterParameters,
+    PAIRED: PairedParameters,
 }
 
 FACTS_BY_VERB: Mapping[str, type[ResultFacts]] = {
@@ -1450,41 +1504,27 @@ class _ParametersCall(_Facts):
     parameters: Any
 
 
-_PARAMETERS_CALL_BY_VERB: Mapping[str, type[_ParametersCall]] = {
-    verb: create_model(
+# The facts model of each kind (`_kind`): a verb's, and `PairedFacts`.
+_FACTS_BY_KIND: Mapping[str, type[ResultFacts]] = {**FACTS_BY_VERB, PAIRED: PairedFacts}
+
+_PARAMETERS_CALL_BY_KIND: Mapping[str, type[_ParametersCall]] = {
+    kind: create_model(
         f"{facts.__name__}ParametersCall",
         __base__=_ParametersCall,
-        parameters=(_PARAMETERS_BY_VERB.get(verb, _NoParameters), ...),
+        parameters=(_PARAMETERS_BY_KIND.get(kind, _NoParameters), ...),
     )
-    for verb, facts in FACTS_BY_VERB.items()
+    for kind, facts in _FACTS_BY_KIND.items()
 }
 
-_CALL_BY_VERB: Mapping[str, type[_Call]] = {
-    verb: create_model(
+_CALL_BY_KIND: Mapping[str, type[_Call]] = {
+    kind: create_model(
         f"{facts.__name__}Call",
         __base__=_Call,
         result=(facts, ...),
-        parameters=(_PARAMETERS_BY_VERB.get(verb, _NoParameters), ...),
+        parameters=(_PARAMETERS_BY_KIND.get(kind, _NoParameters), ...),
     )
-    for verb, facts in FACTS_BY_VERB.items()
+    for kind, facts in _FACTS_BY_KIND.items()
 }
-
-
-class PairedParameters(_Facts):
-    """The canonical `on` of a paired call: each `data`-side column to the other
-    side's column holding the same entities."""
-
-    on: dict[str, str] = Field(min_length=1)
-
-
-# The verbs whose result is `PairedFacts` when their parameters set `on`.
-_PAIRED_VERBS = frozenset({"compare", "sum_of"})
-_PAIRED_CALL = create_model(
-    "PairedFactsCall",
-    __base__=_Call,
-    result=(PairedFacts, ...),
-    parameters=(PairedParameters, ...),
-)
 
 
 class ResolvedPeriod(BaseModel):

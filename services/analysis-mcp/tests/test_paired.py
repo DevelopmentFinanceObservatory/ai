@@ -323,35 +323,40 @@ def test_a_paired_summary_reads_only_the_cells_its_digest_shows() -> None:
     [
         pytest.param(
             lambda result: {k: v for k, v in result.items() if k != "cells"},
-            ("value_error", ()),
+            ("missing", ("result", "cells")),
             id="no-cells",
         ),
         pytest.param(
-            lambda result: {**result, "cells": "absent"}, ("value_error", ()), id="cells-not-a-list"
+            lambda result: {**result, "cells": "absent"},
+            ("malformed_summary", ("result", "cells")),
+            id="cells-not-a-list",
         ),
         pytest.param(
             lambda result: {**result, "cells": [{"value": 1.0}]},
-            ("value_error", ()),
+            ("malformed_summary", ("result", "cells", 0, "key")),
             id="cell-without-key",
         ),
         pytest.param(
-            lambda result: {**result, "cells": []}, ("too_short", ("cells",)), id="empty-cells"
+            lambda result: {**result, "cells": []},
+            ("too_short", ("result", "cells")),
+            id="empty-cells",
         ),
         pytest.param(
             lambda result: {**result, "intersected_periods": []},
-            ("too_short", ("intersected_periods",)),
+            ("too_short", ("result", "intersected_periods")),
             id="no-shared-period",
         ),
     ],
 )
 def test_a_paired_result_with_no_cells_to_show_does_not_parse(
-    change: Callable[[dict[str, Any]], dict[str, Any]], error: tuple[str, tuple[str, ...]]
+    change: Callable[[dict[str, Any]], dict[str, Any]], error: tuple[str, tuple[str | int, ...]]
 ) -> None:
     """dfo-apis refuses a pairing no member shares a period in, so a result
     holding no cell or no shared period is not one it gives."""
-    result = change(recorded_summary("compare", members=1)["result"])
+    summary = recorded_summary("compare", members=1)
+    summary["result"] = change(summary["result"])
 
     with pytest.raises(ValidationError) as raised:
-        PairedFacts.model_validate(result)
+        VerbSummary.parse(summary)
 
     assert [(e["type"], e["loc"]) for e in raised.value.errors()] == [error]

@@ -1444,19 +1444,36 @@ def _paired_left_out_lines(result: PairedFacts, *, on: Mapping[str, str]) -> lis
         return tuple((on.get(column, column), value) for column, value in key), periods
 
     dropped = (
-        ("of the left side with no partner", result.left_unmatched_keys),
-        ("of the right side with no partner", result.right_unmatched_keys),
-        ("paired but sharing no period", result.keys_without_shared_period),
+        (
+            "of the left side with no partner",
+            result.left_unmatched_keys,
+            result.left_unmatched_key_count,
+        ),
+        (
+            "of the right side with no partner",
+            result.right_unmatched_keys,
+            result.right_unmatched_key_count,
+        ),
+        (
+            "paired but sharing no period",
+            result.keys_without_shared_period,
+            result.key_without_shared_period_count,
+        ),
     )
-    named = [f"{len(keys)} {why} ({_keys_named(keys)})" for why, keys in dropped if keys]
+    named = [
+        f"{count} {why} ({_named(keys, _key_text, total=count)})"
+        for why, keys, count in dropped
+        if count
+    ]
     lines = [f"members left out: {'; '.join(named)}"] if named else []
     one_sided = [
-        f"only the {side} reports {_named([own(side, pair) for pair in by_key], _pair_text)}"
-        for side, by_key in (
-            ("left", result.left_only_periods),
-            ("right", result.right_only_periods),
+        f"only the {side} reports "
+        f"{_named([own(side, pair) for pair in by_key], _pair_text, total=count)}"
+        for side, by_key, count in (
+            ("left", result.left_only_periods, result.left_only_key_count),
+            ("right", result.right_only_periods, result.right_only_key_count),
         )
-        if by_key
+        if count
     ]
     if one_sided:
         lines.append(f"pairs left out: {'; '.join(one_sided)}")
@@ -1464,7 +1481,7 @@ def _paired_left_out_lines(result: PairedFacts, *, on: Mapping[str, str]) -> lis
 
 
 # The exclusion reasons whose records `_paired_left_out_lines` states: it names each
-# list's first `_LEFT_OUT_NAME_CAP` members and how many there are, and the exclusions
+# list's first `NAMED_CAP` members and how many there are, and the exclusions
 # block would name the same first members (`_EXCLUSION_ENTITY_NAME_CAP`). Every member
 # stays in the result's structured `exclusions`.
 _PAIRED_LEFT_OUT_REASONS = frozenset({"unmatched_key", "period_unmatched"})
@@ -1494,7 +1511,7 @@ def render_paired_digest(
     the shown cells are bounded however many members and periods pair.
     """
     compare = verb == "compare"
-    shown = capped(result.cells, magnitude=lambda cell: cell.value)
+    shown = result.cells
     grouped: dict[KeyPairs, list[PairedCell]] = {}
     for cell in shown:
         grouped.setdefault(cell.key, []).append(cell)
