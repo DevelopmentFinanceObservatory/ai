@@ -1,8 +1,9 @@
 """The move facts dfo-apis states over a frame, as far as the `Next:` line reads them.
 
 dfo-apis states `move_facts` (`dfo_analysis_engine.engine.move_facts.MoveFacts`) on a
-mint manifest and on an analysis verb summary. The line reads one of them,
-`periods.complete_through`: the last period before the first one the frame serves
+mint manifest and on an analysis verb summary. The line reads two of them:
+`additive_across_entities`, for a verb result whose values its parameters do not settle
+(`analysis_mcp.output_shape`), and `periods.complete_through`: the last period before the first one the frame serves
 partly reported or projected, its last period when it serves none, and `None` when its
 first period is partial or its version states no partial periods. `get_data`
 (`data_mcp.frame_facts`) and the analysis verbs (`analysis_mcp.output_shape`) end a
@@ -62,11 +63,13 @@ class MovePeriods(BaseModel):
 
 
 class MoveFacts(BaseModel):
-    """The move facts over a frame that its `Next:` line reads."""
+    """The move facts over a frame that its `Next:` line reads. `additive_across_entities`
+    is whether a sum over the frame's entities is a total, `None` where no source says."""
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     periods: MovePeriods
+    additive_across_entities: bool | None = None
 
 
 def complete_years(

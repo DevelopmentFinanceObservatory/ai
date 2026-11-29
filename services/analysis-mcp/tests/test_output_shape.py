@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, get_args
@@ -42,10 +43,13 @@ def _summary(
     time: dict[str, Any] | None = None,
     stat_vars: int = 1,
     complete_through: str | None = _ALL_COMPLETE,
+    additive: bool | None = None,
 ) -> VerbSummary:
-    """A summary of `verb`, with move facts stating `complete_through`, or none when it
-    is `None`, as a dfo-apis without move facts answers."""
-    move_facts = {} if complete_through is None else {"move_facts": _move_facts(complete_through)}
+    """A summary of `verb`, with move facts stating `complete_through` and `additive`, or
+    none when `complete_through` is `None`, as a dfo-apis without move facts answers."""
+    move_facts = (
+        {} if complete_through is None else {"move_facts": _move_facts(complete_through, additive)}
+    )
     return VerbSummary.parse(
         {
             **move_facts,
@@ -65,10 +69,11 @@ def _summary(
     )
 
 
-def _move_facts(complete_through: str | None) -> dict[str, Any]:
+def _move_facts(complete_through: str | None, additive: bool | None = None) -> dict[str, Any]:
     """Move facts as dfo-apis states them, with the periods' other fields beside."""
     return {
         "rows": 4,
+        "additive_across_entities": additive,
         "periods": {
             "count": 2,
             "first": "2020",
@@ -596,6 +601,55 @@ def test_only_summed_values_offer_an_aggregate_or_share_of_them(
     for summary in (aggregate, rank):
         verbs = {move.verb for move in valid_moves(output_shape(summary))}
         assert ("aggregate" in verbs, "share_of" in verbs) == (sums, sums)
+
+
+def _absolute_growth(**fields: Any) -> VerbSummary:
+    return _summary(
+        "growth",
+        {
+            "resolved_unit": _USD,
+            "entity_growths": [
+                {"entity_key": [["donor", donor]], "value_start": 1, "value_end": 2}
+                | {"growth_rate": 1.0}
+                for donor in ("a", "b")
+            ],
+            "change": "absolute",
+        },
+        rows=2,
+        role_keys=("donor",),
+        time=_SPAN,
+        **fields,
+    )
+
+
+def _unreduced_rank(**fields: Any) -> VerbSummary:
+    return _summary(
+        "rank",
+        _rank(
+            False,
+            [_entry_rank(d, i, "2021") for i, d in enumerate(("a", "b"))],
+            ["2021"],
+            aggregation=None,
+        ),
+        rows=2,
+        role_keys=("donor",),
+        **fields,
+    )
+
+
+@pytest.mark.parametrize("result", [_unreduced_rank, _absolute_growth], ids=["rank", "growth"])
+@pytest.mark.parametrize(
+    ("stated", "sums"),
+    [({"additive": True}, True), ({"additive": False}, False), ({}, False)],
+    ids=["stated-additive", "stated-not-additive", "unstated"],
+)
+def test_input_values_add_up_only_where_the_summary_says(
+    result: Callable[..., VerbSummary], stated: dict[str, Any], sums: bool
+) -> None:
+    # A rank with no aggregation keeps its input's values, and an absolute growth
+    # differences them, so a mean ranked or grown is no total.
+    verbs = {move.verb for move in valid_moves(output_shape(result(**stated)))}
+    assert ("aggregate" in verbs, "share_of" in verbs) == (sums, sums)
 
 
 def test_share_and_ratio_results_are_dimensionless() -> None:

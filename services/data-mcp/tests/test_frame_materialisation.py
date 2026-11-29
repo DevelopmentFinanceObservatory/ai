@@ -735,7 +735,7 @@ async def test_a_slow_facts_read_leaves_a_cache_hit_a_hit(
     def slow(table: pa.Table) -> frame_materialisation.TableFacts:
         released.wait(1.0)
         return frame_materialisation.TableFacts(
-            pooling_refused={}, calendar_years=True, facets_uniform=True
+            pooling_refused={}, calendar_years=True, facets_uniform=True, period_count=1
         )
 
     monkeypatch.setattr(frame_materialisation, "table_facts", slow)
@@ -1039,6 +1039,50 @@ async def test_the_fetched_artifact_is_the_one_whose_rendering_the_mint_requeste
         stat_var_count=1,
         artifact_digest=digests[requested_at],
     )
+
+
+async def test_a_fetched_frame_reads_its_facts_only_inside_the_mint_record_reserve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fetch that leaves 0.1 s beyond the mint record write's reserve cuts the facts
+    read to that, under `TABLE_FACTS_BUDGET_S`, and the record is still written."""
+    clock = _FakeClock()
+    blobs = _bytes_by_digest(2)
+    digests = list(blobs)
+    deadline = CallDeadline.after(30.0, clock=clock)
+    released = threading.Event()
+    read = frame_materialisation.table_facts
+
+    async def fetch_to_the_reserve(*, artifact_digest: str, **_: Any) -> bytes:
+        clock.now = 30.0 - frame_materialisation._AFTER_WRITE_RESERVE_S - 0.1
+        return blobs[artifact_digest]
+
+    def slow(table: pa.Table) -> frame_materialisation.TableFacts:
+        # Inside `TABLE_FACTS_BUDGET_S`, past what the deadline leaves.
+        released.wait(0.3)
+        return read(table)
+
+    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fetch_to_the_reserve)
+    set_frame_store(InMemoryMaterialisationStore())
+    monkeypatch.setattr(frame_materialisation, "table_facts", slow)
+    try:
+        outcome = await materialise_and_register(
+            options=_TYPED_OPTIONS,
+            manifest=_manifest(
+                renderings=dict(zip(digests, [_OPTIONS, _TYPED_OPTIONS], strict=True))
+            ),
+            settings=_settings(),
+            writer="tester",
+            deadline=deadline,
+            read_table_facts=True,
+        )
+    finally:
+        released.set()
+
+    assert outcome.status == "registered"
+    assert outcome.table_facts is frame_materialisation.UNREAD_TABLE_FACTS
+    assert outcome.frame_ref is not None
+    assert await get_frame_store().get_mint_record(outcome.frame_ref) is not None
 
 
 @pytest.mark.parametrize("deadline_s", [None, 4.0], ids=["no-deadline", "under-the-fetch-floor"])

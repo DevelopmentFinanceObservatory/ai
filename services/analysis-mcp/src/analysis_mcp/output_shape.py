@@ -24,7 +24,9 @@ period is partial, states no year, and its line offers no `rank` or `growth` cal
 rebuild it.
 
 An `aggregate` or `rank` result adds up across rows only under `aggregation="sum"`, so
-a mean, minimum or maximum offers no `aggregate` or `share_of` of it.
+a mean, minimum or maximum offers no `aggregate` or `share_of` of it. A `rank` with no
+`aggregation` and a `growth` keep or difference their input's values, which add up only
+where the summary's `move_facts.additive_across_entities` says so.
 
 Whether a role's places mix levels (`place_levels_mixed`) comes from the frame's columns
 alone (`common.place_type.pooling_refused_by_columns`): a flow party role without its
@@ -166,11 +168,19 @@ def _composed(unit: UnitCell | None) -> bool:
     return isinstance(unit, ComposedUnit)
 
 
-def _adds_up(aggregation: object) -> bool:
+def _adds_up(aggregation: object, summary: VerbSummary) -> bool | None:
     """Whether values reduced by `aggregation` add up across rows: a sum's do, and a
-    mean's, a minimum's or a maximum's do not. A rank with no `aggregation` keeps its
-    input's values, which count as adding up, as a `filter`'s kept values do."""
-    return aggregation is None or aggregation == "sum"
+    mean's, a minimum's or a maximum's do not. With no `aggregation` the values are the
+    input's, which add up only where the summary says so (`_stated_additive`)."""
+    if aggregation is None:
+        return _stated_additive(summary)
+    return aggregation == "sum"
+
+
+def _stated_additive(summary: VerbSummary) -> bool | None:
+    """Whether the summary's move facts say the result's values add up across
+    entities, `None` where they say nothing."""
+    return summary.move_facts.additive_across_entities if summary.move_facts else None
 
 
 def _with_time(entries: Sequence[KeyPairs], periods: Sequence[str]) -> list[KeyPairs]:
@@ -193,7 +203,7 @@ def _aggregate(base: _Shape, result: AggregateFacts) -> FrameFacts:
         unit_count=1,
         composed_unit=_composed(result.resolved_unit),
         dimensionless=_percent(result.resolved_unit),
-        additive=_adds_up(base.summary.parameters.get("aggregation")),
+        additive=_adds_up(base.summary.parameters.get("aggregation"), base.summary),
         facets_uniform=True,
         ordinal=False,
     )
@@ -209,6 +219,8 @@ def _growth(base: _Shape, result: GrowthFacts) -> FrameFacts:
         unit_count=1,
         composed_unit=composed,
         dimensionless=result.change == "relative" or _percent(result.resolved_unit),
+        # A change between periods adds up only as its input's values do.
+        additive=_stated_additive(base.summary),
         facets_uniform=True,
         ordinal=False,
     )
@@ -232,7 +244,7 @@ def _rank(base: _Shape, result: RankFacts) -> FrameFacts:
         # A limited per-period rank keeps the measured values and writes no marker.
         ordinal=result.per_period and result.limit is None,
         dimensionless=_percent(result.resolved_unit),
-        additive=_adds_up(result.aggregation),
+        additive=_adds_up(result.aggregation, base.summary),
         facets_uniform=True,
     )
     # Over one period, the only complete `rank` ranks the ranked role on that period,

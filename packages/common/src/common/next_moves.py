@@ -36,7 +36,7 @@ import json
 import logging
 import math
 import time
-from collections.abc import AsyncGenerator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
 from typing import Literal
@@ -66,6 +66,11 @@ JEV_TIMEOUT_S = 0.4
 # shorter than this mostly ends in a timeout, and the line skips Jev.
 JEV_MIN_WAIT_S = 0.2
 JEV_URL = "https://api.typesafe.ai/v1/systemone"
+# How long one Jev exchange may run, connection setup included. The line waits at most
+# `JEV_TIMEOUT_S` for the answer; an exchange it stops waiting for runs on to this
+# limit, so a cold call's new connection lands in the pool for the next call. Cancelling
+# the exchange instead closes the connection, since the answer is still owed on it.
+JEV_EXCHANGE_LIMIT_S = 5.0
 # How long an idle connection to Jev stays open. Public traffic can leave minutes between
 # calls, and a new connection's TCP and TLS handshakes spend much of `JEV_TIMEOUT_S`.
 JEV_KEEPALIVE_S = 120.0
@@ -359,7 +364,8 @@ async def next_line(
         client: The client Jev is called through; the process's shared one when
             `None`.
         settings: Where the Jev key comes from; `jev_settings()` when `None`.
-        timeout_s: How long Jev may take, request and answer together.
+        timeout_s: How long the line waits for Jev's answer. The exchange itself runs
+            on to `JEV_EXCHANGE_LIMIT_S`, so its connection stays pooled.
         deadline: The call's deadline. Jev waits at most what it leaves, and is not
             asked when that is under `JEV_MIN_WAIT_S`. `None` for a call with none.
 
@@ -388,15 +394,17 @@ async def next_line(
     else:
         started = time.monotonic()
         try:
-            async with asyncio.timeout(wait_s):
-                scores = await _jev_scores(
+            exchange = _in_background(
+                _jev_scores(
                     client or await _shared_client(),
                     key=key.get_secret_value(),
                     request=jev_request(moves, question=question, body=body),
                     verbs=[move.verb for move in moves],
-                    timeout_s=wait_s,
+                    timeout_s=JEV_EXCHANGE_LIMIT_S,
                     connect=connect,
                 )
+            )
+            scores = await _answer_within(exchange, wait_s)
         except (TimeoutError, httpx2.TimeoutException):
             fallback = "timeout"
         except _MalformedAnswerError:
@@ -493,6 +501,35 @@ class _ConnectTimer:
 
 class _MalformedAnswerError(Exception):
     """Jev answered without a score for every move."""
+
+
+# The Jev exchanges the line stopped waiting for, held so none is collected mid-flight.
+_exchanges: set[asyncio.Task[dict[str, float]]] = set()
+
+
+def _in_background(
+    exchange: Coroutine[object, object, dict[str, float]],
+) -> asyncio.Task[dict[str, float]]:
+    """`exchange` as a task that runs to its end whether or not its caller waits."""
+    task = asyncio.ensure_future(exchange)
+    _exchanges.add(task)
+    task.add_done_callback(_settled)
+    return task
+
+
+async def _answer_within(
+    exchange: asyncio.Task[dict[str, float]], wait_s: float
+) -> dict[str, float]:
+    """`exchange`'s scores, or `TimeoutError` after `wait_s`, leaving it running."""
+    async with asyncio.timeout(wait_s):
+        return await asyncio.shield(exchange)
+
+
+def _settled(task: asyncio.Task[dict[str, float]]) -> None:
+    """Drop a finished exchange, marking an outcome no caller read as read."""
+    _exchanges.discard(task)
+    if not task.cancelled():
+        task.exception()
 
 
 async def _jev_scores(

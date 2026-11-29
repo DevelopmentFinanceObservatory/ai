@@ -1,6 +1,7 @@
 """`common.next_moves`: which moves a frame admits, how the `Next:` line renders them,
 and how Jev's order replaces the tier-one order or falls back to it. Jev is reached
-through `httpx2.MockTransport` only."""
+through `httpx2.MockTransport`, or a local server where a test needs real
+connections."""
 
 from __future__ import annotations
 
@@ -8,6 +9,7 @@ import asyncio
 import gc
 import json
 import logging
+import re
 import threading
 import weakref
 from collections.abc import Callable
@@ -22,6 +24,7 @@ from common.logging import JSON_FIELDS
 from common.materialisation import FrameRef
 from common.next_moves import (
     GOAL_MAX_CHARS,
+    JEV_EXCHANGE_LIMIT_S,
     JEV_KEEPALIVE_S,
     JEV_MIN_WAIT_S,
     JEV_MODEL,
@@ -641,14 +644,23 @@ async def test_tier_one_without_calling_jev(
     ids=["no-deadline", "deadline-far", "deadline-near"],
 )
 async def test_jev_waits_at_most_what_the_deadline_leaves(
-    deadline: CallDeadline | None, wait_s: float
+    monkeypatch: pytest.MonkeyPatch, deadline: CallDeadline | None, wait_s: float
 ) -> None:
+    # The line waits for the answer as long as the deadline leaves. The exchange runs
+    # on to `JEV_EXCHANGE_LIMIT_S`, so a connection it opens stays pooled.
     timeouts: list[dict[str, float]] = []
+    waits: list[float] = []
+    answer_within = next_moves._answer_within
+
+    async def waiting(exchange: Any, wait: float) -> dict[str, float]:
+        waits.append(wait)
+        return await answer_within(exchange, wait)
 
     def answer(request: httpx2.Request) -> httpx2.Response:
         timeouts.append(request.extensions["timeout"])
         return scored({})(json.loads(request.content))
 
+    monkeypatch.setattr(next_moves, "_answer_within", waiting)
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(answer))
     await next_line(
         MOVES,
@@ -660,7 +672,8 @@ async def test_jev_waits_at_most_what_the_deadline_leaves(
         deadline=deadline,
     )
 
-    assert [set(timeout.values()) for timeout in timeouts] == [{wait_s}]
+    assert waits == [pytest.approx(wait_s, abs=0.01)]
+    assert [set(timeout.values()) for timeout in timeouts] == [{JEV_EXCHANGE_LIMIT_S}]
 
 
 def test_join_is_offered_nowhere() -> None:
@@ -743,6 +756,48 @@ async def test_the_shared_client_keeps_idle_connections_and_closes() -> None:
     assert client.is_closed
     assert await next_moves._shared_client() is not client
     await next_moves.aclose_jev_client()
+
+
+async def test_a_call_that_stops_waiting_leaves_its_connection_for_the_next(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A first answer slower than the wait gives tier one, its exchange runs on, and the
+    next call reuses the connection it opened."""
+    connections = 0
+    answers = 0
+
+    async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        nonlocal connections, answers
+        connections += 1
+        while head := await reader.readuntil(b"\r\n\r\n"):
+            length = int(re.search(rb"content-length: (\d+)", head.lower())[1])
+            questions = json.loads(await reader.readexactly(length))["questions"]
+            answers += 1
+            if answers == 1:
+                await asyncio.sleep(JEV_TIMEOUT_S + 0.2)
+            body = json.dumps({"answers": {verb: {"noul": 0.5} for verb in questions}})
+            writer.write(f"HTTP/1.1 200 OK\r\ncontent-length: {len(body)}\r\n\r\n{body}".encode())
+            await writer.drain()
+
+    server = await asyncio.start_server(answer, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    monkeypatch.setattr(next_moves, "JEV_URL", f"http://127.0.0.1:{port}/v1/systemone")
+    async with httpx2.AsyncClient() as client:
+        with caplog.at_level(logging.INFO, logger="common.next_moves"):
+            for _ in range(2):
+                await next_line(
+                    MOVES, goal="top donors", body=BODY, tool="rank", client=client, settings=KEY
+                )
+                await asyncio.gather(*next_moves._exchanges)
+    server.close()
+
+    tiers = [
+        (getattr(r, JSON_FIELDS)["tier"], getattr(r, JSON_FIELDS)["fallback"])
+        for r in caplog.records
+        if r.getMessage() == NEXT_LINE_LOG
+    ]
+    assert tiers == [(1, "timeout"), (2, None)]
+    assert (connections, answers) == (1, 2)
 
 
 def test_a_closed_loop_lets_its_client_go() -> None:

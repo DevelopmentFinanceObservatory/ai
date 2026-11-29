@@ -342,6 +342,7 @@ _FACTS = TableFacts(
     },
     calendar_years=True,
     facets_uniform=True,
+    period_count=2,
 )
 
 
@@ -654,6 +655,31 @@ async def test_a_sub_annual_frame_names_no_year(monkeypatch: pytest.MonkeyPatch)
     line = await _line_of(monkeypatch, manifest, monthly)
 
     assert "rank(" not in line and "window_" not in line
+
+
+@pytest.mark.parametrize(
+    ("cells", "across_periods"),
+    [(["2015/2022"], False), (["2015-03", "2015-06"], True), (["2015", "2016"], True)],
+    ids=["one-span", "two-months", "two-years"],
+)
+async def test_the_period_count_is_the_frames_distinct_periods(
+    monkeypatch: pytest.MonkeyPatch, cells: list[str], across_periods: bool
+) -> None:
+    # One provider and one recipient, so only several periods give an aggregate or a
+    # compare. The manifest counts the eight years 2015 to 2022 whatever the cells hold.
+    manifest, frame = _every_party_over(list(range(2015, 2023)), provider="country/AUT")
+    table = pq.read_table(io.BytesIO(frame))
+    one = table.filter(pc.equal(table.column("financingRecipient"), "country/KEN"))
+    rows = pa.concat_tables([one.slice(0, 1)] * len(cells))
+    column = rows.schema.get_field_index("time_period")
+    rows = rows.set_column(column, "time_period", pa.array(cells))
+    for dimension in manifest["coverage"]["dimensions"]:
+        if dimension["label"] == "financingRecipient":
+            dimension["count"] = 1
+
+    line = await _line_of(monkeypatch, manifest, _parquet(rows))
+
+    assert ("aggregate" in line, "compare" in line) == (across_periods, across_periods)
 
 
 async def test_a_degraded_frame_gets_no_next_line(monkeypatch: pytest.MonkeyPatch) -> None:

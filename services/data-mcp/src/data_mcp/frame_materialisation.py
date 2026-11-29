@@ -281,6 +281,8 @@ class TableFacts:
         pooling_refused: `pooling_refused_by_role`'s verdict for each typed role.
         calendar_years: Whether every `time_period` cell is a calendar year, such as
             `2024`.
+        period_count: How many distinct `time_period` cells the rows hold, whatever
+            their grain, or `None` when the column is missing or holds a null.
         facets_uniform: Whether the rows hold at most one provenance and one
             measurementMethod, as the engine's `facet_heterogeneous` check reads the
             frame, or `None` when a facet column is missing.
@@ -289,11 +291,14 @@ class TableFacts:
     pooling_refused: Mapping[str, bool]
     calendar_years: bool
     facets_uniform: bool | None
+    period_count: int | None
 
 
 # The facts of a frame whose cells were not read in time: no typed role's verdict, no
 # calendar years and no facet verdict, so the line leaves out every move they guard.
-UNREAD_TABLE_FACTS = TableFacts(pooling_refused={}, calendar_years=False, facets_uniform=None)
+UNREAD_TABLE_FACTS = TableFacts(
+    pooling_refused={}, calendar_years=False, facets_uniform=None, period_count=None
+)
 
 
 async def materialise_and_register(
@@ -945,7 +950,11 @@ async def _parse_and_register(
             attempts=1,
             refusal=ToolRefusal.over_ceiling(detail=exc.reason, ceiling_kind="rows"),
         )
-    facts = await _read_table_facts(frame, ref=ref, claim=claim) if read_table_facts else None
+    facts = (
+        await _read_table_facts(frame, ref=ref, claim=claim, deadline=write_deadline)
+        if read_table_facts
+        else None
+    )
     return _read_outcome(frame, ref=ref, attempts=1, table_facts=facts)
 
 
@@ -974,15 +983,24 @@ def _read_outcome(
     )
 
 
-async def _read_table_facts(frame: Frame, *, ref: FrameRef, claim: RowClaim) -> TableFacts | None:
+async def _read_table_facts(
+    frame: Frame, *, ref: FrameRef, claim: RowClaim, deadline: CallDeadline | None = None
+) -> TableFacts | None:
     """`frame`'s `TableFacts` (`_table_facts_or_none`), read in a worker thread so the
     event loop keeps serving other calls. `claim` holds the frame's rows until that
     thread ends, even when the call is cancelled first.
 
-    A read past `TABLE_FACTS_BUDGET_S` gives `UNREAD_TABLE_FACTS`, which leave out the
-    moves the facts guard, with one `NEXT_LINE_FACTS_SLOW` warning."""
+    The read gets `TABLE_FACTS_BUDGET_S`, cut to what `deadline` leaves, so a fetched
+    frame's read leaves the mint record write its reserve. A read past that budget gives
+    `UNREAD_TABLE_FACTS`, which leave out the moves the facts guard, with one
+    `NEXT_LINE_FACTS_SLOW` warning."""
+    budget_s = TABLE_FACTS_BUDGET_S
+    if deadline is not None:
+        budget_s = max(min(budget_s, deadline.remaining()), 0.0)
     try:
-        async with asyncio.timeout(TABLE_FACTS_BUDGET_S):
+        if budget_s <= 0:
+            raise TimeoutError
+        async with asyncio.timeout(budget_s):
             return await claim.hold_through(
                 asyncio.to_thread(_table_facts_or_none, frame.table, ref=ref)
             )
@@ -993,7 +1011,7 @@ async def _read_table_facts(frame: Frame, *, ref: FrameRef, claim: RowClaim) -> 
                 JSON_FIELDS: {
                     "spec_id": ref.spec_id,
                     "content_version": ref.content_version,
-                    "budget_s": TABLE_FACTS_BUDGET_S,
+                    "budget_s": budget_s,
                 }
             },
         )
@@ -1511,6 +1529,7 @@ def table_facts(table: pa.Table) -> TableFacts:
         pooling_refused=pooling_refused_by_role(table),
         calendar_years=_calendar_years(table),
         facets_uniform=_facets_uniform(table),
+        period_count=_period_count(table),
     )
 
 
@@ -1600,6 +1619,17 @@ def _calendar_years(table: pa.Table) -> bool:
     distinct = _text(array_kernel("unique", periods))
     matched = array_kernel("match_substring_regex", distinct, pattern=_CALENDAR_YEAR)
     return bool(len(distinct)) and matched.false_count == 0
+
+
+def _period_count(table: pa.Table) -> int | None:
+    """How many distinct `time_period` cells `table` holds, or `None` when it has no
+    such column or a cell is null."""
+    if TIME_PERIOD_COLUMN not in table.schema.names:
+        return None
+    periods = table.column(TIME_PERIOD_COLUMN)
+    if periods.null_count:
+        return None
+    return len(array_kernel("unique", periods))
 
 
 def _facets_uniform(table: pa.Table) -> bool | None:
