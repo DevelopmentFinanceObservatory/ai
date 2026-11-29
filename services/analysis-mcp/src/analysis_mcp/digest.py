@@ -54,6 +54,7 @@ from analysis_mcp.summary import (
     GrowthFacts,
     JoinFacts,
     KeyPairs,
+    KeyPeriods,
     MatchedKey,
     PairedCell,
     PairedFacts,
@@ -1424,9 +1425,20 @@ def _paired_line(cell: PairedCell, *, compare: bool) -> str:
     return f"  {cell.time_period}: {left} + {right} = {value}"
 
 
-def _paired_left_out_lines(result: PairedFacts) -> list[str]:
+def _paired_left_out_lines(result: PairedFacts, *, on: Mapping[str, str]) -> list[str]:
     """A line for the members the result holds no row for, by why, and one for the
-    (member, period) pairs one side alone reports, when there are any."""
+    (member, period) pairs one side alone reports, when there are any.
+
+    dfo-apis names a one-sided pair under the `data` side's columns, so the other
+    side's pairs are renamed through `on` to that side's own columns, as its
+    members with no partner are named."""
+
+    def own(side: str, pair: KeyPeriods) -> KeyPeriods:
+        key, periods = pair
+        if side == result.data_side:
+            return pair
+        return tuple((on.get(column, column), value) for column, value in key), periods
+
     dropped = (
         ("of the left side with no partner", result.left_unmatched_keys),
         ("of the right side with no partner", result.right_unmatched_keys),
@@ -1435,7 +1447,7 @@ def _paired_left_out_lines(result: PairedFacts) -> list[str]:
     named = [f"{len(keys)} {why} ({_keys_named(keys)})" for why, keys in dropped if keys]
     lines = [f"members left out: {'; '.join(named)}"] if named else []
     one_sided = [
-        f"only the {side} reports {_named(by_key, _pair_text)}"
+        f"only the {side} reports {_named([own(side, pair) for pair in by_key], _pair_text)}"
         for side, by_key in (
             ("left", result.left_only_periods),
             ("right", result.right_only_periods),
@@ -1458,6 +1470,7 @@ def render_paired_digest(
     *,
     result: PairedFacts,
     verb: str,
+    on: Mapping[str, str],
     op_spec_hash: str,
     content_version: str,
     execution_identity: ExecutionIdentity,
@@ -1467,7 +1480,8 @@ def render_paired_digest(
     heading: str | None = None,
 ) -> str:
     """Render `result` (the `PairedFacts` of a `compare` or `sum_of` with `on`) into
-    the digest text the call returns, opening with `heading`, else `verb`.
+    the digest text the call returns, opening with `heading`, else `verb`. `on` is
+    the call's canonical pairing, each `data`-side column to the other side's.
 
     What the result leaves out comes straight after the label
     (`_paired_left_out_lines`), as the keyed `share_of` digest places it. The
@@ -1507,7 +1521,7 @@ def render_paired_digest(
         else f"unit: {_unit_text(result.unit)}"
     )
 
-    sections = [header, label_line, *_paired_left_out_lines(result)]
+    sections = [header, label_line, *_paired_left_out_lines(result, on=on)]
     sections += [cells_block, coverage_line, unit_line]
     if result.warnings:
         sections.append(
@@ -1854,7 +1868,11 @@ def _render_summary_digest(summary: VerbSummary, *, heading: str | None) -> str:
             render = render_compare_digest
         case PairedFacts():
             render = render_paired_digest
-            own = {"verb": summary.verb, **({} if heading is None else {"heading": heading})}
+            own = {
+                "verb": summary.verb,
+                "on": parameters["on"],
+                **({} if heading is None else {"heading": heading}),
+            }
         case SumOfFacts():
             render = render_sum_of_digest
             own = {} if heading is None else {"heading": heading}

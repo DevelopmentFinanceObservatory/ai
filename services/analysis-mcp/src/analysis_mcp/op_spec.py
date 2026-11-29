@@ -708,19 +708,16 @@ class _SlicePairOpSpec(_OpSpecBase):
         HASHED_WHEN_SET,
     ] = Field(default_factory=dict)
 
-    @model_validator(mode="after")
-    def _one_other_column_each(self) -> Self:
+    @field_validator("on")
+    @classmethod
+    def _one_other_column_each(cls, on: dict[str, str]) -> dict[str, str]:
         """Refuse two columns of `data` paired with one column of `other`, naming
         each by its side: `data` is a `compare`'s right side and a `sum_of`'s left."""
-        paired = list(self.on.values())
+        paired = list(on.values())
         if len(set(paired)) != len(paired):
-            data, other = (
-                ("right", "left") if isinstance(self, CompareOpSpec) else ("left", "right")
-            )
-            raise ValueError(
-                f"on pairs two {data}-side columns with one {other}-side column: {self.on}"
-            )
-        return self
+            data, other = ("right", "left") if issubclass(cls, CompareOpSpec) else ("left", "right")
+            raise ValueError(f"on pairs two {data}-side columns with one {other}-side column")
+        return on
 
 
 class CompareOpSpec(_SlicePairOpSpec):

@@ -46,6 +46,7 @@ from planner.plan import (
     EvidenceRequirement,
     JoinRequirement,
     QuotientRequirement,
+    RequirementSide,
     ResolvedBy,
     ShareOfRequirement,
     SumOfRequirement,
@@ -1270,8 +1271,9 @@ def _step_dropped_key_sentences(record: StepRecord, plan: PlannerPlan) -> list[s
     A `compare` or `sum_of` that pairs its sides member by member (`on`)
     drops the members of each side with no partner or no shared period, so
     it too gets one sentence per side, its keys counted as entries and each
-    side named by its measure: a comparison's left side is its
-    `subtrahend`, as `translator.mechanical` sends it. A quotient or share
+    side named by what tells the two apart (`_paired_side_names`): a
+    comparison's left side is its `subtrahend`, as `translator.mechanical`
+    sends it. A quotient or share
     names its keys by its `axis` and what it divides by by its denominator's
     measure.
     """
@@ -1300,7 +1302,7 @@ def _step_dropped_key_sentences(record: StepRecord, plan: PlannerPlan) -> list[s
             if isinstance(requirement, ComparisonRequirement)
             else (requirement.left, requirement.right)
         )
-        left, right = (_measure_under(side.input_id, requirements) for side in sides)
+        left, right = _paired_side_names(*sides, requirements=requirements)
         return [
             _unmatched_key_sentence(
                 count, noun="entry", held=held, lacking=lacking, other="the other side"
@@ -1319,6 +1321,29 @@ def _step_dropped_key_sentences(record: StepRecord, plan: PlannerPlan) -> list[s
     else:
         axis = divisor = None
     return [_dropped_key_sentence(record.dropped_key_count, axis, divisor)]
+
+
+def _paired_side_names(
+    left: RequirementSide,
+    right: RequirementSide,
+    *,
+    requirements: Mapping[str, EvidenceRequirement],
+) -> tuple[str | None, str | None]:
+    """What tells the two sides of a paired step apart, for
+    `_unmatched_key_sentence`: each side's measure when the measures differ,
+    else each side's entity before the measure they share when the entities
+    differ ("United States grants"), else `None` for both, so the sentence
+    names the other side by position."""
+    measures = [_measure_under(side.input_id, requirements) for side in (left, right)]
+    if measures[0] and measures[1] and measures[0] != measures[1]:
+        return measures[0], measures[1]
+    if left.entity and right.entity and left.entity != right.entity:
+        named = [
+            f"{side.entity} {measure}" if measure else side.entity
+            for side, measure in zip((left, right), measures, strict=True)
+        ]
+        return named[0], named[1]
+    return None, None
 
 
 def _measure_under(

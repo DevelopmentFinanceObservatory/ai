@@ -384,6 +384,7 @@ def _paired_digest_kwargs(verb: str, *, members: int) -> dict:
     return {
         "result": summary.result,
         "verb": verb,
+        "on": summary.parameters["on"],
         "op_spec_hash": summary.spec_id,
         "content_version": summary.content_version,
         "execution_identity": summary.execution_identity,
