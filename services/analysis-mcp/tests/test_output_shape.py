@@ -536,7 +536,8 @@ def test_a_line_only_field_outside_the_contract_reads_as_absent(
     assert [m.verb for m in valid_moves(output_shape(parsed))] == ["filter", "write_component"]
 
 
-def test_a_limited_per_period_rank_keeps_measured_values() -> None:
+def test_a_limited_per_period_rank_keeps_measured_values_and_offers_no_growth() -> None:
+    # Each period keeps its own top two, so an entity may lack a start or an end.
     ranks = [_entry_rank(d, i, y) for d in ("a", "b") for i, y in enumerate(("2020", "2021"))]
     summary = _summary(
         "rank",
@@ -544,7 +545,10 @@ def test_a_limited_per_period_rank_keeps_measured_values() -> None:
         rows=4,
         role_keys=("donor",),
     )
-    assert output_shape(summary).ordinal is False
+    facts = output_shape(summary)
+    assert facts.ordinal is False
+    assert (facts.first_year, facts.last_year) == (None, None)
+    assert not {"growth", "rank"} & {move.verb for move in valid_moves(facts)}
 
 
 @pytest.mark.parametrize("facts", get_args(ResultFacts.__value__), ids=lambda cls: cls.__name__)

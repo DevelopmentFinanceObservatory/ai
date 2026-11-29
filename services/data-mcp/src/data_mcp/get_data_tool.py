@@ -33,6 +33,7 @@ import pyarrow as pa
 from common.breakdown_labels import NODES_READ_TIMEOUT_S, CellLabels, label_cells
 from common.call_limit import CallDeadline, Clock
 from common.caller import current_writer
+from common.logging import JSON_FIELDS
 from common.materialisation import FrameRef, MintRecord
 from common.next_moves import GOAL_DESCRIPTION, jev_settings, next_line, valid_moves
 from common.refusal import render_validation_errors_without_input
@@ -227,6 +228,9 @@ type _MintOutcome = httpx2.Response | ToolRefusal | UpstreamError
 _open_mint_posts: dict[str, asyncio.Future[_MintOutcome | None]] = {}
 
 logger = logging.getLogger(__name__)
+
+# The warning `_next_line` logs when a fault leaves a registered frame without its line.
+NEXT_LINE_FAILED = "next_line_failed"
 
 # The combined server sends each call with `place_types` set and lists the tool without
 # it (`server.PUBLIC_SHAPES`), so every public `get_data` frame carries these columns.
@@ -1154,11 +1158,16 @@ async def _next_line(
             settings=jev_settings(),
             deadline=deadline,
         )
-    except Exception:
+    except Exception as exc:
         logger.warning(
-            "get_data: no Next line for %s/%s",
-            frame_ref.spec_id,
-            frame_ref.content_version,
+            NEXT_LINE_FAILED,
+            extra={
+                JSON_FIELDS: {
+                    "spec_id": frame_ref.spec_id,
+                    "content_version": frame_ref.content_version,
+                    "error": type(exc).__name__,
+                }
+            },
             exc_info=True,
         )
         return None

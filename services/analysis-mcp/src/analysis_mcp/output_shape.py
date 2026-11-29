@@ -248,8 +248,10 @@ def _rank(base: _Shape, result: RankFacts) -> FrameFacts:
         facets_uniform=True,
     )
     # Over one period, the only complete `rank` ranks the ranked role on that period,
-    # which rebuilds this result, and no `growth` spans one year, so no year is stated.
-    if len(result.periods_in_window) == 1:
+    # which rebuilds this result, and no `growth` spans one year. A limited per-period
+    # rank keeps a different top `limit` in each period, so its entities lack the
+    # endpoints a `growth` reads. Neither states a year.
+    if len(result.periods_in_window) == 1 or (result.per_period and result.limit is not None):
         return replace(facts, first_year=None, last_year=None)
     return facts
 
