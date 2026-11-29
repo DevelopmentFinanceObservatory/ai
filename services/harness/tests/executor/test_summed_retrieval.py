@@ -187,7 +187,77 @@ async def test_a_run_keeps_the_roots_an_analysis_call_summed_where_the_released_
     ] == [True]
     jsonschema.validate(stored["outcome"], _RELEASED["outcome"])
     known = _RELEASED["run_record"]["properties"]
-    assert set(stored) - set(known) == {"stat_vars_summed"}
+    assert set(stored) - set(known) == {"stat_vars_summed", "warnings"}
+    jsonschema.validate(
+        {key: stored[key] for key in known if key in stored}, _RELEASED["run_record"]
+    )
+    assert isinstance(again, Accepted), again
+    assert again.steps == outcome.steps
+
+
+_REPORTERS_SUMMED = {
+    "code": "reporters_summed",
+    "severity": "warning",
+    "message": "The value adds the rows of reporting organisations whose accounts may overlap.",
+}
+
+
+@pytest.mark.parametrize(
+    ("raised", "codes"),
+    [
+        pytest.param(
+            [
+                _REPORTERS_SUMMED,
+                {"code": "a_code_this_harness_does_not_name", "severity": "info", "message": "m"},
+                _REPORTERS_SUMMED | {"message": "said again"},
+                {"code": "no_message"},
+            ],
+            ["reporters_summed", "a_code_this_harness_does_not_name"],
+            id="raised",
+        ),
+        pytest.param(None, [], id="none-raised"),
+    ],
+)
+async def test_a_run_keeps_the_warnings_an_analysis_answer_raised_where_the_released_harness_reads_it(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    raised: list[dict[str, Any]] | None,
+    codes: list[str],
+) -> None:
+    """The `aggregate` answer's warnings reach its step, each code once, a code
+    the harness does not name kept and an entry it cannot read left out. The
+    ledger stores them beside the outcome, by step id, so the released harness
+    still reads the stored run and its outcome, and the run driven again hands
+    them back. An answer that raised none leaves the step and the record
+    without any."""
+    retrieved = manifest(
+        warnings=[{"code": "coverage_gap", "severity": "warn", "message": "provisional"}]
+    )
+    aggregate = RESULT_FRAME | ({"warnings": raised} if raised is not None else {})
+    surface = ScriptedSurface(
+        schemas=real_schemas,
+        responses={"get_data": [ok(retrieved)], "aggregate": [ok(aggregate)]},
+    )
+    ledger = InMemoryRunLedger()
+    plan = approved_plan()
+
+    _finished, outcome = await execute_approved_plan(plan, surface=surface, ledger=ledger)
+    assert isinstance(outcome, Accepted), outcome
+    assert outcome.run_id is not None
+    run = await ledger.get(outcome.run_id)
+    assert run is not None
+    stored = run.model_dump(mode="json")
+    _finished, again = await execute_approved_plan(plan, surface=surface, ledger=ledger)
+
+    # The retrieval's own warnings stay on its manifest, which the card reads.
+    assert [[w.code for w in step.warnings] for step in outcome.steps] == [[], codes]
+    assert {
+        step: [warning["code"] for warning in warnings]
+        for step, warnings in stored["warnings"].items()
+    } == ({"totals": codes} if codes else {})
+    jsonschema.validate(stored["outcome"], _RELEASED["outcome"])
+    known = _RELEASED["run_record"]["properties"]
     jsonschema.validate(
         {key: stored[key] for key in known if key in stored}, _RELEASED["run_record"]
     )

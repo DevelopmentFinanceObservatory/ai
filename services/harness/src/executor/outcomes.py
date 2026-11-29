@@ -10,7 +10,7 @@ check said.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
@@ -107,6 +107,26 @@ class SummedRead(StrictModel):
     count: int = Field(ge=1)
 
 
+class AnalysisWarning(StrictModel):
+    """A warning an analysis call's answer raised (`analysis_mcp.result
+    .AnalysisWarning`): its `code`, `severity` and `message`, kept as the call
+    stated them, a code this harness does not name included.
+    `reporters_summed` says a value adds the rows of two or more reporting
+    organisations whose accounts may overlap."""
+
+    code: str
+    severity: str
+    message: str
+
+
+def unique_warnings(warnings: Iterable[AnalysisWarning]) -> tuple[AnalysisWarning, ...]:
+    """`warnings` with each code kept once, at its first place."""
+    kept: dict[str, AnalysisWarning] = {}
+    for warning in warnings:
+        kept.setdefault(warning.code, warning)
+    return tuple(kept.values())
+
+
 class StepRecord(StrictModel):
     """One step that ran: what it called, how many attempts it took, what it produced.
 
@@ -130,6 +150,10 @@ class StepRecord(StrictModel):
     since a harness that predates it validates the outcome with
     `extra="forbid"`, and the ledger keeps it beside the outcome
     (`summed_reads`, `executor.ledger.RunRecord.stat_vars_summed`).
+    `warnings` are the warnings the call's answer raised
+    (`executor.artifacts.declared_warnings`), each code once, which a stored
+    outcome leaves out for the same reason and the ledger keeps beside it
+    (`step_warnings`, `executor.ledger.RunRecord.warnings`).
 
     `frame_ref` is the pair later steps read the frame by. `manifest_ref` is
     the manifest's own pair for a `get_data` step whose `frame_ref` differs
@@ -150,6 +174,7 @@ class StepRecord(StrictModel):
     right_dropped_key_count: int = Field(default=0, ge=0)
     ranked_before_limit: int | None = Field(default=None, ge=0)
     stat_vars_summed: tuple[SummedRead, ...] = Field(default=(), exclude=True)
+    warnings: tuple[AnalysisWarning, ...] = Field(default=(), exclude=True)
 
     @property
     def presented_ref(self) -> FrameRef:
@@ -343,6 +368,36 @@ def with_summed_reads[Outcome: Accepted | MethodChoiceNeeded | Refused | Redisco
         update={
             name: tuple(
                 step.model_copy(update={"stat_vars_summed": reads.get(step.step_id, ())})
+                for step in steps
+            )
+        }
+    )
+
+
+def step_warnings(
+    outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded,
+) -> dict[str, tuple[AnalysisWarning, ...]]:
+    """The warnings each finished step of `outcome`'s run raised
+    (`StepRecord.warnings`), by step id, for every step that raised one. A
+    stored outcome leaves them out, so the ledger keeps them beside it
+    (`executor.ledger.RunRecord.warnings`)."""
+    steps = outcome.steps if isinstance(outcome, Accepted) else outcome.completed
+    return {step.step_id: step.warnings for step in steps if step.warnings}
+
+
+def with_step_warnings[Outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded](
+    outcome: Outcome, warnings: Mapping[str, tuple[AnalysisWarning, ...]]
+) -> Outcome:
+    """`outcome` with each finished step's warnings put back from `warnings`
+    (`step_warnings`)."""
+    if not warnings:
+        return outcome
+    name = "steps" if isinstance(outcome, Accepted) else "completed"
+    steps: tuple[StepRecord, ...] = getattr(outcome, name)
+    return outcome.model_copy(
+        update={
+            name: tuple(
+                step.model_copy(update={"warnings": warnings.get(step.step_id, ())})
                 for step in steps
             )
         }
