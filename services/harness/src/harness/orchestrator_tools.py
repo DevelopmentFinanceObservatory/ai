@@ -529,15 +529,25 @@ class _Undecoded(Exception):  # noqa: N818 -- named for the outcome, as `Derived
     """A frame read whole whose columns do not decode (`_UNDECODABLE`)."""
 
 
+# The derived frame pairs whose read failed once for a cause that may pass (a
+# timeout, a transport error, a retryable refusal): the next pass asks dfo-apis
+# once more, and a second failure leaves the pair unread for the call.
+_derived_retried: ContextVar[set[tuple[str, str]] | None] = ContextVar(
+    "derived_retried", default=None
+)
+
+
 @contextmanager
 def _frame_reads_once() -> Iterator[None]:
     """Inside the block, read each derived file from dfo-apis once, and each
-    frame pair that fails for good once."""
+    frame pair that fails for good once, or for a cause that may pass twice."""
     unread_token = _unread.set(set())
     files_token = _derived_files.set({})
+    retried_token = _derived_retried.set(set())
     try:
         yield
     finally:
+        _derived_retried.reset(retried_token)
         _derived_files.reset(files_token)
         _unread.reset(unread_token)
 
@@ -665,7 +675,8 @@ async def _open_derived(ref: Mapping[str, Any]) -> _Readable | None:
     dfo-apis alone decides whether the frame exists, as `_frame_work` says. A read
     that recurs (`DerivedUnread` not retryable, or a file that does not decode)
     leaves the pair unread for the call; a timeout, a transport error or a retryable
-    refusal costs this pass only, so the next pass asks again."""
+    refusal is asked once more on the next pass, and a second failure leaves the
+    pair unread for the call."""
     pair, files = _pair(ref), _derived_files.get()
     derived = None if files is None else files.get(pair)
     if derived is None:
@@ -673,14 +684,23 @@ async def _open_derived(ref: Mapping[str, Any]) -> _Readable | None:
             derived = await derived_file(FrameRef(spec_id=pair[0], content_version=pair[1]))
         except Exception as error:
             # As an unread stored frame: the select stays as written. A refusal
-            # that recurs is kept for the call; a timeout, a transport error or a
-            # retryable refusal is asked again on the next pass.
-            logger.warning("make_charts: could not read %s from dfo-apis", ref, exc_info=True)
-            if (
-                (unread := _unread.get()) is not None
-                and isinstance(error, DerivedUnread)
-                and not error.retryable
-            ):
+            # that recurs is kept for the call. A timeout, a transport error or a
+            # retryable refusal is asked again once, on the next pass.
+            unread, retried = _unread.get(), _derived_retried.get()
+            if isinstance(error, pa.ArrowException) and not isinstance(error, pa.ArrowMemoryError):
+                # `derived_file` reads the file's footer: a file that does not
+                # parse fails the same way again.
+                _undecoded(ref)
+                recurs = True
+            else:
+                logger.warning("make_charts: could not read %s from dfo-apis", ref, exc_info=True)
+                if isinstance(error, DerivedUnread) and not error.retryable:
+                    recurs = True
+                else:
+                    recurs = retried is not None and pair in retried
+                    if retried is not None:
+                        retried.add(pair)
+            if unread is not None and recurs:
                 unread.add(pair)
             return None
         if files is not None:

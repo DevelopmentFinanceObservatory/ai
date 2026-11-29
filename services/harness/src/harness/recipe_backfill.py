@@ -102,6 +102,7 @@ from common.recipe import (
     RecipeTraceUnusableError,
     build_recipe,
 )
+from common.refusal import RetryMode
 from data_mcp.mint_recovery import recover_mint_record
 from presentation_mcp.client import PlatformAssembler
 from presentation_mcp.platform_contract import NormalFormConflict, Refusal
@@ -681,6 +682,8 @@ async def _publish_missing(
             spec_id=ref.spec_id, content_version=ref.content_version, recipe=recipe
         )
     if isinstance(published, Refusal):
+        if published.retry is not RetryMode.DO_NOT_RETRY:
+            return Published.FAILED, published.error
         return Published.REFUSED, published.error
     if isinstance(published, NormalFormConflict):
         return Published.NORMAL_FORM_CONFLICT, None

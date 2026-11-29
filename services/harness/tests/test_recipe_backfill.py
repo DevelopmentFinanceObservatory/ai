@@ -31,6 +31,7 @@ from common.materialisation import (
     set_store,
 )
 from common.recipe import build_recipe
+from common.refusal import RetryMode
 from data_mcp.frame_materialisation import frame_ref_for
 from harness import recipe_backfill
 from harness.recipe_backfill import (
@@ -47,6 +48,7 @@ from harness.recipe_backfill import (
     run_publish_missing,
 )
 from presentation_mcp.client import PlatformAssembler
+from presentation_mcp.platform_contract import Refusal
 from presentation_mcp.settings import Settings as PresentationSettings
 
 from .stored_verbs import aggregate, growth
@@ -528,6 +530,35 @@ async def test_a_publish_that_leaves_apis_with_no_recipe_is_not_counted_as_store
 
     assert published(report) == [(frame, 1, Published.RECIPE_NOT_STORED, None)]
     assert not report.clear
+
+
+@pytest.mark.parametrize(
+    ("retry", "outcome"),
+    [
+        pytest.param(RetryMode.DO_NOT_RETRY, Published.REFUSED, id="final"),
+        pytest.param(RetryMode.RETRY_AFTER_DELAY, Published.FAILED, id="retry-after-delay"),
+        pytest.param(RetryMode.REFRESH_THEN_RETRY, Published.FAILED, id="refresh-then-retry"),
+        pytest.param(RetryMode.CORRECT_AND_RETRY, Published.FAILED, id="correct-and-retry"),
+    ],
+)
+async def test_a_publish_refusal_that_a_rerun_may_settle_is_failed_not_refused(
+    store: InMemoryMaterialisationStore, retry: RetryMode, outcome: Published
+) -> None:
+    frame = await summed(await seed_root(store))
+    apis = FakeApis(published=[frame])
+
+    async def refused(**_: Any) -> Refusal:
+        return Refusal(error="resource_exhausted", retry=retry, detail="busy")
+
+    async with apis.client() as client:
+        report = await run_publish_missing(
+            read_references(references_file([reference(frame, "recipe_missing")])),
+            store=store,
+            client=client,
+            publish=refused,
+        )
+
+    assert published(report) == [(frame, 1, outcome, "resource_exhausted")]
 
 
 async def test_a_failed_first_read_stops_the_publish_run_before_any_frame_is_read(
