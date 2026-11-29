@@ -100,10 +100,11 @@ from common.materialisation import (
     read_mint_record,
 )
 from common.recipe import (
-    RECIPE_SCHEMA_VERSION,
+    RECIPE_SCHEMA_VERSIONS,
     RecipeAncestorMissingError,
     RecipeError,
     build_recipe,
+    canonical_root_options,
 )
 from common.rolling import canonical_populations, rolling_roots
 from common.row_budget import ROW_BUDGET_RETRY_AFTER_S, RowBudget, RowBudgetExhausted
@@ -532,12 +533,19 @@ class _Replay:
     def stated_options(self, record: MintRecord) -> Mapping[str, Any]:
         """The options the replayed recipe states for the root `record` describes:
         the stored recipe's when `record` holds the options this replay minted the
-        root with, else `record`'s own. Two stored roots that now mint one pair
-        share the first one's, and the normal form then differs."""
+        root with, or holds the stored ones in another spelling (a version-2 recipe
+        states `party_kind` where an older record holds `kind`, `canonical_root_options`),
+        else `record`'s own. Two stored roots that now mint one pair share the first
+        one's, and the normal form then differs."""
         sent, stored = self._root_options.get(
             (record.frame.spec_id, record.frame.content_version), (None, None)
         )
-        return stored if stored is not None and record.options == sent else record.options
+        if stored is not None and (
+            record.options == sent
+            or canonical_root_options(record.options) == canonical_root_options(stored)
+        ):
+            return stored
+        return record.options
 
     # The latest period
 
@@ -765,12 +773,16 @@ class _Replay:
 def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintRecord]]:
     """The recipe's tree and its roots' mint records.
 
+    Version 2 is dfo-apis's canonical form of a recipe (anchor roots on the top node,
+    sorted options, the party kind column, an empty scope where the scoped spec is
+    registered); it reads unchanged, as version 1 does.
+
     Raises:
         _Stopped: `recipe_invalid` for a recipe this build cannot read.
     """
     tree, roots = recipe.get("tree"), recipe.get("roots")
     if (
-        recipe.get("schema_version") != RECIPE_SCHEMA_VERSION
+        recipe.get("schema_version") not in RECIPE_SCHEMA_VERSIONS
         or not isinstance(tree, Mapping)
         or not isinstance(roots, list)
         or "op_spec" not in tree
@@ -778,7 +790,7 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
         raise _Stopped(
             Refused(
                 code="recipe_invalid",
-                detail="the recipe is not a schema version 1 recipe of a derived frame",
+                detail="the recipe is not a schema version 1 or 2 recipe of a derived frame",
                 stage="recipe",
             )
         )
