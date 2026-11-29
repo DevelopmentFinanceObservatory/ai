@@ -18,7 +18,7 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp.digest import render_rank_digest
-from analysis_mcp.summary import EntityRank, RankFacts, reduced_rank
+from analysis_mcp.summary import EntityRank, RankFacts, reduce_raw
 from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
 from compiler.surface import ToolCallResult
 from data_mcp.tool_errors import ToolErrorCode as DataCode
@@ -895,18 +895,16 @@ def _ranking(
         for year in years
         for number in range(entities)
     )
-    result = reduced_rank(
-        RankFacts(
-            resolved_unit="dcid:Years",
-            warnings=warnings,
-            periods_in_window=years,
-            overall_coverage_fraction=1.0,
-            entity_ranks=ranks,
-            per_period=per_period,
-            limit=limit,
-        ),
-        partition_by=(),
-    )
+    full = {
+        "resolved_unit": "dcid:Years",
+        "warnings": list(warnings),
+        "periods_in_window": list(years),
+        "overall_coverage_fraction": 1.0,
+        "entity_ranks": [rank.model_dump(mode="json") for rank in ranks],
+        "per_period": per_period,
+        "limit": limit,
+    }
+    result = RankFacts.model_validate(reduce_raw({"verb": "rank", "result": full})["result"])
     digest = render_rank_digest(
         rank_by=("observationAbout",),
         result=result,

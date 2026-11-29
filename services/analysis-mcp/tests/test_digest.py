@@ -678,25 +678,31 @@ def test_rank_digest_carries_the_identity_block() -> None:
     assert "execution_identity: 0.1.0|1.0.0|0.1.0" in digest
 
 
-def _partitioned_ranks(partitions: int, donors: int) -> RankFacts:
+def _partitioned_ranks(
+    partitions: int,
+    donors: int,
+    *,
+    partition_by: tuple[str, ...] = ("destination",),
+    **overrides: object,
+) -> RankFacts:
     """A top-`donors` ranking of `donors` donors within each of `partitions`
-    recipients, ordered by recipient then rank, as the runner states it."""
-    return facts(
-        RankFacts,
-        per_period=False,
-        frame=None,
-        resolved_unit="dcid:USDollar",
-        facet_selections=(),
-        warnings=(),
-        aggregation="sum",
-        window_start="2024",
-        window_end="2024",
-        periods_in_window=("2024",),
-        expected_cell_count=partitions * donors,
-        present_cell_count=partitions * donors,
-        overall_coverage_fraction=1.0,
-        limit=donors,
-        entity_ranks=tuple(
+    recipients, ordered by recipient then rank, as the runner states it, with
+    `overrides` set, for a call ranked within `partition_by`."""
+    fields: dict[str, object] = {
+        "per_period": False,
+        "frame": None,
+        "resolved_unit": "dcid:USDollar",
+        "facet_selections": (),
+        "warnings": (),
+        "aggregation": "sum",
+        "window_start": "2024",
+        "window_end": "2024",
+        "periods_in_window": ("2024",),
+        "expected_cell_count": partitions * donors,
+        "present_cell_count": partitions * donors,
+        "overall_coverage_fraction": 1.0,
+        "limit": donors,
+        "entity_ranks": tuple(
             EntityRank(
                 entity_key=(("destination", f"country/R{p}"), ("origin", f"donor/D{p}{d}")),
                 value=float(100 - d),
@@ -708,7 +714,8 @@ def _partitioned_ranks(partitions: int, donors: int) -> RankFacts:
             for p in range(partitions)
             for d in range(donors)
         ),
-    )
+    }
+    return facts(RankFacts, partition_by=partition_by, **(fields | overrides))
 
 
 def _partitioned_digest(partitions: int, donors: int) -> str:
@@ -773,13 +780,14 @@ def _tagged_rank_digest(
         )
         for index, key in enumerate(keys)
     )
-    result = _partitioned_ranks(1, 1).model_copy(
-        update={
-            "entity_ranks": ranks,
-            "private_parties": private,
-            "per_period": per_period,
-            "limit": None,
-        }
+    result = _partitioned_ranks(
+        1,
+        1,
+        partition_by=partition_by,
+        entity_ranks=ranks,
+        private_parties=private,
+        per_period=per_period,
+        limit=None,
     )
     return render_rank_digest(
         rank_by=rank_by,
@@ -916,8 +924,8 @@ def test_a_rank_digest_tags_a_labelled_private_pair_after_its_dcid() -> None:
 def test_a_partitioned_rank_digest_tags_a_private_partition_it_leaves_out() -> None:
     """A partition past the cap is named with its tag, so a follow-up on it reads the
     party as private."""
-    result = _partitioned_ranks(LIST_CAP + 2, 3).model_copy(
-        update={"private_parties": (("destination", f"country/R{LIST_CAP}"),)}
+    result = _partitioned_ranks(
+        LIST_CAP + 2, 3, private_parties=(("destination", f"country/R{LIST_CAP}"),)
     )
 
     digest = render_rank_digest(
@@ -998,9 +1006,10 @@ def test_a_long_label_is_cut_and_its_dcid_is_shown_whole(label: str, shown: str)
     assert f"recipient={shown} (dcid:R0)" in digest
 
 
-def _per_period_rank_result() -> RankFacts:
+def _per_period_rank_result(*, limit: int | None = None) -> RankFacts:
     return facts(
         RankFacts,
+        limit=limit,
         frame=None,
         resolved_unit="dcid:USDollar",
         facet_selections=(),
@@ -1107,7 +1116,7 @@ def test_rank_digest_header_names_no_limit_when_none_was_set() -> None:
 def test_rank_digest_header_states_the_limit_and_the_kept_count() -> None:
     digest = render_rank_digest(
         rank_by=("reporter",),
-        result=_per_period_rank_result().model_copy(update={"limit": 1}),
+        result=_per_period_rank_result(limit=1),
         op_spec_hash="ops_" + "a" * 32,
         content_version="ocv_" + "b" * 32,
         execution_identity=_EI,
