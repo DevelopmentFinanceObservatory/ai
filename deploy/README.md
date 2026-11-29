@@ -265,34 +265,51 @@ Oldest frame object: 23.0 days (written 2026-09-14T00:01:00Z)
 
 The first number is the frames whose cards can be refreshed after the bucket's objects are deleted. Every frame under the second is listed above with its reason, and a card drawn from one of them cannot be refreshed. A `conflict` whose detail is `recipe_requires_matching_normal_form_hash` or `recipe_requires_matching_replay_key` means apis holds another recipe for the pair. The last line is the age of the oldest object the walk saw: a restored 30-day rule deletes every object older than 30 days on its next pass.
 
-### Derived frames apis does not serve
+### Live references apis cannot refresh
 
-A chart reads a derived (`ops_`) frame's rows from apis, through `GET /api/datasets/derived/{spec_id}/{content_version}` and its `/file` (`harness.derived_frames`). A derived frame only the bucket holds, which the in-process analysis path wrote, charts no rows. The same job counts those frames and publishes them:
-
-```
-uv run --package harness python -m harness.recipe_backfill --count-unserved
-uv run --package harness python -m harness.recipe_backfill --publish-unserved
-```
-
-`--count-unserved` reads the derived manifest of every derived frame in the bucket and writes nothing to apis or the bucket. It sends only `GET` requests to that route and reads no frame object. `--publish-unserved` publishes each frame apis answers `snapshot_not_found` or `artifact_expired` for through the publish door, `POST /api/datasets/frames/publish`, with its recipe, one frame at a time, then reads its manifest again. The recipe is the one built from the bucket, as `--write` builds it, or the one apis already holds. A matching repeat publish links the frame again, so a frame past apis' retention is served again. A frame apis took down (`snapshot_revoked`) is left alone. `--since`, `--until` and `--limit` bound both modes as they bound the recipe walk. `--publish-unserved` needs the identity `--write` needs, since it writes recovered mint records to the bucket.
-
-Both modes print one JSON line for each frame apis did not serve before the run, then one summary line:
+A saved card or a live share refreshes from the recipe apis holds for the derived (`ops_`) frame it draws on, and charts the rows apis serves for that frame. dfo-apis' `list-frame-references` maintenance task reads every frame pair a card's head revision or a live share's latest slot draws on, and writes one JSON line per reference with what it found, then a totals line:
 
 ```
-{"mode": "count_unserved", "legacy_pairs": 5, "served": 1, "published": 0, "unserved": 2, "revoked": 1, "unreadable": 1, "reachable": "not_checked"}
+{"kind": "card", "id": "cmp_3f9a1c2e", "revision": 4, "spec_id": "ops_...", "content_version": "ocv_...", "disposition": "recipe_missing"}
+{"kind": "share", "id": "Ab3dE6gH", "revision": 2, "slot": 1, "spec_id": "ops_...", "content_version": "ocv_...", "disposition": "served"}
+{"totals": {"served": 1, "recipe_missing": 1}, "references": 2}
 ```
 
-| `serving`    | Meaning                                                                            | `detail`                                                                       |
-| ------------ | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `served`     | apis serves the frame                                                              |                                                                                |
-| `published`  | this run published the frame and apis now serves it                                | `created`, `relinked` or `normal_form_conflict`                                |
-| `unserved`   | apis does not serve the frame, and a publish can change that                       | the refusal code, `recipe_unbuilt <reason> <pair>` or `publish_refused <code>` |
-| `revoked`    | apis took the frame down                                                           | `snapshot_revoked`                                                             |
-| `unreadable` | apis answered outside those, or the frame could not be read; a rerun may settle it | `status=` and `code=`, or the exception type                                   |
+| `disposition`       | Meaning                                                                             | Repair                                    |
+| ------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------- |
+| `served`            | apis serves the artifact and holds a recipe a replay accepts                        |                                           |
+| `recipe_missing`    | apis serves the artifact and holds no recipe for the pair                           | `--publish-unserved` below                |
+| `recipe_unmigrated` | apis holds a recipe its `normalise-recipes` migration has not made replayable       | dfo-apis' `normalise-recipes`             |
+| `recipe_frozen`     | a root of the recipe is marked `rendering_shared`, so the card keeps its last frame | none: the card stops refreshing by design |
+| `artifact_missing`  | apis serves no artifact for the pair                                                | none                                      |
 
-Both modes exit 0 when no frame is `unserved` or `unreadable`, 1 otherwise, and 2 when a setting is missing or apis fails the first call, which reads the manifest of a pair no frame has. The count does not tell which frames something still reads, so `legacy_pairs` counts every derived frame in the bucket. A card's frame is published before the card is written, so no card draws on a `snapshot_not_found` frame, but a frame reference in a saved conversation can name one, and the job reads no conversation. An `unserved` frame with `recipe_unbuilt` has no recipe to publish with and stays unserved.
+The task is the count. It exits 0 once every reference is `served` or in a disposition the owner accepts. This job repairs `recipe_missing`:
 
-Before the image that reads derived frames from apis deploys to an environment, `--count-unserved` exits 0 against that environment's bucket and apis. When it exits 1, run `--publish-unserved`, then `--count-unserved` again until it exits 0. A frame left `unserved` or `unreadable` charts no rows once that image serves.
+```
+uv run --package harness python -m harness.recipe_backfill --publish-unserved --references references.jsonl
+```
+
+It refuses, with exit status 2 and no call made, a file with no totals line, a line after it, a line that is no reference, or references that do not add up to the totals, as a cut-short export reads. For each distinct pair marked `recipe_missing` it builds the recipe from the bucket, as `--write` builds it, and publishes the frame with it through the publish door, `POST /api/datasets/frames/publish`, one frame at a time. A publish stores the recipe for a pair apis already serves without one. Pairs of every other disposition are counted and left alone. It needs the identity `--write` needs, since it writes recovered mint records to the bucket. `--since`, `--until` and `--limit` bound the recipe walk only and are refused here.
+
+It prints one JSON line per `recipe_missing` pair, then one summary line with the file's count of each disposition and what the publishes did:
+
+```
+{"spec_id": "ops_...", "content_version": "ocv_...", "references": 2, "published": "relinked", "detail": null}
+{"mode": "publish_unserved", "references": 7, "served": 1, "recipe_missing": 3, "recipe_unmigrated": 1, "recipe_frozen": 1, "artifact_missing": 1, "recipe_missing_pairs": 2, "created": 1, "relinked": 1, "normal_form_conflict": 0, "recipe_unbuilt": 0, "refused": 0, "failed": 0}
+```
+
+| `published`            | Meaning                                                             | `detail`                                     |
+| ---------------------- | ------------------------------------------------------------------- | -------------------------------------------- |
+| `created`              | apis recorded the version with this publish, and its recipe         |                                              |
+| `relinked`             | apis held the version and now holds the recipe                      |                                              |
+| `normal_form_conflict` | apis kept a recipe of another normal form for the pair              |                                              |
+| `recipe_unbuilt`       | no recipe could be built from the bucket, so nothing was sent       | the walk's reason and pair                   |
+| `refused`              | the publish door refused, or the bucket holds no frame for the pair | the refusal code                             |
+| `failed`               | a call failed or reading the frame raised; a rerun may settle it    | `status=` and `code=`, or the exception type |
+
+It exits 0 when every `recipe_missing` pair ended `created` or `relinked`, 1 otherwise, and 2 when a setting is missing, the references file is refused, or apis refuses the first call, which reads the recipe of a pair no frame has.
+
+Before this image deploys to an environment, and before any later image without this job deploys there, run against that environment's apis and bucket: run `list-frame-references`, run `--publish-unserved` on its file, and run `list-frame-references` again, until it exits 0. A card or share left `artifact_missing` charts no rows, one left `recipe_missing` cannot refresh, and once this job is gone no publish repairs it.
 
 ## Conversation import
 
