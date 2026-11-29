@@ -48,7 +48,7 @@ import math
 import unicodedata
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import Annotated, Literal, NotRequired, Self, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, Self, TypedDict
 
 from common.materialisation import FrameRef
 from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
@@ -1126,3 +1126,44 @@ OpSpec = Annotated[
 # unrecognised `verb` (outside the closed `Literal` set on every branch) the
 # same way it refuses any other schema violation.
 OpSpecAdapter: TypeAdapter[OpSpec] = TypeAdapter(OpSpec)
+
+
+def compare_on(tool_on: Mapping[str, str]) -> dict[str, str]:
+    """A `compare` tool call's `on`, each left-side column to its right-side partner,
+    as `CompareOpSpec.on` holds it: each right-side (`data`) column to its left-side
+    partner. `compare_tool_on` is its inverse."""
+    return {right: left for left, right in tool_on.items()}
+
+
+def compare_tool_on(on: Mapping[str, str]) -> dict[str, str]:
+    """`CompareOpSpec.on` as the `compare` tool takes it, left side first: the
+    inverse of `compare_on`."""
+    return {left: right for right, left in on.items()}
+
+
+def compare_op_spec(arguments: Mapping[str, Any]) -> CompareOpSpec | SumOfOpSpec:
+    """The op-spec a `compare` tool call's `arguments` state: `compare`'s, or
+    `sum_of`'s under `operation="sum"`.
+
+    The tool's `on` runs from the left side to the right under either operation,
+    as `sum_of`'s does, so the sum is validated first and a bad `on` refuses as the
+    tool's sides name it. A difference takes that `on` turned (`compare_on`).
+
+    Raises:
+        pydantic.ValidationError: `arguments` state no valid op-spec.
+    """
+    fields = {name: value for name, value in arguments.items() if name not in ("verb", "operation")}
+    summed = SumOfOpSpec.model_validate(fields)
+    if arguments.get("operation", "difference") == "sum":
+        return summed
+    return CompareOpSpec.model_validate({**fields, "on": compare_on(summed.on)})
+
+
+def tool_arguments(verb: str, parameters: Mapping[str, Any]) -> dict[str, Any]:
+    """A stored op-spec's `parameters` as the arguments `verb`'s tool takes: a
+    `compare`'s `on` turned back to the tool's direction (`compare_tool_on`), every
+    other parameter as stored. A stored `sum_of` came from either tool's sum and
+    replays through the `sum_of` tool, whose `on` is its op-spec's."""
+    if verb == Verb.COMPARE and (on := parameters.get("on")):
+        return {**parameters, "on": compare_tool_on(on)}
+    return dict(parameters)

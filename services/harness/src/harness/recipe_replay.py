@@ -74,6 +74,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 import rfc8785
+from analysis_mcp.op_spec import tool_arguments
 from common.call_limit import CallDeadline
 from common.caller import shared_work_context
 from common.live_apis import LiveApisClient, LiveApisError
@@ -624,9 +625,11 @@ class _Replay:
             self.check_deadline()
             if rolling:
                 arguments["anchor_key"] = self.anchor_key
+            # The stored parameters are the op-spec's; a compare's `on` is turned back
+            # to the tool's direction, the one turn its tool applies, undone.
             answer = await self.call_tool(
                 name=op_spec["verb"],
-                arguments=arguments,
+                arguments=tool_arguments(op_spec["verb"], arguments),
             )
         result = answer.structured_content or {}
         if answer.is_error:

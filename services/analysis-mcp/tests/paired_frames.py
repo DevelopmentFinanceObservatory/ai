@@ -7,7 +7,9 @@ no year; Ghana has no GDP row and Nigeria no aid row. `MANY` pairs 30 members in
 years, and leaves 7 members of each side without a partner, past every cap a digest
 names its entries under. `WIDE` pairs 40 members in each of 12 years, 480 cells.
 `DONORS` is one aid frame keyed by provider and recipient, which the United States
-and the United Kingdom each give to Ethiopia and Kenya in 2021 and 2022.
+and the United Kingdom each give to Ethiopia and Kenya in 2021 and 2022. `FLOWS` are
+two aid frames keyed by provider and recipient in which each column holds each
+member once, so `on` pairs the frames in either direction.
 """
 
 from __future__ import annotations
@@ -86,6 +88,38 @@ def donors() -> Frame:
             for provider, recipients in gifts.items()
             for recipient, value in recipients.items()
             for offset, year in enumerate(("2021", "2022"))
+        ],
+    )
+
+
+FLOWS: tuple[tuple[tuple[str, str, float], ...], tuple[tuple[str, str, float], ...]] = (
+    (
+        ("country/USA", "country/GBR", 1.0),
+        ("country/GBR", "country/USA", 2.0),
+        ("country/KEN", "country/ETH", 3.0),
+    ),
+    (
+        ("country/GBR", "country/USA", 10.0),
+        ("country/USA", "country/GBR", 20.0),
+        ("country/ETH", "country/KEN", 30.0),
+    ),
+)
+
+
+def flows(rows: tuple[tuple[str, str, float], ...]) -> Frame:
+    """Aid in 2021 from each provider to each recipient of `rows`, keyed by both."""
+    return Frame.build(
+        role_keys=[PROVIDER, RECIPIENT],
+        rows=[
+            {
+                "stat_var": AID,
+                PROVIDER: provider,
+                RECIPIENT: recipient,
+                "time_period": "2021",
+                "value": value,
+                "unit": "USDollar",
+            }
+            for provider, recipient, value in rows
         ],
     )
 
