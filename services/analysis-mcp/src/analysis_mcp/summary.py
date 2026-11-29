@@ -17,14 +17,18 @@ parameters a digest reads (`*Parameters`) are checked as the facts are, so a
 summary that lacks one is refused as an answer outside the contract.
 
 A result's lists can number in the hundreds of thousands of entries, and a
-digest shows at most `LIST_CAP` of each. Every facts model reduces its result
-before any entry is read into a model (`reduce_summary`): each list holds the
-entries the digest shows, beside the count of the whole list. A result dfo-apis
-already reduced, stamped `LIST_CAP_STAMP` (`reduce_summary`), states those
-counts, and a reduction keeps a stated count, so it reduces to itself and both
-shapes give one digest. Entries ordered by a framework rule (canonical,
-chronological) are chosen by magnitude (`capped`), ties to the earlier entry,
-and kept in list order; ranks are kept in rank order (`RankFacts`).
+digest shows at most `LIST_CAP` of each. The facts models hold one shape, the
+bounded one dfo-apis states, stamped `LIST_CAP` under `LIST_CAP_STAMP`: every
+count stated, and each list cut to the entries a digest shows, `min(count, cap)`
+of them. Each model checks that shape and changes nothing (`_check_bounded`). A
+full summary, which has no stamp, is cut to the bounded shape on its JSON before
+validation (`reduce_raw`): each cut reads only the field it ranks or groups on,
+refusing a value of another type, states each count as the length of the whole
+list, and leaves the entries it drops unread. A full summary that states a count
+already is refused, and a stamped one is validated as sent. Entries ordered by a
+framework rule (canonical, chronological) are chosen by magnitude (`capped`),
+ties to the earlier entry, and kept in list order; ranks are kept in rank order,
+the head of each block.
 
 A `compare` or `sum_of` with `on` gives its result in the paired form
 (`dfo_analysis_engine.engine.paired.PairedResult`), which `PairedFacts` reads in
@@ -33,6 +37,7 @@ place of the verb's own facts, chosen by the `on` its parameters state.
 
 from __future__ import annotations
 
+import heapq
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -53,11 +58,12 @@ from pydantic import (
     ConfigDict,
     Field,
     PlainValidator,
-    TypeAdapter,
+    ValidationError,
     ValidationInfo,
     create_model,
     model_validator,
 )
+from pydantic_core import InitErrorDetails, PydanticCustomError
 
 from analysis_mcp.result import StatVarsSummed, VerbResult
 
@@ -104,10 +110,14 @@ def capped[T](items: Sequence[T], *, magnitude: Callable[[T], float]) -> Sequenc
     """
     if len(items) <= LIST_CAP:
         return items
-    kept_positions = sorted(
-        sorted(range(len(items)), key=lambda i: abs(magnitude(items[i])), reverse=True)[:LIST_CAP]
-    )
-    return [items[i] for i in kept_positions]
+    return [items[i] for i in _largest([abs(magnitude(item)) for item in items])]
+
+
+def _largest(sizes: Sequence[float]) -> list[int]:
+    """The positions of the `LIST_CAP` largest `sizes`, ties to the earlier, in order.
+    `heapq.nlargest` keeps only the `LIST_CAP` it holds, and breaks ties as a stable
+    descending sort does."""
+    return sorted(heapq.nlargest(LIST_CAP, range(len(sizes)), key=sizes.__getitem__))
 
 
 def preview_counts(sizes: Sequence[int], cap: int) -> list[int]:
@@ -135,6 +145,20 @@ _DECLARED_SIDES = frozenset({None, *get_args(ExclusionSide)})
 
 class _Facts(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True)
+
+
+class _BoundedFacts(_Facts):
+    """A verb's result facts, in the bounded shape: each list holding the entries a
+    digest shows, `min(count, cap)` of them, beside the count of the whole list
+    (`_check_bounded`). A rank result's blocks are checked against the call's
+    `partition_by` when the validation context names it."""
+
+    @model_validator(mode="after")
+    def _bounded(self, info: ValidationInfo) -> Self:
+        _check_bounded(self)
+        if isinstance(self, RankFacts):
+            check_rank_blocks(self, partition_by=(info.context or {}).get(_PARTITION_BY))
+        return self
 
 
 class SummaryExclusion(Exclusion):
@@ -186,7 +210,7 @@ class GroupSummary(_Facts):
     value_period: str | None = None
 
 
-class AggregateFacts(_Facts):
+class AggregateFacts(_BoundedFacts):
     resolved_unit: Unit = None
     warnings: tuple[str, ...] = ()
     realised_coverage_fraction: float
@@ -194,13 +218,9 @@ class AggregateFacts(_Facts):
     expected_cell_count: int
     present_cell_count: int
     group_summaries: tuple[GroupSummary, ...]
-    group_summary_count: int = Field(default=0, ge=0)
+    group_summary_count: int = Field(ge=0)
     period_label: str | None = None
     pooled_parties: tuple[PooledParties, ...] = ()
-
-    @model_validator(mode="after")
-    def _reduce(self, info: ValidationInfo) -> Self:
-        return _reduced(self, info)
 
 
 class EntityGrowth(_Facts):
@@ -210,16 +230,12 @@ class EntityGrowth(_Facts):
     growth_rate: float
 
 
-class GrowthFacts(_Facts):
+class GrowthFacts(_BoundedFacts):
     resolved_unit: Unit = None
     warnings: tuple[str, ...] = ()
     entity_growths: tuple[EntityGrowth, ...]
-    entity_growth_count: int = Field(default=0, ge=0)
+    entity_growth_count: int = Field(ge=0)
     change: Literal["relative", "absolute"]
-
-    @model_validator(mode="after")
-    def _reduce(self, info: ValidationInfo) -> Self:
-        return _reduced(self, info)
 
 
 class EntityRank(_Facts):
@@ -243,7 +259,7 @@ class RankBlock(_Facts):
     (`time_period`), else every rank within the limit. `count` is the ranks it
     holds. Partitioned, `partitions` are those it shows, with their sizes, and
     `omitted_partitions` the first `LIST_CAP` of the `omitted_partition_count`
-    it does not."""
+    it does not, and `partition_count`, stated whenever partitions are, is both."""
 
     time_period: str | None = None
     count: int = Field(ge=0)
@@ -252,13 +268,30 @@ class RankBlock(_Facts):
     omitted_partitions: tuple[RankPartition, ...] = ()
     omitted_partition_count: int = Field(default=0, ge=0)
 
+    @model_validator(mode="after")
+    def _bounded(self) -> Self:
+        _check_held(
+            "omitted_partitions", self.omitted_partitions, self.omitted_partition_count, LIST_CAP
+        )
+        if not (self.partitions or self.omitted_partitions):
+            return self
+        if "partition_count" not in self.model_fields_set:
+            raise ValueError("a rank block that states partitions states no partition_count")
+        if self.partition_count != len(self.partitions) + self.omitted_partition_count:
+            raise ValueError(
+                f"partition_count is {self.partition_count}, not the {len(self.partitions)} "
+                f"partitions shown and {self.omitted_partition_count} omitted"
+            )
+        if sum(partition.count for partition in self.partitions) > self.count:
+            raise ValueError("the partitions shown hold more ranks than the block counts")
+        return self
 
-class RankFacts(_Facts):
-    """Reduced, `entity_ranks` holds the ranks the digest shows, `entity_rank_count`
-    counts every ranked entry and `kept_rank_count` those within `limit`, and
-    `rank_blocks` states each block. A reduction needs the call's `partition_by`, so
-    a summary is reduced when it is parsed (`VerbSummary.parse`), and facts built
-    without it are reduced when rendered (`reduced_rank`)."""
+
+class RankFacts(_BoundedFacts):
+    """`entity_ranks` holds the ranks the digest shows, the head of each block in
+    rank order, `entity_rank_count` counts every ranked entry and `kept_rank_count`
+    those within `limit`, and `rank_blocks` states each block: one per period ranked
+    when `per_period`, each naming its `time_period`, else one."""
 
     resolved_unit: Unit = None
     warnings: tuple[str, ...] = ()
@@ -271,26 +304,9 @@ class RankFacts(_Facts):
     per_period: bool
     limit: int | None = None
     private_parties: KeyPairs = ()
-    entity_rank_count: int | None = Field(default=None, ge=0)
-    kept_rank_count: int | None = Field(default=None, ge=0)
-    rank_blocks: tuple[RankBlock, ...] | None = None
-
-    @model_validator(mode="after")
-    def _reduce(self, info: ValidationInfo) -> Self:
-        return _reduced(self, info)
-
-
-def reduced_rank(result: RankFacts, *, partition_by: Sequence[str]) -> RankFacts:
-    """`result` reduced for a call ranked within `partition_by`, or `result` when it
-    is reduced already.
-
-    Raises:
-        ValueError: `result`'s blocks do not fit a call ranked within `partition_by`.
-    """
-    if result.rank_blocks is None:
-        result = _applied(result, _rank_cut(result, partition_by=partition_by))
-    _check_blocks(result, partition_by=partition_by)
-    return result
+    entity_rank_count: int = Field(ge=0)
+    kept_rank_count: int = Field(ge=0)
+    rank_blocks: tuple[RankBlock, ...]
 
 
 class PeriodComparison(_Facts):
@@ -300,7 +316,7 @@ class PeriodComparison(_Facts):
     delta: float
 
 
-class CompareFacts(_Facts):
+class CompareFacts(_BoundedFacts):
     stat_var: str
     left_stat_vars: tuple[str, ...]
     right_stat_vars: tuple[str, ...]
@@ -315,11 +331,7 @@ class CompareFacts(_Facts):
     left_coverage_fraction: float
     right_coverage_fraction: float
     period_comparisons: tuple[PeriodComparison, ...]
-    period_comparison_count: int = Field(default=0, ge=0)
-
-    @model_validator(mode="after")
-    def _reduce(self, info: ValidationInfo) -> Self:
-        return _reduced(self, info)
+    period_comparison_count: int = Field(ge=0)
 
 
 class PeriodSum(_Facts):
@@ -335,7 +347,7 @@ class PeriodLeftOut(_Facts):
     value: float
 
 
-class SumOfFacts(_Facts):
+class SumOfFacts(_BoundedFacts):
     stat_var: str
     left_stat_vars: tuple[str, ...]
     right_stat_vars: tuple[str, ...]
@@ -347,13 +359,9 @@ class SumOfFacts(_Facts):
     left_coverage_fraction: float
     right_coverage_fraction: float
     period_sums: tuple[PeriodSum, ...]
-    period_sum_count: int = Field(default=0, ge=0)
+    period_sum_count: int = Field(ge=0)
     left_out: tuple[PeriodLeftOut, ...] = ()
-    left_out_count: int = Field(default=0, ge=0)
-
-    @model_validator(mode="after")
-    def _reduce(self, info: ValidationInfo) -> Self:
-        return _reduced(self, info)
+    left_out_count: int = Field(ge=0)
 
 
 def _shown(data: object, *, entries: str, count: str, magnitude: Callable[[Any], float]) -> object:
@@ -452,7 +460,7 @@ class PeriodShare(_Facts):
     key: KeyPairs = ()
 
 
-class _TwoSidedFacts(_Facts):
+class _TwoSidedFacts(_BoundedFacts):
     """The fields `share_of` and `quotient_of` digests read alike. Each list of
     what the result leaves out holds its first `NAMED_CAP` entries beside its
     count; a side's one-sided (key, periods) pairs hold only the periods the
@@ -470,14 +478,14 @@ class _TwoSidedFacts(_Facts):
     numerator_coverage_fraction: float
     denominator_coverage_fraction: float
     unmatched_keys: tuple[KeyPairs, ...] = ()
-    unmatched_key_count: int = Field(default=0, ge=0)
+    unmatched_key_count: int = Field(ge=0)
     keys_without_shared_period: tuple[KeyPairs, ...] = ()
-    key_without_shared_period_count: int = Field(default=0, ge=0)
+    key_without_shared_period_count: int = Field(ge=0)
     numerator_only_periods: tuple[KeyPeriods, ...] = ()
-    numerator_only_key_count: int = Field(default=0, ge=0)
+    numerator_only_key_count: int = Field(ge=0)
     denominator_only_periods: tuple[KeyPeriods, ...] = ()
-    denominator_only_key_count: int = Field(default=0, ge=0)
-    key_count: int = Field(default=0, ge=0)
+    denominator_only_key_count: int = Field(ge=0)
+    key_count: int = Field(ge=0)
     numerator_pooled: tuple[PooledParties, ...] = ()
     denominator_pooled: tuple[PooledParties, ...] = ()
 
@@ -488,13 +496,9 @@ class ShareOfFacts(_TwoSidedFacts):
     latest of all."""
 
     period_shares: tuple[PeriodShare, ...]
-    period_share_count: int = Field(default=0, ge=0)
+    period_share_count: int = Field(ge=0)
     first_share: PeriodShare | None = None
     latest_share: PeriodShare | None = None
-
-    @model_validator(mode="after")
-    def _reduce(self, info: ValidationInfo) -> Self:
-        return _reduced(self, info)
 
 
 class PeriodQuotient(_Facts):
@@ -520,16 +524,12 @@ class QuotientOfFacts(_TwoSidedFacts):
     unit: Annotated[ComposedUnit, PlainValidator(_composed_unit)]
     period_quotients: tuple[PeriodQuotient, ...]
     zero_denominator_cells: tuple[ZeroDenominatorCell, ...] = ()
-    period_quotient_count: int = Field(default=0, ge=0)
+    period_quotient_count: int = Field(ge=0)
     keys_with_zero_denominator: tuple[KeyPairs, ...] = ()
-    key_with_zero_denominator_count: int = Field(default=0, ge=0)
-    zero_denominator_cell_count: int = Field(default=0, ge=0)
+    key_with_zero_denominator_count: int = Field(ge=0)
+    zero_denominator_cell_count: int = Field(ge=0)
     zero_denominator_periods: tuple[str, ...] = ()
-    zero_denominator_period_count: int = Field(default=0, ge=0)
-
-    @model_validator(mode="after")
-    def _reduce(self, info: ValidationInfo) -> Self:
-        return _reduced(self, info)
+    zero_denominator_period_count: int = Field(ge=0)
 
 
 class MatchedKey(_Facts):
@@ -539,7 +539,7 @@ class MatchedKey(_Facts):
     right_value: float
 
 
-class JoinFacts(_Facts):
+class JoinFacts(_BoundedFacts):
     """`matched_keys` holds the keys a digest shows, and `matched_key_count` counts
     every matched key."""
 
@@ -549,13 +549,9 @@ class JoinFacts(_Facts):
     join_keys: tuple[str, ...]
     right_key_columns: tuple[str, ...]
     matched_keys: tuple[MatchedKey, ...]
-    matched_key_count: int = Field(default=0, ge=0)
+    matched_key_count: int = Field(ge=0)
     left_dropped_key_count: int
     right_dropped_key_count: int
-
-    @model_validator(mode="after")
-    def _reduce(self, info: ValidationInfo) -> Self:
-        return _reduced(self, info)
 
 
 class FilterRowSummary(_Facts):
@@ -564,7 +560,7 @@ class FilterRowSummary(_Facts):
     unit: Unit = None
 
 
-class FilterFacts(_Facts):
+class FilterFacts(_BoundedFacts):
     """`kept_row_summaries` holds the rows a digest shows, and
     `kept_row_summary_count` counts every kept row's summary."""
 
@@ -572,11 +568,7 @@ class FilterFacts(_Facts):
     kept_row_count: int
     dropped_row_count: int
     kept_row_summaries: tuple[FilterRowSummary, ...]
-    kept_row_summary_count: int = Field(default=0, ge=0)
-
-    @model_validator(mode="after")
-    def _reduce(self, info: ValidationInfo) -> Self:
-        return _reduced(self, info)
+    kept_row_summary_count: int = Field(ge=0)
 
 
 type ResultFacts = (
@@ -593,22 +585,223 @@ type ResultFacts = (
 )
 
 
-# The reduction. A result is validated into its facts model first, so its lists,
-# entries and defaults are the model's. A full result, stamped with no `LIST_CAP`,
-# is then cut (`_Cut`): each list that grows with rows or keys to the entries a
-# digest shows, with the count of the whole list beside it. A stamped result states
-# those counts already, and is checked (`_check_stated`) and kept as stated.
+# The bounded shape. Each facts model checks that a result holds it, and changes
+# nothing: every list cut to the entries a digest shows, `min(count, cap)` of them,
+# beside its stated count.
 
-# The validation context keys: the call's `partition_by`, the summary's
-# `LIST_CAP_STAMP`, and whether to keep a full result uncut.
+# The validation context key naming the call's `partition_by`.
 _PARTITION_BY = "partition_by"
-_STAMP = "stamp"
-_FULL = "full"
+
+# Each list a facts model caps by its count, with that count and its cap.
+type _Capped = tuple[tuple[str, str, int], ...]
+
+_TWO_SIDED_CAPPED: _Capped = (
+    ("unmatched_keys", "unmatched_key_count", NAMED_CAP),
+    ("keys_without_shared_period", "key_without_shared_period_count", NAMED_CAP),
+    ("numerator_only_periods", "numerator_only_key_count", NAMED_CAP),
+    ("denominator_only_periods", "denominator_only_key_count", NAMED_CAP),
+)
+_CAPPED: Mapping[type[_BoundedFacts], _Capped] = {
+    AggregateFacts: (("group_summaries", "group_summary_count", LIST_CAP),),
+    GrowthFacts: (("entity_growths", "entity_growth_count", LIST_CAP),),
+    CompareFacts: (("period_comparisons", "period_comparison_count", LIST_CAP),),
+    SumOfFacts: (
+        ("period_sums", "period_sum_count", LIST_CAP),
+        ("left_out", "left_out_count", LIST_CAP),
+    ),
+    ShareOfFacts: _TWO_SIDED_CAPPED,
+    QuotientOfFacts: (
+        *_TWO_SIDED_CAPPED,
+        ("period_quotients", "period_quotient_count", LIST_CAP),
+        ("keys_with_zero_denominator", "key_with_zero_denominator_count", NAMED_CAP),
+        ("zero_denominator_periods", "zero_denominator_period_count", NAMED_CAP),
+    ),
+    JoinFacts: (("matched_keys", "matched_key_count", LIST_CAP),),
+    FilterFacts: (("kept_row_summaries", "kept_row_summary_count", LIST_CAP),),
+    RankFacts: (),
+}
+
+
+def _check_held(name: str, held: Sequence[object], count: int, cap: int) -> None:
+    if len(held) != min(count, cap):
+        raise ValueError(
+            f"{name} holds {len(held)} entries, and a list of {count} cut to {cap} holds "
+            f"{min(count, cap)}"
+        )
+
+
+def _check_bounded(facts: _BoundedFacts) -> None:
+    """Refuse `facts` unless each list holds `min(count, cap)` entries of its stated
+    count, and the shares, quotients and ranks hold what their counts imply."""
+    for name, count, cap in _CAPPED[type(facts)]:
+        _check_held(name, getattr(facts, name), getattr(facts, count), cap)
+    if isinstance(facts, ShareOfFacts):
+        _check_shares(facts)
+    if isinstance(facts, QuotientOfFacts):
+        _check_quotients(facts)
+    if isinstance(facts, RankFacts):
+        _check_ranks(facts)
+
+
+def _check_shares(facts: ShareOfFacts) -> None:
+    """Keyed, the shares hold every share of `min(key_count, LIST_CAP)` keys; un-keyed,
+    `min(period_share_count, LIST_CAP)` shares, the first and the latest beside them."""
+    shares = facts.period_shares
+    if len(shares) > facts.period_share_count or facts.key_count > facts.period_share_count:
+        raise ValueError("period_shares holds more shares or keys than period_share_count")
+    keys = {share.key for share in shares}
+    if any(share.key for share in shares):
+        _check_held("the keys of period_shares", tuple(keys), facts.key_count, LIST_CAP)
+        return
+    _check_held("period_shares", shares, facts.period_share_count, LIST_CAP)
+    _check_held("the keys of period_shares", tuple(keys), facts.key_count, 1)
+    if shares and (facts.first_share is None or facts.latest_share is None):
+        raise ValueError("an un-keyed share_of states no first_share or latest_share")
+
+
+def _check_quotients(facts: QuotientOfFacts) -> None:
+    if facts.zero_denominator_cells:
+        raise ValueError("a bounded quotient_of holds zero_denominator_cells")
+    if facts.zero_denominator_period_count > facts.zero_denominator_cell_count:
+        raise ValueError("zero_denominator_period_count is more than its cells")
+    keys = {quotient.key for quotient in facts.period_quotients}
+    if not len(keys) <= facts.key_count <= facts.period_quotient_count:
+        raise ValueError("key_count does not fit the quotients")
+
+
+def _check_ranks(facts: RankFacts) -> None:
+    """Refuse ranks unless their blocks count every rank kept, one block per period
+    ranked or one overall, and each holds the head of its ranks, `LIST_CAP` at most."""
+    blocks = facts.rank_blocks
+    if facts.kept_rank_count > facts.entity_rank_count:
+        raise ValueError("kept_rank_count is more than entity_rank_count")
+    if sum(block.count for block in blocks) != facts.kept_rank_count:
+        raise ValueError("the rank blocks do not count kept_rank_count ranks")
+    if not facts.per_period:
+        if len(blocks) != 1 or blocks[0].time_period is not None:
+            raise ValueError("a ranking overall states one rank block, of no time_period")
+        _check_held("entity_ranks", facts.entity_ranks, blocks[0].count, LIST_CAP)
+        return
+    periods = [block.time_period for block in blocks]
+    if None in periods or len(set(periods)) != len(periods):
+        raise ValueError("a ranking per period states one rank block per time_period")
+    for block in blocks:
+        ranks = [rank for rank in facts.entity_ranks if rank.time_period == block.time_period]
+        _check_held(f"entity_ranks of {block.time_period}", ranks, block.count, LIST_CAP)
+    if sum(min(block.count, LIST_CAP) for block in blocks) != len(facts.entity_ranks):
+        raise ValueError("entity_ranks holds ranks of no rank block")
+
+
+def check_rank_blocks(facts: RankFacts, *, partition_by: Sequence[str] | None) -> None:
+    """Refuse rank blocks that state partitions for a call ranked within none, or none
+    for a call ranked within some. `partition_by` is `None` when unknown.
+
+    Raises:
+        ValueError: The blocks do not fit a call ranked within `partition_by`.
+    """
+    if partition_by is None:
+        return
+    for block in facts.rank_blocks:
+        stated = bool(block.partitions or block.omitted_partitions)
+        if partition_by and block.count and not stated:
+            raise ValueError("a rank block of a partitioned call states no partitions")
+        if not partition_by and stated:
+            raise ValueError("a rank block of a call with no partition_by states partitions")
+
+
+# The reduction of a full result, on its JSON. Each cut reads only the fields it
+# ranks or groups on, refusing one of another type, and states each list's count
+# as its length; the entries it keeps are read into the facts model afterwards.
+
+
+class _MalformedError(Exception):
+    """A full result whose reduction cannot read the value at `loc`."""
+
+    def __init__(self, loc: tuple[str | int, ...], message: str, value: object) -> None:
+        self.loc = loc
+        self.message = message
+        self.value = value
+        super().__init__(message)
+
+
+def _listed(result: Mapping[str, Any], name: str) -> Sequence[Any] | None:
+    """`result`'s list `name`, `None` when absent."""
+    if name not in result:
+        return None
+    value = result[name]
+    if not isinstance(value, list | tuple):
+        raise _MalformedError((name,), "a list of a result is a JSON array", value)
+    return value
+
+
+def _entry(listed: Sequence[Any], name: str, position: int) -> Mapping[str, Any]:
+    entry = listed[position]
+    if not isinstance(entry, Mapping):
+        raise _MalformedError((name, position), "an entry of a result's list is an object", entry)
+    return entry
+
+
+_NUMBER = (int, float)
+
+
+def _values(
+    listed: Sequence[Any], name: str, field_name: str, kinds: tuple[type, ...]
+) -> list[Any]:
+    """The `field_name` of every entry of `name`, each of exactly a type of `kinds`, so
+    a JSON boolean is no number. Read in one pass, and again entry by entry only to
+    place a malformed one."""
+    try:
+        values = [entry[field_name] for entry in listed]
+    except (KeyError, TypeError, IndexError):
+        values = None
+    if values is not None and all(type(value) in kinds for value in values):
+        return values
+    for position in range(len(listed)):
+        value = _entry(listed, name, position).get(field_name)
+        if type(value) not in kinds:
+            kind = " or ".join(kind.__name__ for kind in kinds)
+            raise _MalformedError(
+                (name, position, field_name), f"the value is a JSON {kind}", value
+            )
+    raise _MalformedError((name,), "an entry of a result's list is an object", listed)
+
+
+def _integer(value: object, loc: tuple[str | int, ...]) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise _MalformedError(loc, "the value is an integer", value)
+    return value
+
+
+def _text(value: object, loc: tuple[str | int, ...]) -> str:
+    if not isinstance(value, str):
+        raise _MalformedError(loc, "the value is a string", value)
+    return value
+
+
+def _pair(value: object, loc: tuple[str | int, ...]) -> tuple[str, str]:
+    if not isinstance(value, list | tuple) or len(value) != 2:
+        raise _MalformedError(loc, "a key pair is a [column, value] array", value)
+    return _text(value[0], loc), _text(value[1], loc)
+
+
+def _key(value: object, loc: tuple[str | int, ...]) -> KeyPairs:
+    if not isinstance(value, list | tuple):
+        raise _MalformedError(loc, "a key is an array of [column, value] pairs", value)
+    return tuple(_pair(pair, loc) for pair in value)
+
+
+def _entry_key(listed: Sequence[Any], name: str, position: int, field_name: str) -> KeyPairs:
+    """The key `field_name` of `name`'s entry at `position`, `()` when absent."""
+    return _key(_entry(listed, name, position).get(field_name, ()), (name, position, field_name))
+
+
+def _periods(result: Mapping[str, Any], name: str) -> list[str]:
+    return [_text(period, (name, i)) for i, period in enumerate(_listed(result, name) or ())]
 
 
 @dataclass(frozen=True, kw_only=True)
 class _Cut:
-    """How a reduction cuts one validated result.
+    """How a reduction cuts one full result.
 
     `kept` holds the positions kept of each list, in list order. `pairs` holds,
     for each one-sided pairs list, the position of each pair kept and the periods
@@ -623,15 +816,6 @@ class _Cut:
     stated: Mapping[str, Any] = field(default_factory=dict)
 
 
-def _by_magnitude[T](items: Sequence[T], magnitude: Callable[[T], float]) -> list[int]:
-    """The positions of the entries of `items` a digest shows (`capped`)."""
-    return list(capped(range(len(items)), magnitude=lambda i: magnitude(items[i])))
-
-
-def _head(name: str, items: Sequence[object], count: str, cap: int) -> _Cut:
-    return _Cut(kept={name: range(min(cap, len(items)))}, stated={count: len(items)})
-
-
 def _merged(*cuts: _Cut) -> _Cut:
     return _Cut(
         kept={name: kept for cut in cuts for name, kept in cut.kept.items()},
@@ -642,141 +826,155 @@ def _merged(*cuts: _Cut) -> _Cut:
     )
 
 
-def _magnitude_cut(name: str, items: Sequence[Any], count: str, magnitude: Callable) -> _Cut:
-    return _Cut(kept={name: _by_magnitude(items, magnitude)}, stated={count: len(items)})
+def _head(result: Mapping[str, Any], name: str, count: str, cap: int) -> _Cut:
+    listed = _listed(result, name) or ()
+    return _Cut(kept={name: range(min(cap, len(listed)))}, stated={count: len(listed)})
 
 
-def _aggregate_cut(facts: AggregateFacts) -> _Cut:
-    return _magnitude_cut(
-        "group_summaries", facts.group_summaries, "group_summary_count", lambda e: e.value
-    )
-
-
-def _growth_cut(facts: GrowthFacts) -> _Cut:
-    return _magnitude_cut(
-        "entity_growths", facts.entity_growths, "entity_growth_count", lambda e: e.growth_rate
-    )
-
-
-def _compare_cut(facts: CompareFacts) -> _Cut:
-    return _magnitude_cut(
-        "period_comparisons",
-        facts.period_comparisons,
-        "period_comparison_count",
-        lambda e: e.delta,
-    )
-
-
-def _sum_of_cut(facts: SumOfFacts) -> _Cut:
-    return _merged(
-        _magnitude_cut("period_sums", facts.period_sums, "period_sum_count", lambda e: e.value),
-        _head("left_out", facts.left_out, "left_out_count", LIST_CAP),
-    )
-
-
-def _join_cut(facts: JoinFacts) -> _Cut:
-    return _magnitude_cut(
-        "matched_keys",
-        facts.matched_keys,
-        "matched_key_count",
-        lambda e: max(abs(e.left_value), abs(e.right_value)),
-    )
-
-
-def _filter_cut(facts: FilterFacts) -> _Cut:
-    return _magnitude_cut(
-        "kept_row_summaries", facts.kept_row_summaries, "kept_row_summary_count", lambda e: e.value
-    )
-
-
-def _one_sided_cut(
-    name: str, pairs: Sequence[KeyPeriods], count: str, reported: Sequence[str]
+def _magnitude_cut(
+    result: Mapping[str, Any],
+    name: str,
+    count: str,
+    sizes: Callable[[Sequence[Any]], Sequence[float]],
 ) -> _Cut:
+    """`name` cut to the `LIST_CAP` entries of largest `sizes` (`capped`), which are
+    read only of a list longer than the cap."""
+    listed = _listed(result, name) or ()
+    kept = range(len(listed)) if len(listed) <= LIST_CAP else _largest(sizes(listed))
+    return _Cut(kept={name: kept}, stated={count: len(listed)})
+
+
+def _field_cut(result: Mapping[str, Any], name: str, count: str, field_name: str) -> _Cut:
+    """`name` cut by the magnitude of each entry's `field_name`."""
+    return _magnitude_cut(
+        result,
+        name,
+        count,
+        lambda listed: [abs(value) for value in _values(listed, name, field_name, _NUMBER)],
+    )
+
+
+def _aggregate_cut(result: Mapping[str, Any]) -> _Cut:
+    return _field_cut(result, "group_summaries", "group_summary_count", "value")
+
+
+def _growth_cut(result: Mapping[str, Any]) -> _Cut:
+    return _field_cut(result, "entity_growths", "entity_growth_count", "growth_rate")
+
+
+def _compare_cut(result: Mapping[str, Any]) -> _Cut:
+    return _field_cut(result, "period_comparisons", "period_comparison_count", "delta")
+
+
+def _sum_of_cut(result: Mapping[str, Any]) -> _Cut:
+    return _merged(
+        _field_cut(result, "period_sums", "period_sum_count", "value"),
+        _head(result, "left_out", "left_out_count", LIST_CAP),
+    )
+
+
+def _join_cut(result: Mapping[str, Any]) -> _Cut:
+    name = "matched_keys"
+
+    def larger_side(listed: Sequence[Any]) -> list[float]:
+        lefts = _values(listed, name, "left_value", _NUMBER)
+        rights = _values(listed, name, "right_value", _NUMBER)
+        return [max(abs(left), abs(right)) for left, right in zip(lefts, rights, strict=True)]
+
+    return _magnitude_cut(result, name, "matched_key_count", larger_side)
+
+
+def _filter_cut(result: Mapping[str, Any]) -> _Cut:
+    return _field_cut(result, "kept_row_summaries", "kept_row_summary_count", "value")
+
+
+def _one_sided_cut(result: Mapping[str, Any], name: str, count: str, reported: str) -> _Cut:
     """The pairs of `name`, each (key, periods) one side alone reports under a key,
     cut to the periods the other side `reported` under some key, those left with none
     dropped, then to the first `NAMED_CAP`."""
-    other = set(reported)
-    kept = [
-        (position, shown)
-        for position, (_, periods) in enumerate(pairs)
-        if (shown := [period for period in periods if period in other])
-    ]
+    other = set(_periods(result, reported))
+    kept: list[tuple[int, list[str]]] = []
+    for position, pair in enumerate(_listed(result, name) or ()):
+        if not isinstance(pair, list | tuple) or len(pair) != 2:
+            raise _MalformedError(
+                (name, position), "a one-sided pair is a [key, periods] array", pair
+            )
+        periods = pair[1] if isinstance(pair[1], list | tuple) else None
+        if periods is None:
+            raise _MalformedError(
+                (name, position, 1), "a one-sided pair's periods are an array", pair
+            )
+        shown = [p for i, p in enumerate(periods) if _text(p, (name, position, 1, i)) in other]
+        if shown:
+            kept.append((position, shown))
     return _Cut(pairs={name: kept[:NAMED_CAP]}, stated={count: len(kept)})
 
 
-def _two_sided_cut(facts: ShareOfFacts | QuotientOfFacts, entries: Sequence[Any]) -> _Cut:
+def _two_sided_cut(result: Mapping[str, Any], keys: Sequence[KeyPairs]) -> _Cut:
     """The lists of what `share_of` and `quotient_of` leave out, and the key count of
-    `entries`, the result's shares or quotients."""
+    `keys`, those of the result's shares or quotients."""
     return _merged(
-        _head("unmatched_keys", facts.unmatched_keys, "unmatched_key_count", NAMED_CAP),
-        _head(
-            "keys_without_shared_period",
-            facts.keys_without_shared_period,
-            "key_without_shared_period_count",
-            NAMED_CAP,
+        _head(result, "unmatched_keys", "unmatched_key_count", NAMED_CAP),
+        _head(result, "keys_without_shared_period", "key_without_shared_period_count", NAMED_CAP),
+        _one_sided_cut(
+            result, "numerator_only_periods", "numerator_only_key_count", "denominator_periods"
         ),
         _one_sided_cut(
-            "numerator_only_periods",
-            facts.numerator_only_periods,
-            "numerator_only_key_count",
-            facts.denominator_periods,
+            result, "denominator_only_periods", "denominator_only_key_count", "numerator_periods"
         ),
-        _one_sided_cut(
-            "denominator_only_periods",
-            facts.denominator_only_periods,
-            "denominator_only_key_count",
-            facts.numerator_periods,
-        ),
-        _Cut(stated={"key_count": len({entry.key for entry in entries})}),
+        _Cut(stated={"key_count": len(set(keys))}),
     )
 
 
-def _share_of_cut(facts: ShareOfFacts) -> _Cut:
+def _share_of_cut(result: Mapping[str, Any]) -> _Cut:
     """Keyed, the shares of the `LIST_CAP` keys whose largest share is largest, every
     period of each; un-keyed, the `LIST_CAP` largest shares, with the first and the
     latest share beside them."""
-    shares = facts.period_shares
-    two_sided = _two_sided_cut(facts, shares)
+    name = "period_shares"
+    shares = _listed(result, name) or ()
+    keys = [_entry_key(shares, name, position, "key") for position in range(len(shares))]
+    two_sided = _two_sided_cut(result, keys)
     counted = _Cut(stated={"period_share_count": len(shares)})
-    if any(share.key for share in shares):
+    if any(keys):
         largest: dict[KeyPairs, float] = {}
-        for share in shares:
-            largest[share.key] = max(largest.get(share.key, 0.0), abs(share.percent))
+        for key, percent in zip(keys, _values(shares, name, "percent", _NUMBER), strict=True):
+            largest[key] = max(largest.get(key, 0.0), abs(percent))
         shown = set(capped(list(largest), magnitude=largest.__getitem__))
-        kept = [position for position, share in enumerate(shares) if share.key in shown]
-        return _merged(two_sided, counted, _Cut(kept={"period_shares": kept}))
-    picked = (
-        {"first_share": ("period_shares", 0), "latest_share": ("period_shares", len(shares) - 1)}
-        if shares
-        else {}
-    )
+        kept = [position for position, key in enumerate(keys) if key in shown]
+        return _merged(two_sided, counted, _Cut(kept={name: kept}))
+    picked = {"first_share": (name, 0), "latest_share": (name, len(shares) - 1)} if shares else {}
     return _merged(
         two_sided,
         counted,
-        _Cut(kept={"period_shares": _by_magnitude(shares, lambda s: s.percent)}, picked=picked),
+        _field_cut(result, name, "period_share_count", "percent"),
+        _Cut(picked=picked),
     )
 
 
-def _quotient_of_cut(facts: QuotientOfFacts) -> _Cut:
+def _quotient_of_cut(result: Mapping[str, Any]) -> _Cut:
     """The `LIST_CAP` largest quotients over every (key, period), and the zero-denominator
     cells as their count and the first `NAMED_CAP` of their sorted periods."""
-    quotients = facts.period_quotients
-    periods = sorted({cell.time_period for cell in facts.zero_denominator_cells})
+    name = "period_quotients"
+    quotients = _listed(result, name) or ()
+    keys = [_entry_key(quotients, name, position, "key") for position in range(len(quotients))]
+    cells = _listed(result, "zero_denominator_cells") or ()
+    periods = sorted(
+        {
+            _text(
+                _entry(cells, "zero_denominator_cells", position).get("time_period"),
+                ("zero_denominator_cells", position, "time_period"),
+            )
+            for position in range(len(cells))
+        }
+    )
     return _merged(
-        _two_sided_cut(facts, quotients),
-        _magnitude_cut(
-            "period_quotients", quotients, "period_quotient_count", lambda e: e.quotient
-        ),
-        _head(
-            "keys_with_zero_denominator",
-            facts.keys_with_zero_denominator,
-            "key_with_zero_denominator_count",
-            NAMED_CAP,
-        ),
+        _two_sided_cut(result, keys),
+        _field_cut(result, name, "period_quotient_count", "quotient"),
+        _head(result, "keys_with_zero_denominator", "key_with_zero_denominator_count", NAMED_CAP),
         _Cut(
             dropped=("zero_denominator_cells",),
             stated={
-                "zero_denominator_cell_count": len(facts.zero_denominator_cells),
+                "zero_denominator_cell_count": len(cells),
                 "zero_denominator_periods": periods[:NAMED_CAP],
                 "zero_denominator_period_count": len(periods),
             },
@@ -789,19 +987,22 @@ def _key_json(key: KeyPairs) -> list[list[str]]:
 
 
 def _rank_block(
-    ranks: Sequence[tuple[int, EntityRank]], *, period: str | None, partition_by: Sequence[str]
+    keys: Mapping[int, KeyPairs],
+    positions: Sequence[int],
+    *,
+    period: str | None,
+    within: frozenset[str],
 ) -> tuple[dict[str, Any], list[int], set[tuple[str, str]]]:
     """One rank block's facts as JSON, the positions of the entries it shows, and the
     key pairs its omitted partitions name. Unpartitioned, a block shows its first
     `LIST_CAP` entries; partitioned, the entries `preview_counts` shares across
     partitions, and names the first `LIST_CAP` partitions it omits."""
-    block: dict[str, Any] = {"time_period": period, "count": len(ranks)}
-    if not partition_by:
-        return block, [position for position, _ in ranks[:LIST_CAP]], set()
-    within = frozenset(partition_by)
+    block: dict[str, Any] = {"time_period": period, "count": len(positions)}
+    if not within:
+        return block, list(positions[:LIST_CAP]), set()
     groups: dict[KeyPairs, list[int]] = {}
-    for position, rank in ranks:
-        key = tuple(pair for pair in rank.entity_key if pair[0] in within)
+    for position in positions:
+        key = tuple(pair for pair in keys[position] if pair[0] in within)
         groups.setdefault(key, []).append(position)
     counts = preview_counts([len(group) for group in groups.values()], LIST_CAP)
     shown: list[int] = []
@@ -825,38 +1026,57 @@ def _rank_block(
     return block, shown, named
 
 
-def _rank_cut(facts: RankFacts, *, partition_by: Sequence[str]) -> _Cut:
+def _rank_cut(result: Mapping[str, Any], *, partition_by: Sequence[str]) -> _Cut:
     """The ranks within `limit`, one block per period when ranked per period and one
     block otherwise (`_rank_block`), the entries the blocks show kept in list order,
     and the private parties among the pairs they name."""
-    ranks = facts.entity_ranks
-    kept = [
-        (position, rank)
-        for position, rank in enumerate(ranks)
-        if facts.limit is None or rank.rank <= facts.limit
-    ]
+    name = "entity_ranks"
+    ranks = _listed(result, name) or ()
+    per_period = result.get("per_period")
+    if not isinstance(per_period, bool):
+        raise _MalformedError(("per_period",), "per_period is a boolean", per_period)
+    limit = result.get("limit")
+    if limit is not None:
+        limit = _integer(limit, ("limit",))
+    if limit is None:
+        kept = list(range(len(ranks)))
+    else:
+        numbers = _values(ranks, name, "rank", (int,))
+        kept = [position for position, rank in enumerate(numbers) if rank <= limit]
     # Ranked overall, one block holds every rank within the limit, if none.
-    by_period: dict[str | None, list[tuple[int, EntityRank]]] = (
-        {} if facts.per_period else {None: []}
-    )
-    for position, rank in kept:
-        by_period.setdefault(rank.time_period if facts.per_period else None, []).append(
-            (position, rank)
+    by_period: dict[str | None, list[int]] = {} if per_period else {None: []}
+    for position in kept:
+        period = (
+            _text(_entry(ranks, name, position).get("time_period"), (name, position, "time_period"))
+            if per_period
+            else None
         )
+        by_period.setdefault(period, []).append(position)
+    within = frozenset(partition_by)
+    keys: dict[int, KeyPairs] = (
+        {position: _entry_key(ranks, name, position, "entity_key") for position in kept}
+        if within
+        else {}
+    )
     blocks: list[dict[str, Any]] = []
     shown: set[int] = set()
     named: set[tuple[str, str]] = set()
-    for period, entries in by_period.items():
-        block, positions, omitted = _rank_block(entries, period=period, partition_by=partition_by)
+    for period, positions in by_period.items():
+        block, block_shown, omitted = _rank_block(keys, positions, period=period, within=within)
         blocks.append(block)
-        shown.update(positions)
+        shown.update(block_shown)
         named |= omitted
-    named |= {pair for position in shown for pair in ranks[position].entity_key}
+    named |= {
+        pair for position in shown for pair in _entry_key(ranks, name, position, "entity_key")
+    }
+    private = _listed(result, "private_parties") or ()
     return _Cut(
         kept={
-            "entity_ranks": sorted(shown),
+            name: sorted(shown),
             "private_parties": [
-                position for position, party in enumerate(facts.private_parties) if party in named
+                position
+                for position, party in enumerate(private)
+                if _pair(party, ("private_parties", position)) in named
             ],
         },
         stated={
@@ -867,178 +1087,60 @@ def _rank_cut(facts: RankFacts, *, partition_by: Sequence[str]) -> _Cut:
     )
 
 
-_CUTS: Mapping[type[_Facts], Callable[[Any], _Cut]] = {
-    AggregateFacts: _aggregate_cut,
-    GrowthFacts: _growth_cut,
-    CompareFacts: _compare_cut,
-    SumOfFacts: _sum_of_cut,
-    ShareOfFacts: _share_of_cut,
-    QuotientOfFacts: _quotient_of_cut,
-    JoinFacts: _join_cut,
-    FilterFacts: _filter_cut,
+_CUTS: Mapping[str, Callable[[Mapping[str, Any]], _Cut]] = {
+    "aggregate": _aggregate_cut,
+    "growth": _growth_cut,
+    "compare": _compare_cut,
+    "sum_of": _sum_of_cut,
+    "share_of": _share_of_cut,
+    "quotient_of": _quotient_of_cut,
+    "join": _join_cut,
+    "filter": _filter_cut,
+}
+
+# The fields only a bounded result states, by verb: a full result stating one is
+# malformed.
+_TWO_SIDED_STATED = (
+    "unmatched_key_count",
+    "key_without_shared_period_count",
+    "numerator_only_key_count",
+    "denominator_only_key_count",
+    "key_count",
+)
+_BOUNDED_ONLY: Mapping[str, tuple[str, ...]] = {
+    "aggregate": ("group_summary_count",),
+    "growth": ("entity_growth_count",),
+    "compare": ("period_comparison_count",),
+    "sum_of": ("period_sum_count", "left_out_count"),
+    "share_of": (*_TWO_SIDED_STATED, "period_share_count", "first_share", "latest_share"),
+    "quotient_of": (
+        *_TWO_SIDED_STATED,
+        "period_quotient_count",
+        "key_with_zero_denominator_count",
+        "zero_denominator_cell_count",
+        "zero_denominator_periods",
+        "zero_denominator_period_count",
+    ),
+    "join": ("matched_key_count",),
+    "filter": ("kept_row_summary_count",),
+    "rank": ("entity_rank_count", "kept_rank_count", "rank_blocks"),
 }
 
 
-def _cut(facts: _Facts, *, partition_by: Sequence[str]) -> _Cut:
-    if isinstance(facts, RankFacts):
-        return _rank_cut(facts, partition_by=partition_by)
-    return _CUTS[type(facts)](facts)
-
-
-_FIELD_ADAPTERS: dict[tuple[type[_Facts], str], TypeAdapter[Any]] = {}
-
-
-def _field_value(facts: _Facts, name: str, value: object) -> object:
-    """`value`, stated as JSON, read as `facts`' field `name`."""
-    key = (type(facts), name)
-    if key not in _FIELD_ADAPTERS:
-        _FIELD_ADAPTERS[key] = TypeAdapter(type(facts).model_fields[name].annotation)
-    return _FIELD_ADAPTERS[key].validate_python(value)
-
-
-def _applied[F: _Facts](facts: F, cut: _Cut) -> F:
-    """`facts` cut by `cut`."""
-    update: dict[str, object] = {
-        name: tuple(getattr(facts, name)[position] for position in kept)
-        for name, kept in cut.kept.items()
-    }
-    for name, pairs in cut.pairs.items():
-        listed = getattr(facts, name)
-        update[name] = tuple((listed[position][0], tuple(shown)) for position, shown in pairs)
-    for name, (listed, position) in cut.picked.items():
-        update[name] = getattr(facts, listed)[position]
-    update |= dict.fromkeys(cut.dropped, ())
-    update |= {name: _field_value(facts, name, value) for name, value in cut.stated.items()}
-    return facts.model_copy(update=update)
-
-
-def _applied_json(result: Mapping[str, Any], cut: _Cut) -> dict[str, Any]:
-    """`result`, the JSON a facts model was validated from, cut by `cut`: each entry
-    kept as stated."""
+def _applied(result: Mapping[str, Any], cut: _Cut) -> dict[str, Any]:
+    """`result` cut by `cut`, each entry kept as stated. A list `result` does not hold
+    stays absent."""
     reduced = {name: value for name, value in result.items() if name not in cut.dropped}
     for name, kept in cut.kept.items():
-        listed = result.get(name, ())
-        reduced[name] = [listed[position] for position in kept]
+        if name in result:
+            reduced[name] = [result[name][position] for position in kept]
     for name, pairs in cut.pairs.items():
-        listed = result.get(name, ())
-        reduced[name] = [[listed[position][0], list(shown)] for position, shown in pairs]
+        if name in result:
+            listed = result[name]
+            reduced[name] = [[listed[position][0], list(shown)] for position, shown in pairs]
     for name, (listed, position) in cut.picked.items():
         reduced[name] = result[listed][position]
     return reduced | dict(cut.stated)
-
-
-# The lists a stamped result states with their counts: each list, its count, and the
-# most entries it holds. A keyed share_of caps its keys and a rank result its blocks.
-_STATED: Mapping[type[_Facts], tuple[tuple[str, str, int | None], ...]] = {
-    AggregateFacts: (("group_summaries", "group_summary_count", LIST_CAP),),
-    GrowthFacts: (("entity_growths", "entity_growth_count", LIST_CAP),),
-    CompareFacts: (("period_comparisons", "period_comparison_count", LIST_CAP),),
-    SumOfFacts: (
-        ("period_sums", "period_sum_count", LIST_CAP),
-        ("left_out", "left_out_count", LIST_CAP),
-    ),
-    JoinFacts: (("matched_keys", "matched_key_count", LIST_CAP),),
-    FilterFacts: (("kept_row_summaries", "kept_row_summary_count", LIST_CAP),),
-    RankFacts: (("entity_ranks", "kept_rank_count", None),),
-}
-_TWO_SIDED_STATED: tuple[tuple[str, str, int | None], ...] = (
-    ("unmatched_keys", "unmatched_key_count", NAMED_CAP),
-    ("keys_without_shared_period", "key_without_shared_period_count", NAMED_CAP),
-    ("numerator_only_periods", "numerator_only_key_count", NAMED_CAP),
-    ("denominator_only_periods", "denominator_only_key_count", NAMED_CAP),
-)
-_SHARE_OF_STATED = (*_TWO_SIDED_STATED, ("period_shares", "period_share_count", None))
-_QUOTIENT_OF_STATED = (
-    *_TWO_SIDED_STATED,
-    ("period_quotients", "period_quotient_count", LIST_CAP),
-    ("keys_with_zero_denominator", "key_with_zero_denominator_count", NAMED_CAP),
-    ("zero_denominator_periods", "zero_denominator_period_count", NAMED_CAP),
-)
-
-
-def _stated_lists(facts: _Facts) -> tuple[tuple[str, str, int | None], ...]:
-    if isinstance(facts, ShareOfFacts):
-        return _SHARE_OF_STATED
-    if isinstance(facts, QuotientOfFacts):
-        return _QUOTIENT_OF_STATED
-    return _STATED[type(facts)]
-
-
-def _require(facts: _Facts, *names: str) -> None:
-    missing = [name for name in names if name not in facts.model_fields_set]
-    if missing:
-        raise ValueError(f"a summary stamped {LIST_CAP_STAMP} states no {', '.join(missing)}")
-
-
-def _check_stated(facts: _Facts, stamp: object) -> None:
-    """Refuse a stamped result unless it was cut to `LIST_CAP`, states every count
-    and block, and holds no more entries than it counts or a digest shows."""
-    if stamp != LIST_CAP:
-        raise ValueError(f"the summary's {LIST_CAP_STAMP} is {stamp!r}, not {LIST_CAP}")
-    for name, count, cap in _stated_lists(facts):
-        _require(facts, count)
-        held = len(getattr(facts, name))
-        stated = getattr(facts, count)
-        if stated is None or held > stated:
-            raise ValueError(f"{name} holds {held} entries and {count} states {stated}")
-        if cap is not None and held > cap:
-            raise ValueError(f"{name} holds {held} entries, more than {cap}")
-    if isinstance(facts, ShareOfFacts | QuotientOfFacts):
-        entries = facts.period_shares if isinstance(facts, ShareOfFacts) else facts.period_quotients
-        _require(facts, "key_count")
-        if len({entry.key for entry in entries}) > min(facts.key_count, LIST_CAP):
-            raise ValueError("the shares or quotients hold more keys than are stated or shown")
-    if isinstance(facts, ShareOfFacts) and facts.period_shares:
-        keyed = any(share.key for share in facts.period_shares)
-        if not keyed and len(facts.period_shares) > LIST_CAP:
-            raise ValueError(f"period_shares holds more than {LIST_CAP} un-keyed shares")
-        if not keyed and (facts.first_share is None or facts.latest_share is None):
-            raise ValueError("an un-keyed share_of states no first_share or latest_share")
-    if isinstance(facts, QuotientOfFacts):
-        _require(facts, "zero_denominator_cell_count")
-        if facts.zero_denominator_cells:
-            raise ValueError("a stamped quotient_of holds zero_denominator_cells")
-    if isinstance(facts, RankFacts):
-        if facts.rank_blocks is None or facts.entity_rank_count is None:
-            raise ValueError("a stamped rank states no rank_blocks or entity_rank_count")
-        if facts.kept_rank_count is not None and facts.kept_rank_count > facts.entity_rank_count:
-            raise ValueError("kept_rank_count is more than entity_rank_count")
-        if len(facts.entity_ranks) > LIST_CAP * len(facts.rank_blocks):
-            raise ValueError(f"entity_ranks holds more than {LIST_CAP} entries a block")
-
-
-def _check_blocks(facts: RankFacts, *, partition_by: Sequence[str] | None) -> None:
-    """Refuse rank blocks the digest cannot render: other than one block for a
-    ranking overall, or blocks that state partitions for a call ranked within none,
-    or none for a call ranked within some. `partition_by` is `None` when unknown."""
-    blocks = facts.rank_blocks
-    if blocks is None:
-        return
-    if not facts.per_period and len(blocks) != 1:
-        raise ValueError(f"a ranking overall states {len(blocks)} rank blocks, not 1")
-    if partition_by is None:
-        return
-    for block in blocks:
-        stated = bool(block.partitions or block.omitted_partitions)
-        if partition_by and block.count and not stated:
-            raise ValueError("a rank block of a partitioned call states no partitions")
-        if not partition_by and stated:
-            raise ValueError("a rank block of a call with no partition_by states partitions")
-
-
-def _reduced[F: _Facts](facts: F, info: ValidationInfo) -> F:
-    """`facts` as a facts model holds them: a stamped result checked and kept as
-    stated, else the full result cut, unless the context asks for it whole. A rank
-    result is cut only when the context names the call's `partition_by`."""
-    context = info.context or {}
-    partition_by = context.get(_PARTITION_BY)
-    if context.get(_STAMP) is not None:
-        _check_stated(facts, context[_STAMP])
-    elif not context.get(_FULL) and not (isinstance(facts, RankFacts) and partition_by is None):
-        facts = _applied(facts, _cut(facts, partition_by=partition_by or ()))
-    if isinstance(facts, RankFacts):
-        _check_blocks(facts, partition_by=partition_by)
-    return facts
 
 
 def _partition_by(summary: Mapping[str, Any]) -> tuple[str, ...]:
@@ -1049,49 +1151,76 @@ def _partition_by(summary: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(partition_by) if isinstance(partition_by, list | tuple) else ()
 
 
-def _validated_call(summary: Mapping[str, Any], *, full: bool) -> _Call:
-    """`summary`'s result and parameters checked against its verb's facts and
-    parameters, with the result reduced unless `full`.
+def _refusal(loc: tuple[str | int, ...], message: str, value: object) -> ValidationError:
+    return ValidationError.from_exception_data(
+        "VerbSummary",
+        [
+            InitErrorDetails(
+                type=PydanticCustomError("malformed_summary", "{message}", {"message": message}),
+                loc=loc,
+                input=value,
+            )
+        ],
+    )
+
+
+def reduce_raw(summary: Mapping[str, Any]) -> Mapping[str, Any]:
+    """`summary`, a verb call's summary as JSON, in the bounded shape the facts models
+    hold: a stamped summary as sent, and a full one with each list of its result a
+    digest caps cut to the entries it shows, its count the length of the whole list,
+    stamped with `LIST_CAP` under `LIST_CAP_STAMP`. A cut reads only the fields it
+    ranks or groups on, so an entry it leaves out is never read.
 
     Raises:
-        pydantic.ValidationError: They do not fit.
+        pydantic.ValidationError: The full result states a field only a bounded one
+            states, or a field a cut reads is malformed.
+    """
+    if summary.get(LIST_CAP_STAMP) is not None:
+        return summary
+    verb = str(summary.get("verb"))
+    result = summary.get("result")
+    if verb not in _BOUNDED_ONLY or not isinstance(result, Mapping):
+        return summary
+    if stated := [name for name in _BOUNDED_ONLY[verb] if name in result]:
+        raise _refusal(
+            ("result", stated[0]),
+            f"a summary with no {LIST_CAP_STAMP} states the full result, which has no {stated[0]}",
+            result[stated[0]],
+        )
+    try:
+        cut = (
+            _rank_cut(result, partition_by=_partition_by(summary))
+            if verb == "rank"
+            else _CUTS[verb](result)
+        )
+    except _MalformedError as exc:
+        raise _refusal(("result", *exc.loc), exc.message, exc.value) from None
+    return {**summary, "result": _applied(result, cut), LIST_CAP_STAMP: LIST_CAP}
+
+
+def _validated_call(summary: Mapping[str, Any]) -> _Call:
+    """`summary`'s result and parameters checked against its verb's facts and
+    parameters, the result in the bounded shape (`reduce_raw`).
+
+    Raises:
+        pydantic.ValidationError: They do not fit, or the summary is stamped with
+            another `LIST_CAP`.
         KeyError: `summary` names a verb with no facts model.
     """
     verb = str(summary.get("verb"))
     if verb not in _CALL_BY_VERB:
         raise KeyError(verb)
-    parameters = summary.get("parameters", {})
+    bounded = reduce_raw(summary)
+    if (stamp := bounded.get(LIST_CAP_STAMP)) is not None and stamp != LIST_CAP:
+        raise _refusal(
+            (LIST_CAP_STAMP,), f"the summary's {LIST_CAP_STAMP} is not {LIST_CAP}", stamp
+        )
+    parameters = bounded.get("parameters", {})
     paired = verb in _PAIRED_VERBS and isinstance(parameters, Mapping) and parameters.get("on")
     return (_PAIRED_CALL if paired else _CALL_BY_VERB[verb]).model_validate(
-        {"result": summary.get("result"), "parameters": parameters},
-        context={
-            _PARTITION_BY: _partition_by(summary),
-            _STAMP: summary.get(LIST_CAP_STAMP),
-            _FULL: full,
-        },
+        {"result": bounded.get("result"), "parameters": parameters},
+        context={_PARTITION_BY: _partition_by(bounded)},
     )
-
-
-def reduce_summary(summary: Mapping[str, Any]) -> dict[str, Any]:
-    """`summary`, a verb call's summary as JSON, with every list of its result a
-    digest caps cut to the entries it shows, the count of the whole list beside it,
-    and stamped with `LIST_CAP` under `LIST_CAP_STAMP`: the bounded summary dfo-apis
-    states. A stamped summary is checked and given back as stated.
-
-    Raises:
-        pydantic.ValidationError: The summary does not fit its verb's facts, or a
-            stamped one does not state its counts.
-        KeyError: `summary` names a verb with no facts model.
-    """
-    call = _validated_call(summary, full=True)
-    if summary.get(LIST_CAP_STAMP) is not None:
-        return dict(summary)
-    cut = _cut(call.result, partition_by=_partition_by(summary))
-    return {
-        **summary,
-        "result": _applied_json(summary["result"], cut),
-        LIST_CAP_STAMP: LIST_CAP,
-    }
 
 
 class AggregateParameters(_Facts):
@@ -1254,7 +1383,7 @@ class VerbSummary(BaseModel):
                 its verb's facts or the parameters its digest reads.
             KeyError: `summary` names a verb with no facts model.
         """
-        call = _validated_call(summary, full=False)
+        call = _validated_call(summary)
         return cls.model_validate({**summary, "result": call.result})
 
     def verb_result(self) -> VerbResult:

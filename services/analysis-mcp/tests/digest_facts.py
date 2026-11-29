@@ -1,9 +1,9 @@
 """The facts a digest renderer reads, as the digest tests build them.
 
 `facts` builds a summary facts model (`analysis_mcp.summary.AggregateFacts` and the
-rest) from the fields a test names, read through their JSON form as a runner
-summary's `result` is. A field the model does not hold, such as a frame, is left
-out.
+rest) from the full result a test names, read through its JSON form and cut to the
+bounded shape as a runner summary's `result` is (`analysis_mcp.summary.reduce_raw`).
+A field the model does not hold, such as a frame, is left out.
 
 `computed` is the facts dfo-apis' engine computes for one verb over a test's
 frames, replayed from `fixtures/digest_engine_facts.json`, keyed by the verb, the
@@ -28,10 +28,12 @@ from typing import Any
 import pytest
 import rfc8785
 from analysis_mcp.summary import (
+    FACTS_BY_VERB,
     AggregateFacts,
     QuotientOfFacts,
     RankFacts,
     ShareOfFacts,
+    reduce_raw,
 )
 from common.materialisation.frame_codec import frame_to_parquet_bytes
 from dfo_frame_grammar import Frame, frame_sha256
@@ -62,11 +64,26 @@ def _json(value: object) -> object:
     return value
 
 
-def facts[T: BaseModel](model: type[T], **fields: object) -> T:
-    """`model` holding `fields`, each through its JSON form. A frame is left out."""
-    return model.model_validate(
-        {name: _json(value) for name, value in fields.items() if not isinstance(value, Frame)}
-    )
+# The verb of each facts model.
+_VERBS: Mapping[type[BaseModel], str] = {model: verb for verb, model in FACTS_BY_VERB.items()}
+
+
+def bounded(
+    verb: str, result: Mapping[str, Any], *, partition_by: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    """`result`, a full result of `verb` as JSON, in the bounded shape the facts models
+    hold (`reduce_raw`), for a call ranked within `partition_by`."""
+    summary = {"verb": verb, "parameters": {"partition_by": list(partition_by)}, "result": result}
+    return dict(reduce_raw(summary)["result"])
+
+
+def facts[T: BaseModel](
+    model: type[T], *, partition_by: tuple[str, ...] = (), **fields: object
+) -> T:
+    """`model` holding the full result of `fields`, each through its JSON form, in the
+    bounded shape (`bounded`). A frame is left out."""
+    result = {name: _json(value) for name, value in fields.items() if not isinstance(value, Frame)}
+    return model.model_validate(bounded(_VERBS[model], result, partition_by=partition_by))
 
 
 def _key(verb: str, frames: tuple[Frame, ...], arguments: Mapping[str, Any]) -> str:
@@ -102,5 +119,8 @@ def computed_json(verb: str, *frames: Frame, **arguments: Any) -> dict[str, Any]
 
 
 def computed(verb: str, *frames: Frame, **arguments: Any) -> Any:
-    """`computed_json`'s facts, read into `verb`'s facts model."""
-    return _MODELS[verb].model_validate(computed_json(verb, *frames, **arguments))
+    """`computed_json`'s facts in the bounded shape (`bounded`), read into `verb`'s
+    facts model."""
+    whole = computed_json(verb, *frames, **arguments)
+    partition_by = tuple(arguments.get("partition_by", ()))
+    return _MODELS[verb].model_validate(bounded(verb, whole, partition_by=partition_by))

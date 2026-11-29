@@ -6,7 +6,7 @@ dfo-apis' engine computed (`runner_record/bounded_summaries.py` names the cases 
 records them). `fixtures/bounded_summary_goldens.json` holds what each renders to.
 Run with `BOUNDED_GOLDENS_UPDATE=1` to write the goldens again.
 
-A summary reduced to the entries its digest shows (`summary.reduce_summary`), the
+A summary reduced to the entries its digest shows (`summary.reduce_raw`), the
 bounded summary dfo-apis states, renders as the full one, and reduces to itself.
 """
 
@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -24,8 +25,9 @@ from analysis_mcp.summary import (
     LIST_CAP,
     LIST_CAP_STAMP,
     NAMED_CAP,
+    AggregateFacts,
     VerbSummary,
-    reduce_summary,
+    reduce_raw,
 )
 from pydantic import ValidationError
 from runner_replay import REPLIES_PATH
@@ -74,17 +76,17 @@ def test_full_summary_renders_its_golden(name: str) -> None:
 
 @pytest.mark.parametrize("name", sorted(_SUMMARIES))
 def test_a_reduced_summary_renders_its_full_summarys_golden(name: str) -> None:
-    reduced = reduce_summary(_SUMMARIES[name])
+    reduced = reduce_raw(_SUMMARIES[name])
     assert reduced[LIST_CAP_STAMP] == LIST_CAP
     assert _rendered(reduced) == json.loads(GOLDENS_PATH.read_text())[name]
 
 
 @pytest.mark.parametrize("name", sorted(_SUMMARIES))
 def test_a_reduced_summary_reduces_to_itself_through_json(name: str) -> None:
-    reduced = reduce_summary(_SUMMARIES[name])
+    reduced = reduce_raw(_SUMMARIES[name])
     sent = json.loads(json.dumps(reduced))
     assert sent == reduced
-    assert reduce_summary(sent) == reduced
+    assert reduce_raw(sent) == reduced
 
 
 # The lists a reduction cuts, by the most entries each keeps.
@@ -119,7 +121,7 @@ _CUT = {
 @pytest.mark.parametrize("name", sorted(_SUMMARIES))
 def test_a_reduced_summary_holds_at_most_the_entries_a_digest_shows(name: str) -> None:
     full = _SUMMARIES[name]["result"]
-    result = reduce_summary(_SUMMARIES[name])["result"]
+    result = reduce_raw(_SUMMARIES[name])["result"]
     assert "zero_denominator_cells" not in result
     for field, cap in _CUT.items():
         if field in full:
@@ -134,8 +136,8 @@ def test_a_reduced_summary_holds_at_most_the_entries_a_digest_shows(name: str) -
 def test_every_recorded_summary_renders_alike_reduced() -> None:
     assert len(_RECORDED) > 50
     for summary in _RECORDED.values():
-        reduced = reduce_summary(summary)
-        assert reduce_summary(reduced) == reduced
+        reduced = reduce_raw(summary)
+        assert reduce_raw(reduced) == reduced
         assert _rendered(reduced) == _rendered(summary)
 
 
@@ -143,11 +145,9 @@ def _without(summary: dict[str, Any], name: str) -> dict[str, Any]:
     return {**summary, "result": {k: v for k, v in summary["result"].items() if k != name}}
 
 
-def _refused(summary: dict[str, Any]) -> None:
+def _refused(summary: Mapping[str, Any]) -> None:
     with pytest.raises(ValidationError):
         VerbSummary.parse(summary)
-    with pytest.raises(ValidationError):
-        reduce_summary(summary)
 
 
 @pytest.mark.parametrize(
@@ -192,12 +192,12 @@ def test_an_unkeyed_entry_may_leave_out_its_key(name: str) -> None:
     for entry in summary["result"][listed]:
         del entry["key"]
     assert _rendered(summary) == json.loads(GOLDENS_PATH.read_text())[name]
-    assert _rendered(reduce_summary(summary)) == json.loads(GOLDENS_PATH.read_text())[name]
+    assert _rendered(reduce_raw(summary)) == json.loads(GOLDENS_PATH.read_text())[name]
 
 
 def _stamped(name: str, **result: object) -> dict[str, Any]:
     """`name`'s reduced summary with `result`'s fields set, `None` removing one."""
-    summary = copy.deepcopy(reduce_summary(_SUMMARIES[name]))
+    summary = copy.deepcopy(reduce_raw(_SUMMARIES[name]))
     for field, value in result.items():
         if value is None:
             del summary["result"][field]
@@ -234,7 +234,7 @@ def test_a_stamped_summary_holding_full_lists_is_refused() -> None:
 
 
 def test_a_summary_stamped_with_another_cap_is_refused() -> None:
-    _refused({**reduce_summary(_SUMMARIES["filter"]), LIST_CAP_STAMP: 10})
+    _refused({**reduce_raw(_SUMMARIES["filter"]), LIST_CAP_STAMP: 10})
 
 
 def test_rank_blocks_must_fit_the_calls_partitions() -> None:
@@ -247,3 +247,131 @@ def test_rank_blocks_must_fit_the_calls_partitions() -> None:
         {"key": [["reporter", "dcid:R00"]], "count": 1}
     ]
     _refused(plain)
+
+
+# Of each list a reduction cuts, a field no cut reads.
+_UNREAD = {
+    "aggregate_by_reporter": ("group_summaries", "row_count"),
+    "growth": ("entity_growths", "value_start"),
+    "compare": ("period_comparisons", "left_value"),
+    "sum_of": ("period_sums", "left_value"),
+    "share_of_keyed": ("period_shares", "numerator_value"),
+    "quotient_of_keyed": ("period_quotients", "numerator_value"),
+    "join": ("matched_keys", "time_period"),
+    "filter": ("kept_row_summaries", "row_key"),
+    "rank_limit": ("entity_ranks", "value"),
+    "rank_partitioned_many": ("entity_ranks", "value"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(_UNREAD))
+def test_a_full_summary_reads_no_entry_its_digest_leaves_out(name: str) -> None:
+    """Every entry a reduction drops holds a malformed field the cut does not read,
+    and the summary renders its golden: a dropped entry is never read into a model."""
+    summary = copy.deepcopy(_SUMMARIES[name])
+    listed, unread = _UNREAD[name]
+    kept = {id(entry) for entry in reduce_raw(summary)["result"][listed]}
+    dropped = [entry for entry in summary["result"][listed] if id(entry) not in kept]
+    assert dropped
+    for entry in dropped:
+        entry[unread] = {"not": "a value"}
+
+    assert _rendered(summary) == json.loads(GOLDENS_PATH.read_text())[name]
+
+
+@pytest.mark.parametrize(
+    ("name", "listed", "field"),
+    [
+        ("join", "matched_keys", "left_value"),
+        ("aggregate_by_reporter", "group_summaries", "value"),
+        ("rank_limit", "entity_ranks", "rank"),
+        ("share_of_keyed", "period_shares", "key"),
+    ],
+)
+def test_a_full_summary_with_a_malformed_field_a_cut_reads_is_refused(
+    name: str, listed: str, field: str
+) -> None:
+    summary = copy.deepcopy(_SUMMARIES[name])
+    summary["result"][listed][-1][field] = True
+    _refused(summary)
+
+
+@pytest.mark.parametrize(
+    ("name", "stated"),
+    [
+        ("aggregate_by_reporter", {"group_summary_count": 32}),
+        ("join", {"matched_key_count": 7}),
+        ("share_of_keyed", {"key_count": 3}),
+        ("quotient_of_keyed", {"zero_denominator_periods": []}),
+        ("rank", {"rank_blocks": []}),
+    ],
+)
+def test_a_full_summary_stating_a_count_is_refused(name: str, stated: dict[str, object]) -> None:
+    """A summary with no stamp is the full result, which states no count: one that
+    does is refused, its count neither trusted nor replaced."""
+    summary = copy.deepcopy(_SUMMARIES[name])
+    summary["result"] |= stated
+    _refused(summary)
+
+
+def _short(listed: str) -> Callable[[dict[str, Any]], None]:
+    def cut(result: dict[str, Any]) -> None:
+        result[listed] = result[listed][:-1]
+
+    return cut
+
+
+def _block_without(field: str) -> Callable[[dict[str, Any]], None]:
+    def cut(result: dict[str, Any]) -> None:
+        for block in result["rank_blocks"]:
+            del block[field]
+
+    return cut
+
+
+@pytest.mark.parametrize(
+    ("name", "change"),
+    [
+        ("aggregate_by_reporter", _short("group_summaries")),
+        ("sum_of", _short("left_out")),
+        ("share_of_keyed", _short("unmatched_keys")),
+        ("share_of_unkeyed", _short("period_shares")),
+        ("quotient_of_keyed", _short("zero_denominator_periods")),
+        ("rank_limit", _short("entity_ranks")),
+        ("rank_partitioned_many", _short("entity_ranks")),
+        ("rank_partitioned_many", _block_without("partition_count")),
+        ("rank_per_period", _block_without("time_period")),
+    ],
+    ids=[
+        "aggregate",
+        "sum_of left_out",
+        "share_of unmatched",
+        "share_of un-keyed",
+        "quotient_of zero periods",
+        "rank",
+        "rank partitioned",
+        "rank partition_count",
+        "rank per period time_period",
+    ],
+)
+def test_a_stamped_summary_holding_fewer_entries_than_it_shows_is_refused(
+    name: str, change: Callable[[dict[str, Any]], None]
+) -> None:
+    """A stamped list holds `min(count, cap)` entries, a partitioned rank block states
+    its `partition_count`, and a per-period block its `time_period`."""
+    summary = _stamped(name)
+    change(summary["result"])
+    _refused(summary)
+
+
+def test_a_facts_model_holds_only_the_bounded_shape() -> None:
+    """A model built from a full result is refused, with its counts stated or not; built
+    from the bounded result, it is the model a parse gives."""
+    full = _SUMMARIES["aggregate_by_reporter"]["result"]
+    with pytest.raises(ValidationError):
+        AggregateFacts(**full)
+    with pytest.raises(ValidationError):
+        AggregateFacts(**full, group_summary_count=len(full["group_summaries"]))
+
+    bounded = reduce_raw(_SUMMARIES["aggregate_by_reporter"])
+    assert AggregateFacts(**bounded["result"]) == VerbSummary.parse(bounded).result
