@@ -1,15 +1,14 @@
 """One async client for the apis routes live Studio shares use.
 
-Five consumers share it: the harness refresh endpoint and replayer, the recipe
-backfill job, the recovery routine for root frames, presentation-mcp's rebuild
-of a lost summed or cut frame, and the planner's read of the provider scope the
-user's words state (`read_stated_scopes`). Each call is one apis
+Three consumers share it: the harness refresh endpoint and replayer,
+presentation-mcp's rebuild of a lost summed or cut frame, and the planner's read of
+the provider scope the user's words state (`read_stated_scopes`). Each call is one apis
 route and returns a small typed result or raises `LiveApisError`.
 
 Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
 
 - `datasets_principal` (`DATASETS_FIRST_PARTY_PRINCIPAL`, the publish door's own)
-  on the recipe routes: `put_recipe`, `read_recipe`, `find_replay`.
+  on the recipe routes: `read_recipe`, `find_replay`.
 - `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) on `refresh_frame`,
   `render` and `stream_render_data`.
 
@@ -143,14 +142,6 @@ class FramePair:
 
     def as_json(self) -> dict[str, str]:
         return {"spec_id": self.spec_id, "content_version": self.content_version}
-
-
-@dataclass(frozen=True)
-class RecipeWritten:
-    """Answer to `put_recipe`. `created` is false when the frame already held it."""
-
-    frame: FramePair
-    created: bool
 
 
 # How a stored version was rendered: `plain` for a raw version, `groupby` for a
@@ -512,32 +503,6 @@ class LiveApisClient:
         await self._client.aclose()
 
     # Recipe routes, called with the publish principal.
-
-    async def put_recipe(
-        self, *, spec_id: str, content_version: str, recipe: RecipeBody
-    ) -> RecipeWritten:
-        """Store `recipe` for a published `ops_` frame; idempotent.
-
-        Raises:
-            LiveApisError: `snapshot_not_found` for a pair apis never stored;
-                `publish_conflict` (see `constraint_id`) for a different recipe or
-                a replay key another frame holds.
-        """
-        response = await self._send(
-            "PUT",
-            _RECIPE_PATH.format(
-                spec_id=_segment(spec_id), content_version=_segment(content_version)
-            ),
-            headers=self._datasets_headers(),
-            json=recipe,
-        )
-        body = _json_object(response, "recipe write answer")
-        created = body.get("created")
-        if not isinstance(created, bool):
-            raise _invalid(response, "recipe write answer")
-        return RecipeWritten(
-            frame=_required_frame(response, body, "recipe write answer"), created=created
-        )
 
     async def read_recipe(self, *, spec_id: str, content_version: str) -> RecipeBody | None:
         """The frame's recipe as stored, or `None` on `recipe_not_found`."""
