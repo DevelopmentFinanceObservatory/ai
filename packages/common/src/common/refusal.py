@@ -34,9 +34,10 @@ import logging
 from collections.abc import Mapping, MutableMapping, Sequence
 from enum import StrEnum
 from types import UnionType
-from typing import Annotated, Any, Union, get_args, get_origin
+from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
 from pydantic import BaseModel, ValidationError
+from pydantic_core import ErrorDetails
 
 from common.telemetry import current_trace_id
 
@@ -105,7 +106,9 @@ _MAX_RENDERED_VALIDATION_ERRORS = 5
 
 
 def _members(annotation: Any) -> list[Any]:
-    """The annotations `annotation` stands for: an `Annotated` or a union flattened."""
+    """The annotations `annotation` stands for: an alias, an `Annotated` or a union flattened."""
+    if hasattr(annotation, "__value__"):
+        return _members(annotation.__value__)
     origin = get_origin(annotation)
     if origin is Annotated:
         return _members(get_args(annotation)[0])
@@ -114,70 +117,162 @@ def _members(annotation: Any) -> list[Any]:
     return [annotation]
 
 
-def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
-    """`loc` as dotted text, with each `str` part that is not a field of a model
-    on the path replaced by `<key>`.
+_MAPPING_ORIGINS = (dict, Mapping, MutableMapping)
+_SEQUENCE_ORIGINS = (list, set, frozenset, Sequence)
 
-    A part below a mapping field is a key of the caller's payload, which can be a
-    link or other text that must not reach a refusal. The path is followed through
-    `model`'s annotations. A `str` part that matches no model field on it, whether
-    a mapping key, a union tag or a part the path cannot follow, renders as
-    `<key>`, as does every part below it. A pydantic marker such as `[key]` and an
-    `int` index render as they are.
+
+def _models(candidates: list[Any]) -> list[type[BaseModel]]:
+    return [
+        member
+        for candidate in candidates
+        for member in _members(candidate)
+        if isinstance(member, type) and issubclass(member, BaseModel)
+    ]
+
+
+def _tags(model: type[BaseModel]) -> set[str]:
+    """The values of `model`'s `Literal` fields, which a discriminated union
+    names a member by."""
+    return {
+        str(value)
+        for field in model.model_fields.values()
+        for member in _members(field.annotation)
+        if get_origin(member) is Literal
+        for value in get_args(member)
+    }
+
+
+def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
+    """`loc` as dotted text. A part renders as it is only when the model's
+    annotations name it: a field or alias of a model on the path, the class name
+    or tag of a union member, a list or tuple index, or the exact `[key]` marker.
+    Every other part renders as `<key>`.
+
+    Such a part is a key of the caller's payload, which can be a link or other
+    text that must not reach a refusal, or a part the path cannot follow. It
+    renders as `<key>` and the path below it keeps going through a mapping's
+    value type, or ends when the path cannot be followed.
     """
     candidates: list[Any] = [model]
     parts: list[str] = []
     for part in loc:
+        members = [member for candidate in candidates for member in _members(candidate)]
         if isinstance(part, int):
-            parts.append(str(part))
-            candidates = [
-                arg
-                for candidate in candidates
-                for member in _members(candidate)
-                if get_origin(member) in (list, set, frozenset, tuple, Sequence)
-                for arg in get_args(member)[:1]
-            ]
+            if any(get_origin(member) in _SEQUENCE_ORIGINS for member in members):
+                parts.append(str(part))
+                candidates = [
+                    arg
+                    for member in members
+                    if get_origin(member) in _SEQUENCE_ORIGINS
+                    for arg in get_args(member)[:1]
+                ]
+            elif any(get_origin(member) is tuple for member in members):
+                parts.append(str(part))
+                candidates = [
+                    args[part] if len(args) > part and args[-1] is not Ellipsis else args[0]
+                    for member in members
+                    if get_origin(member) is tuple and (args := get_args(member))
+                    if args[-1] is Ellipsis or part < len(args)
+                ]
+            else:
+                parts.append("<key>")
+                candidates = [
+                    arg
+                    for member in members
+                    if get_origin(member) in _MAPPING_ORIGINS
+                    for arg in get_args(member)[1:]
+                ]
             continue
-        if part.startswith("["):
+        if part == "[key]":
             parts.append(part)
             continue
         fields = [
             field.annotation
-            for candidate in candidates
-            for member in _members(candidate)
-            if isinstance(member, type) and issubclass(member, BaseModel)
+            for member in _models(candidates)
             for name, field in member.model_fields.items()
             if part in (name, field.alias)
+        ]
+        union = [
+            member
+            for member in _models(candidates)
+            if part == member.__name__ or part in _tags(member)
         ]
         if fields:
             parts.append(part)
             candidates = fields
-            continue
-        parts.append("<key>")
-        candidates = [
-            arg
-            for candidate in candidates
-            for member in _members(candidate)
-            if get_origin(member) in (dict, Mapping, MutableMapping)
-            for arg in get_args(member)[1:]
-        ]
+        elif union:
+            parts.append(part)
+            candidates = list(union)
+        else:
+            parts.append("<key>")
+            candidates = [
+                arg
+                for member in members
+                if get_origin(member) in _MAPPING_ORIGINS
+                for arg in get_args(member)[1:]
+            ]
     return ".".join(parts)
+
+
+# The error types whose built-in message holds nothing of the input: it has no
+# placeholder, or only a placeholder the schema fills (a limit, a class, an
+# expected value). The message of every other type, `union_tag_invalid` and
+# `value_error` among them, can carry the input or a validator's own text.
+_INPUT_FREE_ERROR_TYPES = frozenset(
+    {
+        "json_type", "recursion_loop", "missing", "frozen_field", "frozen_instance",
+        "extra_forbidden", "invalid_key", "model_attributes_type", "default_factory_not_called",
+        "none_required", "finite_number", "iterable_type", "string_type", "string_sub_type",
+        "string_unicode", "string_not_ascii", "dict_type", "list_type", "tuple_type", "set_type",
+        "set_item_not_hashable", "bool_type", "bool_parsing", "int_type", "int_parsing",
+        "int_parsing_size", "int_from_float", "float_type", "float_parsing", "bytes_type",
+        "missing_sentinel_error", "date_type", "date_from_datetime_inexact", "date_past",
+        "date_future", "time_type", "datetime_type", "datetime_past", "datetime_future",
+        "timezone_naive", "timezone_aware", "time_delta_type", "frozen_set_type", "callable_type",
+        "arguments_type", "missing_argument", "unexpected_keyword_argument",
+        "missing_keyword_only_argument", "unexpected_positional_argument",
+        "missing_positional_only_argument", "multiple_argument_values", "url_type", "uuid_type",
+        "decimal_type", "decimal_parsing", "complex_type", "complex_str_parsing",
+        "model_type", "dataclass_type", "dataclass_exact_type", "greater_than",
+        "greater_than_equal", "less_than", "less_than_equal", "multiple_of", "string_too_short",
+        "string_too_long", "string_pattern_mismatch", "bytes_too_short", "bytes_too_long",
+        "enum", "literal_error", "is_instance_of", "is_subclass_of", "url_too_long", "url_scheme",
+        "uuid_version", "decimal_max_digits", "decimal_max_places", "decimal_whole_digits",
+    }
+)  # fmt: skip
+
+
+def _message(error: ErrorDetails) -> str:
+    """`error`'s message when its type is in `_INPUT_FREE_ERROR_TYPES`, else its type.
+
+    `union_tag_invalid` names the tag found in the input, and a validator's
+    message is its own text, so those render as `union_tag_invalid` and
+    `value_error`; the discriminator and the expected tags, which the schema
+    holds, follow a `union_tag_invalid`.
+    """
+    kind = error["type"]
+    if kind in _INPUT_FREE_ERROR_TYPES:
+        return error["msg"]
+    if kind == "union_tag_invalid":
+        ctx = error.get("ctx", {})
+        return f"{kind} (discriminator {ctx.get('discriminator')}, expected {ctx.get('expected_tags')})"
+    return kind
 
 
 def render_validation_errors_without_input(exc: ValidationError, model: type[BaseModel]) -> str:
     """Render `exc`'s errors, raised validating `model`, as `location: message` pairs.
 
-    The pairs carry none of what `str(exc)` embeds: pydantic-core's `input_value`
-    for each failing field, and pydantic's per-error docs link
-    (errors.pydantic.dev/...). A key of the caller's payload that sits in a
-    location renders as `<key>` (`_location`). `message` is pydantic's own text
-    for a built-in check; a custom validator's message is whatever that validator
-    wrote. Capped at `_MAX_RENDERED_VALIDATION_ERRORS` so a payload with many
-    failing fields can't blow up the refusal string.
+    The pairs hold nothing of the input. `location` is `_location`, with each key
+    of the caller's payload as `<key>`. `message` is pydantic's own text for the
+    types in `_INPUT_FREE_ERROR_TYPES` and the error type for the rest
+    (`_message`), so neither `str(exc)`'s `input_value`, nor pydantic's docs
+    link, nor a validator's own text reaches the result. Capped at
+    `_MAX_RENDERED_VALIDATION_ERRORS` so a payload with many failing fields can't
+    blow up the refusal string.
     """
     errors = exc.errors(include_url=False, include_input=False)
     rendered = [
-        f"{_location(model, error['loc'])}: {error['msg']}"
+        f"{_location(model, error['loc'])}: {_message(error)}"
         for error in errors[:_MAX_RENDERED_VALIDATION_ERRORS]
     ]
     omitted = len(errors) - len(rendered)

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+import re
+from typing import Annotated, Any, Literal
 
 import pytest
 from common import refusal as refusal_module
 from common.refusal import (
+    _INPUT_FREE_ERROR_TYPES,
     REFUSAL_META_KEY,
     RetryMode,
     detail_sentence,
@@ -17,7 +19,8 @@ from common.refusal import (
     render_validation_errors_without_input,
 )
 from common.refusal_result import refusal_result
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic_core import PydanticKnownError
 
 
 @pytest.mark.parametrize(
@@ -177,6 +180,17 @@ def test_refusal_result_refuses_both_structured_content_and_structured_extra() -
         )
 
 
+class _Circle(BaseModel):
+    kind: Literal["circle"]
+    radius: float
+    labels: dict[str, int] = {}
+
+
+class _Square(BaseModel):
+    kind: Literal["square"]
+    side: float
+
+
 class _Entry(BaseModel):
     name: str
     count: int
@@ -184,40 +198,106 @@ class _Entry(BaseModel):
     ratio: float
     tags: list[int]
     nested: dict[str, int]
+    by_number: dict[int, str] = {}
+    pair: tuple[int, _Circle] = (0, _Circle(kind="circle", radius=1))
+    shape: Annotated[_Circle | _Square, Field(discriminator="kind")] = _Circle(
+        kind="circle", radius=1
+    )
 
 
-def test_render_validation_errors_suppresses_the_raw_input_value() -> None:
-    malformed = {"name": 1, "url": "/links/should-not-leak-into-a-refusal-message"}
-
-    with pytest.raises(ValidationError) as exc_info:
-        _Entry.model_validate(malformed)
-
-    rendered = render_validation_errors_without_input(exc_info.value, _Entry)
-
-    assert "/links/should-not-leak-into-a-refusal-message" not in rendered
-    assert "errors.pydantic.dev" not in rendered
-    assert "count: Field required" in rendered.split("; ")
+_LINK = "https://example.org/secret-link"
+_VALID = {
+    "name": "n",
+    "count": 1,
+    "flag": True,
+    "ratio": 1.0,
+    "tags": [1],
+    "nested": {"a": 1},
+}
 
 
-def test_render_validation_errors_names_no_key_of_a_mapping_field() -> None:
-    link = "https://example.org/secret-link"
-    payload = {
-        "name": "n",
-        "count": 1,
-        "flag": True,
-        "ratio": 1.0,
-        "tags": [1, "x"],
-        "nested": {link: "x"},
-    }
-
+def _pairs(payload: dict[str, Any]) -> list[tuple[str, str]]:
     with pytest.raises(ValidationError) as exc_info:
         _Entry.model_validate(payload)
-
     rendered = render_validation_errors_without_input(exc_info.value, _Entry)
+    assert _LINK not in rendered
+    assert "errors.pydantic.dev" not in rendered
+    return [tuple(pair.split(": ", 1)) for pair in rendered.split("; ")]  # type: ignore[misc]
 
-    assert link not in rendered
-    assert rendered.split("; ")[0].startswith("tags.1: ")
-    assert any(pair.startswith("nested.<key>: ") for pair in rendered.split("; "))
+
+def _locations(payload: dict[str, Any]) -> list[str]:
+    return [location for location, _ in _pairs(payload)]
+
+
+def test_render_validation_errors_names_the_failing_field() -> None:
+    assert _locations({**_VALID, "count": _LINK, "unknown": _LINK}) == ["count"]
+
+
+@pytest.mark.parametrize(
+    ("override", "location"),
+    [
+        pytest.param({"nested": {_LINK: "x"}}, "nested.<key>", id="str-key"),
+        pytest.param({"by_number": {1234: 5}}, "by_number.<key>", id="int-key"),
+        pytest.param({"nested": {"[" + _LINK: "x"}}, "nested.<key>", id="bracket-key"),
+        pytest.param({"by_number": {_LINK: "x"}}, "by_number.<key>.[key]", id="key-marker"),
+        pytest.param({"tags": [1, _LINK]}, "tags.1", id="list-index"),
+        pytest.param(
+            {"pair": [1, {"kind": "circle", "radius": _LINK}]}, "pair.1.radius", id="tuple"
+        ),
+        pytest.param(
+            {"shape": {"kind": "circle", "radius": 1, "labels": {_LINK: "x"}}},
+            "shape.circle.labels.<key>",
+            id="union-member-key",
+        ),
+        pytest.param({"shape": {"kind": "square", "side": _LINK}}, "shape.square.side", id="tag"),
+    ],
+)
+def test_render_validation_errors_renders_a_location_by_the_model_and_no_key(
+    override: dict[str, Any], location: str
+) -> None:
+    assert location in _locations({**_VALID, **override})
+
+
+def test_render_validation_errors_names_no_tag_of_a_discriminated_union() -> None:
+    pairs = _pairs({**_VALID, "shape": {"kind": _LINK}})
+
+    assert pairs == [("shape", pairs[0][1])]
+    assert pairs[0][1].startswith("union_tag_invalid")
+
+
+def test_render_validation_errors_names_the_type_of_a_validator_error_not_its_text() -> None:
+    class _Checked(BaseModel):
+        link: str
+
+        @field_validator("link")
+        @classmethod
+        def check(cls, value: str) -> str:
+            raise ValueError(f"bad link {value}")
+
+    with pytest.raises(ValidationError) as exc_info:
+        _Checked.model_validate({"link": _LINK})
+
+    rendered = render_validation_errors_without_input(exc_info.value, _Checked)
+
+    assert rendered == "link: value_error"
+
+
+def test_render_validation_errors_keeps_a_message_only_for_a_type_that_holds_no_input() -> None:
+    placeholders = {
+        "actual_length", "class", "class_name", "decimal_places", "expected", "expected_plural",
+        "expected_schemes", "expected_version", "field_type", "ge", "gt", "le", "lt", "max_digits",
+        "max_length", "min_length", "multiple_of", "pattern", "whole_digits",
+    }  # fmt: skip
+    for kind in sorted(_INPUT_FREE_ERROR_TYPES):
+        ctx: dict[str, Any] = {}
+        for _ in range(8):
+            try:
+                template = PydanticKnownError(kind, ctx or None).message_template
+                break
+            except TypeError as exc:
+                key = re.search(r"'(\w+)' ", str(exc)).group(1)  # type: ignore[union-attr]
+                ctx[key] = "x" if "String" in str(exc) else 1
+        assert set(re.findall(r"\{(\w+)\}", template)) <= placeholders, kind
 
 
 def test_render_validation_errors_caps_and_counts_omitted_errors() -> None:
@@ -230,6 +310,18 @@ def test_render_validation_errors_caps_and_counts_omitted_errors() -> None:
 
     assert rendered.count("; ") == 5
     assert rendered.endswith("... and 1 more")
+
+
+@pytest.mark.parametrize("key", ["retry_after_s", "upstream_code", "message"])
+def test_refusal_result_refuses_a_structured_extra_that_overwrites_the_envelope(key: str) -> None:
+    with pytest.raises(ValueError, match="structured_extra"):
+        refusal_result(
+            code="c",
+            retry_mode=RetryMode.DO_NOT_RETRY,
+            message="m",
+            fix={},
+            structured_extra={key: "other"},
+        )
 
 
 @pytest.mark.parametrize("key", ["code", "upstream_code"])

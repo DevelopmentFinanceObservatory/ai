@@ -31,7 +31,7 @@ def refusal_result(
     """The `ToolResult` of a refusal: an error whose `content` is `refusal_text`.
 
     `structured_content` is `{code, retry_mode, message, fix}`, then `retry_after_s`
-    and `upstream_code` when set, then `structured_extra`. A caller whose
+    and `upstream_code` when set, then `structured_extra`, which raises `ValueError` when it holds one of those keys. A caller whose
     `structuredContent` is another shape, such as a view, passes it whole as
     `structured_content`; it then carries none of those fields. Passing both raises
     `ValueError`. `meta` is `refusal_meta` of `code` and `upstream_code`, with
@@ -46,6 +46,9 @@ def refusal_result(
     if meta_extra:
         meta[REFUSAL_META_KEY] |= meta_extra
     if structured_content is None:
+        envelope = {"code", "retry_mode", "message", "fix", "retry_after_s", "upstream_code"}
+        if structured_extra and envelope & structured_extra.keys():
+            raise ValueError("structured_extra cannot carry a key of the envelope")
         structured_content = (
             {"code": code, "retry_mode": retry_mode.value, "message": message, "fix": fix}
             | ({} if retry_after_s is None else {"retry_after_s": retry_after_s})

@@ -1301,7 +1301,7 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
     them. `upstream_code` and `capability_version` stay in `structured_content`
     alone: they serve a human or a log line reading the raw payload, not a
     model deciding whether and how to retry. `structured_content` carries
-    `upstream_code` and `retry_after_s` only when set. `trace_id`, the upstream's own
+    `upstream_code`, `retry_after_s` and `capability_version` only when set. `trace_id`, the upstream's own
     trace id for the refused call, is logged and left out of the result.
 
     `meta` is `common.refusal.refusal_meta` of `code` and `upstream_code`.
@@ -1326,7 +1326,11 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
         retry_after_s=refusal.retry_after_s,
         upstream_code=refusal.upstream_code,
         preamble=preamble,
-        structured_extra={"capability_version": refusal.capability_version},
+        structured_extra=(
+            {}
+            if refusal.capability_version is None
+            else {"capability_version": refusal.capability_version}
+        ),
     )
 
 
