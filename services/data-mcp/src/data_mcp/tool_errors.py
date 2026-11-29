@@ -1300,7 +1300,8 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
     line of compact JSON, so a client that renders only `content` still sees
     them. `upstream_code` and `capability_version` stay in `structured_content`
     alone: they serve a human or a log line reading the raw payload, not a
-    model deciding whether and how to retry. `trace_id`, the upstream's own
+    model deciding whether and how to retry. `structured_content` carries
+    `upstream_code` and `retry_after_s` only when set. `trace_id`, the upstream's own
     trace id for the refused call, is logged and left out of the result.
 
     `meta` is `common.refusal.refusal_meta` of `code` and `upstream_code`.

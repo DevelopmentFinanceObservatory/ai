@@ -373,7 +373,7 @@ async def _read_snapshot(subject_id: str, content_version: str) -> tuple[dict[st
         _refuse(
             _UPSTREAM_RESPONSE_UNUSABLE,
             f"the snapshot response did not match the manifest shape this service expects: "
-            f"{render_validation_errors_without_input(exc)}",
+            f"{render_validation_errors_without_input(exc, Manifest)}",
         )
 
     return payload, manifest

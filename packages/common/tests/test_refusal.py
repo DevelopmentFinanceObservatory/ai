@@ -192,11 +192,32 @@ def test_render_validation_errors_suppresses_the_raw_input_value() -> None:
     with pytest.raises(ValidationError) as exc_info:
         _Entry.model_validate(malformed)
 
-    rendered = render_validation_errors_without_input(exc_info.value)
+    rendered = render_validation_errors_without_input(exc_info.value, _Entry)
 
     assert "/links/should-not-leak-into-a-refusal-message" not in rendered
     assert "errors.pydantic.dev" not in rendered
-    assert "count: Field required" in rendered
+    assert "count: Field required" in rendered.split("; ")
+
+
+def test_render_validation_errors_names_no_key_of_a_mapping_field() -> None:
+    link = "https://example.org/secret-link"
+    payload = {
+        "name": "n",
+        "count": 1,
+        "flag": True,
+        "ratio": 1.0,
+        "tags": [1, "x"],
+        "nested": {link: "x"},
+    }
+
+    with pytest.raises(ValidationError) as exc_info:
+        _Entry.model_validate(payload)
+
+    rendered = render_validation_errors_without_input(exc_info.value, _Entry)
+
+    assert link not in rendered
+    assert rendered.split("; ")[0].startswith("tags.1: ")
+    assert any(pair.startswith("nested.<key>: ") for pair in rendered.split("; "))
 
 
 def test_render_validation_errors_caps_and_counts_omitted_errors() -> None:
@@ -205,7 +226,19 @@ def test_render_validation_errors_caps_and_counts_omitted_errors() -> None:
     with pytest.raises(ValidationError) as exc_info:
         _Entry.model_validate({})
 
-    rendered = render_validation_errors_without_input(exc_info.value)
+    rendered = render_validation_errors_without_input(exc_info.value, _Entry)
 
     assert rendered.count("; ") == 5
     assert rendered.endswith("... and 1 more")
+
+
+@pytest.mark.parametrize("key", ["code", "upstream_code"])
+def test_refusal_result_refuses_a_meta_extra_that_overwrites_the_code(key: str) -> None:
+    with pytest.raises(ValueError, match="meta_extra"):
+        refusal_result(
+            code="c",
+            retry_mode=RetryMode.DO_NOT_RETRY,
+            message="m",
+            fix={},
+            meta_extra={key: "other"},
+        )

@@ -981,7 +981,7 @@ async def _finish_mint_response(
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
                 detail="the mint response did not match the manifest shape this service "
-                f"expects: {render_validation_errors_without_input(exc)}"
+                f"expects: {render_validation_errors_without_input(exc, Manifest)}"
             )
         )
     options = resolved_options(options, manifest=manifest)
@@ -1621,7 +1621,7 @@ async def mint_recorded_root(
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
                 detail="the mint response did not match the manifest shape this service "
-                f"expects: {render_validation_errors_without_input(exc)}"
+                f"expects: {render_validation_errors_without_input(exc, Manifest)}"
             )
         )
 
