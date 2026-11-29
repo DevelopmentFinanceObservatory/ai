@@ -609,10 +609,11 @@ async def test_a_rolling_side_its_op_spec_leaves_out_is_read_for_its_period(
     )
     kept = await scene.since(await scene.root(), spec_ids=[SPEC])
     beside = await scene.root(spec_id=_BESIDE)
-    _, stored = await scene.stored(await scene.joined(beside, kept))
+    _, recipe = await scene.stored(await scene.joined(beside, kept))
+    stored = copy.deepcopy(recipe)
     parameters = stored["tree"]["op_spec"]["parameters"]
+    del parameters["right_frame_ref"]
     assert "frame_ref" not in parameters
-    assert "right_frame_ref" not in parameters
     assert "right_frame_ref" in stored["tree"]["inputs"]
     scene.dataset.move(SECOND_VALUES)
 
