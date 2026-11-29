@@ -30,8 +30,9 @@ Everything past `upstream_trace` is what only the toolkit knows:
   a `Trace` predating this field.
 - `steps`: the step record of this result's own operation
   (`analysis_mcp.steps.Step`), its inputs naming the frames it read.
-  Frames the in-process verbs stored carry it. No identity field reads
-  it. `()` on a `Trace` stored without the field.
+  dfo-apis' analysis runner builds the step where its engine result meets
+  its trace (`dfo_analysis_engine.steps`). No identity field reads it. `()`
+  on a `Trace` stored without the field.
 - `time`: whether this result's `time_period` names a genuine single
   observation (`analysis_mcp.artifact.Observation`, the default) or stands
   for a collapsed span of more than one real period

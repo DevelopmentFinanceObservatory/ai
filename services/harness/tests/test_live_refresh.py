@@ -382,7 +382,16 @@ def card_without_a_recipe(apis: RecordedApis) -> str:
 
 
 def card_whose_recipe_has_no_mint_record(apis: RecordedApis) -> str:
-    apis.recipes[STORED]["roots"] = [{"spec_id": SPEC}]
+    # A runner record's members, without the dataset a mint record needs.
+    apis.recipes[STORED]["roots"] = [{"schema_version": 1, "options": {}}]
+    return CARD
+
+
+def card_whose_unmigrated_root_is_no_mint_record(apis: RecordedApis) -> str:
+    """A mint-record copy, by its StatVar count, that dfo-apis' recipe migration has
+    not judged and that names no dataset: the migration, and not the record's
+    shape, is what it waits on."""
+    apis.recipes[STORED]["roots"] = [{"spec_id": SPEC, "stat_var_count": 1}]
     return CARD
 
 
@@ -400,6 +409,7 @@ def card_whose_recipe_has_no_normal_form(apis: RecordedApis) -> str:
         (card_without_a_recipe, "recipe_missing"),
         (card_whose_recipe_has_no_mint_record, "recipe_invalid"),
         (card_whose_recipe_has_no_normal_form, "recipe_invalid"),
+        (card_whose_unmigrated_root_is_no_mint_record, "recipe_not_migrated"),
     ],
 )
 async def test_a_card_that_cannot_be_replayed_is_refused_before_any_root_is_asked_about(

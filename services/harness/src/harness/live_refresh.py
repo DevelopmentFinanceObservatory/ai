@@ -327,11 +327,23 @@ def _normal_form_and_roots(recipe: Mapping[str, Any]) -> tuple[str, list[MintRec
     """The stored recipe's normal form hash and its roots' mint records.
 
     Raises:
-        _Refusal: `recipe_invalid` for a recipe that states neither.
+        _Refusal: `recipe_invalid` for a recipe that states neither, or a root that is
+            no mint record, and `recipe_not_migrated`, checked first, for a root
+            dfo-apis' recipe migration has not made replayable
+            (`common.materialisation.awaits_recipe_migration`). Such a root may hold a
+            request that does not say the party kinds it reads, such as a flow root
+            recorded with no columns, so neither `current` nor a stored replay can
+            vouch for the card until the migration has run.
     """
     normal_form_hash, roots = recipe.get("normal_form_hash"), recipe.get("roots")
     if not isinstance(normal_form_hash, str) or not isinstance(roots, list):
         raise _Refusal(RECIPE_INVALID, "the stored recipe has no normal form hash or roots")
+    if any(isinstance(root, Mapping) and awaits_recipe_migration(root) for root in roots):
+        raise _Refusal(
+            RECIPE_NOT_MIGRATED,
+            "a root of the stored recipe is one dfo-apis' normalise-recipes "
+            "migration has not made replayable",
+        )
     try:
         return normal_form_hash, [read_mint_record(root) for root in roots]
     except ValidationError as exc:
@@ -553,18 +565,6 @@ class LiveRefresh:
                 f"dfo-apis holds no recipe for {frame.spec_id} at {frame.content_version}",
             )
         normal_form_hash, records = _normal_form_and_roots(recipe)
-        # A root dfo-apis' recipe migration has not made replayable may hold a request
-        # that does not say the party kinds it reads, such as a flow root recorded
-        # with no columns, so neither `current` nor a stored replay can vouch for the
-        # card until the migration has run.
-        if any(
-            isinstance(root, Mapping) and awaits_recipe_migration(root) for root in recipe["roots"]
-        ):
-            raise _Refusal(
-                RECIPE_NOT_MIGRATED,
-                "a root of the stored recipe is one dfo-apis' normalise-recipes "
-                "migration has not made replayable",
-            )
 
         checks = await self._check_roots(records)
         waits = [
