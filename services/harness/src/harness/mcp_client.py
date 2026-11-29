@@ -787,10 +787,10 @@ class McpExecutor:
         recipe: the completion gate's publisher
         (`executor.completion.ResultPublisher`).
 
-        A frame the store does not hold is one dfo-apis' analysis runner
-        computed and stored with its recipe, so its recipe is read back from
-        dfo-apis (`_runner_publication`). A frame the
-        store holds, which an in-process verb computed, is published with the
+        dfo-apis' analysis runner computes every derived frame and stores it
+        with its recipe, so a frame the store does not hold has its recipe read
+        back from dfo-apis (`_runner_publication`). No service writes a derived
+        pair to the store; one the store still holds is published with the
         recipe built from the store (`_publish_held`). A store that cannot be
         reached now is a retryable fault, and every other fault of the store is
         final (`_store_fault`).
