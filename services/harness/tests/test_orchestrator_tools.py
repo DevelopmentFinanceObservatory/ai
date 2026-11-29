@@ -4868,7 +4868,10 @@ _KEPT = ([None, None, None, None], 1)
     ("store", "decoding", "outcome"),
     [
         pytest.param({"opening": TimeoutError("store timeout")}, None, _RETRIED, id="timeout"),
-        pytest.param({"reading": FrameExpired(_STORED)}, None, _RETRIED, id="expired"),
+        pytest.param({"reading": FrameExpired(_STORED)}, None, _KEPT, id="expired"),
+        pytest.param(
+            {"reading": pa.ArrowInvalid("not a Parquet file")}, None, _KEPT, id="store-arrow-error"
+        ),
         pytest.param({"missed": True}, None, _RETRIED, id="miss"),
         pytest.param(
             {"reading": pa.ArrowMemoryError("out of memory")},
@@ -4910,12 +4913,12 @@ async def test_a_failed_stored_read_is_tried_again_unless_it_fails_for_good(
 ) -> None:
     """Four passes of one make_charts call read a stored frame whose first
     read, or first decode into columns when `decoding`, fails. A failure the
-    same pair can meet once only, a timeout, an expired object, a write still
-    landing or memory running out, costs that pass alone, and each pass opens
-    the frame again. A failure the same pair meets every time, a failed
+    same pair can meet once only, a timeout, a write still landing or memory
+    running out, costs that pass alone, and each pass opens the frame again. A
+    failure the same pair meets every time, an expired object, a failed
     integrity check, an object too large, a missing row count, or a frame the
-    store's decode or the columns' refuse, leaves it unread for the call,
-    opened once."""
+    store's decode, Arrow or the columns refuse, leaves it unread for the
+    call, opened once."""
     held = FirstReadFails(**store)
     monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: held)
     if decoding is not None:
@@ -4955,38 +4958,32 @@ _UNDECODABLE_FILE = DerivedFile(data=b"not parquet", num_rows=3, rank_positions=
 
 
 @pytest.mark.parametrize(
-    ("first", "rows", "reads", "decode_errors"),
+    ("first", "decode_errors"),
     [
-        pytest.param(TimeoutError("dfo-apis timeout"), [None, 3, 3], 2, 0, id="timeout"),
+        pytest.param(TimeoutError("dfo-apis timeout"), 0, id="timeout"),
+        pytest.param(ConnectionError("dfo-apis unreachable"), 0, id="transport"),
         pytest.param(
-            DerivedUnread(code="upstream_error", retryable=True, detail="503"),
-            [None, 3, 3],
-            2,
-            0,
-            id="retryable",
+            DerivedUnread(code="upstream_error", retryable=True, detail="503"), 0, id="retryable"
         ),
         pytest.param(
             DerivedUnread(code="frame_not_held", retryable=False, detail="no such frame"),
-            [None, None, None],
-            1,
             0,
             id="not-retryable",
         ),
-        pytest.param(_UNDECODABLE_FILE, [None, None, None], 1, 1, id="undecodable"),
+        pytest.param(_UNDECODABLE_FILE, 1, id="undecodable"),
     ],
 )
-async def test_a_failed_derived_read_is_tried_again_unless_it_fails_for_good(
+async def test_a_failed_derived_read_stays_unread_for_the_call(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     first: Exception | DerivedFile,
-    rows: list[int | None],
-    reads: int,
     decode_errors: int,
 ) -> None:
-    """Three passes of one make_charts call read a derived frame whose first
-    read fails. A timeout or a failure dfo-apis marks retryable costs that pass
-    alone. A frame dfo-apis marks not retryable, or a file that does not
-    decode, stays unread for the call: read once and decoded once."""
+    """Four passes of one make_charts call read a derived frame whose first
+    read fails, and later reads would succeed. Any failure, a timeout, a
+    transport error, a refusal dfo-apis marks retryable or not, or a file that
+    does not decode, leaves the frame unread for the call: one request, and
+    one decode at most, so a stalled dfo-apis costs one wait a call."""
     served: list[FrameRef] = []
 
     async def derived(ref: FrameRef) -> DerivedFile:
@@ -5005,11 +5002,11 @@ async def test_a_failed_derived_read_is_tried_again_unless_it_fails_for_good(
     ):
         read = [
             await orchestrator_tools._frame_work(_DERIVED_REF, lambda held: held.frame.num_rows)
-            for _ in range(3)
+            for _ in range(4)
         ]
 
-    assert read == rows
-    assert len(served) == reads
+    assert read == [None] * 4
+    assert len(served) == 1
     assert len([r for r in caplog.records if r.levelno == logging.ERROR]) == decode_errors
 
 
