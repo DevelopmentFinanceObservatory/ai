@@ -13,6 +13,7 @@ runner stored from it. The mounted services and data-mcp's real mint are in
 from __future__ import annotations
 
 import copy
+import logging
 import subprocess
 import sys
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
@@ -677,33 +678,49 @@ def _on_under_a_verb_without_sides(tree: dict[str, Any]) -> None:
     tree["op_spec"]["parameters"]["on"] = {"reporter": "reporter"}
 
 
+def _on_a_string(tree: dict[str, Any]) -> None:
+    tree["op_spec"]["verb"] = "sum_of"
+    tree["op_spec"]["parameters"]["on"] = "reporter"
+
+
 @pytest.mark.parametrize(
-    ("break_tree", "anchored"),
+    ("break_tree", "anchored", "fault"),
     [
-        (_predicate_no_object, False),
-        (_predicate_no_object, True),
-        (_rolling_offset_missing, True),
-        (_rolling_offset_a_string, True),
-        (_category_match_without_column, False),
-        (_entity_binding_no_mapping, False),
-        (_on_under_a_verb_without_sides, False),
+        (_predicate_no_object, False, False),
+        (_predicate_no_object, True, False),
+        (_rolling_offset_missing, False, False),
+        (_rolling_offset_missing, True, False),
+        (_rolling_offset_a_string, False, False),
+        (_rolling_offset_a_string, True, False),
+        (_category_match_without_column, False, True),
+        (_entity_binding_no_mapping, False, True),
+        (_on_under_a_verb_without_sides, False, True),
+        (_on_a_string, False, True),
     ],
     ids=[
         "predicate-walked",
         "predicate-anchor-roots",
+        "offset-missing-walked",
         "offset-missing",
+        "offset-string-walked",
         "offset-string",
         "no-column",
         "entity-no-mapping",
         "on-join",
+        "sum-of-on-a-string",
     ],
 )
 async def test_a_stored_tree_the_engine_cannot_walk_is_refused_at_the_anchor(
-    scene: Scene, break_tree: Callable[[dict[str, Any]], None], anchored: bool
+    scene: Scene,
+    caplog: pytest.LogCaptureFixture,
+    break_tree: Callable[[dict[str, Any]], None],
+    anchored: bool,
+    fault: bool,
 ) -> None:
-    """A predicate that is no object is refused whichever way the period's roots are
-    found; a malformed op-spec the engine's walk of the tree
-    (`dfo_analysis_engine.rolling.rolling_roots`) raises on is refused too.
+    """A predicate that is no object or a rolling reference without an integer offset
+    is refused whichever way the period's roots are found; any other exception the
+    engine's walk of the tree (`dfo_analysis_engine.rolling.rolling_roots`) raises
+    is refused too, logged at error as an engine fault or unreadable stored tree.
     `op_spec_invalid` comes before any tool is called."""
     _, recipe = await scene.rolling_beside_fixed()
     broken = copy.deepcopy(recipe)
@@ -714,11 +731,14 @@ async def test_a_stored_tree_the_engine_cannot_walk_is_refused_at_the_anchor(
             {"frame": root["frame"], "root": index} for index, root in enumerate(recipe["roots"])
         ]
 
-    refused = await scene.replay(broken)
+    with caplog.at_level(logging.ERROR, logger="harness.recipe_replay"):
+        refused = await scene.replay(broken)
 
     assert isinstance(refused, Refused), refused
     assert (refused.code, refused.stage) == ("op_spec_invalid", "anchor")
     assert scene.tools.calls == []
+    errors = [r for r in caplog.records if r.name == "harness.recipe_replay"]
+    assert [r.exc_info is not None for r in errors] == ([True] if fault else [])
 
 
 @pytest.mark.parametrize(

@@ -1058,6 +1058,18 @@ def _on_under_a_verb_without_sides(tree: dict[str, Any]) -> None:
     tree["op_spec"]["parameters"]["on"] = {"reporter": "reporter"}
 
 
+def _on_a_string(tree: dict[str, Any]) -> None:
+    tree["op_spec"]["verb"] = "sum_of"
+    tree["op_spec"]["parameters"]["on"] = "reporter"
+
+
+def _root_index_past_roots(tree: dict[str, Any]) -> None:
+    node = tree
+    while "root" not in node:
+        node = next(iter(node["inputs"].values()))
+    node["root"] = 99
+
+
 @pytest.mark.parametrize(
     "break_tree",
     [
@@ -1065,6 +1077,8 @@ def _on_under_a_verb_without_sides(tree: dict[str, Any]) -> None:
         _category_match_without_column,
         _entity_binding_no_mapping,
         _on_under_a_verb_without_sides,
+        _on_a_string,
+        _root_index_past_roots,
     ],
 )
 async def test_a_card_on_a_tree_the_engine_cannot_walk_is_withheld(
@@ -1098,21 +1112,25 @@ async def test_a_card_on_a_tree_the_engine_cannot_walk_is_withheld(
     ],
     ids=["refusal", "builtin"],
 )
+@pytest.mark.parametrize("walked", ["anchor_populations", "canonical_populations"])
 async def test_a_builtin_out_of_the_walk_is_logged_as_an_error(
     scene: Scene,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     raised: Exception,
     level: int,
+    walked: str,
 ) -> None:
-    """Both withhold the card, but a builtin exception is what an engine regression
-    raises as well as a malformed stored tree, so it logs at error."""
+    """Both withhold the card, whether the walk building the card's populations or
+    the one reading the stored tree's own raises, but a builtin exception is what
+    an engine regression raises as well as a malformed stored tree, so it logs at
+    error."""
     ref, _ = await scene.rolling()
 
     def walk(*args: Any, **kwargs: Any) -> Any:
         raise raised
 
-    monkeypatch.setattr(rolling_cards, "anchor_populations", walk)
+    monkeypatch.setattr(rolling_cards, walked, walk)
     cards = RollingCards(replay=Replays(scene))
 
     with caplog.at_level(logging.DEBUG), pytest.raises(CardWithheld):

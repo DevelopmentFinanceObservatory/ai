@@ -105,11 +105,7 @@ from common.materialisation import (
 from common.rolling import read_roots
 from common.row_budget import RowBudgetExhausted, row_budget
 from compiler.surface import ToolSurfaceUnavailableError
-from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.rolling import (
-    PairingKeysUnstatedError,
-    PopulationEmptyError,
-    PopulationLevelColumnMissingError,
     anchor_populations,
     canonical_populations,
     flat_populations,
@@ -118,7 +114,7 @@ from pydantic import ValidationError
 
 from harness.conversation import shared_work_context
 from harness.derived_frames import derived_recipe
-from harness.recipe_replay import Pending, Refused, Replayed
+from harness.recipe_replay import Pending, Refused, Replayed, refusing_walk
 from harness.tool_contracts import HarnessCode, harness_refusal
 
 __all__ = [
@@ -409,6 +405,12 @@ class _Withheld:
         return CardWithheld(self.refusal, held_for_s=self.held_for_s)
 
 
+def _walk_withheld(exc: Exception, fault: bool) -> CardWithheld:
+    """`rolling_replay_refused` for an engine walk of a stored recipe that raised
+    `exc` (`harness.recipe_replay.refusing_walk`)."""
+    return _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc, engine_fault=fault)
+
+
 def _withheld(
     code: HarnessCode,
     message: str,
@@ -418,12 +420,13 @@ def _withheld(
     engine_fault: bool = False,
 ) -> CardWithheld:
     """The refusal `code` with `message`, the cause logged beside it. `engine_fault`
-    marks a builtin exception out of the engine's walk, which a malformed stored tree
-    or an engine regression can both raise, and logs it at error."""
+    marks an exception out of the engine's walk other than its typed refusals, which
+    a stored tree the engine cannot read or an engine fault can both raise, and logs
+    it at error."""
     if engine_fault:
         logger.error(
             "a card on a rolling frame was withheld as %s: the engine's walk raised "
-            "%r, an engine fault or a stored tree it cannot read",
+            "%r, an engine fault or unreadable stored tree",
             code,
             cause,
             exc_info=cause if isinstance(cause, BaseException) else None,
@@ -571,7 +574,8 @@ class RollingCards:
                 frame's recipe that may succeed if tried again (`DerivedUnread` with
                 `retryable`), so whether the frame rolls is not known, and
                 `rolling_replay_refused` for a recipe whose tree rolls and that
-                carries no anchor, which dfo-apis' runner never stores.
+                carries no anchor, which dfo-apis' runner never stores, or whose
+                tree the engine cannot read.
         """
         if not str(ref.get("spec_id", "")).startswith(_DERIVED_PREFIX):
             return None
@@ -597,22 +601,25 @@ class RollingCards:
             # Not kept, because dfo-apis may hold the missing part on a later read.
             _log_no_recipe(frame, exc)
             return None
-        # A tree with no rolling op-spec carries no population.
-        populations = _rolling_populations(recipe["tree"])
         found: RollingFrame | _Withheld | None = None
-        if populations and recipe["anchor"] is None:
-            refused = _withheld(
-                HarnessCode.ROLLING_REPLAY_REFUSED,
-                _REFUSED_MESSAGE,
-                f"the rolling recipe of {frame.spec_id} at {frame.content_version} has no anchor",
-            )
-            found = _Withheld(refusal=refused.refusal, held_for_s=refused.held_for_s)
-        elif populations:
-            found = RollingFrame(
-                ref=frame,
-                recipe=recipe,
-                populations=populations,
-            )
+        try:
+            with refusing_walk(_walk_withheld):
+                # A tree with no rolling op-spec carries no population.
+                populations = _rolling_populations(recipe["tree"])
+        except CardWithheld as withheld:
+            # Kept like any refusal of the frame: the stored recipe does not change.
+            found = _Withheld(refusal=withheld.refusal, held_for_s=withheld.held_for_s)
+        else:
+            if populations and recipe["anchor"] is None:
+                refused = _withheld(
+                    HarnessCode.ROLLING_REPLAY_REFUSED,
+                    _REFUSED_MESSAGE,
+                    f"the rolling recipe of {frame.spec_id} at {frame.content_version} "
+                    "has no anchor",
+                )
+                found = _Withheld(refusal=refused.refusal, held_for_s=refused.held_for_s)
+            elif populations:
+                found = RollingFrame(ref=frame, recipe=recipe, populations=populations)
         self._frames[key] = found
         while len(self._frames) > MAX_FRAMES_KEPT:
             dropped, _ = self._frames.popitem(last=False)
@@ -807,28 +814,13 @@ class RollingCards:
         self, frame: RollingFrame, *, selection: Mapping[str, list[str]]
     ) -> list[dict[str, Any]]:
         root_columns = await self._columns(frame)
-        try:
+        with refusing_walk(_walk_withheld):
             return anchor_populations(
                 frame.recipe["tree"],
                 frame.recipe["roots"],
                 root_columns=root_columns,
                 selection=selection,
             )
-        except (
-            PopulationEmptyError,
-            PopulationLevelColumnMissingError,
-            PairingKeysUnstatedError,
-            # A stored tree the engine cannot walk, such as a predicate that is no object.
-            AnalysisRefused,
-        ) as exc:
-            raise _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc) from exc
-        except (KeyError, TypeError, AttributeError) as exc:
-            # A stored tree that lacks a column, a binding mapping or a verb the walk
-            # reads is refused too, but the same builtins are what an engine
-            # regression raises, so this logs at error.
-            raise _withheld(
-                HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc, engine_fault=True
-            ) from exc
 
     async def _columns(self, frame: RollingFrame) -> list[frozenset[str]]:
         """The column names of each root frame of `frame`'s recipe, indexed by root
