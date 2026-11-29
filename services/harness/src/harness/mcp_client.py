@@ -89,7 +89,7 @@ import random
 import re
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from functools import partial
@@ -170,7 +170,7 @@ from harness.conversation import (
     current_conversation_key,
 )
 from harness.db.best_effort import bounded_read
-from harness.derived_frames import derived_recipe
+from harness.derived_frames import derived_recipe, derived_warnings
 from harness.mcp_deadlines import McpTimeoutPolicy
 from harness.provenance import (
     CARD_FRAME_KEY,
@@ -538,6 +538,8 @@ _STORE_FAULTS = (FrameExpired, FrameIntegrityError, FrameTooLarge, GoogleAPIErro
 
 # The codes of a derived frame dfo-apis does not hold, or holds no rows of any more.
 _UNHELD_DERIVED_CODES = frozenset({"snapshot_not_found", "snapshot_revoked", "artifact_expired"})
+# The `spec_id` prefix of a frame an analysis verb computed.
+_DERIVED_PREFIX = "ops_"
 
 
 def _store_fault(frame: FrameRef, exc: Exception) -> PublishFault:
@@ -1431,7 +1433,10 @@ class McpExecutor:
         frame reference (`provenance.inputs[0]`, the frame the stored intent
         names, which a revise patch does not carry). The wire fact summary is
         mapped from the platform's, and the wire provenance is assembled
-        from the cached mint manifest(s) of that frame.
+        from the cached mint manifest(s) of that frame. A card drawn from a
+        derived (`ops_`) frame also states the warnings dfo-apis serves in
+        that frame's manifest (`_derived_frame_warnings`), after the
+        retrievals' own.
 
         A frame resting on several retrievals (a join, a compare) has a
         lineage of several manifests (`harness.provenance.ProvenanceStore`),
@@ -1480,6 +1485,7 @@ class McpExecutor:
             )
             return None
         manifest = merged_manifest(lineage)
+        frame_warnings = await _derived_frame_warnings(frame_ref)
         component = {
             "component_id": component_id,
             "revision": revision,
@@ -1506,6 +1512,7 @@ class McpExecutor:
                 platform_facts=platform_facts,
                 partial_period=_envelope_partial_period(envelope),
                 drawn=platform_facts.get("window") or _drawn_window(envelope["component"]),
+                frame_warnings=frame_warnings,
             ),
         }
         return _Assembled(
@@ -1920,6 +1927,61 @@ def _data_through(manifest: Mapping[str, Any], lineage: Lineage) -> str:
     return str(min(last_actual, window_year) if window_year is not None else last_actual)
 
 
+async def _derived_frame_warnings(frame_ref: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The warnings dfo-apis serves for the derived (`ops_`) frame `frame_ref`
+    (`harness.derived_frames.derived_warnings`), one read per card. Empty for a
+    retrieval's frame or a pair that is not complete.
+
+    A failed read leaves the card to render with its retrievals' warnings and
+    logs the frame at WARNING. The warnings the analysis step itself returned
+    (`executor.outcomes.StepRecord.warnings`) live on the run record and do not
+    reach card assembly, so there is nothing to fall back to here.
+    """
+    spec_id, content_version = frame_ref.get("spec_id"), frame_ref.get("content_version")
+    if not (
+        isinstance(spec_id, str)
+        and spec_id.startswith(_DERIVED_PREFIX)
+        and isinstance(content_version, str)
+        and content_version
+    ):
+        return []
+    try:
+        return await derived_warnings(FrameRef(spec_id=spec_id, content_version=content_version))
+    except DerivedUnread as exc:
+        logger.warning(
+            "card over derived frame spec_id=%r content_version=%r states no frame "
+            "warnings: its derived manifest was not read (%s): %s",
+            spec_id,
+            content_version,
+            exc.code,
+            exc.detail,
+        )
+        return []
+
+
+def _wire_warnings(
+    manifest: Mapping[str, Any], frame_warnings: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """The card's wire warnings: every warning of `manifest`, the retrievals',
+    then each of `frame_warnings` whose code none of those holds, each code once."""
+    stated = list(manifest.get("warnings") or [])
+    codes = {str(warning.get("code", "unspecified")) for warning in stated}
+    for warning in frame_warnings:
+        code = str(warning.get("code", "unspecified"))
+        if code not in codes:
+            codes.add(code)
+            stated.append(warning)
+    return [
+        {
+            "code": str(warning.get("code", "unspecified")),
+            "severity": _SEVERITY_TO_WIRE.get(str(warning.get("severity", "")), "warn"),
+            "message": str(warning.get("message", "")),
+            **({"spec_id": str(warning["spec_id"])} if warning.get("spec_id") else {}),
+        }
+        for warning in stated
+    ]
+
+
 def _wire_provenance(
     *,
     frame_ref: dict[str, Any],
@@ -1928,6 +1990,7 @@ def _wire_provenance(
     platform_facts: dict[str, Any],
     partial_period: bool = False,
     drawn: Mapping[str, Any] | None = None,
+    frame_warnings: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """Wire provenance built from the manifests actually linked to `frame_ref`.
 
@@ -1955,6 +2018,10 @@ def _wire_provenance(
     manifest states (`_held_periods`), the drawn ones cut to `drawn`, the
     window the card draws; `data_through` is the latest reported year of the
     frame (`_data_through`).
+
+    `warnings` are the retrievals' (`manifest`'s), then each warning of
+    `frame_warnings`, the derived frame's own, whose code they do not hold
+    (`_wire_warnings`).
     """
     now = datetime.now(UTC)
     served = {(member.spec_id, member.content_version): member.served_ref for member in lineage}
@@ -1994,15 +2061,7 @@ def _wire_provenance(
             or any(entry["served"] and entry["status"] == "partial" for entry in held),
             "held": held,
         },
-        "warnings": [
-            {
-                "code": str(warning.get("code", "unspecified")),
-                "severity": _SEVERITY_TO_WIRE.get(str(warning.get("severity", "")), "warn"),
-                "message": str(warning.get("message", "")),
-                **({"spec_id": str(warning["spec_id"])} if warning.get("spec_id") else {}),
-            }
-            for warning in manifest.get("warnings") or []
-        ],
+        "warnings": _wire_warnings(manifest, frame_warnings),
         "generated_at": now.isoformat(),
         "citation": str(citation.get("text") or "unknown"),
     }
