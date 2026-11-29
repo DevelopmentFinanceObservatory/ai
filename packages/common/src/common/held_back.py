@@ -51,18 +51,6 @@ class HeldBack(BaseModel):
     reported_share: ReportedShare | None = None
 
 
-def last_complete_year(end: int, incomplete: Iterable[tuple[int, int]]) -> int:
-    """The last year at or before `end` that no span of `incomplete` reaches, each span
-    the first and last year of a run a source serves partly reported or projected.
-    `data_mcp.frame_facts` and `analysis_mcp.output_shape` end a `rank` or `growth`
-    call there."""
-    spans = list(incomplete)
-    year = end
-    while (covering := next((lo for lo, hi in spans if lo <= year <= hi), None)) is not None:
-        year = covering - 1
-    return year
-
-
 def valid_entries[M: BaseModel](
     model: type[M], entries: Iterable[object], *, field: str, label: str | None
 ) -> list[M]:
@@ -129,9 +117,13 @@ def newest_complete_year(end_year: int, runs: Iterable[HeldBack]) -> int:
     before that run starts, checked again against the other runs. A CRS
     window ending in 2025 whose partly reported 2025 was left out ends in
     2024; a window ending in a served projected year keeps its end."""
-    return last_complete_year(
-        end_year, ((run.start_year, run.end_year) for run in runs if not run.served)
-    )
+    left_out = [run for run in runs if not run.served]
+    year = end_year
+    while covering := next(
+        (run for run in left_out if run.start_year <= year <= run.end_year), None
+    ):
+        year = covering.start_year - 1
+    return year
 
 
 def served_window(window: Mapping[str, Any], runs: Iterable[HeldBack]) -> Mapping[str, Any]:

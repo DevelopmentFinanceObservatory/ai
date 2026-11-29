@@ -16,7 +16,7 @@ calendar year when it summed one year and a span otherwise. A `growth` or a coll
 The first and last year are the earliest and latest of those periods when each is a
 calendar year. The last year is cut at the `complete_through` dfo-apis states in the
 summary's `move_facts`, the last period no root serves partly reported or projected, by
-the rule `get_data` cuts its own years by (`common.held_back.last_complete_year`), so a
+the rule `get_data` cuts its own years by (`common.move_facts.complete_years`), so a
 `rank` or `growth` call never ends in such a period. A summary that states no
 `complete_through`, from a dfo-apis that serves no move facts or a result whose first
 period is partial, states no year, and its line offers no `rank` or `growth` call. A
@@ -38,8 +38,8 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from common.held_back import last_complete_year
 from common.materialisation import FrameRef
+from common.move_facts import calendar_year, complete_years
 from common.next_moves import FrameFacts, RoleFacts
 from common.place_type import pooling_refused_by_columns, role_columns
 from common.unit_refs import PERCENT_UNIT
@@ -60,7 +60,6 @@ from analysis_mcp.summary import (
 )
 
 _TIME = "time_period"
-_YEAR_DIGITS = 4
 
 # The distinct values each column holds, for a column every entry names.
 type Cells = Mapping[str, frozenset[str]]
@@ -153,20 +152,10 @@ def _complete_years(
     periods: Collection[str] | None, summary: VerbSummary
 ) -> tuple[str | None, str | None]:
     """The earliest and latest of `periods` when each is a calendar year, the latest cut
-    at the summary's `complete_through`, or `(None, None)` when the summary states no
-    `complete_through` as a calendar year or it leaves no year of `periods` complete."""
-    if not periods or not all(_calendar_year(p) for p in periods):
+    at the summary's `complete_through` (`common.move_facts.complete_years`)."""
+    if not periods or not all(calendar_year(p) for p in periods):
         return None, None
-    through = summary.move_facts.periods.complete_through if summary.move_facts else None
-    if through is None or not _calendar_year(through):
-        return None, None
-    first, last = int(min(periods)), int(max(periods))
-    cut = last_complete_year(last, [(int(through) + 1, last)])
-    return (str(first), str(cut)) if cut >= first else (None, None)
-
-
-def _calendar_year(period: str) -> bool:
-    return len(period) == _YEAR_DIGITS and period.isdigit()
+    return complete_years(int(min(periods)), int(max(periods)), summary.move_facts)
 
 
 def _percent(unit: UnitCell | None) -> bool:

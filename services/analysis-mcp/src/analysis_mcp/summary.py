@@ -30,11 +30,11 @@ A summary past the rule's byte ceiling states its header alone, with
 `detail_omitted`; `VerbSummary.result` is then `None`, and the digest states the
 header and points to the frame.
 
-`move_facts` keeps the one move fact the `Next:` line reads
-(`dfo_analysis_engine.engine.move_facts.MoveFacts` in dfo-apis): `periods.complete_through`,
-the last period no root of the result serves partly reported or projected. dfo-apis
-states it optionally. It and `FilterFacts.units` only feed that line, so either one in
-a shape outside the contract reads as absent (`LineOnly`).
+`move_facts` keeps the one move fact the `Next:` line reads (`common.move_facts`):
+`periods.complete_through`, the last period no root of the result serves partly
+reported or projected. dfo-apis states it optionally. It and `FilterFacts.units` only
+feed that line, so either one in a shape outside the contract reads as absent
+(`LineOnly`).
 
 A `compare` or `sum_of` with `on` gives its result in the paired form
 (`dfo_analysis_engine.engine.paired.PairedResult`), which `PairedFacts` reads in
@@ -49,6 +49,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Literal, Self, get_args
 
 from common.materialisation import FrameRef
+from common.move_facts import LineOnly, MoveFacts
 from dfo_analysis_engine.artifact import (
     Exclusion,
     ExclusionReason,
@@ -82,8 +83,6 @@ from pydantic import (
     Strict,
     ValidationError,
     ValidationInfo,
-    ValidatorFunctionWrapHandler,
-    WrapValidator,
     create_model,
     field_validator,
     model_validator,
@@ -119,24 +118,6 @@ def _composed_unit(value: object) -> ComposedUnit:
 
 # A unit cell read from its pin form.
 Unit = Annotated[UnitCell | None, PlainValidator(_unit)]
-
-
-def _absent_when_malformed(
-    value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo
-) -> object:
-    """`value` as its field reads it, or `None` with one warning when it is outside the
-    contract."""
-    try:
-        return handler(value)
-    except ValidationError:
-        logger.warning("dfo-apis stated %s outside the contract; read as absent", info.field_name)
-        return None
-
-
-# A field that only feeds the `Next:` line (`analysis_mcp.output_shape`). The line is
-# advice on a call that already answered, so a malformed value leaves the line without
-# it and the call answers as it did before the field was read.
-LineOnly = WrapValidator(_absent_when_malformed)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1225,20 +1206,6 @@ class Rolling(BaseModel):
     unconfirmed: tuple[FrameRef, ...] = ()
 
 
-class SummaryPeriods(_Facts):
-    """The periods a result holds, of which the summary keeps `complete_through`, the
-    last one no root serves partly reported or projected. `None` leaves no period
-    complete."""
-
-    complete_through: str | None = None
-
-
-class SummaryMoveFacts(_Facts):
-    """The move facts over a result frame that its `Next:` line reads."""
-
-    periods: SummaryPeriods
-
-
 class VerbSummary(BaseModel):
     """A verb call's summary, from which its digest and its `VerbResult` are built.
 
@@ -1282,7 +1249,7 @@ class VerbSummary(BaseModel):
     exclusion_counts: tuple[ExclusionCount, ...] | None = None
     rolling: Rolling | None = None
     stat_vars_summed: tuple[StatVarsSummed, ...] = ()
-    move_facts: Annotated[SummaryMoveFacts | None, LineOnly] = None
+    move_facts: Annotated[MoveFacts | None, LineOnly] = None
 
     @property
     def minimal_header(self) -> bool:
