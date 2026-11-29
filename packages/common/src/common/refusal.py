@@ -29,12 +29,13 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, MutableMapping, Sequence
 from enum import StrEnum
-from typing import Any
+from types import UnionType
+from typing import Annotated, Any, Union, get_args, get_origin
 
 from fastmcp.tools import ToolResult
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from common.telemetry import current_trace_id
 
@@ -119,10 +120,13 @@ def refusal_result(
     `structuredContent` is another shape, such as a view, passes it whole as
     `structured_content`; it then carries none of those fields. Passing both raises
     `ValueError`. `meta` is `refusal_meta` of `code` and `upstream_code`, with
-    `meta_extra` added to the refusal's entry.
+    `meta_extra` added to the refusal's entry; `meta_extra` holding `code` or
+    `upstream_code` raises `ValueError`.
     """
     if structured_content is not None and structured_extra is not None:
         raise ValueError("pass structured_content or structured_extra, not both")
+    if meta_extra and {"code", "upstream_code"} & meta_extra.keys():
+        raise ValueError("meta_extra cannot carry code or upstream_code")
     meta = refusal_meta(code=code, upstream_code=upstream_code)
     if meta_extra:
         meta[REFUSAL_META_KEY] |= meta_extra
@@ -151,20 +155,80 @@ def refusal_result(
 _MAX_RENDERED_VALIDATION_ERRORS = 5
 
 
-def render_validation_errors_without_input(exc: ValidationError) -> str:
-    """Render `exc`'s errors as `location: message` pairs, without the raw input they failed on.
+def _members(annotation: Any) -> list[Any]:
+    """The annotations `annotation` stands for: an `Annotated` or a union flattened."""
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        return _members(get_args(annotation)[0])
+    if origin in (Union, UnionType):
+        return [member for arg in get_args(annotation) for member in _members(arg)]
+    return [annotation]
 
-    `str(exc)` embeds pydantic-core's `input_value` for each failing field, which
-    can be a raw payload holding a link or other text that must not reach a
-    refusal detail. `include_input=False` leaves the input out and
-    `include_url=False` leaves out pydantic's per-error docs link
-    (errors.pydantic.dev/...). Capped at
-    `_MAX_RENDERED_VALIDATION_ERRORS` so a payload with many failing fields can't blow
-    up the refusal string.
+
+def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
+    """`loc` as dotted text, with each `str` part that is not a field of a model
+    on the path replaced by `<key>`.
+
+    A part below a mapping field is a key of the caller's payload, which can be a
+    link or other text that must not reach a refusal. The path is followed through
+    `model`'s annotations. A `str` part that matches no model field on it, whether
+    a mapping key, a union tag or a part the path cannot follow, renders as
+    `<key>`, as does every part below it. A pydantic marker such as `[key]` and an
+    `int` index render as they are.
+    """
+    candidates: list[Any] = [model]
+    parts: list[str] = []
+    for part in loc:
+        if isinstance(part, int):
+            parts.append(str(part))
+            candidates = [
+                arg
+                for candidate in candidates
+                for member in _members(candidate)
+                if get_origin(member) in (list, set, frozenset, tuple, Sequence)
+                for arg in get_args(member)[:1]
+            ]
+            continue
+        if part.startswith("["):
+            parts.append(part)
+            continue
+        fields = [
+            field.annotation
+            for candidate in candidates
+            for member in _members(candidate)
+            if isinstance(member, type) and issubclass(member, BaseModel)
+            for name, field in member.model_fields.items()
+            if part in (name, field.alias)
+        ]
+        if fields:
+            parts.append(part)
+            candidates = fields
+            continue
+        parts.append("<key>")
+        candidates = [
+            arg
+            for candidate in candidates
+            for member in _members(candidate)
+            if get_origin(member) in (dict, Mapping, MutableMapping)
+            for arg in get_args(member)[1:]
+        ]
+    return ".".join(parts)
+
+
+def render_validation_errors_without_input(exc: ValidationError, model: type[BaseModel]) -> str:
+    """Render `exc`'s errors, raised validating `model`, as `location: message` pairs.
+
+    The pairs carry none of what `str(exc)` embeds: pydantic-core's `input_value`
+    for each failing field, and pydantic's per-error docs link
+    (errors.pydantic.dev/...). A key of the caller's payload that sits in a
+    location renders as `<key>` (`_location`). `message` is pydantic's own text
+    for a built-in check; a custom validator's message is whatever that validator
+    wrote. Capped at `_MAX_RENDERED_VALIDATION_ERRORS` so a payload with many
+    failing fields can't blow up the refusal string.
     """
     errors = exc.errors(include_url=False, include_input=False)
     rendered = [
-        f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+        f"{_location(model, error['loc'])}: {error['msg']}"
         for error in errors[:_MAX_RENDERED_VALIDATION_ERRORS]
     ]
     omitted = len(errors) - len(rendered)

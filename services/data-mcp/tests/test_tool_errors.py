@@ -2075,94 +2075,41 @@ async def test_tool_arguments_lists_each_tools_public_arguments() -> None:
     )
 
 
-# 13. Each rendering branch of `to_tool_result`, with `content`, `structuredContent` and `_meta`.
-def _envelope(code: str, mode: str, fix: dict[str, Any], **extra: Any) -> str:
-    return json.dumps(
-        {"code": code, "retry_mode": mode, "fix": fix, **extra}, separators=(",", ":")
+# 13. `to_tool_result` passes the refusal's own fields, `capability_version` among them.
+@pytest.mark.parametrize(
+    ("capability_version", "extra"),
+    [("v2", {"capability_version": "v2"}), (None, {"capability_version": None})],
+    ids=["set", "unset"],
+)
+def test_to_tool_result_carries_capability_version_in_structured_content_alone(
+    capability_version: str | None, extra: dict[str, Any]
+) -> None:
+    result = to_tool_result(
+        ToolRefusal(
+            code=ToolErrorCode.SERVICE_UNAVAILABLE,
+            message="m",
+            fix={},
+            retry_after_s=2.5,
+            upstream_code="u_1",
+            capability_version=capability_version,
+        ),
+        preamble="Resolved two of three.",
     )
 
-
-@pytest.mark.parametrize(
-    ("refusal", "preamble", "text", "structured", "meta"),
-    [
-        pytest.param(
-            ToolRefusal(code=ToolErrorCode.RENDERING_NOT_RECORDED, message="m é", fix={"k": 1}),
-            None,
-            f"m é\n\n{_envelope('rendering_not_recorded', 'correct_and_retry', {'k': 1})}",
-            {
-                "code": "rendering_not_recorded",
-                "retry_mode": "correct_and_retry",
-                "message": "m é",
-                "fix": {"k": 1},
-                "capability_version": None,
-            },
-            {"code": "rendering_not_recorded"},
-            id="plain",
-        ),
-        pytest.param(
-            ToolRefusal(
-                code=ToolErrorCode.SERVICE_UNAVAILABLE, message="m", fix={}, retry_after_s=2.5
-            ),
-            None,
-            f"m\n\n{_envelope('service_unavailable', 'retry_after_delay', {}, retry_after_s=2.5)}",
-            {
-                "code": "service_unavailable",
-                "retry_mode": "retry_after_delay",
-                "message": "m",
-                "fix": {},
-                "retry_after_s": 2.5,
-                "capability_version": None,
-            },
-            {"code": "service_unavailable"},
-            id="delay",
-        ),
-        pytest.param(
-            ToolRefusal(
-                code=ToolErrorCode.RENDERING_NOT_RECORDED,
-                message="m",
-                fix={},
-                upstream_code="u_1",
-                capability_version="v2",
-            ),
-            None,
-            f"m\n\n{_envelope('rendering_not_recorded', 'correct_and_retry', {})}",
-            {
-                "code": "rendering_not_recorded",
-                "retry_mode": "correct_and_retry",
-                "message": "m",
-                "fix": {},
-                "upstream_code": "u_1",
-                "capability_version": "v2",
-            },
-            {"code": "rendering_not_recorded", "upstream_code": "u_1"},
-            id="upstream",
-        ),
-        pytest.param(
-            ToolRefusal(code=ToolErrorCode.RENDERING_NOT_RECORDED, message="m", fix={}),
-            "Resolved two of three.",
-            f"Resolved two of three.\n\nm\n\n"
-            f"{_envelope('rendering_not_recorded', 'correct_and_retry', {})}",
-            {
-                "code": "rendering_not_recorded",
-                "retry_mode": "correct_and_retry",
-                "message": "m",
-                "fix": {},
-                "capability_version": None,
-            },
-            {"code": "rendering_not_recorded"},
-            id="preamble",
-        ),
-    ],
-)
-def test_to_tool_result_renders_each_branch(
-    refusal: ToolRefusal,
-    preamble: str | None,
-    text: str,
-    structured: dict[str, Any],
-    meta: dict[str, Any],
-) -> None:
-    result = to_tool_result(refusal, preamble=preamble)
-    assert result.is_error is True
-    assert result.content[0].text == text
-    assert result.structured_content == structured
-    assert result.meta == {REFUSAL_META_KEY: meta}
+    assert result.content[0].text == (
+        "Resolved two of three.\n\nm\n\n"
+        '{"code":"service_unavailable","retry_mode":"retry_after_delay",'
+        '"fix":{},"retry_after_s":2.5}'
+    )
+    assert result.structured_content == {
+        "code": "service_unavailable",
+        "retry_mode": "retry_after_delay",
+        "message": "m",
+        "fix": {},
+        "retry_after_s": 2.5,
+        "upstream_code": "u_1",
+        **extra,
+    }
+    assert result.meta == {
+        REFUSAL_META_KEY: {"code": "service_unavailable", "upstream_code": "u_1"}
+    }

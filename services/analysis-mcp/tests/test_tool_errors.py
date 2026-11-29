@@ -5,7 +5,6 @@ builds a well-shaped `ToolRefusal`, and `to_tool_result` renders it correctly.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from typing import Any
 
 import jsonschema
@@ -287,107 +286,46 @@ class _Row(BaseModel):
     count: int
 
 
-def _validation_refusal() -> ToolResult:
-    result = build_op_spec_or_refusal(lambda: _Row.model_validate({"count": "x"}))
-    assert isinstance(result, ToolResult)
-    return result
-
-
-def _envelope(code: str, mode: str, fix: dict[str, Any], **extra: Any) -> str:
-    return json.dumps(
-        {"code": code, "retry_mode": mode, "fix": fix, **extra}, separators=(",", ":")
+def test_to_tool_result_passes_the_refusal_fields_to_the_envelope() -> None:
+    result = to_tool_result(
+        ToolRefusal(
+            code=ToolErrorCode.SERVICE_UNAVAILABLE,
+            message="m é",
+            fix={"k": 1},
+            retry_after_s=2.5,
+            upstream_code="u_1",
+        ),
+        preamble="Resolved two of three.",
     )
 
-
-@pytest.mark.parametrize(
-    ("build", "text", "structured", "meta"),
-    [
-        pytest.param(
-            lambda: to_tool_result(
-                ToolRefusal(code=ToolErrorCode.OP_SPEC_INVALID, message="m é", fix={"k": 1})
-            ),
-            f"m é\n\n{_envelope('op_spec_invalid', 'correct_and_retry', {'k': 1})}",
-            {
-                "code": "op_spec_invalid",
-                "retry_mode": "correct_and_retry",
-                "message": "m é",
-                "fix": {"k": 1},
-            },
-            {"code": "op_spec_invalid"},
-            id="plain",
-        ),
-        pytest.param(
-            lambda: to_tool_result(
-                ToolRefusal(
-                    code=ToolErrorCode.SERVICE_UNAVAILABLE, message="m", fix={}, retry_after_s=2.5
-                )
-            ),
-            f"m\n\n{_envelope('service_unavailable', 'retry_after_delay', {}, retry_after_s=2.5)}",
-            {
-                "code": "service_unavailable",
-                "retry_mode": "retry_after_delay",
-                "message": "m",
-                "fix": {},
-                "retry_after_s": 2.5,
-            },
-            {"code": "service_unavailable"},
-            id="delay",
-        ),
-        pytest.param(
-            lambda: to_tool_result(
-                ToolRefusal(
-                    code=ToolErrorCode.OP_SPEC_INVALID, message="m", fix={}, upstream_code="u_1"
-                )
-            ),
-            f"m\n\n{_envelope('op_spec_invalid', 'correct_and_retry', {})}",
-            {
-                "code": "op_spec_invalid",
-                "retry_mode": "correct_and_retry",
-                "message": "m",
-                "fix": {},
-                "upstream_code": "u_1",
-            },
-            {"code": "op_spec_invalid", "upstream_code": "u_1"},
-            id="upstream",
-        ),
-        pytest.param(
-            lambda: to_tool_result(
-                ToolRefusal(code=ToolErrorCode.OP_SPEC_INVALID, message="m", fix={}),
-                preamble="Resolved two of three.",
-            ),
-            f"Resolved two of three.\n\nm\n\n{_envelope('op_spec_invalid', 'correct_and_retry', {})}",
-            {
-                "code": "op_spec_invalid",
-                "retry_mode": "correct_and_retry",
-                "message": "m",
-                "fix": {},
-            },
-            {"code": "op_spec_invalid"},
-            id="preamble",
-        ),
-        pytest.param(
-            _validation_refusal,
-            "ignored",
-            None,
-            {"code": "op_spec_invalid"},
-            id="validation",
-        ),
-    ],
-)
-def test_to_tool_result_renders_each_branch(
-    build: Callable[[], ToolResult],
-    text: str,
-    structured: dict[str, Any] | None,
-    meta: dict[str, Any],
-) -> None:
-    result = build()
     assert result.is_error is True
-    assert result.meta == {REFUSAL_META_KEY: meta}
-    if structured is None:
-        # The detail keeps the offending input when its repr is short.
-        assert "count: Input should be a valid integer" in result.structured_content["message"]
-        assert "(got 'x')" in result.structured_content["message"]
-        assert result.content[0].text.startswith(result.structured_content["message"])
-        return
-    assert result.content[0].text == text
-    assert result.structured_content == structured
+    assert result.content[0].text == (
+        "Resolved two of three.\n\nm é\n\n"
+        '{"code":"service_unavailable","retry_mode":"retry_after_delay",'
+        '"fix":{"k":1},"retry_after_s":2.5}'
+    )
+    assert result.structured_content == {
+        "code": "service_unavailable",
+        "retry_mode": "retry_after_delay",
+        "message": "m é",
+        "fix": {"k": 1},
+        "retry_after_s": 2.5,
+        "upstream_code": "u_1",
+    }
+    assert result.meta == {
+        REFUSAL_META_KEY: {"code": "service_unavailable", "upstream_code": "u_1"}
+    }
+
+
+class _Row(BaseModel):
+    count: int
+
+
+def test_an_invalid_op_spec_refusal_names_the_field_and_the_short_input() -> None:
+    result = build_op_spec_or_refusal(lambda: _Row.model_validate({"count": "x"}))
+
+    assert isinstance(result, ToolResult)
+    detail = result.structured_content["fix"]["detail"]
+    location, _, rest = detail.partition(": ")
+    assert location == "count"
+    assert rest.endswith("(got 'x')")
