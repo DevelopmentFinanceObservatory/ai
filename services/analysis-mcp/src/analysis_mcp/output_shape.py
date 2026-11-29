@@ -6,8 +6,8 @@ A fact the summary cannot settle stays unknown, which leaves out the moves that 
 guards.
 
 Counts come from what the summary states whole: `rows`, and a list of per-row entries
-only when its length equals `rows`. A summary's lists hold the entries its digest
-shows (`analysis_mcp.summary.reduce_raw`), so a list cut short of its count never
+only when its length equals `rows`. Each list is read by the entries it shows
+(`analysis_mcp.summary.Bounded.shown`), so a list cut short of its count never
 matches; a rank's are the ranks each block shows. A distinct count of a role column comes from
 those entries' keys. The periods are counted from the same entries. An `aggregate`
 without time grouping gives every row one `period_label`, so it holds one period, a
@@ -229,7 +229,7 @@ def _with_time(entries: Sequence[KeyPairs], periods: Sequence[str]) -> list[KeyP
 
 def _aggregate(base: _Shape, result: AggregateFacts) -> FrameFacts:
     rows = base.summary.rows
-    entries = [summary.group_key for summary in result.group_summaries]
+    entries = [summary.group_key for summary in result.group_summaries.shown]
     cells = _cells(entries, rows=rows)
     # Under time grouping every row carries its own year. Without it every row carries
     # the one label, which names a year only when it is one.
@@ -250,7 +250,7 @@ def _aggregate(base: _Shape, result: AggregateFacts) -> FrameFacts:
 
 
 def _growth(base: _Shape, result: GrowthFacts) -> FrameFacts:
-    cells = _cells([g.entity_key for g in result.entity_growths], rows=base.summary.rows)
+    cells = _cells([g.entity_key for g in result.entity_growths.shown], rows=base.summary.rows)
     # A relative rate is a ratio of values and carries no unit. An absolute change keeps
     # the input's, composed or not. Each row is a span, so no period is counted.
     composed = result.change == "absolute" and _composed(result.resolved_unit)
@@ -270,14 +270,16 @@ def _rank(base: _Shape, result: RankFacts) -> FrameFacts:
     rows = base.summary.rows
     # The ranks each block shows: every rank within the limit when no block holds more
     # than `LIST_CAP`, and then they number `rows`.
-    kept = result.entity_ranks
+    kept = result.entity_ranks.shown
+    window = result.periods_in_window
+    window_periods = window.shown if window.complete else None
     if result.per_period:
         entries = _with_time([r.entity_key for r in kept], [r.time_period for r in kept])
-        periods = result.periods_in_window
+        periods = window_periods
     else:
         entries = [r.entity_key for r in kept]
         # Every row carries the one label, a period only for a window of one period.
-        periods = result.periods_in_window if len(result.periods_in_window) == 1 else None
+        periods = window_periods if window.count == 1 else None
     facts = base.facts(
         cells={c: v for c, v in _cells(entries, rows=rows).items() if c != _TIME},
         periods=periods,
@@ -294,7 +296,7 @@ def _rank(base: _Shape, result: RankFacts) -> FrameFacts:
     # which rebuilds this result, and no `growth` spans one year. A limited per-period
     # rank keeps a different top `limit` in each period, so its entities lack the
     # endpoints a `growth` reads. Neither states a year.
-    if len(result.periods_in_window) == 1 or (result.per_period and result.limit is not None):
+    if window.count == 1 or (result.per_period and result.limit is not None):
         return replace(facts, first_year=None, last_year=None)
     return facts
 
@@ -304,15 +306,18 @@ def _compare(base: _Shape, result: CompareFacts) -> FrameFacts:
     # Periods come from a result of one row per period. A keyed result has no complete
     # list.
     periods = (
-        result.intersected_periods
-        if not base.columns and len(comparisons) == base.summary.rows
+        result.intersected_periods.shown
+        if not base.columns
+        and comparisons.complete
+        and comparisons.count == base.summary.rows
+        and result.intersected_periods.complete
         else None
     )
     same_unit = result.left_resolved_unit == result.right_resolved_unit
     return base.facts(
         periods=periods,
         # With no role, the one series holds a row in each period.
-        timed=None if periods is None else [((_TIME, c.time_period),) for c in comparisons],
+        timed=(None if periods is None else [((_TIME, c.time_period),) for c in comparisons.shown]),
         unit_count=1 if same_unit else None,
         composed_unit=_composed(result.left_resolved_unit) if same_unit else None,
         dimensionless=_percent(result.left_resolved_unit) if same_unit else None,
@@ -322,17 +327,16 @@ def _compare(base: _Shape, result: CompareFacts) -> FrameFacts:
 
 
 def _sum_of(base: _Shape, result: SumOfFacts) -> FrameFacts:
+    sums = result.period_sums
     periods = (
-        {s.time_period for s in result.period_sums}
-        if not base.columns and len(result.period_sums) == base.summary.rows
+        {s.time_period for s in sums.shown}
+        if not base.columns and sums.complete and sums.count == base.summary.rows
         else None
     )
     return base.facts(
         periods=periods,
         timed=(
-            None
-            if periods is None
-            else [((_TIME, period.time_period),) for period in result.period_sums]
+            None if periods is None else [((_TIME, period.time_period),) for period in sums.shown]
         ),
         unit_count=1,
         composed_unit=_composed(result.unit),
@@ -343,7 +347,7 @@ def _sum_of(base: _Shape, result: SumOfFacts) -> FrameFacts:
 
 
 def _paired(base: _Shape, result: PairedFacts) -> FrameFacts:
-    cells = result.cells
+    cells = result.cells.shown
     timed = _with_time([c.key for c in cells], [c.time_period for c in cells])
     counted = _cells(timed, rows=base.summary.rows)
     # A paired `sum_of` states its one unit; a paired `compare` each side's.
@@ -365,7 +369,7 @@ def _paired(base: _Shape, result: PairedFacts) -> FrameFacts:
 
 
 def _share_of(base: _Shape, result: ShareOfFacts) -> FrameFacts:
-    shares = result.period_shares
+    shares = result.period_shares.shown
     timed = _with_time([s.key for s in shares], [s.time_period for s in shares])
     cells = _cells(timed, rows=base.summary.rows)
     # The values are per cent, one unit with no composition.
@@ -383,7 +387,7 @@ def _share_of(base: _Shape, result: ShareOfFacts) -> FrameFacts:
 
 
 def _quotient_of(base: _Shape, result: QuotientOfFacts) -> FrameFacts:
-    quotients = result.period_quotients
+    quotients = result.period_quotients.shown
     timed = _with_time([q.key for q in quotients], [q.time_period for q in quotients])
     cells = _cells(timed, rows=base.summary.rows)
     return base.facts(

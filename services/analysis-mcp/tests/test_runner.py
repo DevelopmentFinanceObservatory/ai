@@ -24,7 +24,7 @@ from analysis_mcp.runner_client import (
     run_tree,
     runner_holder,
 )
-from analysis_mcp.summary import LIST_CAP, LIST_CAP_STAMP, VerbSummary, reduce_raw
+from analysis_mcp.summary import LIST_CAP, VerbSummary
 from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
 from common import next_moves
 from common.breakdown_labels import NO_LABELS, NODES_READ_TIMEOUT_S
@@ -43,6 +43,7 @@ from common.materialisation import (
 )
 from common.next_moves import NEXT_LINE_PREFIX, JevSettings, jev_settings
 from common.refusal import SERVICE_FAILURE
+from dfo_client_contract.analysis_summary import BOUNDED_MEMBER, bound_summary
 from fastmcp.server.http import set_http_request
 from paired_frames import ON, recorded_summary
 from pydantic import ValidationError
@@ -798,7 +799,7 @@ def _paired_call() -> Awaitable[Any]:
             "Next: compare, filter, write_component",
         ),
         (
-            reduce_raw(_FULL_RANK),
+            bound_summary(_FULL_RANK),
             _rank_call,
             "rank: reporter by (raw value), window (no window), per_period=True",
             "Next: compare, filter, write_component",
@@ -852,11 +853,11 @@ async def test_a_full_and_a_stamped_summary_give_one_reply(
     store: InMemoryMaterialisationStore,
 ) -> None:
     replies = []
-    for summary in (_FULL_RANK, reduce_raw(_FULL_RANK)):
+    for summary in (_FULL_RANK, bound_summary(_FULL_RANK)):
         _install(httpx2.Response(200, json={**_recorded_ready(), "summary": summary}))
         replies.append(await _rank_call())
     full, stamped = replies
-    assert LIST_CAP_STAMP not in _FULL_RANK
+    assert BOUNDED_MEMBER not in _FULL_RANK
     assert full.content[0].text == stamped.content[0].text
     assert full.structured_content == stamped.structured_content
 
