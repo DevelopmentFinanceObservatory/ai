@@ -71,6 +71,18 @@ async def sum_of(
             ),
         ),
     ] = None,
+    on: Annotated[
+        dict[str, str] | list[str] | None,
+        Field(
+            default=None,
+            description=(
+                "Pairs the sides member by member: maps each left-side column to the "
+                "right-side column holding the same entities, as "
+                '{"destination": "observationAbout"}, or lists columns both sides '
+                "name alike. Omit for one series a side."
+            ),
+        ),
+    ] = None,
 ) -> ToolResult:
     """Add two single-series slices, period by period, over the periods both report.
 
@@ -82,7 +94,9 @@ async def sum_of(
     same unit (`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`).
     Differing provenance or measurement method is a warning, and the result
     leaves that facet unbound. The result is one series under its own
-    stat_var. Use `compare` for the difference between two slices.
+    stat_var. With `on`, each side holds one row per member and period, the
+    result holds one series per paired member, and a member one side lacks is
+    left out and named. Use `compare` for the difference between two slices.
 
     Args:
         frame_ref: The left side's frame_ref.
@@ -91,6 +105,7 @@ async def sum_of(
         right_entity: Narrows the right side to one entity's series.
         left_unit: Pins the left side's unit.
         right_unit: Pins the right side's unit.
+        on: Pairs the sides member by member.
 
     Returns:
         A digest: each summed period's two values and sum, the summed span,

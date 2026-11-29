@@ -415,7 +415,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "Subtract or add two slices, period by period, over the periods both report.\n\nEach side is `frame_ref` (or `right_frame_ref`) narrowed by an `entity`\nbinding down to one row per `time_period`. `operation` picks the form:\n`difference` (the default) gives `delta`, `right - left`, at each period;\n`sum` adds the two sides. A period only one side reports is left out,\nnever counted as zero; the digest names those periods and each side's\ncoverage. Periods with no overlap refuse (`comparison_periods_disjoint`),\nnaming each side's own available periods. A sum needs both sides in the\nsame unit (`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`);\ndiffering provenance or measurement method is a warning, and the result\nleaves that facet unbound. The result is one series under its own\nstat_var. Use `join` instead to set two different variables side by side\nfor one entity.",
+    "description": "Subtract or add two slices, period by period, over the periods both report.\n\nEach side is `frame_ref` (or `right_frame_ref`) narrowed by an `entity`\nbinding down to one row per `time_period`. `operation` picks the form:\n`difference` (the default) gives `delta`, `right - left`, at each period;\n`sum` adds the two sides. A period only one side reports is left out,\nnever counted as zero; the digest names those periods and each side's\ncoverage. Periods with no overlap refuse (`comparison_periods_disjoint`),\nnaming each side's own available periods. A sum needs both sides in the\nsame unit (`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`);\ndiffering provenance or measurement method is a warning, and the result\nleaves that facet unbound. The result is one series under its own\nstat_var. With `on`, each side holds one row per member and period, the\nresult holds one series per paired member, and a member one side lacks is\nleft out and named. Use `join` instead to set two different variables side\nby side for one entity.",
     "execution": null,
     "icons": null,
     "inputSchema": {
@@ -489,6 +489,23 @@
             }
           ],
           "description": "Pins the left side's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
+        },
+        "on": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "Pairs the sides member by member: maps each right-side column to the left-side column holding the same entities, as {\"destination\": \"observationAbout\"}, or lists columns both sides name alike. Omit for one series a side."
         },
         "operation": {
           "default": "difference",
@@ -4314,7 +4331,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "Add two single-series slices, period by period, over the periods both report.\n\nEach side is `frame_ref` (or `right_frame_ref`) narrowed by an `entity`\nbinding down to one row per `time_period`. A period only one side\nreports is left out, never counted as zero; the digest names those\nperiods and each side's coverage. Periods with no overlap refuse\n(`comparison_periods_disjoint`), and the two sides must resolve to the\nsame unit (`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`).\nDiffering provenance or measurement method is a warning, and the result\nleaves that facet unbound. The result is one series under its own\nstat_var. Use `compare` for the difference between two slices.",
+    "description": "Add two single-series slices, period by period, over the periods both report.\n\nEach side is `frame_ref` (or `right_frame_ref`) narrowed by an `entity`\nbinding down to one row per `time_period`. A period only one side\nreports is left out, never counted as zero; the digest names those\nperiods and each side's coverage. Periods with no overlap refuse\n(`comparison_periods_disjoint`), and the two sides must resolve to the\nsame unit (`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`).\nDiffering provenance or measurement method is a warning, and the result\nleaves that facet unbound. The result is one series under its own\nstat_var. With `on`, each side holds one row per member and period, the\nresult holds one series per paired member, and a member one side lacks is\nleft out and named. Use `compare` for the difference between two slices.",
     "execution": null,
     "icons": null,
     "inputSchema": {
@@ -4388,6 +4405,23 @@
             }
           ],
           "description": "Pins the left side's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
+        },
+        "on": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "Pairs the sides member by member: maps each left-side column to the right-side column holding the same entities, as {\"destination\": \"observationAbout\"}, or lists columns both sides name alike. Omit for one series a side."
         },
         "rebuild_lost_frames": {
           "default": false,

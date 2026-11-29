@@ -223,7 +223,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         inputs=(_FRAME_IN, ToolInput(parameter="right_frame_ref", artifact=ArtifactKind.FRAME_REF)),
         outputs=(_FRAME_OUT,),
         implementation_version="1",
-        input_schema_hash="8564c9b316a80da09bfd53109843eb249116d2a1dfdf7797238852c62196ef5c",
+        input_schema_hash="360ede112c513b1ab578b017b83fd0fe2f2e9d5cd27780da2b9db506c6c3e1c5",
         output_schema_hash=_VERB_RESULT_HASH,
     ),
     ToolCapability(
@@ -294,7 +294,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         inputs=(_FRAME_IN, ToolInput(parameter="right_frame_ref", artifact=ArtifactKind.FRAME_REF)),
         outputs=(_FRAME_OUT,),
         implementation_version="1",
-        input_schema_hash="de78c9001279d6809fbdaa7664ee6220d63adbba57991611adddeafef2a6d1a3",
+        input_schema_hash="6c8dfced5d51511e2e9c7c8a583a8ae36c085ab82c5b1687505f0e5121c003dd",
         output_schema_hash=_VERB_RESULT_HASH,
     ),
     # Finds the latest period a workflow's rolling steps follow. It implements no

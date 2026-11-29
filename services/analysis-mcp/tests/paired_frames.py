@@ -1,0 +1,87 @@
+"""Aid received keyed by `financingRecipient` and GDP keyed by `observationAbout`, for the
+tests that pair two frames member by member with `on`, and the answers dfo-apis' runner
+recorded for those calls (`runner_replay`).
+
+`FEW` pairs Ethiopia in 2021 and 2022, with GDP alone in 2023; Kenya pairs but shares
+no year; Ghana has no GDP row and Nigeria no aid row. `MANY` pairs 30 members in two
+years, and leaves 7 members of each side without a partner, past every cap a digest
+names its entries under.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from typing import Any
+
+from dfo_frame_grammar import Frame
+from runner_replay import REPLIES_PATH
+
+AID = "dcid:Amount_FinancialFlow_Received_Test"
+GDP = "dcid:Amount_EconomicActivity_GrossDomesticProduction_Nominal"
+RECIPIENT = "financingRecipient"
+PLACE = "observationAbout"
+ON = {RECIPIENT: PLACE}
+
+type Rows = Mapping[str, Mapping[str, float]]
+
+
+def _country(index: int) -> str:
+    return f"country/C{index:02d}"
+
+
+FEW: tuple[Rows, Rows] = (
+    {
+        "country/ETH": {"2021": 4.0, "2022": 5.0},
+        "country/KEN": {"2022": 3.0},
+        "country/GHA": {"2021": 2.0},
+    },
+    {
+        "country/ETH": {"2021": 100.0, "2022": 110.0, "2023": 120.0},
+        "country/KEN": {"2020": 90.0},
+        "country/NGA": {"2021": 400.0},
+    },
+)
+
+MANY: tuple[Rows, Rows] = (
+    {
+        _country(i): {"2021": float(i + 1), "2022": float(2 * i + 1)}
+        for i in (*range(30), *range(30, 37))
+    },
+    {_country(i): {"2021": 100.0 + i, "2022": 110.0 + i} for i in (*range(30), *range(40, 47))},
+)
+
+
+def frame(stat_var: str, column: str, rows: Rows) -> Frame:
+    """`stat_var` in US dollars for each member of `column` in each year of `rows`."""
+    return Frame.build(
+        role_keys=[column],
+        rows=[
+            {
+                "stat_var": stat_var,
+                column: member,
+                "time_period": year,
+                "value": value,
+                "unit": "USDollar",
+            }
+            for member, years in rows.items()
+            for year, value in years.items()
+        ],
+    )
+
+
+def recorded_summary(verb: str, *, members: int) -> dict[str, Any]:
+    """The summary of the paired `verb` call dfo-apis' runner recorded whose result pairs
+    `members` members."""
+    replies = json.loads(REPLIES_PATH.read_text())
+    (summary,) = (
+        reply["body"]["summary"]
+        for key, reply in replies.items()
+        if reply["status"] == 200
+        and key.startswith("/api/datasets/analysis {")
+        and reply["body"]["summary"]["verb"] == verb
+        and reply["body"]["summary"]["parameters"].get("on")
+        and len({json.dumps(cell["key"]) for cell in reply["body"]["summary"]["result"]["cells"]})
+        == members
+    )
+    return summary
