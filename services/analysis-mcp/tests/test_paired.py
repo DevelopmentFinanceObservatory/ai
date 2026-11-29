@@ -110,7 +110,8 @@ async def test_a_paired_sum_sends_on_from_its_frame_ref_side_and_digests_each_me
         "1 of the right side with no partner (observationAbout=country/NGA); "
         "1 paired but sharing no period (financingRecipient=country/KEN)"
     ) in text
-    assert "pairs left out: only the right reports financingRecipient=country/ETH 2023 (1)" in text
+    # GDP is the right side, so its one-sided pair is named under its own column.
+    assert "pairs left out: only the right reports observationAbout=country/ETH 2023 (1)" in text
     # The left-out lines name every member the exclusions record, so no block repeats them.
     assert "exclusions" not in text
     assert result.structured_content is not None
@@ -133,7 +134,7 @@ async def test_a_paired_compare_sends_on_turned_to_run_from_its_right_side(
         "compare: 2 paired member(s), 2 (member, period) cell(s) both sides report"
     )
     assert "financingRecipient=country/ETH:\n  2021: 100 -> 4 (delta -96)\n" in text
-    assert "pairs left out: only the left reports financingRecipient=country/ETH 2023 (1)" in text
+    assert "pairs left out: only the left reports observationAbout=country/ETH 2023 (1)" in text
 
 
 @pytest.mark.parametrize(
@@ -230,6 +231,8 @@ async def test_two_left_columns_paired_with_one_right_column_refuse_by_the_tools
     assert result.is_error is True
     assert result.structured_content is not None
     assert result.structured_content["code"] == "op_spec_invalid"
+    # The refusal names `on` as the field at fault, as dfo-apis' own does.
+    assert result.structured_content["fix"]["detail"].startswith("on: ")
     (content,) = result.content
     assert isinstance(content, TextContent)
     assert "on pairs two left-side columns with one right-side column" in content.text

@@ -531,10 +531,21 @@ _CALL_BY_VERB: Mapping[str, type[_Call]] = {
     for verb, facts in FACTS_BY_VERB.items()
 }
 
+
+class PairedParameters(_Facts):
+    """The canonical `on` of a paired call: each `data`-side column to the other
+    side's column holding the same entities."""
+
+    on: dict[str, str] = Field(min_length=1)
+
+
 # The verbs whose result is `PairedFacts` when their parameters set `on`.
 _PAIRED_VERBS = frozenset({"compare", "sum_of"})
 _PAIRED_CALL = create_model(
-    "PairedFactsCall", __base__=_Call, result=(PairedFacts, ...), parameters=(_NoParameters, ...)
+    "PairedFactsCall",
+    __base__=_Call,
+    result=(PairedFacts, ...),
+    parameters=(PairedParameters, ...),
 )
 
 

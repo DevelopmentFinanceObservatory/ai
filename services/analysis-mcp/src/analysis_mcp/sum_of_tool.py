@@ -96,7 +96,9 @@ async def sum_of(
     leaves that facet unbound. The result is one series under its own
     stat_var. With `on`, each side holds one row per member and period, the
     result holds one series per paired member, and a member one side lacks is
-    left out and named. Use `compare` for the difference between two slices.
+    left out and named; when no member pairs, the call refuses
+    (`sum_of_no_key_matched`). Use `compare` for the difference between two
+    slices.
 
     Args:
         frame_ref: The left side's frame_ref.

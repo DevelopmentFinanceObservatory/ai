@@ -965,14 +965,79 @@ async def test_a_step_that_left_keys_out_states_how_many_in_the_plans_words(
         assert all(words in sentence for words in stated), sentence
 
 
+def _sides_read(plan: Plan, *, measure: str | None, entities: tuple[str, str] | None) -> Plan:
+    """`plan` with its right side's dataset measuring `measure` when given, and
+    its `combined` step's two sides narrowed to `entities` when given. The
+    answer notes read the plan's requirements alone, so nothing recompiles."""
+
+    def read(requirement: EvidenceRequirement) -> EvidenceRequirement:
+        if requirement.id == "right" and measure is not None:
+            return requirement.model_copy(update={"measure": measure})
+        if requirement.id == "combined" and entities is not None:
+            names = (
+                ("subtrahend", "minuend") if requirement.kind == "comparison" else ("left", "right")
+            )
+            return requirement.model_copy(
+                update={
+                    name: getattr(requirement, name).model_copy(update={"entity": entity})
+                    for name, entity in zip(names, entities, strict=True)
+                }
+            )
+        return requirement
+
+    requirements = [read(requirement) for requirement in plan.evidence_requirements]
+    return plan.model_copy(update={"evidence_requirements": tuple(requirements)})
+
+
 @pytest.mark.parametrize("kind", ["compare", "sum_of"])
+@pytest.mark.parametrize(
+    ("measure", "entities", "expected"),
+    [
+        pytest.param(
+            None,
+            None,
+            [
+                "2 entries had no loans figure for the same year as their grants and were "
+                "left out.",
+                "1 entry had no grants figure for the same year as its loans and was left out.",
+            ],
+            id="measures-differ",
+        ),
+        pytest.param(
+            "grants",
+            ("United States", "United Kingdom"),
+            [
+                "2 entries had no United Kingdom grants figure for the same year as their "
+                "United States grants and were left out.",
+                "1 entry had no United States grants figure for the same year as its "
+                "United Kingdom grants and was left out.",
+            ],
+            id="one-measure-two-entities",
+        ),
+        pytest.param(
+            "grants",
+            None,
+            [
+                "2 entries had no figure on the other side for any year they cover and were "
+                "left out.",
+                "1 entry had no figure on the other side for any year it covers and was left out.",
+            ],
+            id="sides-alike",
+        ),
+    ],
+)
 async def test_a_paired_step_that_left_members_out_states_each_side(
-    schemas: dict[str, ToolSchema], kind: str
+    schemas: dict[str, ToolSchema],
+    kind: str,
+    measure: str | None,
+    entities: tuple[str, str] | None,
+    expected: list[str],
 ) -> None:
     """A paired `compare` or `sum_of` declares the members it left out on
-    each side, grants on the left and loans on the right, and each side
-    gets its own sentence naming both measures. Each side pins its own
-    StatVar, so the sum cannot count a value twice."""
+    each side, grants on the left, and each side gets its own sentence,
+    naming the sides by their measures, by their entities when they share a
+    measure, and by position when nothing tells them apart. Each side pins
+    its own StatVar, so the sum cannot count a value twice."""
 
     def pinned(spec_char: str, stat_var: str) -> SelectedSource:
         identity = {"shape": {"kind": "stat_var", "id": stat_var}}
@@ -990,11 +1055,9 @@ async def test_a_paired_step_that_left_members_out_states_each_side(
             )
         }
     )
+    plan = _sides_read(plan, measure=measure, entities=entities)
 
-    assert _dropped_key_sentences(outcome, plan=plan) == [
-        "2 entries had no loans figure for the same year as their grants and were left out.",
-        "1 entry had no grants figure for the same year as its loans and was left out.",
-    ]
+    assert _dropped_key_sentences(outcome, plan=plan) == expected
 
 
 async def test_a_rank_over_a_quotient_that_left_keys_out_still_says_so(

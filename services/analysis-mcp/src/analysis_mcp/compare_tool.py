@@ -107,8 +107,9 @@ async def compare(
     leaves that facet unbound. The result is one series under its own
     stat_var. With `on`, each side holds one row per member and period, the
     result holds one series per paired member, and a member one side lacks is
-    left out and named. Use `join` instead to set two different variables side
-    by side for one entity.
+    left out and named; when no member pairs, the call refuses
+    (`compare_no_key_matched`, or `sum_of_no_key_matched` for a sum). Use
+    `join` instead to set two different variables side by side for one entity.
 
     Args:
         frame_ref: The left side's frame_ref.
