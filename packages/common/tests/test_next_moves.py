@@ -43,7 +43,7 @@ from common.next_moves import (
     tier_one_line,
     valid_moves,
 )
-from common.place_type import TYPED_ROLES
+from dfo_analysis_engine.place_type import TYPED_ROLES
 
 SPEC = FrameRef(
     spec_id="spec_9f2e41a7c03b58d2a4c1f6b2e8d35790",

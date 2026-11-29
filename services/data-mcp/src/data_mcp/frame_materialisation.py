@@ -66,17 +66,18 @@ from common.materialisation import (
     requests_kinds,
 )
 from common.move_facts import CALENDAR_YEAR
+from common.place_type import pooling_refused_by_columns, role_columns
 from common.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from dfo_analysis_engine.place_type import (
     PARTY_KINDS,
+    PARTY_ROLES,
     PLACE_LEVELS,
+    TYPED_ROLES,
     UNTYPED,
     WHOLE_CELL,
     enrichment_role,
     kind_column,
     levels_of,
-    pooling_refused_by_columns,
-    role_columns,
     type_column,
     whole_column,
 )
@@ -1581,7 +1582,7 @@ def pooling_refused_by_role(table: pa.Table) -> dict[str, bool]:
     return refused
 
 
-# The `{role}_party_kind` cell of a total (`common.place_type.PartyKind`).
+# The `{role}_party_kind` cell of a total (`dfo_analysis_engine.place_type.PartyKind`).
 _TOTAL_KIND = "total"
 
 
