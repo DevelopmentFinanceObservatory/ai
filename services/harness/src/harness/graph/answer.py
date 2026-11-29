@@ -1332,12 +1332,14 @@ def _paired_side_names(
     """What tells the two sides of a paired step apart, for
     `_unmatched_key_sentence`: each side's measure when the measures differ,
     else each side's entity before the measure they share when the entities
-    differ ("United States grants"), else `None` for both, so the sentence
-    names the other side by position."""
+    differ ("United States grants"), or each side's entity alone when neither
+    states a measure, else `None` for both, so the sentence names the other
+    side by position. A measure only one side states names no pair of sides
+    alike, so it falls to position too."""
     measures = [_measure_under(side.input_id, requirements) for side in (left, right)]
     if measures[0] and measures[1] and measures[0] != measures[1]:
         return measures[0], measures[1]
-    if left.entity and right.entity and left.entity != right.entity:
+    if measures[0] == measures[1] and left.entity and right.entity and left.entity != right.entity:
         named = [
             f"{side.entity} {measure}" if measure else side.entity
             for side, measure in zip((left, right), measures, strict=True)

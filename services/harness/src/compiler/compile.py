@@ -34,7 +34,6 @@ from typing import Any, Literal, NamedTuple
 from dfo_analysis_engine.place_type import type_column
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.rolling import (
-    PairingKeysUnstatedError,
     PopulationEmptyError,
     PopulationLevelColumnMissingError,
 )
@@ -2647,13 +2646,6 @@ class _Build:
                 "steps whose population it cannot state",
                 operation_id=rolling.id,
                 requirement_id=rolling.requirement_id,
-            )
-            return None
-        except PairingKeysUnstatedError as exc:
-            # Names no retrieval: the keys of a pairing between two of them are unstated.
-            self._issue(
-                CompileIssueCode.ROLLING_POPULATION_UNUSABLE,
-                f"a period of this plan follows the newest data, and {exc}",
             )
             return None
 

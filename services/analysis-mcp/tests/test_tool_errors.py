@@ -210,6 +210,18 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
         "share_of",
         {"numerator_unit": "dcid:USDollar", "denominator_unit": "dcid:Person"},
     ),
+    "paired_no_key_matched": (
+        "sum_of",
+        {
+            "code": ToolErrorCode.SUM_OF_NO_KEY_MATCHED,
+            "fix": {
+                "left_keys": [{"donor": "France"}],
+                "right_keys": [{"provider": "Japan"}],
+                "left_key_count": 1,
+                "right_key_count": 1,
+            },
+        },
+    ),
     "derived_input_root_lost": (
         "growth",
         {"frame_refs": [_PAIR], "root": _PAIR, "upstream_code": "snapshot_not_found"},

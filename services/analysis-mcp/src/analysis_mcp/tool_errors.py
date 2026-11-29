@@ -69,9 +69,10 @@ share no period reuses `comparison_periods_disjoint` under the labels
 
 `compare_no_key_matched` and `sum_of_no_key_matched` are the same refusal
 for a `compare` or `sum_of` with `on`: no member of one side has a partner
-on the other. `fix` samples each side's members under its own column names,
-and a pairing whose members match but share no period refuses
-`comparison_periods_disjoint`.
+on the other. `fix` samples each side's members under its own column names
+(`left_members`, `right_members`) and counts them, and the message states
+`on` from the left side to the right, as both tools take it. A pairing whose
+members match but share no period refuses `comparison_periods_disjoint`.
 
 `composed_unit_sum_unsupported` fires when a verb is asked to add values in
 a composed unit, the unit a `quotient_of` result carries: `aggregate` and
@@ -380,6 +381,9 @@ _NOT_REBUILT = (
     "repeat the verb calls that made it."
 )
 
+# How many of each side's members a no-key-matched refusal names.
+_PAIRED_KEY_SAMPLE = 5
+
 # The level a `place_levels_mixed` fix names first when the places sit at it.
 _COUNTRY_LEVEL = "Country"
 
@@ -609,6 +613,39 @@ class ToolRefusal:
                 "operation": "quotient",
                 "numerator": numerator_unit,
                 "denominator": denominator_unit,
+            },
+        )
+
+    @classmethod
+    def paired_no_key_matched(cls, *, code: ToolErrorCode, fix: Mapping[str, Any]) -> Self:
+        """The runner's `compare_no_key_matched` or `sum_of_no_key_matched` (`code`),
+        written from its `fix` in the terms of the `compare` and `sum_of` tools: both
+        take `on` from the left side's columns to the right side's, while the
+        runner's message names its `data` side, which is a difference's right side.
+        The runner's `fix` holds `left_keys` and `right_keys`, a sample of each
+        side's members under its own column names, and `left_key_count` and
+        `right_key_count`, how many each side holds. This `fix` names them
+        `left_members`, `right_members`, `left_member_count` and
+        `right_member_count`, since `right_keys` is an argument of `join`."""
+        left = list(fix.get("left_keys") or ())[:_PAIRED_KEY_SAMPLE]
+        right = list(fix.get("right_keys") or ())[:_PAIRED_KEY_SAMPLE]
+        left_count = fix.get("left_key_count", len(left))
+        right_count = fix.get("right_key_count", len(right))
+        return cls(
+            code=code,
+            message=(
+                f"None of the left side's {left_count} member(s) pairs with any of the "
+                f"right side's {right_count}. Left members include {json.dumps(left)}; "
+                f"right members include {json.dumps(right)}. on maps each left-side "
+                "column (frame_ref) to the right-side column (right_frame_ref) holding "
+                'the same entities, {"<left column>": "<right column>"}. Retry with that '
+                "mapping, or with frames (or entity bindings) that hold the same entities."
+            ),
+            fix={
+                "left_members": left,
+                "right_members": right,
+                "left_member_count": left_count,
+                "right_member_count": right_count,
             },
         )
 

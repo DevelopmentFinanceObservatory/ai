@@ -234,11 +234,11 @@ async def test_two_left_columns_paired_with_one_right_column_refuse_by_the_tools
     assert result.is_error is True
     assert result.structured_content is not None
     assert result.structured_content["code"] == "op_spec_invalid"
-    # The refusal names `on` as the field at fault, as dfo-apis' own does.
-    assert result.structured_content["fix"]["detail"].startswith("on: ")
-    (content,) = result.content
-    assert isinstance(content, TextContent)
-    assert "on pairs two left-side columns with one right-side column" in content.text
+    # The refusal names `on` as the field at fault, as dfo-apis' own does, and the
+    # left side as the one holding the two columns.
+    detail = result.structured_content["fix"]["detail"]
+    assert detail.startswith("on: ")
+    assert detail.index("left-side") < detail.index("right-side")
     assert runner.requests == []
 
 

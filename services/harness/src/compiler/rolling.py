@@ -171,13 +171,16 @@ def _op_spec(tool: str, parameters: Mapping[str, Any]) -> dict[str, Any]:
     `operation`, so its call sends `sum_of` for a sum, and for a difference a
     `compare` whose `on` is turned to run from its right side
     (`analysis_mcp.op_spec.compare_op_spec`). Every other tool sends its own verb
-    with its parameters as written."""
+    with its parameters as written. Either tool's `on` given as a list of columns
+    both sides name alike pairs each column with itself, as its op-spec reads it."""
+    fields = dict(parameters)
+    if isinstance(on := fields.get("on"), list):
+        fields["on"] = {column: column for column in on}
     if tool != Verb.COMPARE:
-        return {"verb": tool, "parameters": dict(parameters)}
-    fields = {name: value for name, value in parameters.items() if name != "operation"}
-    if parameters.get("operation", "difference") == "sum":
+        return {"verb": tool, "parameters": fields}
+    operation = fields.pop("operation", "difference")
+    if operation == "sum":
         return {"verb": Verb.SUM_OF.value, "parameters": fields}
-    # A list of columns both sides name alike pairs each with itself either way.
     if isinstance(on := fields.get("on"), Mapping):
         fields["on"] = compare_on(on)
     return {"verb": Verb.COMPARE.value, "parameters": fields}
@@ -213,8 +216,6 @@ def step_populations(
             series of a retrieval.
         dfo_analysis_engine.rolling.PopulationLevelColumnMissingError: A place-level filter
             reads a retrieval that carries no place types.
-        dfo_analysis_engine.rolling.PairingKeysUnstatedError: A pairing whose sides
-            both reach a retrieval states no keys.
         dfo_analysis_engine.refusal.AnalysisRefused: `op_spec_invalid`, for a predicate
             in `written` that is no object.
     """
