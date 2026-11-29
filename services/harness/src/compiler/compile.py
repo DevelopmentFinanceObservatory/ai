@@ -32,7 +32,12 @@ from enum import Enum, StrEnum
 from typing import Any, Literal, NamedTuple
 
 from dfo_analysis_engine.place_type import type_column
-from dfo_analysis_engine.rolling import PopulationEmptyError, PopulationLevelColumnMissingError
+from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.rolling import (
+    PairingKeysUnstatedError,
+    PopulationEmptyError,
+    PopulationLevelColumnMissingError,
+)
 from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, normalize_role_keys
 from harness.surface import studio_surface
@@ -2620,6 +2625,21 @@ class _Build:
                 f"a period of this plan follows the newest data, and {exc}",
                 operation_id=retrieve.id,
                 requirement_id=retrieve.requirement_id,
+            )
+            return None
+        except (PairingKeysUnstatedError, AnalysisRefused) as exc:
+            # The walk refused the steps as a whole, so the issue names the first
+            # rolling step.
+            rolling = next(
+                self.operations[op_id]
+                for op_id in self.order
+                if ROLLING_PARAMETER in written[op_id][0]
+            )
+            self._issue(
+                CompileIssueCode.ROLLING_POPULATION_UNUSABLE,
+                f"a period of this plan follows the newest data, and {exc}",
+                operation_id=rolling.id,
+                requirement_id=rolling.requirement_id,
             )
             return None
 

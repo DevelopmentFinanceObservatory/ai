@@ -45,6 +45,7 @@ from data_mcp.manifest import strip_manifest
 from data_mcp.series_statistics import SERIES_STATISTICS_ARROW_SCHEMA
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.stat_var_list import STAT_VARS_OMITTED_KEY
+from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from executor.classify import BACKOFF_SECONDS, MAX_RETRY_AFTER_SECONDS, retry_delay
 from executor.completion import FramePublished, ResultPublisher
 from executor.ledger import Attempt, InMemoryRunLedger, RunChange, RunRecord
@@ -1348,23 +1349,43 @@ async def test_a_refusal_the_tool_says_not_to_retry_stops_the_run_at_once(
     assert len(surface.calls) == 2
 
 
+_BREAKDOWN_LABEL = EngineRefusal.breakdown_label_ambiguous(
+    column="stat_var_crsPurpose",
+    value="education",
+    candidates=[
+        {"dcid": "CRSPurposeCode11110", "label": "education"},
+        {"dcid": "CRSPurposeCode11120", "label": "education"},
+    ],
+)
+
+
+@pytest.mark.parametrize(
+    ("code", "fix"),
+    [
+        (
+            "unit_heterogeneous",
+            {"candidates": [{"id": "usd", "label": "US dollars"}, {"id": "eur", "label": "Euro"}]},
+        ),
+        (_BREAKDOWN_LABEL.code.value, dict(_BREAKDOWN_LABEL.fix)),
+    ],
+    ids=["unit", "breakdown-label"],
+)
 async def test_a_refusal_carrying_a_choice_goes_back_to_the_planner_with_the_candidates(
-    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    code: str,
+    fix: dict[str, Any],
 ) -> None:
-    candidates = [{"id": "usd", "label": "US dollars"}, {"id": "eur", "label": "Euro"}]
     surface = _surface(
-        real_schemas,
-        manifest(),
-        aggregate=[
-            refusal("unit_heterogeneous", "correct_and_retry", fix={"candidates": candidates})
-        ],
+        real_schemas, manifest(), aggregate=[refusal(code, "correct_and_retry", fix=fix)]
     )
 
     outcome = await _run(approved_plan(), surface=surface, sleep=_Sleeps())
 
     assert isinstance(outcome, MethodChoiceNeeded)
-    assert (outcome.step_id, outcome.code) == ("totals", "unit_heterogeneous")
-    assert outcome.candidates == candidates
+    assert (outcome.step_id, outcome.code) == ("totals", code)
+    assert outcome.candidates == fix["candidates"]
     assert [step.step_id for step in outcome.completed] == ["debt"]
 
 
