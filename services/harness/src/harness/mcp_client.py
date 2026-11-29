@@ -1136,15 +1136,15 @@ class McpExecutor:
         """The outcome of the `describe_frame` call `args` whose view is `body`, marked
         `rolling` for a frame whose cards are replayed as data moves
         (`RollingCards.frame`). A frame whose recipe read failed in a way a retry may
-        mend is refused `transient_unavailable`, since whether it rolls is not known,
-        and a frame whose rolling recipe `RollingCards.frame` refuses is refused as it
-        refuses it."""
+        mend is refused `transient_unavailable`, since whether it rolls is not known.
+        A frame whose rolling recipe `RollingCards.frame` refuses for good is
+        described without `rolling`, and a card written on it meets that refusal."""
         frame_ref = args.get("frame_ref")
         try:
             rolling = isinstance(frame_ref, Mapping) and await self._rolling_cards.frame(frame_ref)
         except CardWithheld as withheld:
             if withheld.refusal["code"] != HarnessCode.ROLLING_REPLAY_PENDING:
-                return {"outcome": "refusal", "refusal": withheld.refusal}
+                return {"outcome": "ok", "frame_refs": [], "view": body}
             refusal = harness_refusal(
                 code=HarnessCode.TRANSIENT_UNAVAILABLE,
                 message=_DESCRIBE_PENDING_MESSAGE,

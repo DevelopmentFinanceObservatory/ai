@@ -767,6 +767,52 @@ async def _other_datasets(scene: Scene, *spec_ids: str) -> None:
         )
 
 
+async def test_a_card_on_a_frame_whose_anchor_reaches_past_its_tree_is_replayed_over_its_own(
+    scene: Scene,
+) -> None:
+    """S1 on A, S2 on B and S3 on C are filters on one latest year over all
+    three, because T3 joins S2 with S3 as T2 joins S1 with S2. The runner stores
+    T2's anchor as resolved over A, B and C, though T2 reads A and B alone, so a
+    card on it drawing every series is written on a frame replayed over A and B,
+    paired on the reporter T2 joins on, whose anchor is its own."""
+    gni, debt = "spec_" + "b" * 32, "spec_" + "c" * 32
+    await _other_datasets(scene, gni, debt)
+    every = [SPEC, gni, debt]
+    s1, s2, s3 = [
+        await scene.since(await scene.root(spec_id=spec_id), spec_ids=every) for spec_id in every
+    ]
+    t2, t3 = [
+        await scene.joined(left, right, join_keys=("reporter",))
+        for left, right in ((s1, s2), (s2, s3))
+    ]
+    del t3  # it puts C in the population, and is not drawn
+    replays = Replays(scene)
+    cards = RollingCards(replay=replays)
+    held = await cards.frame(t2.model_dump())
+    assert held is not None and not held.own_anchor
+
+    drawn = FrameRef.model_validate((await _admit(cards, _card(t2.model_dump())))["frame_ref"])
+
+    paired = {
+        "pair": [[{"spec_id": SPEC, "bindings": {}}], [{"spec_id": gni, "bindings": {}}]],
+        "keys": {"reporter": "reporter"},
+    }
+    assert drawn != t2
+    assert [list(call) for call in replays.populations] == [[paired]]
+    replayed = await cards.frame(drawn.model_dump())
+    assert replayed is not None
+    assert replayed.own_anchor
+    assert replayed.populations == [paired]
+    # A card drawing every series on that frame is written on it.
+    assert (await _admit(cards, _card(drawn.model_dump())))["frame_ref"] == drawn.model_dump()
+    # A card selecting one reporter on that frame narrows each side of the pairing.
+    await _admit(cards, _card(drawn.model_dump(), select={"reporter": "dcid:FRA"}))
+    fra = {"spec_id": SPEC, "bindings": {"reporter": ["dcid:FRA"]}}
+    assert list(replays.populations[-1]) == [
+        {"pair": [[fra], [{**fra, "spec_id": gni}]], "keys": {"reporter": "reporter"}}
+    ]
+
+
 async def test_a_rolling_recipe_with_no_anchor_is_refused(
     scene: Scene, monkeypatch: pytest.MonkeyPatch
 ) -> None:

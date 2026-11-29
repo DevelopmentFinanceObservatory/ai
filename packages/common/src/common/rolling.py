@@ -438,7 +438,7 @@ def anchor_populations(
     """The canonical populations of the recipe `tree`. See the module docstring.
 
     Args:
-        tree: The recipe's tree as `common.recipe.build_recipe` writes it. A
+        tree: The recipe's tree as dfo-apis' analysis runner stores it. A
             derived node is read for `op_spec.parameters` and `inputs`, a root
             node for `root`, so a tree written from a plan before any frame
             exists serves as well: a node needs no `frame`, and a rolling

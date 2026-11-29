@@ -114,7 +114,7 @@ The runner stores an execution trace with lineage and replay metadata beside eac
 - `applied_policy`: Record of coverage fractions, skipped cells, and derived metadata flags.
 - `content_version`: Minted toolkit content version for the output frame.
 - `input_content_versions`: Content versions of all consumed input frames.
-- `steps`: The step record of the verb's own operation: its inputs, policy, the caller's parameters, what it kept and left out, and the unit it produces. presentation-mcp joins the steps along a frame's ancestry and sends them when it publishes the frame.
+- `steps`: The step record of the verb's own operation: its inputs, policy, the caller's parameters, what it kept and left out, and the unit it produces. dfo-apis' analysis runner records the step list of each frame it stores (`datasets_api.analysis.described_steps`).
 - `execution_identity`: The engine version, frame grammar version and reduction policy version that computed the result.
 
 ## Configuration and environment variables

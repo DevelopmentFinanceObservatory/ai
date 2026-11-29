@@ -804,7 +804,7 @@ async def test_a_replay_whose_normal_form_moved_is_refused(
     refused = await scene.replay(recipe)
 
     assert isinstance(refused, Refused)
-    assert (refused.code, refused.stage) == ("recipe_normal_form_changed", "publish")
+    assert (refused.code, refused.stage) == ("recipe_normal_form_changed", "recipe")
 
 
 async def test_replacement_populations_go_on_every_rolling_call_and_change_the_normal_form(
