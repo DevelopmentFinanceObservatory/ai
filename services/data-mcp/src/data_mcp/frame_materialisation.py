@@ -136,7 +136,7 @@ NEXT_LINE_FACTS_FAILED = "next_line_facts_failed"
 NEXT_LINE_FACTS_SLOW = "next_line_facts_slow"
 # The warning `_read_table_facts` logs when the deadline leaves no time to start the read.
 NEXT_LINE_FACTS_SKIPPED = "next_line_facts_skipped"
-# How long a frame's `TableFacts` may take to read. They take about 11 ms on a
+# How long a frame's `TableFacts` may take to read. They take about 17 ms on a
 # 250,000-row frame, so this leaves room for a loaded instance and bounds what the line
 # adds to a call.
 TABLE_FACTS_BUDGET_S = 0.5

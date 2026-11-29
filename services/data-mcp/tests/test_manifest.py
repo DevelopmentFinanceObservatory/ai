@@ -338,19 +338,36 @@ _MOVE_FACTS = {
 
 
 @pytest.mark.parametrize(
-    ("move_facts", "complete_through"),
-    [(_MOVE_FACTS, "2023"), ({"periods": 3}, None)],
-    ids=["stated", "malformed"],
+    ("move_facts", "complete_through", "additive", "warnings"),
+    [
+        (_MOVE_FACTS, "2023", True, 0),
+        ({"periods": 3}, None, None, 1),
+        ({"additive_across_entities": True}, None, True, 0),
+        ({**_MOVE_FACTS, "periods": {"complete_through": 2023}}, None, True, 1),
+        ({**_MOVE_FACTS, "additive_across_entities": "maybe"}, "2023", None, 1),
+    ],
+    ids=[
+        "stated",
+        "periods-malformed",
+        "periods-absent",
+        "complete-through-malformed",
+        "additive-malformed",
+    ],
 )
 def test_move_facts_read_their_complete_period_and_stay_out_of_the_dump(
-    move_facts: dict[str, Any], complete_through: str | None, caplog: pytest.LogCaptureFixture
+    move_facts: dict[str, Any],
+    complete_through: str | None,
+    additive: bool | None,
+    warnings: int,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.WARNING, logger="common.move_facts"):
         manifest = strip_manifest({**_DEFINITION_MANIFEST, "move_facts": move_facts})
 
     read = manifest.move_facts
     assert (None if read is None else read.periods.complete_through) == complete_through
-    assert len(caplog.records) == (complete_through is None)
+    assert (None if read is None else read.additive_across_entities) == additive
+    assert len(caplog.records) == warnings
     assert manifest.model_dump(mode="json").keys() == _DEFINITION_MANIFEST.keys()
 
 

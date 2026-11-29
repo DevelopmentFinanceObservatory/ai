@@ -516,11 +516,21 @@ class PendingLine:
             except Exception as exc:
                 fallback, error = "error", type(exc).__name__
             else:
-                ordered = sorted(self.moves, key=lambda move: -scores[move.verb])
-                top_score = round(max(scores.values()), 3)
-            # The exchange's own length, from its start to when it ended, cut at the end of
-            # the wait: a caller that renders late does not stretch it.
-            ended = min(self.finished or time.monotonic(), self.wait_until)
+                # An answer that finished after the wait's end came too late to use, even
+                # when the caller rendered before it was collected.
+                if self.finished is not None and self.finished > self.wait_until:
+                    fallback = "timeout"
+                else:
+                    ordered = sorted(self.moves, key=lambda move: -scores[move.verb])
+                    top_score = round(max(scores.values()), 3)
+            # The exchange's own length, from its start to when it ended; one still
+            # running is cut at the end of the wait. A caller that renders late does not
+            # stretch it.
+            ended = (
+                self.finished
+                if self.finished is not None
+                else min(time.monotonic(), self.wait_until)
+            )
             jev_ms = round((ended - self.started) * 1000, 1)
         fields: dict[str, object] = {
             "tool": self.tool,
