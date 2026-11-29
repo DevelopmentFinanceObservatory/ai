@@ -86,10 +86,13 @@ def output_shape(summary: VerbSummary) -> FrameFacts:
 
     A result of no rows admits no move. A summary that states `detail_omitted` in place
     of its result states only its header, so every fact the result would settle stays
-    unknown and the frame admits only the moves its rows and role columns allow.
+    unknown and the frame admits only the moves its rows and role columns allow. A
+    summary that leaves `role_keys` unstated says nothing of its role columns, so every
+    fact the result would settle per role stays unknown in the same way.
     """
-    base = _Shape(summary=summary, columns=_role_verdicts(summary.role_keys))
-    if summary.result is None:
+    columns = {} if summary.role_keys is None else _role_verdicts(summary.role_keys)
+    base = _Shape(summary=summary, columns=columns)
+    if summary.result is None or summary.role_keys is None:
         return base.facts(
             unit_count=None,
             composed_unit=None,
