@@ -305,6 +305,9 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
                 },
             )
         )
+    elif len(plural) > 1 and summable and not mixed and last is not None:
+        # Valid, but its sum would add rows across the other roles: named only.
+        named["rank"] = Move("rank")
     # A complete growth needs an entity with rows in both endpoint years; without one
     # it is offered by name for the caller to pick a window.
     ends_known = facts.growth_end_years is not None and last in facts.growth_end_years
@@ -615,7 +618,7 @@ class _MalformedAnswerError(Exception):
     """Jev answered without a score for every move."""
 
 
-# The Jev exchanges the line stopped waiting for, held so none is collected mid-flight.
+# Every running Jev exchange, held so none is collected mid-flight; `JEV_MAX_IN_FLIGHT` counts them.
 _exchanges: set[asyncio.Task[dict[str, float]]] = set()
 
 

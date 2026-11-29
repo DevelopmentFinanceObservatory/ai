@@ -29,7 +29,7 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any
 
 import mcp.types as mt
@@ -154,12 +154,12 @@ async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
     """
     if not store_is_set():
         set_store(await _build_store(Settings()))
-    try:
+    # Callbacks run last-in first, so each close runs even when an earlier one raises.
+    async with AsyncExitStack() as closers:
+        closers.push_async_callback(aclose_store)
+        closers.push_async_callback(aclose_jev_client)
+        closers.push_async_callback(runner_holder.aclose)
         yield
-    finally:
-        await runner_holder.aclose()
-        await aclose_jev_client()
-        await aclose_store()
 
 
 mcp = FastMCP(name="analysis-mcp", lifespan=_lifespan, auth=BearerTokenVerifier())

@@ -18,6 +18,7 @@ shared upstream client lives in `data_mcp.client_holder`.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import json
 import logging
@@ -1069,10 +1070,10 @@ async def _finish_mint_response(
     # Jev ranks the line's moves while the breakdown labels are read, reading the digest
     # as it stands before them. A digest that cannot render starts no line; the render
     # below refuses the call.
-    try:
-        label_free = render()
-    except ValueError:
-        label_free = None
+    label_free: str | None = None
+    if outcome.status == "registered":
+        with contextlib.suppress(ValueError):
+            label_free = render()
     pending = (
         await _start_next_line(
             manifest=manifest,
@@ -1085,14 +1086,18 @@ async def _finish_mint_response(
             body=label_free,
             deadline=deadline,
         )
-        if outcome.status == "registered" and label_free is not None
+        if label_free is not None
         else None
     )
     cell_labels = await _fetch_breakdown_labels(series_stats, deadline=deadline)
-    try:
-        content = render(cell_labels=cell_labels)
-    except ValueError as exc:
-        return to_tool_result(ToolRefusal.upstream_response_unusable(detail=str(exc)))
+    if label_free is not None and not cell_labels.labels:
+        # No cell was labelled, so the label-free render is the digest.
+        content = label_free
+    else:
+        try:
+            content = render(cell_labels=cell_labels)
+        except ValueError as exc:
+            return to_tool_result(ToolRefusal.upstream_response_unusable(detail=str(exc)))
     if pending is not None and (line := await _finished_line(pending, frame_ref)) is not None:
         content = f"{content}\n\n{line}"
     # The harness reads the stripped manifest and the frame's role keys and StatVar

@@ -13,7 +13,7 @@ import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator, Callable, Mapping
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from common.auth import BearerTokenVerifier, apply_gate
 from common.declaration import declared_tool
@@ -113,14 +113,14 @@ async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
             bucket_name=settings.frame_store_bucket,
             verify_content_version_on_read=settings.frame_store_verify_content_version,
         )
-    try:
+    # Callbacks run last-in first, so each close runs even when an earlier one raises.
+    async with AsyncExitStack() as closers:
+        closers.push_async_callback(aclose_frame_store)
+        closers.push_async_callback(aclose_store)
+        closers.push_async_callback(aclose_jev_client)
+        closers.push_async_callback(aclose_client)
+        closers.push_async_callback(aclose_background_mints)
         yield
-    finally:
-        await aclose_background_mints()
-        await aclose_client()
-        await aclose_jev_client()
-        await aclose_store()
-        await aclose_frame_store()
 
 
 mcp = FastMCP(name="data-mcp", lifespan=_lifespan, auth=BearerTokenVerifier())

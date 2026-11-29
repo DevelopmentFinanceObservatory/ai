@@ -21,7 +21,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 from common import next_moves
-from common.breakdown_labels import NO_LABELS
+from common.breakdown_labels import NO_LABELS, CellLabels
 from common.call_limit import CallDeadline
 from common.logging import JSON_FIELDS
 from common.next_moves import JevSettings, jev_settings
@@ -834,6 +834,35 @@ async def test_a_degraded_frame_gets_no_next_line(monkeypatch: pytest.MonkeyPatc
     text = text_of(await _get_data(_EVERY_PARTY["kinds"]["manifest"]))
 
     assert "Next: " not in text
+
+
+@pytest.mark.parametrize(
+    ("degraded", "labelled", "renders"),
+    [(False, False, 1), (False, True, 2), (True, False, 1)],
+    ids=["unlabelled", "labelled-is-rendered-again", "degraded"],
+)
+async def test_the_digest_renders_twice_only_when_labels_change_it(
+    monkeypatch: pytest.MonkeyPatch, degraded: bool, labelled: bool, renders: int
+) -> None:
+    calls: list[object] = []
+    real = get_data_tool.render_get_data_digest
+
+    def counting(**kwargs: Any) -> str:
+        calls.append(kwargs.get("cell_labels"))
+        return real(**kwargs)
+
+    async def labels(*args: Any, **kwargs: Any) -> CellLabels:
+        return CellLabels({("stat_var_sector", "sector/x"): "Sector"}) if labelled else NO_LABELS
+
+    monkeypatch.setattr(get_data_tool, "render_get_data_digest", counting)
+    monkeypatch.setattr(get_data_tool, "_fetch_breakdown_labels", labels)
+    monkeypatch.setattr(
+        get_data_tool, "materialise_and_register", _materialising(_KINDS_FRAME, degraded=degraded)
+    )
+
+    await _get_data(_EVERY_PARTY["kinds"]["manifest"])
+
+    assert len(calls) == renders
 
 
 async def test_a_fault_building_the_line_leaves_the_call_answering_without_it(

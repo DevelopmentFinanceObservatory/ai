@@ -160,6 +160,31 @@ async def test_lifespan_still_closes_client_and_store_when_the_body_raises(
     assert closed == ["client", "store", "frame_store"]
 
 
+async def test_lifespan_closes_the_other_stores_when_the_jev_close_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed: list[str] = []
+
+    async def fake_aclose_jev_client() -> None:
+        raise RuntimeError("jev")
+
+    async def fake_aclose_store() -> None:
+        closed.append("store")
+
+    async def fake_aclose_frame_store() -> None:
+        closed.append("frame_store")
+
+    monkeypatch.setattr(server, "aclose_jev_client", fake_aclose_jev_client)
+    monkeypatch.setattr(server, "aclose_store", fake_aclose_store)
+    monkeypatch.setattr(server, "aclose_frame_store", fake_aclose_frame_store)
+
+    with pytest.raises(RuntimeError, match="jev"):
+        async with server._lifespan(mcp):
+            pass
+
+    assert closed == ["store", "frame_store"]
+
+
 class _FakeGCSDefinitionStore:
     """Stands in for `GCSDefinitionStore`, monkeypatched over the name `_build_store`
     looks up, so the GCS branch can be exercised without real credentials or network.
