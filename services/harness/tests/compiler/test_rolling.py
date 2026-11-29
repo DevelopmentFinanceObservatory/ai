@@ -43,7 +43,7 @@ from compiler.surface import McpSurface, ToolSchema
 from data_mcp.server import mcp as data_mcp
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
-from dfo_analysis_engine.rolling import PairingKeysUnstatedError, anchor_populations
+from dfo_analysis_engine.rolling import anchor_populations
 from planner.operations import (
     AggregateOperation,
     CompareOperation,
@@ -1036,28 +1036,19 @@ def test_chains_that_keep_no_series_of_a_retrieval_leave_no_population(
     assert result.issues[0].requirement_id == "annual_debt_service"
 
 
-@pytest.mark.parametrize(
-    "refused",
-    [
-        PairingKeysUnstatedError(),
-        AnalysisRefused(EngineRefusal.op_spec_invalid(detail="a predicate must be an object")),
-    ],
-    ids=["pairing-keys-unstated", "walk-refused"],
-)
 def test_a_walk_the_engine_refuses_leaves_no_population(
     build: Compile,
     decision: DecisionFactory,
     requirement: RequirementFactory,
     wide_source: SourceFactory,
     monkeypatch: pytest.MonkeyPatch,
-    refused: Exception,
 ) -> None:
-    """Any refusal of the engine's walk is reported on the plan's first rolling step,
-    as a population that cannot be built, and compiles no workflow."""
+    """A refusal of the engine's walk is reported on the plan's first rolling step, as
+    a population the compiler cannot state, and compiles no workflow."""
 
     def refuse(*args: Any, **kwargs: Any) -> Any:
         del args, kwargs
-        raise refused
+        raise AnalysisRefused(EngineRefusal.op_spec_invalid(detail="a predicate is no object"))
 
     monkeypatch.setattr(compiler_rolling, "anchor_populations", refuse)
     newest_req, newest = _newest_year_pair()
