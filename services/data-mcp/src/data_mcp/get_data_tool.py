@@ -971,13 +971,13 @@ async def _finish_mint_response(
             the digest (`common.next_moves.next_line`).
 
     Returns:
-        A successful `ToolResult` carrying the digest, ending in its `Next:` line
-        on a registered frame, and stripped manifest, plus the frame's reference as `frame_ref`, and its `role_keys` and
-        `stat_var_count` whenever
-        `materialise_and_register` read or parsed the frame, and
-        `summed_stat_var_count` and `summed_stat_var_label`
-        (`get_data_digest.summed_family`), or a refusal
-        `ToolResult` if the response couldn't be turned into either.
+        A successful `ToolResult`, or a refusal `ToolResult` when the response cannot
+        be turned into one. The successful result's text is the digest, which ends in
+        its `Next:` line when the frame registered. Its structured content is the
+        stripped manifest with the frame's reference as `frame_ref`, the frame's
+        `role_keys` and `stat_var_count` whenever `materialise_and_register` read or
+        parsed the frame, and `summed_stat_var_count` and `summed_stat_var_label`
+        (`get_data_digest.summed_family`).
     """
     try:
         manifest = strip_manifest(payload)

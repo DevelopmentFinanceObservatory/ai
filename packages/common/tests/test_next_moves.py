@@ -735,27 +735,42 @@ async def test_the_jev_line_logs_the_time_spent_connecting(
 
 
 async def test_the_shared_client_keeps_idle_connections_and_closes() -> None:
-    client = next_moves._shared_client()
+    client = await next_moves._shared_client()
     assert client._transport._pool._keepalive_expiry == JEV_KEEPALIVE_S
 
     await next_moves.aclose_jev_client()
 
     assert client.is_closed
-    assert next_moves._shared_client() is not client
+    assert await next_moves._shared_client() is not client
     await next_moves.aclose_jev_client()
 
 
 def test_a_closed_loop_lets_its_client_go() -> None:
+    """A client whose pool holds a connection, which holds its loop, is closed when
+    the loop shuts down, so neither outlives it."""
     held: list[weakref.ref[object]] = []
 
     def in_its_own_loop() -> None:
-        async def touch() -> None:
-            loop = asyncio.get_running_loop()
-            client = next_moves._shared_client()
-            assert next_moves._clients[loop] is client
-            held.extend((weakref.ref(loop), weakref.ref(client)))
+        async def request() -> None:
+            async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+                await reader.readuntil(b"\r\n\r\n")
+                writer.write(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}")
+                await writer.drain()
+                await reader.read()  # holds the connection open until the client closes it
+                writer.close()
 
-        asyncio.run(touch())
+            server = await asyncio.start_server(answer, "127.0.0.1", 0)
+            port = server.sockets[0].getsockname()[1]
+            loop = asyncio.get_running_loop()
+            client = await next_moves._shared_client()
+            assert next_moves._clients[loop][0] is client
+            response = await client.get(f"http://127.0.0.1:{port}/")
+            assert response.status_code == 200
+            assert client._transport._pool.connections  # the pooled connection stays open
+            held.extend((weakref.ref(loop), weakref.ref(client)))
+            server.close()
+
+        asyncio.run(request())
 
     thread = threading.Thread(target=in_its_own_loop)
     thread.start()

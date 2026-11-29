@@ -659,7 +659,9 @@ async def _gcs_store_holding(rows: int, *, record_rows: bool) -> GcsMaterialisat
     return store
 
 
-async def _materialise_held(*, read_table_facts: bool = False) -> MaterialisationOutcome:
+async def _materialise_held(
+    *, read_table_facts: bool = False, deadline: CallDeadline | None = None
+) -> MaterialisationOutcome:
     """`materialise_and_register` for the manifest's pair under the lowered ceiling and
     budget, failing on any upstream call."""
     set_row_budget(RowBudget(max_rows=2 * _LOWERED_MAX_FRAME_ROWS))
@@ -679,6 +681,7 @@ async def _materialise_held(*, read_table_facts: bool = False) -> Materialisatio
             writer="tester",
             transport=httpx2.MockTransport(unreachable),
             read_table_facts=read_table_facts,
+            deadline=deadline,
         )
 
 
@@ -715,6 +718,36 @@ async def test_a_cache_hit_reads_the_frame_cells_under_its_row_claim(
     assert outcome.table_facts is not None
     held = [*vars(outcome).values(), *vars(outcome.table_facts).values()]
     assert not any(isinstance(value, (pa.Table, Frame)) for value in held)
+
+
+async def test_a_slow_facts_read_leaves_a_cache_hit_a_hit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The facts read runs after the store read's deadline, so one slower than what that
+    deadline leaves still answers from the store, with the facts unread."""
+    set_frame_store(await _gcs_store_holding(3, record_rows=True))
+    # The store read may run until 0.15 s before the reserves the fetch keeps.
+    reserved = frame_materialisation._STORE_WRITE_RESERVE_S
+    reserved += frame_materialisation._MIN_FETCH_BUDGET_S
+    monkeypatch.setattr(frame_materialisation, "TABLE_FACTS_BUDGET_S", 0.05)
+    released = threading.Event()
+
+    def slow(table: pa.Table) -> frame_materialisation.TableFacts:
+        released.wait(1.0)
+        return frame_materialisation.TableFacts(
+            pooling_refused={}, calendar_years=True, facets_uniform=True
+        )
+
+    monkeypatch.setattr(frame_materialisation, "table_facts", slow)
+    try:
+        outcome = await _materialise_held(
+            read_table_facts=True, deadline=CallDeadline.after(reserved + 0.15)
+        )
+    finally:
+        released.set()
+
+    assert (outcome.status, outcome.attempts) == ("registered", 0)
+    assert outcome.table_facts is frame_materialisation.UNREAD_TABLE_FACTS
 
 
 async def test_a_read_that_renders_no_line_reads_no_table_facts(

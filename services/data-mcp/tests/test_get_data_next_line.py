@@ -194,7 +194,11 @@ async def test_a_goal_reorders_the_line_and_appears_nowhere_in_the_result(
         )
 
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(jev))
-    monkeypatch.setattr(next_moves, "_shared_client", lambda: client)
+
+    async def shared() -> httpx2.AsyncClient:
+        return client
+
+    monkeypatch.setattr(next_moves, "_shared_client", shared)
     monkeypatch.setattr(
         get_data_tool, "jev_settings", lambda: JevSettings(dfo_jev_api_key="test-key")
     )
@@ -374,6 +378,16 @@ def _dictionary(column: str) -> pa.Table:
 )
 def test_table_facts_read_every_column_encoding_alike(table: pa.Table) -> None:
     assert table_facts(table) == _FACTS
+
+
+@pytest.mark.parametrize(
+    ("period", "calendar"),
+    [("2025", True), ("²⁰²⁵", False), ("٢٠٢٥", False), ("2025-03", False)],
+    ids=["ascii", "superscript", "arabic-indic", "monthly"],
+)
+def test_calendar_years_follow_the_one_calendar_year_rule(period: str, calendar: bool) -> None:
+    table = _recoded(_FACTS_TABLE, "time_period", pa.chunked_array([[period] * 4]))
+    assert table_facts(table).calendar_years is calendar
 
 
 async def test_the_facts_are_read_off_the_event_loop_under_the_claim(
