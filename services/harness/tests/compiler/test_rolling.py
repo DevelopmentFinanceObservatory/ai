@@ -1439,3 +1439,60 @@ def test_a_narrowing_above_a_compare_holds_on_the_side_its_output_takes_its_colu
         {"spec_id": _AID, "bindings": {}},
         {"spec_id": _GNI, "bindings": {"reporter": ["dcid:USA"]}},
     ]
+
+
+@pytest.mark.parametrize(
+    ("tool", "operation"),
+    [("compare", None), ("compare", "difference"), ("compare", "sum"), ("sum_of", None)],
+    ids=["compare", "compare-difference", "compare-sum", "sum_of"],
+)
+def test_a_rolling_step_over_a_pairing_keys_it_as_the_tool_reads_on(
+    tool: str, operation: str | None
+) -> None:
+    """Both tools take `on` from the left side's column to the right side's, so a
+    pairing of two differently named columns is keyed the same way under each, as
+    the engine reads the op-spec the tool sends."""
+    rolling = {"window_end": {"anchor": "latest", "offset": 0, "rule": "half1"}}
+    arguments: dict[str, Any] = {"on": {"recipient": "observationAbout"}}
+    if operation is not None:
+        arguments["operation"] = operation
+    written: dict[str, tuple[dict[str, Any], dict[str, Binding]]] = {
+        "aid": ({}, {}),
+        "gni": ({}, {}),
+        "paired": (
+            arguments,
+            {
+                "frame_ref": _FRAME.model_copy(update={"from_step": "aid"}),
+                "right_frame_ref": _FRAME.model_copy(update={"from_step": "gni"}),
+            },
+        ),
+        "grown": (
+            {"rolling": rolling},
+            {"frame_ref": _FRAME.model_copy(update={"from_step": "paired"})},
+        ),
+    }
+    columns = frozenset({"stat_var", "time_period", "value", "unit"})
+    roots = {
+        "aid": Root(spec_id=_AID, columns=columns | {"recipient"}, named={}),
+        "gni": Root(spec_id=_GNI, columns=columns | {"observationAbout"}, named={}),
+    }
+
+    compiled = step_populations(
+        written,
+        terminal=["grown"],
+        roots=roots,
+        verbs={"paired": tool, "grown": "growth"},
+        frame_slots={"paired": ["frame_ref", "right_frame_ref"], "grown": ["frame_ref"]},
+    )
+
+    assert compiled == {
+        "grown": [
+            {
+                "pair": [
+                    [{"spec_id": _AID, "bindings": {}}],
+                    [{"spec_id": _GNI, "bindings": {}}],
+                ],
+                "keys": {"recipient": "observationAbout"},
+            }
+        ]
+    }

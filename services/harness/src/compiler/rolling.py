@@ -45,6 +45,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from analysis_mcp.op_spec import Verb, compare_on
 from dfo_analysis_engine.rolling import anchor_populations, canonical_populations
 from dfo_frame_grammar import ANCHOR_RULE, shift_period
 from planner.plan import anchored_over, reached, rolling_groups
@@ -164,6 +165,24 @@ def anchor_groups(workflow: Workflow) -> tuple[AnchorGroup, ...]:
     return tuple(groups)
 
 
+def _op_spec(tool: str, parameters: Mapping[str, Any]) -> dict[str, Any]:
+    """The op-spec a `tool` call with `parameters` sends, as a stored recipe's tree
+    states it. The `compare` tool takes `on` from the left side to the right and an
+    `operation`, so its call sends `sum_of` for a sum, and for a difference a
+    `compare` whose `on` is turned to run from its right side
+    (`analysis_mcp.op_spec.compare_op_spec`). Every other tool sends its own verb
+    with its parameters as written."""
+    if tool != Verb.COMPARE:
+        return {"verb": tool, "parameters": dict(parameters)}
+    fields = {name: value for name, value in parameters.items() if name != "operation"}
+    if parameters.get("operation", "difference") == "sum":
+        return {"verb": Verb.SUM_OF.value, "parameters": fields}
+    # A list of columns both sides name alike pairs each with itself either way.
+    if isinstance(on := fields.get("on"), Mapping):
+        fields["on"] = compare_on(on)
+    return {"verb": Verb.COMPARE.value, "parameters": fields}
+
+
 def step_populations(
     written: Mapping[str, tuple[Mapping[str, JsonValue], Mapping[str, Binding]]],
     *,
@@ -180,10 +199,11 @@ def step_populations(
             rolling step's arguments hold `rolling`, with no population yet.
         terminal: The workflow's terminal steps. Every step feeds one.
         roots: Each retrieval step, by step id.
-        verbs: Each other step's verb, its tool's name. A two-sided verb's
-            output takes its columns from one side (`right_frame_ref` for a
-            `compare`), and the populations read that side by its verb, as
-            they read a stored recipe's tree.
+        verbs: Each other step's tool. A two-sided verb's output takes its
+            columns from one side (`right_frame_ref` for a `compare`), and the
+            populations read that side by its verb, as they read a stored
+            recipe's tree. A `compare` step's arguments are read as the op-spec
+            its tool sends (`_op_spec`).
         frame_slots: Each other step's frame parameters, bound or not. A
             two-sided verb reads `frame_ref` on both sides when its second
             frame parameter is left out.
@@ -204,10 +224,9 @@ def step_populations(
         if step_id not in index:
             arguments, bindings = written[step_id]
             return {
-                "op_spec": {
-                    "verb": verbs[step_id],
-                    "parameters": {**dict.fromkeys(frame_slots[step_id]), **arguments},
-                },
+                "op_spec": _op_spec(
+                    verbs[step_id], {**dict.fromkeys(frame_slots[step_id]), **arguments}
+                ),
                 "inputs": {
                     parameter: node(binding.from_step) for parameter, binding in bindings.items()
                 },
