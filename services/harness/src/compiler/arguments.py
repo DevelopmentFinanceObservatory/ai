@@ -24,7 +24,7 @@ from typing import Final, cast
 
 import rfc8785
 from analysis_mcp.identity import OpSpecIdentityError, op_spec_hash_for
-from analysis_mcp.op_spec import OpSpecAdapter, Verb
+from analysis_mcp.op_spec import OpSpecAdapter, Verb, compare_op_spec
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 from pydantic import ValidationError
@@ -113,16 +113,30 @@ def op_spec_errors(
     the model's validators, then the identity step, which refuses an array
     member stated twice. A verb's parameters
     are its op-spec's fields, with `anchor_key` beside them, which the
-    compiler never writes. Each `bound` argument is a frame a binding fills
-    at run time. Empty for a tool that is no verb.
+    compiler never writes. A `compare` call's arguments are its tool's, `on`
+    from the left side and `operation` beside the op-spec's fields, so they are
+    built as the tool builds them (`analysis_mcp.op_spec.compare_op_spec`), and
+    an issue names the sides the tool's own refusal names. Each `bound`
+    argument is a frame a binding fills at run time. Empty for a tool that is
+    no verb.
     """
     if tool not in Verb:
         return []
-    document = {**arguments, **dict.fromkeys(bound, _BOUND_FRAME), "verb": tool}
+    document = {**arguments, **dict.fromkeys(bound, _BOUND_FRAME)}
+    compare = tool == Verb.COMPARE
+    # The tagged union locates each error under the verb's tag first; a model
+    # locates it from its own fields.
+    depth = 0 if compare else 1
     try:
-        op_spec_hash_for(OpSpecAdapter.validate_python(document))
+        op_spec_hash_for(
+            compare_op_spec(document)
+            if compare
+            else OpSpecAdapter.validate_python({**document, "verb": tool})
+        )
     except ValidationError as exc:
-        return [f"{'/'.join(map(str, error['loc'][1:]))}: {error['msg']}" for error in exc.errors()]
+        return [
+            f"{'/'.join(map(str, error['loc'][depth:]))}: {error['msg']}" for error in exc.errors()
+        ]
     except (OpSpecIdentityError, rfc8785.CanonicalizationError) as exc:
         return [str(exc)]
     return []

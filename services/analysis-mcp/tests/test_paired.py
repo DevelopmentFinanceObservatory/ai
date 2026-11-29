@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from analysis_mcp import verbs
+from analysis_mcp.op_spec import compare_on, tool_arguments
 from analysis_mcp.summary import LIST_CAP, PairedFacts, VerbSummary
 from common.materialisation import (
     FrameRef,
@@ -28,6 +29,7 @@ from mcp.types import TextContent
 from paired_frames import (
     AID,
     FEW,
+    FLOWS,
     GDP,
     MANY,
     ON,
@@ -39,6 +41,7 @@ from paired_frames import (
     WIDE,
     Rows,
     donors,
+    flows,
     frame,
     recorded_summary,
 )
@@ -250,6 +253,40 @@ async def test_compares_sum_form_sends_the_paired_sum(
 
     summed, compared = runner.requests
     assert compared == summed
+
+
+@pytest.mark.parametrize(
+    ("verb", "call", "on"),
+    [
+        ("compare", verbs.compare, {RECIPIENT: PROVIDER}),
+        ("sum_of", verbs.sum_of, {PROVIDER: RECIPIENT}),
+    ],
+    ids=["compare", "sum_of"],
+)
+async def test_a_stored_pairing_replayed_through_its_tool_sends_the_same_tree(
+    store: InMemoryMaterialisationStore,
+    runner: ReplayedRunner,
+    verb: str,
+    call: Callable[..., Awaitable[ToolResult]],
+    on: dict[str, str],
+) -> None:
+    """A stored recipe's op-spec is replayed through its tool with its stored
+    parameters as the arguments (`harness.recipe_replay`), `tool_arguments`
+    undoing the turn a `compare` call's `on` takes. Both frames carry both
+    columns, so `on` turned the other way pairs them too, and only the tree sent
+    shows a swap."""
+    left, right = [await _seed(store, flows(rows)) for rows in FLOWS]
+    sides = {"frame_ref": left, "right_frame_ref": right}
+
+    _text(await call(**sides, on=on))
+    (stored,) = runner.requests
+    # The recipe keeps each input under its op-spec slot, which names the same frame.
+    _text(await call(**sides, **tool_arguments(verb, stored["tree"]["arguments"])))
+
+    first, again = runner.requests
+    # Each tool's `on` runs left to right; compare's op-spec holds it turned.
+    assert first["tree"]["arguments"]["on"] == (compare_on(on) if verb == "compare" else on)
+    assert again == first
 
 
 def test_a_paired_summary_reads_only_the_cells_its_digest_shows() -> None:

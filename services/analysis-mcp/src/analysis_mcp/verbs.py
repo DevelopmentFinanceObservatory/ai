@@ -77,6 +77,7 @@ from analysis_mcp.op_spec import (
     ShareOfOpSpec,
     SumOfOpSpec,
     Verb,
+    compare_op_spec,
     with_anchor_key,
 )
 from analysis_mcp.runner_client import find_anchor
@@ -329,31 +330,26 @@ def _aggregate(a: Arguments) -> AggregateOpSpec:
     )
 
 
-def _slice_pair[T: CompareOpSpec | SumOfOpSpec](op_spec: type[T]) -> Callable[[Arguments], T]:
-    def build(a: Arguments) -> T:
-        return op_spec(
-            frame_ref=a["frame_ref"],
-            right_frame_ref=a["right_frame_ref"],
-            left_entity=_or_empty(a["left_entity"], {}),
-            right_entity=_or_empty(a["right_entity"], {}),
-            left_unit=a["left_unit"],
-            right_unit=a["right_unit"],
-            on=_or_empty(a["on"], {}),
-        )
+def _slice_pair_fields(a: Arguments) -> dict[str, Any]:
+    """The `_SlicePairOpSpec` fields a `compare` or `sum_of` call's arguments state."""
+    return {
+        "frame_ref": a["frame_ref"],
+        "right_frame_ref": a["right_frame_ref"],
+        "left_entity": _or_empty(a["left_entity"], {}),
+        "right_entity": _or_empty(a["right_entity"], {}),
+        "left_unit": a["left_unit"],
+        "right_unit": a["right_unit"],
+        "on": _or_empty(a["on"], {}),
+    }
 
-    return build
+
+def _sum_of(a: Arguments) -> SumOfOpSpec:
+    return SumOfOpSpec(**_slice_pair_fields(a))
 
 
 def _compare(a: Arguments) -> CompareOpSpec | SumOfOpSpec:
-    """`compare`'s op-spec, or `sum_of`'s under `operation="sum"`. The tool's `on`
-    runs from the left side to the right under either operation, as `sum_of`'s does,
-    so the sum is built first, and a bad `on` refuses as the tool's sides name it. A
-    difference, whose `data` is the right side, takes the sum's `on` turned."""
-    summed = _slice_pair(SumOfOpSpec)(a)
-    if a["operation"] == "sum":
-        return summed
-    turned = {other: data for data, other in summed.on.items()}
-    return _slice_pair(CompareOpSpec)({**a, "on": turned})
+    """`compare`'s op-spec, or `sum_of`'s under `operation="sum"` (`compare_op_spec`)."""
+    return compare_op_spec({**_slice_pair_fields(a), "operation": a["operation"]})
 
 
 def _growth(a: Arguments) -> GrowthOpSpec:
@@ -465,7 +461,7 @@ share_of = _on_runner(
 )
 join = _on_runner(join_tool.join, _join)
 filter_verb = _on_runner(filter_tool.filter_verb, _filter)
-sum_of = _on_runner(sum_of_tool.sum_of, _slice_pair(SumOfOpSpec))
+sum_of = _on_runner(sum_of_tool.sum_of, _sum_of)
 quotient_of = _on_runner(quotient_of_tool.quotient_of, _two_sided(QuotientOfOpSpec))
 
 

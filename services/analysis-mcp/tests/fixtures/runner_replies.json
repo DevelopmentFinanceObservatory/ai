@@ -17082,6 +17082,388 @@
     },
     "retry_after": null
   },
+  "/api/datasets/analysis {\"latest\":false,\"tree\":{\"arguments\":{\"left_entity\":{},\"on\":{\"financingProvider\":\"financingRecipient\"},\"right_entity\":{}},\"inputs\":{\"data\":{\"content_version\":\"cv_9771b3e3852e20713fd369076f256124\",\"rendering\":{\"columns\":[],\"without_party_totals\":false},\"spec_id\":\"spec_9771b3e3852e20713fd369076f256124\"},\"other\":{\"content_version\":\"cv_a05116b5512cd7bfe964c3a57fc3e93f\",\"rendering\":{\"columns\":[],\"without_party_totals\":false},\"spec_id\":\"spec_a05116b5512cd7bfe964c3a57fc3e93f\"}},\"verb\":\"compare\"}}": {
+    "status": 200,
+    "body": {
+      "status": "ready",
+      "ref": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Computed by DFO: compare.",
+            "spec": {
+              "spec_id": "ops_e7d89f10b4e4d4d45d900ad0e951e966",
+              "recipe": {
+                "normal_form_hash": "rnf_ecf678be6c629d9a63e1877802de30bb",
+                "replay_key": "rpk_8baccb13baff619b45af570606d69a2f"
+              }
+            },
+            "content_version": "ocv_b154624bf0c32d37295370e93efb9617",
+            "output_digest": "out_64c13c3462e19af829588c196264c822",
+            "roots": [
+              {
+                "spec_id": "spec_a05116b5512cd7bfe964c3a57fc3e93f",
+                "content_version": "cv_a05116b5512cd7bfe964c3a57fc3e93f",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame"
+                }
+              },
+              {
+                "spec_id": "spec_9771b3e3852e20713fd369076f256124",
+                "content_version": "cv_9771b3e3852e20713fd369076f256124",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame"
+                }
+              }
+            ],
+            "execution_identity": "0.9.1|1.2.0|0.2.0",
+            "resolved_periods": [],
+            "artifact": {
+              "digest": "sha256:1657bc3f10d9d3ad403f8da669046d925520b196a76f37092ff82429b7cf78eb",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "frame_content_version": "cv_88eeef94bdb3273fc9700d908d1fbdfc",
+      "output_digest": "out_64c13c3462e19af829588c196264c822",
+      "summary": {
+        "verb": "compare",
+        "spec_id": "ops_e7d89f10b4e4d4d45d900ad0e951e966",
+        "content_version": "ocv_b154624bf0c32d37295370e93efb9617",
+        "frame_content_version": "cv_88eeef94bdb3273fc9700d908d1fbdfc",
+        "rows": 3,
+        "role_keys": [
+          "financingProvider"
+        ],
+        "stat_var_count": 1,
+        "dropped_key_count": 0,
+        "right_dropped_key_count": 0,
+        "ranked_before_limit": null,
+        "exclusions": [],
+        "time": {
+          "kind": "observation"
+        },
+        "parameters": {
+          "left_entity": {},
+          "left_unit": null,
+          "on": {
+            "financingProvider": "financingRecipient"
+          },
+          "right_entity": {},
+          "right_frame_ref": {
+            "content_version": "cv_9771b3e3852e20713fd369076f256124",
+            "spec_id": "spec_9771b3e3852e20713fd369076f256124"
+          },
+          "right_unit": null
+        },
+        "execution_identity": {
+          "engine_version": "0.9.1",
+          "frame_grammar_version": "1.2.0",
+          "reduction_policy_version": "0.2.0"
+        },
+        "derived": null,
+        "result": {
+          "stat_var": "dcid:ops_e7d89f10b4e4d4d45d900ad0e951e966",
+          "data_side": "right",
+          "left_stat_vars": [
+            "dcid:Amount_FinancialFlow_Received_Test"
+          ],
+          "right_stat_vars": [
+            "dcid:Amount_FinancialFlow_Received_Test"
+          ],
+          "left_entities": {},
+          "right_entities": {},
+          "unit": "USDollar",
+          "left_resolved_unit": "USDollar",
+          "right_resolved_unit": "USDollar",
+          "facet_selections": [],
+          "left_facet_selections": [],
+          "right_facet_selections": [],
+          "warnings": [],
+          "left_periods": [
+            "2021"
+          ],
+          "right_periods": [
+            "2021"
+          ],
+          "intersected_periods": [
+            "2021"
+          ],
+          "left_coverage_fraction": 1.0,
+          "right_coverage_fraction": 1.0,
+          "cells": [
+            {
+              "key": [
+                [
+                  "financingProvider",
+                  "country/ETH"
+                ]
+              ],
+              "time_period": "2021",
+              "left_value": 3.0,
+              "right_value": 30.0,
+              "value": 27.0
+            },
+            {
+              "key": [
+                [
+                  "financingProvider",
+                  "country/GBR"
+                ]
+              ],
+              "time_period": "2021",
+              "left_value": 1.0,
+              "right_value": 10.0,
+              "value": 9.0
+            },
+            {
+              "key": [
+                [
+                  "financingProvider",
+                  "country/USA"
+                ]
+              ],
+              "time_period": "2021",
+              "left_value": 2.0,
+              "right_value": 20.0,
+              "value": 18.0
+            }
+          ],
+          "left_unmatched_keys": [],
+          "right_unmatched_keys": [],
+          "keys_without_shared_period": [],
+          "left_only_periods": [],
+          "right_only_periods": [],
+          "exclusions": {
+            "records": []
+          }
+        },
+        "sides": {
+          "data": "right",
+          "other": "left"
+        }
+      },
+      "rows": 3,
+      "role_keys": [
+        "financingProvider"
+      ],
+      "stat_var_count": 1,
+      "exclusions": [],
+      "time": {
+        "kind": "observation"
+      },
+      "execution_identity": {
+        "engine_version": "0.9.1",
+        "frame_grammar_version": "1.2.0",
+        "reduction_policy_version": "0.2.0"
+      },
+      "resolved_periods": [],
+      "derived_roots": [],
+      "stat_vars_summed": []
+    },
+    "retry_after": null
+  },
+  "/api/datasets/analysis {\"latest\":false,\"tree\":{\"arguments\":{\"left_entity\":{},\"on\":{\"financingProvider\":\"financingRecipient\"},\"right_entity\":{}},\"inputs\":{\"data\":{\"content_version\":\"cv_a05116b5512cd7bfe964c3a57fc3e93f\",\"rendering\":{\"columns\":[],\"without_party_totals\":false},\"spec_id\":\"spec_a05116b5512cd7bfe964c3a57fc3e93f\"},\"other\":{\"content_version\":\"cv_9771b3e3852e20713fd369076f256124\",\"rendering\":{\"columns\":[],\"without_party_totals\":false},\"spec_id\":\"spec_9771b3e3852e20713fd369076f256124\"}},\"verb\":\"sum_of\"}}": {
+    "status": 200,
+    "body": {
+      "status": "ready",
+      "ref": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Computed by DFO: sum_of.",
+            "spec": {
+              "spec_id": "ops_e086e9f1c8482f01ba7d03d7226d6520",
+              "recipe": {
+                "normal_form_hash": "rnf_9efbf01929a4129dbf110032659c0b07",
+                "replay_key": "rpk_ee630f1a5039a6cb93c806628c2eadcd"
+              }
+            },
+            "content_version": "ocv_400268c602a514bb7a85deec15424d82",
+            "output_digest": "out_38a60f4a00a4c520f02bc142c733db30",
+            "roots": [
+              {
+                "spec_id": "spec_a05116b5512cd7bfe964c3a57fc3e93f",
+                "content_version": "cv_a05116b5512cd7bfe964c3a57fc3e93f",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame"
+                }
+              },
+              {
+                "spec_id": "spec_9771b3e3852e20713fd369076f256124",
+                "content_version": "cv_9771b3e3852e20713fd369076f256124",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame"
+                }
+              }
+            ],
+            "execution_identity": "0.9.1|1.2.0|0.2.0",
+            "resolved_periods": [],
+            "artifact": {
+              "digest": "sha256:ebd74abb1577075f31d08750aef5753307eeb1e0c5c7f45df98b1d5c8683c317",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "frame_content_version": "cv_d7706f17476d5d2269afb71bcbe10452",
+      "output_digest": "out_38a60f4a00a4c520f02bc142c733db30",
+      "summary": {
+        "verb": "sum_of",
+        "spec_id": "ops_e086e9f1c8482f01ba7d03d7226d6520",
+        "content_version": "ocv_400268c602a514bb7a85deec15424d82",
+        "frame_content_version": "cv_d7706f17476d5d2269afb71bcbe10452",
+        "rows": 3,
+        "role_keys": [
+          "financingProvider"
+        ],
+        "stat_var_count": 1,
+        "dropped_key_count": 0,
+        "right_dropped_key_count": 0,
+        "ranked_before_limit": null,
+        "exclusions": [],
+        "time": {
+          "kind": "observation"
+        },
+        "parameters": {
+          "left_entity": {},
+          "left_unit": null,
+          "on": {
+            "financingProvider": "financingRecipient"
+          },
+          "right_entity": {},
+          "right_frame_ref": {
+            "content_version": "cv_9771b3e3852e20713fd369076f256124",
+            "spec_id": "spec_9771b3e3852e20713fd369076f256124"
+          },
+          "right_unit": null
+        },
+        "execution_identity": {
+          "engine_version": "0.9.1",
+          "frame_grammar_version": "1.2.0",
+          "reduction_policy_version": "0.2.0"
+        },
+        "derived": null,
+        "result": {
+          "stat_var": "dcid:ops_e086e9f1c8482f01ba7d03d7226d6520",
+          "data_side": "left",
+          "left_stat_vars": [
+            "dcid:Amount_FinancialFlow_Received_Test"
+          ],
+          "right_stat_vars": [
+            "dcid:Amount_FinancialFlow_Received_Test"
+          ],
+          "left_entities": {},
+          "right_entities": {},
+          "unit": "USDollar",
+          "left_resolved_unit": "USDollar",
+          "right_resolved_unit": "USDollar",
+          "facet_selections": [],
+          "left_facet_selections": [],
+          "right_facet_selections": [],
+          "warnings": [],
+          "left_periods": [
+            "2021"
+          ],
+          "right_periods": [
+            "2021"
+          ],
+          "intersected_periods": [
+            "2021"
+          ],
+          "left_coverage_fraction": 1.0,
+          "right_coverage_fraction": 1.0,
+          "cells": [
+            {
+              "key": [
+                [
+                  "financingProvider",
+                  "country/GBR"
+                ]
+              ],
+              "time_period": "2021",
+              "left_value": 2.0,
+              "right_value": 20.0,
+              "value": 22.0
+            },
+            {
+              "key": [
+                [
+                  "financingProvider",
+                  "country/KEN"
+                ]
+              ],
+              "time_period": "2021",
+              "left_value": 3.0,
+              "right_value": 30.0,
+              "value": 33.0
+            },
+            {
+              "key": [
+                [
+                  "financingProvider",
+                  "country/USA"
+                ]
+              ],
+              "time_period": "2021",
+              "left_value": 1.0,
+              "right_value": 10.0,
+              "value": 11.0
+            }
+          ],
+          "left_unmatched_keys": [],
+          "right_unmatched_keys": [],
+          "keys_without_shared_period": [],
+          "left_only_periods": [],
+          "right_only_periods": [],
+          "exclusions": {
+            "records": []
+          }
+        },
+        "sides": {
+          "data": "left",
+          "other": "right"
+        }
+      },
+      "rows": 3,
+      "role_keys": [
+        "financingProvider"
+      ],
+      "stat_var_count": 1,
+      "exclusions": [],
+      "time": {
+        "kind": "observation"
+      },
+      "execution_identity": {
+        "engine_version": "0.9.1",
+        "frame_grammar_version": "1.2.0",
+        "reduction_policy_version": "0.2.0"
+      },
+      "resolved_periods": [],
+      "derived_roots": [],
+      "stat_vars_summed": []
+    },
+    "retry_after": null
+  },
   "/api/datasets/analysis {\"latest\":false,\"tree\":{\"arguments\":{\"left_entity\":{},\"on\":{\"financingRecipient\":\"observationAbout\"},\"right_entity\":{}},\"inputs\":{\"data\":{\"content_version\":\"cv_22ae574fe0535237d66d2eafef5ad7ff\",\"rendering\":{\"columns\":[],\"without_party_totals\":false},\"spec_id\":\"spec_22ae574fe0535237d66d2eafef5ad7ff\"},\"other\":{\"content_version\":\"cv_7cdc1165a96c5b07d31f2bcaf1658606\",\"rendering\":{\"columns\":[],\"without_party_totals\":false},\"spec_id\":\"spec_7cdc1165a96c5b07d31f2bcaf1658606\"}},\"verb\":\"compare\"}}": {
     "status": 200,
     "body": {

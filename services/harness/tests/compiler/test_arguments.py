@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import pytest
+from analysis_mcp import verbs
 from compiler.arguments import (
     literal_argument_errors,
+    op_spec_errors,
     undeclared_parameters,
     unusable_schema_reason,
 )
@@ -99,3 +102,44 @@ def test_several_errors_report_in_a_stable_order(schemas: Schemas) -> None:
         "Additional properties are not allowed ('per_capita' was unexpected)",
         "aggregation: 123 is not of type 'string'",
     ]
+
+
+_FRAME = {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "b" * 32}
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("compare", {}),
+        ("compare", {"operation": "difference"}),
+        ("compare", {"operation": "sum"}),
+        ("sum_of", {}),
+    ],
+    ids=["compare", "compare-difference", "compare-sum", "sum_of"],
+)
+async def test_an_on_pairing_two_columns_with_one_is_refused_as_the_tool_refuses_it(
+    tool: str, arguments: dict[str, str]
+) -> None:
+    """Both tools take `on` from the left side to the right, so the compiler's issue
+    names the tool's sides, as the tool's own refusal does."""
+    on = {"financingRecipient": "observationAbout", "financingProvider": "observationAbout"}
+    written = {"frame_ref": _FRAME, "on": on, **arguments}
+
+    errors = op_spec_errors(tool=tool, arguments=written)
+    refused = await getattr(verbs, tool)(**written)
+
+    assert errors == ["on: Value error, on pairs two left-side columns with one right-side column"]
+    assert refused.structured_content is not None
+    assert refused.structured_content["fix"]["detail"].startswith(errors[0])
+
+
+@pytest.mark.parametrize("operation", ["difference", "sum"])
+def test_a_compare_written_with_its_operation_is_one_the_tool_accepts(operation: str) -> None:
+    on = {"financingRecipient": "observationAbout"}
+
+    assert (
+        op_spec_errors(
+            tool="compare", arguments={"frame_ref": _FRAME, "on": on, "operation": operation}
+        )
+        == []
+    )
