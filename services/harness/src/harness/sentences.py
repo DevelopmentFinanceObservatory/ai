@@ -911,7 +911,6 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "frame_expired",
             "frame_not_served",
             "frame_not_held",
-            "frame_not_served",
             "frame_unavailable",
             "definition_not_held",
             "node_not_held",
