@@ -19,7 +19,12 @@ summary's `move_facts`, the last period no root serves partly reported or projec
 the rule `get_data` cuts its own years by (`common.held_back.last_complete_year`), so a
 `rank` or `growth` call never ends in such a period. A summary that states no
 `complete_through`, from a dfo-apis that serves no move facts or a result whose first
-period is partial, states no year, and its line offers no `rank` or `growth` call.
+period is partial, states no year, and its line offers no `rank` or `growth` call. A
+`rank` over one period states no year either, since a `rank` on that period would
+rebuild it.
+
+An `aggregate` or `rank` result adds up across rows only under `aggregation="sum"`, so
+a mean, minimum or maximum offers no `aggregate` or `share_of` of it.
 
 Whether a role's places mix levels (`place_levels_mixed`) comes from the frame's columns
 alone (`common.place_type.pooling_refused_by_columns`): a flow party role without its
@@ -30,6 +35,7 @@ and a role whose verdict turns on its enrichment cells is left unknown.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 from common.held_back import last_complete_year
@@ -89,6 +95,7 @@ class _Shape:
         composed_unit: bool | None,
         ordinal: bool,
         dimensionless: bool | None,
+        additive: bool | None = True,
         facets_uniform: bool | None = None,
     ) -> FrameFacts:
         summary = self.summary
@@ -116,6 +123,7 @@ class _Shape:
             composed_unit=composed_unit,
             ordinal=ordinal,
             dimensionless=dimensionless,
+            additive=additive,
             facets_uniform=facets_uniform,
             stat_var_count=summary.stat_var_count,
         )
@@ -169,6 +177,13 @@ def _composed(unit: UnitCell | None) -> bool:
     return isinstance(unit, ComposedUnit)
 
 
+def _adds_up(aggregation: object) -> bool:
+    """Whether values reduced by `aggregation` add up across rows: a sum's do, and a
+    mean's, a minimum's or a maximum's do not. A rank with no `aggregation` keeps its
+    input's values, which count as adding up, as a `filter`'s kept values do."""
+    return aggregation is None or aggregation == "sum"
+
+
 def _with_time(entries: Sequence[KeyPairs], periods: Sequence[str]) -> list[KeyPairs]:
     """Each entry with the period of its row as a `time_period` pair."""
     return [(*entry, (_TIME, period)) for entry, period in zip(entries, periods, strict=True)]
@@ -189,6 +204,7 @@ def _aggregate(base: _Shape, result: AggregateFacts) -> FrameFacts:
         unit_count=1,
         composed_unit=_composed(result.resolved_unit),
         dimensionless=_percent(result.resolved_unit),
+        additive=_adds_up(base.summary.parameters.get("aggregation")),
         facets_uniform=True,
         ordinal=False,
     )
@@ -219,7 +235,7 @@ def _rank(base: _Shape, result: RankFacts) -> FrameFacts:
         entries = [r.entity_key for r in kept]
         # Every row carries the one label, a period only for a window of one period.
         periods = result.periods_in_window if len(result.periods_in_window) == 1 else None
-    return base.facts(
+    facts = base.facts(
         cells={c: v for c, v in _cells(entries, rows=rows).items() if c != _TIME},
         periods=periods,
         unit_count=1,
@@ -227,8 +243,14 @@ def _rank(base: _Shape, result: RankFacts) -> FrameFacts:
         # A limited per-period rank keeps the measured values and writes no marker.
         ordinal=result.per_period and result.limit is None,
         dimensionless=_percent(result.resolved_unit),
+        additive=_adds_up(result.aggregation),
         facets_uniform=True,
     )
+    # Over one period, the only complete `rank` ranks the ranked role on that period,
+    # which rebuilds this result, and no `growth` spans one year, so no year is stated.
+    if len(result.periods_in_window) == 1:
+        return replace(facts, first_year=None, last_year=None)
+    return facts
 
 
 def _compare(base: _Shape, result: CompareFacts) -> FrameFacts:

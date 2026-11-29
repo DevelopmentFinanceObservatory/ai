@@ -9,6 +9,7 @@ import gc
 import json
 import logging
 import threading
+import weakref
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any, TypedDict, cast
@@ -67,6 +68,7 @@ class Guards(TypedDict):
     composed_unit: bool | None
     ordinal: bool | None
     dimensionless: bool | None
+    additive: bool | None
     facets_uniform: bool | None
 
 
@@ -77,6 +79,7 @@ MEASURED: Guards = {
     "composed_unit": False,
     "ordinal": False,
     "dimensionless": False,
+    "additive": True,
     "facets_uniform": True,
 }
 # Thirty donors to one recipient over 2015 to 2022. Every family of move fits.
@@ -244,6 +247,16 @@ def verbs(facts: FrameFacts) -> list[str]:
             replace(FLOW, dimensionless=None),
             ["rank()", "growth()", "compare", "filter", "write_component"],
             id="unknown-shares-block-like-shares",
+        ),
+        pytest.param(
+            replace(FLOW, frame_ref=OPS, additive=False),
+            ["rank()", "growth()", "compare", "filter", "write_component"],
+            id="means-block-aggregate-and-share",
+        ),
+        pytest.param(
+            replace(FLOW, additive=None),
+            ["rank()", "growth()", "compare", "filter", "write_component"],
+            id="unknown-additivity-blocks-like-means",
         ),
         pytest.param(
             replace(FLOW, facets_uniform=False),
@@ -723,19 +736,24 @@ async def test_the_shared_client_keeps_idle_connections_and_closes() -> None:
 
 
 def test_a_closed_loop_lets_its_client_go() -> None:
+    held: list[weakref.ref[object]] = []
+
     def in_its_own_loop() -> None:
         async def touch() -> None:
-            next_moves._shared_client()
+            loop = asyncio.get_running_loop()
+            client = next_moves._shared_client()
+            assert next_moves._clients[loop] is client
+            held.extend((weakref.ref(loop), weakref.ref(client)))
 
         asyncio.run(touch())
 
-    before = len(next_moves._clients)
     thread = threading.Thread(target=in_its_own_loop)
     thread.start()
     thread.join()
     gc.collect()
 
-    assert len(next_moves._clients) == before
+    loop, client = held
+    assert loop() is None and client() is None
 
 
 def test_the_longest_line_fits_the_budget() -> None:

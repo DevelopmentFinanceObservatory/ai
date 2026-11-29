@@ -220,7 +220,8 @@ CASES = {
         ),
         ["aggregate", "compare", "share_of", "filter", "write_component"],
     ),
-    "rank over one year offers rank on that year": (
+    # A rank on that year would rebuild this one.
+    "rank over one year offers no rank": (
         _summary(
             "rank",
             _rank(
@@ -231,7 +232,7 @@ CASES = {
             rows=2,
             role_keys=("donor",),
         ),
-        ["rank", "aggregate", "compare", "share_of", "filter", "write_component"],
+        ["aggregate", "compare", "share_of", "filter", "write_component"],
     ),
     # The engine refuses `place_levels_mixed` on two parties without their kind column,
     # and so an aggregate across them; one year leaves nothing else to aggregate across.
@@ -555,11 +556,35 @@ def test_an_aggregate_under_one_label_holds_one_period(
     assert (facts.first_year, facts.last_year) == years
 
 
-def test_a_rank_result_offers_a_complete_call() -> None:
-    summary, _ = CASES["rank over one year offers rank on that year"]
-    moves = valid_moves(output_shape(summary))
-    assert moves[0].verb == "rank"
-    assert moves[0].complete
+@pytest.mark.parametrize(
+    ("aggregation", "sums"),
+    [("sum", True), ("mean", False), ("min", False), ("max", False)],
+)
+def test_only_summed_values_offer_an_aggregate_or_share_of_them(
+    aggregation: str, sums: bool
+) -> None:
+    # A sum of means, minima or maxima means nothing, as a sum of shares means nothing.
+    aggregate = _summary(
+        "aggregate",
+        _aggregate(_donors(["a", "b"], ["2020", "2021"])),
+        rows=4,
+        role_keys=("donor",),
+        parameters={"aggregation": aggregation, "group_by": ["donor", "time_period"]},
+    )
+    rank = _summary(
+        "rank",
+        _rank(
+            False,
+            [_entry_rank(d, i, "2021") for i, d in enumerate(("a", "b"))],
+            ["2021"],
+            aggregation=aggregation,
+        ),
+        rows=2,
+        role_keys=("donor",),
+    )
+    for summary in (aggregate, rank):
+        verbs = {move.verb for move in valid_moves(output_shape(summary))}
+        assert ("aggregate" in verbs, "share_of" in verbs) == (sums, sums)
 
 
 def test_share_and_ratio_results_are_dimensionless() -> None:
