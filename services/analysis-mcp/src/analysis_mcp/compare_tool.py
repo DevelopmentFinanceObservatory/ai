@@ -76,8 +76,8 @@ async def compare(
         Field(
             default=None,
             description=(
-                "Pairs the sides member by member: maps each right-side column to the "
-                "left-side column holding the same entities, as "
+                "Pairs the sides member by member: maps each left-side column to the "
+                "right-side column holding the same entities, as "
                 '{"destination": "observationAbout"}, or lists columns both sides '
                 "name alike. Omit for one series a side."
             ),

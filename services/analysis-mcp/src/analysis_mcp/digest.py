@@ -1424,7 +1424,10 @@ def _paired_left_out_lines(result: PairedFacts) -> list[str]:
     return lines
 
 
-# The exclusion reasons `_paired_left_out_lines` names every entry of.
+# The exclusion reasons whose records `_paired_left_out_lines` states: it names each
+# list's first `_LEFT_OUT_NAME_CAP` members and how many there are, and the exclusions
+# block would name the same first members (`_EXCLUSION_ENTITY_NAME_CAP`). Every member
+# stays in the result's structured `exclusions`.
 _PAIRED_LEFT_OUT_REASONS = frozenset({"unmatched_key", "period_unmatched"})
 
 
