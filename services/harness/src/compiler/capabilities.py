@@ -201,7 +201,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         outputs=(_FRAME_OUT,),
         implementation_version="1",
         input_schema_hash="440bdb9f854f95ca06fe26e8affa230964010a524a71f12c84713d9732302494",
-        output_schema_hash="8572c15e5024d4600d2d26059a7c6c6fd50b595afe124fe8eede0e37c49edbe9",
+        output_schema_hash="4e8b04a34d203f790f9195eb05fb57e4a30d5e51d9f533e9373a17047e01430f",
     ),
     ToolCapability(
         tool=_analysis("growth"),
@@ -212,7 +212,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         implementation_version="1",
         # Pins the `change`, `rolling` and `anchor_key` parameters.
         input_schema_hash="d5ab9c296552c2a9c9420585437b04cfcf8cf88d3b33e5daf78fab36610f0d07",
-        output_schema_hash="8572c15e5024d4600d2d26059a7c6c6fd50b595afe124fe8eede0e37c49edbe9",
+        output_schema_hash="4e8b04a34d203f790f9195eb05fb57e4a30d5e51d9f533e9373a17047e01430f",
     ),
     ToolCapability(
         tool=_analysis("compare"),
@@ -221,8 +221,8 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         inputs=(_FRAME_IN, ToolInput(parameter="right_frame_ref", artifact=ArtifactKind.FRAME_REF)),
         outputs=(_FRAME_OUT,),
         implementation_version="1",
-        input_schema_hash="00689bb69964721725eea6221bc76307a8bb93b9782dcb7797e931a6248b7893",
-        output_schema_hash="8572c15e5024d4600d2d26059a7c6c6fd50b595afe124fe8eede0e37c49edbe9",
+        input_schema_hash="287782d0417ec82d5a308e70484605f1a641254c673e652050a4aa43424f392c",
+        output_schema_hash="4e8b04a34d203f790f9195eb05fb57e4a30d5e51d9f533e9373a17047e01430f",
     ),
     ToolCapability(
         tool=_analysis("rank"),
@@ -233,7 +233,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         implementation_version="1",
         # Pins the `per_period`, `limit`, `rolling` and `anchor_key` parameters.
         input_schema_hash="ba9c6f162f92fd1adaa8dbf7eeb692642c8e51801e893cfd6026ed9116619b6b",
-        output_schema_hash="8572c15e5024d4600d2d26059a7c6c6fd50b595afe124fe8eede0e37c49edbe9",
+        output_schema_hash="4e8b04a34d203f790f9195eb05fb57e4a30d5e51d9f533e9373a17047e01430f",
     ),
     ToolCapability(
         tool=_analysis("share_of"),
@@ -247,7 +247,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         implementation_version="1",
         # Pins the `numerator_by`/`denominator_by` parameters.
         input_schema_hash="021a350f7aca2e795095952bd927b3e6a11f2fecd9a4747c22e8384379cc6241",
-        output_schema_hash="8572c15e5024d4600d2d26059a7c6c6fd50b595afe124fe8eede0e37c49edbe9",
+        output_schema_hash="4e8b04a34d203f790f9195eb05fb57e4a30d5e51d9f533e9373a17047e01430f",
     ),
     ToolCapability(
         tool=_analysis("quotient_of"),
@@ -260,7 +260,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         outputs=(_FRAME_OUT,),
         implementation_version="1",
         input_schema_hash="d471c939766013f999aeb89802e753a7ef05929e8ccca7b6b5857ded7d50a014",
-        output_schema_hash="8572c15e5024d4600d2d26059a7c6c6fd50b595afe124fe8eede0e37c49edbe9",
+        output_schema_hash="4e8b04a34d203f790f9195eb05fb57e4a30d5e51d9f533e9373a17047e01430f",
     ),
     ToolCapability(
         tool=_analysis("join"),
@@ -270,7 +270,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         outputs=(_FRAME_OUT,),
         implementation_version="1",
         input_schema_hash="89d4c99d5eccde6cf7874442489826fcfd4123bd5fe1b82290505e70cc0e7caa",
-        output_schema_hash="8572c15e5024d4600d2d26059a7c6c6fd50b595afe124fe8eede0e37c49edbe9",
+        output_schema_hash="4e8b04a34d203f790f9195eb05fb57e4a30d5e51d9f533e9373a17047e01430f",
     ),
     ToolCapability(
         tool=_analysis("filter"),
@@ -282,7 +282,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         # Pins the `place_level` predicate, the 21-character period operand, a
         # threshold's `rolling`, and the `rolling` and `anchor_key` parameters.
         input_schema_hash="06bb62221baf22bfad34ca1d3a102b98a526f95a50bce263a2e11c687bc66f5a",
-        output_schema_hash="8572c15e5024d4600d2d26059a7c6c6fd50b595afe124fe8eede0e37c49edbe9",
+        output_schema_hash="4e8b04a34d203f790f9195eb05fb57e4a30d5e51d9f533e9373a17047e01430f",
         empty_is_an_answer=True,
     ),
     ToolCapability(
@@ -292,8 +292,8 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         inputs=(_FRAME_IN, ToolInput(parameter="right_frame_ref", artifact=ArtifactKind.FRAME_REF)),
         outputs=(_FRAME_OUT,),
         implementation_version="1",
-        input_schema_hash="890e2368dfa080d5ffaa2c9d72008c8f0d021be9c18844b2f162c82d19d2f827",
-        output_schema_hash="8572c15e5024d4600d2d26059a7c6c6fd50b595afe124fe8eede0e37c49edbe9",
+        input_schema_hash="8d3eaa29a4d29071ab7d67f404c43f94563946f1b891205e4553104f4c9292a3",
+        output_schema_hash="4e8b04a34d203f790f9195eb05fb57e4a30d5e51d9f533e9373a17047e01430f",
     ),
     # Finds the latest period a workflow's rolling steps follow. It implements no
     # operation and returns no frame. It takes every root frame at once, in `roots`,
