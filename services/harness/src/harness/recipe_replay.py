@@ -95,6 +95,7 @@ from data_mcp.deadline import EXTERNAL_CALL_BUDGET, CallBudget, use_call_budget
 from data_mcp.get_data_tool import RootMint, mint_recorded_root
 from data_mcp.operations import QueuedOperation
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
+from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.rolling import canonical_populations, rolling_roots
 from dfo_frame_grammar import FrameError, RollingError, shift_period
 from fastmcp.tools import ToolResult
@@ -217,8 +218,8 @@ def _is_rolling_ref(value: object) -> bool:
 
 def _predicates_are_objects(parameters: Mapping[str, Any]) -> bool:
     """Whether the `predicates` of an op-spec's `parameters`, when it has any, are a list
-    of objects. The engine's rolling walk and `_rewritten` read each predicate as an
-    object."""
+    of objects, as `_rewritten` reads them. The engine's walk refuses the same tree
+    itself, but a tree that names its `anchor_roots` is never walked."""
     predicates = parameters.get("predicates", [])
     return isinstance(predicates, list) and all(isinstance(one, Mapping) for one in predicates)
 
@@ -471,17 +472,6 @@ class _Replay:
         if populations is None:
             return
         self.check_deadline()
-        if not all(
-            _predicates_are_objects(node["op_spec"]["parameters"])
-            for node in _derived_nodes(self.tree)
-        ):
-            raise _Stopped(
-                Refused(
-                    code="op_spec_invalid",
-                    detail="the recipe's tree holds a predicate that is no object",
-                    stage="anchor",
-                )
-            )
         # The period is taken over only these roots, since a dataset joined beside
         # a rolling step does not move it (`dfo_analysis_engine.rolling.rolling_roots`), unless
         # the tree names its anchor roots, as dfo-apis' runner reads them.
@@ -492,8 +482,21 @@ class _Replay:
             if replacement is None
             else []
         )
+        if anchors and not all(
+            _predicates_are_objects(node["op_spec"]["parameters"])
+            for node in _derived_nodes(self.tree)
+        ):
+            raise _Stopped(
+                Refused(
+                    code="op_spec_invalid",
+                    detail="the recipe's tree holds a predicate that is no object",
+                    stage="anchor",
+                )
+            )
         try:
             walked = anchors or rolling_roots(self.tree)
+        except AnalysisRefused as exc:
+            raise _Stopped(Refused(code=exc.code.value, detail=str(exc), stage="anchor")) from exc
         except (KeyError, TypeError, AttributeError) as exc:
             # The walk reads a stored op-spec's columns, bindings and `on` as the
             # compiler writes them; a spec that lacks one is no spec the engine can walk.
