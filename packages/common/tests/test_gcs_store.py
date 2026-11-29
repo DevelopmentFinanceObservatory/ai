@@ -30,6 +30,7 @@ from common.materialisation import (
     GcsMaterialisationStore,
     MaterialisationTrace,
     MintRecord,
+    StoreUnavailable,
     encode_anchor_record,
     encode_mint_record,
     encode_trace,
@@ -47,7 +48,15 @@ from dfo_frame_grammar import (
     frame_sha256,
     mint_content_version,
 )
-from google.api_core.exceptions import NotFound, PreconditionFailed
+from google.api_core.exceptions import (
+    DeadlineExceeded,
+    GatewayTimeout,
+    NotFound,
+    PreconditionFailed,
+    RetryError,
+    ServiceUnavailable,
+    TooManyRequests,
+)
 
 _BUCKET = "dev-fin-observatory-frames"
 _WRITTEN_PREFIX = "frames/v5"
@@ -1086,6 +1095,35 @@ async def test_a_stored_mint_record_that_is_wrong_raises_frame_integrity_error(
     client.objects[f"mints/v5/{ref.spec_id}/{ref.content_version}.json"] = stored
 
     with pytest.raises(FrameIntegrityError, match=reason) as raised:
+        await store.get_mint_record(ref)
+
+    assert raised.value.ref == ref
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        TooManyRequests("rate limited"),
+        ServiceUnavailable("backend unavailable"),
+        GatewayTimeout("gateway timed out"),
+        DeadlineExceeded("deadline exceeded"),
+        RetryError("retry deadline exceeded", cause=TimeoutError()),
+    ],
+    ids=["429", "503", "504", "deadline", "retry-ran-out"],
+)
+async def test_a_mint_record_read_that_meets_a_passing_fault_raises_store_unavailable(
+    monkeypatch: pytest.MonkeyPatch, fault: Exception
+) -> None:
+    client = _FakeStorageClient()
+    store = GcsMaterialisationStore(bucket_name=_BUCKET, client=client)
+    ref = _ref()
+
+    def unavailable(self: _FakeBlob) -> bytes:
+        raise fault
+
+    monkeypatch.setattr(_FakeBlob, "download_as_bytes", unavailable)
+
+    with pytest.raises(StoreUnavailable) as raised:
         await store.get_mint_record(ref)
 
     assert raised.value.ref == ref

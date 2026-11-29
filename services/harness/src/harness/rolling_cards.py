@@ -423,6 +423,19 @@ class CardWithheld(Exception):  # noqa: N818 -- a control-flow signal carrying a
         super().__init__(refusal["message"])
 
 
+@dataclass(frozen=True, kw_only=True)
+class _Withheld:
+    """A kept `CardWithheld`, as data, so no raised exception and the frames its
+    traceback holds outlive the raise."""
+
+    refusal: dict[str, Any]
+    held_for_s: float
+
+    def raised(self) -> CardWithheld:
+        """A new `CardWithheld` carrying this refusal."""
+        return CardWithheld(self.refusal, held_for_s=self.held_for_s)
+
+
 def _withheld(
     code: HarnessCode, message: str, cause: object, *, held_for_s: float = WITHHELD_FOR_S
 ) -> CardWithheld:
@@ -546,9 +559,9 @@ class RollingCards:
         self._deadline_s = deadline_s
         self._clock = clock
         # What a pair was found to be: its rolling frame, `None` for one that does
-        # not roll, or the refusal of a rolling recipe that carries no anchor. A
-        # pair names one frame for good, so no answer goes stale.
-        self._frames: OrderedDict[_FrameKey, RollingFrame | CardWithheld | None] = OrderedDict()
+        # not roll, or the refusal of a rolling recipe that carries no anchor
+        # (`_Withheld`). A pair names one frame for good, so no answer goes stale.
+        self._frames: OrderedDict[_FrameKey, RollingFrame | _Withheld | None] = OrderedDict()
         self._root_columns: dict[_FrameKey, list[frozenset[str]]] = {}
         self._replayed: OrderedDict[_ReplayKey, FrameRef] = OrderedDict()
         # Each replay that gave no frame, with its refusal and when it may be tried again.
@@ -582,9 +595,8 @@ class RollingCards:
         if key in self._frames:
             self._frames.move_to_end(key)
             held = self._frames[key]
-            if isinstance(held, CardWithheld):
-                # A new exception each time, so a raise carries no earlier traceback.
-                raise CardWithheld(held.refusal, held_for_s=held.held_for_s)
+            if isinstance(held, _Withheld):
+                raise held.raised()
             return held
         try:
             recipe = await _recipe_of(frame)
@@ -598,13 +610,14 @@ class RollingCards:
             return None
         # A tree with no rolling op-spec carries no population.
         populations = _rolling_populations(recipe["tree"])
-        found: RollingFrame | CardWithheld | None = None
+        found: RollingFrame | _Withheld | None = None
         if populations and recipe["anchor"] is None:
-            found = _withheld(
+            refused = _withheld(
                 HarnessCode.ROLLING_REPLAY_REFUSED,
                 _REFUSED_MESSAGE,
                 f"the rolling recipe of {frame.spec_id} at {frame.content_version} has no anchor",
             )
+            found = _Withheld(refusal=refused.refusal, held_for_s=refused.held_for_s)
         elif populations:
             found = RollingFrame(
                 ref=frame,
@@ -616,8 +629,8 @@ class RollingCards:
         while len(self._frames) > MAX_FRAMES_KEPT:
             dropped, _ = self._frames.popitem(last=False)
             self._root_columns.pop(dropped, None)
-        if isinstance(found, CardWithheld):
-            raise found
+        if isinstance(found, _Withheld):
+            raise found.raised()
         return found
 
     async def admit(
