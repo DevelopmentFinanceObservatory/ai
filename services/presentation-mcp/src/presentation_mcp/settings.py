@@ -6,7 +6,7 @@ import ipaddress
 import re
 from urllib.parse import urlsplit
 
-from common.settings import FrameServiceSettings
+from common.settings import BaseServiceSettings
 from pydantic import Field, SecretStr, field_validator
 
 # Letters, digits, and hyphens in dot-separated labels. The origin goes into a
@@ -54,7 +54,7 @@ def _is_browser_url(url: str) -> bool:
     )
 
 
-class Settings(FrameServiceSettings):
+class Settings(BaseServiceSettings):
     """presentation-mcp config: the shared base fields plus the apis presentation surface it wraps.
 
     `dfo_apis_url` is the base URL of apis, which mounts
