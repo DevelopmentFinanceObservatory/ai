@@ -346,7 +346,7 @@ async def test_lifespan_closes_the_jev_client(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
 
     async with _lifespan(mcp):
-        client = next_moves._shared_client()
+        client = await next_moves._shared_client()
 
     assert client.is_closed
 

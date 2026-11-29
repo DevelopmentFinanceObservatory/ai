@@ -211,7 +211,7 @@ class _FakeGcsMaterialisationStore:
 
 async def test_lifespan_closes_the_jev_client() -> None:
     async with server._lifespan(mcp):
-        client = next_moves._shared_client()
+        client = await next_moves._shared_client()
 
     assert client.is_closed
 

@@ -36,8 +36,7 @@ import json
 import logging
 import math
 import time
-import weakref
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
 from typing import Literal
@@ -49,6 +48,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from common.call_limit import CallDeadline
 from common.logging import JSON_FIELDS
 from common.materialisation import FrameRef
+from common.move_facts import calendar_year
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +79,6 @@ MAX_CALLS = 3
 RANK_LIMIT = 10
 
 _SEPARATOR = " · "
-_YEAR_DIGITS = 4
 
 # The order of the public tool list, which the moves offered by name follow.
 _CATALOGUE = ("aggregate", "compare", "growth", "rank", "share_of", "filter")
@@ -391,7 +390,7 @@ async def next_line(
         try:
             async with asyncio.timeout(wait_s):
                 scores = await _jev_scores(
-                    client or _shared_client(),
+                    client or await _shared_client(),
                     key=key.get_secret_value(),
                     request=jev_request(moves, question=question, body=body),
                     verbs=[move.verb for move in moves],
@@ -523,36 +522,49 @@ async def _jev_scores(
     return scores
 
 
-# Keyed weakly, so a closed loop's client goes with the loop.
-_clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx2.AsyncClient] = (
-    weakref.WeakKeyDictionary()
-)
+async def _closed_at_shutdown(client: httpx2.AsyncClient) -> AsyncGenerator[None]:
+    """An async generator that closes `client` and drops its `_clients` entry when it
+    is finalised. Started on a loop, it is one of the generators that loop's
+    `shutdown_asyncgens` closes, which `asyncio.run` calls before it closes the loop.
+    The generator holds its loop's finaliser hook, so the entry must go with it."""
+    try:
+        yield
+    finally:
+        loop = asyncio.get_running_loop()
+        if (entry := _clients.get(loop)) is not None and entry[0] is client:
+            del _clients[loop]
+        await client.aclose()
 
 
-def _shared_client() -> httpx2.AsyncClient:
+# Each loop's client with the generator that closes it at the loop's shutdown. The
+# client's pooled connections and the generator both hold the loop, so the entry goes
+# when either closes the client, and the loop with it.
+_clients: dict[asyncio.AbstractEventLoop, tuple[httpx2.AsyncClient, AsyncGenerator[None]]] = {}
+
+
+async def _shared_client() -> httpx2.AsyncClient:
     """One client per event loop, so calls reuse its connections to Jev for
-    `JEV_KEEPALIVE_S`."""
+    `JEV_KEEPALIVE_S`. The loop's shutdown closes it (`_closed_at_shutdown`), and a
+    server's lifespan closes it first (`aclose_jev_client`)."""
     loop = asyncio.get_running_loop()
-    if (client := _clients.get(loop)) is None:
-        client = _clients[loop] = httpx2.AsyncClient(
-            limits=httpx2.Limits(keepalive_expiry=JEV_KEEPALIVE_S)
-        )
-    return client
+    if (entry := _clients.get(loop)) is None:
+        client = httpx2.AsyncClient(limits=httpx2.Limits(keepalive_expiry=JEV_KEEPALIVE_S))
+        closer = _closed_at_shutdown(client)
+        await anext(closer)
+        entry = _clients[loop] = (client, closer)
+    return entry[0]
 
 
 async def aclose_jev_client() -> None:
     """Close the running event loop's Jev client, if it made one. A server's lifespan
     calls it on shutdown; a later call makes a new client."""
-    client = _clients.pop(asyncio.get_running_loop(), None)
-    if client is not None:
-        await client.aclose()
+    entry = _clients.pop(asyncio.get_running_loop(), None)
+    if entry is not None:
+        await entry[1].aclose()
 
 
 def _year(value: str | None) -> str | None:
-    # `isdigit` alone passes superscript and Arabic-Indic digits.
-    if value is not None and len(value) == _YEAR_DIGITS and value.isascii() and value.isdigit():
-        return value
-    return None
+    return value if value is not None and calendar_year(value) else None
 
 
 def _json(value: object) -> str:

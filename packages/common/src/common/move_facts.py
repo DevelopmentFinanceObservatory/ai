@@ -16,6 +16,7 @@ ignores fields it does not read.
 from __future__ import annotations
 
 import logging
+import re
 
 from pydantic import (
     BaseModel,
@@ -28,7 +29,9 @@ from pydantic import (
 
 logger = logging.getLogger(__name__)
 
-_YEAR_DIGITS = 4
+# A calendar year in ASCII digits: `str.isdigit` and Python's `\d` also pass `²⁰²⁴`,
+# which `int` refuses, and `٢٠٢٤`. Arrow's regex kernels take the same pattern.
+CALENDAR_YEAR = re.compile(r"[0-9]{4}")
 
 
 def _absent_when_malformed(
@@ -81,6 +84,5 @@ def complete_years(
 
 
 def calendar_year(period: str) -> bool:
-    """Whether `period` is a calendar year in ASCII digits, such as `2024`. `isdigit`
-    alone passes `²⁰²⁴`, which `int` refuses, and `٢٠٢٤`."""
-    return len(period) == _YEAR_DIGITS and period.isascii() and period.isdigit()
+    """Whether `period` is a calendar year (`CALENDAR_YEAR`), such as `2024`."""
+    return CALENDAR_YEAR.fullmatch(period) is not None

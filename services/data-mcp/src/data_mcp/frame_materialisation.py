@@ -33,6 +33,7 @@ import io
 import json
 import logging
 from collections.abc import Iterable, Mapping, Sequence
+from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from datetime import UTC, datetime, timedelta, tzinfo
@@ -64,6 +65,7 @@ from common.materialisation import (
     normal_groupby,
     requests_kinds,
 )
+from common.move_facts import CALENDAR_YEAR
 from common.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from dfo_analysis_engine.place_type import (
     PARTY_KINDS,
@@ -126,8 +128,14 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-# The warning `_read_outcome` logs when a frame's `TableFacts` cannot be read.
+# The warning `_table_facts_or_none` logs when a frame's `TableFacts` cannot be read.
 NEXT_LINE_FACTS_FAILED = "next_line_facts_failed"
+# The warning `_read_table_facts` logs when the read outlasts `TABLE_FACTS_BUDGET_S`.
+NEXT_LINE_FACTS_SLOW = "next_line_facts_slow"
+# How long a frame's `TableFacts` may take to read. They take about 11 ms on a
+# 250,000-row frame, so this leaves room for a loaded instance and bounds what the line
+# adds to a call.
+TABLE_FACTS_BUDGET_S = 0.5
 
 # The mint option that asks apis to add the enrichment the version's own role columns take
 # (apis' `MintOptions.enrichment`). apis answers as a mint naming the columns it resolved to,
@@ -281,6 +289,11 @@ class TableFacts:
     pooling_refused: Mapping[str, bool]
     calendar_years: bool
     facets_uniform: bool | None
+
+
+# The facts of a frame whose cells were not read in time: no typed role's verdict, no
+# calendar years and no facet verdict, so the line leaves out every move they guard.
+UNREAD_TABLE_FACTS = TableFacts(pooling_refused={}, calendar_years=False, facets_uniform=None)
 
 
 async def materialise_and_register(
@@ -613,7 +626,42 @@ async def _check_store(
     since the pair may be held. A held pair's rows are claimed
     before it is read (`_read_held`), a claim that does not fit refuses
     `service_unavailable`, and a pair over `max_frame_rows` refuses `over_ceiling`.
+
+    `read_table_facts` reads a hit's `TableFacts` after the store read's deadline, under
+    the same row claim and their own bound (`_read_table_facts`), so a slow facts read
+    leaves a hit a hit.
     """
+    with ExitStack() as claims:
+        held = await _checked_read(
+            store, ref, max_frame_rows=max_frame_rows, deadline=deadline, claims=claims
+        )
+        if not isinstance(held, _Held):
+            return held
+        if not read_table_facts:
+            return held.outcome
+        facts = await _read_table_facts(held.frame, ref=ref, claim=held.claim)
+        return replace(held.outcome, table_facts=facts)
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Held:
+    """A cache hit's outcome, with the frame read back and the claim on its rows."""
+
+    outcome: MaterialisationOutcome
+    frame: Frame
+    claim: RowClaim
+
+
+async def _checked_read(
+    store: MaterialisationStore,
+    ref: FrameRef,
+    *,
+    max_frame_rows: int,
+    deadline: CallDeadline | None,
+    claims: ExitStack,
+) -> _Held | MaterialisationOutcome | DegradedReason:
+    """`_check_store`'s store read, bounded by the deadline it leaves the fetch, with
+    a hit's row claim entered on `claims`."""
     read_deadline = (
         deadline.reserving(_STORE_WRITE_RESERVE_S + _MIN_FETCH_BUDGET_S)
         if deadline is not None
@@ -621,9 +669,7 @@ async def _check_store(
     )
     try:
         async with asyncio.timeout(_seconds_left(read_deadline)):
-            held = await _read_held(
-                store, ref, max_frame_rows=max_frame_rows, read_table_facts=read_table_facts
-            )
+            held = await _read_held(store, ref, max_frame_rows=max_frame_rows, claims=claims)
     except TimeoutError:
         logger.warning(
             "materialise_and_register: the store read for %s/%s ran out of deadline; "
@@ -667,12 +713,12 @@ async def _check_store(
 
 
 async def _read_held(
-    store: MaterialisationStore, ref: FrameRef, *, max_frame_rows: int, read_table_facts: bool
-) -> MaterialisationOutcome | None:
+    store: MaterialisationStore, ref: FrameRef, *, max_frame_rows: int, claims: ExitStack
+) -> _Held | None:
     """The no-op outcome of the frame the store holds under `ref` (`_read_outcome`), or
-    `None` when the store does not hold `ref`. The frame is read in full under a claim on its rows
-    so a cache hit passes every check a read makes, the store's content-version check
-    included, and is then discarded.
+    `None` when the store does not hold `ref`. The frame is read in full under a claim on
+    its rows, entered on `claims`, so a cache hit passes every check a read makes, the
+    store's content-version check included, and is discarded when `claims` closes.
 
     The claim is the row count the store recorded, or `max_frame_rows` for an object
     stored without one, and the read refuses an object holding more rows than that
@@ -692,10 +738,9 @@ async def _read_held(
             ),
         )
     rows = max_frame_rows if held.num_rows is None else held.num_rows
-    with row_budget().claim(rows) as claim:
-        frame, _trace = await claim.hold_through(held.read(max_rows=rows))
-        facts = await _read_table_facts(frame, ref=ref, claim=claim) if read_table_facts else None
-        return _read_outcome(frame, ref=ref, attempts=0, table_facts=facts)
+    claim = claims.enter_context(row_budget().claim(rows))
+    frame, _trace = await claim.hold_through(held.read(max_rows=rows))
+    return _Held(outcome=_read_outcome(frame, ref=ref, attempts=0), frame=frame, claim=claim)
 
 
 def _seconds_left(deadline: CallDeadline | None) -> float | None:
@@ -932,8 +977,27 @@ def _read_outcome(
 async def _read_table_facts(frame: Frame, *, ref: FrameRef, claim: RowClaim) -> TableFacts | None:
     """`frame`'s `TableFacts` (`_table_facts_or_none`), read in a worker thread so the
     event loop keeps serving other calls. `claim` holds the frame's rows until that
-    thread ends, even when the call is cancelled first."""
-    return await claim.hold_through(asyncio.to_thread(_table_facts_or_none, frame.table, ref=ref))
+    thread ends, even when the call is cancelled first.
+
+    A read past `TABLE_FACTS_BUDGET_S` gives `UNREAD_TABLE_FACTS`, which leave out the
+    moves the facts guard, with one `NEXT_LINE_FACTS_SLOW` warning."""
+    try:
+        async with asyncio.timeout(TABLE_FACTS_BUDGET_S):
+            return await claim.hold_through(
+                asyncio.to_thread(_table_facts_or_none, frame.table, ref=ref)
+            )
+    except TimeoutError:
+        logger.warning(
+            NEXT_LINE_FACTS_SLOW,
+            extra={
+                JSON_FIELDS: {
+                    "spec_id": ref.spec_id,
+                    "content_version": ref.content_version,
+                    "budget_s": TABLE_FACTS_BUDGET_S,
+                }
+            },
+        )
+        return UNREAD_TABLE_FACTS
 
 
 def _table_facts_or_none(table: pa.Table, *, ref: FrameRef) -> TableFacts | None:
@@ -1523,7 +1587,7 @@ def _text[A: (pa.Array, pa.ChunkedArray)](cells: A) -> A:
     return cells.cast(pa.string())
 
 
-_CALENDAR_YEAR = r"^\d{4}$"
+_CALENDAR_YEAR = f"^{CALENDAR_YEAR.pattern}$"
 
 
 def _calendar_years(table: pa.Table) -> bool:
