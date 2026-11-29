@@ -165,13 +165,24 @@ def encode_mint_record(record: MintRecord) -> bytes:
     return rfc8785.dumps(record.model_dump(mode="json"))
 
 
+# The members of a recipe root dfo-apis' analysis runner records
+# (`analysis_roots._root`, pinned as `maintenance._RUNNER_ROOT_KEYS`).
+_RUNNER_ROOT_KEYS = frozenset(
+    {"schema_version", "frame", "dataset", "options", "scope", "enrichment_stamp"}
+)
+
+
 def awaits_recipe_migration(root: Mapping[str, Any]) -> bool:
-    """Whether the recipe root `root`, as stored, is a copy of a store mint record that
-    dfo-apis' recipe migration has not judged: it carries `stat_var_count`, which every
-    dump of a `MintRecord` holds and a root the analysis runner records does not, and
-    no `rendering_shared`, which the migration writes on every copy it judges. See the
-    module docstring."""
-    return "stat_var_count" in root and "rendering_shared" not in root
+    """Whether the recipe root `root`, as stored, is one dfo-apis' recipe migration has
+    not made replayable. A root holds one of two shapes. A copy of a store mint record
+    carries `stat_var_count`, which every dump of a `MintRecord` holds, and is
+    migrated once it carries `rendering_shared`, which the migration writes on every
+    copy it judges. A record the analysis runner wrote holds only `_RUNNER_ROOT_KEYS`
+    and is never judged. A root of neither shape, such as a copy dumped without its
+    count, has not been migrated either. See the module docstring."""
+    if "stat_var_count" in root:
+        return "rendering_shared" not in root
+    return not set(root) <= _RUNNER_ROOT_KEYS
 
 
 def read_mint_record(value: object) -> MintRecord:

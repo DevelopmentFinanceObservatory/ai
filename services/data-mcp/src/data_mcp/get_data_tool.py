@@ -1508,15 +1508,12 @@ async def _attempt_mint(
 class RootMint:
     """A root frame `mint_recorded_root` confirmed in the materialisation store.
 
-    `frame` is the pair the store holds it under, `dataset` the pair apis names
-    the materialisation by, `options` the mint options sent, and `stat_var_count` the
-    distinct StatVars its rows hold.
+    `frame` is the pair the store holds it under, and `dataset` the pair apis names
+    the materialisation by.
     """
 
     frame: FrameRef
     dataset: FrameRef
-    options: dict[str, Any]
-    stat_var_count: int
 
 
 async def mint_recorded_root(
@@ -1599,14 +1596,11 @@ async def mint_recorded_root(
             )
         )
     assert outcome.frame_ref is not None  # set on every outcome but a refusal
-    assert outcome.stat_var_count is not None  # set on every registered outcome
     return RootMint(
         frame=outcome.frame_ref,
         dataset=FrameRef(
             spec_id=manifest.definition.spec_id, content_version=manifest.content_version
         ),
-        options=dict(options),
-        stat_var_count=outcome.stat_var_count,
     )
 
 

@@ -544,7 +544,8 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
     """The recipe's tree and its roots' mint records.
 
     Raises:
-        _Stopped: `recipe_invalid` for a recipe this build cannot read,
+        _Stopped: `recipe_invalid` for a recipe this build cannot read, one whose
+            tree or `anchor_roots` names a root index outside `roots` among them,
             `root_rendering_ambiguous` for one with a root dfo-apis' recipe migration
             marked `rendering_shared` true, and `recipe_not_migrated` for one with a
             root that migration has not judged
@@ -562,6 +563,14 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
             Refused(
                 code="recipe_invalid",
                 detail="the recipe is not a schema version 1 recipe of a derived frame",
+                stage="recipe",
+            )
+        )
+    if not _indices_held(tree, count=len(roots)):
+        raise _Stopped(
+            Refused(
+                code="recipe_invalid",
+                detail="the recipe's tree names a root index its roots do not hold",
                 stage="recipe",
             )
         )
@@ -598,6 +607,27 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
                 stage="recipe",
             )
         ) from exc
+
+
+def _indices_held(node: Any, *, count: int) -> bool:
+    """Whether every `root` index the recipe tree `node` names, on its root nodes and in
+    each `anchor_roots`, is a whole number below `count`."""
+
+    def held(index: Any) -> bool:
+        return type(index) is int and 0 <= index < count
+
+    if not isinstance(node, Mapping):
+        return False
+    if "root" in node:
+        return held(node["root"])
+    anchors = node.get(_ANCHOR_ROOTS, [])
+    inputs = node.get("inputs")
+    return (
+        isinstance(anchors, list)
+        and all(isinstance(entry, Mapping) and held(entry.get("root")) for entry in anchors)
+        and isinstance(inputs, Mapping)
+        and all(_indices_held(child, count=count) for child in inputs.values())
+    )
 
 
 async def _final_recipe(frame: _Frame, *, replay: _Replay) -> dict[str, Any]:

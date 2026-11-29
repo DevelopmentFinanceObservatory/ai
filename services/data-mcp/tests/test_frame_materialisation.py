@@ -890,14 +890,6 @@ async def test_a_malformed_manifest_spec_id_refuses_rather_than_raising() -> Non
 _SUM_GROUPBY: dict[str, object] = {"by": ["time_period", "crsPurpose"], "op": "sum"}
 
 
-def _as_recorded(options: dict[str, object]) -> dict[str, object]:
-    """`options` as a mint record keeps them: with `groupby.by` sorted, as apis records it."""
-    groupby = options.get("groupby")
-    if not isinstance(groupby, dict):
-        return options
-    return options | {"groupby": groupby | {"by": sorted(groupby["by"])}}
-
-
 _SUM_SIBLING_RENDERING: dict[str, object] = {
     "bundle": False,
     "format": "parquet",
@@ -969,7 +961,7 @@ async def test_the_fetched_artifact_is_the_one_whose_rendering_the_mint_requeste
     assert await get_frame_store().get_mint_record(ref) == MintRecord(
         frame=ref,
         dataset=_FRAME_REF,
-        options=_as_recorded(options),
+        options=options,
         stat_var_count=1,
         artifact_digest=digests[requested_at],
     )
@@ -2721,6 +2713,36 @@ async def test_a_manifest_without_a_stamp_keeps_todays_ref_and_a_record_without_
     assert b"enrichment_stamp" not in encode_mint_record(record)
 
 
+async def test_a_groupby_mint_records_its_options_as_sent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """apis renders a mint under its options as sent, `groupby.by` in the order given,
+    so the record keeps that order beside the digest of the artifact it names. The
+    frame's pair names `by` sorted (`frame_ref_for`)."""
+    blob = _parquet_bytes()
+
+    async def fake_fetch(**_: Any) -> bytes:
+        return blob
+
+    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    store = InMemoryMaterialisationStore()
+    set_frame_store(store)
+    unsorted = _OPTIONS | {"groupby": {"by": ["time_period", "stat_var"], "op": "sum"}}
+
+    outcome = await materialise_and_register(
+        options=unsorted,
+        manifest=_manifest(renderings={_digest_for(blob): unsorted}),
+        settings=_settings(),
+        writer="tester",
+    )
+
+    assert outcome.frame_ref is not None
+    record = await store.get_mint_record(outcome.frame_ref)
+    assert record is not None
+    assert record.options == unsorted
+    assert record.artifact_digest == _digest_for(blob)
+
+
 async def test_a_frame_is_named_under_the_stamp_of_the_artifact_it_is_read_from(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -3097,7 +3119,7 @@ async def test_a_groupby_mint_registers_its_rendering_under_the_pair_naming_it(
     assert await get_frame_store().get_mint_record(expected) == MintRecord(
         frame=expected,
         dataset=_FRAME_REF,
-        options=_as_recorded(_SUM_SIBLING_RENDERING),
+        options=_SUM_SIBLING_RENDERING,
         stat_var_count=1,
         artifact_digest=_digest_for(summed),
     )
