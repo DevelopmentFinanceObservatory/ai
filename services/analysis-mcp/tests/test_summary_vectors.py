@@ -23,7 +23,7 @@ from typing import Any
 
 import pytest
 from analysis_mcp.digest import DETAIL_OMITTED_LINE, digest_cells, render_summary_digest
-from analysis_mcp.summary import VerbSummary
+from analysis_mcp.summary import LIST_CAP, VerbSummary
 from dfo_client_contract import rule
 from dfo_client_contract.analysis_summary import DETAIL_OMITTED_MEMBER, bound_summary
 
@@ -155,10 +155,14 @@ def test_a_summary_states_its_role_keys_exclusions_and_time_only_where_it_holds_
     name: str, stated: bool
 ) -> None:
     """A minimal header states the frame's role keys by count, its exclusions by rows
-    and its time not at all, so its `verb_result` states all three as unknown; a header
+    and its time and derived marker not at all, so its `verb_result` states the first
+    three as unknown and its digest names the derived marker as not stated; a header
     keeps them as given."""
     bounded = _BY_NAME[name]["bounded"]
-    result = VerbSummary.parse(bounded).verb_result()
+    summary = VerbSummary.parse(bounded)
+    result = summary.verb_result()
+
+    assert ("derived marker" in render_summary_digest(summary)) == (not stated)
 
     assert all(
         (getattr(result, member) is not None) == stated
@@ -166,3 +170,21 @@ def test_a_summary_states_its_role_keys_exclusions_and_time_only_where_it_holds_
     )
     if stated:
         assert list(result.role_keys or ()) == bounded["role_keys"]
+
+
+@pytest.mark.parametrize("name", ["aggregate-over-budget", "rank-party-totals-long-keys"])
+def test_a_header_lists_its_first_warnings_and_counts_them_all(name: str) -> None:
+    """A header states every warning and a minimal header the first `LIST_CAP` with
+    `warning_count`; the digest lists the first `LIST_CAP` and the count of all."""
+    warnings = [f"warning {at}" for at in range(LIST_CAP + 5)]
+    bounded = dict(_BY_NAME[name]["bounded"])
+    if "warning_count" in bounded:
+        bounded |= {"warnings": warnings[:LIST_CAP], "warning_count": len(warnings)}
+    else:
+        bounded |= {"warnings": warnings}
+    digest = render_summary_digest(VerbSummary.parse(bounded))
+
+    assert [line for line in digest.splitlines() if line.startswith("  - warning")] == [
+        f"  - {warning}" for warning in warnings[:LIST_CAP]
+    ]
+    assert f"  ... {len(warnings)} warnings in all" in digest

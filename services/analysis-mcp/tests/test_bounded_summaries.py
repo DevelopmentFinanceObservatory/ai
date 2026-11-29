@@ -209,8 +209,20 @@ def test_a_bounded_summary_holding_the_full_result_is_refused() -> None:
 
 @pytest.mark.parametrize(
     "stamps",
-    [{"list_cap": 10}, {"list_cap": None}, {"period_cap": "100"}],
-    ids=["a smaller cap", "no list_cap", "a cap of text"],
+    [
+        {"list_cap": 10},
+        {"named_cap": 6},
+        {"period_cap": 101},
+        {"list_cap": None},
+        {"period_cap": "100"},
+    ],
+    ids=[
+        "a smaller cap",
+        "a larger named cap",
+        "a larger period cap",
+        "no list_cap",
+        "a cap of text",
+    ],
 )
 def test_a_summary_stamped_with_another_cap_or_none_is_refused(
     stamps: dict[str, object],
