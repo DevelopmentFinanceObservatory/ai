@@ -10,13 +10,16 @@ again on the data apis holds now:
    a store mint record that dfo-apis' recipe migration has not judged
    (`common.materialisation.awaits_recipe_migration`) refuses `recipe_not_migrated`
    before any mint. The mint sends the recorded options as they are, so the replayed
-   recipe keeps the stored normal form, which names each root's options. An option
-   apis no longer reads refuses at stage `mint` under apis' own code, such as
-   `column_unknown`. A root recorded with `without_party_totals` comes back as the
-   current frame without the group totals of its open party roles. Every root is
-   minted, moved or not, because a frame older than the store's retention has left
-   it. A mint apis queues does not wait: the replay answers `Pending`, and the next
-   call sends the same mint, which apis answers from the operation it already holds.
+   recipe keeps the stored normal form, which names each root's options. apis
+   accepts the options its mint request model declares and refuses any other at
+   stage `mint` under its own code, such as `column_unknown` for a column it does
+   not name. A root recorded with `without_party_totals` comes back as the current
+   frame without the group totals of its open party roles. Every root is minted,
+   moved or not, because a frame older than the store's retention has left it; with
+   replacement populations, only the roots the tree reads, since the period is then
+   taken over those alone (step 3). A mint apis queues does not wait: the replay
+   answers `Pending`, and the next call sends the same mint, which apis answers from
+   the operation it already holds.
 2. A root dfo-apis' recipe migration marked `rendering_shared` refuses
    `root_rendering_ambiguous` once its dataset has moved to a version where its
    summed and unsummed frames may differ: one of several StatVars, or, for a root
@@ -206,6 +209,13 @@ def _is_rolling_ref(value: object) -> bool:
     return isinstance(value, Mapping) and "anchor" in value
 
 
+def _read_roots(tree: Mapping[str, Any]) -> set[int]:
+    """The index of every root node `tree` reads through its inputs."""
+    if "root" in tree:
+        return {tree["root"]}
+    return {index for node in tree["inputs"].values() for index in _read_roots(node)}
+
+
 def _derived_nodes(tree: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
     if "root" in tree:
         return
@@ -335,7 +345,8 @@ class _Replay:
         self.store = store
         self.apis = apis
         self.surface = surface
-        self.root_frames: list[_Frame] = []
+        # The new frame of each minted root, by its index in `roots`.
+        self.root_frames: dict[int, _Frame] = {}
         # Set for a rolling tree once its latest period is resolved.
         self.period: str | None = None
         self.anchor_key: str | None = None
@@ -351,8 +362,15 @@ class _Replay:
 
     # Roots
 
-    async def mint_roots(self, mint_root: MintRoot, *, mint_budget: CallBudget) -> None:
-        """Mint every root and keep its new frame in `root_frames`, in `roots` order.
+    async def mint_roots(
+        self, mint_root: MintRoot, *, mint_budget: CallBudget, read_only: bool
+    ) -> None:
+        """Mint the roots and keep each new frame in `root_frames`, by root index.
+
+        With `read_only`, as for replacement populations, whose period is taken
+        over the roots the tree reads (`resolve_rolling`), only those are minted,
+        so a root only a stored `anchor_roots` names cannot stop the replay.
+        Otherwise every root is minted, the anchor's among them.
 
         The roots are minted one after another: data-mcp admits one mint at a time
         under a budget that does not wait out apis' synchronous mint
@@ -360,12 +378,15 @@ class _Replay:
         A root that stops the replay does not stop the mints after it, so every
         queued root is submitted by the first call.
         """
-        frames: list[_Frame] = []
+        read = _read_roots(self.tree) if read_only else range(len(self.roots))
+        frames: dict[int, _Frame] = {}
         stops: list[Pending | Refused] = []
         with use_call_budget(mint_budget):
-            for record in self.roots:
+            for index, record in enumerate(self.roots):
+                if index not in read:
+                    continue
                 try:
-                    frames.append(await self._mint(record, mint_root))
+                    frames[index] = await self._mint(record, mint_root)
                 except _Stopped as stopped:
                     stops.append(stopped.outcome)
         if stops:
@@ -583,8 +604,7 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
         _Stopped: `recipe_invalid` for a recipe this build cannot read, and
             `recipe_not_migrated` for one with a root dfo-apis' recipe migration has
             not judged (`common.materialisation.awaits_recipe_migration`), which may
-            hold a request the mint no longer reads or a rendering its record cannot
-            name.
+            hold a request apis' mint refuses or a rendering its record cannot name.
     """
     tree, roots = recipe.get("tree"), recipe.get("roots")
     if (
@@ -659,7 +679,7 @@ async def _replayed(
 ) -> Replayed:
     """`replay_recipe` for a parsed recipe, raising `_Stopped` where it returns
     `Pending` or `Refused`."""
-    await replay.mint_roots(mint_root, mint_budget=mint_budget)
+    await replay.mint_roots(mint_root, mint_budget=mint_budget, read_only=populations is not None)
     await replay.resolve_rolling(populations)
     frame = await replay.frame_of(replay.tree)
 

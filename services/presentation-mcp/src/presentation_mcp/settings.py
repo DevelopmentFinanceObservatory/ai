@@ -82,8 +82,10 @@ class Settings(FrameServiceSettings):
 
     `frame_store_bucket` names the same GCS bucket `analysis_mcp.settings
     .Settings`'s own field of the same name points at, since this service
-    seeds no frame -- it writes only the mint record of a bare read
-    (`common.materialisation.record_bare_read`). `None` (the default)
+    seeds no frame. It writes two kinds of mint record: a bare read's
+    (`common.materialisation.record_bare_read`) and the record of the pair a
+    frame refresh moved a frame to (`presentation_mcp.client._record_moved_pair`).
+    `None` (the default)
     leaves this service relying on being mounted alongside analysis-mcp
     (`harness.server`'s in-process mount, the only deployment topology this
     service ships with), or on the frame-store holder's own lazy in-memory

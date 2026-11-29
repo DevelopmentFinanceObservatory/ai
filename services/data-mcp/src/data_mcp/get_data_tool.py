@@ -1530,8 +1530,8 @@ async def mint_recorded_root(
     records, sent as recorded, and register the current frame of that rendering in
     the store. The frame is then read with the rendering the recipe recorded, so a
     replay's recipe keeps the stored normal form, which names each root's options.
-    A recorded option apis no longer accepts refuses under apis' own code, such as
-    `column_unknown` for a column token it no longer reads.
+    apis accepts the options its mint request model declares, and refuses any other
+    under its own code, such as `column_unknown` for a column it does not name.
 
     This is `get_data`'s mint without its model-facing parts. No entity name is
     resolved, since a recorded scope already holds dcids, and no digest, statistics

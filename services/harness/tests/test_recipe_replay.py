@@ -851,6 +851,46 @@ async def test_replacement_populations_go_on_every_rolling_call_and_change_the_n
     assert called["anchor_key"].startswith("rak_")
 
 
+@pytest.mark.parametrize("replaced", [False, True], ids=["stored-anchor", "replacement"])
+async def test_replacement_populations_mint_only_the_roots_the_tree_reads(
+    scene: Scene, replaced: bool
+) -> None:
+    """A stored anchor may name a root the tree never reads, such as another dataset
+    of a plan's shared anchor. The stored anchor's period is taken over it, so a
+    replay with the stored populations mints it, and its mint refusal ends the
+    replay. Replacement populations take the period over the roots the tree reads,
+    so that root is not minted and cannot end the replay."""
+    _, recipe = await scene.rolling()
+    anchored = copy.deepcopy(recipe)
+    (root,) = anchored["roots"]
+    elsewhere = {"spec_id": _BESIDE, "content_version": FIRST}
+    anchored["roots"].append({**root, "dataset": elsewhere, "frame": elsewhere})
+    anchored["tree"]["anchor_roots"] = [
+        {"frame": entry["frame"], "root": index} for index, entry in enumerate(anchored["roots"])
+    ]
+    minted: list[str] = []
+
+    async def mint(record: MintRecord, *, deadline: CallDeadline) -> Any:
+        minted.append(record.dataset.spec_id)
+        if record.dataset.spec_id == _BESIDE:
+            return ToolResult(
+                content=[],
+                structured_content={"code": "dataset_not_found", "message": "gone"},
+            )
+        return await scene.dataset(record, deadline=deadline)
+
+    populations = [{"spec_id": SPEC, "bindings": {}}] if replaced else None
+    outcome = await scene.replay(anchored, mint_root=mint, populations=populations)
+
+    if replaced:
+        assert isinstance(outcome, Replayed), outcome
+        assert minted == [SPEC]
+    else:
+        assert isinstance(outcome, Refused)
+        assert (outcome.code, outcome.stage) == ("dataset_not_found", "mint")
+        assert minted == [SPEC, _BESIDE]
+
+
 async def test_replacement_populations_for_a_recipe_of_fixed_periods_are_refused(
     scene: Scene,
 ) -> None:

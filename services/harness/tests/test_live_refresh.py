@@ -386,15 +386,6 @@ def card_whose_recipe_has_no_mint_record(apis: RecordedApis) -> str:
     return CARD
 
 
-def card_whose_root_the_migration_has_not_judged(apis: RecordedApis) -> str:
-    """A root copied from a store mint record, which carries its StatVar count, that
-    dfo-apis' recipe migration has not judged, so it carries no `rendering_shared`.
-    Its request may not say the party kinds it reads, so the refresh does not guess."""
-    (root,) = apis.recipes[STORED]["roots"]
-    root["stat_var_count"] = 1
-    return CARD
-
-
 def card_whose_recipe_has_no_normal_form(apis: RecordedApis) -> str:
     del apis.recipes[STORED]["normal_form_hash"]
     return CARD
@@ -409,7 +400,6 @@ def card_whose_recipe_has_no_normal_form(apis: RecordedApis) -> str:
         (card_without_a_recipe, "recipe_missing"),
         (card_whose_recipe_has_no_mint_record, "recipe_invalid"),
         (card_whose_recipe_has_no_normal_form, "recipe_invalid"),
-        (card_whose_root_the_migration_has_not_judged, "recipe_not_migrated"),
     ],
 )
 async def test_a_card_that_cannot_be_replayed_is_refused_before_any_root_is_asked_about(
@@ -442,6 +432,32 @@ async def test_a_card_whose_roots_carry_a_member_this_build_does_not_know_is_che
         response = await refresh(client)
 
     assert (response.status_code, response.json()) == (200, {"status": "current"})
+
+
+@pytest.mark.parametrize("moved", [False, True], ids=["roots-stand", "root-moved"])
+async def test_a_card_with_a_root_the_migration_has_not_judged_replays_only_once_migrated(
+    apis: RecordedApis, moved: bool
+) -> None:
+    """A root copied from a store mint record, which carries its StatVar count, that
+    dfo-apis' recipe migration has not judged carries no `rendering_shared`. A card
+    whose roots stand answers `current`, which needs no replay. One that needs a
+    replay is refused `recipe_not_migrated`, which a retry clears once the
+    migration has run, and nothing is replayed."""
+    (root,) = apis.recipes[STORED]["roots"]
+    root["stat_var_count"] = 1
+    if not moved:
+        apis.heads = {SPEC: FIRST}
+    replayer = Replayer(apis)
+    async with client_of(service_over(apis, replayer)) as client:
+        response = await refresh(client)
+
+    if moved:
+        assert_refused(response, "recipe_not_migrated")
+        assert apis.calls("/recipes/replays/") == []
+        assert replayer.entered == 0
+    else:
+        assert (response.status_code, response.json()) == (200, {"status": "current"})
+    assert len(apis.calls("/frames/refresh")) == 1
 
 
 async def test_a_card_whose_roots_are_all_current_stands_and_nothing_else_is_asked(
