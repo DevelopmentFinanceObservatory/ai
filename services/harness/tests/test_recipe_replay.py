@@ -616,21 +616,32 @@ async def test_the_anchor_roots_a_recipe_names_are_the_roots_its_period_is_read_
 
 
 @pytest.mark.parametrize(
-    ("version", "code"),
-    [(1, "recipe_not_migrated"), (None, "recipe_not_migrated"), (2, None), (3, "recipe_invalid")],
-    ids=["unmigrated", "unversioned", "canonical", "unknown"],
+    ("version", "frozen", "code"),
+    [
+        (1, False, "recipe_not_migrated"),
+        (None, False, "recipe_not_migrated"),
+        (1, True, "recipe_frozen"),
+        (2, False, None),
+        (2, True, None),
+        (3, False, "recipe_invalid"),
+    ],
+    ids=["unmigrated", "unversioned", "frozen", "canonical", "canonical-marked", "unknown"],
 )
 async def test_a_recipe_replays_only_in_the_canonical_form_the_migration_writes(
-    scene: Scene, version: int | None, code: str | None
+    scene: Scene, version: int | None, frozen: bool, code: str | None
 ) -> None:
     """dfo-apis writes `schema_version` 2 on a recipe its write path or its migration
     sweep made canonical. A stored row below it, versioned 1 or not at all, waits on
-    the migration, and any other version is no recipe this build reads; both refuse
-    before any mint."""
+    the migration, unless its owner accepted it as one the migration cannot settle
+    (the `frozen` member), which no retry clears. Any other version is no recipe this
+    build reads. All three refuse before any mint, and a canonical recipe replays
+    whatever else its body holds."""
     _, recipe = await scene.fixed()
     stored = {key: value for key, value in recipe.items() if key != "schema_version"}
     if version is not None:
         stored["schema_version"] = version
+    if frozen:
+        stored["frozen"] = "root_not_read"
     scene.dataset.minted.clear()
 
     outcome = await scene.replay(stored)

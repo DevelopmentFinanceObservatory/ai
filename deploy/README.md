@@ -108,7 +108,7 @@ and the Environment has one writer.
 
 ## Recipe schema version
 
-A stored recipe replays only at `schema_version` 2. Live refresh of a card on an older recipe answers 503 `recipe_not_migrated`. The order of the release, the dfo-apis release that writes version 2, and its sweep is in dfo-apis's `deploy/README.md`.
+A stored recipe replays only at `schema_version` 2. Live refresh of a card on an older recipe answers 503 `recipe_not_migrated`, or 422 `recipe_frozen` when dfo-apis' `normalise-recipes --accept` marked the row `frozen`, and that card keeps its frame. The order of the release, the dfo-apis release that writes version 2, and its sweep is in dfo-apis's `deploy/README.md`.
 
 ## GCP prerequisites (infra)
 
