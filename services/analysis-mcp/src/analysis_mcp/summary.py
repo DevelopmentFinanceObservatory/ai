@@ -22,18 +22,19 @@ bounded one, stamped `LIST_CAP` under `LIST_CAP_STAMP`: every count stated, and
 each list cut to the entries a digest shows, `min(count, cap)` of them. Each
 model checks that shape and changes nothing (`_check_bounded`). Three kinds of
 list are cut another way: a keyed share_of holds every share of up to `LIST_CAP`
-keys, so its shares number more than `min(count, cap)`; each one-sided pair keeps
-only the periods the other side reports; and `left_out` and the two-sided key
-lists hold their head, the first `min(count, cap)` in list order, where the other
-lists hold the largest. A summary's parameters are checked first. A full summary,
-which has no stamp, is then cut to the bounded shape on its JSON (`reduce_raw`): each cut reads only the scalar
-leaves it ranks or groups on, which the models also read strictly (`ReadNumber`
-and the rest), states each count as the length of the whole list, and leaves
-the entries it drops unread. A full summary that states a count already is
-refused. A stamped summary is validated as sent. Entries ordered by a
-framework rule (canonical, chronological) are chosen by magnitude (`capped`),
-ties to the earlier entry, and kept in list order; ranks are kept in rank order,
-the head of each block.
+keys, each key stated with its share count (`key_share_counts`), so its shares
+number more than `min(count, cap)`; each one-sided pair keeps only the periods
+the other side reports; and `left_out` and the two-sided key lists hold their
+head, the first `min(count, cap)` in list order, where the other lists hold the
+largest. A summary's parameters are checked first. A full summary, which has no
+stamp, is then cut to the bounded shape on its JSON (`reduce_raw`): each cut
+reads only the scalar leaves it ranks or groups on, which the models also read
+strictly (`ReadNumber` and the rest), states each count as the length of the
+whole list, and leaves the entries it drops unread. A full summary that states a
+count already is refused. A stamped summary is validated as sent. Entries
+ordered by a framework rule (canonical, chronological) are chosen by magnitude
+(`capped`), ties to the earlier entry, and kept in list order; ranks are kept in
+rank order, the head of each block.
 
 A `compare` or `sum_of` with `on` gives its result in the paired form
 (`dfo_analysis_engine.engine.paired.PairedResult`), which `PairedFacts` reads in
@@ -266,7 +267,7 @@ class RankPartition(_Facts):
     """A partition of a rank block: its key and how many entries it ranks."""
 
     key: KeyPairs
-    count: int = Field(ge=0)
+    count: int = Field(ge=1)
 
 
 class RankBlock(_Facts):
@@ -297,8 +298,15 @@ class RankBlock(_Facts):
                 f"partition_count is {self.partition_count}, not the {len(self.partitions)} "
                 f"partitions shown and {self.omitted_partition_count} omitted"
             )
-        if sum(partition.count for partition in self.partitions) > self.count:
-            raise ValueError("the partitions shown hold more ranks than the block counts")
+        # Every partition holds a rank, so those omitted past the list hold one each at
+        # least, and with every omitted partition listed the counts are the block's.
+        listed = sum(partition.count for partition in (*self.partitions, *self.omitted_partitions))
+        unlisted = self.omitted_partition_count - len(self.omitted_partitions)
+        if listed + unlisted > self.count or (not unlisted and listed != self.count):
+            raise ValueError(
+                f"the partitions' counts ({listed}, and {unlisted} unlisted) do not make the "
+                f"block's {self.count}"
+            )
         return self
 
 
@@ -505,13 +513,22 @@ class _TwoSidedFacts(_BoundedFacts):
     denominator_pooled: tuple[PooledParties, ...] = ()
 
 
+class KeyShareCount(_Facts):
+    """A key a keyed share_of shows, and how many shares it has in the whole result."""
+
+    key: ReadKey
+    count: int = Field(ge=1)
+
+
 class ShareOfFacts(_TwoSidedFacts):
-    """Keyed, `period_shares` holds every share of the keys the digest shows; un-keyed,
-    the shares it shows, and `first_share` and `latest_share` the first and the
-    latest of all."""
+    """Keyed, `period_shares` holds every share of the keys the digest shows, and
+    `key_share_counts` states each of those keys with how many shares it has; un-keyed,
+    the shares it shows, `key_share_counts` is empty, and `first_share` and
+    `latest_share` are the first and the latest of all."""
 
     period_shares: tuple[PeriodShare, ...]
     period_share_count: int = Field(ge=0)
+    key_share_counts: tuple[KeyShareCount, ...]
     first_share: PeriodShare | None = None
     latest_share: PeriodShare | None = None
 
@@ -650,6 +667,8 @@ def _check_bounded(facts: _BoundedFacts) -> None:
     count, and the shares, quotients and ranks hold what their counts imply."""
     for name, count, cap in _CAPPED[type(facts)]:
         _check_held(name, getattr(facts, name), getattr(facts, count), cap)
+    if isinstance(facts, ShareOfFacts | QuotientOfFacts):
+        _check_one_sided(facts)
     if isinstance(facts, ShareOfFacts):
         _check_shares(facts)
     if isinstance(facts, QuotientOfFacts):
@@ -658,20 +677,61 @@ def _check_bounded(facts: _BoundedFacts) -> None:
         _check_ranks(facts)
 
 
+def _check_one_sided(facts: ShareOfFacts | QuotientOfFacts) -> None:
+    """Refuse a one-sided pair whose periods are empty or reach past what the other
+    side reports, since the digest names them as periods only one side reports."""
+    for name, pairs, other in (
+        ("numerator_only_periods", facts.numerator_only_periods, facts.denominator_periods),
+        ("denominator_only_periods", facts.denominator_only_periods, facts.numerator_periods),
+    ):
+        reported = set(other)
+        for _, periods in pairs:
+            if not periods or not reported.issuperset(periods):
+                raise ValueError(f"a pair of {name} holds periods the other side does not report")
+
+
 def _check_shares(facts: ShareOfFacts) -> None:
-    """Keyed, the shares hold every share of `min(key_count, LIST_CAP)` keys; un-keyed,
-    `min(period_share_count, LIST_CAP)` shares, the first and the latest beside them."""
+    """Keyed, the shares hold every share of `min(key_count, LIST_CAP)` keys, each key
+    as many as `key_share_counts` states; un-keyed, `min(period_share_count, LIST_CAP)`
+    shares, with the first and the latest of all beside them (`_check_first_latest`)."""
     shares = facts.period_shares
     if len(shares) > facts.period_share_count or facts.key_count > facts.period_share_count:
         raise ValueError("period_shares holds more shares or keys than period_share_count")
-    keys = {share.key for share in shares}
+    held: dict[KeyPairs, int] = {}
+    for share in shares:
+        held[share.key] = held.get(share.key, 0) + 1
     if any(share.key for share in shares):
-        _check_held("the keys of period_shares", tuple(keys), facts.key_count, LIST_CAP)
+        _check_held("the keys of period_shares", tuple(held), facts.key_count, LIST_CAP)
+        stated = {entry.key: entry.count for entry in facts.key_share_counts}
+        if len(stated) != len(facts.key_share_counts) or stated != held:
+            raise ValueError("a key period_shares shows holds other than its key_share_counts")
         return
+    if facts.key_share_counts:
+        raise ValueError("an un-keyed share_of states key_share_counts")
     _check_held("period_shares", shares, facts.period_share_count, LIST_CAP)
-    _check_held("the keys of period_shares", tuple(keys), facts.key_count, 1)
-    if shares and (facts.first_share is None or facts.latest_share is None):
+    _check_held("the keys of period_shares", tuple(held), facts.key_count, 1)
+    _check_first_latest(facts)
+
+
+def _check_first_latest(facts: ShareOfFacts) -> None:
+    """Refuse an un-keyed share_of's `first_share` and `latest_share` unless both are
+    stated when it holds shares and neither when it holds none, the first is no later
+    than any shown share and the latest no earlier, and each is the shown share of its
+    period when one is shown."""
+    first, latest = facts.first_share, facts.latest_share
+    if not facts.period_share_count:
+        if first is not None or latest is not None:
+            raise ValueError("a share_of of no shares states a first_share or latest_share")
+        return
+    if first is None or latest is None:
         raise ValueError("an un-keyed share_of states no first_share or latest_share")
+    periods = [share.time_period for share in facts.period_shares]
+    if not first.time_period <= min(periods) <= max(periods) <= latest.time_period:
+        raise ValueError("first_share is later, or latest_share earlier, than a shown share")
+    for end in (first, latest):
+        shown = [share for share in facts.period_shares if share.time_period == end.time_period]
+        if shown and shown != [end]:
+            raise ValueError(f"the share of {end.time_period} differs from the one shown")
 
 
 def _check_quotients(facts: QuotientOfFacts) -> None:
@@ -1006,11 +1066,18 @@ def _share_of_cut(result: Mapping[str, Any]) -> _Cut:
             largest[key] = max(largest.get(key, 0.0), abs(percent))
         shown = set(capped(list(largest), magnitude=largest.__getitem__))
         kept = [position for position, key in enumerate(keys) if key in shown]
-        return _merged(two_sided, counted, _Cut(kept={name: kept}))
+        counts: dict[KeyPairs, int] = {}
+        for key in keys:
+            if key in shown:
+                counts[key] = counts.get(key, 0) + 1
+        key_share_counts = [{"key": _key_json(key), "count": n} for key, n in counts.items()]
+        stated = _Cut(kept={name: kept}, stated={"key_share_counts": key_share_counts})
+        return _merged(two_sided, counted, stated)
     picked = {"first_share": (name, 0), "latest_share": (name, len(shares) - 1)} if shares else {}
     return _merged(
         two_sided,
         counted,
+        _Cut(stated={"key_share_counts": []}),
         _field_cut(result, name, "period_share_count", "percent"),
         _Cut(picked=picked),
     )
@@ -1177,7 +1244,13 @@ _BOUNDED_ONLY: Mapping[str, tuple[str, ...]] = {
     "growth": ("entity_growth_count",),
     "compare": ("period_comparison_count",),
     "sum_of": ("period_sum_count", "left_out_count"),
-    "share_of": (*_TWO_SIDED_STATED, "period_share_count", "first_share", "latest_share"),
+    "share_of": (
+        *_TWO_SIDED_STATED,
+        "period_share_count",
+        "key_share_counts",
+        "first_share",
+        "latest_share",
+    ),
     "quotient_of": (
         *_TWO_SIDED_STATED,
         "period_quotient_count",
