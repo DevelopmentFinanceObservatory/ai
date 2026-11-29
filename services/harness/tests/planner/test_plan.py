@@ -12,9 +12,9 @@ from pathlib import Path
 from typing import Any, get_args
 
 import pytest
-from common.hashed_fields import revision_content
 from compiler.sources import source_from_spec_block
 from data_mcp.search_tool import SearchSource
+from dfo_analysis_engine.hashed_fields import revision_content
 from harness.planner_adapter import _as_authored
 from planner.operations import (
     AggregateOperation,

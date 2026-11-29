@@ -31,9 +31,9 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import Any, Literal, NamedTuple
 
-from common.place_type import type_column
-from common.rolling import PopulationEmptyError, PopulationLevelColumnMissingError
-from common.unit_refs import PERCENT_UNIT
+from dfo_analysis_engine.place_type import type_column
+from dfo_analysis_engine.rolling import PopulationEmptyError, PopulationLevelColumnMissingError
+from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, normalize_role_keys
 from harness.surface import studio_surface
 from planner.operations import (

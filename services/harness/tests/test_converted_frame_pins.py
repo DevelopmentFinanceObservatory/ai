@@ -34,8 +34,8 @@ from common.materialisation import (
     MaterialisationTrace,
     set_store,
 )
-from common.unit_refs import PERCENT_UNIT
 from data_mcp.frame_materialisation import frame_from_parquet_bytes
+from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar import canonical_frame_bytes
 from dfo_frame_grammar.grammar import UnitRequest
 from fastmcp import Client

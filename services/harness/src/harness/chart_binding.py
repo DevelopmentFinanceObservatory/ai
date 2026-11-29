@@ -13,7 +13,13 @@ from typing import Any
 
 import pyarrow as pa
 from analysis_mcp.coordinates import coordinate_text
-from common.place_type import PARTY_ROLES, PLACE_LEVELS, kind_column, levels_of, type_column
+from dfo_analysis_engine.place_type import (
+    PARTY_ROLES,
+    PLACE_LEVELS,
+    kind_column,
+    levels_of,
+    type_column,
+)
 from dfo_frame_grammar import Frame, array_kernel, scalar_kernel, unit_cells, unit_codes
 from dfo_frame_grammar.grammar import (
     FACET_IDENTITY_COLUMNS,
@@ -625,7 +631,7 @@ def member_cells(frame: FrameColumns, dimension: str) -> dict[str, str]:
 
 def comparable_members(cells: Mapping[str, str], *, dimension: str) -> frozenset[str]:
     """The members of `dimension` that one ranking compares, from each member's
-    served kind or type cell (`common.place_type`): on a flow party role, the
+    served kind or type cell (`dfo_analysis_engine.place_type`): on a flow party role, the
     members of kind `party`, official and private alike, so a group total such
     as the G7, a whole-population total and an unallocated residual are left out; on a
     place role, the members at the level in `PLACE_LEVELS` most of them sit

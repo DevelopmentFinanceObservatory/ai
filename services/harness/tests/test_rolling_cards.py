@@ -985,10 +985,10 @@ async def test_a_card_that_narrows_nothing_is_written_on_a_frame_with_its_own_an
     """T joins S1 on A with S2 on B, both filters on one latest year over A and
     B, recorded as two flat populations: a direct caller's join, or one minted
     before a keyed join was counted as a pairing. T's tree now gives a pairing,
-    or none when its join leaves the keys to auto-detection. A card that
-    narrows no series is still written on T, which its anchor covers. One that
-    narrows them replays over the pairing, and is withheld when no pairing can
-    be stated."""
+    or, when its join leaves the keys to auto-detection, each side's population
+    flat. A card that narrows no series is still written on T, which its anchor
+    covers. One that narrows them replays over the pairing, or over the two
+    flat populations."""
     gni = "spec_" + "b" * 32
     await _other_datasets(scene, gni)
     both = [SPEC, gni]
@@ -1006,17 +1006,14 @@ async def test_a_card_that_narrows_nothing_is_written_on_a_frame_with_its_own_an
     assert drawn["frame_ref"] == joined.model_dump()
     assert replays.populations == []
     narrowing = _card(joined.model_dump(), select={"reporter": "dcid:FRA"})
-    if join_keys:
-        await _admit(cards, narrowing)
-        fra = {"spec_id": SPEC, "bindings": {"reporter": ["dcid:FRA"]}}
-        assert [list(call) for call in replays.populations] == [
-            [{"pair": [[fra], [{**fra, "spec_id": gni}]], "keys": {"reporter": "reporter"}}]
-        ]
-        return
-    with pytest.raises(CardWithheld) as withheld:
-        await _admit(cards, narrowing)
-    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
-    assert replays.populations == []
+    await _admit(cards, narrowing)
+    fra = {"spec_id": SPEC, "bindings": {"reporter": ["dcid:FRA"]}}
+    populations = (
+        [{"pair": [[fra], [{**fra, "spec_id": gni}]], "keys": {"reporter": "reporter"}}]
+        if join_keys
+        else [fra, {**fra, "spec_id": gni}]
+    )
+    assert [list(call) for call in replays.populations] == [populations]
 
 
 async def test_only_the_most_recently_used_replays_are_remembered(

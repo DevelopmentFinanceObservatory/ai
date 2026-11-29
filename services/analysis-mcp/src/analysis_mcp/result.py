@@ -27,9 +27,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from dfo_analysis_engine.artifact import Exclusion, Observation, Time
 from pydantic import BaseModel, ConfigDict, Field
-
-from analysis_mcp.artifact import Exclusion, Observation, Time
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

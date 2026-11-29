@@ -34,7 +34,7 @@ _WHOLE = "whole"
 _UNREADABLE = {"label": "Africa", "ref": "africa", "group_id": 7}
 # A named set stating no label, which names nothing a resubmit can post.
 _UNLABELLED = {"ref": "africa", "total": "DACAfricaTotal"}
-# A named set stating a class of party outside `common.place_type.PartyClass`: the
+# A named set stating a class of party outside `dfo_analysis_engine.place_type.PartyClass`: the
 # set does not read, but what a resubmit posts of it does.
 _UNKNOWN_CLASS = {"label": "Africa", "ref": "africa", "whole_of": ["sovereign_fund"]}
 _POSTED = {"label": "Africa", "ref": "africa"}

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from analysis_mcp.execution_identity import ExecutionIdentity
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
 
 
 def test_canonical_string_is_pipe_joined_in_field_order() -> None:

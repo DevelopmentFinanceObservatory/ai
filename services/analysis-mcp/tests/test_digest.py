@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 from analysis_mcp import digest as digest_module
-from analysis_mcp.artifact import Exclusion, Interval
 from analysis_mcp.digest import (
     _absent_clause,
     _format_number,
@@ -22,7 +21,6 @@ from analysis_mcp.digest import (
     render_rank_digest,
     render_share_of_digest,
 )
-from analysis_mcp.execution_identity import ExecutionIdentity
 from analysis_mcp.summary import (
     LIST_CAP,
     AggregateFacts,
@@ -43,6 +41,8 @@ from analysis_mcp.summary import (
     ShareOfFacts,
 )
 from common.echoed_text import escape_control_chars, truncate_value
+from dfo_analysis_engine.artifact import Exclusion, Interval
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_frame_grammar import Frame
 from digest_corpus import quotient_of_result, share_of_result
 from digest_facts import computed, facts
@@ -1514,7 +1514,7 @@ def test_absent_clause_says_every_period_is_present_when_contiguous() -> None:
 def test_exclusions_block_hides_entity_and_period_reasons_but_shows_others() -> None:
     """`entity_not_selected` and `period_unmatched` are recorded for the
     trace and `structuredContent`, never for this block -- see
-    `analysis_mcp.artifact`'s own module docstring for why. A reason this
+    `dfo_analysis_engine.artifact`'s own module docstring for why. A reason this
     block does render (`unit_unbound`) must still appear."""
     digest = render_aggregate_digest(
         group_by=("reporter",),

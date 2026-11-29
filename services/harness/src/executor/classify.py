@@ -180,6 +180,9 @@ TRANSIENT_CODES = frozenset(
         "operation_still_processing",
         # dfo-apis: the request did not complete before its deadline.
         "timeout",
+        # dfo-apis: the caller already has its share of analysis requests in
+        # flight on the instance that answered; one of them ending frees a place.
+        "caller_over_share",
     }
 )
 
@@ -287,6 +290,9 @@ STOP_CODES = frozenset(
         "rate_coverage_gap",
         "recipe_not_declared",
         "role_signature_incompatible",
+        # A filter value on a breakdown column is a label naming several codes
+        # of its axis. Filtering on one code instead is a different plan.
+        "breakdown_label_ambiguous",
     }
 )
 

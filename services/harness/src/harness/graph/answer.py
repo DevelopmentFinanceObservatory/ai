@@ -23,12 +23,12 @@ from typing import Any, NamedTuple
 from common.held_note import held_lines, period_year
 from common.materialisation import FrameRef
 from common.period_note import period_note
-from common.place_type import FLOW_ROLE_COLUMNS, enrichment_role
-from common.rolling import flat_populations
 from compiler.evidence import series_rank
 from compiler.frame_columns import FRAME_PARAMETER
 from compiler.sources import MembersAnswer, members_reading, total_reading
 from compiler.surface import ToolSurface
+from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS, enrichment_role
+from dfo_analysis_engine.rolling import flat_populations
 from executor.artifacts import declared_shape, parse_manifest
 from executor.ledger import RunLedger, store_faults
 from executor.outcomes import (
@@ -785,7 +785,7 @@ def _members_answer(
 def _group_column(group: ResolvedGroup, role_keys: Sequence[str] | None) -> str | None:
     """The column of a retrieval frame carrying `role_keys` that `group` sits on.
 
-    A flow side's column (`common.place_type.FLOW_ROLE_COLUMNS`), and on any
+    A flow side's column (`dfo_analysis_engine.place_type.FLOW_ROLE_COLUMNS`), and on any
     other role the frame's one role column besides its type and kind
     columns. `None` when the frame's role keys are unknown, or it carries
     no such column or several.

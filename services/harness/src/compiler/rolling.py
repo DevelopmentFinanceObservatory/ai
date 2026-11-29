@@ -29,7 +29,7 @@ literals rewritten from the period, and the key. `rolling_bounds` lists those
 literals.
 
 `step_populations` builds each group's population from the arguments the
-compiler wrote (`common.rolling.anchor_populations`): one entry for each chain
+compiler wrote (`dfo_analysis_engine.rolling.anchor_populations`): one entry for each chain
 from a terminal step down to a retrieval that passes through a rolling step,
 narrowed by the filters and entity bindings on the way and by the entities the
 retrieval's requirement names. Every rolling step of one group carries the same
@@ -45,7 +45,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from common.rolling import anchor_populations, canonical_populations
+from dfo_analysis_engine.rolling import anchor_populations, canonical_populations
 from dfo_frame_grammar import ANCHOR_RULE, shift_period
 from planner.plan import anchored_over, reached, rolling_groups
 from planner.records import RelativePeriod, RollingWindow
@@ -183,9 +183,9 @@ def step_populations(
             frame parameter is left out.
 
     Raises:
-        common.rolling.PopulationEmptyError: The bindings on one chain keep no
+        dfo_analysis_engine.rolling.PopulationEmptyError: The bindings on one chain keep no
             series of a retrieval.
-        common.rolling.PopulationLevelColumnMissingError: A place-level filter
+        dfo_analysis_engine.rolling.PopulationLevelColumnMissingError: A place-level filter
             reads a retrieval that carries no place types.
     """
     index = {step_id: position for position, step_id in enumerate(roots)}

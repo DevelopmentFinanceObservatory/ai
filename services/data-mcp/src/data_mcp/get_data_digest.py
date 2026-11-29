@@ -44,8 +44,8 @@ from common.held_back import reached_held_back, served_window
 from common.held_note import held_lines, include_hint
 from common.materialisation import FrameRef
 from common.period_note import period_note
-from common.place_type import WHOLE_SIDE_POPULATIONS
 from common.price_basis import price_basis_reading
+from dfo_analysis_engine.place_type import WHOLE_SIDE_POPULATIONS
 from dfo_frame_grammar import FrameError
 from dfo_frame_grammar.grammar import unit_request_from_json
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from common.rolling import ANCHOR_KEY_PATTERN
+from dfo_analysis_engine.rolling import ANCHOR_KEY_PATTERN
 from fastmcp.tools import ToolResult
 from pydantic import Field
 

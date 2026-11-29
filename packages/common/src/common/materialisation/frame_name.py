@@ -19,7 +19,7 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.mint_record import normal_groupby
 
 # The bare tokens apis expands to a `{column}_{token}` column for every party column a flow
-# table has: the party's kind, class and whole-population mark (`common.place_type`).
+# table has: the party's kind, class and whole-population mark (`dfo_analysis_engine.place_type`).
 KIND_COLUMNS: tuple[str, ...] = ("party_kind", "party_class", "party_whole")
 
 # The mint option that asks apis for a flow frame without the group totals of the

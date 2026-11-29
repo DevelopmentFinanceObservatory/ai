@@ -10,7 +10,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from analysis_mcp.artifact import Exclusion
 from analysis_mcp.digest import (
     render_aggregate_digest,
     render_compare_digest,
@@ -22,7 +21,6 @@ from analysis_mcp.digest import (
     render_share_of_digest,
     render_sum_of_digest,
 )
-from analysis_mcp.execution_identity import ExecutionIdentity
 from analysis_mcp.summary import (
     AggregateFacts,
     CompareFacts,
@@ -44,6 +42,8 @@ from analysis_mcp.summary import (
     SumOfFacts,
     ZeroDenominatorCell,
 )
+from dfo_analysis_engine.artifact import Exclusion
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
 from digest_facts import facts

@@ -35,12 +35,12 @@ from typing import Any
 
 from common.breakdown_labels import NO_LABELS, Cell, CellLabels
 from common.echoed_text import MAX_LABEL_CHARS, escape_control_chars, truncate_value
-from common.time_grain import span_label
-from common.unit_refs import PERCENT_UNIT
+from dfo_analysis_engine.artifact import Exclusion, Interval, Time
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
+from dfo_analysis_engine.time_grain import span_label
+from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.grammar import UnitCell
 
-from analysis_mcp.artifact import Exclusion, Interval, Time
-from analysis_mcp.execution_identity import ExecutionIdentity
 from analysis_mcp.result import StatVarsSummed
 from analysis_mcp.summary import (
     LIST_CAP,
