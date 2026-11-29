@@ -659,7 +659,7 @@ async def _gcs_store_holding(rows: int, *, record_rows: bool) -> GcsMaterialisat
     return store
 
 
-async def _materialise_held() -> MaterialisationOutcome:
+async def _materialise_held(*, read_table_facts: bool = False) -> MaterialisationOutcome:
     """`materialise_and_register` for the manifest's pair under the lowered ceiling and
     budget, failing on any upstream call."""
     set_row_budget(RowBudget(max_rows=2 * _LOWERED_MAX_FRAME_ROWS))
@@ -678,6 +678,7 @@ async def _materialise_held() -> MaterialisationOutcome:
             ),
             writer="tester",
             transport=httpx2.MockTransport(unreachable),
+            read_table_facts=read_table_facts,
         )
 
 
@@ -706,7 +707,7 @@ async def test_a_cache_hit_reads_the_frame_cells_under_its_row_claim(
 
     monkeypatch.setattr(frame_materialisation, "table_facts", recording)
 
-    outcome = await _materialise_held()
+    outcome = await _materialise_held(read_table_facts=True)
 
     assert (outcome.status, outcome.attempts) == ("registered", 0)
     assert in_flight == [3]
@@ -714,6 +715,21 @@ async def test_a_cache_hit_reads_the_frame_cells_under_its_row_claim(
     assert outcome.table_facts is not None
     held = [*vars(outcome).values(), *vars(outcome.table_facts).values()]
     assert not any(isinstance(value, (pa.Table, Frame)) for value in held)
+
+
+async def test_a_read_that_renders_no_line_reads_no_table_facts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    set_frame_store(await _gcs_store_holding(3, record_rows=True))
+
+    def unasked(table: pa.Table) -> frame_materialisation.TableFacts:
+        raise AssertionError("only a caller rendering a Next line reads the facts")
+
+    monkeypatch.setattr(frame_materialisation, "table_facts", unasked)
+
+    outcome = await _materialise_held()
+
+    assert (outcome.status, outcome.table_facts) == ("registered", None)
 
 
 async def test_a_cache_hit_with_no_recorded_row_count_over_the_ceiling_refuses_without_decoding(

@@ -21,7 +21,9 @@ from common.logging import JSON_FIELDS
 from common.materialisation import FrameRef
 from common.next_moves import (
     GOAL_MAX_CHARS,
+    JEV_KEEPALIVE_S,
     JEV_MIN_WAIT_S,
+    JEV_MODEL,
     JEV_TIMEOUT_S,
     JEV_URL,
     NEXT_LINE_LOG,
@@ -84,6 +86,7 @@ FLOW = FrameFacts(
     roles=(DONORS, ONE_RECIPIENT),
     first_year="2015",
     last_year="2022",
+    period_count=8,
     **MEASURED,
 )
 # Every cell of 30 donors by 12 recipients by the 8 years 2015 to 2022.
@@ -114,7 +117,7 @@ def verbs(facts: FrameFacts) -> list[str]:
             id="many-donors-many-years",
         ),
         pytest.param(
-            replace(FLOW, first_year="2022"),
+            replace(FLOW, first_year="2022", period_count=1),
             ["rank()", "aggregate", "compare", "share_of", "filter", "write_component"],
             id="one-year-no-growth",
         ),
@@ -123,8 +126,15 @@ def verbs(facts: FrameFacts) -> list[str]:
             ["growth()", "aggregate", "compare", "share_of", "filter", "write_component"],
             id="one-series-no-rank",
         ),
+        # 2023 and 2024 are partial, so only 2022 is a complete year: no growth, yet the
+        # three periods still aggregate and compare.
         pytest.param(
-            replace(FLOW, roles=(ONE_RECIPIENT,), first_year="2022"),
+            replace(FLOW, roles=(ONE_RECIPIENT,), first_year="2022", period_count=3),
+            ["aggregate", "compare", "share_of", "filter", "write_component"],
+            id="incomplete-periods-compare-but-do-not-grow",
+        ),
+        pytest.param(
+            replace(FLOW, roles=(ONE_RECIPIENT,), first_year="2022", period_count=1),
             ["share_of", "filter", "write_component"],
             id="one-value-no-compare",
         ),
@@ -142,6 +152,39 @@ def verbs(facts: FrameFacts) -> list[str]:
             replace(FLOW, roles=(replace(DONORS, mixed_place_levels=None), ONE_RECIPIENT)),
             ["growth()", "aggregate", "compare", "filter", "write_component"],
             id="unknown-levels-block-like-mixed",
+        ),
+        # The engine refuses an aggregate pooling a mixed role (`pooled_roles`). One year
+        # leaves nothing to aggregate across but that role.
+        pytest.param(
+            replace(
+                FLOW,
+                roles=(replace(DONORS, mixed_place_levels=True), ONE_RECIPIENT),
+                first_year="2022",
+                period_count=1,
+            ),
+            ["compare", "filter", "write_component"],
+            id="mixed-levels-in-one-year-block-aggregate",
+        ),
+        pytest.param(
+            replace(
+                FLOW,
+                roles=(replace(DONORS, mixed_place_levels=None), ONE_RECIPIENT),
+                first_year="2022",
+                period_count=1,
+            ),
+            ["compare", "filter", "write_component"],
+            id="unknown-levels-in-one-year-block-aggregate",
+        ),
+        pytest.param(
+            replace(
+                FLOW,
+                roles=(DONORS, replace(RECIPIENTS, mixed_place_levels=True)),
+                rows=30 * 12,
+                first_year="2022",
+                period_count=1,
+            ),
+            ["aggregate", "compare", "filter", "write_component"],
+            id="one-year-aggregates-across-the-role-that-passes",
         ),
         pytest.param(
             replace(FLOW, roles=(DONORS, replace(ONE_RECIPIENT, mixed_place_levels=None))),
@@ -281,7 +324,7 @@ def test_each_complete_call_renders_sendable_arguments() -> None:
     "facts",
     [
         pytest.param(FLOW, id="many-years"),
-        pytest.param(replace(FLOW, first_year="2022"), id="one-year"),
+        pytest.param(replace(FLOW, first_year="2022", period_count=1), id="one-year"),
         pytest.param(replace(FLOW, roles=(DONORS, RECIPIENTS)), id="two-plural-roles"),
         pytest.param(replace(FLOW, roles=(ONE_RECIPIENT,)), id="one-series"),
         pytest.param(replace(FLOW, frame_ref=OPS), id="derived-frame"),
@@ -311,6 +354,7 @@ def test_per_capita_over_three_countries_and_four_years_sums_nothing(
         roles=(countries, *extra_roles),
         first_year="2020",
         last_year="2023",
+        period_count=4,
     )
 
     moves = valid_moves(facts)
@@ -444,7 +488,8 @@ async def test_jev_order_replaces_tier_one(caplog: pytest.LogCaptureFixture) -> 
     assert fields["goal_chars"] == len(goal.strip())
     assert fields["jev_ms"] is not None
     assert fields["top_score"] == 0.9
-    assert request["model"] == "jev-1.14.0"
+    assert fields["connect_ms"] is None
+    assert request["model"] == JEV_MODEL
     assert "Kenya" not in json.dumps(fields) + record.getMessage()
 
 
@@ -631,6 +676,39 @@ def test_every_guarding_fact_must_be_stated(fact: str) -> None:
         cast(Any, FrameFacts)(frame_ref=SPEC, rows=1, **stated)
 
 
+async def test_the_jev_line_logs_the_time_spent_connecting(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def connecting(request: httpx2.Request) -> httpx2.Response:
+        trace = request.extensions["trace"]
+        await trace("connection.connect_tcp.started", {})
+        await asyncio.sleep(0.02)
+        await trace("connection.start_tls.complete", {})
+        return scored({})(json.loads(request.content))
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(connecting))
+    with caplog.at_level(logging.INFO, logger="common.next_moves"):
+        await next_line(
+            MOVES, goal="top donors", body=BODY, tool="rank", client=client, settings=KEY
+        )
+
+    [record] = [r for r in caplog.records if r.getMessage() == NEXT_LINE_LOG]
+    connect_ms = getattr(record, JSON_FIELDS)["connect_ms"]
+    assert connect_ms is not None
+    assert connect_ms >= 20
+
+
+async def test_the_shared_client_keeps_idle_connections_and_closes() -> None:
+    client = next_moves._shared_client()
+    assert client._transport._pool._keepalive_expiry == JEV_KEEPALIVE_S
+
+    await next_moves.aclose_jev_client()
+
+    assert client.is_closed
+    assert next_moves._shared_client() is not client
+    await next_moves.aclose_jev_client()
+
+
 def test_a_closed_loop_lets_its_client_go() -> None:
     def in_its_own_loop() -> None:
         async def touch() -> None:
@@ -660,6 +738,7 @@ def test_the_longest_line_fits_the_budget() -> None:
         roles=roles,
         first_year="2015",
         last_year="2022",
+        period_count=8,
         **MEASURED,
     )
     shares = replace(measured, frame_ref=OPS, dimensionless=True)

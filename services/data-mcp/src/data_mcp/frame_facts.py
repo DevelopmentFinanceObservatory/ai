@@ -3,7 +3,7 @@
 Only complete figures count, and a fact no complete source states stays unknown
 (`None`), so the moves it guards drop out of the line.
 
-The role counts and the years come from the manifest's `coverage`
+The role counts, the period count and the years come from the manifest's `coverage`
 (`CoverageModel.dimensions`, `window`, `held_back`), which count the whole frame. The
 years are the digest's served window (`common.held_back.served_window`) less its partial
 and projected years, and are known only for a frame of calendar years. The units come
@@ -83,6 +83,7 @@ def frame_facts(
         roles=roles,
         first_year=first_year,
         last_year=last_year,
+        period_count=_period_count(manifest, calendar_years=table_facts.calendar_years),
         unit_count=None if units is None else len({json.dumps(u, sort_keys=True) for u in units}),
         stat_var_count=stat_var_count,
         # A minted frame's unit cells are graph refs, since the mint decodes no composed
@@ -121,6 +122,16 @@ def _years(manifest: Manifest, *, calendar_years: bool) -> tuple[str | None, str
     if last < start:
         return None, None
     return str(start), str(last)
+
+
+def _period_count(manifest: Manifest, *, calendar_years: bool) -> int | None:
+    """How many periods the frame holds: the coverage's count of years for a frame of
+    calendar years. A frame of a finer grain holds more periods than years, so its count
+    stands as a lower bound only when it is above one, and is otherwise unknown."""
+    counted = next((d.count for d in manifest.coverage.dimensions if d.label == _YEARS), None)
+    if counted is None or calendar_years or counted > 1:
+        return counted
+    return None
 
 
 def _incomplete_starts(entries: Sequence[IncompleteAfter]) -> list[int] | None:

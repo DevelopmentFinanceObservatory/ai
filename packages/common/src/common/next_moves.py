@@ -57,6 +57,8 @@ NEXT_LINE_PREFIX = "Next: "
 # The message of the one log line `next_line` writes per call.
 NEXT_LINE_LOG = "next_line"
 
+# How `get_data` and every frame-producing verb describe their `goal` parameter.
+GOAL_DESCRIPTION = "What the user wants to find out."
 # A goal longer than this is cut to it before Jev reads it.
 GOAL_MAX_CHARS = 300
 JEV_TIMEOUT_S = 0.4
@@ -64,6 +66,9 @@ JEV_TIMEOUT_S = 0.4
 # shorter than this mostly ends in a timeout, and the line skips Jev.
 JEV_MIN_WAIT_S = 0.2
 JEV_URL = "https://api.typesafe.ai/v1/systemone"
+# How long an idle connection to Jev stays open. Public traffic can leave minutes between
+# calls, and a new connection's TCP and TLS handshakes spend much of `JEV_TIMEOUT_S`.
+JEV_KEEPALIVE_S = 120.0
 # A pinned version, so a Jev release does not change the order a line takes.
 JEV_MODEL = "jev-1.14.0"
 _USER_AGENT = "dfo-ai-next-moves/1"
@@ -149,10 +154,14 @@ class FrameFacts:
         rows: The frame's row count. A frame of no rows admits no move.
         roles: Every role column of the frame, in the frame's column order. The first
             with more than one value is the one `rank` ranks.
-        first_year: The earliest calendar year the rows hold, as four digits. `None`
-            when the rows carry spans (an aggregate, growth or collapsed rank result),
-            a finer grain, or an unknown period.
-        last_year: The latest calendar year, under the same rule as `first_year`.
+        first_year: The earliest calendar year the rows hold, as four digits, which a
+            `growth` call starts in. `None` when the rows carry spans, a finer grain, or
+            an unknown period.
+        last_year: The latest calendar year the rows hold that its source has finished
+            reporting and has not projected, which a `rank` or `growth` call ends in.
+            `None` when unknown, under the same rule as `first_year`.
+        period_count: How many distinct periods the rows hold, complete or not, or a
+            lower bound on it above one. `None` when unknown.
         unit_count: How many distinct units the values carry.
         stat_var_count: How many distinct StatVars the rows carry.
         composed_unit: Whether the values carry a composed unit, as a quotient result
@@ -173,6 +182,7 @@ class FrameFacts:
     roles: tuple[RoleFacts, ...] = ()
     first_year: str | None = None
     last_year: str | None = None
+    period_count: int | None
     unit_count: int | None
     stat_var_count: int | None
     composed_unit: bool | None
@@ -209,11 +219,14 @@ class Move:
 def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     """The moves the verb layer runs on the frame `facts` describe, in tier-one order.
 
-    Validity: `rank` needs a role with more than one value,
-    `aggregate` a role with more than one value or a frame of more than one period,
-    `growth` more than one year, `compare` either; `filter`,
+    Validity: `rank` needs a role with more than one value and a `last_year`,
+    `aggregate` a role with more than one value whose places are known to sit at one
+    level, or more than one period, `growth` a `first_year` before its `last_year`,
+    `compare` a role with more than one value or more than one period; `filter`,
     `share_of` and `write_component` need only rows. On top of that the verb-layer
-    refusals apply: mixed place levels block `rank` and `share_of`; a composed unit
+    refusals apply: mixed place levels block `rank` and `share_of`, and an `aggregate`
+    across the role, since the engine refuses one that pools it (`pooled_roles`) and
+    passes one grouped by it; a composed unit
     blocks the sums (`rank`, `aggregate`) and `share_of`; rank positions block `rank`,
     `aggregate` and `share_of`, and `growth` runs on them as `change="absolute"`; more
     than one unit blocks `rank`, `growth`, `aggregate` and `share_of`, and so do more
@@ -234,7 +247,9 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     plural = [role for role in facts.roles if role.count is not None and role.count > 1]
     counts_known = all(role.count is not None for role in facts.roles)
     first, last = _year(facts.first_year), _year(facts.last_year)
-    multi_period = first is not None and last is not None and first < last
+    multi_year = first is not None and last is not None and first < last
+    # Periods to aggregate or compare across, whether or not their source finished them.
+    multi_period = facts.period_count is not None and facts.period_count > 1
     # One measure in one unit: what summing or comparing values across rows needs.
     one_unit = facts.unit_count == 1 and facts.stat_var_count == 1 and facts.facets_uniform is True
     # One place alone passes whatever its level, so a role of one value never mixes.
@@ -262,7 +277,7 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
                 },
             )
         )
-    if multi_period and one_unit and counts_known:
+    if multi_year and one_unit and counts_known:
         arguments: dict[str, object] = {
             "frame_ref": ref,
             "window_start": first,
@@ -275,7 +290,10 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
         complete.append(Move("growth", arguments))
     # An aggregate is only named. Its sum would add rows across entities or periods, and
     # the facts do not say the measure adds up.
-    if (plural or multi_period) and summable and not shares:
+    # An aggregate grouped by every role that may mix sums across the rest, or across
+    # periods, so it needs one of those to sum across.
+    poolable = [role for role in plural if role.mixed_place_levels is False]
+    if (poolable or multi_period) and summable and not shares:
         named["aggregate"] = Move("aggregate")
     named[_CHART] = Move(_CHART)
     if plural or multi_period:
@@ -323,8 +341,9 @@ async def next_line(
 
     Every Jev failure gives `tier_one_line(moves)`. Writes one `NEXT_LINE_LOG` line
     with `tool`, whether a goal came and its length, the tier that rendered, the
-    reason when that was tier one, Jev's latency, and on tier two the highest score
-    Jev gave a move.
+    reason when that was tier one, Jev's latency, the part of it spent opening a
+    connection (`connect_ms`, `None` when the call reused one), and on tier two the
+    highest score Jev gave a move.
 
     Args:
         moves: `valid_moves`' answer for the frame.
@@ -348,6 +367,7 @@ async def next_line(
     status: int | None = None
     jev_ms: float | None = None
     top_score: float | None = None
+    connect = _ConnectTimer()
     ordered: Sequence[Move] = moves
     if question is None:
         fallback = "no_goal"
@@ -367,6 +387,7 @@ async def next_line(
                     request=jev_request(moves, question=question, body=body),
                     verbs=[move.verb for move in moves],
                     timeout_s=wait_s,
+                    connect=connect,
                 )
         except (TimeoutError, httpx2.TimeoutException):
             fallback = "timeout"
@@ -390,6 +411,7 @@ async def next_line(
         "tier": 1 if fallback else 2,
         "fallback": fallback,
         "jev_ms": jev_ms,
+        "connect_ms": connect.ms(),
         "moves": len(moves),
         "top_score": top_score,
     }
@@ -438,6 +460,29 @@ def _jev_wait_s(timeout_s: float, deadline: CallDeadline | None) -> float | None
     return min(timeout_s, remaining) if remaining >= JEV_MIN_WAIT_S else None
 
 
+class _ConnectTimer:
+    """How long a request spent opening its connection, read from httpcore's trace
+    events: from `connect_tcp` starting to the TLS handshake, or the TCP connect
+    without one, completing. A request that reused a connection sends neither."""
+
+    def __init__(self) -> None:
+        self._started: float | None = None
+        self._ended: float | None = None
+
+    async def trace(self, event: str, _info: Mapping[str, object]) -> None:
+        if event == "connection.connect_tcp.started":
+            self._started = time.monotonic()
+        elif event in ("connection.connect_tcp.complete", "connection.start_tls.complete"):
+            self._ended = time.monotonic()
+
+    def ms(self) -> float | None:
+        """The connect time in milliseconds, up to now for one still open, or `None`
+        when no connection was opened."""
+        if self._started is None:
+            return None
+        return round(((self._ended or time.monotonic()) - self._started) * 1000, 1)
+
+
 class _MalformedAnswerError(Exception):
     """Jev answered without a score for every move."""
 
@@ -449,12 +494,14 @@ async def _jev_scores(
     request: dict[str, object],
     verbs: Sequence[str],
     timeout_s: float,
+    connect: _ConnectTimer,
 ) -> dict[str, float]:
     response = await client.post(
         JEV_URL,
         json=request,
         headers={"Authorization": f"Bearer {key}", "User-Agent": _USER_AGENT},
         timeout=timeout_s,
+        extensions={"trace": connect.trace},
     )
     response.raise_for_status()
     try:
@@ -474,11 +521,22 @@ _clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx2.AsyncClien
 
 
 def _shared_client() -> httpx2.AsyncClient:
-    """One client per event loop, so calls reuse its connections to Jev."""
+    """One client per event loop, so calls reuse its connections to Jev for
+    `JEV_KEEPALIVE_S`."""
     loop = asyncio.get_running_loop()
     if (client := _clients.get(loop)) is None:
-        client = _clients[loop] = httpx2.AsyncClient()
+        client = _clients[loop] = httpx2.AsyncClient(
+            limits=httpx2.Limits(keepalive_expiry=JEV_KEEPALIVE_S)
+        )
     return client
+
+
+async def aclose_jev_client() -> None:
+    """Close the running event loop's Jev client, if it made one. A server's lifespan
+    calls it on shutdown; a later call makes a new client."""
+    client = _clients.pop(asyncio.get_running_loop(), None)
+    if client is not None:
+        await client.aclose()
 
 
 def _year(value: str | None) -> str | None:

@@ -41,6 +41,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Annotated, Any
 
 from common.materialisation import AnchorRecord, FrameRef, get_store
+from common.next_moves import GOAL_DESCRIPTION
 from dfo_analysis_engine.place_type import (
     PARTY_ROLES,
     TYPED_ROLES,
@@ -168,7 +169,7 @@ def _held_newest(arguments: Arguments) -> dict[str, Any]:
 
 
 # What the caller wants to find out. It orders the `Next:` line and changes nothing else.
-_GOAL = Annotated[str | None, Field(default=None, description="What the user wants to find out.")]
+_GOAL = Annotated[str | None, Field(default=None, description=GOAL_DESCRIPTION)]
 
 # Whether a frame the runner no longer holds is rebuilt and the call sent again
 # (`tool_pipeline.run_on_runner`). The public server forces it on

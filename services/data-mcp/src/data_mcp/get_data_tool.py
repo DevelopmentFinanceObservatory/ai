@@ -34,7 +34,7 @@ from common.breakdown_labels import NODES_READ_TIMEOUT_S, CellLabels, label_cell
 from common.call_limit import CallDeadline, Clock
 from common.caller import current_writer
 from common.materialisation import FrameRef, MintRecord
-from common.next_moves import jev_settings, next_line, valid_moves
+from common.next_moves import GOAL_DESCRIPTION, jev_settings, next_line, valid_moves
 from common.refusal import render_validation_errors_without_input
 from fastmcp import Context
 from fastmcp.exceptions import ResourceError
@@ -1011,6 +1011,7 @@ async def _finish_mint_response(
         scope=scope,
         deadline=deadline,
         kinds_asked=asked_for_kinds,
+        read_table_facts=True,
     )
     if outcome.status == "refused":
         assert outcome.refusal is not None
@@ -1123,10 +1124,14 @@ async def _next_line(
 
     The line is advice on a call that already succeeded, so a fault while building the
     frame's facts or moves gives no line and one warning, and the call answers as it
-    would without one. The caller asks only for a registered outcome: a degraded one's
-    frame is not held, so every verb would refuse `frame_not_held`."""
+    would without one. An outcome without `TableFacts` gives no line: their read
+    failed and logged `frame_materialisation.NEXT_LINE_FACTS_FAILED`. The caller asks
+    only for a registered outcome: a degraded one's frame is not held, so every verb
+    would refuse `frame_not_held`."""
+    if outcome.table_facts is None:
+        return None
     try:
-        assert outcome.table_facts is not None and outcome.role_keys is not None
+        assert outcome.role_keys is not None
         facts = frame_facts(
             manifest=manifest,
             frame_ref=frame_ref,
@@ -1890,9 +1895,7 @@ async def get_data(
             ),
         ),
     ] = None,
-    goal: Annotated[
-        str | None, Field(default=None, description="What the user wants to find out.")
-    ] = None,
+    goal: Annotated[str | None, Field(default=None, description=GOAL_DESCRIPTION)] = None,
     *,
     ctx: Context,
 ) -> ToolResult:

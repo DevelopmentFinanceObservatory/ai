@@ -4,7 +4,6 @@ states whole."""
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 from pathlib import Path
 from typing import Any, get_args
 
@@ -172,7 +171,7 @@ CASES = {
         ),
         ["compare", "filter", "write_component"],
     ),
-    "per-period rank gives absolute growth only": (
+    "per-period rank offers no growth": (
         _summary(
             "rank",
             _rank(
@@ -183,7 +182,7 @@ CASES = {
             rows=4,
             role_keys=("donor",),
         ),
-        ["growth", "compare", "filter", "write_component"],
+        ["compare", "filter", "write_component"],
     ),
     "collapsing rank over a span gives no growth and no rank": (
         _summary(
@@ -199,7 +198,7 @@ CASES = {
         ),
         ["aggregate", "compare", "share_of", "filter", "write_component"],
     ),
-    "rank over one year offers rank on that year": (
+    "rank over one year offers no rank": (
         _summary(
             "rank",
             _rank(
@@ -210,10 +209,11 @@ CASES = {
             rows=2,
             role_keys=("donor",),
         ),
-        ["rank", "aggregate", "compare", "share_of", "filter", "write_component"],
+        ["aggregate", "compare", "share_of", "filter", "write_component"],
     ),
-    # The engine refuses `place_levels_mixed` on two parties without their kind column.
-    "donors without a kind column offer no rank or share_of": (
+    # The engine refuses `place_levels_mixed` on two parties without their kind column,
+    # and so an aggregate across them; one year leaves nothing else to aggregate across.
+    "donors without a kind column offer no aggregate or share_of": (
         _summary(
             "rank",
             _rank(
@@ -230,9 +230,9 @@ CASES = {
             rows=2,
             role_keys=("financingProvider",),
         ),
-        ["aggregate", "compare", "filter", "write_component"],
+        ["compare", "filter", "write_component"],
     ),
-    "donors with a kind column offer no rank or share_of": (
+    "donors with a kind column of unread cells offer no aggregate or share_of": (
         _summary(
             "rank",
             _rank(
@@ -252,9 +252,9 @@ CASES = {
             rows=2,
             role_keys=("financingProvider", "financingProvider_party_kind"),
         ),
-        ["aggregate", "compare", "filter", "write_component"],
+        ["compare", "filter", "write_component"],
     ),
-    "aggregate by time offers growth over its years": (
+    "aggregate by time offers no growth over its years": (
         _summary(
             "aggregate",
             _aggregate(_donors(["a", "b"], ["2020", "2021"])),
@@ -262,7 +262,7 @@ CASES = {
             role_keys=("donor",),
             parameters={"aggregation": "sum", "group_by": ["donor", "time_period"]},
         ),
-        ["rank", "growth", "aggregate", "compare", "share_of", "filter", "write_component"],
+        ["aggregate", "compare", "share_of", "filter", "write_component"],
     ),
     "aggregate under one label names no year": (
         _summary(
@@ -400,14 +400,19 @@ def test_each_verbs_result_frame_admits_the_moves_its_facts_settle(
     assert [move.verb for move in valid_moves(output_shape(summary))] == verbs
 
 
-def test_a_per_period_rank_grows_by_absolute_change() -> None:
-    summary, _ = CASES["per-period rank gives absolute growth only"]
-    facts = replace(output_shape(summary), facets_uniform=True)
-    assert facts.ordinal is True
-    [growth] = [move for move in valid_moves(facts) if move.verb == "growth"]
-    assert growth.arguments is not None
-    assert growth.arguments["change"] == "absolute"
-    assert (growth.arguments["window_start"], growth.arguments["window_end"]) == ("2020", "2021")
+@pytest.mark.parametrize(("summary", "verbs"), CASES.values(), ids=CASES.keys())
+def test_no_result_ends_a_call_in_a_year_it_cannot_vouch_for(
+    summary: VerbSummary, verbs: list[str]
+) -> None:
+    # A summary states no held-back run or partial period, so no year is known complete.
+    facts = output_shape(summary)
+    assert (facts.first_year, facts.last_year) == (None, None)
+    assert not [move for move in valid_moves(facts) if move.complete]
+
+
+def test_a_per_period_result_counts_its_periods() -> None:
+    summary, _ = CASES["aggregate by time offers no growth over its years"]
+    assert output_shape(summary).period_count == 2
 
 
 def test_a_limited_per_period_rank_keeps_measured_values() -> None:
@@ -426,17 +431,10 @@ def test_every_result_facts_class_has_an_output_shape(facts: type) -> None:
     assert facts in _SHAPES
 
 
-def test_a_rank_result_offers_a_complete_call() -> None:
-    summary, _ = CASES["rank over one year offers rank on that year"]
-    moves = valid_moves(output_shape(summary))
-    assert moves[0].verb == "rank"
-    assert moves[0].complete
-
-
 def test_share_and_ratio_results_are_dimensionless() -> None:
     share, _ = CASES["share_of over years offers growth and no sums"]
     growth, _ = CASES["relative growth gives no growth, rank or sums"]
-    aggregate, _ = CASES["aggregate by time offers growth over its years"]
+    aggregate, _ = CASES["aggregate by time offers no growth over its years"]
     assert output_shape(share).dimensionless is True
     assert output_shape(growth).dimensionless is True  # a relative rate
     assert output_shape(aggregate).dimensionless is False

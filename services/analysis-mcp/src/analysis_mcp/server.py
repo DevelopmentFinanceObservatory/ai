@@ -45,6 +45,7 @@ from common.materialisation import (
     store_is_set,
 )
 from common.mcp_telemetry import LangfuseSessionMiddleware, LangfuseToolIoMiddleware
+from common.next_moves import aclose_jev_client
 from common.public_shape import PublicShape
 from common.refusal import log_unexpected_error
 from common.telemetry import init_telemetry
@@ -148,7 +149,8 @@ async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
 
     The store serves `get_data`'s mint records, which name each root the
     runner reads, and `resolve_anchor`'s anchor records. The runner client
-    (`runner_client.runner_holder`) is closed on shutdown too.
+    (`runner_client.runner_holder`) and the Jev client (`common.next_moves`) are closed
+    on shutdown too.
     """
     if not store_is_set():
         set_store(await _build_store(Settings()))
@@ -156,6 +158,7 @@ async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
         yield
     finally:
         await runner_holder.aclose()
+        await aclose_jev_client()
         await aclose_store()
 
 
