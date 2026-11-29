@@ -65,12 +65,10 @@ from common.mcp_telemetry import (
 )
 from common.public_shape import PublicShape
 from common.refusal import (
-    REFUSAL_META_KEY,
     detail_sentence,
     internal_error_message,
     log_unexpected_error,
-    refusal_meta,
-    refusal_text,
+    refusal_result,
 )
 from common.telemetry import init_telemetry
 from common.tool_annotations import READ_ONLY_CATALOGUE
@@ -245,29 +243,18 @@ def _refusal_result(
         fix: dict[str, Any] = _request_invalid_fix(refusal, tool=tool)
     else:
         fix = {**(values or {}), **({"pointer": refusal.pointer} if refusal.pointer else {})}
-    envelope: dict[str, Any] = {
-        "code": refusal.error,
-        "retry_mode": refusal.retry.value,
-        "message": message,
-        "fix": fix,
-    }
-    if refusal.retry_after_s is not None:
-        envelope["retry_after_s"] = refusal.retry_after_s
-    meta = refusal_meta(code=refusal.error)
-    meta[REFUSAL_META_KEY] |= {"detail": refusal.detail, "advice": advice, "values": values}
-    if refusal.limit_name is not None:
-        meta[REFUSAL_META_KEY]["limit_name"] = refusal.limit_name
-    return ToolResult(
-        content=refusal_text(
-            message=message,
-            code=refusal.error,
-            retry_mode=refusal.retry.value,
-            fix=fix,
-            retry_after_s=refusal.retry_after_s,
+    return refusal_result(
+        code=refusal.error,
+        retry_mode=refusal.retry,
+        message=message,
+        fix=fix,
+        retry_after_s=refusal.retry_after_s,
+        structured_extra=(
+            {} if refusal.retry_after_s is None else {"retry_after_s": refusal.retry_after_s}
         ),
-        structured_content=envelope if view is None else view,
-        meta=meta,
-        is_error=True,
+        structured_content=view,
+        meta_extra={"detail": refusal.detail, "advice": advice, "values": values}
+        | ({} if refusal.limit_name is None else {"limit_name": refusal.limit_name}),
     )
 
 

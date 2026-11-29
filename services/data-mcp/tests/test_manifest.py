@@ -19,10 +19,10 @@ import json
 import logging
 
 import pytest
+from common.refusal import render_validation_errors_without_input as render_validation_errors
 from data_mcp.manifest import (
     ARTIFACT_URI_TEMPLATE,
     Manifest,
-    render_validation_errors,
     strip_manifest,
 )
 from data_mcp.series_statistics import find_statistics_artifact
