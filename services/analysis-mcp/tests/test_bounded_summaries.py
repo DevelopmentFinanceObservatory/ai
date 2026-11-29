@@ -8,11 +8,15 @@ Run with `BOUNDED_GOLDENS_UPDATE=1` to write the goldens again.
 
 A summary reduced to the entries its digest shows (`summary.reduce_raw`), the
 bounded summary dfo-apis states, renders as the full one, and reduces to itself.
+The paired cases are the paired `compare` and `sum_of` summaries dfo-apis' runner
+recorded (`paired_frames.recorded_summary`): 40 members over 12 years, and 30
+members with 7 of each side left without a partner.
 """
 
 from __future__ import annotations
 
 import copy
+import functools
 import json
 import os
 from collections.abc import Callable, Iterator, Mapping
@@ -34,6 +38,7 @@ from analysis_mcp.summary import (
     reduce_raw,
 )
 from digest_facts import facts
+from paired_frames import recorded_summary
 from pydantic import ValidationError
 from runner_replay import REPLIES_PATH
 
@@ -41,11 +46,44 @@ _FIXTURES = Path(__file__).resolve().parent / "fixtures"
 SUMMARIES_PATH = _FIXTURES / "bounded_summaries.json"
 GOLDENS_PATH = _FIXTURES / "bounded_summary_goldens.json"
 
-_SUMMARIES: dict[str, Any] = {
-    name: summary
-    for name, summary in json.loads(SUMMARIES_PATH.read_text()).items()
-    if name != "recorded_with"
+# The paired cases by name: the verb and the member count of the recorded call.
+_PAIRED_CASES: dict[str, tuple[str, int]] = {
+    "paired_compare_wide": ("compare", 40),
+    "paired_sum_of_unmatched": ("sum_of", 30),
 }
+
+
+@functools.cache
+def _paired_summary(name: str) -> dict[str, Any]:
+    verb, members = _PAIRED_CASES[name]
+    return recorded_summary(verb, members=members)
+
+
+class _Summaries(Mapping[str, Any]):
+    """Every case's full summary by name. A paired case reads its recorded answer when
+    a test first reads it, so a recording run, which starts from an empty replies
+    fixture, still collects this module and sends the paired requests."""
+
+    def __init__(self) -> None:
+        self._computed = {
+            name: summary
+            for name, summary in json.loads(SUMMARIES_PATH.read_text()).items()
+            if name != "recorded_with"
+        }
+
+    def __getitem__(self, name: str) -> Any:
+        if name in _PAIRED_CASES:
+            return _paired_summary(name)
+        return self._computed[name]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter([*self._computed, *_PAIRED_CASES])
+
+    def __len__(self) -> int:
+        return len(self._computed) + len(_PAIRED_CASES)
+
+
+_SUMMARIES = _Summaries()
 
 
 # Every summary dfo-apis' runner answered the recorded tool calls with.
@@ -106,6 +144,7 @@ _CUT = {
             "period_quotients",
             "matched_keys",
             "kept_row_summaries",
+            "cells",
         ),
         LIST_CAP,
     ),
@@ -117,6 +156,10 @@ _CUT = {
             "numerator_only_periods",
             "denominator_only_periods",
             "zero_denominator_periods",
+            "left_unmatched_keys",
+            "right_unmatched_keys",
+            "left_only_periods",
+            "right_only_periods",
         ),
         NAMED_CAP,
     ),
@@ -226,6 +269,11 @@ def _stamped(name: str, **result: object) -> dict[str, Any]:
         ("rank_limit", {"kept_rank_count": None}),
         ("rank", {"rank_blocks": []}),
         ("rank_per_period", {"entity_rank_count": None}),
+        ("paired_compare_wide", {"cell_count": None}),
+        ("paired_compare_wide", {"cell_count": LIST_CAP}),
+        ("paired_sum_of_unmatched", {"member_count": 3}),
+        ("paired_sum_of_unmatched", {"left_unmatched_key_count": 2}),
+        ("paired_sum_of_unmatched", {"right_unmatched_key_count": None}),
     ],
 )
 def test_a_stamped_summary_missing_or_understating_a_count_is_refused(
@@ -266,6 +314,7 @@ _UNREAD = {
     "filter": ("kept_row_summaries", "row_key"),
     "rank_limit": ("entity_ranks", "value"),
     "rank_partitioned_many": ("entity_ranks", "value"),
+    "paired_compare_wide": ("cells", "left_value"),
 }
 
 
@@ -309,6 +358,7 @@ def test_a_full_summary_with_a_malformed_field_a_cut_reads_is_refused(
         ("share_of_keyed", {"key_count": 3}),
         ("quotient_of_keyed", {"zero_denominator_periods": []}),
         ("rank", {"rank_blocks": []}),
+        ("paired_compare_wide", {"member_count": 40}),
     ],
 )
 def test_a_full_summary_stating_a_count_is_refused(name: str, stated: dict[str, object]) -> None:
