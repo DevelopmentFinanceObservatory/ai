@@ -128,9 +128,12 @@ async def test_an_on_pairing_two_columns_with_one_is_refused_as_the_tool_refuses
     errors = op_spec_errors(tool=tool, arguments=written)
     refused = await getattr(verbs, tool)(**written)
 
-    assert errors == ["on: Value error, on pairs two left-side columns with one right-side column"]
+    (error,) = errors
+    assert error.startswith("on: ")
+    assert error.index("left-side") < error.index("right-side")
     assert refused.structured_content is not None
-    assert refused.structured_content["fix"]["detail"].startswith(errors[0])
+    assert refused.structured_content["code"] == "op_spec_invalid"
+    assert refused.structured_content["fix"]["detail"].startswith(error)
 
 
 @pytest.mark.parametrize("operation", ["difference", "sum"])

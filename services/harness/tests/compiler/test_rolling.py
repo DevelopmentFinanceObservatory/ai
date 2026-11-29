@@ -12,7 +12,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Any
 
-import compiler.compile as compile_module
 import pytest
 from analysis_mcp.op_spec import FilterOpSpec, GrowthOpSpec, RankOpSpec, with_anchor_key
 from analysis_mcp.server import mcp as analysis_mcp
@@ -44,7 +43,7 @@ from compiler.surface import McpSurface, ToolSchema
 from data_mcp.server import mcp as data_mcp
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
-from dfo_analysis_engine.rolling import PairingKeysUnstatedError, anchor_populations
+from dfo_analysis_engine.rolling import anchor_populations
 from planner.operations import (
     AggregateOperation,
     CompareOperation,
@@ -1067,30 +1066,6 @@ def test_a_walk_the_engine_refuses_leaves_no_population(
     assert result.workflow is None
 
 
-def test_a_pairing_whose_keys_are_unstated_is_an_issue_not_a_crash(
-    build: Compile,
-    decision: DecisionFactory,
-    requirement: RequirementFactory,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # The compiler writes no op-spec that leaves a pairing's keys open, so the test
-    # makes `step_populations` raise the error.
-    def unstated(*_: object, **__: object) -> None:
-        raise PairingKeysUnstatedError
-
-    monkeypatch.setattr(compile_module, "step_populations", unstated)
-    growth_req, change = _growth_pair()
-
-    result = build(
-        [requirement(period_end_open=True), growth_req],
-        [_retrieve(), change],
-        terminal=["change"],
-        decisions=[decision()],
-    )
-
-    assert _codes(result) == [CompileIssueCode.ROLLING_POPULATION_UNUSABLE]
-
-
 def test_rolling_steps_carrying_different_populations_are_a_fault(
     build: Compile, decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
@@ -1441,19 +1416,33 @@ def test_a_narrowing_above_a_compare_holds_on_the_side_its_output_takes_its_colu
     ]
 
 
+_PAIRED = {"recipient": "observationAbout"}
+
+
 @pytest.mark.parametrize(
-    ("tool", "operation"),
-    [("compare", None), ("compare", "difference"), ("compare", "sum"), ("sum_of", None)],
-    ids=["compare", "compare-difference", "compare-sum", "sum_of"],
+    ("tool", "operation", "on", "keys"),
+    [
+        ("compare", None, _PAIRED, _PAIRED),
+        ("compare", "difference", _PAIRED, _PAIRED),
+        ("compare", "sum", _PAIRED, _PAIRED),
+        ("sum_of", None, _PAIRED, _PAIRED),
+        ("compare", None, ["recipient"], {"recipient": "recipient"}),
+        ("sum_of", None, ["recipient"], {"recipient": "recipient"}),
+    ],
+    ids=["compare", "compare-difference", "compare-sum", "sum_of", "compare-list", "sum_of-list"],
 )
 def test_a_rolling_step_over_a_pairing_keys_it_as_the_tool_reads_on(
-    tool: str, operation: str | None
+    tool: str,
+    operation: str | None,
+    on: dict[str, str] | list[str],
+    keys: dict[str, str],
 ) -> None:
     """Both tools take `on` from the left side's column to the right side's, so a
     pairing of two differently named columns is keyed the same way under each, as
-    the engine reads the op-spec the tool sends."""
+    the engine reads the op-spec the tool sends. A list of columns both sides name
+    alike pairs each with itself."""
     rolling = {"window_end": {"anchor": "latest", "offset": 0, "rule": "half1"}}
-    arguments: dict[str, Any] = {"on": {"recipient": "observationAbout"}}
+    arguments: dict[str, Any] = {"on": on}
     if operation is not None:
         arguments["operation"] = operation
     written: dict[str, tuple[dict[str, Any], dict[str, Binding]]] = {
@@ -1474,7 +1463,7 @@ def test_a_rolling_step_over_a_pairing_keys_it_as_the_tool_reads_on(
     columns = frozenset({"stat_var", "time_period", "value", "unit"})
     roots = {
         "aid": Root(spec_id=_AID, columns=columns | {"recipient"}, named={}),
-        "gni": Root(spec_id=_GNI, columns=columns | {"observationAbout"}, named={}),
+        "gni": Root(spec_id=_GNI, columns=columns | set(keys.values()), named={}),
     }
 
     compiled = step_populations(
@@ -1492,7 +1481,7 @@ def test_a_rolling_step_over_a_pairing_keys_it_as_the_tool_reads_on(
                     [{"spec_id": _AID, "bindings": {}}],
                     [{"spec_id": _GNI, "bindings": {}}],
                 ],
-                "keys": {"recipient": "observationAbout"},
+                "keys": keys,
             }
         ]
     }

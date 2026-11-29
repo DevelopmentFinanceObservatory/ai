@@ -965,22 +965,35 @@ async def test_a_step_that_left_keys_out_states_how_many_in_the_plans_words(
         assert all(words in sentence for words in stated), sentence
 
 
-def _sides_read(plan: Plan, *, measure: str | None, entities: tuple[str, str] | None) -> Plan:
+def _sides_read(
+    plan: Plan,
+    *,
+    measure: str | None,
+    entities: tuple[str, str] | None,
+    right_unmeasured: bool = False,
+) -> Plan:
     """`plan` with its right side's dataset measuring `measure` when given, and
-    its `combined` step's two sides narrowed to `entities` when given. The
-    answer notes read the plan's requirements alone, so nothing recompiles."""
+    its `combined` step's two sides narrowed to `entities` when given. Under
+    `right_unmeasured` the step's second side reads no dataset requirement, so
+    it states no measure. The answer notes read the plan's requirements alone,
+    so nothing recompiles."""
 
     def read(requirement: EvidenceRequirement) -> EvidenceRequirement:
         if requirement.id == "right" and measure is not None:
             return requirement.model_copy(update={"measure": measure})
-        if requirement.id == "combined" and entities is not None:
+        if requirement.id == "combined" and (entities is not None or right_unmeasured):
             names = (
                 ("subtrahend", "minuend") if requirement.kind == "comparison" else ("left", "right")
             )
+            updates: list[dict[str, str]] = (
+                [{"entity": entity} for entity in entities] if entities else [{}, {}]
+            )
+            if right_unmeasured:
+                updates[1]["input_id"] = "unread"
             return requirement.model_copy(
                 update={
-                    name: getattr(requirement, name).model_copy(update={"entity": entity})
-                    for name, entity in zip(names, entities, strict=True)
+                    name: getattr(requirement, name).model_copy(update=update)
+                    for name, update in zip(names, updates, strict=True)
                 }
             )
         return requirement
@@ -989,13 +1002,20 @@ def _sides_read(plan: Plan, *, measure: str | None, entities: tuple[str, str] | 
     return plan.model_copy(update={"evidence_requirements": tuple(requirements)})
 
 
+_BY_POSITION = [
+    "2 entries had no figure on the other side for any year they cover and were left out.",
+    "1 entry had no figure on the other side for any year it covers and was left out.",
+]
+
+
 @pytest.mark.parametrize("kind", ["compare", "sum_of"])
 @pytest.mark.parametrize(
-    ("measure", "entities", "expected"),
+    ("measure", "entities", "right_unmeasured", "expected"),
     [
         pytest.param(
             None,
             None,
+            False,
             [
                 "2 entries had no loans figure for the same year as their grants and were "
                 "left out.",
@@ -1006,6 +1026,7 @@ def _sides_read(plan: Plan, *, measure: str | None, entities: tuple[str, str] | 
         pytest.param(
             "grants",
             ("United States", "United Kingdom"),
+            False,
             [
                 "2 entries had no United Kingdom grants figure for the same year as their "
                 "United States grants and were left out.",
@@ -1014,15 +1035,15 @@ def _sides_read(plan: Plan, *, measure: str | None, entities: tuple[str, str] | 
             ],
             id="one-measure-two-entities",
         ),
+        pytest.param("grants", None, False, _BY_POSITION, id="sides-alike"),
+        # Entities alone would name one side by its entity and measure and the
+        # other by its entity, two names that are not parallel.
         pytest.param(
-            "grants",
             None,
-            [
-                "2 entries had no figure on the other side for any year they cover and were "
-                "left out.",
-                "1 entry had no figure on the other side for any year it covers and was left out.",
-            ],
-            id="sides-alike",
+            ("United States", "United Kingdom"),
+            True,
+            _BY_POSITION,
+            id="one-side-measured-two-entities",
         ),
     ],
 )
@@ -1031,13 +1052,14 @@ async def test_a_paired_step_that_left_members_out_states_each_side(
     kind: str,
     measure: str | None,
     entities: tuple[str, str] | None,
+    right_unmeasured: bool,
     expected: list[str],
 ) -> None:
     """A paired `compare` or `sum_of` declares the members it left out on
     each side, grants on the left, and each side gets its own sentence,
     naming the sides by their measures, by their entities when they share a
-    measure, and by position when nothing tells them apart. Each side pins
-    its own StatVar, so the sum cannot count a value twice."""
+    measure or neither states one, and by position otherwise. Each side pins its own StatVar, so the sum cannot count a
+    value twice."""
 
     def pinned(spec_char: str, stat_var: str) -> SelectedSource:
         identity = {"shape": {"kind": "stat_var", "id": stat_var}}
@@ -1055,7 +1077,7 @@ async def test_a_paired_step_that_left_members_out_states_each_side(
             )
         }
     )
-    plan = _sides_read(plan, measure=measure, entities=entities)
+    plan = _sides_read(plan, measure=measure, entities=entities, right_unmeasured=right_unmeasured)
 
     assert _dropped_key_sentences(outcome, plan=plan) == expected
 
