@@ -593,6 +593,8 @@ class Published(StrEnum):
     RELINKED = "relinked"
     # apis kept a recipe of another normal form for the pair.
     NORMAL_FORM_CONFLICT = "normal_form_conflict"
+    # apis held the version, answered the publish, and still holds no recipe for the pair.
+    RECIPE_NOT_STORED = "recipe_not_stored"
     # No recipe could be built from the bucket, so nothing was sent.
     RECIPE_UNBUILT = "recipe_unbuilt"
     # The publish door refused the frame, or held no frame for it in the bucket.
@@ -657,9 +659,18 @@ class PublishReport:
 
 
 async def _publish_missing(
-    ref: FrameRef, *, store: _RunStore, publish: PublishFrame, publishing: asyncio.Lock
+    ref: FrameRef,
+    *,
+    store: _RunStore,
+    client: LiveApisClient,
+    publish: PublishFrame,
+    publishing: asyncio.Lock,
 ) -> tuple[Published, str | None]:
-    """Publish `ref` with the recipe built from the bucket, which stores it in apis."""
+    """Publish `ref` with the recipe built from the bucket, which stores it in apis.
+
+    A publish that answers `False` found the version already held, and apis also
+    answers `False` when it kept no recipe from the call, so the pair counts as
+    `RELINKED` only once apis serves a recipe for it."""
     recipe = await _recipe_or_failure(ref, store=store)
     if isinstance(recipe, tuple):
         reason, detail = recipe
@@ -673,7 +684,10 @@ async def _publish_missing(
         return Published.REFUSED, published.error
     if isinstance(published, NormalFormConflict):
         return Published.NORMAL_FORM_CONFLICT, None
-    return (Published.CREATED if published else Published.RELINKED), None
+    if published:
+        return Published.CREATED, None
+    held = await client.read_recipe(spec_id=ref.spec_id, content_version=ref.content_version)
+    return (Published.RELINKED if held is not None else Published.RECIPE_NOT_STORED), None
 
 
 async def _publish_pair(
@@ -681,12 +695,13 @@ async def _publish_pair(
     *,
     references: int,
     store: _RunStore,
+    client: LiveApisClient,
     publish: PublishFrame,
     publishing: asyncio.Lock,
 ) -> PublishOutcome:
     try:
         published, detail = await _publish_missing(
-            ref, store=store, publish=publish, publishing=publishing
+            ref, store=store, client=client, publish=publish, publishing=publishing
         )
     except LiveApisError as exc:
         published, detail = Published.FAILED, f"status={exc.status} code={exc.code}"
@@ -737,7 +752,12 @@ async def run_publish_missing(
         for index, ((spec_id, content_version), count) in pending:
             ref = FrameRef(spec_id=spec_id, content_version=content_version)
             outcomes[index] = await _publish_pair(
-                ref, references=count, store=run_store, publish=publish, publishing=publishing
+                ref,
+                references=count,
+                store=run_store,
+                client=client,
+                publish=publish,
+                publishing=publishing,
             )
 
     async with asyncio.TaskGroup() as group:

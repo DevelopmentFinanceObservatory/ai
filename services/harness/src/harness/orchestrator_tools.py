@@ -59,7 +59,7 @@ import httpx2
 import pyarrow as pa
 from analysis_mcp.frame_ref_resolution import read_derived_marker
 from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
-from analysis_mcp.runner_client import read_graph_nodes
+from analysis_mcp.runner_client import DerivedUnread, read_graph_nodes
 from common.breakdown_labels import CellLabels, label_cells
 from common.held_note import held_lines
 from common.materialisation import PERMANENT_STORE_ERRORS, FrameExpired, FrameRef
@@ -603,7 +603,11 @@ async def _frame_work[T](ref: Mapping[str, Any], work: Callable[[_FrameRows], T]
     """What `work` makes of the rows of the frame `ref` names, or None when they
     cannot be read. The store holds a frame `get_data` fetched. A derived (`ops_`)
     frame is read from dfo-apis' analysis runner, which stored it
-    (`harness.derived_frames`), once a make_charts call (`_derived_files`). Each
+    (`harness.derived_frames`), once a make_charts call (`_derived_files`). dfo-apis
+    is the authority for a derived frame, so the store is not read for one: a bucket
+    copy that dfo-apis revoked or never published charts no rows, and a card on such
+    a pair shows its select as written. A copy that has expired is served again once
+    a refresh restores it from the recipe dfo-apis holds. Each
     pass claims the frame's rows on the process's row budget, decodes them and
     runs `work` in a worker thread, off the event loop, and the rows stay claimed
     until that thread returns, also when the task awaiting it is cancelled first.
@@ -679,18 +683,27 @@ async def _open_stored(ref: Mapping[str, Any]) -> _Readable | None:
 
 async def _open_derived(ref: Mapping[str, Any]) -> _Readable | None:
     """The derived frame `ref` names as dfo-apis serves its file, read once a
-    make_charts call (`_derived_files`), or None when it could not be read."""
+    make_charts call (`_derived_files`), or None when it could not be read.
+
+    dfo-apis alone decides whether the frame exists, as `_frame_work` says. A read
+    that recurs (`DerivedUnread` not retryable, or a file that does not decode)
+    leaves the pair unread for the call; a timeout, a transport error or a retryable
+    refusal costs this pass only, so the next pass asks again."""
     pair, files = _pair(ref), _derived_files.get()
     derived = None if files is None else files.get(pair)
     if derived is None:
         try:
             derived = await derived_file(FrameRef(spec_id=pair[0], content_version=pair[1]))
-        except Exception:
-            # As an unread stored frame: the select stays as written. Any failure
-            # is kept for the call, a timeout included, so a stalled dfo-apis
-            # costs one wait (`derived_read_timeout_s`) a call.
+        except Exception as error:
+            # As an unread stored frame: the select stays as written. A refusal
+            # that recurs is kept for the call; a timeout, a transport error or a
+            # retryable refusal is asked again on the next pass.
             logger.warning("make_charts: could not read %s from dfo-apis", ref, exc_info=True)
-            if (unread := _unread.get()) is not None:
+            if (
+                (unread := _unread.get()) is not None
+                and isinstance(error, DerivedUnread)
+                and not error.retryable
+            ):
                 unread.add(pair)
             return None
         if files is not None:
