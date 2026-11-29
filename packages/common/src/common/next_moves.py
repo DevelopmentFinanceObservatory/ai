@@ -6,16 +6,17 @@ about which moves a frame admits or how each one is written.
 `valid_moves(facts)` takes what a service knows about the frame it just produced
 (`FrameFacts`) and returns the moves the verb layer would run on it, in the tier-one
 order: the complete calls `rank` and `growth`, then the verbs offered
-by name in catalogue order (`aggregate`, `compare`, `share_of`, `join`, `filter`), then
+by name in catalogue order (`aggregate`, `compare`, `share_of`, `filter`), then
 `write_component` by name. A move is a complete call only when
 the facts fill every argument it needs; the rest carry no arguments and are named
 after `also:`. A move whose validity the facts cannot establish is left out.
 
 `tier_one_line(moves)` renders the line from that order: up to three complete calls,
 then `also:` and every other move by name. `next_line(moves, goal=..., body=...)`
-asks Jev to reorder the moves for the user's `goal` first, within `JEV_TIMEOUT_S`,
-and falls back to the tier-one line when the goal is blank, no key is set
-(`DFO_JEV_API_KEY`), or Jev errors, answers malformed, or runs out of time. Either
+asks Jev to reorder the moves for the user's `goal` first, within `JEV_TIMEOUT_S` or
+what the call's deadline leaves if less, and falls back to the tier-one line when the
+goal is blank, no key is set (`DFO_JEV_API_KEY`), the deadline leaves under
+`JEV_MIN_WAIT_S`, or Jev errors, answers malformed, or runs out of time. Either
 way the set of moves is the same and only their order differs. The goal text is sent to
 Jev and written nowhere else, logs included. The logs name the two orders tier one
 (the fixed order) and tier two (Jev's order). Jev scores each move as a noul, its
@@ -23,6 +24,9 @@ probability that the move answers the goal.
 
 Every call renders as `verb(name=<JSON>, ...)`, each value compact JSON, so a
 caller can parse a call back into the arguments it sends.
+
+`join` is never offered: it needs a second frame, and only the planner knows which
+other frames a conversation holds.
 """
 
 from __future__ import annotations
@@ -42,6 +46,7 @@ import httpx2
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from common.call_limit import CallDeadline
 from common.logging import JSON_FIELDS
 from common.materialisation import FrameRef
 
@@ -55,8 +60,11 @@ NEXT_LINE_LOG = "next_line"
 # A goal longer than this is cut to it before Jev reads it.
 GOAL_MAX_CHARS = 300
 JEV_TIMEOUT_S = 0.4
+# Jev answers in 0.17 s at the median and 0.21 s at the 95th percentile, so a wait
+# shorter than this mostly ends in a timeout, and the line skips Jev.
+JEV_MIN_WAIT_S = 0.2
 JEV_URL = "https://api.typesafe.ai/v1/systemone"
-# A versioned id, so the order a line takes stays the one the paired eval measured.
+# A pinned version, so a Jev release does not change the order a line takes.
 JEV_MODEL = "jev-1.14.0"
 _USER_AGENT = "dfo-ai-next-moves/1"
 
@@ -69,7 +77,7 @@ _SEPARATOR = " · "
 _YEAR_DIGITS = 4
 
 # The order of the public tool list, which the moves offered by name follow.
-_CATALOGUE = ("aggregate", "compare", "growth", "rank", "share_of", "join", "filter")
+_CATALOGUE = ("aggregate", "compare", "growth", "rank", "share_of", "filter")
 _CHART = "write_component"
 
 # What each verb does, as Jev reads it in the question about that verb.
@@ -83,13 +91,14 @@ _DESCRIPTIONS = {
     "share_of": "express each entity as a share of a whole",
     "growth": "change or growth rate between two periods for each entity",
     "compare": "set two entities or two periods side by side with their differences",
-    "join": "combine this frame with a second frame on shared keys, for example ODA with GDP",
     _CHART: (
         "draw this frame as a chart or table (trend line, ranked bar, table, headline figure)"
     ),
 }
 
-type Fallback = Literal["no_goal", "no_key", "one_move", "timeout", "error", "malformed"]
+type Fallback = Literal[
+    "no_goal", "no_key", "one_move", "deadline", "timeout", "error", "malformed"
+]
 
 
 class JevSettings(BaseSettings):
@@ -154,7 +163,6 @@ class FrameFacts:
             values are.
         facets_uniform: Whether every row shares one provenance and one
             measurementMethod (`facet_heterogeneous`).
-        second_frame: Whether a second frame is at hand to join with.
 
     Every fact that guards a move has no default: a caller that cannot establish one
     passes `None`, which blocks the moves it guards.
@@ -171,7 +179,6 @@ class FrameFacts:
     ordinal: bool | None
     dimensionless: bool | None
     facets_uniform: bool | None
-    second_frame: bool = False
 
 
 @dataclass(frozen=True)
@@ -204,7 +211,7 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
 
     Validity: `rank` needs a role with more than one value,
     `aggregate` a role with more than one value or a frame of more than one period,
-    `growth` more than one year, `compare` either, `join` a second frame; `filter`,
+    `growth` more than one year, `compare` either; `filter`,
     `share_of` and `write_component` need only rows. On top of that the verb-layer
     refusals apply: mixed place levels block `rank` and `share_of`; a composed unit
     blocks the sums (`rank`, `aggregate`) and `share_of`; rank positions block `rank`,
@@ -275,8 +282,6 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
         named["compare"] = Move("compare")
     if summable and not shares and not mixed:
         named["share_of"] = Move("share_of")
-    if facts.second_frame:
-        named["join"] = Move("join")
     named["filter"] = Move("filter")
     return (*complete, *(named[verb] for verb in (*_CATALOGUE, _CHART) if verb in named))
 
@@ -312,6 +317,7 @@ async def next_line(
     client: httpx2.AsyncClient | None = None,
     settings: JevSettings | None = None,
     timeout_s: float = JEV_TIMEOUT_S,
+    deadline: CallDeadline | None = None,
 ) -> str | None:
     """The `Next:` line for `moves`, ordered by Jev for `goal` when it can be.
 
@@ -329,6 +335,8 @@ async def next_line(
             `None`.
         settings: Where the Jev key comes from; `jev_settings()` when `None`.
         timeout_s: How long Jev may take, request and answer together.
+        deadline: The call's deadline. Jev waits at most what it leaves, and is not
+            asked when that is under `JEV_MIN_WAIT_S`. `None` for a call with none.
 
     Returns:
         The line, or `None` when there are no moves.
@@ -347,16 +355,18 @@ async def next_line(
         fallback = "no_key"
     elif len(moves) < 2:
         fallback = "one_move"
+    elif (wait_s := _jev_wait_s(timeout_s, deadline)) is None:
+        fallback = "deadline"
     else:
         started = time.monotonic()
         try:
-            async with asyncio.timeout(timeout_s):
+            async with asyncio.timeout(wait_s):
                 scores = await _jev_scores(
                     client or _shared_client(),
                     key=key.get_secret_value(),
                     request=jev_request(moves, question=question, body=body),
                     verbs=[move.verb for move in moves],
-                    timeout_s=timeout_s,
+                    timeout_s=wait_s,
                 )
         except (TimeoutError, httpx2.TimeoutException):
             fallback = "timeout"
@@ -417,6 +427,15 @@ def jev_request(moves: Sequence[Move], *, question: str, body: str) -> dict[str,
             for move in moves
         },
     }
+
+
+def _jev_wait_s(timeout_s: float, deadline: CallDeadline | None) -> float | None:
+    """`timeout_s`, cut to what `deadline` leaves, or `None` when `deadline` leaves
+    under `JEV_MIN_WAIT_S`."""
+    if deadline is None:
+        return timeout_s
+    remaining = deadline.remaining()
+    return min(timeout_s, remaining) if remaining >= JEV_MIN_WAIT_S else None
 
 
 class _MalformedAnswerError(Exception):

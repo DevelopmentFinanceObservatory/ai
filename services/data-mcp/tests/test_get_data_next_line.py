@@ -19,6 +19,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 from common import next_moves
+from common.call_limit import CallDeadline
 from common.next_moves import JevSettings
 from common.place_type import UNTYPED
 from data_mcp import get_data_tool
@@ -204,6 +205,24 @@ async def test_a_goal_reorders_the_line_and_appears_nowhere_in_the_result(
     assert asked.structured_content == plain.structured_content
 
 
+async def test_the_next_line_waits_within_the_calls_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[CallDeadline | None] = []
+    ranked = get_data_tool.next_line
+
+    async def recording(*args: Any, deadline: CallDeadline | None, **kwargs: Any) -> str | None:
+        seen.append(deadline)
+        return await ranked(*args, deadline=deadline, **kwargs)
+
+    monkeypatch.setattr(get_data_tool, "next_line", recording)
+    await _get_data(_MANIFESTS["crs-health-every-party"], goal="top recipients")
+
+    [deadline] = seen
+    assert deadline is not None
+    assert deadline.remaining() > 0
+
+
 def _with_recipient_kind(kind: str) -> bytes:
     """The recorded kinds frame with one recipient's kind cell replaced by `kind`."""
     table = pq.read_table(io.BytesIO(_KINDS_FRAME))
@@ -268,6 +287,21 @@ def test_a_place_role_is_refused_when_its_places_share_no_level(
     )
 
     assert pooling_refused_by_role(table) == {"observationAbout": refused}
+
+
+def test_two_parties_without_their_kind_column_are_refused() -> None:
+    # The engine refuses `place_levels_mixed` on such a role, as analysis-mcp's line
+    # assumes (`common.place_type.pooling_refused_by_columns`).
+    table = pa.table(
+        {
+            "stat_var": ["dcid:ODA"] * 2,
+            "financingProvider": ["dac/USA", "dac/FRA"],
+            "time_period": ["2024", "2024"],
+            "value": [1.0, 2.0],
+        }
+    )
+
+    assert pooling_refused_by_role(table) == {"financingProvider": True}
 
 
 def _every_party_over(

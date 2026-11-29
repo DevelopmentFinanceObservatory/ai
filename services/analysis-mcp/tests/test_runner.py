@@ -677,6 +677,25 @@ async def test_a_failure_building_the_next_line_leaves_the_reply_and_logs_one_wa
     assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1
 
 
+async def test_the_next_line_waits_within_the_calls_deadline(
+    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install(httpx2.Response(200, json=_recorded_ready()))
+    deadline = CallDeadline.after(42.0)
+    seen: list[CallDeadline | None] = []
+    ranked = tool_pipeline.next_line
+
+    async def recording(*args: Any, deadline: CallDeadline | None, **kwargs: Any) -> str | None:
+        seen.append(deadline)
+        return await ranked(*args, deadline=deadline, **kwargs)
+
+    monkeypatch.setattr(tool_pipeline, "next_line", recording)
+    with use_call_deadline(deadline):
+        await verbs.aggregate(frame_ref=_FRAME, aggregation="sum", goal="total aid")
+
+    assert seen == [deadline]
+
+
 async def test_the_statvars_a_summed_read_added_up_reach_the_result_and_the_digest(
     store: InMemoryMaterialisationStore,
 ) -> None:

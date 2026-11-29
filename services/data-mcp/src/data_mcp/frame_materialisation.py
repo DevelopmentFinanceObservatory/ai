@@ -72,6 +72,7 @@ from dfo_analysis_engine.place_type import (
     enrichment_role,
     kind_column,
     levels_of,
+    pooling_refused_by_columns,
     type_column,
     whole_column,
 )
@@ -115,6 +116,7 @@ __all__ = [
     "WITHOUT_PARTY_TOTALS",
     "DegradedReason",
     "MaterialisationOutcome",
+    "TableFacts",
     "frame_from_parquet_bytes",
     "frame_ref_for",
     "materialise_and_register",
@@ -241,9 +243,10 @@ class MaterialisationOutcome:
     family ref `dcid:<spec_id>` (`holds_family_ref`), all three set whenever this call
     read the held frame or parsed the fetched one: on every `"registered"` outcome and
     on a `"store_write"` degrade. `frame_ref` is the reference the frame is held under
-    (`frame_ref_for`), set on every outcome but a refusal. `table` is the frame's table,
-    set where `role_keys` is, for a caller that reads more of the frame than its shape
-    (`data_mcp.frame_facts`).
+    (`frame_ref_for`), set on every outcome but a refusal. `table_facts` is what
+    `data_mcp.frame_facts` reads from the frame's cells (`table_facts`), set where
+    `role_keys` is. The outcome holds no reference to the frame itself, so the frame's
+    rows are freed when the row claim they were read under ends.
     """
 
     status: Literal["registered", "degraded", "refused"]
@@ -254,7 +257,26 @@ class MaterialisationOutcome:
     stat_var_count: int | None = None
     family_summed: bool | None = None
     frame_ref: FrameRef | None = None
-    table: pa.Table | None = dataclass_field(default=None, compare=False, repr=False)
+    table_facts: TableFacts | None = dataclass_field(default=None, compare=False)
+
+
+@dataclass(frozen=True, kw_only=True)
+class TableFacts:
+    """What `data_mcp.frame_facts` reads from a frame's cells, taken while its rows are
+    claimed (`common.row_budget`).
+
+    Attributes:
+        pooling_refused: `pooling_refused_by_role`'s verdict for each typed role.
+        calendar_years: Whether every `time_period` cell is a calendar year, such as
+            `2024`.
+        facets_uniform: Whether the rows hold at most one provenance and one
+            measurementMethod, as the engine's `facet_heterogeneous` check reads the
+            frame, or `None` when a facet column is missing.
+    """
+
+    pooling_refused: Mapping[str, bool]
+    calendar_years: bool
+    facets_uniform: bool | None
 
 
 async def materialise_and_register(
@@ -653,7 +675,7 @@ async def _read_held(
     rows = max_frame_rows if held.num_rows is None else held.num_rows
     with row_budget().claim(rows) as claim:
         frame, _trace = await claim.hold_through(held.read(max_rows=rows))
-    return _read_outcome(frame, ref=ref, attempts=0)
+        return _read_outcome(frame, ref=ref, attempts=0)
 
 
 def _seconds_left(deadline: CallDeadline | None) -> float | None:
@@ -862,7 +884,8 @@ def _read_outcome(
     frame: Frame, *, ref: FrameRef, attempts: int, degraded_reason: DegradedReason | None = None
 ) -> MaterialisationOutcome:
     """The outcome of a call that read or parsed `frame`, registered unless
-    `degraded_reason` says otherwise, carrying what the frame itself shows."""
+    `degraded_reason` says otherwise, carrying what the frame itself shows. Every
+    caller holds the claim on `frame`'s rows while this runs."""
     role_keys, stat_var_count = observed_shape(frame)
     return MaterialisationOutcome(
         status="registered" if degraded_reason is None else "degraded",
@@ -871,7 +894,7 @@ def _read_outcome(
         role_keys=role_keys,
         stat_var_count=stat_var_count,
         family_summed=holds_family_ref(frame, spec_id=ref.spec_id),
-        table=frame.table,
+        table_facts=table_facts(frame.table),
     )
 
 
@@ -1354,16 +1377,26 @@ def observed_shape(frame: Frame) -> tuple[tuple[str, ...], int]:
     return role_keys, len(frame.table.column(STAT_VAR_COLUMN).unique())
 
 
-def pooling_refused_by_role(table: pa.Table) -> dict[str, bool]:
-    """For each typed role `table` holds with the columns a verdict needs, whether the verb layer
-    refuses `place_levels_mixed` when it pools or ranks the role's several values.
+def table_facts(table: pa.Table) -> TableFacts:
+    """The `TableFacts` of `table`."""
+    return TableFacts(
+        pooling_refused=pooling_refused_by_role(table),
+        calendar_years=_calendar_years(table),
+        facets_uniform=_facets_uniform(table),
+    )
 
-    A place role (`observationAbout`) refuses when its places share no level of
-    `PLACE_LEVELS`, an untyped place included. A flow party role refuses when a kind cell
-    is missing or names no kind, when the role holds totals alone and not all of them
-    whole, or when a whole total sits beside members. One value alone never refuses. A
-    place role reads its `{role}_type` column and a party role its kind and whole columns;
-    a role without them is left out.
+
+def pooling_refused_by_role(table: pa.Table) -> dict[str, bool]:
+    """For each typed role `table` holds, whether the verb layer refuses
+    `place_levels_mixed` when it pools or ranks the role's several values.
+
+    One value alone never refuses. Where the columns settle the verdict
+    (`common.place_type.pooling_refused_by_columns`), it is theirs: a flow party role
+    without its kind column refuses, and a place role without its type column passes.
+    Otherwise a place role (`observationAbout`) refuses when its places share no level
+    of `PLACE_LEVELS`, an untyped place included, and a flow party role refuses when a
+    kind cell names no kind, when the role holds totals alone and not all of them
+    whole, or when a whole total sits beside members.
 
     The verdict is stricter than the engine's (`dfo_analysis_engine.engine.common`) in
     four places, so a move it allows the engine runs, and a few the engine would run are
@@ -1381,11 +1414,11 @@ def pooling_refused_by_role(table: pa.Table) -> dict[str, bool]:
             continue
         if len(array_kernel("unique", table.column(role))) <= 1:
             refused[role] = False
+        elif (by_columns := pooling_refused_by_columns(role, names)) is not None:
+            refused[role] = by_columns
         elif role in PARTY_ROLES:
-            verdict = _party_pooling_refused(table, role, names)
-            if verdict is not None:
-                refused[role] = verdict
-        elif type_column(role) in names:
+            refused[role] = _party_pooling_refused(table, role, names)
+        else:
             cells = [
                 cell or UNTYPED
                 for cell in array_kernel("unique", table.column(type_column(role))).to_pylist()
@@ -1395,11 +1428,10 @@ def pooling_refused_by_role(table: pa.Table) -> dict[str, bool]:
     return refused
 
 
-def _party_pooling_refused(table: pa.Table, role: str, names: set[str]) -> bool | None:
-    kinds = kind_column(role)
-    if kinds not in names:
-        return None
-    kind_cells = table.column(kinds)
+def _party_pooling_refused(table: pa.Table, role: str, names: set[str]) -> bool:
+    """`pooling_refused_by_role`'s verdict on a party role of several parties that
+    carries its kind column."""
+    kind_cells = table.column(kind_column(role))
     present = set(array_kernel("unique", kind_cells).to_pylist())
     if not present <= PARTY_KINDS:
         return True
@@ -1414,6 +1446,33 @@ def _party_pooling_refused(table: pa.Table, role: str, names: set[str]) -> bool 
     if present == {"total"}:
         return wholes != {WHOLE_CELL}
     return WHOLE_CELL in wholes
+
+
+_CALENDAR_YEAR = r"^\d{4}$"
+
+
+def _calendar_years(table: pa.Table) -> bool:
+    """Whether every `time_period` cell of `table` is a calendar year, such as `2024`."""
+    if TIME_PERIOD_COLUMN not in table.schema.names:
+        return False
+    periods = table.column(TIME_PERIOD_COLUMN)
+    if not (pa.types.is_string(periods.type) or pa.types.is_large_string(periods.type)):
+        return False
+    if periods.null_count:
+        return False
+    distinct = array_kernel("unique", periods)
+    matched = array_kernel("match_substring_regex", distinct, pattern=_CALENDAR_YEAR)
+    return bool(len(distinct)) and matched.false_count == 0
+
+
+def _facets_uniform(table: pa.Table) -> bool | None:
+    names = table.schema.names
+    if not all(column in names for column in FACET_IDENTITY_COLUMNS):
+        return None
+    return all(
+        len(array_kernel("drop_null", array_kernel("unique", table.column(column)))) <= 1
+        for column in FACET_IDENTITY_COLUMNS
+    )
 
 
 def holds_family_ref(frame: Frame, *, spec_id: str) -> bool:

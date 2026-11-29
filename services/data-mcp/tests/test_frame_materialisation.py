@@ -691,6 +691,31 @@ async def test_a_cache_hit_with_no_recorded_row_count_resolves_under_a_lowered_c
     assert row_budget().in_flight == 0
 
 
+async def test_a_cache_hit_reads_the_frame_cells_under_its_row_claim(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The outcome keeps only `TableFacts`, taken while the held frame's rows are
+    claimed, so no frame outlives the claim."""
+    set_frame_store(await _gcs_store_holding(3, record_rows=True))
+    in_flight: list[int] = []
+    taken = frame_materialisation.table_facts
+
+    def recording(table: pa.Table) -> frame_materialisation.TableFacts:
+        in_flight.append(row_budget().in_flight)
+        return taken(table)
+
+    monkeypatch.setattr(frame_materialisation, "table_facts", recording)
+
+    outcome = await _materialise_held()
+
+    assert (outcome.status, outcome.attempts) == ("registered", 0)
+    assert in_flight == [3]
+    assert row_budget().in_flight == 0
+    assert outcome.table_facts is not None
+    held = [*vars(outcome).values(), *vars(outcome.table_facts).values()]
+    assert not any(isinstance(value, (pa.Table, Frame)) for value in held)
+
+
 async def test_a_cache_hit_with_no_recorded_row_count_over_the_ceiling_refuses_without_decoding(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
