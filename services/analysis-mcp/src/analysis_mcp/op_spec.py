@@ -661,14 +661,6 @@ def _pairing_mapping(value: object) -> object:
     return {column: column for column in value}
 
 
-def _one_other_column_each(on: dict[str, str]) -> dict[str, str]:
-    """Refuse two columns of `data` paired with one column of `other`."""
-    paired = list(on.values())
-    if len(set(paired)) != len(paired):
-        raise ValueError(f"on pairs two columns of data with one column of other: {on}")
-    return on
-
-
 class _SlicePairOpSpec(_OpSpecBase):
     """The two-slice parameters `compare` and `sum_of` share.
 
@@ -691,8 +683,10 @@ class _SlicePairOpSpec(_OpSpecBase):
     same entities, as `{"destination": "observationAbout"}`, or lists columns
     both sides name alike, which it stores as each column mapped to itself.
     `data` is `sum_of`'s `frame_ref` and `compare`'s `right_frame_ref` side, so
-    a call gives `data` plus or minus `other`. Left empty, each side is one
-    series, and the op-spec hashes as it did before `on` existed.
+    a call gives `data` plus or minus `other`. Two `data` columns paired with
+    one `other` column refuse, named by the tool's left and right sides. Left
+    empty, each side is one series, and `on` stays out of the hash preimage
+    (`HASHED_WHEN_SET`), so the op-spec hashes as it did before `on` existed.
     """
 
     right_frame_ref: FrameRef | None = None
@@ -711,9 +705,22 @@ class _SlicePairOpSpec(_OpSpecBase):
         BeforeValidator(
             _pairing_mapping, json_schema_input_type=dict[_Column, _Column] | list[_Column]
         ),
-        AfterValidator(_one_other_column_each),
         HASHED_WHEN_SET,
     ] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _one_other_column_each(self) -> Self:
+        """Refuse two columns of `data` paired with one column of `other`, naming
+        each by its side: `data` is a `compare`'s right side and a `sum_of`'s left."""
+        paired = list(self.on.values())
+        if len(set(paired)) != len(paired):
+            data, other = (
+                ("right", "left") if isinstance(self, CompareOpSpec) else ("left", "right")
+            )
+            raise ValueError(
+                f"on pairs two {data}-side columns with one {other}-side column: {self.on}"
+            )
+        return self
 
 
 class CompareOpSpec(_SlicePairOpSpec):

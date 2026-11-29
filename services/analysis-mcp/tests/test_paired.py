@@ -8,11 +8,12 @@ renders the result dfo-apis gave. The frames are `paired_frames`'.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable, Iterator
 
 import pytest
 from analysis_mcp import verbs
-from analysis_mcp.summary import LIST_CAP
+from analysis_mcp.summary import LIST_CAP, PairedFacts, VerbSummary
 from common.materialisation import (
     FrameRef,
     InMemoryMaterialisationStore,
@@ -20,9 +21,22 @@ from common.materialisation import (
     set_store,
 )
 from dfo_frame_grammar import Frame
+from digest_corpus import CEILING
 from fastmcp.tools import ToolResult
 from mcp.types import TextContent
-from paired_frames import AID, FEW, GDP, MANY, ON, PLACE, RECIPIENT, Rows, frame
+from paired_frames import (
+    AID,
+    FEW,
+    GDP,
+    MANY,
+    ON,
+    PLACE,
+    RECIPIENT,
+    WIDE,
+    Rows,
+    frame,
+    recorded_summary,
+)
 from runner_replay import ReplayedRunner, frame_digest
 
 
@@ -81,7 +95,10 @@ async def test_a_paired_sum_sends_on_from_its_frame_ref_side_and_digests_each_me
     assert (sent["tree"]["verb"], sent["tree"]["arguments"]["on"]) == ("sum_of", ON)
     assert sent["tree"]["inputs"]["data"]["spec_id"] == aid["spec_id"]
     text = _text(result)
-    assert "financingRecipient=country/ETH [2 period(s)]:\n  2021: 4 + 100 = 104\n" in text
+    assert text.startswith(
+        "sum_of: 1 paired member(s), 2 (member, period) cell(s) both sides report"
+    )
+    assert "financingRecipient=country/ETH:\n  2021: 4 + 100 = 104\n" in text
     assert (
         "members left out: 1 of the left side with no partner (financingRecipient=country/GHA); "
         "1 of the right side with no partner (observationAbout=country/NGA); "
@@ -106,30 +123,78 @@ async def test_a_paired_compare_sends_on_from_its_right_side(
     assert (sent["tree"]["verb"], sent["tree"]["arguments"]["on"]) == ("compare", ON)
     assert sent["tree"]["inputs"]["data"]["spec_id"] == aid["spec_id"]
     text = _text(result)
-    assert "financingRecipient=country/ETH [2 period(s)]:\n  2021: 100 -> 4 (delta -96)\n" in text
+    assert text.startswith(
+        "compare: 1 paired member(s), 2 (member, period) cell(s) both sides report"
+    )
+    assert "financingRecipient=country/ETH:\n  2021: 100 -> 4 (delta -96)\n" in text
     assert "pairs left out: only the left reports financingRecipient=country/ETH 2023 (1)" in text
 
 
 @pytest.mark.parametrize(
-    "call",
+    ("verb", "call"),
     [
-        lambda aid, gdp: verbs.sum_of(frame_ref=aid, right_frame_ref=gdp, on=ON),
-        lambda aid, gdp: verbs.compare(frame_ref=gdp, right_frame_ref=aid, on=ON),
+        ("sum_of", lambda aid, gdp: verbs.sum_of(frame_ref=aid, right_frame_ref=gdp, on=ON)),
+        ("compare", lambda aid, gdp: verbs.compare(frame_ref=gdp, right_frame_ref=aid, on=ON)),
     ],
     ids=["sum_of", "compare"],
 )
-async def test_a_paired_digest_caps_its_members_and_counts_the_rest(
-    store: InMemoryMaterialisationStore, call: Callable[..., Awaitable[ToolResult]]
+@pytest.mark.parametrize(
+    ("rows", "members", "cells"), [(MANY, 30, 60), (WIDE, 40, 480)], ids=["many", "wide"]
+)
+async def test_a_paired_digest_shows_one_budget_of_cells_and_counts_the_rest(
+    store: InMemoryMaterialisationStore,
+    verb: str,
+    call: Callable[..., Awaitable[ToolResult]],
+    rows: tuple[Rows, Rows],
+    members: int,
+    cells: int,
 ) -> None:
-    aid, gdp = await _frames(store, MANY)
+    aid, gdp = await _frames(store, rows)
 
     text = _text(await call(aid, gdp))
 
-    assert text.startswith("sum_of: 30 paired member(s)") or text.startswith(
-        "compare: 30 paired member(s)"
+    assert text.startswith(
+        f"{verb}: {members} paired member(s), {cells} (member, period) cell(s) both sides report\n"
     )
-    assert text.count(" [2 period(s)]:") == LIST_CAP
-    assert text.count("(7 total)") == 2
+    shown = [line for line in text.split("\n") if re.match(r"  \d{4}: ", line)]
+    assert len(shown) == LIST_CAP
+    assert f"... {cells - LIST_CAP} more cell(s) not shown" in text
+    assert len(text) <= CEILING
+
+
+@pytest.mark.parametrize(
+    ("operation", "on"),
+    [
+        ("difference", {RECIPIENT: PLACE, "donor": PLACE}),
+        ("sum", {RECIPIENT: PLACE, "donor": PLACE}),
+    ],
+)
+async def test_two_columns_paired_with_one_refuse_by_the_compare_tools_sides(
+    store: InMemoryMaterialisationStore, runner: ReplayedRunner, operation: str, on: dict[str, str]
+) -> None:
+    aid, gdp = await _frames(store, FEW)
+
+    result = await verbs.compare(frame_ref=gdp, right_frame_ref=aid, operation=operation, on=on)
+
+    assert result.is_error is True
+    (content,) = result.content
+    assert isinstance(content, TextContent)
+    assert "on pairs two right-side columns with one left-side column" in content.text
+    assert runner.requests == []
+
+
+async def test_sum_ofs_own_on_names_its_left_side_as_data(
+    store: InMemoryMaterialisationStore, runner: ReplayedRunner
+) -> None:
+    aid, gdp = await _frames(store, FEW)
+
+    result = await verbs.sum_of(
+        frame_ref=aid, right_frame_ref=gdp, on={RECIPIENT: PLACE, "donor": PLACE}
+    )
+
+    (content,) = result.content
+    assert isinstance(content, TextContent)
+    assert "on pairs two left-side columns with one right-side column" in content.text
 
 
 async def test_compares_sum_form_turns_on_to_send_the_paired_sum(
@@ -143,3 +208,15 @@ async def test_compares_sum_form_turns_on_to_send_the_paired_sum(
 
     summed, compared = runner.requests
     assert compared == summed
+
+
+def test_a_paired_summary_reads_only_the_cells_its_digest_shows() -> None:
+    summary = VerbSummary.parse(recorded_summary("compare", members=40))
+
+    result = summary.result
+    assert isinstance(result, PairedFacts)
+    assert (len(result.cells), result.cell_count, result.member_count) == (LIST_CAP, 480, 40)
+    # The largest cells by magnitude, in the order the runner listed them.
+    every = recorded_summary("compare", members=40)["result"]["cells"]
+    largest = sorted(abs(cell["value"]) for cell in every)[-LIST_CAP:]
+    assert sorted(abs(cell.value) for cell in result.cells) == largest

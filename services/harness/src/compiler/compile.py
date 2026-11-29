@@ -33,7 +33,11 @@ from typing import Any, Literal, NamedTuple
 
 from dfo_analysis_engine.place_type import type_column
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_analysis_engine.rolling import PopulationEmptyError, PopulationLevelColumnMissingError
+from dfo_analysis_engine.rolling import (
+    PairingKeysUnstatedError,
+    PopulationEmptyError,
+    PopulationLevelColumnMissingError,
+)
 from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, normalize_role_keys
 from harness.surface import studio_surface
@@ -2584,9 +2588,9 @@ class _Build:
         to a retrieval (`compiler.rolling.step_populations`). `None` when a
         step has no arguments, which an issue already explains, or, reported as
         `ROLLING_POPULATION_UNUSABLE`, when the chains keep no series of a
-        retrieval. An engine refusal to walk the steps (`AnalysisRefused`) is the
-        compiler's own fault, reported as `ROLLING_STEPS_REFUSED` on the plan's first
-        rolling step.
+        retrieval or when a pairing states no keys. An engine refusal to walk the
+        steps (`AnalysisRefused`) is the compiler's own fault, reported as
+        `ROLLING_STEPS_REFUSED` on the plan's first rolling step.
         """
         if set(written) != set(self.order):
             return None
@@ -2643,6 +2647,13 @@ class _Build:
                 "steps whose population it cannot state",
                 operation_id=rolling.id,
                 requirement_id=rolling.requirement_id,
+            )
+            return None
+        except PairingKeysUnstatedError as exc:
+            # Names no retrieval: the keys of a pairing between two of them are unstated.
+            self._issue(
+                CompileIssueCode.ROLLING_POPULATION_UNUSABLE,
+                f"a period of this plan follows the newest data, and {exc}",
             )
             return None
 

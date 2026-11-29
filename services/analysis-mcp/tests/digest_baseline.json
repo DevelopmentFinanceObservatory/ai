@@ -18,11 +18,15 @@
     },
     {
       "id": "compare_on_capped_30_members_14_unmatched",
-      "digest_chars": 3317
+      "digest_chars": 2067
+    },
+    {
+      "id": "compare_on_capped_40_members_12_periods",
+      "digest_chars": 1389
     },
     {
       "id": "compare_on_one_member_three_left_out",
-      "digest_chars": 1050
+      "digest_chars": 1036
     },
     {
       "id": "compare_single_period",
@@ -130,11 +134,15 @@
     },
     {
       "id": "sum_of_on_capped_30_members_14_unmatched",
-      "digest_chars": 3018
+      "digest_chars": 2106
+    },
+    {
+      "id": "sum_of_on_capped_40_members_12_periods",
+      "digest_chars": 1355
     },
     {
       "id": "sum_of_on_one_member_three_left_out",
-      "digest_chars": 1013
+      "digest_chars": 999
     },
     {
       "id": "sum_of_single_period",

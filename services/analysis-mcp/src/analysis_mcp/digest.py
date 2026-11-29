@@ -1444,18 +1444,18 @@ def render_paired_digest(
     the digest text the call returns, opening with `heading`, else `verb`.
 
     What the result leaves out comes straight after the label
-    (`_paired_left_out_lines`), as the keyed `share_of` digest places it. Each
-    member's periods follow under its key, as `share_of` shows its keys, the
-    members capped by magnitude.
+    (`_paired_left_out_lines`), as the keyed `share_of` digest places it. The
+    cells follow under their members' keys: the `LIST_CAP` cells of largest
+    magnitude across every member, which `PairedFacts.cells` already holds, so
+    the shown cells are bounded however many members and periods pair.
     """
     compare = verb == "compare"
+    shown = capped(result.cells, magnitude=lambda cell: cell.value)
     grouped: dict[KeyPairs, list[PairedCell]] = {}
-    for cell in result.cells:
+    for cell in shown:
         grouped.setdefault(cell.key, []).append(cell)
-    keys = list(grouped)
-    shown_keys = capped(keys, magnitude=lambda key: max(abs(cell.value) for cell in grouped[key]))
     header = (
-        f"{heading or verb}: {len(keys)} paired member(s), {len(result.cells)} "
+        f"{heading or verb}: {result.member_count} paired member(s), {result.cell_count} "
         "(member, period) cell(s) both sides report"
     )
     left = _side_refs(result.left_stat_vars)
@@ -1463,15 +1463,11 @@ def render_paired_digest(
     label = f"{right} minus {left}" if compare else f"sum of {left} and {right}"
     label_line = f"stat_var {result.stat_var}: {label}, member by member"
     cells_block = "\n\n".join(
-        "\n".join(
-            [
-                f"{_key_text(key)} [{len(grouped[key])} period(s)]:",
-                *(_paired_line(cell, compare=compare) for cell in grouped[key]),
-            ]
-        )
-        for key in shown_keys
+        "\n".join([f"{_key_text(key)}:", *(_paired_line(cell, compare=compare) for cell in cells)])
+        for key, cells in grouped.items()
     )
-    cells_block += _truncation_note(shown_keys, len(keys), selection=_MAGNITUDE_SELECTION)
+    if (left_out := result.cell_count - len(shown)) > 0:
+        cells_block += f"\n  ... {left_out} more cell(s) not shown ({_MAGNITUDE_SELECTION})"
     coverage_line = (
         f"over {_period_range_text(result.intersected_periods)}, the periods paired members "
         f"share (left offered {_period_range_text(result.left_periods)}, right "

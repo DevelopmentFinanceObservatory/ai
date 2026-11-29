@@ -12,6 +12,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Any
 
+import compiler.compile as compile_module
 import pytest
 from analysis_mcp.op_spec import FilterOpSpec, GrowthOpSpec, RankOpSpec, with_anchor_key
 from analysis_mcp.server import mcp as analysis_mcp
@@ -43,7 +44,7 @@ from compiler.surface import McpSurface, ToolSchema
 from data_mcp.server import mcp as data_mcp
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
-from dfo_analysis_engine.rolling import anchor_populations
+from dfo_analysis_engine.rolling import PairingKeysUnstatedError, anchor_populations
 from planner.operations import (
     AggregateOperation,
     CompareOperation,
@@ -1064,6 +1065,30 @@ def test_a_walk_the_engine_refuses_leaves_no_population(
     assert _codes(result) == [CompileIssueCode.ROLLING_STEPS_REFUSED]
     assert result.issues[0].operation_id == "newest"
     assert result.workflow is None
+
+
+def test_a_pairing_whose_keys_are_unstated_is_an_issue_not_a_crash(
+    build: Compile,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The compiler writes no op-spec that leaves a pairing's keys open, so the error
+    # stands in for one: the step populations raise it as a future tree would.
+    def unstated(*_: object, **__: object) -> None:
+        raise PairingKeysUnstatedError
+
+    monkeypatch.setattr(compile_module, "step_populations", unstated)
+    growth_req, change = _growth_pair()
+
+    result = build(
+        [requirement(period_end_open=True), growth_req],
+        [_retrieve(), change],
+        terminal=["change"],
+        decisions=[decision()],
+    )
+
+    assert _codes(result) == [CompileIssueCode.ROLLING_POPULATION_UNUSABLE]
 
 
 def test_rolling_steps_carrying_different_populations_are_a_fault(

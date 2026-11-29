@@ -5,7 +5,7 @@ recorded for those calls (`runner_replay`).
 `FEW` pairs Ethiopia in 2021 and 2022, with GDP alone in 2023; Kenya pairs but shares
 no year; Ghana has no GDP row and Nigeria no aid row. `MANY` pairs 30 members in two
 years, and leaves 7 members of each side without a partner, past every cap a digest
-names its entries under.
+names its entries under. `WIDE` pairs 40 members in each of 12 years, 480 cells.
 """
 
 from __future__ import annotations
@@ -49,6 +49,14 @@ MANY: tuple[Rows, Rows] = (
         for i in (*range(30), *range(30, 37))
     },
     {_country(i): {"2021": 100.0 + i, "2022": 110.0 + i} for i in (*range(30), *range(40, 47))},
+)
+
+
+_YEARS = tuple(str(year) for year in range(2011, 2023))
+
+WIDE: tuple[Rows, Rows] = (
+    {_country(i): {year: float(i + int(year) - 2010) for year in _YEARS} for i in range(40)},
+    {_country(i): {year: 100.0 + i + int(year) - 2010 for year in _YEARS} for i in range(40)},
 )
 
 
