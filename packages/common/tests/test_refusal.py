@@ -14,9 +14,9 @@ from common.refusal import (
     internal_error_message,
     log_unexpected_error,
     refusal_code,
-    refusal_result,
     render_validation_errors_without_input,
 )
+from common.refusal_result import refusal_result
 from pydantic import BaseModel, ValidationError
 
 

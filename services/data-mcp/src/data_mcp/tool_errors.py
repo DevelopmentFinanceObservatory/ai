@@ -51,8 +51,8 @@ from common.refusal import (
     SERVICE_FAILURE,
     SPEC_NOT_REGISTERED,
     RetryMode,
-    refusal_result,
 )
+from common.refusal_result import refusal_result
 from common.row_budget import ROW_BUDGET_RETRY_AFTER_S
 from fastmcp.tools import ToolResult
 

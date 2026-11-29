@@ -68,8 +68,8 @@ from common.refusal import (
     detail_sentence,
     internal_error_message,
     log_unexpected_error,
-    refusal_result,
 )
+from common.refusal_result import refusal_result
 from common.telemetry import init_telemetry
 from common.tool_annotations import READ_ONLY_CATALOGUE
 from fastmcp import Context, FastMCP

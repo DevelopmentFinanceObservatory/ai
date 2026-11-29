@@ -14,8 +14,10 @@ Every refusal from those four also carries its code in `_meta` under
 `structuredContent` cannot serve: presentation-mcp answers an MCP Apps host
 with a view there. MCP hosts keep `_meta` out of the model's context.
 
-`RetryMode` is the closed set of ways a caller reacts to a refusal. `refusal_result`
-builds the tool result of a refusal for all three servers and the combined server.
+`RetryMode` is the closed set of ways a caller reacts to a refusal. This module
+imports no MCP library, so `harness.wire` and `harness.tool_contracts` stay leaves;
+`common.refusal_result.refusal_result` builds the tool result of a refusal for the
+three servers and the combined server.
 `render_validation_errors_without_input` renders a pydantic `ValidationError` for a
 refusal's detail.
 
@@ -34,7 +36,6 @@ from enum import StrEnum
 from types import UnionType
 from typing import Annotated, Any, Union, get_args, get_origin
 
-from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
 
 from common.telemetry import current_trace_id
@@ -98,58 +99,6 @@ def refusal_text(
         envelope["retry_after_s"] = retry_after_s
     text = f"{message}\n\n{json.dumps(envelope, separators=(',', ':'))}"
     return f"{preamble}\n\n{text}" if preamble else text
-
-
-def refusal_result(
-    *,
-    code: str,
-    retry_mode: RetryMode,
-    message: str,
-    fix: dict[str, Any],
-    retry_after_s: float | None = None,
-    upstream_code: str | None = None,
-    preamble: str | None = None,
-    structured_extra: Mapping[str, Any] | None = None,
-    structured_content: Mapping[str, Any] | None = None,
-    meta_extra: Mapping[str, Any] | None = None,
-) -> ToolResult:
-    """The `ToolResult` of a refusal: an error whose `content` is `refusal_text`.
-
-    `structured_content` is `{code, retry_mode, message, fix}`, then `retry_after_s`
-    and `upstream_code` when set, then `structured_extra`. A caller whose
-    `structuredContent` is another shape, such as a view, passes it whole as
-    `structured_content`; it then carries none of those fields. Passing both raises
-    `ValueError`. `meta` is `refusal_meta` of `code` and `upstream_code`, with
-    `meta_extra` added to the refusal's entry; `meta_extra` holding `code` or
-    `upstream_code` raises `ValueError`.
-    """
-    if structured_content is not None and structured_extra is not None:
-        raise ValueError("pass structured_content or structured_extra, not both")
-    if meta_extra and {"code", "upstream_code"} & meta_extra.keys():
-        raise ValueError("meta_extra cannot carry code or upstream_code")
-    meta = refusal_meta(code=code, upstream_code=upstream_code)
-    if meta_extra:
-        meta[REFUSAL_META_KEY] |= meta_extra
-    if structured_content is None:
-        structured_content = (
-            {"code": code, "retry_mode": retry_mode.value, "message": message, "fix": fix}
-            | ({} if retry_after_s is None else {"retry_after_s": retry_after_s})
-            | ({} if upstream_code is None else {"upstream_code": upstream_code})
-            | dict(structured_extra or {})
-        )
-    return ToolResult(
-        content=refusal_text(
-            message=message,
-            code=code,
-            retry_mode=retry_mode.value,
-            fix=fix,
-            retry_after_s=retry_after_s,
-            preamble=preamble,
-        ),
-        structured_content=dict(structured_content),
-        meta=meta,
-        is_error=True,
-    )
 
 
 _MAX_RENDERED_VALIDATION_ERRORS = 5
