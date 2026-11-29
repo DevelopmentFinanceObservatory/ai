@@ -297,3 +297,47 @@ async def test_a_rolling_recipe_keeps_its_latest_year_until_half_the_series_hold
     assert await services.growth_of(moved.frame) == pytest.approx(
         {france: 30.0 / 160.0, britain: 30.0 / 310.0}
     )
+
+
+async def test_a_rolling_step_is_replayed_with_the_anchor_roots_the_runner_stored(
+    services: Services, runner: Any
+) -> None:
+    """A replay reproduces the recipe it was given: a rolling step the runner stored
+    with `anchor_roots` sends them again, and the replayed recipe keeps its
+    `normal_form_hash`, which names them."""
+    root = (await services.call("data-mcp", "get_data", {"spec_id": SPEC}))["frame_ref"]
+    anchor = await services.call(
+        "analysis-mcp", "resolve_anchor", {"populations": _POPULATIONS, "roots": [root]}
+    )
+    _, recipe = await services.published(
+        await services.call(
+            "analysis-mcp",
+            "growth",
+            {
+                "frame_ref": root,
+                "window_start": "2019",
+                "window_end": "2022",
+                "entity_by": ["reporter"],
+                "rolling": {
+                    "window_start": _LATEST | {"offset": -3},
+                    "window_end": _LATEST,
+                    "population": _POPULATIONS,
+                },
+                "anchor_key": anchor["anchor_key"],
+            },
+        )
+    )
+    assert "anchor_roots" in recipe["tree"]
+    services.upstream.move(SECOND_VALUES)
+    before = len(runner.requests)
+
+    replayed = await services.replay(recipe)
+
+    assert isinstance(replayed, Replayed), replayed
+    assert replayed.recipe["normal_form_hash"] == recipe["normal_form_hash"]
+    (sent,) = [
+        request
+        for request in runner.requests[before:]
+        if request.get("tree", {}).get("verb") == "growth"
+    ]
+    assert "anchor_roots" in sent
