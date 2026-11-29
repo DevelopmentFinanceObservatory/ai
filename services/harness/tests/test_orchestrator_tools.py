@@ -4812,44 +4812,6 @@ async def test_make_charts_cuts_a_refused_table_once_from_one_read(
     assert store.opens == 1
 
 
-async def test_make_charts_opens_a_stored_frame_once_a_chart_and_again_after_a_write(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Two bar charts of one stored frame each have an empty select, so each
-    reads the frame's rows for the select that names every provider and for
-    the period it draws. A chart's two passes open the frame once. The frame
-    is given back before each write, which claims rows of its own, so the
-    second chart opens it again."""
-    store = CountedFrames(providers=6, carried=True)
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: store)
-    read = orchestrator_tools._frame_work
-    passes: list[Any] = []
-
-    async def reading(ref: Any, work: Any) -> Any:
-        passes.append(ref)
-        return await read(ref, work)
-
-    monkeypatch.setattr(orchestrator_tools, "_frame_work", reading)
-    view = copy.deepcopy(WIDE_VIEW)
-    view["dimensions"][1]["values"] = [f"donor/{number:02d}" for number in range(6)]
-    executor = WideFrameExecutor(providers=6, view=view)
-    tools, ctx = _tools(executor=executor)
-    await tools["fetch"](SPEC_LIFE, ctx)
-    charts = [
-        _wide_chart(type="bar_chart", title=f"Aid to Kenya {number}", select_json="{}")
-        for number in range(2)
-    ]
-
-    result = await tools["make_charts"](charts, ctx)
-
-    assert [entry.get("error") for entry in result["charts"]] == [None, None]
-    assert len(passes) == 4
-    assert store.opens == 2
-    assert [intent["window"] for intent in _intents(executor)] == [
-        {"start": "2024", "end": "2024"}
-    ] * 2
-
-
 _THREE_ROWS = Frame.build(
     role_keys=["observationAbout"],
     rows=[
@@ -4898,62 +4860,75 @@ class FirstReadFails:
 
 
 _STORED = FrameRef.model_validate(WIDE_STORE_REF)
-_RETRIED = ([None, 3, 3, 3], 2)
+_RETRIED = ([None, 3, 3, 3], 4)
 _KEPT = ([None, None, None, None], 1)
 
 
 @pytest.mark.parametrize(
-    ("store", "undecodable", "outcome"),
+    ("store", "decoding", "outcome"),
     [
-        pytest.param({"opening": TimeoutError("store timeout")}, False, _RETRIED, id="timeout"),
-        pytest.param({"reading": FrameExpired(_STORED)}, False, _RETRIED, id="expired"),
-        pytest.param({"missed": True}, False, _RETRIED, id="miss"),
+        pytest.param({"opening": TimeoutError("store timeout")}, None, _RETRIED, id="timeout"),
+        pytest.param({"reading": FrameExpired(_STORED)}, None, _RETRIED, id="expired"),
+        pytest.param({"missed": True}, None, _RETRIED, id="miss"),
+        pytest.param(
+            {"reading": pa.ArrowMemoryError("out of memory")},
+            None,
+            _RETRIED,
+            id="store-out-of-memory",
+        ),
+        pytest.param({}, pa.ArrowMemoryError("out of memory"), _RETRIED, id="out-of-memory"),
         pytest.param(
             {"reading": FrameError("invalid_unit", "the store's own decode")},
-            False,
-            _RETRIED,
+            None,
+            _KEPT,
             id="store-decode",
         ),
         pytest.param(
-            {"reading": FrameIntegrityError(_STORED, reason="digest")}, False, _KEPT, id="integrity"
+            {"reading": FrameIntegrityError(_STORED, reason="digest")}, None, _KEPT, id="integrity"
         ),
         pytest.param(
             {"opening": FrameTooLarge(_STORED, reason="over the ceiling")},
-            False,
+            None,
             _KEPT,
             id="too-large-open",
         ),
         pytest.param(
             {"reading": FrameTooLarge(_STORED, reason="over the ceiling")},
-            False,
+            None,
             _KEPT,
             id="too-large-read",
         ),
-        pytest.param({"uncounted": True}, False, _KEPT, id="no-row-count"),
-        pytest.param({}, True, _KEPT, id="undecodable"),
+        pytest.param({"uncounted": True}, None, _KEPT, id="no-row-count"),
+        pytest.param({}, FrameError("schema_violation", "undecodable"), _KEPT, id="undecodable"),
     ],
 )
 async def test_a_failed_stored_read_is_tried_again_unless_it_fails_for_good(
     monkeypatch: pytest.MonkeyPatch,
     store: dict[str, Any],
-    undecodable: bool,
+    decoding: Exception | None,
     outcome: tuple[list[int | None], int],
 ) -> None:
     """Four passes of one make_charts call read a stored frame whose first
-    read fails. A failure the same pair can meet once only, a timeout, an
-    expired object or a write still landing, costs that pass alone. The next
-    pass opens the frame again and keeps it. A failure the same pair meets
-    every time, a failed integrity check, an object too large, a missing row
-    count or a frame that does not decode, leaves it unread for the call,
+    read, or first decode into columns when `decoding`, fails. A failure the
+    same pair can meet once only, a timeout, an expired object, a write still
+    landing or memory running out, costs that pass alone, and each pass opens
+    the frame again. A failure the same pair meets every time, a failed
+    integrity check, an object too large, a missing row count, or a frame the
+    store's decode or the columns' refuse, leaves it unread for the call,
     opened once."""
     held = FirstReadFails(**store)
     monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: held)
-    if undecodable:
+    if decoding is not None:
+        decode = orchestrator_tools.FrameColumns
+        decodes: list[Any] = []
 
-        def refuse(frame: Any) -> None:
-            raise FrameError("schema_violation", "undecodable")
+        def first_fails(frame: Any) -> Any:
+            decodes.append(frame)
+            if len(decodes) == 1:
+                raise decoding
+            return decode(frame)
 
-        monkeypatch.setattr(orchestrator_tools, "FrameColumns", refuse)
+        monkeypatch.setattr(orchestrator_tools, "FrameColumns", first_fails)
     rows, opens = outcome
 
     with orchestrator_tools._frame_reads_once():
@@ -5038,26 +5013,28 @@ async def test_a_failed_derived_read_is_tried_again_unless_it_fails_for_good(
     assert len([r for r in caplog.records if r.levelno == logging.ERROR]) == decode_errors
 
 
-async def test_a_frame_a_call_keeps_holds_its_rows_on_the_budget_until_the_call_ends(
-    monkeypatch: pytest.MonkeyPatch,
+class _WorkError(Exception):
+    pass
+
+
+@pytest.mark.parametrize("ref", [WIDE_STORE_REF, _DERIVED_REF], ids=["stored", "derived"])
+async def test_a_failure_of_the_work_on_a_read_frame_propagates(
+    monkeypatch: pytest.MonkeyPatch, ref: dict[str, str]
 ) -> None:
-    """A stored frame read in one make_charts call is decoded once and its rows
-    stay claimed between its passes, so the columns every pass reads are on the
-    row budget. They are given back when the call ends."""
-    budget = RowBudget(max_rows=1_000)
-    store = FirstReadFails()
-    monkeypatch.setattr(orchestrator_tools, "row_budget", lambda: budget)
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: store)
-    between: list[int] = []
+    """A stored or a derived frame read and decoded, whose work raises, raises
+    that error to the pass. Only a failed read or decode answers None."""
+    monkeypatch.setattr(orchestrator_tools, "get_frame_store", FirstReadFails)
 
-    with orchestrator_tools._frame_reads_once():
-        for _ in range(3):
-            await orchestrator_tools._frame_work(WIDE_STORE_REF, lambda held: held.frame.num_rows)
-            between.append(budget.in_flight)
+    async def derived(_: FrameRef) -> DerivedFile:
+        return _runner_file(_THREE_DERIVED_ROWS)
 
-    assert between == [_THREE_ROWS.num_rows] * 3
-    assert budget.in_flight == 0
-    assert store.reads == 1
+    monkeypatch.setattr(orchestrator_tools, "derived_file", derived)
+
+    def work(_: Any) -> None:
+        raise _WorkError
+
+    with orchestrator_tools._frame_reads_once(), pytest.raises(_WorkError):
+        await orchestrator_tools._frame_work(ref, work)
 
 
 @pytest.mark.parametrize(
@@ -7386,7 +7363,7 @@ _CUT_CASES = {
         {},
         {"financingProvider": [f"donor/{number:02d}" for number in range(9, 1, -1)]},
         1,
-        1,
+        2,
     ),
     # The covering select of ten providers is no cut, so the model's empty
     # select is written and dfo-apis' answer to it relayed.
@@ -7397,7 +7374,7 @@ _CUT_CASES = {
         {},
         _EMPTY,
         1,
-        1,
+        2,
         refused_select={},
     ),
     # A derived frame carries no kinds and none are read for it, so a chart of
@@ -7514,7 +7491,7 @@ _CUT_CASES = {
         {},
         _EMPTY,
         1,
-        1,
+        2,
         type_="table",
         refused_select={},
     ),
@@ -7605,8 +7582,8 @@ async def test_a_call_holds_no_frame_while_a_kind_read_or_a_write_claims_rows(
     """A line chart of twenty providers, 40 rows, is refused, and its cut needs
     the members' kinds. The kind read and each write claim 40 rows of their own
     under a budget of 60, which a frame kept beside either claim would exceed.
-    The call gives each frame back before it, so the cut is drawn, and every
-    row is back on the budget when the call ends."""
+    Each pass gives its frame's rows back when it ends, so the cut is drawn,
+    and every row is back on the budget when the call ends."""
     budget = RowBudget(max_rows=60)
     monkeypatch.setattr(orchestrator_tools, "row_budget", lambda: budget)
     monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: HeldFrames(providers=20))
