@@ -2588,8 +2588,8 @@ class _Build:
         to a retrieval (`compiler.rolling.step_populations`). `None` when a
         step has no arguments, which an issue already explains, or, reported as
         `ROLLING_POPULATION_UNUSABLE`, when the chains keep no series of a
-        retrieval or when a pairing states no keys. An engine refusal to walk the
-        steps (`AnalysisRefused`) is the compiler's own fault, reported as
+        retrieval. An engine refusal to walk the steps (`AnalysisRefused`) or a
+        pairing that states no keys is the compiler's own fault, reported as
         `ROLLING_STEPS_REFUSED` on the plan's first rolling step.
         """
         if set(written) != set(self.order):
@@ -2631,27 +2631,11 @@ class _Build:
                 requirement_id=retrieve.requirement_id,
             )
             return None
-        except PairingKeysUnstatedError as exc:
-            # The compiler names the verb of every step it writes, so this is its own
-            # fault too. It names no retrieval, so the issue names the first rolling step.
-            logger.error("the compiled rolling steps state no pairing keys: %s", exc)
-            rolling = next(
-                self.operations[op_id]
-                for op_id in self.order
-                if ROLLING_PARAMETER in written[op_id][0]
-            )
-            self._issue(
-                CompileIssueCode.ROLLING_POPULATION_UNUSABLE,
-                "a period of this plan follows the newest data, and the compiler wrote "
-                "a pairing whose keys its population cannot state",
-                operation_id=rolling.id,
-                requirement_id=rolling.requirement_id,
-            )
-            return None
-        except AnalysisRefused as exc:
-            # The compiler writes every argument the walk reads, so a refusal is its own
-            # fault, and no revision of the plan repairs it. It names no retrieval, so the
-            # issue names the first rolling step.
+        except (AnalysisRefused, PairingKeysUnstatedError) as exc:
+            # The compiler writes every argument the walk reads, the verb of every step
+            # included, so a refusal or an unstated pairing is its own fault, and no
+            # revision of the plan repairs it. It names no retrieval, so the issue names
+            # the first rolling step.
             logger.error("the engine refused the compiled rolling steps: %s", exc)
             rolling = next(
                 self.operations[op_id]
