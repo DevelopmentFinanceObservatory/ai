@@ -1045,11 +1045,22 @@ async def test_the_fetched_artifact_is_the_one_whose_rendering_the_mint_requeste
     )
 
 
+class _YieldingMintRecordStore(InMemoryMaterialisationStore):
+    """An in-memory store whose mint record write yields to the event loop once before it
+    lands, as a store request does, so a spent bound cancels it."""
+
+    async def put_mint_record(self, record: MintRecord) -> None:
+        await asyncio.sleep(0)
+        await super().put_mint_record(record)
+
+
 async def test_a_fetched_frame_reads_its_facts_only_inside_the_mint_record_reserve(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A fetch that leaves 0.1 s beyond the mint record write's reserve cuts the facts
-    read to that, under `TABLE_FACTS_BUDGET_S`, and the record is still written."""
+    """A fetch that leaves 0.1 s beyond the store write's reserve leaves the facts read
+    no time, since that read must end `_MINT_RECORD_WRITE_RESERVE_S` before the mint
+    record write's bound, and the record is still written. A facts read granted those
+    0.1 s would spend them on the clock and leave the record write none."""
     clock = _FakeClock()
     blobs = _bytes_by_digest(2)
     digests = list(blobs)
@@ -1062,12 +1073,13 @@ async def test_a_fetched_frame_reads_its_facts_only_inside_the_mint_record_reser
         return blobs[artifact_digest]
 
     def slow(table: pa.Table) -> frame_materialisation.TableFacts:
-        # Inside `TABLE_FACTS_BUDGET_S`, past what the deadline leaves.
+        # Spends what the deadline leaves before the store write's reserve.
+        clock.now += 0.1
         released.wait(0.3)
         return read(table)
 
     monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fetch_to_the_reserve)
-    set_frame_store(InMemoryMaterialisationStore())
+    set_frame_store(_YieldingMintRecordStore())
     monkeypatch.setattr(frame_materialisation, "table_facts", slow)
     try:
         outcome = await materialise_and_register(

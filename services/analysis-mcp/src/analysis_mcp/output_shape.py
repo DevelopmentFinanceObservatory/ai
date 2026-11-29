@@ -84,13 +84,23 @@ type Cells = Mapping[str, frozenset[str]]
 def output_shape(summary: VerbSummary) -> FrameFacts:
     """The facts of `summary`'s result frame that `valid_moves` reads.
 
-    A result of no rows admits no move.
+    A result of no rows admits no move. A summary that states `detail_omitted` in place
+    of its result states only its header, so every fact the result would settle stays
+    unknown and the frame admits only the moves its rows and role columns allow.
     """
+    base = _Shape(summary=summary, columns=_role_verdicts(summary.role_keys))
+    if summary.result is None:
+        return base.facts(
+            unit_count=None,
+            composed_unit=None,
+            ordinal=None,
+            dimensionless=None,
+            additive=None,
+        )
     shape = _SHAPES.get(type(summary.result))
     if shape is None:
         raise TypeError(f"no output shape for a {type(summary.result).__name__}")
-    columns = _role_verdicts(summary.role_keys)
-    return shape(_Shape(summary=summary, columns=columns), summary.result)
+    return shape(base, summary.result)
 
 
 class _Shape:
@@ -109,7 +119,7 @@ class _Shape:
         timed: Sequence[KeyPairs] | None = None,
         unit_count: int | None,
         composed_unit: bool | None,
-        ordinal: bool,
+        ordinal: bool | None,
         dimensionless: bool | None,
         additive: bool | None,
         facets_uniform: bool | None = None,
@@ -117,7 +127,8 @@ class _Shape:
         summary = self.summary
         cells = cells or {}
         first, last = _complete_years(periods, summary)
-        ordinal = ordinal or bool(summary.derived and summary.derived.get("ordinal"))
+        if summary.derived and summary.derived.get("ordinal"):
+            ordinal = True
         # A derived marker states a ratio result whatever the verb.
         if summary.derived and summary.derived.get("dimensionless"):
             dimensionless = True

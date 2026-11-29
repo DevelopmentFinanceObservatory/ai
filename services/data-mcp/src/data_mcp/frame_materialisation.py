@@ -175,6 +175,11 @@ _MIN_FETCH_BUDGET_S = 5.0
 # rendering of its result.
 _AFTER_WRITE_RESERVE_S = 3.0
 
+# Seconds before the mint record write's own bound that a fetched frame's facts read must
+# end by, so the record write keeps them whatever the read takes. The record is one small
+# object, written in one store request.
+_MINT_RECORD_WRITE_RESERVE_S = 1.0
+
 # The `rendering` apis links every version's canonical frame under
 # (`datasets_api.render.CANONICAL_FRAME_RENDERING`). The snapshot route lists it,
 # and a mint's own response does not.
@@ -393,7 +398,9 @@ async def materialise_and_register(
     `deadline` leaves once `_STORE_WRITE_RESERVE_S` is held back for the store write;
     under `_MIN_FETCH_BUDGET_S` the fetch is not started and the outcome is degraded.
     The store write must end with `_AFTER_WRITE_RESERVE_S` left, and one that runs out
-    degrades with `degraded_reason="store_write"`.
+    degrades with `degraded_reason="store_write"`. The mint record write must end by
+    the same instant, and a fetched frame's facts read ends
+    `_MINT_RECORD_WRITE_RESERVE_S` before it.
     """
     stamp = _named_stamp(manifest, options=options)
     ref = _ref_or_refusal(manifest, options=options, stamp=stamp)
@@ -965,7 +972,14 @@ async def _parse_and_register(
             refusal=ToolRefusal.over_ceiling(detail=exc.reason, ceiling_kind="rows"),
         )
     facts = (
-        await _read_table_facts(frame, ref=ref, claim=claim, deadline=write_deadline)
+        await _read_table_facts(
+            frame,
+            ref=ref,
+            claim=claim,
+            deadline=write_deadline.reserving(_MINT_RECORD_WRITE_RESERVE_S)
+            if write_deadline is not None
+            else None,
+        )
         if read_table_facts
         else None
     )
@@ -1004,8 +1018,9 @@ async def _read_table_facts(
     event loop keeps serving other calls. `claim` holds the frame's rows until that
     thread ends, even when the call is cancelled first.
 
-    The read gets `TABLE_FACTS_BUDGET_S`, cut to what `deadline` leaves, so a fetched
-    frame's read leaves the mint record write its reserve. A read past that budget gives
+    The read gets `TABLE_FACTS_BUDGET_S`, cut to what `deadline` leaves. A fetched
+    frame's read ends `_MINT_RECORD_WRITE_RESERVE_S` before the mint record write's own
+    bound, so the record write keeps that much whatever the read takes. A read past that budget gives
     `UNREAD_TABLE_FACTS`, which leave out the moves the facts guard, with one
     `NEXT_LINE_FACTS_SLOW` warning; a budget already spent before the read starts gives
     them with one `NEXT_LINE_FACTS_SKIPPED` warning, and starts no read."""
