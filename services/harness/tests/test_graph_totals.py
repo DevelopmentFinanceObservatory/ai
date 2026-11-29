@@ -56,6 +56,7 @@ from planner.operations import (
     RetrieveOperation,
     ShareOfOperation,
     Side,
+    SumOfOperation,
     Translation,
 )
 from planner.plan import (
@@ -79,6 +80,7 @@ from planner.plan import (
     RequirementSide,
     ResolvedBy,
     ShareOfRequirement,
+    SumOfRequirement,
     settle_decisions,
 )
 from planner.records import (
@@ -530,6 +532,19 @@ def _two_sided(
                 left=Side(input="left_op"),
                 right=Side(input="right_op"),
             )
+        case "sum_of":
+            derived = SumOfRequirement(
+                id="combined",
+                decision_ids=["measure"],
+                left=RequirementSide(input_id="left"),
+                right=RequirementSide(input_id="right"),
+            )
+            operation = SumOfOperation(
+                id="combined",
+                requirement_id="combined",
+                left=Side(input="left_op"),
+                right=Side(input="right_op"),
+            )
         case "share_of":
             derived = ShareOfRequirement(
                 id="combined",
@@ -948,6 +963,38 @@ async def test_a_step_that_left_keys_out_states_how_many_in_the_plans_words(
     assert len(sentences) == bool(count)
     for sentence in sentences:
         assert all(words in sentence for words in stated), sentence
+
+
+@pytest.mark.parametrize("kind", ["compare", "sum_of"])
+async def test_a_paired_step_that_left_members_out_states_each_side(
+    schemas: dict[str, ToolSchema], kind: str
+) -> None:
+    """A paired `compare` or `sum_of` declares the members it left out on
+    each side, grants on the left and loans on the right, and each side
+    gets its own sentence naming both measures. Each side pins its own
+    StatVar, so the sum cannot count a value twice."""
+
+    def pinned(spec_char: str, stat_var: str) -> SelectedSource:
+        identity = {"shape": {"kind": "stat_var", "id": stat_var}}
+        return _single(spec_char, stat_var).model_copy(update={"identity": identity})
+
+    plan = _two_sided(schemas, kind, pinned("a", "Grants"), pinned("b", "Loans"))
+    _surface, outcome = _run(plan, summed={}, role_keys={})
+    outcome = outcome.model_copy(
+        update={
+            "steps": tuple(
+                record.model_copy(update={"dropped_key_count": 2, "right_dropped_key_count": 1})
+                if record.step_id == "combined"
+                else record
+                for record in outcome.steps
+            )
+        }
+    )
+
+    assert _dropped_key_sentences(outcome, plan=plan) == [
+        "2 entries had no loans figure for the same year as their grants and were left out.",
+        "1 entry had no grants figure for the same year as its loans and was left out.",
+    ]
 
 
 async def test_a_rank_over_a_quotient_that_left_keys_out_still_says_so(

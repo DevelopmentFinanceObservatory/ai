@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Awaitable, Callable, Iterator
+from typing import Any
 
 import pytest
 from analysis_mcp import verbs
@@ -31,12 +32,17 @@ from paired_frames import (
     MANY,
     ON,
     PLACE,
+    PROVIDER,
     RECIPIENT,
+    UK,
+    US,
     WIDE,
     Rows,
+    donors,
     frame,
     recorded_summary,
 )
+from pydantic import ValidationError
 from runner_replay import ReplayedRunner, frame_digest
 
 
@@ -131,6 +137,40 @@ async def test_a_paired_compare_sends_on_turned_to_run_from_its_right_side(
 
 
 @pytest.mark.parametrize(
+    ("call", "label"),
+    [
+        (
+            verbs.compare,
+            f"{AID}, {UK} minus {US}, member by member",
+        ),
+        (
+            verbs.sum_of,
+            f"sum of {AID}, {US} and {UK}, member by member",
+        ),
+    ],
+    ids=["compare", "sum_of"],
+)
+async def test_two_donors_of_one_frame_paired_by_recipient_are_named_in_the_label(
+    store: InMemoryMaterialisationStore,
+    call: Callable[..., Awaitable[ToolResult]],
+    label: str,
+) -> None:
+    aid = await _seed(store, donors())
+
+    text = _text(
+        await call(
+            frame_ref=aid,
+            left_entity={PROVIDER: US},
+            right_entity={PROVIDER: UK},
+            on=[RECIPIENT],
+        )
+    )
+
+    assert re.search(rf"\nstat_var \S+: {re.escape(label)}\n", text), text
+    assert "financingRecipient=country/ETH:\n" in text
+
+
+@pytest.mark.parametrize(
     ("verb", "call"),
     [
         ("sum_of", lambda aid, gdp: verbs.sum_of(frame_ref=aid, right_frame_ref=gdp, on=ON)),
@@ -219,3 +259,48 @@ def test_a_paired_summary_reads_only_the_cells_its_digest_shows() -> None:
     every = recorded_summary("compare", members=40)["result"]["cells"]
     largest = sorted(abs(cell["value"]) for cell in every)[-LIST_CAP:]
     assert sorted(abs(cell.value) for cell in result.cells) == largest
+    listed = [(repr(cell["key"]), cell["time_period"]) for cell in every]
+    positions = [
+        listed.index((repr([list(pair) for pair in cell.key]), cell.time_period))
+        for cell in result.cells
+    ]
+    assert positions == sorted(positions)
+
+
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        pytest.param(
+            lambda result: {k: v for k, v in result.items() if k != "cells"},
+            ("value_error", ()),
+            id="no-cells",
+        ),
+        pytest.param(
+            lambda result: {**result, "cells": "absent"}, ("value_error", ()), id="cells-not-a-list"
+        ),
+        pytest.param(
+            lambda result: {**result, "cells": [{"value": 1.0}]},
+            ("value_error", ()),
+            id="cell-without-key",
+        ),
+        pytest.param(
+            lambda result: {**result, "cells": []}, ("too_short", ("cells",)), id="empty-cells"
+        ),
+        pytest.param(
+            lambda result: {**result, "intersected_periods": []},
+            ("too_short", ("intersected_periods",)),
+            id="no-shared-period",
+        ),
+    ],
+)
+def test_a_paired_result_with_no_cells_to_show_does_not_parse(
+    change: Callable[[dict[str, Any]], dict[str, Any]], error: tuple[str, tuple[str, ...]]
+) -> None:
+    """dfo-apis refuses a pairing no member shares a period in, so a result
+    holding no cell or no shared period is not one it gives."""
+    result = change(recorded_summary("compare", members=1)["result"])
+
+    with pytest.raises(ValidationError) as raised:
+        PairedFacts.model_validate(result)
+
+    assert [(e["type"], e["loc"]) for e in raised.value.errors()] == [error]

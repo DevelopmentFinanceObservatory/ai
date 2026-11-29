@@ -6,6 +6,8 @@ recorded for those calls (`runner_replay`).
 no year; Ghana has no GDP row and Nigeria no aid row. `MANY` pairs 30 members in two
 years, and leaves 7 members of each side without a partner, past every cap a digest
 names its entries under. `WIDE` pairs 40 members in each of 12 years, 480 cells.
+`DONORS` is one aid frame keyed by provider and recipient, which the United States
+and the United Kingdom each give to Ethiopia and Kenya in 2021 and 2022.
 """
 
 from __future__ import annotations
@@ -20,7 +22,10 @@ from runner_replay import REPLIES_PATH
 AID = "dcid:Amount_FinancialFlow_Received_Test"
 GDP = "dcid:Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 RECIPIENT = "financingRecipient"
+PROVIDER = "financingProvider"
 PLACE = "observationAbout"
+US = "country/USA"
+UK = "country/GBR"
 ON = {RECIPIENT: PLACE}
 
 type Rows = Mapping[str, Mapping[str, float]]
@@ -58,6 +63,31 @@ WIDE: tuple[Rows, Rows] = (
     {_country(i): {year: float(i + int(year) - 2010) for year in _YEARS} for i in range(40)},
     {_country(i): {year: 100.0 + i + int(year) - 2010 for year in _YEARS} for i in range(40)},
 )
+
+
+def donors() -> Frame:
+    """`DONORS`: aid from the United States and the United Kingdom to Ethiopia and Kenya
+    in 2021 and 2022, keyed by `PROVIDER` and `RECIPIENT`."""
+    gifts = {
+        US: {"country/ETH": 10.0, "country/KEN": 6.0},
+        UK: {"country/ETH": 4.0, "country/KEN": 3.0},
+    }
+    return Frame.build(
+        role_keys=[PROVIDER, RECIPIENT],
+        rows=[
+            {
+                "stat_var": AID,
+                PROVIDER: provider,
+                RECIPIENT: recipient,
+                "time_period": year,
+                "value": value + offset,
+                "unit": "USDollar",
+            }
+            for provider, recipients in gifts.items()
+            for recipient, value in recipients.items()
+            for offset, year in enumerate(("2021", "2022"))
+        ],
+    )
 
 
 def frame(stat_var: str, column: str, rows: Rows) -> Frame:

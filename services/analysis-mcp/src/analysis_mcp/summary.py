@@ -284,22 +284,31 @@ class PairedFacts(_Facts):
     `cells` holds the cells a digest shows, the largest by magnitude (`capped`),
     chosen from the summary's JSON before any is read into a model. `cell_count`
     counts every cell, and `member_count` every paired member, those sharing no
-    period included."""
+    period included. `left_entities` and `right_entities` are the entity columns
+    each side was narrowed to, as `CompareFacts` states them.
+
+    dfo-apis refuses a pairing in which no member shares a period
+    (`ComparisonPeriodsDisjointError`), so a result holds at least one cell and
+    one period on each side and in common. One that holds none, or states
+    `cells` as anything but a list of keyed cells, does not parse.
+    """
 
     stat_var: str
     data_side: Literal["left", "right"]
     left_stat_vars: tuple[str, ...]
     right_stat_vars: tuple[str, ...]
+    left_entities: dict[str, str]
+    right_entities: dict[str, str]
     unit: Unit = None
     left_resolved_unit: Unit = None
     right_resolved_unit: Unit = None
     warnings: tuple[str, ...] = ()
-    left_periods: tuple[str, ...]
-    right_periods: tuple[str, ...]
-    intersected_periods: tuple[str, ...]
+    left_periods: tuple[str, ...] = Field(min_length=1)
+    right_periods: tuple[str, ...] = Field(min_length=1)
+    intersected_periods: tuple[str, ...] = Field(min_length=1)
     left_coverage_fraction: float
     right_coverage_fraction: float
-    cells: tuple[PairedCell, ...]
+    cells: tuple[PairedCell, ...] = Field(min_length=1)
     cell_count: int = Field(ge=0)
     member_count: int = Field(ge=0)
     left_unmatched_keys: tuple[KeyPairs, ...] = ()
@@ -311,12 +320,21 @@ class PairedFacts(_Facts):
     @model_validator(mode="before")
     @classmethod
     def _shown_cells(cls, data: object) -> object:
-        if isinstance(data, Mapping) and isinstance(cells := data.get("cells"), list):
-            # Every paired member: those with a cell, and those sharing no period.
-            members = {repr(cell.get("key")) for cell in cells if isinstance(cell, Mapping)}
-            unshared = data.get("keys_without_shared_period")
-            unshared_count = len(unshared) if isinstance(unshared, list) else 0
-            data = {**data, "member_count": len(members) + unshared_count}
+        if not isinstance(data, Mapping):
+            return data
+        cells = data.get("cells")
+        keys = [
+            repr(cell.get("key"))
+            for cell in (cells if isinstance(cells, list) else ())
+            if isinstance(cell, Mapping) and "key" in cell
+        ]
+        if not isinstance(cells, list) or len(keys) != len(cells):
+            raise ValueError("a paired result states its cells as a list of keyed cells")
+        # Every paired member: those with a cell, and those sharing no period.
+        members = set(keys)
+        unshared = data.get("keys_without_shared_period")
+        unshared_count = len(unshared) if isinstance(unshared, list) else 0
+        data = {**data, "member_count": len(members) + unshared_count}
         return _shown(
             data, entries="cells", count="cell_count", magnitude=lambda cell: abs(cell["value"])
         )
