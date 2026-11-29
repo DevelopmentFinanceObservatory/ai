@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import dataclasses
+import inspect
 import io
 import json
 import logging
@@ -183,6 +184,18 @@ def _passes_decide_as_their_row_forms(
     if request.node.originalname in _ROW_FORM_CHECKED:
         for name in row_binding.PASSES:
             monkeypatch.setattr(orchestrator_tools, name, row_binding.checked_pass(name))
+
+
+def test_every_row_form_checked_name_is_a_test_of_this_module() -> None:
+    """A name in `_ROW_FORM_CHECKED` that names no test here checks nothing."""
+    assert (
+        sorted(
+            name
+            for name in _ROW_FORM_CHECKED
+            if not (name.startswith("test_") and inspect.isfunction(globals().get(name)))
+        )
+        == []
+    )
 
 
 SPEC_AID = "spec_" + "a" * 32
@@ -4731,12 +4744,14 @@ async def test_make_charts_cuts_a_refused_table_once_from_one_read(
     assert store.opens == 1
 
 
-async def test_make_charts_opens_a_stored_frame_once_for_three_passes(
+async def test_make_charts_opens_a_stored_frame_once_a_chart_and_again_after_a_write(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Three bar charts of one stored frame each list two providers, so each
-    reads the frame's rows for the period it draws. The call opens the frame
-    once, and each pass draws at the period every listed provider holds."""
+    """Two bar charts of one stored frame each have an empty select, so each
+    reads the frame's rows for the select that names every provider and for
+    the period it draws. A chart's two passes open the frame once. The frame
+    is given back before each write, which claims rows of its own, so the
+    second chart opens it again."""
     store = CountedFrames(providers=6, carried=True)
     monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: store)
     read = orchestrator_tools._frame_work
@@ -4747,31 +4762,24 @@ async def test_make_charts_opens_a_stored_frame_once_for_three_passes(
         return await read(ref, work)
 
     monkeypatch.setattr(orchestrator_tools, "_frame_work", reading)
-    executor = WideFrameExecutor(providers=6, view=copy.deepcopy(WIDE_VIEW))
+    view = copy.deepcopy(WIDE_VIEW)
+    view["dimensions"][1]["values"] = [f"donor/{number:02d}" for number in range(6)]
+    executor = WideFrameExecutor(providers=6, view=view)
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
     charts = [
-        _wide_chart(
-            type="bar_chart",
-            title=f"Aid to Kenya {pair}",
-            select_json=json.dumps(
-                {
-                    "financingRecipient": "country/KEN",
-                    "financingProvider": [f"donor/{2 * pair:02d}", f"donor/{2 * pair + 1:02d}"],
-                }
-            ),
-        )
-        for pair in range(3)
+        _wide_chart(type="bar_chart", title=f"Aid to Kenya {number}", select_json="{}")
+        for number in range(2)
     ]
 
     result = await tools["make_charts"](charts, ctx)
 
-    assert [entry.get("error") for entry in result["charts"]] == [None, None, None]
-    assert len(passes) == 3
-    assert store.opens == 1
+    assert [entry.get("error") for entry in result["charts"]] == [None, None]
+    assert len(passes) == 4
+    assert store.opens == 2
     assert [intent["window"] for intent in _intents(executor)] == [
         {"start": "2024", "end": "2024"}
-    ] * 3
+    ] * 2
 
 
 _THREE_ROWS = Frame.build(
@@ -4832,6 +4840,12 @@ _KEPT = ([None, None, None, None], 1)
         pytest.param({"opening": TimeoutError("store timeout")}, False, _RETRIED, id="timeout"),
         pytest.param({"reading": FrameExpired(_STORED)}, False, _RETRIED, id="expired"),
         pytest.param({"missed": True}, False, _RETRIED, id="miss"),
+        pytest.param(
+            {"reading": FrameError("invalid_unit", "the store's own decode")},
+            False,
+            _RETRIED,
+            id="store-decode",
+        ),
         pytest.param(
             {"reading": FrameIntegrityError(_STORED, reason="digest")}, False, _KEPT, id="integrity"
         ),
@@ -7193,7 +7207,7 @@ _CUT_CASES = {
         {"financingRecipient": "country/KEN"},
         _PLATFORM,
         1,
-        2,
+        3,
     ),
     "two-multiplying-dimensions": _Cut(
         lambda: PairFrames(_NINE_PAIRS),
@@ -7498,6 +7512,56 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
     assert store.opens == cell.opens
     assert len(derived_reads) == (1 if cell.derived else 0)
     assert not any(_holds_rows(value) for value in returned)
+
+
+class ClaimingExecutor(CapExecutor):
+    """`CapExecutor` whose kind reads and writes claim `rows` on `budget`, as
+    data-mcp claims rows for a read and presentation-mcp for a publish in the
+    harness's process."""
+
+    def __init__(self, *, budget: RowBudget, rows: int, **capped: Any) -> None:
+        super().__init__(**capped)
+        self.budget = budget
+        self.rows = rows
+
+    async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
+        if tool == "write_component" or (tool == "get_data" and args.get("place_types")):
+            with self.budget.claim(self.rows):
+                return await super().__call__(tool=tool, args=args, on_progress=on_progress)
+        return await super().__call__(tool=tool, args=args, on_progress=on_progress)
+
+
+async def test_a_call_holds_no_frame_while_a_kind_read_or_a_write_claims_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A line chart of twenty providers, 40 rows, is refused, and its cut needs
+    the members' kinds. The kind read and each write claim 40 rows of their own
+    under a budget of 60, which a frame kept beside either claim would exceed.
+    The call gives each frame back before it, so the cut is drawn, and every
+    row is back on the budget when the call ends."""
+    budget = RowBudget(max_rows=60)
+    monkeypatch.setattr(orchestrator_tools, "row_budget", lambda: budget)
+    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: HeldFrames(providers=20))
+    executor = ClaimingExecutor(
+        budget=budget,
+        rows=40,
+        refused="line_chart",
+        refusal=_LINE_SERIES_REFUSAL,
+        providers=20,
+        view=copy.deepcopy(WIDE_VIEW),
+    )
+    tools, ctx = _tools(executor=executor)
+    await tools["fetch"](SPEC_LIFE, ctx)
+
+    (entry,) = (await tools["make_charts"]([_wide_chart(type="line_chart")], ctx))["charts"]
+
+    assert "error" not in entry, entry
+    assert _intents(executor)[-1]["select"] == _TOP_EIGHT
+    assert [args.get("place_types") for tool, args in executor.calls if tool == "get_data"] == [
+        None,
+        True,
+    ]
+    assert budget.in_flight == 0
 
 
 class ScriptedWrites(WideFrameExecutor):
