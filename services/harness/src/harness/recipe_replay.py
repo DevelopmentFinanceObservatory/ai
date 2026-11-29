@@ -86,7 +86,7 @@ from common.materialisation import (
     read_mint_record,
 )
 from common.recipe import RECIPE_SCHEMA_VERSION
-from common.rolling import canonical_populations, rolling_roots
+from common.rolling import canonical_populations, read_roots, rolling_roots
 from data_mcp.deadline import EXTERNAL_CALL_BUDGET, CallBudget, use_call_budget
 from data_mcp.get_data_tool import RootMint, mint_recorded_root
 from data_mcp.operations import QueuedOperation
@@ -207,13 +207,6 @@ def _pair(ref: FrameRef) -> dict[str, str]:
 
 def _is_rolling_ref(value: object) -> bool:
     return isinstance(value, Mapping) and "anchor" in value
-
-
-def _read_roots(tree: Mapping[str, Any]) -> set[int]:
-    """The index of every root node `tree` reads through its inputs."""
-    if "root" in tree:
-        return {tree["root"]}
-    return {index for node in tree["inputs"].values() for index in _read_roots(node)}
 
 
 def _derived_nodes(tree: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
@@ -378,7 +371,7 @@ class _Replay:
         A root that stops the replay does not stop the mints after it, so every
         queued root is submitted by the first call.
         """
-        read = _read_roots(self.tree) if read_only else range(len(self.roots))
+        read = read_roots(self.tree) if read_only else range(len(self.roots))
         frames: dict[int, _Frame] = {}
         stops: list[Pending | Refused] = []
         with use_call_budget(mint_budget):

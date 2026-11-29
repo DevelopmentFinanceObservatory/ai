@@ -109,6 +109,7 @@ from common.rolling import (
     anchor_populations,
     canonical_populations,
     flat_populations,
+    read_roots,
 )
 from common.row_budget import RowBudgetExhausted, row_budget
 from compiler.surface import ToolSurfaceUnavailableError
@@ -315,13 +316,6 @@ class RollingFrame:
     ref: FrameRef
     recipe: Mapping[str, Any]
     populations: list[dict[str, Any]]
-
-
-def _read_roots(tree: Mapping[str, Any]) -> set[int]:
-    """The index of every root node `tree` reads through its inputs."""
-    if "root" in tree:
-        return {tree["root"]}
-    return {index for node in tree["inputs"].values() for index in _read_roots(node)}
 
 
 def _rolling_populations(tree: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -808,12 +802,12 @@ class RollingCards:
     async def _columns(self, frame: RollingFrame) -> list[frozenset[str]]:
         """The column names of each root frame of `frame`'s recipe, indexed by root
         as `anchor_populations` reads them, read once for each rolling frame. Only
-        the roots the tree reads are opened (`_read_roots`): `anchor_populations`
+        the roots the tree reads are opened (`common.rolling.read_roots`): `anchor_populations`
         walks the tree's own paths, so a root only its `anchor_roots` name is never
         read, and its entry is left empty, so an expired one refuses no card."""
         key = (frame.ref.spec_id, frame.ref.content_version)
         if key not in self._root_columns:
-            read = _read_roots(frame.recipe["tree"])
+            read = read_roots(frame.recipe["tree"])
             self._root_columns[key] = [
                 await self._columns_of(FrameRef.model_validate(root["frame"]))
                 if index in read

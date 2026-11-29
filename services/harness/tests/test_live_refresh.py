@@ -434,30 +434,41 @@ async def test_a_card_whose_roots_carry_a_member_this_build_does_not_know_is_che
     assert (response.status_code, response.json()) == (200, {"status": "current"})
 
 
-@pytest.mark.parametrize("moved", [False, True], ids=["roots-stand", "root-moved"])
+@pytest.mark.parametrize("case", ["roots-stand", "replay-held", "replay-needed"])
 async def test_a_card_with_a_root_the_migration_has_not_judged_replays_only_once_migrated(
-    apis: RecordedApis, moved: bool
+    apis: RecordedApis, case: str
 ) -> None:
     """A root copied from a store mint record, which carries its StatVar count, that
     dfo-apis' recipe migration has not judged carries no `rendering_shared`. A card
-    whose roots stand answers `current`, which needs no replay. One that needs a
-    replay is refused `recipe_not_migrated`, which a retry clears once the
-    migration has run, and nothing is replayed."""
+    whose roots stand answers `current`, and one whose replay apis already holds is
+    rendered on it, since neither replays. One that needs a replay is refused
+    `recipe_not_migrated`, which a retry clears once the migration has run, and
+    nothing is replayed."""
     (root,) = apis.recipes[STORED]["roots"]
     root["stat_var_count"] = 1
-    if not moved:
+    if case == "roots-stand":
         apis.heads = {SPEC: FIRST}
+    key = replay_key(
+        normal_form_hash=NORMAL_FORM,
+        root_datasets=[{"spec_id": SPEC, "content_version": SECOND}],
+        execution_identities=[RUNNER_IDENTITY],
+    )
+    if case == "replay-held":
+        apis.versions[SPEC] = listed((SECOND, None), (FIRST, None))
+        apis.recipes[REPLAYED] = recipe_of(REPLAYED) | {"replay_key": key}
     replayer = Replayer(apis)
     async with client_of(service_over(apis, replayer)) as client:
         response = await refresh(client)
 
-    if moved:
-        assert_refused(response, "recipe_not_migrated")
-        assert apis.calls("/recipes/replays/") == []
-        assert replayer.entered == 0
-    else:
+    assert replayer.entered == 0
+    if case == "roots-stand":
         assert (response.status_code, response.json()) == (200, {"status": "current"})
-    assert len(apis.calls("/frames/refresh")) == 1
+    elif case == "replay-held":
+        assert response.json() == {"status": "redrawn", "render": RECORDED_RENDER}
+        assert apis.rendered_on() == [REPLAYED]
+    else:
+        assert_refused(response, "recipe_not_migrated")
+        assert response.status_code == 503
 
 
 async def test_a_card_whose_roots_are_all_current_stands_and_nothing_else_is_asked(

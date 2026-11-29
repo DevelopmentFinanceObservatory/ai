@@ -108,6 +108,7 @@ __all__ = [
     "canonical_strict_levels",
     "flat_populations",
     "population_order",
+    "read_roots",
     "rolling_roots",
 ]
 
@@ -426,6 +427,14 @@ def rolling_roots(tree: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     Empty for a tree with no rolling op-spec. See the module docstring."""
     reached = {node["root"]: node for node in _roots_of(_counted(tree, _Narrowing()))}
     return [reached[index] for index in sorted(reached)]
+
+
+def read_roots(tree: Mapping[str, Any]) -> set[int]:
+    """The index of every root node `tree` reads through its inputs, rolling or not.
+    A root a stored `anchor_roots` names and no input reaches is not among them."""
+    if "root" in tree:
+        return {tree["root"]}
+    return {index for node in tree["inputs"].values() for index in read_roots(node)}
 
 
 def anchor_populations(
