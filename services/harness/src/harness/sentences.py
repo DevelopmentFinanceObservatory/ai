@@ -111,6 +111,10 @@ _NOT_COVERED = (
 )
 _SOURCE_MISMATCH = "the source named holds none of this data, but other sources do"
 _PLAN_FAULT = "the drafted plan was malformed, a fault in the system rather than in the request"
+_ROLLING_FAULT = (
+    "the system could not work out the period that follows the newest data, a fault in the "
+    "system rather than in the request"
+)
 _TOOLS_FAULT = (
     "the calculation tools did not match what the system expects, a fault in the system "
     "rather than in the request"
@@ -233,6 +237,7 @@ COMPILE_REASONS: Mapping[CompileIssueCode, str] = {
     CompileIssueCode.CAPABILITY_SCHEMA_DRIFT: _TOOLS_FAULT,
     CompileIssueCode.CAPABILITY_UNPINNED: _TOOLS_FAULT,
     CompileIssueCode.ARTIFACT_MISMATCH: _PLAN_FAULT,
+    CompileIssueCode.ROLLING_STEPS_REFUSED: _ROLLING_FAULT,
     CompileIssueCode.BAD_ARGS: _PLAN_FAULT,
 }
 

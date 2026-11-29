@@ -790,11 +790,12 @@ class RollingCards:
     async def _populations(
         self, frame: RollingFrame, *, selection: Mapping[str, list[str]]
     ) -> list[dict[str, Any]]:
+        root_columns = await self._columns(frame)
         try:
             return anchor_populations(
                 frame.recipe["tree"],
                 frame.recipe["roots"],
-                root_columns=await self._columns(frame),
+                root_columns=root_columns,
                 selection=selection,
             )
         except (

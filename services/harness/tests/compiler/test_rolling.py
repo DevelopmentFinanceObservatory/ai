@@ -1044,7 +1044,7 @@ def test_a_walk_the_engine_refuses_leaves_no_population(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A refusal of the engine's walk is reported on the plan's first rolling step, as
-    a population the compiler cannot state, and compiles no workflow."""
+    a fault of the compiler, which no revision of the plan repairs, and compiles no workflow."""
 
     def refuse(*args: Any, **kwargs: Any) -> Any:
         del args, kwargs
@@ -1061,7 +1061,7 @@ def test_a_walk_the_engine_refuses_leaves_no_population(
         discovered={"annual_debt_service": wide_source()},
     )
 
-    assert _codes(result) == [CompileIssueCode.ROLLING_POPULATION_UNUSABLE]
+    assert _codes(result) == [CompileIssueCode.ROLLING_STEPS_REFUSED]
     assert result.issues[0].operation_id == "newest"
     assert result.workflow is None
 

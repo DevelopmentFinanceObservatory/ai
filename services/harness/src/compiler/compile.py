@@ -244,6 +244,8 @@ class CompileIssueCode(StrEnum):
     CAPABILITY_SCHEMA_DRIFT = "capability_schema_drift"
     CAPABILITY_UNPINNED = "capability_unpinned"
     ARTIFACT_MISMATCH = "artifact_mismatch"
+    # The engine refused rolling steps the compiler wrote itself (`_Build._populations`).
+    ROLLING_STEPS_REFUSED = "rolling_steps_refused"
     BAD_ARGS = "bad_args"
 
 
@@ -2582,9 +2584,9 @@ class _Build:
         to a retrieval (`compiler.rolling.step_populations`). `None` when a
         step has no arguments, which an issue already explains, or, reported as
         `ROLLING_POPULATION_UNUSABLE`, when the chains keep no series of a
-        retrieval or the engine refuses to walk the steps (`AnalysisRefused`),
-        which names the compiler's own arguments and so the plan's first rolling
-        step.
+        retrieval. An engine refusal to walk the steps (`AnalysisRefused`) is the
+        compiler's own fault, reported as `ROLLING_STEPS_REFUSED` on the plan's first
+        rolling step.
         """
         if set(written) != set(self.order):
             return None
@@ -2627,7 +2629,8 @@ class _Build:
             return None
         except AnalysisRefused as exc:
             # The compiler writes every argument the walk reads, so a refusal is its own
-            # fault. It names no retrieval, so the issue names the first rolling step.
+            # fault, and no revision of the plan repairs it. It names no retrieval, so the
+            # issue names the first rolling step.
             logger.error("the engine refused the compiled rolling steps: %s", exc)
             rolling = next(
                 self.operations[op_id]
@@ -2635,7 +2638,7 @@ class _Build:
                 if ROLLING_PARAMETER in written[op_id][0]
             )
             self._issue(
-                CompileIssueCode.ROLLING_POPULATION_UNUSABLE,
+                CompileIssueCode.ROLLING_STEPS_REFUSED,
                 "a period of this plan follows the newest data, and the compiler wrote "
                 "steps whose population it cannot state",
                 operation_id=rolling.id,

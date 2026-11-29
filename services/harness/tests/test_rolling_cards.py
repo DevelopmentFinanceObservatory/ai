@@ -1087,6 +1087,24 @@ async def test_a_card_on_a_tree_the_engine_cannot_walk_is_withheld(
     assert replays.populations == []
 
 
+async def test_a_fault_reading_the_roots_columns_is_not_withheld_as_a_refusal(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the engine's walk is read as a refused replay: a `KeyError` raised by the
+    read of the roots' columns reaches the caller."""
+    ref, _ = await scene.rolling()
+
+    async def broken(self: RollingCards, frame: Any) -> Any:
+        del self, frame
+        raise KeyError("column")
+
+    monkeypatch.setattr(RollingCards, "_columns", broken)
+    cards = RollingCards(replay=Replays(scene))
+
+    with pytest.raises(KeyError):
+        await _admit(cards, _card(ref.model_dump(), select={"reporter": FRANCE}))
+
+
 async def test_only_the_most_recently_used_replays_are_remembered(
     scene: Scene, monkeypatch: pytest.MonkeyPatch
 ) -> None:
