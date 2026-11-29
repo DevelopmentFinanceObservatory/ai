@@ -1584,13 +1584,12 @@ async def test_describe_frame_refuses_a_frame_whose_recipe_read_may_mend_as_tran
     assert "card" not in refusal["message"]
 
 
-async def test_describe_frame_gives_a_rolling_frame_with_no_anchor_without_rolling(
+async def test_describe_frame_refuses_a_rolling_frame_with_no_anchor_as_a_card_on_it(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A rolling recipe with a null anchor is refused for good to a card written
-    on it (`RollingCards.frame`). Its description is the view, unmarked
-    `rolling`, and carries no card refusal."""
+    on it (`RollingCards.frame`), and its description meets the same refusal."""
     spec = "spec_" + "a" * 32
     root = {"spec_id": spec, "content_version": "cv_" + "1" * 32}
     recipe = {
@@ -1616,8 +1615,10 @@ async def test_describe_frame_gives_a_rolling_frame_with_no_anchor_without_rolli
 
     result = await executor(tool="describe_frame", args={"frame_ref": frame_ref})
 
-    assert result["outcome"] == "ok"
-    assert result["view"] == {"columns": []}
+    assert result["outcome"] == "refusal"
+    assert result["refusal"]["code"] == "rolling_replay_refused"
+    written = await executor(tool="write_component", args={"intent": {"frame_ref": frame_ref}})
+    assert written["refusal"] == result["refusal"]
 
 
 async def test_the_executor_presentation_client_carries_a_finite_call_and_init_deadline(

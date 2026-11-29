@@ -54,8 +54,11 @@ A record holds:
   `None`. It is also `None` on a record written before `frame_ref_for` named frames by it,
   and on one a bare read, a Spec read or a frame refresh wrote, which saw no file.
   `frame_ref_for` takes it back to reproduce `frame`.
-- `rendering_shared`: true on a recipe root whose pair a summed and an unsummed read
-  may share (below), left out of the record when false. No mint writes it.
+- `rendering_shared`: on a recipe root copied from a store mint record, the decision
+  dfo-apis' recipe migration wrote on it: true when the root's pair a summed and an
+  unsummed read may share (below), false otherwise. `None`, and left out of the
+  record, on a root the migration has not judged and on every record a mint writes,
+  so a judged root keeps its decision when read and written again.
 
 `encode_mint_record` is the RFC 8785 form of the record, so two writers
 recording the same request write the same bytes. `frame`, `dataset`,
@@ -71,11 +74,14 @@ to were both held under the version's own pair. While one StatVar contributes, t
 summed and the unsummed frame are the same bytes, and the record says only which
 request reached the store first. Once a second StatVar contributes the two differ,
 and a later mint of such a root cannot tell which one its frame was. A recipe root
-copied from such a record carries `rendering_shared`, which dfo-apis' recipe
+copied from such a record carries `rendering_shared` true, which dfo-apis' recipe
 migration (`normalise-recipes`) writes from the recorded dataset version and the
 pair, and `harness.recipe_replay` refuses it once its dataset moves to a version
-where the two renderings differ. A root dfo-apis' analysis runner recorded states
-its rendering in `options` and never carries the mark.
+where the two renderings may differ. A root dfo-apis' analysis runner recorded states
+its rendering in `options` and is never judged. A copy the migration has not judged
+(`awaits_recipe_migration`) may also still hold a request the mint no longer reads
+as recorded, such as the retired `kind` column token or a flow request without the
+party kind columns, which the migration rewrites.
 
 `holder.dataset_pair` maps a frame's pair to the dataset pair its record names, the
 pair apis holds, for a caller that sends a frame to apis. `rendering.frame_rendering`
@@ -109,7 +115,7 @@ class MintRecord(BaseModel):
     stat_var_count: int | None = Field(default=None, ge=0)
     enrichment_stamp: str | None = Field(default=None, exclude_if=lambda stamp: stamp is None)
     artifact_digest: str | None = Field(default=None, exclude_if=lambda digest: digest is None)
-    rendering_shared: bool = Field(default=False, exclude_if=lambda shared: shared is False)
+    rendering_shared: bool | None = Field(default=None, exclude_if=lambda shared: shared is None)
 
     @field_validator("options")
     @classmethod
@@ -154,6 +160,15 @@ class _LenientMintRecord(MintRecord):
 def encode_mint_record(record: MintRecord) -> bytes:
     """The bytes a store writes for `record`: its RFC 8785 form."""
     return rfc8785.dumps(record.model_dump(mode="json"))
+
+
+def awaits_recipe_migration(root: Mapping[str, Any]) -> bool:
+    """Whether the recipe root `root`, as stored, is a copy of a store mint record that
+    dfo-apis' recipe migration has not judged: it carries `stat_var_count`, which every
+    dump of a `MintRecord` holds and a root the analysis runner records does not, and
+    no `rendering_shared`, which the migration writes on every copy it judges. See the
+    module docstring."""
+    return "stat_var_count" in root and "rendering_shared" not in root
 
 
 def read_mint_record(value: object) -> MintRecord:
