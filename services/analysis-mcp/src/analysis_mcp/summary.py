@@ -279,7 +279,11 @@ class PairedFacts(_Facts):
     """A `compare` or `sum_of` paired member by member with `on`. `value` is right
     minus left for a `compare` and left plus right for a `sum_of`. Each member a side
     holds and the other lacks is under that side's own column names; every other
-    key is under the names of the `data_side`."""
+    key is under the names of the `data_side`.
+
+    `cells` holds the cells a digest shows, the largest by magnitude (`capped`),
+    chosen from the summary's JSON before any is read into a model. `cell_count`
+    counts every cell and `member_count` every paired member."""
 
     stat_var: str
     data_side: Literal["left", "right"]
@@ -295,11 +299,23 @@ class PairedFacts(_Facts):
     left_coverage_fraction: float
     right_coverage_fraction: float
     cells: tuple[PairedCell, ...]
+    cell_count: int = Field(ge=0)
+    member_count: int = Field(ge=0)
     left_unmatched_keys: tuple[KeyPairs, ...] = ()
     right_unmatched_keys: tuple[KeyPairs, ...] = ()
     keys_without_shared_period: tuple[KeyPairs, ...] = ()
     left_only_periods: tuple[KeyPeriods, ...] = ()
     right_only_periods: tuple[KeyPeriods, ...] = ()
+
+    @model_validator(mode="before")
+    @classmethod
+    def _shown_cells(cls, data: object) -> object:
+        if isinstance(data, Mapping) and isinstance(cells := data.get("cells"), list):
+            members = {repr(cell.get("key")) for cell in cells if isinstance(cell, Mapping)}
+            data = {**data, "member_count": len(members)}
+        return _shown(
+            data, entries="cells", count="cell_count", magnitude=lambda cell: abs(cell["value"])
+        )
 
 
 class PeriodShare(_Facts):

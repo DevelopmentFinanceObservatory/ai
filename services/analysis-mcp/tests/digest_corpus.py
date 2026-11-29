@@ -398,7 +398,11 @@ PAIRED_CASES: tuple[CorpusCase, ...] = tuple(
         render=render_paired_digest,
     )
     for verb in ("compare", "sum_of")
-    for name, members in (("one_member_three_left_out", 1), ("capped_30_members_14_unmatched", 30))
+    for name, members in (
+        ("one_member_three_left_out", 1),
+        ("capped_30_members_14_unmatched", 30),
+        ("capped_40_members_12_periods", 40),
+    )
 )
 
 

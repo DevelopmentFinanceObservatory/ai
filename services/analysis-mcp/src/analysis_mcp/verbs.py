@@ -344,22 +344,16 @@ def _slice_pair[T: CompareOpSpec | SumOfOpSpec](op_spec: type[T]) -> Callable[[A
     return build
 
 
-def _turned(on: Any) -> Any:
-    """`on` read from the other side: each value mapped to its key. A list, which
-    names each column on both sides, and a mapping pairing two keys with one value,
-    which the op-spec refuses, are kept as they are."""
-    if isinstance(on, dict) and len(set(on.values())) == len(on):
-        return {other: data for data, other in on.items()}
-    return on
-
-
 def _compare(a: Arguments) -> CompareOpSpec | SumOfOpSpec:
     """`compare`'s op-spec, or `sum_of`'s under `operation="sum"`. The tool's `on`
     runs from the right side to the left under either operation, so a sum, whose
-    `data` is the left side, takes it turned."""
+    `data` is the left side, takes the compare's `on` turned. The compare is built
+    first, so a bad `on` refuses as the tool's sides name it."""
+    compared = _slice_pair(CompareOpSpec)(a)
     if a["operation"] != "sum":
-        return _slice_pair(CompareOpSpec)(a)
-    return _slice_pair(SumOfOpSpec)({**a, "on": _turned(a["on"])})
+        return compared
+    turned = {other: data for data, other in compared.on.items()}
+    return _slice_pair(SumOfOpSpec)({**a, "on": turned})
 
 
 def _growth(a: Arguments) -> GrowthOpSpec:
