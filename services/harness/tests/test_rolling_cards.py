@@ -11,6 +11,8 @@ is 2023.
 
 from __future__ import annotations
 
+import gc
+import weakref
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -882,12 +884,19 @@ async def test_a_rolling_recipe_with_no_anchor_is_refused(
     monkeypatch.setattr(rolling_cards, "derived_recipe", anchorless)
     cards = RollingCards(replay=Replays(scene))
 
+    raised: list[weakref.ref[CardWithheld]] = []
     for _ in range(2):
         with pytest.raises(CardWithheld) as withheld:
             await _admit(cards, _card(joined.model_dump()))
         assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
-    # The refusal is kept under the frame's pair, so the recipe is read once.
+        raised.append(weakref.ref(withheld.value))
+        del withheld
+    gc.collect()
+    # The refusal is kept under the frame's pair, so the recipe is read once, and
+    # kept as data, so no raised exception, with the frames its traceback holds,
+    # outlives its raise.
     assert reads == [joined]
+    assert [ref() for ref in raised] == [None, None]
 
 
 @pytest.mark.parametrize("join_keys", [("reporter",), ()], ids=["keyed", "auto-detected"])
