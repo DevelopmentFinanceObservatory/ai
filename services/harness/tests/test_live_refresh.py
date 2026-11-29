@@ -443,24 +443,35 @@ async def test_a_card_whose_roots_carry_a_member_this_build_does_not_know_is_che
 
 
 @pytest.mark.parametrize(
-    ("version", "code"),
-    [(1, "recipe_not_migrated"), (None, "recipe_not_migrated"), (2, None), (3, "recipe_invalid")],
-    ids=["unmigrated", "unversioned", "canonical", "unknown"],
+    ("version", "frozen", "code"),
+    [
+        (1, False, "recipe_not_migrated"),
+        (None, False, "recipe_not_migrated"),
+        (1, True, "recipe_frozen"),
+        (2, False, None),
+        (2, True, None),
+        (3, False, "recipe_invalid"),
+    ],
+    ids=["unmigrated", "unversioned", "frozen", "canonical", "canonical-marked", "unknown"],
 )
 @pytest.mark.parametrize("held", [False, True], ids=["roots-stand", "replay-held"])
 async def test_a_card_refreshes_only_on_a_recipe_in_the_canonical_form(
-    apis: RecordedApis, version: int | None, code: str | None, held: bool
+    apis: RecordedApis, version: int | None, frozen: bool, code: str | None, held: bool
 ) -> None:
     """dfo-apis writes `schema_version` 2 on a recipe its write path or its migration
     sweep made canonical. A row below it, versioned 1 or not at all, may hold a root
     whose request does not say the party kinds it reads, such as a flow root
     recorded with `columns: []`, so it refuses `recipe_not_migrated`, which a retry
     clears once the migration has run, even while its pair stands or apis holds its
-    replay. Any other version is no recipe this build reads."""
+    replay. A version 1 row whose owner accepted it as one the migration cannot
+    settle (the `frozen` member) refuses `recipe_frozen`, which no retry clears.
+    Any other version is no recipe this build reads."""
     recipe = apis.recipes[STORED]
     del recipe["schema_version"]
     if version is not None:
         recipe["schema_version"] = version
+    if frozen:
+        recipe["frozen"] = "root_not_read"
     if held:
         apis.versions[SPEC] = listed((SECOND, None), (FIRST, None))
         key = replay_key(

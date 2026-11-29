@@ -9,11 +9,13 @@ again on the data apis holds now:
    of that rendering in the materialisation store. A recipe dfo-apis' recipe
    migration has not made canonical, one below `schema_version` 2
    (`common.recipe.recipe_migration`), refuses `recipe_not_migrated` before any
-   mint. The mint sends the recorded options as they are, so the replayed
-   recipe keeps the stored normal form, which names each root's options. apis
-   accepts the options its mint request model declares and refuses any other at
-   stage `mint` under its own code, such as `column_unknown` for a column it does
-   not name. A root recorded with `without_party_totals` comes back as the current
+   mint, or `recipe_frozen`, which no retry clears, when its body holds the
+   `frozen` mark dfo-apis' `normalise-recipes --accept` writes on a row the
+   migration cannot settle. The mint sends the recorded options as they are, so
+   the replayed recipe keeps the stored normal form, which names each root's
+   options. apis accepts the options its mint request model declares and refuses
+   any other at stage `mint` under its own code, such as `column_unknown` for a
+   column it does not name. A root recorded with `without_party_totals` comes back as the current
    frame without the group totals of its open party roles. Every root is minted,
    moved or not, because a frame older than the store's retention has left it; with
    replacement populations, only the roots the tree reads, since the period is then
@@ -550,7 +552,8 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
         _Stopped: `recipe_not_migrated` for a recipe dfo-apis' recipe migration has
             not made canonical (`common.recipe.recipe_migration`), whose roots may
             hold a request apis' mint refuses or a rendering their records cannot
-            name; `recipe_invalid` for a recipe of any other version, or one this
+            name; `recipe_frozen` for such a recipe whose body holds `frozen`, which
+            the migration will not settle; `recipe_invalid` for a recipe of any other version, or one this
             build cannot read, one whose tree or `anchor_roots` names a root index
             outside `roots` among them; and `root_rendering_ambiguous` for one with
             a root the migration marked `rendering_shared` true.
@@ -563,6 +566,17 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
                     detail=(
                         "the recipe is a stored row dfo-apis' normalise-recipes "
                         "migration has not made canonical"
+                    ),
+                    stage="recipe",
+                )
+            )
+        case "frozen":
+            raise _Stopped(
+                Refused(
+                    code="recipe_frozen",
+                    detail=(
+                        "the recipe is a stored row dfo-apis' normalise-recipes "
+                        f"migration cannot settle, accepted as frozen: {recipe['frozen']!r}"
                     ),
                     stage="recipe",
                 )
@@ -738,7 +752,7 @@ async def replay_recipe(
 
     Returns:
         `Replayed`, `Pending`, or `Refused`. Own refusal codes: `recipe_invalid`,
-        `recipe_not_migrated`, `root_rendering_ambiguous`, `root_dataset_changed`,
+        `recipe_not_migrated`, `recipe_frozen`, `root_rendering_ambiguous`, `root_dataset_changed`,
         `stored_frame_unusable`, `populations_not_applicable`, `rolling_populations_differ`,
         `rolling_period_invalid`, `recipe_unbuildable`, and
         `recipe_normal_form_changed`. Any other code is the mint's, the verb's or

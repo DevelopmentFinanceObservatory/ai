@@ -156,6 +156,7 @@ DATASET_FRAME: Final = "dataset_frame"
 RECIPE_MISSING: Final = "recipe_missing"
 RECIPE_INVALID: Final = "recipe_invalid"
 RECIPE_NOT_MIGRATED: Final = "recipe_not_migrated"
+RECIPE_FROZEN: Final = "recipe_frozen"
 DFO_APIS_REFUSED: Final = "dfo_apis_refused"
 UPSTREAM_UNAVAILABLE: Final = "upstream_unavailable"
 NOT_CONFIGURED: Final = "refresh_not_configured"
@@ -220,6 +221,16 @@ REFRESH_CODES: Final[tuple[RefreshCode, ...]] = (
         when=(
             "the stored recipe is below the schema version dfo-apis' normalise-recipes "
             "migration writes; the migration clears it"
+        ),
+    ),
+    RefreshCode(
+        code=RECIPE_FROZEN,
+        status=422,
+        retry_can_succeed=False,
+        when=(
+            "the stored recipe is a version 1 row whose owner accepted, with dfo-apis' "
+            "normalise-recipes --accept, that the migration cannot settle it; the card "
+            "keeps its frame"
         ),
     ),
     RefreshCode(
@@ -334,6 +345,9 @@ def _normal_form_and_roots(recipe: Mapping[str, Any]) -> tuple[str, list[MintRec
             roots may hold a request that does not say the party kinds it reads, such
             as a flow root recorded with no columns, so neither `current` nor a stored
             replay can vouch for the card until the migration has run.
+            `recipe_frozen` for such a recipe whose body holds `frozen`, the mark
+            dfo-apis' `normalise-recipes --accept` writes on a row the migration
+            cannot settle, so no retry clears it and the card keeps its frame.
             `recipe_invalid` for a recipe of any other version, one that states no
             normal form hash or roots, or one with a root that is no mint record.
     """
@@ -343,6 +357,12 @@ def _normal_form_and_roots(recipe: Mapping[str, Any]) -> tuple[str, list[MintRec
                 RECIPE_NOT_MIGRATED,
                 "the stored recipe is a row dfo-apis' normalise-recipes migration has "
                 "not made canonical",
+            )
+        case "frozen":
+            raise _Refusal(
+                RECIPE_FROZEN,
+                "the stored recipe is a row dfo-apis' normalise-recipes migration "
+                f"cannot settle, accepted as frozen: {recipe['frozen']!r}",
             )
         case "invalid":
             raise _Refusal(
