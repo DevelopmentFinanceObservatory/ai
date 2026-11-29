@@ -46,7 +46,7 @@ from __future__ import annotations
 
 import math
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import Annotated, Any, Literal, NotRequired, Self, TypedDict
 
@@ -649,16 +649,50 @@ class AggregateOpSpec(_OpSpecBase):
 _Column = Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)]
 
 
-def _pairing_mapping(value: object) -> object:
-    """`on` as a mapping: a list names each column on both sides, so it is the
+class PairingInvalidError(ValueError):
+    """An `on` that pairs no columns member by member: a list naming a column
+    twice or holding something other than a column name, or a mapping pairing
+    two columns with one."""
+
+
+def _listed_columns(columns: Sequence[object]) -> dict[str, str]:
+    """A list `on` as a mapping: it names each column on both sides, so it is the
     mapping of each column to itself, and both spellings hash alike."""
-    if not isinstance(value, list | tuple):
-        return value
-    if not all(isinstance(column, str) for column in value):
-        raise ValueError(f"on lists something other than a column name: {list(value)}")
-    if len(set(value)) != len(value):
-        raise ValueError(f"on names a column twice: {list(value)}")
-    return {column: column for column in value}
+    if not all(isinstance(column, str) for column in columns):
+        raise PairingInvalidError(f"on lists something other than a column name: {list(columns)}")
+    if len(set(columns)) != len(columns):
+        raise PairingInvalidError(f"on names a column twice: {list(columns)}")
+    return {column: column for column in columns if isinstance(column, str)}
+
+
+def _listed_pairing(value: object) -> object:
+    """`on` with a list read as a mapping (`_listed_columns`). Anything else is
+    returned as given, for the field's type and `_one_other_column_each` to check."""
+    return _listed_columns(value) if isinstance(value, list | tuple) else value
+
+
+def _one_partner_each(on: Mapping[Any, Any]) -> dict[str, str]:
+    """`on` as a dict, refused when two of its columns pair with one column."""
+    partners = list(on.values())
+    if len(set(partners)) != len(partners):
+        raise PairingInvalidError(f"on pairs two columns with one column: {dict(on)}")
+    return dict(on)
+
+
+def pairing_mapping(on: object) -> dict[str, str]:
+    """A tool call's `on` as the mapping its op-spec holds: a list of columns
+    both sides name alike pairs each column with itself, and a mapping is kept
+    as given.
+
+    Raises:
+        PairingInvalidError: A list names a column twice or holds something
+            other than a column name, or a mapping pairs two columns with one.
+    """
+    if isinstance(on, Mapping):
+        return _one_partner_each(on)
+    if not isinstance(on, list | tuple):
+        raise PairingInvalidError(f"on is neither a list of columns nor a mapping: {on!r}")
+    return _listed_columns(on)
 
 
 class _SlicePairOpSpec(_OpSpecBase):
@@ -703,7 +737,7 @@ class _SlicePairOpSpec(_OpSpecBase):
     on: Annotated[
         dict[_Column, _Column],
         BeforeValidator(
-            _pairing_mapping, json_schema_input_type=dict[_Column, _Column] | list[_Column]
+            _listed_pairing, json_schema_input_type=dict[_Column, _Column] | list[_Column]
         ),
         HASHED_WHEN_SET,
     ] = Field(default_factory=dict)
@@ -1131,14 +1165,24 @@ OpSpecAdapter: TypeAdapter[OpSpec] = TypeAdapter(OpSpec)
 def compare_on(tool_on: Mapping[str, str]) -> dict[str, str]:
     """A `compare` tool call's `on`, each left-side column to its right-side partner,
     as `CompareOpSpec.on` holds it: each right-side (`data`) column to its left-side
-    partner. `compare_tool_on` is its inverse."""
-    return {right: left for left, right in tool_on.items()}
+    partner. `compare_tool_on` is its inverse.
+
+    Raises:
+        PairingInvalidError: `tool_on` pairs two left-side columns with one
+            right-side column, which a turned mapping cannot hold.
+    """
+    return {right: left for left, right in _one_partner_each(tool_on).items()}
 
 
 def compare_tool_on(on: Mapping[str, str]) -> dict[str, str]:
     """`CompareOpSpec.on` as the `compare` tool takes it, left side first: the
-    inverse of `compare_on`."""
-    return {left: right for right, left in on.items()}
+    inverse of `compare_on`.
+
+    Raises:
+        PairingInvalidError: `on` pairs two right-side columns with one
+            left-side column, which a turned mapping cannot hold.
+    """
+    return {left: right for right, left in _one_partner_each(on).items()}
 
 
 def compare_op_spec(arguments: Mapping[str, Any]) -> CompareOpSpec | SumOfOpSpec:
