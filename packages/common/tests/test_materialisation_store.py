@@ -28,7 +28,6 @@ from common.materialisation import (
     MintRecord,
     RecordUnread,
     RenderingUnknown,
-    awaits_recipe_migration,
     dataset_pair,
     decode_mint_record,
     encode_mint_record,
@@ -513,42 +512,6 @@ def test_a_mint_records_optional_member_round_trips_and_stays_out_of_a_record_wi
     assert member.encode() not in encode_mint_record(record)
     assert decode_mint_record(encode_mint_record(named)) == named
     assert getattr(decode_mint_record(encode_mint_record(record)), member) is None
-
-
-_RUNNER_ROOT = {
-    "schema_version": 1,
-    "frame": {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "1" * 32},
-    "dataset": {"spec_id": "spec_" + "a" * 32, "content_version": "cv_" + "1" * 32},
-    "options": {"format": "parquet", "bundle": False, "layout": "frame"},
-    "scope": {},
-}
-
-
-@pytest.mark.parametrize(
-    ("root", "awaits"),
-    [
-        (_RUNNER_ROOT, False),
-        (_RUNNER_ROOT | {"enrichment_stamp": "stamp-a"}, False),
-        (_RUNNER_ROOT | {"stat_var_count": 1, "rendering_shared": False}, False),
-        (_RUNNER_ROOT | {"stat_var_count": None, "rendering_shared": True}, False),
-        (_RUNNER_ROOT | {"stat_var_count": 1}, True),
-        # A copy dumped without its count still names its file, a member no runner
-        # record holds.
-        (_RUNNER_ROOT | {"artifact_digest": "sha256:" + "d" * 64}, True),
-    ],
-    ids=[
-        "runner",
-        "runner-with-stamp",
-        "copy-judged",
-        "copy-judged-uncounted",
-        "copy-unjudged",
-        "copy-without-count",
-    ],
-)
-def test_a_recipe_root_awaits_the_migration_unless_it_is_a_runner_record_or_a_judged_copy(
-    root: dict[str, Any], awaits: bool
-) -> None:
-    assert awaits_recipe_migration(root) is awaits
 
 
 async def test_list_frames_is_oldest_first_by_first_write_whatever_was_read_since() -> None:

@@ -6,10 +6,10 @@ again on the data apis holds now:
 
 1. Every root is minted again with its recorded `options` and `scope`
    (`data_mcp.get_data_tool.mint_recorded_root`), which registers the current frame
-   of that rendering in the materialisation store. A recipe with a root copied from
-   a store mint record that dfo-apis' recipe migration has not judged
-   (`common.materialisation.awaits_recipe_migration`) refuses `recipe_not_migrated`
-   before any mint. The mint sends the recorded options as they are, so the replayed
+   of that rendering in the materialisation store. A recipe dfo-apis' recipe
+   migration has not made canonical, one below `schema_version` 2
+   (`common.recipe.recipe_migration`), refuses `recipe_not_migrated` before any
+   mint. The mint sends the recorded options as they are, so the replayed
    recipe keeps the stored normal form, which names each root's options. apis
    accepts the options its mint request model declares and refuses any other at
    stage `mint` under its own code, such as `column_unknown` for a column it does
@@ -82,10 +82,13 @@ from common.materialisation import (
     FrameTooLarge,
     MaterialisationStore,
     MintRecord,
-    awaits_recipe_migration,
     read_mint_record,
 )
-from common.recipe import RECIPE_SCHEMA_VERSION
+from common.recipe import (
+    RECIPE_SCHEMA_VERSION,
+    RECIPE_UNMIGRATED_SCHEMA_VERSION,
+    recipe_migration,
+)
 from common.rolling import canonical_populations, read_roots, rolling_roots
 from data_mcp.deadline import EXTERNAL_CALL_BUDGET, CallBudget, use_call_budget
 from data_mcp.get_data_tool import RootMint, mint_recorded_root
@@ -544,25 +547,42 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
     """The recipe's tree and its roots' mint records.
 
     Raises:
-        _Stopped: `recipe_invalid` for a recipe this build cannot read, one whose
-            tree or `anchor_roots` names a root index outside `roots` among them,
-            `root_rendering_ambiguous` for one with a root dfo-apis' recipe migration
-            marked `rendering_shared` true, and `recipe_not_migrated` for one with a
-            root that migration has not judged
-            (`common.materialisation.awaits_recipe_migration`), which may hold a
-            request apis' mint refuses or a rendering its record cannot name.
+        _Stopped: `recipe_not_migrated` for a recipe dfo-apis' recipe migration has
+            not made canonical (`common.recipe.recipe_migration`), whose roots may
+            hold a request apis' mint refuses or a rendering their records cannot
+            name; `recipe_invalid` for a recipe of any other version, or one this
+            build cannot read, one whose tree or `anchor_roots` names a root index
+            outside `roots` among them; and `root_rendering_ambiguous` for one with
+            a root the migration marked `rendering_shared` true.
     """
+    match recipe_migration(recipe):
+        case "unmigrated":
+            raise _Stopped(
+                Refused(
+                    code="recipe_not_migrated",
+                    detail=(
+                        "the recipe is a stored row dfo-apis' normalise-recipes "
+                        "migration has not made canonical"
+                    ),
+                    stage="recipe",
+                )
+            )
+        case "invalid":
+            raise _Stopped(
+                Refused(
+                    code="recipe_invalid",
+                    detail=f"the recipe's schema version {recipe.get('schema_version')!r} "
+                    f"is neither {RECIPE_SCHEMA_VERSION} nor "
+                    f"{RECIPE_UNMIGRATED_SCHEMA_VERSION}",
+                    stage="recipe",
+                )
+            )
     tree, roots = recipe.get("tree"), recipe.get("roots")
-    if (
-        recipe.get("schema_version") != RECIPE_SCHEMA_VERSION
-        or not isinstance(tree, Mapping)
-        or not isinstance(roots, list)
-        or "op_spec" not in tree
-    ):
+    if not isinstance(tree, Mapping) or not isinstance(roots, list) or "op_spec" not in tree:
         raise _Stopped(
             Refused(
                 code="recipe_invalid",
-                detail="the recipe is not a schema version 1 recipe of a derived frame",
+                detail="the recipe is no recipe of a derived frame",
                 stage="recipe",
             )
         )
@@ -582,17 +602,6 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
                     "a root of the recipe was copied from a store mint record whose pair "
                     "a summed and an unsummed read shared, so the record does not say "
                     "which the frame was"
-                ),
-                stage="recipe",
-            )
-        )
-    if any(isinstance(root, Mapping) and awaits_recipe_migration(root) for root in roots):
-        raise _Stopped(
-            Refused(
-                code="recipe_not_migrated",
-                detail=(
-                    "a root of the recipe is a store mint record dfo-apis' "
-                    "normalise-recipes migration has not judged"
                 ),
                 stage="recipe",
             )

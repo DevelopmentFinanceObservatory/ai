@@ -26,7 +26,6 @@ from typing import Any
 import pyarrow.parquet as pq
 from analysis_mcp.runner_client import read_derived_file, read_derived_manifest
 from common.materialisation import FrameRef
-from common.recipe import RECIPE_SCHEMA_VERSION
 from data_mcp.frame_materialisation import frame_from_parquet_bytes
 from dfo_frame_grammar import Frame
 
@@ -57,6 +56,9 @@ async def derived_recipe(ref: FrameRef) -> dict[str, Any] | None:
     """The recipe the runner stored for `ref`, in the form apis' publish door
     stores a recipe (`common.recipe`), which is its manifest's `recipe` with the
     manifest's `anchor` and `left_out`. `None` for a frame stored without a recipe.
+    Its `schema_version` is the one the manifest's recipe states, and none when it
+    states none: only dfo-apis marks a recipe canonical
+    (`common.recipe.recipe_migration`).
 
     A derived node of the tree is `{frame, op_spec, inputs}` and a root node
     `{frame, root}`, with `root` an index into `roots` (`common.recipe`).
@@ -67,7 +69,6 @@ async def derived_recipe(ref: FrameRef) -> dict[str, Any] | None:
         return None
     left_out = manifest.get("left_out")
     return {
-        "schema_version": RECIPE_SCHEMA_VERSION,
         **recipe,
         "anchor": manifest.get("anchor"),
         "left_out": None

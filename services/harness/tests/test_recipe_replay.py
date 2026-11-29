@@ -333,21 +333,16 @@ class Scene:
         assert recipe is not None
         return ref, recipe
 
-    def published_from_the_store(
-        self, recipe: Mapping[str, Any], *, rendering_shared: bool | None
-    ) -> dict[str, Any]:
+    def published_from_the_store(self, recipe: Mapping[str, Any]) -> dict[str, Any]:
         """`recipe` as one published from the store before the runner held it: each
         root is the whole mint record the store holds for it, with the StatVar count,
-        the enrichment stamp and the file digest the runner's recipes leave out, and
-        the `rendering_shared` dfo-apis' recipe migration judged it to be, or none
-        for a root the migration has not judged."""
+        the enrichment stamp and the file digest the runner's recipes leave out."""
         roots = [
             next(
                 held
                 for held in self.dataset.records
                 if held.dataset.model_dump() == root["dataset"] and held.options == root["options"]
             ).model_dump(mode="json")
-            | ({} if rendering_shared is None else {"rendering_shared": rendering_shared})
             for root in recipe["roots"]
         ]
         return {**recipe, "roots": roots}
@@ -520,12 +515,9 @@ async def test_a_replay_of_unmoved_data_names_the_frame_already_computed(scene: 
 
 
 async def test_a_root_with_a_member_this_build_does_not_know_is_replayed(scene: Scene) -> None:
-    """A recipe stored by a build whose mint record carries a later member replays:
-    the roots are read as `read_mint_record` reads a stored record. The roots are
-    mint-record copies the recipe migration judged, the shape that names itself by
-    `stat_var_count`; a runner record is known by its members alone."""
+    """A recipe published by a build whose mint record carries a later member replays:
+    the roots are read as `read_mint_record` reads a stored record."""
     original, recipe = await scene.fixed()
-    recipe = scene.published_from_the_store(recipe, rendering_shared=False)
     recipe = {**recipe, "roots": [{**root, "a_later_member": "x"} for root in recipe["roots"]]}
 
     replayed = await scene.replay(recipe)
@@ -624,27 +616,50 @@ async def test_the_anchor_roots_a_recipe_names_are_the_roots_its_period_is_read_
 
 
 @pytest.mark.parametrize(
+    ("version", "code"),
+    [(1, "recipe_not_migrated"), (None, "recipe_not_migrated"), (2, None), (3, "recipe_invalid")],
+    ids=["unmigrated", "unversioned", "canonical", "unknown"],
+)
+async def test_a_recipe_replays_only_in_the_canonical_form_the_migration_writes(
+    scene: Scene, version: int | None, code: str | None
+) -> None:
+    """dfo-apis writes `schema_version` 2 on a recipe its write path or its migration
+    sweep made canonical. A stored row below it, versioned 1 or not at all, waits on
+    the migration, and any other version is no recipe this build reads; both refuse
+    before any mint."""
+    _, recipe = await scene.fixed()
+    stored = {key: value for key, value in recipe.items() if key != "schema_version"}
+    if version is not None:
+        stored["schema_version"] = version
+    scene.dataset.minted.clear()
+
+    outcome = await scene.replay(stored)
+
+    if code is None:
+        assert isinstance(outcome, Replayed), outcome
+        return
+    assert isinstance(outcome, Refused)
+    assert (outcome.code, outcome.stage) == (code, "recipe")
+    assert scene.dataset.minted == []
+
+
+@pytest.mark.parametrize(
     ("marks", "expected"),
-    [
-        ((True, False), "ambiguous"),
-        ((False, False), "replays"),
-        ((None, False), "not-migrated"),
-    ],
-    ids=["one-marked-true", "all-false", "one-unjudged"],
+    [((True, False), "ambiguous"), ((False, False), "replays")],
+    ids=["one-marked-true", "all-false"],
 )
 async def test_a_recipe_with_a_root_marked_shared_never_replays(
-    scene: Scene, marks: tuple[bool | None, bool | None], expected: str
+    scene: Scene, marks: tuple[bool, bool], expected: str
 ) -> None:
     """A root dfo-apis' recipe migration marked `rendering_shared` true may have been
     the sum or the unsummed read, and a replay could only restate its recorded
     options, so the recipe refuses before any mint and its card keeps its last frame.
-    Copies all judged false replay, and the recipe the runner stores for the replay
-    holds runner roots, which the next parse reads. A copy the migration has not
-    judged refuses `recipe_not_migrated`, also before any mint."""
+    Copies all marked false replay, and so does the recipe the runner stores for the
+    replay."""
     _, recipe = await scene.rolling_beside_fixed()
-    published = scene.published_from_the_store(recipe, rendering_shared=None)
+    published = scene.published_from_the_store(recipe)
     published["roots"] = [
-        root | ({} if mark is None else {"rendering_shared": mark})
+        root | {"rendering_shared": mark}
         for root, mark in zip(published["roots"], marks, strict=True)
     ]
     scene.dataset.move(SECOND_VALUES)
@@ -654,12 +669,10 @@ async def test_a_recipe_with_a_root_marked_shared_never_replays(
 
     if expected == "replays":
         assert isinstance(outcome, Replayed), outcome
-        assert all("stat_var_count" not in root for root in outcome.recipe["roots"])
         assert isinstance(await scene.replay(outcome.recipe), Replayed)
         return
     assert isinstance(outcome, Refused)
-    code = "root_rendering_ambiguous" if expected == "ambiguous" else "recipe_not_migrated"
-    assert (outcome.code, outcome.stage) == (code, "recipe")
+    assert (outcome.code, outcome.stage) == ("root_rendering_ambiguous", "recipe")
     assert scene.dataset.minted == []
     assert scene.tools.calls == []
 
@@ -830,11 +843,11 @@ async def test_rolling_op_specs_that_carry_different_populations_are_refused(
 @pytest.mark.parametrize(
     "recipe",
     [
-        {"schema_version": 2, "tree": {"op_spec": {}}, "roots": []},
-        {"schema_version": 1, "tree": {"frame": {}, "root": 0}, "roots": []},
-        {"schema_version": 1, "tree": {"op_spec": {}}, "roots": [{"frame": "nope"}]},
+        {"schema_version": 3, "tree": {"op_spec": {}}, "roots": []},
+        {"schema_version": 2, "tree": {"frame": {}, "root": 0}, "roots": []},
+        {"schema_version": 2, "tree": {"op_spec": {}}, "roots": [{"frame": "nope"}]},
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "tree": {"op_spec": {}},
             "roots": [
                 {

@@ -4,7 +4,11 @@ key apis indexes a replay by.
 A recipe is the JSON object apis serves for a derived frame
 (`GET /api/datasets/frames/{spec_id}/{content_version}/recipe`): its `tree` of
 op-specs down to its roots' mint records, its `normal_form_hash` and its
-`replay_key`. `RECIPE_SCHEMA_VERSION` is the version of that form this build reads.
+`replay_key`. Its `schema_version` says whether dfo-apis' recipe migration has made
+it canonical (`recipe_migration`): `RECIPE_SCHEMA_VERSION`, 2, is the canonical form,
+which only apis' recipe write path and its migration sweep produce, and the only
+form this build replays. `RECIPE_UNMIGRATED_SCHEMA_VERSION`, 1, or no version at
+all, is a stored row the migration has not reached. Any other version is invalid.
 
 `replay_key` is `rpk_` and 32 hex digits of the SHA-256 of the RFC 8785 form of
 `{"identity_version": "rpk1", "normal_form_hash", "roots", "execution_identities"}`.
@@ -22,13 +26,20 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any
+from typing import Any, Literal
 
 import rfc8785
 
-__all__ = ["RECIPE_SCHEMA_VERSION", "replay_key", "root_identity"]
+__all__ = [
+    "RECIPE_SCHEMA_VERSION",
+    "RECIPE_UNMIGRATED_SCHEMA_VERSION",
+    "recipe_migration",
+    "replay_key",
+    "root_identity",
+]
 
-RECIPE_SCHEMA_VERSION = 1
+RECIPE_SCHEMA_VERSION = 2
+RECIPE_UNMIGRATED_SCHEMA_VERSION = 1
 
 REPLAY_KEY_IDENTITY_VERSION = "rpk1"
 REPLAY_KEY_PREFIX = "rpk_"
@@ -53,6 +64,20 @@ def root_identity(dataset: Mapping[str, str], *, enrichment_stamp: str | None) -
     if enrichment_stamp is not None:
         identity["enrichment_stamp"] = enrichment_stamp
     return identity
+
+
+def recipe_migration(recipe: Mapping[str, Any]) -> Literal["migrated", "unmigrated", "invalid"]:
+    """Where `recipe` stands with dfo-apis' recipe migration, by its `schema_version`:
+    `migrated` at `RECIPE_SCHEMA_VERSION`, `unmigrated` at
+    `RECIPE_UNMIGRATED_SCHEMA_VERSION` or with no version, and `invalid` otherwise."""
+    if "schema_version" not in recipe:
+        return "unmigrated"
+    version = recipe["schema_version"]
+    if type(version) is not int:
+        return "invalid"
+    if version == RECIPE_SCHEMA_VERSION:
+        return "migrated"
+    return "unmigrated" if version == RECIPE_UNMIGRATED_SCHEMA_VERSION else "invalid"
 
 
 def replay_key(

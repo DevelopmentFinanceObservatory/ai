@@ -628,6 +628,37 @@ async def test_a_replay_that_gives_no_frame_withholds_every_card_of_its_series(
     assert len(replays.populations) == 2
 
 
+async def test_a_card_whose_recipe_awaits_the_migration_is_held_as_a_wait(
+    scene: Scene,
+) -> None:
+    """A recipe dfo-apis' recipe migration has not made canonical refuses
+    `recipe_not_migrated` (`recipe_replay`), which the migration clears, so its cards
+    are withheld as pending and draw once the wait has passed on a migrated recipe."""
+    ref, _ = await scene.rolling()
+
+    class BeforeTheMigration(Replays):
+        migrated = False
+
+        async def __call__(
+            self, recipe: Mapping[str, Any], **kwargs: Any
+        ) -> Replayed | Pending | Refused:
+            version = {} if self.migrated else {"schema_version": 1}
+            return await super().__call__(dict(recipe) | version, **kwargs)
+
+    replays = BeforeTheMigration(scene)
+    clock = Clock()
+    cards = RollingCards(replay=replays, clock=clock)
+    card = _card(ref.model_dump(), select={"reporter": FRANCE})
+
+    with pytest.raises(CardWithheld) as withheld:
+        await _admit(cards, card)
+
+    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
+    replays.migrated = True
+    clock.now = WITHHELD_FOR_S
+    assert (await _admit(cards, card))["frame_ref"] != ref.model_dump()
+
+
 async def test_a_replay_cut_at_its_deadline_is_tried_again_after_the_wait_it_named(
     scene: Scene,
 ) -> None:

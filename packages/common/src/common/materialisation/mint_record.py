@@ -58,8 +58,8 @@ A record holds:
 - `rendering_shared`: on a recipe root copied from a store mint record, the decision
   dfo-apis' recipe migration wrote on it: true when the root's pair a summed and an
   unsummed read may share (below), false otherwise. `None`, and left out of the
-  record, on a root the migration has not judged and on every record a mint writes,
-  so a judged root keeps its decision when read and written again.
+  record, on a root dfo-apis' analysis runner records and on every record a mint
+  writes, so a judged root keeps its decision when read and written again.
 
 `encode_mint_record` is the RFC 8785 form of the record, so two writers
 recording the same request write the same bytes. `frame`, `dataset`,
@@ -81,11 +81,12 @@ pair. A recipe holding such a root never replays: `harness.recipe_replay` refuse
 `root_rendering_ambiguous` before any mint, and its card keeps its last frame. A
 replay could only send the recorded options, which do not say which rendering the
 frame was, and the runner would store its roots without the mark. A root dfo-apis'
-analysis runner recorded states its rendering in `options` and is never judged. A copy the migration has not judged
-(`awaits_recipe_migration`) may also hold a request apis' mint refuses or reads
-without party kinds: the `kind` column token, which the mint's columns do not name,
-or a flow request without the party kind, class and whole columns. The migration
-rewrites both to the request `get_data` sends.
+analysis runner recorded states its rendering in `options` and is never judged. A
+stored recipe the migration has not reached may also hold a request apis' mint
+refuses or reads without party kinds: the `kind` column token, which the mint's
+columns do not name, or a flow request without the party kind, class and whole
+columns. The migration rewrites both to the request `get_data` sends and marks the
+recipe canonical by its `schema_version` (`common.recipe.recipe_migration`).
 
 `holder.dataset_pair` maps a frame's pair to the dataset pair its record names, the
 pair apis holds, for a caller that sends a frame to apis. `rendering.frame_rendering`
@@ -164,26 +165,6 @@ class _LenientMintRecord(MintRecord):
 def encode_mint_record(record: MintRecord) -> bytes:
     """The bytes a store writes for `record`: its RFC 8785 form."""
     return rfc8785.dumps(record.model_dump(mode="json"))
-
-
-# The members of a recipe root dfo-apis' analysis runner records
-# (`analysis_roots._root`, pinned as `maintenance._RUNNER_ROOT_KEYS`).
-_RUNNER_ROOT_KEYS = frozenset(
-    {"schema_version", "frame", "dataset", "options", "scope", "enrichment_stamp"}
-)
-
-
-def awaits_recipe_migration(root: Mapping[str, Any]) -> bool:
-    """Whether the recipe root `root`, as stored, is one dfo-apis' recipe migration has
-    not made replayable. A root holds one of two shapes. A copy of a store mint record
-    carries `stat_var_count`, which every dump of a `MintRecord` holds, and is
-    migrated once it carries `rendering_shared`, which the migration writes on every
-    copy it judges. A record the analysis runner wrote holds only `_RUNNER_ROOT_KEYS`
-    and is never judged. A root of neither shape, such as a copy dumped without its
-    count, has not been migrated either. See the module docstring."""
-    if "stat_var_count" in root:
-        return "rendering_shared" not in root
-    return not set(root) <= _RUNNER_ROOT_KEYS
 
 
 def read_mint_record(value: object) -> MintRecord:

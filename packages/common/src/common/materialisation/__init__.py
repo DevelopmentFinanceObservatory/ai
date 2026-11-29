@@ -41,7 +41,6 @@ from common.materialisation.holder import (
 from common.materialisation.memory_store import InMemoryMaterialisationStore
 from common.materialisation.mint_record import (
     MintRecord,
-    awaits_recipe_migration,
     decode_mint_record,
     encode_mint_record,
     groupby_axes,
@@ -103,7 +102,6 @@ __all__ = [
     "StoredFrameTrace",
     "TraceCodecUnknown",
     "aclose_store",
-    "awaits_recipe_migration",
     "build_store",
     "dataset_pair",
     "decode_anchor_record",
