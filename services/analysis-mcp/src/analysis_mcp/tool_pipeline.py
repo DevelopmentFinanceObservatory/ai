@@ -47,11 +47,13 @@ from common.breakdown_labels import NO_LABELS, NODES_READ_TIMEOUT_S, label_cells
 from common.call_limit import current_call_deadline
 from common.materialisation import FrameRef
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
+from common.next_moves import next_line, valid_moves
 from common.refusal import REPOST_RECOVERS_CODES
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
 
 from analysis_mcp.digest import digest_cells, render_summary_digest
+from analysis_mcp.output_shape import output_shape
 from analysis_mcp.runner_client import Pair, read_graph_nodes, replay_derived, run_tree
 from analysis_mcp.runner_tree import Tree, newest_ref, record_spec_reads, spec_root, verb_tree
 from analysis_mcp.summary import VerbSummary
@@ -249,6 +251,7 @@ async def run_on_runner(
     rebuild_lost_frames: bool = False,
     refine: Callable[[ToolRefusal], ToolRefusal] | None = None,
     heading: str | None = None,
+    goal: str | None = None,
 ) -> ToolResult:
     """The reply every registered verb returns for `op_spec`, computed by the runner.
     A rolling call's `anchor_key` sends the roots of its anchor record beside the
@@ -263,7 +266,8 @@ async def run_on_runner(
     to no evidence and refers a bound one to the planner (`executor.run._repost_recovers`).
     `refine`, when given, rewrites a runner refusal before it is returned. `heading`, when
     given, opens the digest of a `sum_of` or `quotient_of` computed under another tool's
-    name.
+    name. `goal` is read only to order the `Next:` line that ends the digest
+    (`common.next_moves.next_line`); it changes no digest line and no frame.
 
     `structured_content` is the summary's `VerbResult` fields and `content` the
     digest rendered from its facts, as the in-process tools built both. A frame
@@ -373,8 +377,16 @@ async def run_on_runner(
     )
     if labels.labels:
         digest = render_summary_digest(answer, heading=heading, labels=labels)
+    try:
+        moves = valid_moves(output_shape(answer))
+    except Exception:
+        logger.warning("no next line: its facts or moves failed", exc_info=True)
+        line = None
+    else:
+        line = await next_line(moves, goal=goal, body=digest, tool=answer.verb)
+    content = "\n\n".join([" ".join(sentences), digest]) if sentences else digest
     return ToolResult(
-        content="\n\n".join([" ".join(sentences), digest]) if sentences else digest,
+        content=content if line is None else f"{content}\n\n{line}",
         structured_content=answer.verb_result().model_dump(mode="json"),
         is_error=False,
     )

@@ -34,6 +34,7 @@ from common.breakdown_labels import NODES_READ_TIMEOUT_S, CellLabels, label_cell
 from common.call_limit import CallDeadline, Clock
 from common.caller import current_writer
 from common.materialisation import FrameRef, MintRecord
+from common.next_moves import jev_settings, next_line, valid_moves
 from common.refusal import render_validation_errors_without_input
 from fastmcp import Context
 from fastmcp.exceptions import ResourceError
@@ -54,12 +55,14 @@ from data_mcp.definition_store import (
     verify_write,
 )
 from data_mcp.errors import UpstreamAuthUnavailable, UpstreamError, UpstreamTransportError
+from data_mcp.frame_facts import frame_facts
 from data_mcp.frame_materialisation import (
     DEFAULT_ENRICHMENT,
     DEFAULT_MINT_OPTIONS,
     ENRICHMENT,
     KIND_COLUMNS,
     WITHOUT_PARTY_TOTALS,
+    MaterialisationOutcome,
     is_incomplete_rendering,
     materialise_and_register,
     resolved_options,
@@ -68,6 +71,7 @@ from data_mcp.frame_materialisation import (
 from data_mcp.get_data_digest import (
     BreakdownLevel,
     OperationPollNote,
+    SummedFamily,
     labelled_warnings,
     render_dcids,
     render_get_data_digest,
@@ -906,6 +910,7 @@ async def _finish_mint_response(
     asked_for_kinds: bool = False,
     operation_poll: OperationPollNote | None = None,
     breakdown: BreakdownLevel | None = None,
+    goal: str | None = None,
 ) -> ToolResult:
     """Turn a mint route's manifest payload into the tool's result, or a refusal.
 
@@ -962,9 +967,11 @@ async def _finish_mint_response(
             than an ordinary 200 mint. Forwarded to the digest renderer.
         breakdown: The code system and level this mint summed within, forwarded to
             the digest renderer.
+        goal: The caller's `goal`, read only to order the `Next:` line that follows
+            the digest (`common.next_moves.next_line`).
 
     Returns:
-        A successful `ToolResult` carrying the digest and stripped manifest,
+        A successful `ToolResult` carrying the digest (ending in its `Next:` line) and stripped manifest,
         plus the frame's reference as `frame_ref`, and its `role_keys` and
         `stat_var_count` whenever
         `materialise_and_register` read or parsed the frame, and
@@ -1053,6 +1060,19 @@ async def _finish_mint_response(
         )
     except ValueError as exc:
         return to_tool_result(ToolRefusal.upstream_response_unusable(detail=str(exc)))
+    if outcome.status == "registered":
+        line = await _next_line(
+            manifest=manifest,
+            outcome=outcome,
+            frame_ref=frame_ref,
+            summed=summed,
+            series_stats=series_stats,
+            statistics_fetch_failed=statistics_fetch_failed,
+            goal=goal,
+            body=content,
+        )
+        if line is not None:
+            content = f"{content}\n\n{line}"
     # The harness reads the stripped manifest and the frame's role keys and StatVar
     # count from structured content. The combined server drops structured content from
     # a successful result, so the digest must stand alone for an outside model.
@@ -1083,6 +1103,52 @@ async def _finish_mint_response(
         structured_content=structured_content,
         is_error=False,
     )
+
+
+async def _next_line(
+    *,
+    manifest: Manifest,
+    outcome: MaterialisationOutcome,
+    frame_ref: FrameRef,
+    summed: SummedFamily | None,
+    series_stats: Sequence[SeriesStatisticsModel] | None,
+    statistics_fetch_failed: bool,
+    goal: str | None,
+    body: str,
+) -> str | None:
+    """The `Next:` line for the registered frame `outcome` read, or `None`.
+
+    The line is advice on a call that already succeeded, so a fault while building the
+    frame's facts or moves gives no line and one warning, and the call answers as it
+    would without one. The caller asks only for a registered outcome: a degraded one's
+    frame is not held, so every verb would refuse `frame_not_held`."""
+    try:
+        assert outcome.table is not None and outcome.role_keys is not None
+        facts = frame_facts(
+            manifest=manifest,
+            frame_ref=frame_ref,
+            table=outcome.table,
+            role_keys=outcome.role_keys,
+            stat_var_count=(
+                outcome.stat_var_count
+                if outcome.stat_var_count is not None
+                else (1 if summed is not None else None)
+            ),
+            series_stats=series_stats,
+            statistics_fetch_failed=statistics_fetch_failed,
+        )
+        moves = valid_moves(facts)
+        return await next_line(
+            moves, goal=goal, body=body, tool="get_data", settings=jev_settings()
+        )
+    except Exception:
+        logger.warning(
+            "get_data: no Next line for %s/%s",
+            frame_ref.spec_id,
+            frame_ref.content_version,
+            exc_info=True,
+        )
+        return None
 
 
 def _narrowed_to_rendering(manifest: Manifest, *, options: Mapping[str, Any]) -> Manifest:
@@ -1359,6 +1425,7 @@ async def _attempt_mint(
     on_poll: OnPoll | None = None,
     admission: Admission = None,
     on_sent: Callable[[], None] | None = None,
+    goal: str | None = None,
 ) -> ToolResult:
     """POST the `spec_id` mint and turn the result into this tool's response.
 
@@ -1505,6 +1572,7 @@ async def _attempt_mint(
             if breakdown is None
             else BreakdownLevel(code_system=breakdown.code_system, level=breakdown.level)
         ),
+        goal=goal,
     )
 
 
@@ -1814,6 +1882,9 @@ async def get_data(
             ),
         ),
     ] = None,
+    goal: Annotated[
+        str | None, Field(default=None, description="What the user wants to find out.")
+    ] = None,
     *,
     ctx: Context,
 ) -> ToolResult:
@@ -1962,6 +2033,9 @@ async def get_data(
         # so it holds no reference to the request's `ctx`.
         on_poll=_report_progress(ctx) if admission is None else None,
         admission=admission,
+        # A background mint ends on apis' answer to its POST and builds no line, so
+        # the goal stays with the request.
+        goal=goal if admission is None else None,
     )
     # A background mint answers once its POST is out. The POST stays open in a task.
     return await (mint() if admission is None else _posted_in_background(mint, spec_id=spec_id))

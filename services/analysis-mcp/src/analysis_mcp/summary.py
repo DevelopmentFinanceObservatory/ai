@@ -665,12 +665,14 @@ class FilterRowSummary(_Facts):
 
 class FilterFacts(_BoundedFacts):
     """`kept_row_summaries` holds the rows a digest shows, beside the count of every
-    kept row's summary."""
+    kept row's summary. `units` holds the distinct units the kept rows declare, beside
+    their count, and is `None` when the summary states none."""
 
     total_row_count: int
     kept_row_count: int
     dropped_row_count: int
     kept_row_summaries: Bounded[FilterRowSummary]
+    units: Bounded[Unit] | None = None
 
 
 type ResultFacts = (

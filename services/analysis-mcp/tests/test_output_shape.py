@@ -1,0 +1,454 @@
+"""`output_shape`: the moves each verb's result frame admits, from the facts its summary
+states whole."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from pathlib import Path
+from typing import Any, get_args
+
+import pytest
+from analysis_mcp.output_shape import _SHAPES, output_shape
+from analysis_mcp.summary import ResultFacts, VerbSummary
+from common.next_moves import valid_moves
+
+_IDENTITY = {
+    "engine_version": "0.1.0",
+    "frame_grammar_version": "1.0.0",
+    "reduction_policy_version": "0.1.0",
+}
+_USD = "dcid:USDollar"
+_PER_HEAD = {"numerator": "dcid:USDollar", "denominator": "dcid:Count_Person"}
+# The parameters each verb's summary must state.
+_PARAMETERS = {
+    "growth": {"window_start": "2019", "window_end": "2021"},
+    "aggregate": {"aggregation": "sum"},
+}
+_SPAN = {"kind": "interval", "start": "2019", "end": "2021", "contiguous": True}
+
+
+def _summary(
+    verb: str,
+    result: dict[str, Any],
+    *,
+    rows: int,
+    role_keys: tuple[str, ...] = (),
+    parameters: dict[str, Any] | None = None,
+    derived: dict[str, Any] | None = None,
+    time: dict[str, Any] | None = None,
+    stat_vars: int = 1,
+) -> VerbSummary:
+    return VerbSummary.parse(
+        {
+            "verb": verb,
+            "spec_id": "ops_" + "a" * 32,
+            "content_version": "ocv_" + "b" * 32,
+            "frame_content_version": "cv_" + "c" * 32,
+            "rows": rows,
+            "role_keys": list(role_keys),
+            "stat_var_count": stat_vars,
+            "time": time or {"kind": "observation"},
+            "execution_identity": _IDENTITY,
+            "parameters": {**_PARAMETERS.get(verb, {}), **(parameters or {})},
+            "derived": derived,
+            "result": result,
+        }
+    )
+
+
+def _two_sided(**fields: Any) -> dict[str, Any]:
+    return {
+        "stat_var": "dcid:x",
+        "numerator_stat_var": "n",
+        "denominator_stat_var": "d",
+        "numerator_periods": ["2020", "2021"],
+        "denominator_periods": ["2020", "2021"],
+        "matched_periods": ["2020", "2021"],
+        "numerator_coverage_fraction": 1.0,
+        "denominator_coverage_fraction": 1.0,
+        **fields,
+    }
+
+
+def _entry_rank(donor: str, rank: int, period: str) -> dict[str, Any]:
+    return {
+        "entity_key": [["donor", donor]],
+        "value": float(rank),
+        "rank": rank,
+        "row_count": 1,
+        "coverage_fraction": 1.0,
+        "time_period": period,
+    }
+
+
+def _rank(
+    per_period: bool, ranks: list[dict[str, Any]], periods: list[str], **fields: Any
+) -> dict[str, Any]:
+    return {
+        "resolved_unit": _USD,
+        "aggregation": "sum",
+        "periods_in_window": periods,
+        "overall_coverage_fraction": 1.0,
+        "entity_ranks": ranks,
+        "per_period": per_period,
+        **fields,
+    }
+
+
+def _group(donor: str, year: str | None = None) -> dict[str, Any]:
+    key = [["donor", donor]] + ([["time_period", year]] if year else [])
+    return {
+        "group_key": key,
+        "value": 1.0,
+        "row_count": 1,
+        "time_period_min": year or "2019",
+        "time_period_max": year or "2021",
+    }
+
+
+def _aggregate(groups: list[dict[str, Any]], **fields: Any) -> dict[str, Any]:
+    return {
+        "resolved_unit": _USD,
+        "realised_coverage_fraction": 1.0,
+        "skipped_cell_count": 0,
+        "expected_cell_count": len(groups),
+        "present_cell_count": len(groups),
+        "group_summaries": groups,
+        **fields,
+    }
+
+
+def _kept(count: int, **fields: Any) -> dict[str, Any]:
+    return {
+        "total_row_count": count,
+        "kept_row_count": count,
+        "dropped_row_count": 0,
+        "kept_row_summaries": [],
+        "kept_row_summary_count": count,
+        **fields,
+    }
+
+
+def _donors(donors: list[str], years: list[str]) -> list[dict[str, Any]]:
+    return [_group(donor, year) for donor in donors for year in years]
+
+
+# Each case pairs a summary with the verbs `valid_moves` names for it, in order. Only `aggregate`,
+# `growth` and `rank` results state uniform facets, so only they offer complete calls.
+CASES = {
+    "relative growth gives no growth, rank or sums": (
+        _summary(
+            "growth",
+            {
+                "resolved_unit": _USD,
+                "entity_growths": [
+                    {"entity_key": [["donor", donor]], "value_start": 1, "value_end": 2}
+                    | {"growth_rate": 1.0}
+                    for donor in ("a", "b", "c")
+                ],
+                "change": "relative",
+            },
+            rows=3,
+            role_keys=("donor",),
+            time=_SPAN,
+        ),
+        ["compare", "filter", "write_component"],
+    ),
+    "quotient gives no sums": (
+        _summary(
+            "quotient_of",
+            _two_sided(
+                unit=_PER_HEAD,
+                numerator_resolved_unit=_USD,
+                denominator_resolved_unit=_PER_HEAD,
+                period_quotients=[
+                    {"time_period": year, "numerator_value": 4, "denominator_value": 2}
+                    | {"quotient": 2.0}
+                    for year in ("2020", "2021")
+                ],
+            ),
+            rows=2,
+        ),
+        ["compare", "filter", "write_component"],
+    ),
+    "per-period rank gives absolute growth only": (
+        _summary(
+            "rank",
+            _rank(
+                True,
+                [_entry_rank(d, i, y) for d in ("a", "b") for i, y in enumerate(("2020", "2021"))],
+                ["2020", "2021"],
+            ),
+            rows=4,
+            role_keys=("donor",),
+        ),
+        ["growth", "compare", "filter", "write_component"],
+    ),
+    "collapsing rank over a span gives no growth and no rank": (
+        _summary(
+            "rank",
+            _rank(
+                False,
+                [_entry_rank(d, i, "2019-2021") for i, d in enumerate(("a", "b"))],
+                ["2019", "2020", "2021"],
+            ),
+            rows=2,
+            role_keys=("donor",),
+            time=_SPAN,
+        ),
+        ["aggregate", "compare", "share_of", "filter", "write_component"],
+    ),
+    "rank over one year offers rank on that year": (
+        _summary(
+            "rank",
+            _rank(
+                False,
+                [_entry_rank(d, i, "2021") for i, d in enumerate(("a", "b"))],
+                ["2021"],
+            ),
+            rows=2,
+            role_keys=("donor",),
+        ),
+        ["rank", "aggregate", "compare", "share_of", "filter", "write_component"],
+    ),
+    "aggregate by time offers growth over its years": (
+        _summary(
+            "aggregate",
+            _aggregate(_donors(["a", "b"], ["2020", "2021"])),
+            rows=4,
+            role_keys=("donor",),
+            parameters={"aggregation": "sum", "group_by": ["donor", "time_period"]},
+        ),
+        ["rank", "growth", "aggregate", "compare", "share_of", "filter", "write_component"],
+    ),
+    "aggregate under one label names no year": (
+        _summary(
+            "aggregate",
+            _aggregate([_group("a"), _group("b")], period_label="2019-2021"),
+            rows=2,
+            role_keys=("donor",),
+            parameters={"aggregation": "sum", "group_by": ["donor"]},
+            time=_SPAN,
+        ),
+        ["aggregate", "compare", "share_of", "filter", "write_component"],
+    ),
+    "a cut list gives no rank or aggregate": (
+        _summary(
+            "aggregate",
+            _aggregate([_group("a")], period_label="2021"),
+            rows=40,
+            role_keys=("donor",),
+            parameters={"aggregation": "sum", "group_by": ["donor"]},
+        ),
+        ["share_of", "filter", "write_component"],
+    ),
+    "share_of over years offers growth and no sums": (
+        _summary(
+            "share_of",
+            _two_sided(
+                period_shares=[
+                    {"time_period": year, "numerator_value": 1, "denominator_value": 4}
+                    | {"percent": 25.0}
+                    for year in ("2020", "2021")
+                ]
+            ),
+            rows=2,
+        ),
+        ["compare", "filter", "write_component"],
+    ),
+    "join of two measures names no sum, rank or growth": (
+        _summary(
+            "join",
+            {
+                "left_resolved_unit": _USD,
+                "right_resolved_unit": _USD,
+                "join_keys": ["donor"],
+                "right_key_columns": ["donor"],
+                "matched_keys": [],
+                "matched_key_count": 40,
+                "left_dropped_key_count": 0,
+                "right_dropped_key_count": 0,
+            },
+            rows=80,
+            role_keys=("donor",),
+            stat_vars=2,
+        ),
+        ["filter", "write_component"],
+    ),
+    "filter over one unit": (
+        _summary("filter", _kept(5, units=[_USD]), rows=5, role_keys=("donor",)),
+        ["filter", "write_component"],
+    ),
+    "filter over two units": (
+        _summary("filter", _kept(5, units=[_USD, "dcid:Euro"]), rows=5, role_keys=("donor",)),
+        ["filter", "write_component"],
+    ),
+    "filter with no units stated": (
+        _summary("filter", _kept(5), rows=5, role_keys=("donor",)),
+        ["filter", "write_component"],
+    ),
+    "a place role with its type column leaves rank and sums out": (
+        _summary(
+            "filter",
+            _kept(5, units=[_USD]),
+            rows=5,
+            role_keys=("observationAbout", "observationAbout_type"),
+        ),
+        ["filter", "write_component"],
+    ),
+    "sum_of over two years": (
+        _summary(
+            "sum_of",
+            {
+                "stat_var": "dcid:ops_80c99f59dd644c26e884efde38e57d91",
+                "left_stat_vars": ["dcid:Grants"],
+                "right_stat_vars": ["dcid:GrantsAndLoans"],
+                "unit": _USD,
+                "left_periods": ["2021", "2022"],
+                "right_periods": ["2021", "2022"],
+                "intersected_periods": ["2021", "2022"],
+                "left_coverage_fraction": 1.0,
+                "right_coverage_fraction": 1.0,
+                "period_sums": [
+                    {"time_period": "2021", "left_value": 11.0, "right_value": 11.0, "value": 22.0},
+                    {"time_period": "2022", "left_value": 12.0, "right_value": 12.0, "value": 24.0},
+                ],
+            },
+            rows=2,
+        ),
+        ["compare", "filter", "write_component"],
+    ),
+    "compare over years offers growth": (
+        _summary(
+            "compare",
+            {
+                "stat_var": "dcid:x",
+                "left_stat_vars": ["x"],
+                "right_stat_vars": ["x"],
+                "left_entities": {},
+                "right_entities": {},
+                "left_resolved_unit": _USD,
+                "right_resolved_unit": _USD,
+                "left_periods": ["2020", "2021"],
+                "right_periods": ["2020", "2021"],
+                "intersected_periods": ["2020", "2021"],
+                "left_coverage_fraction": 1.0,
+                "right_coverage_fraction": 1.0,
+                "period_comparisons": [
+                    {"time_period": year, "left_value": 1, "right_value": 2, "delta": 1}
+                    for year in ("2020", "2021")
+                ],
+            },
+            rows=2,
+        ),
+        ["compare", "filter", "write_component"],
+    ),
+    "no rows gives no move": (
+        _summary("filter", _kept(0, units=[_USD]), rows=0),
+        [],
+    ),
+}
+
+
+@pytest.mark.parametrize(("summary", "verbs"), CASES.values(), ids=CASES.keys())
+def test_each_verbs_result_frame_admits_the_moves_its_facts_settle(
+    summary: VerbSummary, verbs: list[str]
+) -> None:
+    assert [move.verb for move in valid_moves(output_shape(summary))] == verbs
+
+
+def test_a_per_period_rank_grows_by_absolute_change() -> None:
+    summary, _ = CASES["per-period rank gives absolute growth only"]
+    facts = replace(output_shape(summary), facets_uniform=True)
+    assert facts.ordinal is True
+    [growth] = [move for move in valid_moves(facts) if move.verb == "growth"]
+    assert growth.arguments is not None
+    assert growth.arguments["change"] == "absolute"
+    assert (growth.arguments["window_start"], growth.arguments["window_end"]) == ("2020", "2021")
+
+
+def test_a_limited_per_period_rank_keeps_measured_values() -> None:
+    ranks = [_entry_rank(d, i, y) for d in ("a", "b") for i, y in enumerate(("2020", "2021"))]
+    summary = _summary(
+        "rank",
+        _rank(True, ranks, ["2020", "2021"], limit=2),
+        rows=4,
+        role_keys=("donor",),
+    )
+    assert output_shape(summary).ordinal is False
+
+
+@pytest.mark.parametrize("facts", get_args(ResultFacts.__value__), ids=lambda cls: cls.__name__)
+def test_every_result_facts_class_has_an_output_shape(facts: type) -> None:
+    assert facts in _SHAPES
+
+
+def test_a_rank_result_offers_a_complete_call() -> None:
+    summary, _ = CASES["rank over one year offers rank on that year"]
+    moves = valid_moves(output_shape(summary))
+    assert moves[0].verb == "rank"
+    assert moves[0].complete
+
+
+def test_share_and_ratio_results_are_dimensionless() -> None:
+    share, _ = CASES["share_of over years offers growth and no sums"]
+    growth, _ = CASES["relative growth gives no growth, rank or sums"]
+    aggregate, _ = CASES["aggregate by time offers growth over its years"]
+    assert output_shape(share).dimensionless is True
+    assert output_shape(growth).dimensionless is True  # a relative rate
+    assert output_shape(aggregate).dimensionless is False
+    filtered, _ = CASES["filter with no units stated"]
+    assert output_shape(filtered).dimensionless is None
+
+
+def test_a_quotient_result_states_its_composed_unit() -> None:
+    summary, _ = CASES["quotient gives no sums"]
+    assert output_shape(summary).composed_unit is True
+
+
+def test_an_ordinal_marker_on_any_result_blocks_sums() -> None:
+    summary = _summary(
+        "growth",
+        {
+            "resolved_unit": None,
+            "entity_growths": [
+                {"entity_key": [["donor", "a"]], "value_start": 1, "value_end": 2}
+                | {"growth_rate": 1.0}
+            ],
+            "change": "absolute",
+        },
+        rows=1,
+        role_keys=("donor",),
+        derived={"ordinal": True},
+    )
+    assert output_shape(summary).ordinal is True
+    assert "aggregate" not in [move.verb for move in valid_moves(output_shape(summary))]
+
+
+def test_a_cut_list_gives_no_distinct_count() -> None:
+    summary, _ = CASES["a cut list gives no rank or aggregate"]
+    [role] = output_shape(summary).roles
+    assert role.count is None
+
+
+def _recorded_summaries() -> list[VerbSummary]:
+    replies = json.loads((Path(__file__).parent / "fixtures" / "runner_replies.json").read_text())
+    return [
+        VerbSummary.parse(reply["body"]["summary"])
+        for reply in replies.values()
+        if isinstance(reply["body"], dict) and "summary" in reply["body"]
+    ]
+
+
+def test_every_recorded_result_obeys_the_verb_refusals() -> None:
+    summaries = _recorded_summaries()
+    assert {s.verb for s in summaries} >= {"growth", "quotient_of", "rank", "join", "filter"}
+    for summary in summaries:
+        verbs = [move.verb for move in valid_moves(output_shape(summary))]
+        if summary.verb == "growth":
+            assert "growth" not in verbs
+        if summary.verb == "quotient_of":
+            assert not {"aggregate", "rank", "share_of"} & set(verbs)
+        if summary.verb == "join":
+            assert not {"aggregate", "rank", "growth", "share_of"} & set(verbs)

@@ -20,6 +20,8 @@ import pytest
 from analysis_mcp.digest import render_rank_digest
 from analysis_mcp.summary import EntityRank, RankFacts, result_facts
 from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
+from common.materialisation import FrameRef
+from common.next_moves import NEXT_LINE_PREFIX, FrameFacts, RoleFacts, tier_one_line, valid_moves
 from compiler.surface import ToolCallResult
 from data_mcp.tool_errors import ToolErrorCode as DataCode
 from data_mcp.tool_errors import ToolRefusal as DataRefusal
@@ -944,6 +946,34 @@ def test_a_ranking_of_twelve_hands_back_its_first_row_its_last_row_and_its_count
     assert len(rows) == 12
     assert "12 ranked entit(y/ies):" in handed
     assert [row for row in rows if row in handed] == [rows[0], rows[-1]]
+
+
+def test_a_digests_next_line_is_not_handed_back() -> None:
+    facts = FrameFacts(
+        frame_ref=FrameRef(
+            spec_id="ops_0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+            content_version="ocv_00112233445566778899aabbccddeeff",
+        ),
+        rows=4,
+        roles=(RoleFacts(column="observationAbout", count=4),),
+        first_year="2015",
+        last_year="2022",
+        unit_count=1,
+        stat_var_count=1,
+        composed_unit=False,
+        ordinal=False,
+        dimensionless=False,
+        facets_uniform=True,
+    )
+    next_line = tier_one_line(valid_moves(facts))
+    ranking = _ranking(4)
+
+    handed = _handed_back(f"{ranking.digest}\n{next_line}", ranking.tool, ranking.rows)
+
+    assert next_line is not None
+    assert next_line.startswith(NEXT_LINE_PREFIX)
+    assert not [line for line in handed if line.startswith(NEXT_LINE_PREFIX)]
+    assert handed == _handed_back(*ranking)
 
 
 def test_a_ranking_of_four_is_handed_back_whole() -> None:
