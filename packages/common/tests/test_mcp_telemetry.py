@@ -273,6 +273,18 @@ TOKEN_TEXT = (
 )
 
 
+async def test_a_goal_is_exported_in_no_form() -> None:
+    goal = "which donor-xyzzy gave the most"
+    arguments = {"frame_ref": {"spec_id": "spec_1"}, "goal": goal}
+
+    attributes = await _call_io(
+        scope=LOOPBACK, arguments=arguments, outcome=ToolResult(structured_content={"rows": 3})
+    )
+
+    assert goal not in attributes[OBSERVATION_INPUT]
+    assert json.loads(attributes[OBSERVATION_INPUT]) == {"frame_ref": {"spec_id": "spec_1"}}
+
+
 @pytest.mark.parametrize(
     ("arguments", "result", "input_", "output"),
     [

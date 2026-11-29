@@ -648,6 +648,19 @@ def test_join_is_offered_nowhere() -> None:
     assert not hasattr(FLOW, "second_frame")
 
 
+async def test_no_moves_render_no_line_and_log_none(caplog: pytest.LogCaptureFixture) -> None:
+    jev = Jev(scored({}))
+
+    with caplog.at_level(logging.INFO, logger="common.next_moves"):
+        line = await next_line(
+            (), goal="top donors", body=BODY, tool="get_data", client=jev.client(), settings=KEY
+        )
+
+    assert line is None
+    assert jev.requests == []
+    assert [r for r in caplog.records if r.getMessage() == NEXT_LINE_LOG] == []
+
+
 async def test_over_long_goal_reaches_jev_cut() -> None:
     jev = Jev(scored({}))
 

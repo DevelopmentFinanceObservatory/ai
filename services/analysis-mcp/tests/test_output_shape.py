@@ -4,6 +4,7 @@ states whole."""
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, get_args
@@ -493,10 +494,29 @@ def test_stated_move_facts_with_no_complete_period_name_no_year() -> None:
     assert output_shape(parsed).last_year is None
 
 
-def test_move_facts_outside_the_contract_read_as_absent() -> None:
-    summary, _ = CASES["aggregate by time offers growth over its years"]
-    parsed = type(summary).parse({**summary.model_dump(mode="json"), "move_facts": {"periods": 3}})
-    assert parsed.move_facts is None
+# Each summary field that only feeds the `Next:` line: where it sits in the wire summary,
+# a value outside the contract, and how the parsed summary reads it.
+_LINE_ONLY_FIELDS = {
+    "move_facts": ((), {"periods": 3}, lambda summary: summary.move_facts),
+    "filter-units": (("result",), [{"currency": 3}], lambda summary: summary.result.units),
+}
+
+
+@pytest.mark.parametrize("field", list(_LINE_ONLY_FIELDS))
+def test_a_line_only_field_outside_the_contract_reads_as_absent(
+    field: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    path, malformed, read = _LINE_ONLY_FIELDS[field]
+    wire = _summary("filter", _kept(2, units=[_USD]), rows=2).model_dump(mode="json")
+    target = wire["result"] if path else wire
+    target["units" if path else "move_facts"] = malformed
+
+    with caplog.at_level(logging.WARNING, logger="analysis_mcp.summary"):
+        parsed = VerbSummary.parse(wire)
+
+    assert read(parsed) is None
+    assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1
+    assert [m.verb for m in valid_moves(output_shape(parsed))] == ["filter", "write_component"]
 
 
 def test_a_limited_per_period_rank_keeps_measured_values() -> None:
@@ -513,6 +533,26 @@ def test_a_limited_per_period_rank_keeps_measured_values() -> None:
 @pytest.mark.parametrize("facts", get_args(ResultFacts.__value__), ids=lambda cls: cls.__name__)
 def test_every_result_facts_class_has_an_output_shape(facts: type) -> None:
     assert facts in _SHAPES
+
+
+@pytest.mark.parametrize(
+    ("label", "years"),
+    [("2021", ("2021", "2021")), ("2019-2021", (None, None))],
+    ids=["one-year", "span"],
+)
+def test_an_aggregate_under_one_label_holds_one_period(
+    label: str, years: tuple[str | None, str | None]
+) -> None:
+    summary = _summary(
+        "aggregate",
+        _aggregate([_group("a"), _group("b")], period_label=label),
+        rows=2,
+        role_keys=("donor",),
+        parameters={"aggregation": "sum", "group_by": ["donor"]},
+    )
+    facts = output_shape(summary)
+    assert facts.period_count == 1
+    assert (facts.first_year, facts.last_year) == years
 
 
 def test_a_rank_result_offers_a_complete_call() -> None:
