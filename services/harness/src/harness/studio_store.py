@@ -171,7 +171,6 @@ from harness.wire import (
     CompositionManifest,
     ElicitationInput,
     ErrorCode,
-    PlanLink,
     PlanProposed,
     UnitOffer,
     declared_features,
@@ -233,11 +232,6 @@ _KEY_TURN_CARD_CHANGE = "turn_card_change"
 _KEY_TURN_IDENTITIES = "turn_identities"
 _KEY_TURN_CHOICE_BASELINE = "turn_choice_baseline"
 _KEY_TURN_APPROVED = "turn_approved"
-_KEY_TURN_PLAN_FRAMES = "turn_plan_frames"
-# The members of the stored map of plan frames: the turn index it was written
-# in and the map itself (`_plan_frames_of`).
-_PLAN_FRAMES_TURN = "turn_index"
-_PLAN_FRAMES_MAP = "frames"
 _KEY_TURN_USAGE = "turn_usage"
 _SCALAR_KEYS = frozenset(
     {
@@ -266,7 +260,6 @@ _SCALAR_KEYS = frozenset(
         _KEY_TURN_CHOICE_BASELINE,
         _KEY_TURN_APPROVED,
         *(f"{_KEY_TURN_APPROVED}_{layer}" for layer in _ADDED_MEMBERS),
-        _KEY_TURN_PLAN_FRAMES,
         _KEY_TURN_USAGE,
     }
 )
@@ -927,15 +920,6 @@ def _serialize_durable(state: ConversationState) -> Snapshot:
             f"{_KEY_TURN_APPROVED}_{layer}": approved_added.get(layer, {})
             for layer in _ADDED_MEMBERS
         },
-        # Stamped with the turn it belongs to, since a release that writes no
-        # map leaves the previous turn's in place (`_plan_frames_of`). An empty
-        # map needs no stamp, so a new turn's index alone changes no key here.
-        _KEY_TURN_PLAN_FRAMES: {
-            _PLAN_FRAMES_TURN: state.turn_index,
-            _PLAN_FRAMES_MAP: state.turn_plan_frames,
-        }
-        if state.turn_plan_frames
-        else {},
         _KEY_TURN_USAGE: dataclasses.asdict(state.turn_usage),
     }
     for index, turn in enumerate(state.turns):
@@ -958,17 +942,6 @@ def _set_list_item(items: list[Any], index: int, value: Any) -> None:
     else:
         items.extend([None] * (index - len(items)))
         items.append(value)
-
-
-def _plan_frames_of(stored: Any, *, turn_index: int) -> dict[str, PlanLink]:
-    """The turn's map of plan frames (`ConversationState.turn_plan_frames`)
-    from its stored value, empty unless that value is stamped with
-    `turn_index`. A release that stores no map merges only the keys it knows
-    into `turn_state`, so a turn it began keeps the previous turn's map, whose
-    frames name that turn's plans."""
-    if not isinstance(stored, Mapping) or stored.get(_PLAN_FRAMES_TURN) != turn_index:
-        return {}
-    return dict(stored.get(_PLAN_FRAMES_MAP) or {})
 
 
 def _apply_delta(state: ConversationState, delta: dict[str, Any]) -> None:
@@ -1031,8 +1004,6 @@ def _apply_delta(state: ConversationState, delta: dict[str, Any]) -> None:
             state.turn_choice_baseline = dict(value or {})
         elif key == _KEY_TURN_APPROVED or key in _APPROVED_LAYER_KEYS:
             pass  # after the loop, together
-        elif key == _KEY_TURN_PLAN_FRAMES:
-            pass  # after the loop, once `turn_index` holds its value from this delta
         elif key == _KEY_TURN_USAGE:
             pass  # after the loop, once `trace_id` holds its value from this delta
         elif key.startswith(_TURN_ITEM_PREFIX):
@@ -1071,12 +1042,6 @@ def _apply_delta(state: ConversationState, delta: dict[str, Any]) -> None:
         )
     elif state.turn_index != turn_before:
         state.turn_identities = {}
-    if _KEY_TURN_PLAN_FRAMES in delta:
-        state.turn_plan_frames = _plan_frames_of(
-            delta[_KEY_TURN_PLAN_FRAMES], turn_index=state.turn_index
-        )
-    elif state.turn_index != turn_before:
-        state.turn_plan_frames = {}
     if _KEY_TURN_USAGE in delta:
         state.turn_usage = _turn_usage(delta[_KEY_TURN_USAGE], trace_id=state.trace_id)
     elif state.turn_usage.trace_id != (state.trace_id or None):

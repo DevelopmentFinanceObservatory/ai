@@ -381,14 +381,17 @@ def _kept_asks(
     outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused,
     *,
     plan: PlannerPlan,
+    revision: str,
 ) -> dict[str, Any]:
     """`kept` with each ask `outcome`'s run computed (`_computed_asks`) set to
-    that run's answer frames for it: per answering step its id, tool, frame
-    ref, store ref and digest, the notes on how those frames were computed
-    (`answer_notes`: family totals and keys left out), and for an ask
-    `plan` answers in part, the part not computed with its reason, as
-    `_ask_status` reports it. A plan call's asks are fixed (`plan_start`), so
-    an ask's number names the same ask in every plan the call runs."""
+    that run's answer frames for it: the revision of `plan`, the plan the run
+    executed (`plan_revision`), whose steps the step ids name, per answering
+    step its id, tool, frame ref, store ref and digest, the notes on how
+    those frames were computed (`answer_notes`: family totals and keys left
+    out), and for an ask `plan` answers in part, the part not computed with
+    its reason, as `_ask_status` reports it. A plan call's asks are fixed
+    (`plan_start`), so an ask's number names the same ask in every plan the
+    call runs."""
     answers = answer_frames(outcome)
     records = {record.step_id: record for record in presentable_steps(outcome)}
     rows = plan_display.ask_rows(plan)
@@ -397,6 +400,7 @@ def _kept_asks(
         row = rows[number]
         steps = cast("list[str]", row["answered_by"])
         kept[str(number)] = {
+            "plan_revision": revision,
             "steps": [
                 {
                     "step_id": step,
@@ -614,7 +618,8 @@ def execute_node(
             logger.exception("execute: no plan card places for plan version %s", plan.version)
             places = {}
         approved_run = ctx.state.get(APPROVED_RUN_KEY)
-        await store_run_plan(run_ledger, revision=plan_revision(plan), plan=plan)
+        revision = plan_revision(plan)
+        await store_run_plan(run_ledger, revision=revision, plan=plan)
 
         def on_progress(step_id: str, report: ProgressReport) -> None:
             ctx.emit(
@@ -690,6 +695,9 @@ def execute_node(
                         for step_id, frame in answers.items()
                     ],
                     "plan_version": finished.version,
+                    # The approved plan's revision: the step ids above name
+                    # steps of that plan (`plan_done`, `register_frames`).
+                    "plan_revision": revision,
                     "step_summaries": [
                         StepSummary.of_record(step)._asdict()
                         for step in presentable_steps(outcome, published=published)
@@ -722,7 +730,11 @@ def execute_node(
         link_evidence_to_terminal_frames(tool_surface, outcome, workflow=workflow)
         if finished.asks:
             ctx.state[ORCHESTRATOR_KEPT_ASKS_KEY] = _kept_asks(
-                ctx.state.get(ORCHESTRATOR_KEPT_ASKS_KEY), tool_surface, outcome, plan=finished
+                ctx.state.get(ORCHESTRATOR_KEPT_ASKS_KEY),
+                tool_surface,
+                outcome,
+                plan=finished,
+                revision=revision,
             )
         replans = int(ctx.state.get("replans", 0))
         if replannable and replans < MAX_REPLANS:
@@ -755,6 +767,7 @@ def execute_node(
                     for step in presentable
                 ],
                 "plan_version": finished.version,
+                "plan_revision": revision,
                 "step_summaries": [
                     StepSummary.of_record(step)._asdict() for step in presentable if step.digest
                 ],

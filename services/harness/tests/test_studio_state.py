@@ -1535,12 +1535,10 @@ def test_begin_turn_clears_the_previous_turns_plans_and_readings():
     state.turn_plans = [_PLAN_JSON]
     state.turn_readings = [_READING_JSON]
     state.turn_specs = {"spec_a": {}}
-    state.turn_plan_frames = {"f1": PlanLink(plan_version_id="plan_a", plan_step_id="s1")}
 
     state.begin_turn()
 
     assert (state.turn_plans, state.turn_readings, state.turn_specs) == ([], [], {})
-    assert state.turn_plan_frames == {}
 
 
 def test_begin_turn_and_a_new_plan_lineage_reset_the_lineage_fields_together():
@@ -4691,39 +4689,16 @@ def test_a_pending_plan_saved_before_step_labels_were_kept_loads_with_none() -> 
     assert (pending.questions, pending.legacy) == ((), False)
 
 
-def test_a_turns_choice_baseline_and_plan_frames_reload_on_another_instance() -> None:
+def test_a_turns_choice_baseline_reloads_on_another_instance() -> None:
     """The labels `plan.approved` names as `changed_from` are durable, so an
-    approve answered on another instance states them, and so is the turn's
-    map of plan frames, so a card drawn on another instance names its plan."""
+    approve answered on another instance states them."""
     state = ConversationState(conversation_id=CONVERSATION)
     state.turn_choice_baseline = {"aid:sector": "health (CRS 120)"}
-    state.turn_plan_frames = {"f1a2b3c": PlanLink(plan_version_id="plan_a", plan_step_id="s2")}
     reloaded = ConversationState(conversation_id=CONVERSATION)
 
     studio_store._apply_delta(reloaded, studio_store._serialize_durable(state))
 
     assert reloaded.turn_choice_baseline == state.turn_choice_baseline
-    assert reloaded.turn_plan_frames == state.turn_plan_frames
-
-
-def test_a_turn_begun_by_a_release_storing_no_plan_frames_keeps_none_of_the_last_turns() -> None:
-    """A release that stores no map of plan frames merges only the keys it knows
-    into `turn_state` (`turn_state || :scalars`), so a turn it begins leaves the
-    previous turn's map stored. A load of that row holds no plan frame for the
-    new turn, so no card of it names the previous turn's plan."""
-    state = ConversationState(conversation_id=CONVERSATION)
-    state.begin_turn()
-    state.turn_plan_frames = {"f1a2b3c": PlanLink(plan_version_id="plan_a", plan_step_id="s2")}
-    stored = json.loads(json.dumps(studio_store._serialize_durable(state)))
-    state.begin_turn()
-    written = studio_store._serialize_durable(state)
-    older = {key: value for key, value in written.items() if key != "turn_plan_frames"}
-    reloaded = ConversationState(conversation_id=CONVERSATION)
-
-    studio_store._apply_delta(reloaded, json.loads(json.dumps({**stored, **older})))
-
-    assert reloaded.turn_index == state.turn_index
-    assert reloaded.turn_plan_frames == {}
 
 
 def test_a_pending_ask_saved_before_questions_were_kept_loads_as_one_legacy_question() -> None:

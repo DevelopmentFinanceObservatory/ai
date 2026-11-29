@@ -43,7 +43,7 @@ from harness.conversation import current_conversation_id, current_conversation_k
 from harness.decision_pick import DecisionPick, decision_pick
 from harness.graph.events import PlannerStarted, StepProgress
 from harness.graph.planning import planner_ask_pause
-from harness.graph.state import ORCHESTRATOR_PRIOR_LEDGER_KEY, save_card_unit_offers
+from harness.graph.state import ORCHESTRATOR_PRIOR_LEDGER_KEY, PlanStepRef, save_card_unit_offers
 from harness.mcp_client import _held_periods
 from harness.orchestrator_tools import _search_context
 from harness.plan_display import decision_choice_id, decision_option_id
@@ -87,6 +87,7 @@ from harness.wire import (
     MessageComplete,
     MessageDelta,
     PlanAction,
+    PlanApproved,
     PlanAsk,
     PlanDecision,
     PlanDecisionOption,
@@ -2655,6 +2656,54 @@ async def test_a_held_removal_waits_through_responses_that_draw_nothing(
         assert "composition.updated" not in events
 
 
+async def test_a_held_removal_stays_owed_when_the_replacing_cards_write_raises(
+    pg_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A card landing in the drain that would release a held removal writes
+    the canvas after the removal's update is built. A write that raises, as
+    on a lost lease or database connection, discards that drain's frames, so
+    the update is still owed when the stream settles (`release_removal`)."""
+    _, translator, _ = await _held_removal(pg_engine)
+
+    async def lost(*args: object, **kwargs: object) -> list[Any]:
+        raise ConnectionError("the database connection dropped")
+
+    monkeypatch.setattr(translator, "_component_frames", lost)
+    landing = _ExecutorRecord(
+        tool="write_component",
+        args={"intent": {}},
+        result={"outcome": "ok", "component": _written_component("cmp_03")},
+        duration_ms=1,
+        conversation="c1",
+        land=True,
+    )
+
+    with pytest.raises(ConnectionError):
+        await translator._record_frames([landing])
+    owed = translator.release_removal()
+
+    assert [[b.component_id for b in f.manifest.blocks] for f in owed] == [["cmp_02"]]
+
+
+@pytest.mark.parametrize("kind", [["stat_card"], {"type": "stat_card"}], ids=["list", "object"])
+async def test_a_chart_type_that_is_not_a_string_announces_no_card(kind: object) -> None:
+    """The `make_charts` line announces the cards its call asks for before
+    the tool validates the model's arguments. An entry whose type is not a
+    string is left out, raising nothing, so the tool's validation answers
+    the model, and the entry beside it is announced under its own index."""
+    charts = [
+        {"frame": "f", "type": kind, "title": "Aid"},
+        {"frame": "f", "type": "stat_card", "title": "Aid (2)"},
+    ]
+
+    frames = await translated(_translator(), _call("make_charts", {"charts": charts}))
+
+    (line,) = [f for f in frames if f.event == "activity.step" and f.tool == "make_charts"]
+    assert [(c.placeholder_id.rsplit(".", 1)[1], c.title) for c in line.coming or ()] == [
+        ("1", "Aid (2)")
+    ]
+
+
 async def test_a_held_removal_shows_a_canvas_edit_made_while_it_was_held(
     pg_engine: AsyncEngine,
 ) -> None:
@@ -2766,9 +2815,12 @@ def test_land_component_stamps_land_on_the_matching_record() -> None:
         )
     )
 
-    recorder.land_component(component, plan_step="sum")
+    recorder.land_component(component, plan_step=PlanStepRef("rev_a", "sum"))
 
-    assert (recorder._records.items[0].land, recorder._records.items[0].plan_step) == (True, "sum")
+    assert (recorder._records.items[0].land, recorder._records.items[0].plan_step) == (
+        True,
+        PlanStepRef("rev_a", "sum"),
+    )
 
 
 def test_land_component_is_a_silent_no_op_with_no_matching_record() -> None:
@@ -2781,62 +2833,37 @@ def test_land_component_is_a_silent_no_op_with_no_matching_record() -> None:
 
 
 async def test_a_card_on_a_plan_steps_frame_names_the_plan_and_the_step() -> None:
-    """The execute node's hand-back maps each final frame to its plan step in
-    the turn's state, so a card drawn on one names both, from a translator on
-    another instance too. A card on any other frame names neither, and so
-    does a card on the frame of a run whose version the turn gave no card,
-    as a run carried on from an earlier turn has. A card `make_charts` drew
-    on the plan's frame as a fetch registered it, with no plan step, names
-    neither, since a frame's id names its content alone, and so does one drawn
-    on it as registered from a step the turn's map does not hold for it."""
+    """A card names the plan step `make_charts` read off its frame's
+    registration and the wire id of the approved plan of that step's
+    revision, from a translator on another instance too. A frame a replan
+    carried forward names the earlier plan it ran in. A card on a frame of
+    no plan step names neither, and so does one whose plan the turn approved
+    no card of, as a frame registered in an earlier turn has."""
     current_conversation_id.set("c1")
     conversation = ConversationState(conversation_id="c1")
-    conversation.plan_version_ids = {1: "plan_a"}
-    first = _Translator(
-        conversation=conversation,
-        recorder=_RecordingExecutor(_dummy_executor, store=unconnected_store()),
-    )
-    fetched, total, carried = (
-        {"spec_id": f"spec_{name}", "content_version": "cv_1"}
-        for name in ("fetched", "total", "carried")
-    )
-    await translated(
-        first,
-        NodeDone(
-            "execute",
-            "ok",
-            {
-                "frame_refs": [fetched, total],
-                "frame_ref_steps": [
-                    {"step_id": "fetch", "tool": "get_data", "is_final_step": False},
-                    {"step_id": "sum", "tool": "aggregate", "is_final_step": True},
-                ],
-                "plan_version": 1,
-            },
-        ),
-    )
-    await translated(
-        first,
-        NodeDone(
-            "execute",
-            "ok",
-            {
-                "frame_refs": [carried],
-                "frame_ref_steps": [{"step_id": "sum", "tool": "aggregate", "is_final_step": True}],
-                "plan_version": 3,
-            },
-        ),
-    )
+    for seq, (plan_version_id, version) in enumerate((("plan_a", 1), ("plan_b", 2))):
+        conversation.record_approved(
+            PlanApproved(
+                event="plan.approved",
+                seq=seq,
+                plan_version_id=plan_version_id,
+                version=version,
+                revision=f"rev_{version}",
+                title="ODA to Kenya",
+                steps=[],
+                choices=[],
+            )
+        )
     reloaded = ConversationState(conversation_id="c1")
     studio_store._apply_delta(reloaded, studio_store._serialize_durable(conversation))
     recorder = _RecordingExecutor(_dummy_executor, store=unconnected_store())
-    second = _Translator(conversation=reloaded, recorder=recorder)
-    for name, ref, step in (
-        ("total", total, "sum"),
-        ("fetched", fetched, "fetch"),
-        ("carried", carried, "sum"),
-        ("refetched", total, None),
-        ("elsewhere", total, "fetch"),
+    translator = _Translator(conversation=reloaded, recorder=recorder)
+    ref = {"spec_id": "spec_total", "content_version": "cv_1"}
+    for name, step in (
+        ("total", PlanStepRef("rev_2", "sum")),
+        ("carried", PlanStepRef("rev_1", "sum")),
+        ("fetched", None),
+        ("earlier_turn", PlanStepRef("rev_gone", "sum")),
     ):
         recorder._records.append(
             _ExecutorRecord(
@@ -2849,7 +2876,7 @@ async def test_a_card_on_a_plan_steps_frame_names_the_plan_and_the_step() -> Non
             )
         )
 
-    frames = await second._drain_recorder()
+    frames = await translator._drain_recorder()
 
     created = {
         f.component_id: f.created_from.model_dump(exclude_none=True, exclude={"step_id"})
@@ -2857,11 +2884,10 @@ async def test_a_card_on_a_plan_steps_frame_names_the_plan_and_the_step() -> Non
         if f.event == "component.created"
     }
     assert created == {
-        "cmp_total": {"plan_version_id": "plan_a", "plan_step_id": "sum"},
+        "cmp_total": {"plan_version_id": "plan_b", "plan_step_id": "sum"},
+        "cmp_carried": {"plan_version_id": "plan_a", "plan_step_id": "sum"},
         "cmp_fetched": {},
-        "cmp_carried": {},
-        "cmp_refetched": {},
-        "cmp_elsewhere": {},
+        "cmp_earlier_turn": {},
     }
 
 
@@ -4908,22 +4934,6 @@ def test_a_recorded_plan_after_a_switch_reaches_the_card_in_the_users_words() ->
             "The user chose net disbursements, current USD on the plan.",
         ),
     ]
-
-
-def test_an_execute_output_whose_frames_and_steps_differ_in_length_names_no_plan_step(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    translator = _translator()
-    translator._conversation.plan_version_ids = {"v1": "plan_1"}
-    ref = {"spec_id": "spec_" + "a" * 32, "content_version": "cv_1"}
-
-    with caplog.at_level(logging.WARNING):
-        translator._remember_plan_frames(
-            {"plan_version": "v1", "frame_refs": [ref, ref], "frame_ref_steps": []}
-        )
-
-    assert translator._conversation.turn_plan_frames == {}
-    assert "frame steps" in caplog.text
 
 
 async def test_a_chart_batch_reads_its_cards_sums_together_under_one_deadline(

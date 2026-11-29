@@ -167,7 +167,7 @@ from harness.graph.state import (
     conversation_readings,
     count_call,
     forget_plan_steps,
-    frame_plan_step,
+    frame_plan_ref,
     frame_store_ref,
     open_parts,
     pending_action,
@@ -2966,7 +2966,7 @@ def build_orchestrator_tools(
                     return failed, dict(refusal), False
                 land = getattr(executor, "land_component", None)
                 if land is not None:
-                    land(component, plan_step=frame_plan_step(frame))
+                    land(component, plan_step=frame_plan_ref(frame))
             except Exception as error:
                 # Charts already drawn stay on the canvas and in the result.
                 # A write that timed out may still have stored this chart,

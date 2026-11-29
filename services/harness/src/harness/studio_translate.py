@@ -99,8 +99,8 @@ from harness.graph.state import (
     APPROVE_PAUSE,
     ORCHESTRATOR_PLAN_FAILED_STATUS,
     ORCHESTRATOR_PLAN_RAN_STATUS,
+    PlanStepRef,
     card_unit_offers,
-    frame_id_for,
 )
 from harness.graph.switch import APPLY_CHOICE_STEP_TOOL
 from harness.mcp_client import _manifest_summary
@@ -518,8 +518,8 @@ class _ExecutorRecord:
     chart_entry: tuple[str, int] | None = None
     # Stamped with `land`: the plan step whose result the frame the card
     # draws was registered as, None for a frame registered outside a plan's
-    # hand-back or one two steps gave (`harness.graph.state.frame_plan_step`).
-    plan_step: str | None = None
+    # hand-back or one two steps gave (`harness.graph.state.frame_plan_ref`).
+    plan_step: PlanStepRef | None = None
 
 
 class _Records:
@@ -612,14 +612,16 @@ class _RecordingExecutor:
     def store(self) -> StudioStore:
         return self._store
 
-    def land_component(self, component: dict[str, Any], *, plan_step: str | None = None) -> None:
+    def land_component(
+        self, component: dict[str, Any], *, plan_step: PlanStepRef | None = None
+    ) -> None:
         """The synchronous stamping capability `make_charts` calls right after
         `write_component` returns, with no `await` in between. Stamps `land`
         onto this call's own recorded write (matched by identity: the record
         whose result carries this exact `component` object) so
         `_component_frames` can perform the landing later, at drain time.
         `plan_step`, the plan step the card's frame was registered from
-        (`harness.graph.state.frame_plan_step`), is stamped beside it.
+        (`harness.graph.state.frame_plan_ref`), is stamped beside it.
         Never touches the conversation itself; a component with no matching
         record (this capability called directly, not through `__call__`
         first) leaves nothing to stamp and is silently a no-op."""
@@ -2088,7 +2090,6 @@ class _Translator:
                 )
             frames.extend(self._close_status())
         elif node == "execute":
-            self._remember_plan_frames(output)
             # The run's records came with this event, so a line still
             # running belongs to a step that recorded nothing.
             frames.extend(self._close_unrecorded_steps(output))
@@ -2105,49 +2106,27 @@ class _Translator:
             self._wire_step_ids.clear()
         return frames
 
-    def _remember_plan_frames(self, output: Mapping[str, Any]) -> None:
-        """Keep the plan and plan step of each final frame the `execute`
-        node's `output` hands back (`frame_refs`, with `frame_ref_steps`
-        beside them), in the turn's map of plan frames
-        (`ConversationState.turn_plan_frames`), so a card drawn on one names
-        them. The plan is the wire id of the run's `plan_version`. A run
-        whose version the turn gave no card keeps nothing, and so does an
-        output whose two lists differ in length, which is logged."""
-        plan_version_id = self._conversation.plan_version_ids.get(output.get("plan_version"))
-        if plan_version_id is None:
-            return
-        refs = list(output.get("frame_refs") or ())
-        steps = list(output.get("frame_ref_steps") or ())
-        if len(refs) != len(steps):
-            logger.warning(
-                "studio translate: an execute output names %d frames and %d frame steps; "
-                "its cards name no plan step",
-                len(refs),
-                len(steps),
-            )
-            return
-        for ref, step in zip(refs, steps, strict=True):
-            if step.get("is_final_step") and step.get("step_id"):
-                self._conversation.turn_plan_frames[frame_id_for(ref)] = PlanLink(
-                    plan_version_id=plan_version_id, plan_step_id=str(step["step_id"])
-                )
-
     def _plan_of(self, record: _ExecutorRecord) -> PlanLink | None:
-        """The plan step whose frame the card `record` wrote draws: the one
-        the turn's map of plan frames holds for the write's `intent.frame_ref`,
-        when it is the step the frame was registered from as `make_charts`
-        drew it (`_ExecutorRecord.plan_step`), and `None` otherwise. A frame
-        id names the frame's content, so the map alone cannot tell a plan's
-        frame from the same frame fetched outside the plan, or say which of
-        two steps that gave it the card draws."""
-        if record.tool != "write_component":
+        """The plan step whose frame the card `record` wrote draws, as
+        `make_charts` read it off the frame's registration
+        (`_ExecutorRecord.plan_step`): the wire id of the approved plan of its
+        revision (`ConversationState.turn_approved`) and the step's id. `None`
+        for a card on a frame of no plan step, and for one whose plan the turn
+        approved no card of, as a frame registered in an earlier turn has."""
+        step = record.plan_step
+        if record.tool != "write_component" or step is None:
             return None
-        intent = record.args.get("intent")
-        ref = intent.get("frame_ref") if isinstance(intent, dict) else None
-        if not isinstance(ref, dict):
+        approved = next(
+            (
+                kept
+                for kept in self._conversation.turn_approved
+                if kept.get("revision") == step.revision
+            ),
+            None,
+        )
+        if approved is None:
             return None
-        link = self._conversation.turn_plan_frames.get(frame_id_for(ref))
-        return link if link is not None and link["plan_step_id"] == record.plan_step else None
+        return PlanLink(plan_version_id=approved["plan_version_id"], plan_step_id=step.step_id)
 
     def _plan_step(self, step: str | None) -> dict[str, str]:
         """The members of an `activity.step` line running plan step `step`:
@@ -2393,16 +2372,19 @@ class _Translator:
         # here, ahead of these records' frames. With `hold_removals` it is
         # held until the next drawing line (`_agent_response`) or the
         # segment's end (`release_removal`), unless a card these records drew
-        # lands, before which it goes out.
+        # lands, before which it goes out. It stays held until every write
+        # below returned: a landing write that raises discards these frames,
+        # and settlement then owes the removal (`release_removal`).
         if self._conversation.take_unreported_removal():
             if self._hold_removals:
                 self._removal_held = True
             else:
                 frames.extend(self._composition_update())
-        if any(
+        releases = any(
             record.land and isinstance(record.result.get("component"), dict) for record in records
-        ):
-            frames.extend(self._release_removal())
+        )
+        if releases:
+            frames.extend(self._held_removal())
         totals = await self._summed_frames(records)
         for record in records:
             if self._unshown(record):
@@ -2490,6 +2472,8 @@ class _Translator:
                         plan=plan,
                     )
                 )
+        if releases:
+            self._removal_held = False
         return frames
 
     async def _summed_frames(
@@ -2660,11 +2644,14 @@ class _Translator:
         stands for every removal held. It stays held until its frame is
         built, so an owner whose first take of what the work owes raises
         (`harness.studio_stream._Owner.run`) still finds it on the retry."""
-        if not self._removal_held:
-            return []
-        frames = self._composition_update()
+        frames = self._held_removal()
         self._removal_held = False
         return frames
+
+    def _held_removal(self) -> list[CompositionUpdated]:
+        """The held removal's `composition.updated`, or none when none is
+        held, leaving it held (`_release_removal`)."""
+        return self._composition_update() if self._removal_held else []
 
     def release_removal(self) -> list[CompositionUpdated]:
         """What a stream with `hold_removals` still owes as the segment ends:
@@ -3205,7 +3192,9 @@ class _Translator:
             if not isinstance(chart, Mapping):
                 continue
             kind, title = chart.get("type"), chart.get("title")
-            if kind not in _CHART_TYPES or not isinstance(title, str):
+            # The arguments are the model's, read before the tool validates
+            # them, so a type of any other kind is left to that check.
+            if not isinstance(kind, str) or kind not in _CHART_TYPES or not isinstance(title, str):
                 continue
             placeholder = f"{step_id}.{index}"
             self._coming[(call_id, index)] = placeholder

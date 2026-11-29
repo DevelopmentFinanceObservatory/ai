@@ -805,13 +805,6 @@ class ConversationState:
     # `approved`, and the state read hands them to a page that never read
     # the frame.
     turn_approved: list[dict[str, Any]] = field(default_factory=list)
-    # The plan and plan step each frame the turn's plan runs produced came
-    # from, by the frame's id (`harness.graph.state.frame_id_for`), written as
-    # the `execute` node hands a run back (`harness.studio_translate`). A card
-    # drawn on one of these frames names that plan step in its
-    # `created_from`. Kept for the turn only, since a frame id names the frame's
-    # content, which a later turn can fetch outside any plan. No model reads it.
-    turn_plan_frames: dict[str, PlanLink] = field(default_factory=dict)
     # The turn's orchestrator conversation once its run closed on the reply
     # (`harness.graph.orchestrate.carried_record`), set by the Studio
     # translator from the `answered` edge's output once the write that closed
@@ -1660,7 +1653,6 @@ class ConversationState:
         self.turn_applied_choice = None
         self.turn_card_change = None
         self.turn_approved = []
-        self.turn_plan_frames = {}
         self.turn_carried = None
         self.turn_recorded = False
         self.turn_usage = usage if usage is not None else TurnUsage()

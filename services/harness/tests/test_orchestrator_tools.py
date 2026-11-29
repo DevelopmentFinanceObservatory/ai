@@ -63,6 +63,7 @@ from harness.graph.state import (
     ORCHESTRATOR_UNAVAILABLE_KEY,
     PendingAsk,
     PendingPlan,
+    PlanStepRef,
     frame_id_for,
     pending_action,
     register_frames,
@@ -185,7 +186,7 @@ class FakeExecutor:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.landed: list[dict[str, Any]] = []
         # The plan step each landed card's frame was registered from.
-        self.landed_steps: list[str | None] = []
+        self.landed_steps: list[PlanStepRef | None] = []
         # The component every write answers with: a line chart of `NIGERIA`.
         self.written = drawn_cards.write_reply(
             drawn_cards.chart("line_chart", NIGERIA), drawn_cards.stored(NIGERIA)
@@ -232,7 +233,9 @@ class FakeExecutor:
             "resolved_payload": self.written["payload"],
         }
 
-    def land_component(self, component: dict[str, Any], *, plan_step: str | None = None) -> None:
+    def land_component(
+        self, component: dict[str, Any], *, plan_step: PlanStepRef | None = None
+    ) -> None:
         self.landed.append(component)
         self.landed_steps.append(plan_step)
 
@@ -2329,10 +2332,12 @@ async def test_make_charts_draws_several_charts_in_one_call():
 
 
 @pytest.mark.parametrize(
-    ("steps", "named"), [(["life"], "life"), (["life", "life_again"], None)], ids=["one", "two"]
+    ("steps", "named"),
+    [(["life"], PlanStepRef("rev_1", "life")), (["life", "life_again"], None)],
+    ids=["one", "two"],
 )
 async def test_a_card_names_the_plan_step_its_frame_was_last_registered_from(
-    steps: list[str], named: str | None
+    steps: list[str], named: PlanStepRef | None
 ):
     """A frame one plan step gave hands that step to the card drawn on it, and
     a frame two steps gave hands neither, since the card draws both. The same
@@ -2343,7 +2348,9 @@ async def test_a_card_names_the_plan_step_its_frame_was_last_registered_from(
     await tools["fetch"](SPEC_LIFE, ctx)
     hand_back = HandBack(executor)
     for step in steps:
-        await hand_back.describe(REF, tool="get_data", store_ref=None, step_id=step)
+        await hand_back.describe(
+            REF, tool="get_data", store_ref=None, plan_step=PlanStepRef("rev_1", step)
+        )
     hand_back.listing(ctx.state, None)
     frame = frame_id_for(REF)
     select = json.dumps({"observationAbout": "country/NGA"})
@@ -4297,7 +4304,9 @@ class Landing:
         self.cards[component_id] = component
         return written | {"component": component}
 
-    def land_component(self, component: dict[str, Any], *, plan_step: str | None = None) -> None:
+    def land_component(
+        self, component: dict[str, Any], *, plan_step: PlanStepRef | None = None
+    ) -> None:
         del plan_step
         land_component(self.state, component, intent=_intents(self.executor)[-1])
 
