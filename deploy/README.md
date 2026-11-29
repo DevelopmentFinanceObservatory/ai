@@ -283,7 +283,7 @@ A saved card or a live share refreshes from the recipe apis holds for the derive
 | `recipe_frozen`     | a root of the recipe is marked `rendering_shared`, so the card keeps its last frame | none: the card stops refreshing by design |
 | `artifact_missing`  | apis serves no artifact for the pair                                                | none                                      |
 
-The task is the count. It exits 0 once every reference is `served` or in a disposition the owner accepts. This job repairs `recipe_missing`:
+The task is the count. It exits 0 once every reference is `served` or in a disposition named by its `--accept`. This job repairs `recipe_missing`:
 
 ```
 uv run --package harness python -m harness.recipe_backfill --publish-unserved --references references.jsonl
@@ -309,7 +309,12 @@ It prints one JSON line per `recipe_missing` pair, then one summary line with th
 
 It exits 0 when every `recipe_missing` pair ended `created` or `relinked`, 1 otherwise, and 2 when a setting is missing, the references file is refused, or apis refuses the first call, which reads the recipe of a pair no frame has.
 
-Before this image deploys to an environment, and before any later image without this job deploys there, run against that environment's apis and bucket: run `list-frame-references`, run `--publish-unserved` on its file, and run `list-frame-references` again, until it exits 0. A card or share left `artifact_missing` charts no rows, one left `recipe_missing` cannot refresh, and once this job is gone no publish repairs it.
+The gate runs twice against each environment's apis and bucket, because every recipe apis holds reads `recipe_unmigrated` until dfo-apis' migration sweep, and the sweep runs after the release that removes this job:
+
+1. Before the release that removes this job deploys to the environment, run `list-frame-references --accept recipe_unmigrated`, run `--publish-unserved` on its file, and repeat until the task exits 0 with no reference `recipe_missing`. Once this job is gone, no publish repairs a missing recipe.
+1. After dfo-apis' migration sweep, `list-frame-references` with no `--accept` exits 0.
+
+A card or share left `artifact_missing` charts no rows, and one left `recipe_missing` or `recipe_unmigrated` cannot refresh.
 
 ## Conversation import
 
