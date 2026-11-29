@@ -1316,11 +1316,10 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
     return refusal_result(
         code=refusal.code.value,
         retry_mode=refusal.retry_mode,
-        # `refusal.message` itself, not just `content`: a caller that
-        # reads `structured_content` alone (`executor.classify.
-        # parse_tool_failure`, reading the raw MCP payload rather than
-        # this module's own `content` text) needs the same prose a
-        # human reader of `content` gets, preamble aside.
+        # `structured_content` carries `refusal.message` too: a caller that
+        # reads it alone (`executor.classify.parse_tool_failure`, reading
+        # the raw MCP payload) needs the prose a reader of `content` gets,
+        # preamble aside.
         message=refusal.message,
         fix=refusal.fix,
         retry_after_s=refusal.retry_after_s,

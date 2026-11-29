@@ -2075,7 +2075,7 @@ async def test_tool_arguments_lists_each_tools_public_arguments() -> None:
     )
 
 
-# 13. `to_tool_result` passes the refusal's own fields, `capability_version` among them.
+# 14. `to_tool_result` passes the refusal's own fields, `capability_version` among them.
 @pytest.mark.parametrize(
     ("capability_version", "extra"),
     [("v2", {"capability_version": "v2"}), (None, {})],

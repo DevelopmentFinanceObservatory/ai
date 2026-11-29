@@ -19,8 +19,16 @@ from common.refusal import (
     render_validation_errors_without_input,
 )
 from common.refusal_result import refusal_result
-from pydantic import BaseModel, Field, ValidationError, field_validator
-from pydantic_core import PydanticKnownError
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    Field,
+    RootModel,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
+from pydantic_core import PydanticCustomError, PydanticKnownError
 
 
 @pytest.mark.parametrize(
@@ -282,22 +290,95 @@ def test_render_validation_errors_names_the_type_of_a_validator_error_not_its_te
     assert rendered == "link: value_error"
 
 
-def test_render_validation_errors_keeps_a_message_only_for_a_type_that_holds_no_input() -> None:
+def _template(kind: str) -> str:
+    """The message template of error type `kind`, built with a ctx whose values take the
+    type each key asks for."""
+    ctx: dict[str, Any] = {}
+    for _ in range(8):
+        try:
+            return PydanticKnownError(kind, ctx or None).message_template
+        except TypeError as exc:
+            key = re.search(r"'(\w+)' ", str(exc))
+            assert key, (kind, str(exc))
+            ctx[key.group(1)] = "x" if "must be a String" in str(exc) else 1
+    raise AssertionError(f"no template built for {kind}")
+
+
+def test_every_input_free_error_type_has_only_schema_placeholders() -> None:
     placeholders = {
         "actual_length", "class", "class_name", "decimal_places", "expected", "expected_plural",
         "expected_schemes", "expected_version", "field_type", "ge", "gt", "le", "lt", "max_digits",
         "max_length", "min_length", "multiple_of", "pattern", "whole_digits",
     }  # fmt: skip
     for kind in sorted(_INPUT_FREE_ERROR_TYPES):
-        ctx: dict[str, Any] = {}
-        for _ in range(8):
-            try:
-                template = PydanticKnownError(kind, ctx or None).message_template
-                break
-            except TypeError as exc:
-                key = re.search(r"'(\w+)' ", str(exc)).group(1)  # type: ignore[union-attr]
-                ctx[key] = "x" if "String" in str(exc) else 1
-        assert set(re.findall(r"\{(\w+)\}", template)) <= placeholders, kind
+        assert set(re.findall(r"\{(\w+)\}", _template(kind))) <= placeholders, kind
+
+
+def test_a_custom_error_that_reuses_a_known_type_name_puts_none_of_its_text_in() -> None:
+    class _Checked(BaseModel):
+        link: str
+
+        @field_validator("link")
+        @classmethod
+        def check(cls, value: str) -> str:
+            raise PydanticCustomError("string_too_long", "leak {x}", {"x": value})
+
+    with pytest.raises(ValidationError) as exc_info:
+        _Checked.model_validate({"link": _LINK})
+
+    assert render_validation_errors_without_input(exc_info.value, _Checked) == (
+        "link: string_too_long"
+    )
+
+
+class _A(BaseModel):
+    x: int
+
+
+class _Probe(BaseModel):
+    p: int | str
+    q: list[int] | dict[str, int]
+    rooted: RootModel[list[_A]] | None = None
+    renamed: int = Field(validation_alias="other")
+    choice: int = Field(validation_alias=AliasChoices("first", "second"))
+
+
+@pytest.mark.parametrize(
+    ("payload", "location"),
+    [
+        pytest.param({"p": None}, "p.int", id="union-type"),
+        pytest.param({"q": ["x"]}, "q.list[int].0", id="union-list"),
+        pytest.param({"q": {_LINK: "x"}}, "q.dict[str,int].<key>", id="union-dict-key"),
+        pytest.param({"rooted": [{"x": "a"}]}, "rooted.0.x", id="root-model"),
+        pytest.param({"other": "a"}, "other", id="validation-alias"),
+        pytest.param({"second": "a"}, "second", id="alias-choice"),
+    ],
+)
+def test_render_validation_errors_follows_union_types_root_models_and_aliases(
+    payload: dict[str, Any], location: str
+) -> None:
+    valid = {"p": 1, "q": [1], "other": 1}
+    with pytest.raises(ValidationError) as exc_info:
+        _Probe.model_validate({**valid, **payload})
+
+    rendered = render_validation_errors_without_input(exc_info.value, _Probe)
+
+    assert _LINK not in rendered
+    assert location in [pair.split(": ")[0] for pair in rendered.split("; ")]
+
+
+def test_an_error_with_no_location_renders_without_a_prefix() -> None:
+    class _Whole(BaseModel):
+        x: int = 0
+
+        @model_validator(mode="after")
+        def check(self) -> _Whole:
+            raise ValueError(_LINK)
+
+    with pytest.raises(ValidationError) as exc_info:
+        _Whole.model_validate({})
+
+    assert render_validation_errors_without_input(exc_info.value, _Whole) == "value_error"
 
 
 def test_render_validation_errors_caps_and_counts_omitted_errors() -> None:

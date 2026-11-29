@@ -34,10 +34,12 @@ import logging
 from collections.abc import Mapping, MutableMapping, Sequence
 from enum import StrEnum
 from types import UnionType
-from typing import Annotated, Any, Literal, Union, get_args, get_origin
+from typing import Annotated, Any, Literal, Union, cast, get_args, get_origin
 
-from pydantic import BaseModel, ValidationError
-from pydantic_core import ErrorDetails
+from pydantic import AliasChoices, AliasPath, BaseModel, RootModel, ValidationError
+from pydantic.fields import FieldInfo
+from pydantic_core import ErrorDetails, PydanticKnownError
+from pydantic_core.core_schema import ErrorType
 
 from common.telemetry import current_trace_id
 
@@ -109,6 +111,8 @@ def _members(annotation: Any) -> list[Any]:
     """The annotations `annotation` stands for: an alias, an `Annotated` or a union flattened."""
     if hasattr(annotation, "__value__"):
         return _members(annotation.__value__)
+    if isinstance(annotation, type) and issubclass(annotation, RootModel):
+        return _members(annotation.model_fields["root"].annotation)
     origin = get_origin(annotation)
     if origin is Annotated:
         return _members(get_args(annotation)[0])
@@ -140,6 +144,31 @@ def _tags(model: type[BaseModel]) -> set[str]:
         if get_origin(member) is Literal
         for value in get_args(member)
     }
+
+
+def _aliases(field: FieldInfo, name: str) -> set[str]:
+    """The names a payload can give `field`: its name, alias and validation alias."""
+    names = {name}
+    if field.alias:
+        names.add(field.alias)
+    alias = field.validation_alias
+    choices = alias.choices if isinstance(alias, AliasChoices) else [alias]
+    for choice in choices:
+        if isinstance(choice, str):
+            names.add(choice)
+        elif isinstance(choice, AliasPath):
+            names.update(step for step in choice.path if isinstance(step, str))
+    return names
+
+
+def _type_name(annotation: Any) -> str:
+    """`annotation` as pydantic writes a union member in a location, such as `int`,
+    `list[int]` or `dict[str,int]`, without spaces."""
+    origin = get_origin(annotation)
+    if origin is None:
+        return getattr(annotation, "__name__", "")
+    args = ",".join("..." if arg is Ellipsis else _type_name(arg) for arg in get_args(annotation))
+    return f"{getattr(origin, '__name__', '')}[{args}]"
 
 
 def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
@@ -190,7 +219,7 @@ def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
             field.annotation
             for member in _models(candidates)
             for name, field in member.model_fields.items()
-            if part in (name, field.alias)
+            if part in _aliases(field, name)
         ]
         union = [
             member
@@ -203,6 +232,9 @@ def _location(model: type[BaseModel], loc: tuple[int | str, ...]) -> str:
         elif union:
             parts.append(part)
             candidates = list(union)
+        elif named := [member for member in members if _type_name(member) == part.replace(" ", "")]:
+            parts.append(part)
+            candidates = named
         else:
             parts.append("<key>")
             candidates = [
@@ -243,7 +275,12 @@ _INPUT_FREE_ERROR_TYPES = frozenset(
 
 
 def _message(error: ErrorDetails) -> str:
-    """`error`'s message when its type is in `_INPUT_FREE_ERROR_TYPES`, else its type.
+    """The message pydantic builds from `error`'s type and ctx when the type is in
+    `_INPUT_FREE_ERROR_TYPES`, else the type.
+
+    The message comes from `PydanticKnownError`, never from `error["msg"]`, so a
+    `PydanticCustomError` that reuses a known type name cannot put its text in.
+    A type whose ctx `PydanticKnownError` refuses renders as the type.
 
     `union_tag_invalid` names the tag found in the input, and a validator's
     message is its own text, so those render as `union_tag_invalid` and
@@ -252,7 +289,10 @@ def _message(error: ErrorDetails) -> str:
     """
     kind = error["type"]
     if kind in _INPUT_FREE_ERROR_TYPES:
-        return error["msg"]
+        try:
+            return PydanticKnownError(cast(ErrorType, kind), error.get("ctx") or None).message()
+        except (TypeError, ValueError, KeyError):
+            return kind
     if kind == "union_tag_invalid":
         ctx = error.get("ctx", {})
         return f"{kind} (discriminator {ctx.get('discriminator')}, expected {ctx.get('expected_tags')})"
@@ -260,7 +300,7 @@ def _message(error: ErrorDetails) -> str:
 
 
 def render_validation_errors_without_input(exc: ValidationError, model: type[BaseModel]) -> str:
-    """Render `exc`'s errors, raised validating `model`, as `location: message` pairs.
+    """Render `exc`'s errors, raised validating `model`, as `location: message` pairs, or the message alone for an error with no location.
 
     The pairs hold nothing of the input. `location` is `_location`, with each key
     of the caller's payload as `<key>`. `message` is pydantic's own text for the
@@ -272,7 +312,9 @@ def render_validation_errors_without_input(exc: ValidationError, model: type[Bas
     """
     errors = exc.errors(include_url=False, include_input=False)
     rendered = [
-        f"{_location(model, error['loc'])}: {_message(error)}"
+        f"{location}: {_message(error)}"
+        if (location := _location(model, error["loc"]))
+        else _message(error)
         for error in errors[:_MAX_RENDERED_VALIDATION_ERRORS]
     ]
     omitted = len(errors) - len(rendered)
