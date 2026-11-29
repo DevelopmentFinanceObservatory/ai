@@ -45,7 +45,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from analysis_mcp.op_spec import Verb, compare_on
+from analysis_mcp.op_spec import Verb, _pairing_mapping, compare_on
 from dfo_analysis_engine.rolling import anchor_populations, canonical_populations
 from dfo_frame_grammar import ANCHOR_RULE, shift_period
 from planner.plan import anchored_over, reached, rolling_groups
@@ -175,7 +175,7 @@ def _op_spec(tool: str, parameters: Mapping[str, Any]) -> dict[str, Any]:
     both sides name alike pairs each column with itself, as its op-spec reads it."""
     fields = dict(parameters)
     if isinstance(on := fields.get("on"), list):
-        fields["on"] = {column: column for column in on}
+        fields["on"] = _pairing_mapping(on)
     if tool != Verb.COMPARE:
         return {"verb": tool, "parameters": fields}
     operation = fields.pop("operation", "difference")

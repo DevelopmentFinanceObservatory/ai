@@ -84,20 +84,20 @@ async def sum_of(
         ),
     ] = None,
 ) -> ToolResult:
-    """Add two single-series slices, period by period, over the periods both report.
+    """Add two slices, period by period, over the periods both report.
 
-    Each side is `frame_ref` (or `right_frame_ref`) narrowed by an `entity`
-    binding down to one row per `time_period`. A period only one side
-    reports is left out, never counted as zero; the digest names those
-    periods and each side's coverage. Periods with no overlap refuse
-    (`comparison_periods_disjoint`), and the two sides must resolve to the
-    same unit (`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`).
-    Differing provenance or measurement method is a warning, and the result
-    leaves that facet unbound. The result is one series under its own
-    stat_var. With `on`, the result holds one series per paired member, a
-    member one side lacks is left out and named, and no pair refuses
-    (`sum_of_no_key_matched`). Use `compare` for the difference between two
-    slices.
+    With `on`, the result holds one series per paired member; without it,
+    each side is `frame_ref` (or `right_frame_ref`) narrowed by an `entity`
+    binding down to one row per `time_period`, and the result is one series.
+    A period only one side reports is left out, never counted as zero; the
+    digest names those periods and each side's coverage. Periods with no
+    overlap refuse (`comparison_periods_disjoint`), and the two sides must
+    resolve to the same unit (`cross_frame_unit_mismatch`,
+    `cross_frame_unit_unbound`). Differing provenance or measurement method
+    is a warning, and the result leaves that facet unbound. A member one
+    side lacks is left out and named, and a pairing in which no member
+    matches refuses (`sum_of_no_key_matched`). Use `compare` for the
+    difference between two slices.
 
     Args:
         frame_ref: The left side's frame_ref.

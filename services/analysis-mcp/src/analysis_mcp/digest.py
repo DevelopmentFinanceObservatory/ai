@@ -764,15 +764,16 @@ def _sum_label(result: PairedFacts) -> str:
     """What a paired `sum_of` measures, read as `_difference_label` reads a
     difference: "sum of <StatVar>, <left entity> and <right entity>" for two
     sides holding one StatVar with exactly one entity column differing
-    (`_differing_entity`), and "sum of <left> and <right>" otherwise."""
+    (`_differing_entity`), "sum of <StatVar>" for two holding one StatVar with no
+    entity differing, and "sum of <left> and <right>" otherwise."""
     left = _side_refs(result.left_stat_vars)
-    if result.left_stat_vars == result.right_stat_vars and (
-        column := _differing_entity(result.left_entities, result.right_entities)
-    ):
-        return (
-            f"sum of {left}, {_cell(column, result.left_entities[column])} and "
-            f"{_cell(column, result.right_entities[column])}"
-        )
+    if result.left_stat_vars == result.right_stat_vars:
+        if column := _differing_entity(result.left_entities, result.right_entities):
+            return (
+                f"sum of {left}, {_cell(column, result.left_entities[column])} and "
+                f"{_cell(column, result.right_entities[column])}"
+            )
+        return f"sum of {left}"
     return f"sum of {left} and {_side_refs(result.right_stat_vars)}"
 
 
