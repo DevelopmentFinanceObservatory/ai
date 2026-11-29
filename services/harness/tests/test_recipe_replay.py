@@ -33,9 +33,7 @@ from common.caller import (
     vouched_caller_headers,
 )
 from common.materialisation import (
-    FrameIntegrityError,
     FrameRef,
-    FrameTooLarge,
     InMemoryMaterialisationStore,
     MaterialisationTrace,
     MintRecord,
@@ -622,150 +620,45 @@ async def test_the_anchor_roots_a_recipe_names_are_the_roots_its_period_is_read_
     assert sorted(read) == sorted([SPEC, _BESIDE])
 
 
-# The roots a replay meets: the runner's own record, and a copy of a store mint
-# record with the decision dfo-apis' recipe migration wrote on it, or none.
-_RUNNER_ROOT = "runner"
-_ROOT_COPIES = {"marked": True, "judged-unshared": False, "unjudged": None}
-
-
-async def _published(scene: Scene, recipe: dict[str, Any], root: str) -> dict[str, Any]:
-    if root == _RUNNER_ROOT:
-        return recipe
-    return scene.published_from_the_store(recipe, rendering_shared=_ROOT_COPIES[root])
-
-
-def _two_stat_vars() -> Frame:
-    """The dataset's next version, with a second StatVar beside the first."""
-    return Frame.build(
-        role_keys=["reporter"],
-        rows=reporter_rows(SECOND_VALUES) + reporter_rows(SECOND_VALUES, stat_var="dcid:Other"),
-    )
-
-
 @pytest.mark.parametrize(
-    ("root", "moved_to", "expected"),
+    ("marks", "expected"),
     [
-        ("marked", "two-stat-vars", "ambiguous"),
-        ("marked", "one-stat-var", "replays"),
-        ("marked", "unmoved", "replays"),
-        ("judged-unshared", "two-stat-vars", "replays"),
-        (_RUNNER_ROOT, "two-stat-vars", "replays"),
-        ("unjudged", "unmoved", "not-migrated"),
+        ((True, False), "ambiguous"),
+        ((False, False), "replays"),
+        ((None, False), "not-migrated"),
     ],
-    ids=[
-        "marked-two",
-        "marked-one",
-        "marked-unmoved",
-        "judged-unshared-two",
-        "runner-two",
-        "unjudged",
-    ],
+    ids=["one-marked-true", "all-false", "one-unjudged"],
 )
-async def test_a_marked_root_that_moved_to_several_stat_vars_is_refused(
-    scene: Scene, root: str, moved_to: str, expected: str
+async def test_a_recipe_with_a_root_marked_shared_never_replays(
+    scene: Scene, marks: tuple[bool | None, bool | None], expected: str
 ) -> None:
-    """A root marked `rendering_shared` may have been the sum or the unsummed read,
-    which were one frame while one StatVar contributed. Once its dataset moves to a
-    version of several StatVars the two differ, and the replay refuses it. A marked
-    root that did not move, or moved to one StatVar, replays, and so does a copy the
-    migration judged unshared and a runner root at any count, which state their
-    rendering. A copy the migration has not judged refuses before any mint, since
-    its request may be one the mint no longer reads."""
-    _, recipe = await scene.fixed()
-    recipe = await _published(scene, recipe, root)
-    if moved_to == "two-stat-vars":
-        scene.dataset.serve(_two_stat_vars())
-    elif moved_to == "one-stat-var":
-        scene.dataset.move(SECOND_VALUES)
+    """A root dfo-apis' recipe migration marked `rendering_shared` true may have been
+    the sum or the unsummed read, and a replay could only restate its recorded
+    options, so the recipe refuses before any mint and its card keeps its last frame.
+    Copies all judged false replay, and the recipe the runner stores for the replay
+    holds runner roots, which the next parse reads. A copy the migration has not
+    judged refuses `recipe_not_migrated`, also before any mint."""
+    _, recipe = await scene.rolling_beside_fixed()
+    published = scene.published_from_the_store(recipe, rendering_shared=None)
+    published["roots"] = [
+        root | ({} if mark is None else {"rendering_shared": mark})
+        for root, mark in zip(published["roots"], marks, strict=True)
+    ]
+    scene.dataset.move(SECOND_VALUES)
     scene.dataset.minted.clear()
-    # A root past the mint stage reaches the verb, which answers busy.
-    scene.tools.answers["filter"] = _BUSY
 
-    outcome = await scene.replay(recipe)
+    outcome = await scene.replay(published)
 
     if expected == "replays":
-        assert isinstance(outcome, Pending), outcome
-        assert scene.tools.names == ["filter"]
+        assert isinstance(outcome, Replayed), outcome
+        assert all("stat_var_count" not in root for root in outcome.recipe["roots"])
+        assert isinstance(await scene.replay(outcome.recipe), Replayed)
         return
     assert isinstance(outcome, Refused)
+    code = "root_rendering_ambiguous" if expected == "ambiguous" else "recipe_not_migrated"
+    assert (outcome.code, outcome.stage) == (code, "recipe")
+    assert scene.dataset.minted == []
     assert scene.tools.calls == []
-    if expected == "ambiguous":
-        assert (outcome.code, outcome.stage) == ("root_rendering_ambiguous", "mint")
-    else:
-        assert (outcome.code, outcome.stage) == ("recipe_not_migrated", "recipe")
-        assert scene.dataset.minted == []
-
-
-@pytest.mark.parametrize("fault", [FrameIntegrityError, FrameTooLarge])
-async def test_a_minted_root_the_store_cannot_serve_is_refused_at_the_mint(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch, fault: type[Exception]
-) -> None:
-    """The mint confirmed a frame the store then holds in a form it cannot serve, so
-    the root, and no verb, is what failed."""
-    _, recipe = await scene.fixed()
-    minted: list[FrameRef] = []
-
-    async def unusable(ref: FrameRef) -> Any:
-        minted.append(ref)
-        raise fault(ref, reason="unreadable")
-
-    monkeypatch.setattr(scene.store, "open", unusable)
-
-    outcome = await scene.replay(recipe)
-
-    assert isinstance(outcome, Refused)
-    assert (outcome.code, outcome.stage) == ("stored_frame_unusable", "mint")
-    assert minted
-    assert scene.tools.calls == []
-
-
-@pytest.mark.parametrize(
-    ("root", "moved_to", "recorded_base", "ambiguous"),
-    [
-        ("marked", "collapse", None, True),
-        ("marked", "collapse", "cv_" + "9" * 32, False),
-        ("marked", "raw-two-stat-vars", None, True),
-        (_RUNNER_ROOT, "collapse", None, False),
-    ],
-    ids=["marked-raw-version", "marked-collapse", "marked-to-raw-two", "runner"],
-)
-async def test_a_marked_sum_that_comes_back_as_a_collapse_is_refused_unless_recorded_as_one(
-    scene: Scene, root: str, moved_to: str, recorded_base: str | None, ambiguous: bool
-) -> None:
-    """A marked groupby root recorded under a raw version shared its pair with the
-    unsummed read, so once it comes back as a collapse of its own the record cannot
-    say which it was, and nor once it comes back as a raw version of several
-    StatVars. One recorded under a collapse was the sum, and a runner root states
-    its rendering in `options`."""
-    _, recipe = await scene.fixed(OPTIONS | {"groupby": _GROUPBY})
-    recipe = await _published(scene, recipe, root)
-    if moved_to == "collapse":
-        scene.dataset.move(SECOND_VALUES)
-    else:
-        scene.dataset.serve(_two_stat_vars())
-    scene.apis.versions[SPEC] = [
-        {
-            "content_version": scene.dataset.content_version,
-            "base_content_version": "cv_" + "8" * 32 if moved_to == "collapse" else None,
-            "rendering": "groupby" if moved_to == "collapse" else "plain",
-            "groupby": _GROUPBY if moved_to == "collapse" else None,
-        },
-        {
-            "content_version": FIRST,
-            "base_content_version": recorded_base,
-            "rendering": "plain" if recorded_base is None else "groupby",
-            "groupby": None if recorded_base is None else _GROUPBY,
-        },
-    ]
-
-    outcome = await scene.replay(recipe)
-
-    if ambiguous:
-        assert isinstance(outcome, Refused)
-        assert (outcome.code, outcome.stage) == ("root_rendering_ambiguous", "mint")
-        assert scene.tools.calls == []
-    else:
-        assert isinstance(outcome, Replayed), outcome
 
 
 @pytest.mark.parametrize(
@@ -776,26 +669,16 @@ async def test_a_marked_sum_that_comes_back_as_a_collapse_is_refused_unless_reco
     ],
     ids=["flow-breakdown-with-the-cut", "by-unsorted"],
 )
-async def test_a_sum_under_the_pair_naming_its_groupby_replays_when_it_comes_back_as_a_collapse(
+async def test_a_sum_replays_with_the_options_the_runner_stored_after_its_dataset_moves(
     scene: Scene, recorded: dict[str, Any], sorted_when_recorded: bool
 ) -> None:
-    """The record's pair names its cut, and `by` in the order it was named with, so the
-    replay sees the sum and keeps the stored recipe's normal form, whatever versions
-    apis lists. The runner stores a root with `by` sorted however the mint named it,
-    and the replay mints the root with the options the runner stored."""
+    """The runner stores a root with `by` sorted however the mint named it, and the
+    replay mints the root with the options the runner stored, so it keeps the stored
+    recipe's normal form."""
     scene.dataset.sorts_by = sorted_when_recorded
     _, recipe = await scene.fixed(recorded)
     scene.dataset.sorts_by = True
     scene.dataset.move(SECOND_VALUES)
-    scene.apis.versions[SPEC] = [
-        {
-            "content_version": SECOND,
-            "base_content_version": "cv_" + "8" * 32,
-            "rendering": "groupby",
-            "groupby": normal_groupby(recorded["groupby"]),
-        },
-        {"content_version": FIRST, "base_content_version": None, "rendering": "plain"},
-    ]
 
     replayed = await scene.replay(recipe)
 

@@ -434,7 +434,9 @@ async def test_a_card_whose_roots_carry_a_member_this_build_does_not_know_is_che
     assert (response.status_code, response.json()) == (200, {"status": "current"})
 
 
-@pytest.mark.parametrize("case", ["roots-stand", "replay-held", "replay-needed"])
+@pytest.mark.parametrize(
+    "case", ["roots-stand", "replay-held", "replay-needed", "marked-replay-held"]
+)
 async def test_a_card_with_a_root_the_migration_has_not_judged_replays_only_once_migrated(
     apis: RecordedApis, case: str
 ) -> None:
@@ -446,6 +448,10 @@ async def test_a_card_with_a_root_the_migration_has_not_judged_replays_only_once
     nothing is replayed."""
     (root,) = apis.recipes[STORED]["roots"]
     root["stat_var_count"] = 1
+    if case == "marked-replay-held":
+        # A root the migration marked shared never replays (`recipe_replay`), and its
+        # card keeps drawing the replay apis holds.
+        root["rendering_shared"] = True
     if case == "roots-stand":
         apis.heads = {SPEC: FIRST}
     key = replay_key(
@@ -453,7 +459,7 @@ async def test_a_card_with_a_root_the_migration_has_not_judged_replays_only_once
         root_datasets=[{"spec_id": SPEC, "content_version": SECOND}],
         execution_identities=[RUNNER_IDENTITY],
     )
-    if case == "replay-held":
+    if case in {"replay-held", "marked-replay-held"}:
         apis.versions[SPEC] = listed((SECOND, None), (FIRST, None))
         apis.recipes[REPLAYED] = recipe_of(REPLAYED) | {"replay_key": key}
     replayer = Replayer(apis)
@@ -463,7 +469,7 @@ async def test_a_card_with_a_root_the_migration_has_not_judged_replays_only_once
     assert replayer.entered == 0
     if case == "roots-stand":
         assert (response.status_code, response.json()) == (200, {"status": "current"})
-    elif case == "replay-held":
+    elif case in {"replay-held", "marked-replay-held"}:
         assert response.json() == {"status": "redrawn", "render": RECORDED_RENDER}
         assert apis.rendered_on() == [REPLAYED]
     else:
