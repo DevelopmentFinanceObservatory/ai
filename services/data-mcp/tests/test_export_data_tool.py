@@ -379,11 +379,11 @@ async def test_a_refused_prepare_maps_to_the_envelope(
     assert result.is_error
     envelope = result.structured_content
     assert envelope is not None
-    assert (envelope["code"], envelope["retry_mode"], envelope["retry_after_s"]) == (
-        code,
-        retry_mode,
-        retry_after_s,
-    )
+    assert (envelope["code"], envelope["retry_mode"]) == (code, retry_mode)
+    if retry_after_s is None:
+        assert "retry_after_s" not in envelope
+    else:
+        assert envelope["retry_after_s"] == retry_after_s
     if fix is not None:
         assert envelope["fix"] == fix
     assert json.loads(text_of(result).rsplit("\n\n", 1)[1])["code"] == code

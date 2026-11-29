@@ -10,7 +10,7 @@ from typing import Any
 import httpx2
 import jsonschema
 import pytest
-from common.refusal import SERVICE_FAILURE
+from common.refusal import REFUSAL_META_KEY, SERVICE_FAILURE
 from data_mcp import server
 from data_mcp.errors import UpstreamError, UpstreamSurfaceUnavailable, UpstreamTransportError
 from data_mcp.tool_errors import (
@@ -2073,3 +2073,96 @@ async def test_tool_arguments_lists_each_tools_public_arguments() -> None:
     assert {name: tuple(schema["properties"]) for name, schema in schemas.items()} == dict(
         TOOL_ARGUMENTS
     )
+
+
+# 13. Each rendering branch of `to_tool_result`, with `content`, `structuredContent` and `_meta`.
+def _envelope(code: str, mode: str, fix: dict[str, Any], **extra: Any) -> str:
+    return json.dumps(
+        {"code": code, "retry_mode": mode, "fix": fix, **extra}, separators=(",", ":")
+    )
+
+
+@pytest.mark.parametrize(
+    ("refusal", "preamble", "text", "structured", "meta"),
+    [
+        pytest.param(
+            ToolRefusal(code=ToolErrorCode.RENDERING_NOT_RECORDED, message="m é", fix={"k": 1}),
+            None,
+            f"m é\n\n{_envelope('rendering_not_recorded', 'correct_and_retry', {'k': 1})}",
+            {
+                "code": "rendering_not_recorded",
+                "retry_mode": "correct_and_retry",
+                "message": "m é",
+                "fix": {"k": 1},
+                "capability_version": None,
+            },
+            {"code": "rendering_not_recorded"},
+            id="plain",
+        ),
+        pytest.param(
+            ToolRefusal(
+                code=ToolErrorCode.SERVICE_UNAVAILABLE, message="m", fix={}, retry_after_s=2.5
+            ),
+            None,
+            f"m\n\n{_envelope('service_unavailable', 'retry_after_delay', {}, retry_after_s=2.5)}",
+            {
+                "code": "service_unavailable",
+                "retry_mode": "retry_after_delay",
+                "message": "m",
+                "fix": {},
+                "retry_after_s": 2.5,
+                "capability_version": None,
+            },
+            {"code": "service_unavailable"},
+            id="delay",
+        ),
+        pytest.param(
+            ToolRefusal(
+                code=ToolErrorCode.RENDERING_NOT_RECORDED,
+                message="m",
+                fix={},
+                upstream_code="u_1",
+                capability_version="v2",
+            ),
+            None,
+            f"m\n\n{_envelope('rendering_not_recorded', 'correct_and_retry', {})}",
+            {
+                "code": "rendering_not_recorded",
+                "retry_mode": "correct_and_retry",
+                "message": "m",
+                "fix": {},
+                "upstream_code": "u_1",
+                "capability_version": "v2",
+            },
+            {"code": "rendering_not_recorded", "upstream_code": "u_1"},
+            id="upstream",
+        ),
+        pytest.param(
+            ToolRefusal(code=ToolErrorCode.RENDERING_NOT_RECORDED, message="m", fix={}),
+            "Resolved two of three.",
+            f"Resolved two of three.\n\nm\n\n"
+            f"{_envelope('rendering_not_recorded', 'correct_and_retry', {})}",
+            {
+                "code": "rendering_not_recorded",
+                "retry_mode": "correct_and_retry",
+                "message": "m",
+                "fix": {},
+                "capability_version": None,
+            },
+            {"code": "rendering_not_recorded"},
+            id="preamble",
+        ),
+    ],
+)
+def test_to_tool_result_renders_each_branch(
+    refusal: ToolRefusal,
+    preamble: str | None,
+    text: str,
+    structured: dict[str, Any],
+    meta: dict[str, Any],
+) -> None:
+    result = to_tool_result(refusal, preamble=preamble)
+    assert result.is_error is True
+    assert result.content[0].text == text
+    assert result.structured_content == structured
+    assert result.meta == {REFUSAL_META_KEY: meta}

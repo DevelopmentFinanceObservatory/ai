@@ -249,9 +249,6 @@ def _refusal_result(
         message=message,
         fix=fix,
         retry_after_s=refusal.retry_after_s,
-        structured_extra=(
-            {} if refusal.retry_after_s is None else {"retry_after_s": refusal.retry_after_s}
-        ),
         structured_content=view,
         meta_extra={"detail": refusal.detail, "advice": advice, "values": values}
         | ({} if refusal.limit_name is None else {"limit_name": refusal.limit_name}),

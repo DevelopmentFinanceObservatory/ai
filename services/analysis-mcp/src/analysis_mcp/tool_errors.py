@@ -300,6 +300,9 @@ class ToolErrorCode(StrEnum):
 # once the wait it names has passed.
 # Every other code names something a caller can change (a different
 # frame_ref, a supported aggregation, a narrower group_by, a unit pin).
+# `RetryMode.REFRESH_THEN_RETRY` (the data the call read changed upstream: find
+# it again, then retry) is absent from this table. Only a runner refusal takes
+# it (`runner_client._FIXED_MODES`).
 _RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.OP_SPEC_INVALID: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.STAT_VAR_UNRESOLVED: RetryMode.CORRECT_AND_RETRY,
@@ -931,8 +934,4 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
         retry_after_s=refusal.retry_after_s,
         upstream_code=refusal.upstream_code,
         preamble=preamble,
-        structured_extra=(
-            ({} if refusal.retry_after_s is None else {"retry_after_s": refusal.retry_after_s})
-            | ({} if refusal.upstream_code is None else {"upstream_code": refusal.upstream_code})
-        ),
     )

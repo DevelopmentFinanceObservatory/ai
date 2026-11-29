@@ -47,7 +47,7 @@ from common.breakdown_labels import NO_LABELS, NODES_READ_TIMEOUT_S, label_cells
 from common.call_limit import current_call_deadline
 from common.materialisation import FrameRef
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
-from common.refusal import REPOST_RECOVERS_CODES, render_validation_errors_with_input
+from common.refusal import REPOST_RECOVERS_CODES
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
 
@@ -77,9 +77,31 @@ def build_op_spec_or_refusal[T: BaseModel](build: Callable[[], T]) -> T | ToolRe
     try:
         return build()
     except ValidationError as exc:
-        return to_tool_result(
-            ToolRefusal.op_spec_invalid(detail=render_validation_errors_with_input(exc))
-        )
+        return to_tool_result(ToolRefusal.op_spec_invalid(detail=_render_validation_errors(exc)))
+
+
+_MAX_RENDERED_INPUT_CHARS = 80
+
+
+def _render_validation_errors(exc: ValidationError) -> str:
+    """One line per error in `exc`, each carrying the dotted field location
+    and the message, plus the offending input when its own repr is short
+    enough to stay readable. Pydantic's own `ValidationError.__str__` also
+    prepends a "N validation errors for `<ClassName>`" header naming the
+    internal model class and appends a link to pydantic's own error-code
+    docs per error -- neither belongs in a refusal a caller reads, so this
+    renders the errors itself instead of calling that method.
+    """
+    lines = []
+    for error in exc.errors():
+        location = ".".join(str(part) for part in error["loc"])
+        line = f"{location}: {error['msg']}"
+        if "input" in error:
+            rendered_input = repr(error["input"])
+            if len(rendered_input) <= _MAX_RENDERED_INPUT_CHARS:
+                line = f"{line} (got {rendered_input})"
+        lines.append(line)
+    return "\n".join(lines)
 
 
 @dataclass(frozen=True, kw_only=True)

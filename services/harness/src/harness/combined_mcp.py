@@ -76,9 +76,8 @@ outside the token bucket, so a call it refuses spends no token.
 
 The refusals the parent writes itself (`rate_limited`, `service_unavailable`,
 `tool_not_found`, `request_invalid`, `internal_error`) carry their envelope
-in the text through `common.refusal.refusal_text`, and their code in `_meta`
-through `common.refusal.refusal_meta`, as data-mcp's and analysis-mcp's
-`to_tool_result` do. A resource read has no envelope, so its
+in the text, and their code in `_meta`, through `common.refusal.refusal_result`,
+as data-mcp's and analysis-mcp's `to_tool_result` do. A resource read has no envelope, so its
 failures put the code at the head of the `ResourceError` text, as
 `"<code>: <prose>"`, as data-mcp's artifact resource does.
 
@@ -109,10 +108,10 @@ from common.materialisation import get_store as get_frame_store
 from common.public_shape import PublicShape
 from common.refusal import (
     REFUSAL_META_KEY,
+    RetryMode,
     internal_error_message,
     log_unexpected_error,
-    refusal_meta,
-    refusal_text,
+    refusal_result,
 )
 from common.telemetry import EventLevel, RequestSpan, current_trace_id, use_request_span
 from common.uri_redaction import loggable_uri
@@ -317,27 +316,19 @@ def build_combined_mcp(
 def _refusal(
     *,
     code: str,
-    retry_mode: str,
+    retry_mode: RetryMode,
     message: str,
     fix: dict[str, Any],
     retry_after_s: float | None = None,
 ) -> ToolResult:
-    """A refusal the parent writes itself, with the text the children's
-    `to_tool_result` writes for the same fields."""
-    envelope: dict[str, Any] = {"code": code, "retry_mode": retry_mode, "fix": fix}
-    if retry_after_s is not None:
-        envelope["retry_after_s"] = retry_after_s
-    return ToolResult(
-        content=refusal_text(
-            message=message,
-            code=code,
-            retry_mode=retry_mode,
-            fix=fix,
-            retry_after_s=retry_after_s,
-        ),
-        structured_content={**envelope, "message": message},
-        meta=refusal_meta(code=code),
-        is_error=True,
+    """A refusal the parent writes itself, built by `common.refusal.refusal_result`
+    as the children's `to_tool_result` build theirs."""
+    return refusal_result(
+        code=code,
+        retry_mode=retry_mode,
+        message=message,
+        fix=fix,
+        retry_after_s=retry_after_s,
     )
 
 
@@ -702,7 +693,7 @@ class _InFlightLimit(Middleware):
         if self.full:
             return _refusal(
                 code="rate_limited",
-                retry_mode="retry_after_delay",
+                retry_mode=RetryMode.RETRY_AFTER_DELAY,
                 message=f"{self.full_prose()} Repeat the call unchanged after "
                 f"{_IN_FLIGHT_RETRY_AFTER_S:g}s.",
                 fix={"max_in_flight": self._max_in_flight},
@@ -838,7 +829,7 @@ class _ToolCallRateLimit(Middleware):
             retry_after_s = max(1.0, 1 / self._bucket.refill_rate)
             return _refusal(
                 code="rate_limited",
-                retry_mode="retry_after_delay",
+                retry_mode=RetryMode.RETRY_AFTER_DELAY,
                 message=(
                     "This server is receiving more calls than it accepts across all of "
                     f"its callers. Repeat the call unchanged after {retry_after_s:.1f}s."
@@ -886,7 +877,7 @@ class _CallLimit(Middleware):
         logger.warning("combined mcp: tool %s stopped at the %gs call limit", name, self._limit_s)
         return _refusal(
             code="service_unavailable",
-            retry_mode="retry_after_delay",
+            retry_mode=RetryMode.RETRY_AFTER_DELAY,
             message=(
                 f"{name} did not finish within the {self._limit_s:g}s this server allows "
                 f"a call, so the call was stopped. Repeat it unchanged after "
@@ -1205,7 +1196,7 @@ class _RefuseRaisedErrors(Middleware):
             )
             return _refusal(
                 code="tool_not_found",
-                retry_mode="correct_and_retry",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
                 message=(
                     f"No tool is named {truncate_value(name)!r}. Call one of: {', '.join(tools)}."
                 ),
@@ -1217,7 +1208,7 @@ class _RefuseRaisedErrors(Middleware):
             problems = _problems(exc, parameters)
             return _refusal(
                 code="request_invalid",
-                retry_mode="correct_and_retry",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
                 message=(
                     f"The arguments to {name} do not match its input schema: "
                     f"{'; '.join(problems)}. Correct them and call again."
@@ -1232,7 +1223,7 @@ class _RefuseRaisedErrors(Middleware):
             log_unexpected_error(logger, f"combined mcp: tool {name}")
             return _refusal(
                 code="internal_error",
-                retry_mode="do_not_retry",
+                retry_mode=RetryMode.DO_NOT_RETRY,
                 message=internal_error_message(subject=name),
                 fix={"tool": name},
             )
@@ -1270,7 +1261,9 @@ def _merged_name_refusal(name: str) -> ToolResult:
             "same arguments."
         )
         fix = {"tool": tool, "operation": operation}
-    return _refusal(code="tool_not_found", retry_mode="correct_and_retry", message=message, fix=fix)
+    return _refusal(
+        code="tool_not_found", retry_mode=RetryMode.CORRECT_AND_RETRY, message=message, fix=fix
+    )
 
 
 def _problems(exc: ValidationError, parameters: dict[str, Any]) -> list[str]:
