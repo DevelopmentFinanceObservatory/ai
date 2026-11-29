@@ -955,7 +955,7 @@ def test_a_digests_next_line_is_not_handed_back() -> None:
             content_version="ocv_00112233445566778899aabbccddeeff",
         ),
         rows=4,
-        roles=(RoleFacts(column="observationAbout", count=4),),
+        roles=(RoleFacts(column="observationAbout", count=4, mixed_place_levels=False),),
         first_year="2015",
         last_year="2022",
         growth_end_years=frozenset({"2015", "2022"}),

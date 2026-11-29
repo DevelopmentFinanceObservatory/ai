@@ -1067,7 +1067,12 @@ async def _finish_mint_response(
         summed=summed,
     )
     # Jev ranks the line's moves while the breakdown labels are read, reading the digest
-    # as it stands before them.
+    # as it stands before them. A digest that cannot render starts no line; the render
+    # below refuses the call.
+    try:
+        label_free = render()
+    except ValueError:
+        label_free = None
     pending = (
         await _start_next_line(
             manifest=manifest,
@@ -1077,10 +1082,10 @@ async def _finish_mint_response(
             series_stats=series_stats,
             statistics_fetch_failed=statistics_fetch_failed,
             goal=goal,
-            render=render,
+            body=label_free,
             deadline=deadline,
         )
-        if outcome.status == "registered"
+        if outcome.status == "registered" and label_free is not None
         else None
     )
     cell_labels = await _fetch_breakdown_labels(series_stats, deadline=deadline)
@@ -1131,16 +1136,16 @@ async def _start_next_line(
     series_stats: Sequence[SeriesStatisticsModel] | None,
     statistics_fetch_failed: bool,
     goal: str | None,
-    render: Callable[..., str],
+    body: str,
     deadline: CallDeadline,
 ) -> PendingLine | None:
     """The `Next:` line for the registered frame `outcome` read, started now
-    (`common.next_moves.start_next_line`), with Jev reading the digest `render` gives
-    without breakdown labels; `None` for no line. Jev's ranking waits only for what
+    (`common.next_moves.start_next_line`), with Jev reading `body`, the digest without
+    breakdown labels; `None` for no line. Jev's ranking waits only for what
     `deadline` leaves.
 
     The line is advice on a call that already succeeded, so a fault while building the
-    frame's facts, its moves or that digest gives no line and one `NEXT_LINE_FAILED`
+    frame's facts or its moves gives no line and one `NEXT_LINE_FAILED`
     warning, and the call answers as it would without one. An outcome without
     `TableFacts` gives no line: their read failed and logged
     `frame_materialisation.NEXT_LINE_FACTS_FAILED`. The caller asks only for a
@@ -1167,7 +1172,7 @@ async def _start_next_line(
         return await start_next_line(
             moves,
             goal=goal,
-            body=render(),
+            body=body,
             tool="get_data",
             settings=jev_settings(),
             deadline=deadline,

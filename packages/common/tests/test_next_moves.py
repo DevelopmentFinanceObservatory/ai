@@ -62,9 +62,9 @@ OPS_JSON = (
     '"content_version":"ocv_00112233445566778899aabbccddeeff"}'
 )
 
-DONORS = RoleFacts(column="financingProvider", count=30)
-ONE_RECIPIENT = RoleFacts(column="financingRecipient", count=1)
-RECIPIENTS = RoleFacts(column="financingRecipient", count=12)
+DONORS = RoleFacts(column="financingProvider", count=30, mixed_place_levels=False)
+ONE_RECIPIENT = RoleFacts(column="financingRecipient", count=1, mixed_place_levels=False)
+RECIPIENTS = RoleFacts(column="financingRecipient", count=12, mixed_place_levels=False)
 
 
 class Guards(TypedDict):
@@ -246,7 +246,9 @@ def verbs(facts: FrameFacts) -> list[str]:
         ),
         pytest.param(
             replace(
-                FLOW, dimensionless=True, roles=(DONORS, RoleFacts(column="sector", count=None))
+                FLOW,
+                dimensionless=True,
+                roles=(DONORS, RoleFacts(column="sector", count=None, mixed_place_levels=False)),
             ),
             ["compare", "filter", "write_component"],
             id="shares-with-partial-count-no-rank-or-growth",
@@ -327,7 +329,10 @@ def verbs(facts: FrameFacts) -> list[str]:
             id="arabic-indic-digits-no-year-window",
         ),
         pytest.param(
-            replace(FLOW, roles=(DONORS, RoleFacts(column="sector", count=None))),
+            replace(
+                FLOW,
+                roles=(DONORS, RoleFacts(column="sector", count=None, mixed_place_levels=False)),
+            ),
             ["aggregate", "compare", "share_of", "filter", "write_component"],
             id="partial-count-blocks-rank-and-growth",
         ),
@@ -372,13 +377,17 @@ def test_aggregate_is_never_a_complete_call(facts: FrameFacts) -> None:
     ("extra_roles", "rank_complete"),
     [
         pytest.param((), True, id="countries-alone"),
-        pytest.param((RoleFacts(column="sector", count=2),), False, id="a-second-plural-role"),
+        pytest.param(
+            (RoleFacts(column="sector", count=2, mixed_place_levels=False),),
+            False,
+            id="a-second-plural-role",
+        ),
     ],
 )
 def test_per_capita_over_three_countries_and_four_years_sums_nothing(
     extra_roles: tuple[RoleFacts, ...], rank_complete: bool
 ) -> None:
-    countries = RoleFacts(column="financingProvider", count=3)
+    countries = RoleFacts(column="financingProvider", count=3, mixed_place_levels=False)
     facts = replace(
         FLOW,
         rows=12,
@@ -903,7 +912,8 @@ def test_the_longest_line_fits_the_budget() -> None:
     # shares or rank positions, so the shares frame is the one that renders it.
     names = sorted(TYPED_ROLES, key=len, reverse=True)
     roles = tuple(
-        RoleFacts(column=name, count=count) for name, count in zip(names, (30, 1, 1), strict=True)
+        RoleFacts(column=name, count=count, mixed_place_levels=False)
+        for name, count in zip(names, (30, 1, 1), strict=True)
     )
     measured = FrameFacts(
         frame_ref=SPEC,
@@ -929,3 +939,50 @@ def test_the_longest_line_fits_the_budget() -> None:
     # repeats the frame ref so a caller can send it as written.
     assert longest <= 800, f"the longest Next: line is {longest} characters: {lines}"
     print(f"longest Next: line: {longest} characters")
+
+
+async def test_jev_ms_is_the_exchanges_own_length_not_when_the_caller_awaited(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def quick(request: httpx2.Request) -> httpx2.Response:
+        await asyncio.sleep(0.02)
+        return scored({})(json.loads(request.content))
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(quick))
+    with caplog.at_level(logging.INFO, logger="common.next_moves"):
+        pending = await start_next_line(
+            MOVES,
+            goal="top donors",
+            body=BODY,
+            tool="rank",
+            client=client,
+            settings=KEY,
+            timeout_s=5,
+        )
+        await asyncio.sleep(0.3)
+        await pending.line()
+
+    [record] = [r for r in caplog.records if r.getMessage() == NEXT_LINE_LOG]
+    assert getattr(record, JSON_FIELDS)["jev_ms"] < 150
+
+
+async def test_the_exchange_limit_bounds_a_trickling_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(next_moves, "JEV_EXCHANGE_LIMIT_S", 0.1)
+
+    async def trickle(request: httpx2.Request) -> httpx2.Response:
+        for _ in range(100):
+            await asyncio.sleep(0.02)
+        return scored({})(json.loads(request.content))
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(trickle))
+    pending = await start_next_line(
+        MOVES, goal="top donors", body=BODY, tool="rank", client=client, settings=KEY
+    )
+    assert pending.exchange is not None
+
+    done, _ = await asyncio.wait({pending.exchange}, timeout=1.0)
+
+    assert done
+    assert isinstance(pending.exchange.exception(), TimeoutError)

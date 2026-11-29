@@ -4000,8 +4000,8 @@ _NEXT_OPS = FrameRef(
     content_version="ocv_00112233445566778899aabbccddeeff",
 )
 _NEXT_ROLES = (
-    RoleFacts(column="financingProvider", count=30),
-    RoleFacts(column="financingRecipient", count=12),
+    RoleFacts(column="financingProvider", count=30, mixed_place_levels=False),
+    RoleFacts(column="financingRecipient", count=12, mixed_place_levels=False),
 )
 # One frame per complete-call shape: rank, growth with `entity_by` and without, and
 # growth with and without `change`. No frame offers a complete aggregate.
@@ -4025,7 +4025,7 @@ _NEXT_FRAMES = {
     "one-role-no-entity-growth": FrameFacts(
         frame_ref=_NEXT_SPEC,
         rows=8,
-        roles=(RoleFacts(column="financingProvider", count=1),),
+        roles=(RoleFacts(column="financingProvider", count=1, mixed_place_levels=False),),
         first_year="2015",
         last_year="2022",
         growth_end_years=frozenset({"2015", "2022"}),
@@ -4041,7 +4041,10 @@ _NEXT_FRAMES = {
     "derived-one-year-rank": FrameFacts(
         frame_ref=_NEXT_OPS,
         rows=30,
-        roles=(_NEXT_ROLES[0], RoleFacts(column="financingRecipient", count=1)),
+        roles=(
+            _NEXT_ROLES[0],
+            RoleFacts(column="financingRecipient", count=1, mixed_place_levels=False),
+        ),
         first_year="2022",
         last_year="2022",
         growth_end_years=frozenset({"2015", "2022"}),
