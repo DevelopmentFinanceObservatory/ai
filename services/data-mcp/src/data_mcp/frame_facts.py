@@ -5,9 +5,10 @@ Only complete figures count, and a fact no complete source states stays unknown
 
 The role counts, the period count and the years come from the manifest's `coverage`
 (`CoverageModel.dimensions`, `window`, `held_back`), which count the whole frame. The
-years are the digest's served window (`common.held_back.served_window`) less its partial
-and projected years, and are known only for a frame of calendar years. The units come
-from the per-series statistics when they cover every series (`statistics_needs_fetch`),
+years are the digest's served window (`common.held_back.served_window`) cut at the
+manifest's `move_facts.periods.complete_through`, and are known only for a frame of
+calendar years whose manifest states move facts. The units come from the per-series
+statistics when they cover every series (`statistics_needs_fetch`),
 else from the `unit` facet the mint chose for the frame or for each `trace.components`
 entry. The pooling verdicts, the grain and the facets come from the frame's cells, read
 while its rows were claimed (`frame_materialisation.TableFacts`).
@@ -18,17 +19,17 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 
-from common.held_back import last_complete_year, served_window
+from common.held_back import served_window
 from common.materialisation import FrameRef
+from common.move_facts import complete_years
 from common.next_moves import FrameFacts, RoleFacts
 from common.place_type import TYPED_ROLES, role_columns
 from common.unit_refs import PERCENT_UNIT
 
 from data_mcp.frame_materialisation import TableFacts
-from data_mcp.manifest import IncompleteAfter, Manifest, SeriesStatisticsModel
+from data_mcp.manifest import Manifest, SeriesStatisticsModel
 
 _YEARS = "years"
-_YEAR_DIGITS = 4
 
 
 def frame_facts(
@@ -101,15 +102,14 @@ def frame_facts(
 
 def _years(manifest: Manifest, *, calendar_years: bool) -> tuple[str | None, str | None]:
     """The first and last complete calendar year of the served window, when the frame's
-    periods are calendar years (`calendar_years`) and every year of the window holds rows (the `years`
-    count equals its length), else `(None, None)`.
+    periods are calendar years (`calendar_years`) and every year of the window holds
+    rows (the `years` count equals its length), else `(None, None)`.
 
-    The window is the one the digest states (`served_window`). Its last year is the
-    year before the first partial or projected year it reaches, from `coverage.held_back`
-    and the manifest's `incomplete_after`, so a rank or growth never ends in a year
-    its source has not finished reporting or has projected. An `incomplete_after` entry
-    that leaves its rows' completeness unknown leaves the years unknown
-    (`_incomplete_starts`)."""
+    The window is the one the digest states (`served_window`). Its last year is cut at
+    the `move_facts.periods.complete_through` dfo-apis states on the manifest
+    (`common.move_facts.complete_years`), the rule the analysis verbs' lines follow, so
+    a rank or growth never ends in a year the frame serves partly reported or projected.
+    A manifest stating no move facts gives no years."""
     if not calendar_years:
         return None, None
     coverage = manifest.coverage
@@ -120,15 +120,7 @@ def _years(manifest: Manifest, *, calendar_years: bool) -> tuple[str | None, str
         return None, None
     if isinstance(end, bool) or counted != end - start + 1:
         return None, None
-    incomplete = _incomplete_starts(manifest.incomplete_after)
-    if incomplete is None:
-        return None, None
-    # A held-back run counts whether the read served it or left it out.
-    runs = [(run.start_year, run.end_year) for run in coverage.held_back]
-    last = last_complete_year(end, [*runs, *((year, end) for year in incomplete)])
-    if last < start:
-        return None, None
-    return str(start), str(last)
+    return complete_years(start, end, manifest.move_facts)
 
 
 def _period_count(manifest: Manifest, *, calendar_years: bool) -> int | None:
@@ -139,27 +131,6 @@ def _period_count(manifest: Manifest, *, calendar_years: bool) -> int | None:
     if counted is None or calendar_years or counted > 1:
         return counted
     return None
-
-
-def _incomplete_starts(entries: Sequence[IncompleteAfter]) -> list[int] | None:
-    """The first year of each partial or projected group of rows, or `None` when an
-    entry leaves a group's completeness unknown: an `unknown` status, or a partial or
-    projected one that names no calendar year (an absent or sub-annual
-    `partial_period`).
-
-    `unmarked` is the one status that states its rows complete: the pipeline marks no
-    partial period they reach (dfo-apis `datasets_api.lineage_incomplete`)."""
-    starts: list[int] = []
-    for entry in entries:
-        if entry.status == "unmarked":
-            continue
-        if entry.status not in ("partial", "projected"):
-            return None
-        period = entry.partial_period
-        if period is None or len(period) != _YEAR_DIGITS or not period.isdigit():
-            return None
-        starts.append(int(period))
-    return starts
 
 
 def _units(

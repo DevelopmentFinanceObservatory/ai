@@ -17,6 +17,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+from typing import Any
 
 import pytest
 from common.refusal import render_validation_errors_without_input
@@ -315,6 +316,41 @@ def test_a_manifest_without_held_back_or_incomplete_after_dumps_neither() -> Non
 
     assert manifest.coverage.held_back == []
     assert manifest.incomplete_after == []
+    assert manifest.model_dump(mode="json").keys() == _DEFINITION_MANIFEST.keys()
+
+
+# `move_facts` as dfo-apis states it on a mint manifest
+# (`datasets_api.manifest_models.MoveFactsModel`).
+_MOVE_FACTS = {
+    "rows": 120,
+    "periods": {"count": 3, "first": "2022", "last": "2024", "complete_through": "2023"},
+    "units": 1,
+    "stat_vars": 1,
+    "facets_uniform": True,
+    "additive_across_entities": True,
+    "dimensionless": False,
+    "ordinal": False,
+    "composed_unit": False,
+    "summed_read": None,
+    "sum_all": None,
+    "roles": [{"column": "financingProvider", "count": 40, "rank": None, "sum_over": None}],
+}
+
+
+@pytest.mark.parametrize(
+    ("move_facts", "complete_through"),
+    [(_MOVE_FACTS, "2023"), ({"periods": 3}, None)],
+    ids=["stated", "malformed"],
+)
+def test_move_facts_read_their_complete_period_and_stay_out_of_the_dump(
+    move_facts: dict[str, Any], complete_through: str | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="common.move_facts"):
+        manifest = strip_manifest({**_DEFINITION_MANIFEST, "move_facts": move_facts})
+
+    read = manifest.move_facts
+    assert (None if read is None else read.periods.complete_through) == complete_through
+    assert len(caplog.records) == (complete_through is None)
     assert manifest.model_dump(mode="json").keys() == _DEFINITION_MANIFEST.keys()
 
 

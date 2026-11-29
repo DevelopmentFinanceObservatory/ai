@@ -390,6 +390,34 @@ def test_a_frame_whose_facts_fail_registers_without_a_line(
     assert [r.getMessage() for r in caplog.records] == [NEXT_LINE_FACTS_FAILED]
 
 
+# `_every_party_over`'s default `complete_through`: the last year it serves.
+_LAST_SERVED = "last-served"
+
+
+def _move_facts(served: Sequence[int], *, complete_through: str) -> dict[str, Any]:
+    """Move facts as dfo-apis states them on a mint manifest, over the `served` years
+    (`datasets_api.manifest_models.MoveFactsModel`), complete through `complete_through`.
+    The line reads only `periods.complete_through`."""
+    return {
+        "periods": {
+            "count": len(served),
+            "first": str(served[0]),
+            "last": str(served[-1]),
+            "complete_through": complete_through,
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": True,
+        "additive_across_entities": None,
+        "dimensionless": None,
+        "ordinal": False,
+        "composed_unit": False,
+        "summed_read": None,
+        "sum_all": None,
+        "roles": [],
+    }
+
+
 def _every_party_over(
     years: Sequence[int],
     *,
@@ -397,11 +425,16 @@ def _every_party_over(
     unit: str = "CurrencyUSD",
     provider: str | None = None,
     held_back: Sequence[Mapping[str, Any]] = (),
-    incomplete_after: Sequence[Mapping[str, Any]] = (),
+    complete_through: str | None = _LAST_SERVED,
 ) -> tuple[dict[str, Any], bytes]:
     """The recorded every-party mint and its kinds frame, its rows repeated for each of
     `served` (all of `years` when `None`) in `unit`, kept to `provider` when one is
-    named, and the manifest's coverage counting that frame over a window of `years`."""
+    named, and the manifest's coverage counting that frame over a window of `years`.
+
+    The manifest's `move_facts` state `complete_through`, by default the last served
+    year, as dfo-apis states it for a frame that serves no partial or projected year,
+    and the manifest states no move facts when it is `None`, as a dfo-apis without them
+    answers."""
     table = pq.read_table(io.BytesIO(_KINDS_FRAME))
     if provider is not None:
         table = table.filter(pc.equal(table.column("financingProvider"), provider))
@@ -426,7 +459,9 @@ def _every_party_over(
         dimension["count"] = counts[dimension["label"]]
     coverage["window"] = {**coverage["window"], "start_year": years[0], "end_year": years[-1]}
     coverage["held_back"] = list(held_back)
-    manifest["incomplete_after"] = list(incomplete_after)
+    if complete_through is not None:
+        through = str(served[-1]) if complete_through == _LAST_SERVED else complete_through
+        manifest["move_facts"] = _move_facts(served, complete_through=through)
     for facet in manifest["trace"]["facets"]:
         if facet["axis"] == "unit":
             facet["ref"] = unit
@@ -508,40 +543,30 @@ _WEO_PROJECTED = {
 
 
 @pytest.mark.parametrize(
-    ("years", "served", "held_back", "incomplete_after", "last"),
+    ("years", "served", "held_back", "complete_through", "last"),
     [
-        ([2023, 2024, 2025], [2023, 2024], [_CRS_PARTIAL_2025], [], "2024"),
-        ([2023, 2024, 2025], None, [{**_CRS_PARTIAL_2025, "served": True}], [], "2024"),
-        ([2023, 2024, 2025, 2026, 2027], None, [_WEO_PROJECTED], [], "2025"),
-        (
-            [2023, 2024, 2025, 2026, 2027],
-            None,
-            [],
-            [{"status": "projected", "partial_period": "2026"}],
-            "2025",
-        ),
+        ([2023, 2024, 2025], [2023, 2024], [_CRS_PARTIAL_2025], "2024", "2024"),
+        ([2023, 2024, 2025], None, [{**_CRS_PARTIAL_2025, "served": True}], "2024", "2024"),
+        ([2023, 2024, 2025, 2026, 2027], None, [_WEO_PROJECTED], "2025", "2025"),
     ],
-    ids=[
-        "partial-held-back",
-        "partial-served",
-        "projected-held-back-run",
-        "projected-incomplete-after",
-    ],
+    ids=["partial-held-back", "partial-served", "projected-served"],
 )
 async def test_rank_and_growth_end_in_the_last_complete_served_year(
     monkeypatch: pytest.MonkeyPatch,
     years: list[int],
     served: list[int] | None,
     held_back: list[dict[str, Any]],
-    incomplete_after: list[dict[str, Any]],
+    complete_through: str,
     last: str,
 ) -> None:
+    # dfo-apis states `complete_through` as the year before the first served partial or
+    # projected year, and as the last served year when it serves none.
     manifest, frame = _every_party_over(
         years,
         provider="country/AUT",
         served=served,
         held_back=held_back,
-        incomplete_after=incomplete_after,
+        complete_through=complete_through,
     )
 
     line = await _line_of(monkeypatch, manifest, frame)
@@ -551,22 +576,15 @@ async def test_rank_and_growth_end_in_the_last_complete_served_year(
 
 
 @pytest.mark.parametrize(
-    ("entry", "last"),
-    [
-        ({"status": "partial", "partial_period": "2025"}, "2024"),
-        ({"status": "projected", "partial_period": "2025"}, "2024"),
-        ({"status": "unmarked"}, "2025"),
-        ({"status": "unknown"}, None),
-        ({"status": "partial"}, None),
-    ],
-    ids=["partial", "projected", "unmarked", "unknown", "partial-without-period"],
+    ("complete_through", "last"),
+    [("2024", "2024"), ("2030", "2025"), (None, None), ("2022", None), ("2024-06", None)],
+    ids=["ends-the-window", "after-the-window", "no-move-facts", "before-the-window", "monthly"],
 )
-async def test_each_incomplete_after_status_ends_rank_and_growth_or_blocks_them(
-    monkeypatch: pytest.MonkeyPatch, entry: dict[str, Any], last: str | None
+async def test_the_stated_complete_period_ends_rank_and_growth_or_blocks_them(
+    monkeypatch: pytest.MonkeyPatch, complete_through: str | None, last: str | None
 ) -> None:
-    # `unmarked` states its rows complete; an `unknown` group may hold a partial year.
     manifest, frame = _every_party_over(
-        [2023, 2024, 2025], provider="country/AUT", incomplete_after=[entry]
+        [2023, 2024, 2025], provider="country/AUT", complete_through=complete_through
     )
 
     line = await _line_of(monkeypatch, manifest, frame)
