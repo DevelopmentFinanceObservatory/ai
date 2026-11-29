@@ -275,13 +275,14 @@ A saved card or a live share refreshes from the recipe apis holds for the derive
 {"totals": {"served": 1, "recipe_missing": 1}, "references": 2}
 ```
 
-| `disposition`       | Meaning                                                                             | Repair                                    |
-| ------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------- |
-| `served`            | apis serves the artifact and holds a recipe a replay accepts                        |                                           |
-| `recipe_missing`    | apis serves the artifact and holds no recipe for the pair                           | `--publish-unserved` below                |
-| `recipe_unmigrated` | apis holds a recipe its `normalise-recipes` migration has not made replayable       | dfo-apis' `normalise-recipes`             |
-| `recipe_frozen`     | a root of the recipe is marked `rendering_shared`, so the card keeps its last frame | none: the card stops refreshing by design |
-| `artifact_missing`  | apis serves no artifact for the pair                                                | none                                      |
+| `disposition`       | Meaning                                                                                                                                         | Repair                                                  |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `served`            | apis serves the artifact and holds a recipe a replay accepts                                                                                    |                                                         |
+| `recipe_missing`    | apis serves the artifact and holds no recipe for the pair                                                                                       | `--publish-unserved` below                              |
+| `recipe_unmigrated` | apis holds a recipe its `normalise-recipes` migration has not made replayable                                                                   | dfo-apis' `normalise-recipes`                           |
+| `recipe_frozen`     | apis will not replay the recipe: a root is marked `rendering_shared`, or the row's owner accepted it as `frozen`; the card keeps its last frame | none: the card stops refreshing by design               |
+| `artifact_missing`  | apis serves no artifact for the pair                                                                                                            | none                                                    |
+| `artifact_expired`  | the pair's stored frame aged out of apis' working tier                                                                                          | none: a refresh of the card restores it from its recipe |
 
 The task is the count. It exits 0 once every reference is `served` or in a disposition named by its `--accept`. This job repairs `recipe_missing`:
 
@@ -295,7 +296,7 @@ It prints one JSON line per `recipe_missing` pair, then one summary line with th
 
 ```
 {"spec_id": "ops_...", "content_version": "ocv_...", "references": 2, "published": "relinked", "detail": null}
-{"mode": "publish_unserved", "references": 7, "served": 1, "recipe_missing": 3, "recipe_unmigrated": 1, "recipe_frozen": 1, "artifact_missing": 1, "recipe_missing_pairs": 2, "created": 1, "relinked": 1, "normal_form_conflict": 0, "recipe_unbuilt": 0, "refused": 0, "failed": 0}
+{"mode": "publish_unserved", "references": 8, "served": 1, "recipe_missing": 3, "recipe_unmigrated": 1, "recipe_frozen": 1, "artifact_missing": 1, "artifact_expired": 1, "recipe_missing_pairs": 2, "created": 1, "relinked": 1, "normal_form_conflict": 0, "recipe_unbuilt": 0, "refused": 0, "failed": 0}
 ```
 
 | `published`            | Meaning                                                             | `detail`                                     |
@@ -311,10 +312,10 @@ It exits 0 when every `recipe_missing` pair ended `created` or `relinked`, 1 oth
 
 The gate runs twice against each environment's apis and bucket, because every recipe apis holds reads `recipe_unmigrated` until dfo-apis' migration sweep, and the sweep runs after the release that removes this job:
 
-1. Before the release that removes this job deploys to the environment, run `list-frame-references --accept recipe_unmigrated`, run `--publish-unserved` on its file, and repeat until the task exits 0 with no reference `recipe_missing`. Once this job is gone, no publish repairs a missing recipe.
-1. After dfo-apis' migration sweep, `list-frame-references` with no `--accept` exits 0.
+1. Before the release that removes this job deploys to the environment, run `list-frame-references --accept recipe_unmigrated --accept artifact_expired`, run `--publish-unserved` on its file, and repeat until the task exits 0 with no reference `recipe_missing`. Once this job is gone, no publish repairs a missing recipe.
+1. After dfo-apis' migration sweep, `list-frame-references --accept artifact_expired` exits 0.
 
-A card or share left `artifact_missing` charts no rows, and one left `recipe_missing` or `recipe_unmigrated` cannot refresh.
+A card or share left `artifact_missing` charts no rows, and one left `recipe_missing` or `recipe_unmigrated` cannot refresh. One left `artifact_expired` charts again after a refresh, which restores its frame from the recipe apis holds.
 
 ## Conversation import
 

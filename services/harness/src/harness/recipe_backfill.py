@@ -50,8 +50,10 @@ published through the publish door
 from the bucket, one frame at a time, which stores the recipe for a pair apis already
 serves. Every other disposition is counted and left alone: `recipe_unmigrated` is
 cleared by dfo-apis' normalise-recipes migration, `recipe_frozen` is a card that stops
-refreshing by design, and `artifact_missing` cannot be repaired from here. The task,
-run again, says whether each reference is served.
+refreshing by design, `artifact_expired` is a frame that aged out of apis' working
+tier, which a refresh of its card restores with the recipe apis holds, and
+`artifact_missing` cannot be repaired from here. The task, run again, says whether
+each reference is served.
 
 Settings come from the environment or `.env`, under the names the services use:
 `DFO_APIS_URL`, `DATASETS_FIRST_PARTY_PRINCIPAL` and `FRAME_STORE_BUCKET`.
@@ -494,10 +496,14 @@ class Disposition(StrEnum):
     RECIPE_MISSING = "recipe_missing"
     # apis holds a recipe its normalise-recipes migration has not made replayable.
     RECIPE_UNMIGRATED = "recipe_unmigrated"
-    # apis holds a recipe with a root marked `rendering_shared`, which never replays.
+    # apis holds a recipe it never replays: one with a root marked `rendering_shared`,
+    # or a row its owner accepted as `frozen`.
     RECIPE_FROZEN = "recipe_frozen"
     # apis serves no artifact for the pair.
     ARTIFACT_MISSING = "artifact_missing"
+    # The pair's stored frame aged out of apis' working tier, and a refresh of the
+    # card restores it from the recipe apis holds, so no publish is needed.
+    ARTIFACT_EXPIRED = "artifact_expired"
 
 
 class ReferencesInvalidError(ValueError):
