@@ -13,7 +13,6 @@ from common.apis_auth import TOKEN_HEADER, ApisAuthError, AuthProvider
 from common.live_apis import (
     FRAME_NOT_REFRESHABLE,
     PRINCIPAL_HEADER,
-    PUBLISH_CONFLICT,
     RECIPE_NOT_FOUND,
     REFRESH_NOT_PERMITTED,
     RENDER_TARGET_MISMATCH,
@@ -29,7 +28,6 @@ from common.live_apis import (
     LiveApisTransportError,
     Moved,
     Pending,
-    RecipeWritten,
     StatedScopeEntry,
     StatedScopeReading,
 )
@@ -122,61 +120,6 @@ def problem(
 
 def body_of(request: httpx2.Request) -> Any:
     return json.loads(request.content)
-
-
-# put_recipe
-
-
-async def test_put_recipe_sends_the_recipe_with_the_datasets_principal() -> None:
-    calls = Calls(ok({"spec_id": OPS, "content_version": OCV, "created": True}))
-
-    async with make_client(calls) as client:
-        written = await client.put_recipe(spec_id=OPS, content_version=OCV, recipe=RECIPE)
-
-    (request,) = calls.requests
-    assert (request.method, request.url.path) == ("PUT", f"/api/datasets/frames/{OPS}/{OCV}/recipe")
-    assert request.headers[PRINCIPAL_HEADER] == DATASETS_PRINCIPAL
-    assert body_of(request) == RECIPE
-    assert written == RecipeWritten(frame=FramePair(OPS, OCV), created=True)
-
-
-@pytest.mark.parametrize(
-    ("constraint_id"),
-    [
-        "recipe_requires_matching_normal_form_hash",
-        "recipe_requires_matching_replay_key",
-        "replay_key_requires_one_frame",
-    ],
-)
-async def test_put_recipe_conflict_carries_its_constraint(constraint_id: str) -> None:
-    calls = Calls(problem(409, PUBLISH_CONFLICT, constraint_id=constraint_id))
-
-    async with make_client(calls) as client:
-        with pytest.raises(LiveApisError) as raised:
-            await client.put_recipe(spec_id=OPS, content_version=OCV, recipe=RECIPE)
-
-    assert (raised.value.status, raised.value.code) == (409, PUBLISH_CONFLICT)
-    assert raised.value.constraint_id == constraint_id
-
-
-async def test_put_recipe_for_an_unpublished_frame_raises_snapshot_not_found() -> None:
-    calls = Calls(problem(404, "snapshot_not_found"))
-
-    async with make_client(calls) as client:
-        with pytest.raises(LiveApisError) as raised:
-            await client.put_recipe(spec_id=OPS, content_version=OCV, recipe=RECIPE)
-
-    assert raised.value.code == "snapshot_not_found"
-
-
-async def test_put_recipe_answer_without_created_is_invalid() -> None:
-    calls = Calls(ok({"spec_id": OPS, "content_version": OCV}))
-
-    async with make_client(calls) as client:
-        with pytest.raises(LiveApisError) as raised:
-            await client.put_recipe(spec_id=OPS, content_version=OCV, recipe=RECIPE)
-
-    assert raised.value.code == RESPONSE_INVALID
 
 
 # read_recipe
@@ -962,7 +905,6 @@ async def test_recipe_routes_refuse_an_unset_datasets_principal_before_any_reque
 
     async with make_client(calls, datasets_principal=principal) as client:
         for call in (
-            client.put_recipe(spec_id=OPS, content_version=OCV, recipe=RECIPE),
             client.read_recipe(spec_id=OPS, content_version=OCV),
             client.find_replay(replay_key="rpk_" + "1" * 32),
         ):

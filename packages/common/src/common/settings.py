@@ -31,14 +31,13 @@ class BaseServiceSettings(BaseSettings):
 
         (instance memory - idle - headroom) / worst bytes a row
 
-    Worst bytes a row is the largest `delta_mb` / claimed rows among the whole calls this
-    process runs, `get_data` and `publish_call`, at 250,000 rows over frames that carry
-    each flow party's kind, as `get_data(without_party_totals=True)` serves every flow
-    retrieval. On a macOS run, `get_data` added 206.2 MiB over 250,000 rows, 865 bytes a
-    row, and `publish_call` 144 MiB. Idle is assumed to be 400 MiB for the harness
-    and three servers; the deployed figure is unmeasured. Headroom is 300 MiB, which
-    absorbs the freed Arrow pages a long-lived allocator keeps. At 2 GiB the implied
-    value is 1,348 MiB / 865 B = 1,634,335 rows.
+    Worst bytes a row is `get_data`'s `delta_mb` / claimed rows, the one whole call the
+    script runs, at 250,000 rows over frames that carry each flow party's kind, as
+    `get_data(without_party_totals=True)` serves every flow retrieval. On a macOS run,
+    `get_data` added 206.2 MiB over 250,000 rows, 865 bytes a row. Idle is assumed to be
+    400 MiB for the harness and three servers; the deployed figure is unmeasured.
+    Headroom is 300 MiB, which absorbs the freed Arrow pages a long-lived allocator
+    keeps. At 2 GiB the implied value is 1,348 MiB / 865 B = 1,634,335 rows.
 
     The default, 1,100,000 rows, sits below that implied value and admits four
     250,000-row calls at once. Recompute the implied value whenever `max_frame_rows`, the instance's
@@ -80,8 +79,8 @@ class FrameServiceSettings(BaseServiceSettings):
 
     `frame_rows_in_flight_max` must be at least `max_frame_rows`. Every claim on the
     frame row budget (`common.row_budget`) is one frame of up to `max_frame_rows`
-    rows: data-mcp's artifact or cache-hit read, presentation-mcp's publish, and the
-    harness's reads of a stored frame. A budget smaller than that refuses such a call
+    rows: data-mcp's artifact or cache-hit read, and a read of a stored frame by the
+    harness or presentation-mcp. A budget smaller than that refuses such a call
     on every attempt. Settings that break the rule fail at startup.
     """
 

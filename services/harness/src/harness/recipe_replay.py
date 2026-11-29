@@ -608,7 +608,17 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
                 stage="recipe",
             )
         )
-    if any(isinstance(root, Mapping) and root.get("rendering_shared") is True for root in roots):
+    try:
+        records = [read_mint_record(root) for root in roots]
+    except ValidationError as exc:
+        raise _Stopped(
+            Refused(
+                code="recipe_invalid",
+                detail=f"a root of the recipe is no mint record: {exc.error_count()} error(s)",
+                stage="recipe",
+            )
+        ) from exc
+    if any(record.rendering_shared is True for record in records):
         raise _Stopped(
             Refused(
                 code="root_rendering_ambiguous",
@@ -620,16 +630,7 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
                 stage="recipe",
             )
         )
-    try:
-        return tree, [read_mint_record(root) for root in roots]
-    except ValidationError as exc:
-        raise _Stopped(
-            Refused(
-                code="recipe_invalid",
-                detail=f"a root of the recipe is no mint record: {exc.error_count()} error(s)",
-                stage="recipe",
-            )
-        ) from exc
+    return tree, records
 
 
 def _indices_held(node: Any, *, count: int) -> bool:

@@ -656,11 +656,16 @@ async def test_a_recipe_replays_only_in_the_canonical_form_the_migration_writes(
 
 @pytest.mark.parametrize(
     ("marks", "expected"),
-    [((True, False), "ambiguous"), ((False, False), "replays")],
-    ids=["one-marked-true", "all-false"],
+    [
+        ((True, False), "ambiguous"),
+        (("true", False), "ambiguous"),
+        ((1, False), "ambiguous"),
+        ((False, False), "replays"),
+    ],
+    ids=["one-marked-true", "marked-the-string-true", "marked-1", "all-false"],
 )
 async def test_a_recipe_with_a_root_marked_shared_never_replays(
-    scene: Scene, marks: tuple[bool, bool], expected: str
+    scene: Scene, marks: tuple[object, object], expected: str
 ) -> None:
     """A root dfo-apis' recipe migration marked `rendering_shared` true may have been
     the sum or the unsummed read, and a replay could only restate its recorded
