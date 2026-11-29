@@ -51,6 +51,18 @@ class HeldBack(BaseModel):
     reported_share: ReportedShare | None = None
 
 
+def last_complete_year(end: int, incomplete: Iterable[tuple[int, int]]) -> int:
+    """The last year at or before `end` that no span of `incomplete` reaches, each span
+    the first and last year of a run a source serves partly reported or projected.
+    `data_mcp.frame_facts` and `analysis_mcp.output_shape` end a `rank` or `growth`
+    call there."""
+    spans = list(incomplete)
+    year = end
+    while (covering := next((lo for lo, hi in spans if lo <= year <= hi), None)) is not None:
+        year = covering - 1
+    return year
+
+
 def valid_entries[M: BaseModel](
     model: type[M], entries: Iterable[object], *, field: str, label: str | None
 ) -> list[M]:

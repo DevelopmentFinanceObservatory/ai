@@ -40,7 +40,9 @@ import tiktoken
 from analysis_mcp import server as analysis_server
 from analysis_mcp import tool_errors as analysis_tool_errors
 from analysis_mcp.fixtures import seed_fixture_store
+from analysis_mcp.output_shape import output_shape
 from analysis_mcp.runner_client import RunnerClient, runner_holder
+from analysis_mcp.summary import VerbSummary
 from analysis_mcp.verbs import FOLLOWS_TREE
 from common import auth as mcp_auth
 from common import refusal as refusal_module
@@ -49,7 +51,7 @@ from common.call_limit import EXTERNAL_CALL_LIMIT_S
 from common.logging import JSON_FIELDS, configure_logging
 from common.materialisation import FrameRef, MintRecord
 from common.materialisation import get_store as get_frame_store
-from common.next_moves import FrameFacts, RoleFacts, tier_one_line, valid_moves
+from common.next_moves import FrameFacts, RoleFacts, jev_settings, tier_one_line, valid_moves
 from common.refusal import internal_error_message, refusal_meta
 from common.uri_redaction import UriRedactingExporter
 from data_mcp import (
@@ -4086,6 +4088,35 @@ def _complete_calls(line: str) -> list[tuple[str, dict[str, Any]]]:
     return calls
 
 
+_ANALYSIS_REPLIES = (
+    Path(__file__).resolve().parents[2]
+    / "analysis-mcp"
+    / "tests"
+    / "fixtures"
+    / "runner_replies.json"
+)
+# The recorded replies come from a dfo-apis without move facts, whose roots stated no
+# partial period. A `complete_through` after every recorded period states the same of
+# each reply, as a dfo-apis with move facts answers for roots it finished reporting.
+_PAST_EVERY_RECORDED_PERIOD = "2100"
+
+
+def _recorded_summaries() -> list[VerbSummary]:
+    """The summary of every runner reply analysis-mcp's tests replay, each stating
+    `_PAST_EVERY_RECORDED_PERIOD` as its `move_facts.periods.complete_through`."""
+    replies = json.loads(_ANALYSIS_REPLIES.read_text())
+    return [
+        VerbSummary.parse(
+            {
+                **reply["body"]["summary"],
+                "move_facts": {"periods": {"complete_through": _PAST_EVERY_RECORDED_PERIOD}},
+            }
+        )
+        for reply in replies.values()
+        if isinstance(reply["body"], dict) and "summary" in reply["body"]
+    ]
+
+
 def _lines_of(facts: Iterable[FrameFacts]) -> list[str]:
     lines = [tier_one_line(valid_moves(one)) for one in facts]
     return [line for line in lines if line is not None]
@@ -4116,6 +4147,20 @@ async def test_every_complete_next_call_validates_against_the_public_tool_schema
     assert any("change" in arguments for name, arguments in calls if name == "growth")
 
 
+async def test_every_complete_call_over_analysis_mcps_recorded_results_validates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    summaries = _recorded_summaries()
+    facts = [output_shape(summary) for summary in summaries]
+
+    calls, schemas = await _rendered_calls_and_schemas(monkeypatch, facts)
+
+    assert len(summaries) > 10
+    assert calls, "no recorded result renders a complete call"
+    for name, arguments in calls:
+        jsonschema.validate(arguments, schemas[name])
+
+
 async def test_a_next_call_naming_an_unknown_argument_fails_the_public_schema(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -4126,3 +4171,11 @@ async def test_a_next_call_naming_an_unknown_argument_fails_the_public_schema(
     with pytest.raises(jsonschema.ValidationError):
         for name, arguments in calls:
             jsonschema.validate(arguments, schemas[name])
+
+
+def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / ".env").write_text("DFO_JEV_API_KEY=live-key\n")
+    monkeypatch.chdir(tmp_path)
+    jev_settings.cache_clear()
+
+    assert jev_settings().dfo_jev_api_key is None

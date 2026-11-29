@@ -13,10 +13,13 @@ label every row carries. The `Interval` a collapsed result carries (`summary.tim
 a span, so a result whose rows each carry a span (an `aggregate` without time grouping,
 a `growth`, a collapsing `rank`) holds no periods to count.
 
-A result states no first or last year, so its line offers no `rank` or `growth` call.
-`get_data` ends those calls in the last year the source has finished reporting and has
-not projected, cutting held-back runs and partial periods (`data_mcp.frame_facts`), and
-a runner summary states neither.
+The first and last year are the earliest and latest of those periods when each is a
+calendar year. The last year is cut at the `complete_through` dfo-apis states in the
+summary's `move_facts`, the last period no root serves partly reported or projected, by
+the rule `get_data` cuts its own years by (`common.held_back.last_complete_year`), so a
+`rank` or `growth` call never ends in such a period. A summary that states no
+`complete_through`, from a dfo-apis that serves no move facts or a result whose first
+period is partial, states no year, and its line offers no `rank` or `growth` call.
 
 Whether a role's places mix levels (`place_levels_mixed`) comes from the frame's columns
 alone (`common.place_type.pooling_refused_by_columns`): a flow party role without its
@@ -29,6 +32,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
+from common.held_back import last_complete_year
 from common.materialisation import FrameRef
 from common.next_moves import FrameFacts, RoleFacts
 from common.place_type import pooling_refused_by_columns, role_columns
@@ -50,6 +54,7 @@ from analysis_mcp.summary import (
 )
 
 _TIME = "time_period"
+_YEAR_DIGITS = 4
 
 # The distinct values each column holds, for a column every entry names.
 type Cells = Mapping[str, frozenset[str]]
@@ -88,6 +93,7 @@ class _Shape:
     ) -> FrameFacts:
         summary = self.summary
         cells = cells or {}
+        first, last = _complete_years(periods, summary)
         ordinal = ordinal or bool(summary.derived and summary.derived.get("ordinal"))
         # A derived marker states a ratio result whatever the verb.
         if summary.derived and summary.derived.get("dimensionless"):
@@ -103,6 +109,8 @@ class _Shape:
                 )
                 for column, mixed in self.columns.items()
             ),
+            first_year=first,
+            last_year=last,
             period_count=None if periods is None else len(periods),
             unit_count=unit_count,
             composed_unit=composed_unit,
@@ -131,6 +139,26 @@ def _cells(entries: Sequence[KeyPairs], *, rows: int) -> Cells:
         column: frozenset(value for entry in entries for name, value in entry if name == column)
         for column in names
     }
+
+
+def _complete_years(
+    periods: Collection[str] | None, summary: VerbSummary
+) -> tuple[str | None, str | None]:
+    """The earliest and latest of `periods` when each is a calendar year, the latest cut
+    at the summary's `complete_through`, or `(None, None)` when the summary states no
+    `complete_through` as a calendar year or it leaves no year of `periods` complete."""
+    if not periods or not all(_calendar_year(p) for p in periods):
+        return None, None
+    through = summary.move_facts.periods.complete_through if summary.move_facts else None
+    if through is None or not _calendar_year(through):
+        return None, None
+    first, last = int(min(periods)), int(max(periods))
+    cut = last_complete_year(last, [(int(through) + 1, last)])
+    return (str(first), str(cut)) if cut >= first else (None, None)
+
+
+def _calendar_year(period: str) -> bool:
+    return len(period) == _YEAR_DIGITS and period.isdigit()
 
 
 def _percent(unit: UnitCell | None) -> bool:

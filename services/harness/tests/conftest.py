@@ -89,6 +89,7 @@ import pytest
 from analysis_mcp.runner_client import runner_holder
 from common import auth as mcp_auth
 from common.caller import set_supplied_caller, set_supplied_turn
+from common.next_moves import jev_settings
 from compiler.sources import member_digest
 from data_mcp import node_lookup, resolution
 from data_mcp.graph_wire import NotHeldEntry
@@ -157,6 +158,16 @@ def runner(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
 def _no_shared_secret_from_the_developer_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Run every test with `STUDIO_API_TOKEN` unset."""
     monkeypatch.setenv("STUDIO_API_TOKEN", "")
+
+
+@pytest.fixture(autouse=True)
+def _no_jev_key(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """No test reaches Jev. A blank `DFO_JEV_API_KEY` reads as unset
+    (`common.next_moves.JevSettings`) and outranks a `.env` file's key."""
+    monkeypatch.setenv("DFO_JEV_API_KEY", "")
+    jev_settings.cache_clear()
+    yield
+    jev_settings.cache_clear()
 
 
 @pytest.fixture(autouse=True)

@@ -676,6 +676,30 @@ async def test_a_failure_building_the_next_line_leaves_the_reply_and_logs_one_wa
     assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1
 
 
+async def test_the_runner_clients_reply_carries_the_stated_complete_period(
+    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = _recorded_ready()
+    body = {
+        **body,
+        "summary": {**body["summary"], "move_facts": {"periods": {"complete_through": "2022"}}},
+    }
+    _install(httpx2.Response(200, json=body))
+    seen: list[VerbSummary] = []
+    shaped = tool_pipeline.output_shape
+
+    def recording(summary: VerbSummary) -> Any:
+        seen.append(summary)
+        return shaped(summary)
+
+    monkeypatch.setattr(tool_pipeline, "output_shape", recording)
+    await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+
+    [summary] = seen
+    assert summary.move_facts is not None
+    assert summary.move_facts.periods.complete_through == "2022"
+
+
 async def test_the_next_line_waits_within_the_calls_deadline(
     store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
