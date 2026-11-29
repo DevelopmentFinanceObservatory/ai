@@ -40,18 +40,32 @@ A root with no mint record is the one frame decoded: recovery reads it in full t
 count its StatVars, under the store's row ceiling, one root at a time and once per
 run. The job writes no frame object and deletes nothing.
 
+`--count-unserved` and `--publish-unserved` ask the other question a legacy
+frame raises: whether apis serves it. A chart reads a derived frame's rows from
+apis (`harness.derived_frames`), through the derived manifest route
+`GET /api/datasets/derived/{spec_id}/{content_version}` and its `/file`, so a
+derived frame only the bucket holds charts no rows. `--count-unserved` reads that
+manifest for every derived frame and writes nothing. `--publish-unserved`
+publishes each frame apis answers `snapshot_not_found` or `artifact_expired` for
+through the publish door (`presentation_mcp.client.PlatformAssembler.publish_frame`)
+with its recipe, one frame at a time, and reads the manifest again. A matching
+repeat publish links the frame again, so a frame past apis' retention is served
+again. A frame apis took down (`snapshot_revoked`) is reported and left alone.
+
 Settings come from the environment or `.env`, under the names the services use:
 `DFO_APIS_URL`, `DATASETS_FIRST_PARTY_PRINCIPAL` and `FRAME_STORE_BUCKET`.
 
 Exit status: 0 when every frame reached a settled reason, 1 when a frame ended
 `apis_failure` or `unexpected_error` and a rerun may settle it, 2 when a setting
-is missing or apis refused the first call.
+is missing or apis refused the first call. The serving modes exit 0 when no
+frame is left unserved or unreadable, and 1 otherwise.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import sys
 from collections import Counter
@@ -74,6 +88,7 @@ from common.materialisation import (
     MintRecordUnrecoverableError,
     StoredFrameTrace,
     build_store,
+    set_store,
 )
 from common.recipe import (
     RecipeAncestorMissingError,
@@ -83,11 +98,16 @@ from common.recipe import (
     build_recipe,
 )
 from data_mcp.mint_recovery import recover_mint_record
+from presentation_mcp.client import PlatformAssembler
+from presentation_mcp.platform_contract import NormalFormConflict, Refusal
+from presentation_mcp.settings import Settings as PresentationSettings
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 if TYPE_CHECKING:
     from common.materialisation import HeldFrame
     from dfo_frame_grammar import Frame
+
+    from harness.recipe_replay import PublishFrame
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +119,11 @@ _DERIVED_SPEC_ID_PREFIX = "ops_"
 _SNAPSHOT_NOT_FOUND = "snapshot_not_found"
 _HASH_CONFLICT = "recipe_requires_matching_normal_form_hash"
 _REPLAY_KEY_CONFLICT = "recipe_requires_matching_replay_key"
+
+# The manifest refusals of a pair a publish can make apis serve: one it never
+# stored, and one whose stored frame is gone.
+_UNSERVED_CODES = frozenset({_SNAPSHOT_NOT_FOUND, "artifact_expired"})
+_SNAPSHOT_REVOKED = "snapshot_revoked"
 
 # A derived pair no frame has. apis answers a read of its recipe `recipe_not_found`
 # after checking the principal, so the read tests the URL and the principal and
@@ -461,6 +486,237 @@ async def run_backfill(
     )
 
 
+class Serving(StrEnum):
+    """Whether apis serves one derived frame, as its manifest route answers."""
+
+    SERVED = "served"
+    # Not served before the run, and the run's publish made apis serve it.
+    PUBLISHED = "published"
+    # `snapshot_not_found` or `artifact_expired`, which a publish can clear.
+    UNSERVED = "unserved"
+    # `snapshot_revoked`: apis took the frame down, and no publish brings it back.
+    REVOKED = "revoked"
+    # apis answered outside these, or the frame could not be read, so whether it
+    # is served is unknown. A rerun may settle it.
+    UNREADABLE = "unreadable"
+
+
+@dataclass(frozen=True, kw_only=True)
+class ServingOutcome:
+    """One derived frame's serving. `detail` is the manifest's refusal code, what
+    kept a publish from serving the frame, or a failed call's status and code."""
+
+    ref: FrameRef
+    created_at: datetime
+    serving: Serving
+    detail: str | None = None
+
+    def line(self) -> str:
+        """The outcome as one JSON line."""
+        return json.dumps(
+            {
+                "spec_id": self.ref.spec_id,
+                "content_version": self.ref.content_version,
+                "written": _stamp(self.created_at),
+                "serving": self.serving.value,
+                "detail": self.detail,
+            }
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ServingReport:
+    """What one serving run found. `outcomes` is in walk order, oldest frame first."""
+
+    publish: bool
+    outcomes: tuple[ServingOutcome, ...]
+
+    def counts(self) -> Counter[Serving]:
+        return Counter(outcome.serving for outcome in self.outcomes)
+
+    @property
+    def clear(self) -> bool:
+        """Whether apis serves every frame it did not take down."""
+        counts = self.counts()
+        return counts[Serving.UNSERVED] == 0 and counts[Serving.UNREADABLE] == 0
+
+    def render(self) -> str:
+        """One JSON line per frame apis did not serve before the run, then one
+        summary line."""
+        counts = self.counts()
+        summary = {
+            "mode": "publish_unserved" if self.publish else "count_unserved",
+            "legacy_pairs": len(self.outcomes),
+            **{serving.value: counts[serving] for serving in Serving},
+            # A card's frame is published before the card is written, so no card
+            # draws on a `snapshot_not_found` pair, but a frame ref in a
+            # conversation's history can name one. The job reads no conversation.
+            "reachable": "not_checked",
+        }
+        return "\n".join(
+            [
+                *(o.line() for o in self.outcomes if o.serving is not Serving.SERVED),
+                json.dumps(summary),
+            ]
+        )
+
+
+def _refusal_code(exc: LiveApisError) -> Serving | None:
+    if exc.code in _UNSERVED_CODES:
+        return Serving.UNSERVED
+    if exc.code == _SNAPSHOT_REVOKED:
+        return Serving.REVOKED
+    return None
+
+
+async def _serving(ref: FrameRef, *, client: LiveApisClient) -> tuple[Serving, str | None]:
+    """Whether apis serves `ref` now, from its derived manifest."""
+    try:
+        await client.read_derived_manifest(spec_id=ref.spec_id, content_version=ref.content_version)
+    except LiveApisError as exc:
+        serving = _refusal_code(exc)
+        if serving is None:
+            return Serving.UNREADABLE, f"status={exc.status} code={exc.code}"
+        return serving, exc.code
+    return Serving.SERVED, None
+
+
+async def _publish_recipe(
+    ref: FrameRef, *, store: _RunStore, client: LiveApisClient
+) -> dict[str, Any] | str:
+    """The recipe to publish `ref` with: the one built from the bucket, else the one
+    apis holds for it, as a frame past retention can hold. Without either, why
+    none could be built."""
+    recipe = await _recipe_or_failure(ref, store=store)
+    if not isinstance(recipe, tuple):
+        return recipe
+    held = await client.read_recipe(spec_id=ref.spec_id, content_version=ref.content_version)
+    if held is not None:
+        return dict(held)
+    reason, detail = recipe
+    return f"recipe_unbuilt {reason.value} {detail}"
+
+
+async def _publish_unserved(
+    ref: FrameRef,
+    *,
+    store: _RunStore,
+    client: LiveApisClient,
+    publish: PublishFrame,
+    publishing: asyncio.Lock,
+) -> tuple[Serving, str | None]:
+    """Publish the unserved `ref` with its recipe, and read whether apis serves it."""
+    recipe = await _publish_recipe(ref, store=store, client=client)
+    if isinstance(recipe, str):
+        return Serving.UNSERVED, recipe
+    # One publish at a time: each decodes the whole frame and claims its rows.
+    async with publishing:
+        published = await publish(
+            spec_id=ref.spec_id, content_version=ref.content_version, recipe=recipe
+        )
+    if isinstance(published, Refusal):
+        return Serving.UNSERVED, f"publish_refused {published.error}"
+    serving, code = await _serving(ref, client=client)
+    if serving is not Serving.SERVED:
+        return serving, f"after publish {code}"
+    if isinstance(published, NormalFormConflict):
+        return Serving.PUBLISHED, "normal_form_conflict"
+    return Serving.PUBLISHED, "created" if published else "relinked"
+
+
+async def _serve_frame(
+    listing: FrameListing,
+    *,
+    store: _RunStore,
+    client: LiveApisClient,
+    publish: PublishFrame | None,
+    publishing: asyncio.Lock,
+) -> ServingOutcome:
+    ref = listing.ref
+    try:
+        serving, detail = await _serving(ref, client=client)
+        if serving is Serving.UNSERVED and publish is not None:
+            serving, detail = await _publish_unserved(
+                ref, store=store, client=client, publish=publish, publishing=publishing
+            )
+    except LiveApisError as exc:
+        serving, detail = Serving.UNREADABLE, f"status={exc.status} code={exc.code}"
+    except Exception as exc:
+        # As in the recipe walk: one unreadable object must not end the walk.
+        logger.exception("serving check failed on %s", _pair(ref))
+        serving, detail = Serving.UNREADABLE, type(exc).__name__
+    return ServingOutcome(ref=ref, created_at=listing.created_at, serving=serving, detail=detail)
+
+
+async def run_serving(
+    *,
+    store: MaterialisationStore,
+    client: LiveApisClient,
+    publish: PublishFrame | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    limit: int | None = None,
+) -> ServingReport:
+    """Walk `store`'s derived frames oldest first and read whether apis serves each.
+
+    Args:
+        store: The materialisation store to walk.
+        client: apis. The count needs no principal; a publish run reads recipes
+            with the datasets principal.
+        publish: Publishes a frame the store holds to apis with its recipe. Given,
+            each frame apis answers `snapshot_not_found` or `artifact_expired` for
+            is published and its manifest read again, and a recovered mint record
+            is written to `store`. `None`, the run writes nothing anywhere.
+        since: Take only frames written at or after this instant.
+        until: Take only frames written before this instant.
+        limit: Take at most this many frames, the oldest of those in range.
+
+    Raises:
+        LiveApisError: apis failed the first call, which reads the manifest of a
+            derived pair no frame has and expects `snapshot_not_found`, or, for a
+            publish run, refused the recipe read that tests the principal. No
+            frame was read.
+    """
+    try:
+        await client.read_derived_manifest(
+            spec_id=_PREFLIGHT_FRAME.spec_id, content_version=_PREFLIGHT_FRAME.content_version
+        )
+    except LiveApisError as exc:
+        if exc.code != _SNAPSHOT_NOT_FOUND:
+            raise
+    if publish is not None:
+        await client.read_recipe(
+            spec_id=_PREFLIGHT_FRAME.spec_id, content_version=_PREFLIGHT_FRAME.content_version
+        )
+    selected = [
+        listing
+        for listing in await store.list_frames()
+        if listing.ref.spec_id.startswith(_DERIVED_SPEC_ID_PREFIX)
+        and (since is None or listing.created_at >= since)
+        and (until is None or listing.created_at < until)
+    ][:limit]
+
+    run_store = _RunStore(store, client=client, write=publish is not None)
+    publishing = asyncio.Lock()
+    outcomes: dict[int, ServingOutcome] = {}
+    pending = iter(enumerate(selected))
+
+    async def work() -> None:
+        for index, listing in pending:
+            outcomes[index] = await _serve_frame(
+                listing, store=run_store, client=client, publish=publish, publishing=publishing
+            )
+
+    async with asyncio.TaskGroup() as group:
+        for _ in range(FRAMES_IN_FLIGHT):
+            group.create_task(work())
+
+    return ServingReport(
+        publish=publish is not None,
+        outcomes=tuple(outcomes[index] for index in range(len(selected))),
+    )
+
+
 class BackfillSettings(BaseSettings):
     """The three settings the job needs, read as the services read them."""
 
@@ -488,7 +744,8 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="python -m harness.recipe_backfill",
         description="Store in dfo-apis the recipe of every derived frame in the "
-        "materialisation bucket. Reads only, unless --write is given.",
+        "materialisation bucket, or count and publish the derived frames dfo-apis does not serve. "
+        "Reads only, unless --write or --publish-unserved is given.",
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
@@ -503,6 +760,20 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         action="store_true",
         help="store recipes in dfo-apis and recovered mint records in the bucket",
     )
+    mode.add_argument(
+        "--count-unserved",
+        dest="serving",
+        action="store_const",
+        const="count",
+        help="read whether dfo-apis serves each derived frame, write nothing",
+    )
+    mode.add_argument(
+        "--publish-unserved",
+        dest="serving",
+        action="store_const",
+        const="publish",
+        help="publish to dfo-apis, with its recipe, each derived frame it does not serve",
+    )
     parser.add_argument(
         "--since",
         type=_instant,
@@ -515,7 +786,7 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--limit", type=int, metavar="N", help="at most N frames, the oldest in range"
     )
-    parser.set_defaults(write=False)
+    parser.set_defaults(write=False, serving=None)
     return parser.parse_args(argv)
 
 
@@ -540,6 +811,42 @@ async def _run(arguments: argparse.Namespace, settings: BackfillSettings) -> Bac
         await store.aclose()
 
 
+async def _run_serving(arguments: argparse.Namespace, settings: BackfillSettings) -> ServingReport:
+    assert settings.dfo_apis_url is not None  # `main` refuses a missing setting
+    store = build_store(bucket_name=settings.frame_store_bucket)
+    auth = apis_auth_provider(base_url=settings.dfo_apis_url)
+    publishing = arguments.serving == "publish"
+    # The publish door's body is read from the process's store
+    # (`presentation_mcp.frame_publish.publish_body_for`).
+    set_store(store)
+    try:
+        async with (
+            LiveApisClient(
+                base_url=settings.dfo_apis_url,
+                datasets_principal=settings.datasets_first_party_principal,
+                auth=auth,
+            ) as client,
+            PlatformAssembler(
+                settings=PresentationSettings(
+                    dfo_apis_url=settings.dfo_apis_url,
+                    datasets_first_party_principal=settings.datasets_first_party_principal,
+                ),
+                auth=auth,
+            ) as assembler,
+        ):
+            return await run_serving(
+                store=store,
+                client=client,
+                publish=assembler.publish_frame if publishing else None,
+                since=arguments.since,
+                until=arguments.until,
+                limit=arguments.limit,
+            )
+    finally:
+        set_store(None)
+        await store.aclose()
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the job and print its report. Returns the exit status."""
     arguments = _arguments(argv)
@@ -548,6 +855,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"recipe backfill: set {', '.join(missing)}", file=sys.stderr)
         return 2
     try:
+        if arguments.serving is not None:
+            serving = asyncio.run(_run_serving(arguments, settings))
+            print(serving.render())
+            return 0 if serving.clear else 1
         report = asyncio.run(_run(arguments, settings))
     except LiveApisError as exc:
         print(
