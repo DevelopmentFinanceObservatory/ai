@@ -95,6 +95,7 @@ from data_mcp.deadline import EXTERNAL_CALL_BUDGET, CallBudget, use_call_budget
 from data_mcp.get_data_tool import RootMint, mint_recorded_root
 from data_mcp.operations import QueuedOperation
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
+from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.rolling import canonical_populations, rolling_roots
 from dfo_frame_grammar import FrameError, RollingError, shift_period
 from fastmcp.tools import ToolResult
@@ -473,7 +474,14 @@ class _Replay:
             if replacement is None
             else []
         )
-        reached = [self.root_frames[node["root"]] for node in anchors or rolling_roots(self.tree)]
+        try:
+            counted = anchors or rolling_roots(self.tree)
+        except AnalysisRefused as exc:
+            # A stored tree the engine cannot walk, such as a predicate that is no object.
+            raise _Stopped(
+                Refused(code=exc.code.value, detail=exc.refusal.message, stage="anchor")
+            ) from exc
+        reached = [self.root_frames[node["root"]] for node in counted]
         roots = {(frame.ref.spec_id, frame.ref.content_version): frame for frame in reached}
         answer = await self.call_tool(
             name=RESOLVE_ANCHOR_TOOL,

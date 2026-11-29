@@ -105,6 +105,7 @@ from common.materialisation import (
 from common.rolling import read_roots
 from common.row_budget import RowBudgetExhausted, row_budget
 from compiler.surface import ToolSurfaceUnavailableError
+from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.rolling import (
     PairingKeysUnstatedError,
     PopulationEmptyError,
@@ -800,6 +801,8 @@ class RollingCards:
             PopulationEmptyError,
             PopulationLevelColumnMissingError,
             PairingKeysUnstatedError,
+            # A stored tree the engine cannot walk, such as a predicate that is no object.
+            AnalysisRefused,
         ) as exc:
             raise _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc) from exc
 

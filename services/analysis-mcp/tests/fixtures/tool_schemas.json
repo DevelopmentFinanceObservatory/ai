@@ -866,7 +866,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "Keep only the rows of `frame_ref` satisfying every predicate in `predicates`.\n\nUse it to keep the rows of a frame that pass a condition.\n\nRow-value predicates only. An `ordered_threshold` compares a column's\nown ordered cell against a threshold, numerically against `value`, or\nlexically against `time_period`'s own period string at any grain\n(`YYYY`, `YYYY-MM`, `YYYY-MM-DD`). A `category_match` tests a column's\nown string cell against a closed set of values. This includes the\n`unit` column itself. A `place_level` reads a place's types, such as\na frame's `observationAbout_type` column,\nby `common.place_type.levels_of`: a frame that names no place holds\nevery level of place, and `place_level` on it with `\"Country\"` keeps\nthe countries. A `category_match` on `unit` is an ordinary way\nto narrow a heterogeneous-unit frame down to one unit, since filter\ninspects each row in isolation and never combines two rows' own values\n(unlike `aggregate`/`compare`/`growth`/`rank`/`share_of`, filter resolves\nno unit or facet before running). An empty result is valid, and the\nframe grammar accepts a columns-only empty frame. `frame_ref` may\nitself name a prior `aggregate`, `rank` or `growth` result whose\n`time_period` is one span such as `2018/2022`. An `ordered_threshold` on\n`time_period` refuses over it (`filter_predicate_type_mismatch`, `actual_type` `interval`),\nsince the span's string says nothing about the periods it covers. A\n`category_match` on the exact span string keeps its rows, and a predicate\non any other column filters as usual.\n\nA `time_period` threshold's value may be {anchor: 'latest', offset: n},\nwhich follows the data as growth's window years do.",
+    "description": "Keep only the rows of `frame_ref` satisfying every predicate in `predicates`.\n\nUse it to keep the rows of a frame that pass a condition.\n\nRow-value predicates only. An `ordered_threshold` compares a column's\nown ordered cell against a threshold, numerically against `value`, or\nlexically against `time_period`'s own period string at any grain\n(`YYYY`, `YYYY-MM`, `YYYY-MM-DD`). A `category_match` tests a column's\nown string cell against a closed set of values. This includes the\n`unit` column itself. A `place_level` reads a place's types, such as\na frame's `observationAbout_type` column: a frame that names no place holds\nevery level of place, and `place_level` on it with `\"Country\"` keeps\nthe countries. A `category_match` on `unit` is an ordinary way\nto narrow a heterogeneous-unit frame down to one unit, since filter\ninspects each row in isolation and never combines two rows' own values\n(unlike `aggregate`/`compare`/`growth`/`rank`/`share_of`, filter resolves\nno unit or facet before running). An empty result is valid, and the\nframe grammar accepts a columns-only empty frame. `frame_ref` may\nitself name a prior `aggregate`, `rank` or `growth` result whose\n`time_period` is one span such as `2018/2022`. An `ordered_threshold` on\n`time_period` refuses over it (`filter_predicate_type_mismatch`, `actual_type` `interval`),\nsince the span's string says nothing about the periods it covers. A\n`category_match` on the exact span string keeps its rows, and a predicate\non any other column filters as usual.\n\nA `time_period` threshold's value may be {anchor: 'latest', offset: n},\nwhich follows the data as growth's window years do.",
     "execution": null,
     "icons": null,
     "inputSchema": {
@@ -1016,7 +1016,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "`column`, a place's type enrichment, names a place at `level`.\n\nReads a `{role}_type` column such as a frame's `observationAbout_type`\ncolumn (`Country`,\n`AdministrativeArea1,State`), by `common.place_type.levels_of`: a place sits\nat each of its types, except that one carrying a Eurostat NUTS type is not\nat `Country`. `level=\"Country\"` keeps every country and territory and\nleaves out \u00c5land (`nuts/FI2`), whose figures Finland's include.",
+                "description": "`column`, a place's type enrichment, names a place at `level`.\n\nReads a `{role}_type` column such as a frame's `observationAbout_type`\ncolumn (`Country`, `AdministrativeArea1,State`): a place sits\nat each of its types, except that one carrying a Eurostat NUTS type is not\nat `Country`. `level=\"Country\"` keeps every country and territory and\nleaves out \u00c5land (`nuts/FI2`), whose figures Finland's include.",
                 "properties": {
                   "column": {
                     "maxLength": 200,
@@ -1129,7 +1129,7 @@
                   },
                   {
                     "additionalProperties": false,
-                    "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, left then right,\neach flat or pairing. `keys` maps each key column of the left side's frame\nto the right side's column holding the same entities, as the verb's own\narguments state them (`common.rolling.anchor_populations`).",
+                    "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, left then right,\neach flat or pairing. `keys` maps each key column of the left side's frame\nto the right side's column holding the same entities, as the verb's own\narguments state them.",
                     "properties": {
                       "keys": {
                         "additionalProperties": {
@@ -1587,7 +1587,7 @@
                   },
                   {
                     "additionalProperties": false,
-                    "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, left then right,\neach flat or pairing. `keys` maps each key column of the left side's frame\nto the right side's column holding the same entities, as the verb's own\narguments state them (`common.rolling.anchor_populations`).",
+                    "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, left then right,\neach flat or pairing. `keys` maps each key column of the left side's frame\nto the right side's column holding the same entities, as the verb's own\narguments state them.",
                     "properties": {
                       "keys": {
                         "additionalProperties": {
@@ -3132,7 +3132,7 @@
                   },
                   {
                     "additionalProperties": false,
-                    "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, left then right,\neach flat or pairing. `keys` maps each key column of the left side's frame\nto the right side's column holding the same entities, as the verb's own\narguments state them (`common.rolling.anchor_populations`).",
+                    "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, left then right,\neach flat or pairing. `keys` maps each key column of the left side's frame\nto the right side's column holding the same entities, as the verb's own\narguments state them.",
                     "properties": {
                       "keys": {
                         "additionalProperties": {
@@ -3692,7 +3692,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, left then right,\neach flat or pairing. `keys` maps each key column of the left side's frame\nto the right side's column holding the same entities, as the verb's own\narguments state them (`common.rolling.anchor_populations`).",
+                "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, left then right,\neach flat or pairing. `keys` maps each key column of the left side's frame\nto the right side's column holding the same entities, as the verb's own\narguments state them.",
                 "properties": {
                   "keys": {
                     "additionalProperties": {
