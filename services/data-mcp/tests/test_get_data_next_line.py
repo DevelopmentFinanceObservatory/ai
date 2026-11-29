@@ -750,22 +750,29 @@ async def test_growth_with_no_entity_at_both_ends_is_named_without_a_window(
 async def test_jev_ranks_the_line_while_the_breakdown_labels_are_read(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Jev's answer and the label read each take 0.3 s, longer together than the 0.4 s
-    wait, and the line still takes Jev's order: the exchange starts before the read."""
+    """Jev's answer and the label read each take 0.3 s on the line's clock, longer
+    together than the 0.4 s wait, and the line still takes Jev's order: the exchange
+    starts before the read and the two overlap."""
     manifest, frame = _every_party_over([2024, 2025], provider="country/AUT")
+    now = [100.0]
+    monkeypatch.setattr(next_moves, "_clock", lambda: now[0])
     reading = asyncio.Event()
+    asked = asyncio.Event()
+    read_done = asyncio.Event()
     asked_while_reading: list[bool] = []
 
     async def labels(*args: Any, **kwargs: Any) -> Any:
         reading.set()
-        await asyncio.sleep(0.3)
+        await asyncio.wait_for(asked.wait(), 5)
         reading.clear()
+        read_done.set()
         return NO_LABELS
 
     async def jev(request: httpx2.Request) -> httpx2.Response:
-        await asyncio.sleep(0)
         asked_while_reading.append(reading.is_set())
-        await asyncio.sleep(0.3)
+        asked.set()
+        await asyncio.wait_for(read_done.wait(), 5)
+        now[0] = 100.3
         questions = json.loads(request.content)["questions"]
         return httpx2.Response(200, json={"answers": {verb: {"noul": 0.5} for verb in questions}})
 

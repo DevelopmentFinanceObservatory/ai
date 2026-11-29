@@ -82,6 +82,8 @@ JEV_KEEPALIVE_S = 120.0
 # A pinned version, so a Jev release does not change the order a line takes.
 JEV_MODEL = "jev-1.14.0"
 _USER_AGENT = "dfo-ai-next-moves/1"
+# The clock every latency reads; a test replaces it to move time without waiting.
+_clock = time.monotonic
 
 # The most complete calls one line renders.
 MAX_CALLS = 3
@@ -441,7 +443,7 @@ async def start_next_line(
     elif len(_exchanges) >= JEV_MAX_IN_FLIGHT:
         pending.fallback = "in_flight_cap"
     else:
-        pending.started = time.monotonic()
+        pending.started = _clock()
         pending.wait_until = pending.started + wait_s
         try:
             pending.exchange = exchange = _in_background(
@@ -490,7 +492,7 @@ class PendingLine:
 
     def _mark_finished(self, _exchange: asyncio.Task[dict[str, float]]) -> None:
         """Record when the exchange ended, whether or not its caller was waiting."""
-        self.finished = time.monotonic()
+        self.finished = _clock()
 
     async def line(self) -> str | None:
         """The line: Jev's order when its answer comes by the wait's end, else the
@@ -505,7 +507,7 @@ class PendingLine:
         if self.exchange is not None and self.started is not None:
             assert self.wait_until is not None
             try:
-                left = max(self.wait_until - time.monotonic(), 0.0)
+                left = max(self.wait_until - _clock(), 0.0)
                 scores = await _answer_within(self.exchange, left)
             except (TimeoutError, httpx2.TimeoutException):
                 fallback = "timeout"
@@ -529,11 +531,7 @@ class PendingLine:
             # The exchange's own length, from its start to when it ended; one still
             # running is cut at the end of the wait. A caller that renders late does not
             # stretch it.
-            ended = (
-                self.finished
-                if self.finished is not None
-                else min(time.monotonic(), self.wait_until)
-            )
+            ended = self.finished if self.finished is not None else min(_clock(), self.wait_until)
             jev_ms = round((ended - self.started) * 1000, 1)
         fields: dict[str, object] = {
             "tool": self.tool,
@@ -602,16 +600,16 @@ class _ConnectTimer:
 
     async def trace(self, event: str, _info: Mapping[str, object]) -> None:
         if event == "connection.connect_tcp.started":
-            self._started = time.monotonic()
+            self._started = _clock()
         elif event in ("connection.connect_tcp.complete", "connection.start_tls.complete"):
-            self._ended = time.monotonic()
+            self._ended = _clock()
 
     def ms(self) -> float | None:
         """The connect time in milliseconds, up to now for one still open, or `None`
         when no connection was opened."""
         if self._started is None:
             return None
-        return round(((self._ended or time.monotonic()) - self._started) * 1000, 1)
+        return round(((self._ended or _clock()) - self._started) * 1000, 1)
 
 
 class _MalformedAnswerError(Exception):
