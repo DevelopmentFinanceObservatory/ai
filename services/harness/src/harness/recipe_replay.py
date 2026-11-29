@@ -23,8 +23,9 @@ again on the data apis holds now:
    which of the two the frame was (`common.materialisation.mint_record`). A groupby
    root held under its version's own pair whose dataset moved to a version of
    several StatVars, and whose recorded count cannot be read, refuses the same
-   way, since it may have been either. A root that states no groupby and has no
-   count replays. A
+   way, since it may have been either. A store holding no count leaves the count
+   apis states for the recorded dataset version. A root that states no groupby and
+   has no count from either replays. A
    groupby root whose frame is held under a pair of its own, apart from its
    version's, was named for its groupby
    (`data_mcp.frame_materialisation.frame_ref_for`), so it was the sum, and replays.
@@ -316,8 +317,8 @@ _AMBIGUOUS_DETAIL = (
 )
 _UNCOUNTED_DETAIL = (
     "the groupby root {spec_id} is held under its version's own pair and now holds "
-    "several StatVars, so its summed and unsummed frames differ, and no mint record "
-    "says how many contributed when it was recorded"
+    "several StatVars, so its summed and unsummed frames differ, and neither a mint "
+    "record nor dfo-apis says how many contributed when it was recorded"
 )
 
 
@@ -422,8 +423,10 @@ class _Replay:
         runner stored carries no `stat_var_count`, so the count is read from the
         mint record the store holds under the root's pair, which `get_data` wrote
         with it: a pair names one frame's bytes, so the count is the recorded
-        frame's (`_recorded_count`). A count of one is ambiguous. No count to be
-        had is ambiguous only for a groupby record, which reaches the count held
+        frame's (`_recorded_count`). A store holding no count leaves the count of
+        the recorded dataset version, which apis serves from the profile stored with
+        it (`_version_count`). A count of one is ambiguous. No count to be had from
+        either is ambiguous only for a groupby record, which reaches the count held
         under its version's own pair, the pair a sum and an unsummed read could
         share; a root whose record expired or was never written may have held one
         StatVar. A record that states no groupby, such as a default-options root
@@ -439,6 +442,8 @@ class _Replay:
             return None
         if minted.stat_var_count > 1:
             count = await self._recorded_count(record)
+            if count is None:
+                count = await self._version_count(record)
             if count is None:
                 return _UNCOUNTED_DETAIL if "groupby" in record.options else None
             if count == 1:
@@ -477,6 +482,19 @@ class _Replay:
                 Refused(code="stored_frame_unusable", detail=str(exc), stage="mint")
             ) from exc
         return None if held is None else held.stat_var_count
+
+    async def _version_count(self, record: MintRecord) -> int | None:
+        """How many StatVars the dataset version `record` names holds, as apis states
+        it (`LiveApisClient.read_stat_var_count`), or `None` when apis serves no count
+        for it. A read apis may answer when tried again waits, and another refusal
+        stops the replay."""
+        try:
+            return await self.apis.read_stat_var_count(
+                spec_id=record.dataset.spec_id,
+                content_version=record.dataset.content_version,
+            )
+        except LiveApisError as exc:
+            raise _apis_stop(exc, stage="mint") from exc
 
     async def _holds(self, ref: FrameRef) -> bool:
         """Whether the store holds a frame under `ref`."""

@@ -621,18 +621,24 @@ async def test_the_anchor_roots_a_recipe_names_are_the_roots_its_period_is_read_
 
 
 @pytest.mark.parametrize(
-    ("held", "options", "expected"),
+    ("held", "options", "version_count", "expected"),
     [
-        ("recorded", OPTIONS, ("root_rendering_ambiguous", "mint")),
-        ("unheld", OPTIONS | {"groupby": _GROUPBY}, ("root_rendering_ambiguous", "mint")),
-        ("unheld", OPTIONS, "replayed"),
-        ("undecodable", OPTIONS, ("stored_frame_unusable", "mint")),
-        ("unavailable", OPTIONS, "busy"),
+        ("recorded", OPTIONS, None, ("root_rendering_ambiguous", "mint")),
+        ("unheld", OPTIONS, 1, ("root_rendering_ambiguous", "mint")),
+        ("unheld", OPTIONS, 2, "replayed"),
+        ("unheld", OPTIONS | {"groupby": _GROUPBY}, 2, "replayed"),
+        ("unheld", OPTIONS | {"groupby": _GROUPBY}, None, ("root_rendering_ambiguous", "mint")),
+        ("unheld", OPTIONS, None, "replayed"),
+        ("undecodable", OPTIONS, None, ("stored_frame_unusable", "mint")),
+        ("unavailable", OPTIONS, None, "busy"),
     ],
     ids=[
         "recorded-one",
-        "groupby-on-its-versions-pair-no-record",
-        "default-options-no-record",
+        "no-record-version-of-one",
+        "no-record-version-of-several",
+        "groupby-on-its-versions-pair-version-of-several",
+        "groupby-on-its-versions-pair-uncounted",
+        "default-options-uncounted",
         "undecodable",
         "store-unavailable",
     ],
@@ -642,13 +648,15 @@ async def test_a_root_recorded_with_one_stat_var_that_now_holds_two_is_refused(
     monkeypatch: pytest.MonkeyPatch,
     held: str,
     options: dict[str, Any],
+    version_count: int | None,
     expected: Any,
 ) -> None:
     """The runner's recipe root carries no StatVar count, so the count is the one
-    the mint record under the root's pair holds. A count of one is ambiguous. No
-    count is ambiguous for a groupby root held under its version's own pair, which a
-    sum and an unsummed read could share, and a root of default options, which names
-    its rendering, replays without one. A record that does not decode refuses, and a
+    the mint record under the root's pair holds, else the one dfo-apis states for the
+    recorded dataset version. A count of one is ambiguous. No count from either is
+    ambiguous for a groupby root held under its version's own pair, which a sum and
+    an unsummed read could share, and a root of default options, which names its
+    rendering, replays without one. A record that does not decode refuses, and a
     store that may answer when asked again waits."""
     scene.dataset.names_groupby = False
     _, recipe = await scene.fixed(options)
@@ -680,6 +688,9 @@ async def test_a_root_recorded_with_one_stat_var_that_now_holds_two_is_refused(
         return None
 
     monkeypatch.setattr(scene.store, "get_mint_record", answered)
+    if version_count is not None:
+        dataset = recipe["roots"][0]["dataset"]
+        scene.apis.stat_var_counts[(dataset["spec_id"], dataset["content_version"])] = version_count
     # A root past the mint stage reaches the verb, which answers busy.
     scene.tools.answers["filter"] = _BUSY
 

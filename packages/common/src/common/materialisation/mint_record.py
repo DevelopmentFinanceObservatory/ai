@@ -72,9 +72,10 @@ While one StatVar contributes, the summed and the unsummed frame are the same
 bytes, and the record says only which request reached the store first. Once a
 second StatVar contributes the two differ, so a later mint of a root recorded
 with a count of 1 cannot tell which one its frame was. `harness.recipe_replay`
-reads the count only when the new mint holds several StatVars, and refuses a root
-recorded with a count of 1, and a groupby root held under its version's own pair
-whose count cannot be read. A groupby root held under a pair of its own was named
+reads the count only when the new mint holds several StatVars, from the record or,
+when it holds none, from the count dfo-apis states for the recorded dataset version
+(`common.live_apis.LiveApisClient.read_stat_var_count`). It refuses a root of a count
+of 1, and a groupby root held under its version's own pair whose count neither gives. A groupby root held under a pair of its own was named
 for its groupby and replays, and so does a root that states no groupby and has no
 count, such as a bare read's.
 
