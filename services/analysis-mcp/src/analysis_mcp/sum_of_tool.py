@@ -94,9 +94,8 @@ async def sum_of(
     same unit (`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`).
     Differing provenance or measurement method is a warning, and the result
     leaves that facet unbound. The result is one series under its own
-    stat_var. With `on`, each side holds one row per member and period, the
-    result holds one series per paired member, and a member one side lacks is
-    left out and named; when no member pairs, the call refuses
+    stat_var. With `on`, the result holds one series per paired member, a
+    member one side lacks is left out and named, and no pair refuses
     (`sum_of_no_key_matched`). Use `compare` for the difference between two
     slices.
 
