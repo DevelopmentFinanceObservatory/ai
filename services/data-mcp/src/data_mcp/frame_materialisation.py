@@ -59,7 +59,6 @@ from common.materialisation import (
     frame_from_verified_parquet_bytes,
     frame_ref_for,
     get_store,
-    normal_groupby,
     requests_kinds,
 )
 from common.place_type import (
@@ -272,7 +271,9 @@ async def materialise_and_register(
     has since replaced is not the one this mint reads. A manifest that lists no such
     artifact refuses before the store is read.
 
-    `scope` is the mint request's `scope`, `None` for a mint that sent none. Every
+    `scope` is the mint request's `scope`, `None` for a mint that sent none. The mint
+    record keeps `options` as sent, `groupby.by` in the order given, since apis renders
+    the artifact the record's digest names under those options. Every
     outcome that read or parsed the frame also writes its mint record
     (`_write_mint_record`), whether this call registered the frame or found it held,
     so a frame stored without a record gains one the next time it is minted. A refusal writes none, and neither does a degraded outcome that saw no
@@ -357,7 +358,7 @@ async def materialise_and_register(
                 dataset=FrameRef(
                     spec_id=manifest.definition.spec_id, content_version=manifest.content_version
                 ),
-                options=_sorted_by(options),
+                options=dict(options),
                 scope=dict(scope or {}),
                 stat_var_count=outcome.stat_var_count,
                 enrichment_stamp=stamp,
@@ -366,20 +367,6 @@ async def materialise_and_register(
             deadline=deadline,
         )
     return replace(outcome, frame_ref=ref)
-
-
-def _sorted_by(options: Mapping[str, Any]) -> dict[str, Any]:
-    """`options` with `groupby.by` sorted, as apis records it, the form a mint sends and
-    its record keeps.
-
-    Raises:
-        ValueError: When `by` is no list of axis names
-            (`common.materialisation.groupby_axes`).
-    """
-    groupby = options.get("groupby")
-    if groupby is None:
-        return dict(options)
-    return {**options, "groupby": normal_groupby(groupby)}
 
 
 async def _write_mint_record(record: MintRecord, *, deadline: CallDeadline | None) -> None:

@@ -5177,8 +5177,6 @@ async def test_a_recorded_root_is_minted_again_with_its_options_and_scope(
         columns=("observationAbout_type",),
         artifact_digest=upstream.digest_by_rendering[True],
     )
-    assert minted.options == options
-    assert minted.stat_var_count == 1
     assert await frame_store.get(minted.frame) is not None
     assert await frame_store.get_mint_record(minted.frame) == MintRecord(
         frame=minted.frame,
@@ -5413,7 +5411,6 @@ async def test_a_recorded_root_without_party_totals_is_minted_again_with_the_opt
     assert sent == [expected]
     assert registered == [expected]
     assert isinstance(minted, RootMint)
-    assert minted.options == expected
 
 
 @pytest.mark.parametrize(

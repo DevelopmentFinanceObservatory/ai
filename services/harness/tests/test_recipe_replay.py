@@ -190,7 +190,7 @@ class Dataset:
         )
         await self._store.put_mint_record(written)
         self.records.append(written)
-        return RootMint(frame=ref, dataset=dataset, options=options, stat_var_count=count)
+        return RootMint(frame=ref, dataset=dataset)
 
     def move(self, values: Mapping[str, Mapping[str, float]]) -> None:
         """Serve `values` as the dataset's next version."""
@@ -521,8 +521,11 @@ async def test_a_replay_of_unmoved_data_names_the_frame_already_computed(scene: 
 
 async def test_a_root_with_a_member_this_build_does_not_know_is_replayed(scene: Scene) -> None:
     """A recipe stored by a build whose mint record carries a later member replays:
-    the roots are read as `read_mint_record` reads a stored record."""
+    the roots are read as `read_mint_record` reads a stored record. The roots are
+    mint-record copies the recipe migration judged, the shape that names itself by
+    `stat_var_count`; a runner record is known by its members alone."""
     original, recipe = await scene.fixed()
+    recipe = scene.published_from_the_store(recipe, rendering_shared=False)
     recipe = {**recipe, "roots": [{**root, "a_later_member": "x"} for root in recipe["roots"]]}
 
     replayed = await scene.replay(recipe)
@@ -772,6 +775,25 @@ async def test_replacement_populations_mint_only_the_roots_the_tree_reads(
         assert isinstance(outcome, Refused)
         assert (outcome.code, outcome.stage) == ("dataset_not_found", "mint")
         assert minted == [SPEC, _BESIDE]
+
+
+@pytest.mark.parametrize("where", ["tree", "anchor-roots"])
+async def test_a_recipe_naming_a_root_index_its_roots_do_not_hold_is_refused(
+    scene: Scene, where: str
+) -> None:
+    _, recipe = await scene.rolling()
+    broken = copy.deepcopy(recipe)
+    if where == "tree":
+        broken["tree"]["inputs"]["frame_ref"] = {"root": 1}
+    else:
+        broken["tree"]["anchor_roots"] = [{"frame": recipe["roots"][0]["frame"], "root": 1}]
+    scene.dataset.minted.clear()
+
+    refused = await scene.replay(broken)
+
+    assert isinstance(refused, Refused)
+    assert (refused.code, refused.stage) == ("recipe_invalid", "recipe")
+    assert scene.dataset.minted == []
 
 
 async def test_replacement_populations_for_a_recipe_of_fixed_periods_are_refused(
