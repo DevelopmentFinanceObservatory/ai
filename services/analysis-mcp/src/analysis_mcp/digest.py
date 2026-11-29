@@ -48,6 +48,7 @@ from analysis_mcp.summary import (
     LIST_CAP,
     NAMED_CAP,
     AggregateFacts,
+    BlockRanks,
     CompareFacts,
     EntityGrowth,
     EntityRank,
@@ -75,6 +76,7 @@ from analysis_mcp.summary import (
     SumOfFacts,
     VerbSummary,
     check_rank_blocks,
+    ranks_by_block,
 )
 from analysis_mcp.units import unit_name
 
@@ -1017,18 +1019,20 @@ def _rank_block(
 
 
 def _rank_blocks(
-    result: RankFacts, *, private: frozenset[tuple[str, str]], partition_by: Sequence[str]
+    result: RankFacts,
+    blocks: BlockRanks,
+    *,
+    private: frozenset[tuple[str, str]],
+    partition_by: Sequence[str],
 ) -> str:
-    """Every block of `result`: one ranking, or one per period, each capped and
-    truncation-noted alike, under its period's heading."""
-    blocks = result.rank_blocks
+    """Every block of `result`, each beside its shown ranks (`summary.ranks_by_block`):
+    one ranking, or one per period, each capped and truncation-noted alike, under its
+    period's heading."""
     if not result.per_period:
-        return _rank_block(
-            result.entity_ranks, blocks[0], private=private, partition_by=partition_by
-        )
+        block, ranks = blocks[0]
+        return _rank_block(ranks, block, private=private, partition_by=partition_by)
     texts = []
-    for block in blocks:
-        ranks = [rank for rank in result.entity_ranks if rank.time_period == block.time_period]
+    for block, ranks in blocks:
         text = _rank_block(ranks, block, private=private, partition_by=partition_by)
         texts.append(f"{block.time_period}:\n  " + text.replace("\n", "\n  "))
     return "\n".join(texts)
@@ -1063,7 +1067,8 @@ def render_rank_digest(
     Raises:
         ValueError: `result`'s blocks do not fit a call ranked within `partition_by`.
     """
-    check_rank_blocks(result, partition_by=partition_by)
+    blocks = ranks_by_block(result)
+    check_rank_blocks(blocks, partition_by=partition_by)
     reduction_text = result.aggregation if result.aggregation is not None else "(raw value)"
     if result.window_start is None:
         window_text = "(no window)"
@@ -1092,7 +1097,7 @@ def render_rank_digest(
     # highest" wants. The largest magnitudes (`summary.capped`) would show the
     # far end of the ranking from rank 1.
     private = frozenset(result.private_parties)
-    ranks_block = _rank_blocks(result, private=private, partition_by=partition_by)
+    ranks_block = _rank_blocks(result, blocks, private=private, partition_by=partition_by)
 
     unit_line = f"unit: {_unit_text(result.resolved_unit)}"
     coverage_line = f"overall coverage: {result.overall_coverage_fraction:.1%}"
