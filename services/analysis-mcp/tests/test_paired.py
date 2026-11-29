@@ -16,7 +16,7 @@ import pytest
 from analysis_mcp import verbs
 from analysis_mcp.digest import _sum_label
 from analysis_mcp.op_spec import compare_on, tool_arguments
-from analysis_mcp.summary import LIST_CAP, PairedFacts, VerbSummary
+from analysis_mcp.summary import LIST_CAP, Bounded, PairedFacts, VerbSummary
 from common.materialisation import (
     FrameRef,
     InMemoryMaterialisationStore,
@@ -178,8 +178,9 @@ async def test_two_donors_of_one_frame_paired_by_recipient_are_named_in_the_labe
 def test_a_paired_sum_of_one_variable_with_no_entity_differing_reads_as_a_sum_of_it() -> None:
     """Two sides of one StatVar with no entity column differing give the label
     `_difference_label` gives a difference, with no "and" between equal sides."""
+    one = Bounded(shown=(AID,), count=1, cap=LIST_CAP)
     result = PairedFacts.model_construct(
-        left_stat_vars=(AID,), right_stat_vars=(AID,), left_entities={}, right_entities={}
+        left_stat_vars=one, right_stat_vars=one, left_entities={}, right_entities={}
     )
 
     assert _sum_label(result) == f"sum of {AID}"
