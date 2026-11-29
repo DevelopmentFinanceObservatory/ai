@@ -299,15 +299,15 @@ It prints one JSON line per `recipe_missing` pair, then one summary line with th
 {"mode": "publish_unserved", "references": 8, "served": 1, "recipe_missing": 3, "recipe_unmigrated": 1, "recipe_frozen": 1, "artifact_missing": 1, "artifact_expired": 1, "recipe_missing_pairs": 2, "created": 1, "relinked": 1, "normal_form_conflict": 0, "recipe_not_stored": 0, "recipe_unbuilt": 0, "refused": 0, "failed": 0}
 ```
 
-| `published`            | Meaning                                                             | `detail`                                     |
-| ---------------------- | ------------------------------------------------------------------- | -------------------------------------------- |
-| `created`              | apis recorded the version with this publish, and its recipe         |                                              |
-| `relinked`             | apis held the version and now holds the recipe                      |                                              |
-| `normal_form_conflict` | apis kept a recipe of another normal form for the pair              |                                              |
-| `recipe_not_stored`    | apis held the version and still holds no recipe for the pair        |                                              |
-| `recipe_unbuilt`       | no recipe could be built from the bucket, so nothing was sent       | the walk's reason and pair                   |
-| `refused`              | the publish door refused, or the bucket holds no frame for the pair | the refusal code                             |
-| `failed`               | a call failed or reading the frame raised; a rerun may settle it    | `status=` and `code=`, or the exception type |
+| `published`            | Meaning                                                                                               | `detail`                                                       |
+| ---------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `created`              | apis recorded the version with this publish, and its recipe                                           |                                                                |
+| `relinked`             | apis held the version and now holds the recipe                                                        |                                                                |
+| `normal_form_conflict` | apis kept a recipe of another normal form for the pair                                                |                                                                |
+| `recipe_not_stored`    | apis held the version and still holds no recipe for the pair                                          |                                                                |
+| `recipe_unbuilt`       | no recipe could be built from the bucket, so nothing was sent                                         | the walk's reason and pair                                     |
+| `refused`              | the publish door refused for good (`do_not_retry`), or the bucket holds no frame for the pair         | the refusal code                                               |
+| `failed`               | a call failed, the door refused with a retry mode, or reading the frame raised; a rerun may settle it | `status=` and `code=`, the refusal code, or the exception type |
 
 It exits 0 when every `recipe_missing` pair ended `created` or `relinked`, 1 otherwise, and 2 when a setting is missing, the references file is refused, or apis refuses the first call, which reads the recipe of a pair no frame has.
 
@@ -315,6 +315,8 @@ The gate runs twice against each environment's apis and bucket, because every re
 
 1. Before deploying any image without `--publish-unserved` to the environment, run `list-frame-references --accept recipe_unmigrated --accept artifact_expired`, run `--publish-unserved` on its file, and repeat until the task exits 0 with no reference `recipe_missing`. An image without the job cannot repair a missing recipe.
 1. After dfo-apis' migration sweep, `list-frame-references --accept artifact_expired` exits 0.
+
+The gate cannot exit 0 while a reference is `recipe_frozen` or `artifact_missing`, or while a `recipe_missing` pair ends `recipe_unbuilt`. Add `--accept recipe_frozen` and `--accept artifact_missing` once the owner of those references has settled them, as dfo-apis' runbook does. A `recipe_unbuilt` pair names the walk's reason and pair in `detail`: fix that cause, such as a frame the bucket lacks, and rerun `--publish-unserved`; a pair that cannot be built keeps the exit at 1 and its card cannot refresh until the owner settles it.
 
 A card or share left `artifact_missing` charts no rows, and one left `recipe_missing` or `recipe_unmigrated` cannot refresh. One left `artifact_expired` charts again after a refresh, which restores its frame from the recipe apis holds.
 

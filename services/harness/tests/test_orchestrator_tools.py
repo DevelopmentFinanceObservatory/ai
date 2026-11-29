@@ -50,7 +50,7 @@ from data_mcp.frame_materialisation import KIND_COLUMNS, frame_ref_for
 from data_mcp.search_tool import MAX_PARTS, MAX_RAW_QUERY_CHARS, SearchContext
 from data_mcp.tool_errors import ToolErrorCode
 from dfo_frame_grammar import Frame, FrameError
-from harness import chart_binding, orchestrator_tools, planner_adapter
+from harness import chart_binding, derived_frames, orchestrator_tools, planner_adapter
 from harness.chart_binding import (
     LINE_CHART_MAX_VALUES,
     MAX_SERIES_PER_COMPONENT,
@@ -4957,50 +4957,86 @@ _THREE_DERIVED_ROWS = [
 _UNDECODABLE_FILE = DerivedFile(data=b"not parquet", num_rows=3, rank_positions=False)
 
 
+_CORRUPT_FOOTER = b"PAR1 not a footer"
+
+
 @pytest.mark.parametrize(
-    ("first", "decode_errors", "recurs"),
+    ("first", "later_fails", "errors", "reads", "recurs"),
     [
-        pytest.param(TimeoutError("dfo-apis timeout"), 0, False, id="timeout"),
-        pytest.param(ConnectionError("dfo-apis unreachable"), 0, False, id="transport"),
+        pytest.param(TimeoutError("dfo-apis timeout"), False, 0, [None, 3, 3, 3], 2, id="timeout"),
+        pytest.param(
+            ConnectionError("dfo-apis unreachable"), False, 0, [None, 3, 3, 3], 2, id="transport"
+        ),
         pytest.param(
             DerivedUnread(code="upstream_error", retryable=True, detail="503"),
-            0,
             False,
+            0,
+            [None, 3, 3, 3],
+            2,
             id="retryable",
         ),
         pytest.param(
-            DerivedUnread(code="frame_not_held", retryable=False, detail="no such frame"),
-            0,
+            TimeoutError("dfo-apis timeout"), True, 0, [None] * 4, 2, id="timeout-persistent"
+        ),
+        pytest.param(
+            DerivedUnread(code="upstream_error", retryable=True, detail="503"),
             True,
+            0,
+            [None] * 4,
+            2,
+            id="retryable-persistent",
+        ),
+        pytest.param(
+            DerivedUnread(code="frame_not_held", retryable=False, detail="no such frame"),
+            False,
+            0,
+            [None] * 4,
+            1,
             id="not-retryable",
         ),
-        pytest.param(_UNDECODABLE_FILE, 1, True, id="undecodable"),
+        pytest.param(_UNDECODABLE_FILE, False, 1, [None] * 4, 1, id="undecodable"),
+        pytest.param(_CORRUPT_FOOTER, False, 1, [None] * 4, 1, id="corrupt-footer"),
     ],
 )
-async def test_a_failed_derived_read_stays_unread_only_when_it_recurs(
+async def test_a_failed_derived_read_is_asked_again_once_when_it_may_pass(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
-    first: Exception | DerivedFile,
-    decode_errors: int,
-    recurs: bool,
+    first: Exception | DerivedFile | bytes,
+    later_fails: bool,
+    errors: int,
+    reads: list[int | None],
+    recurs: int,
 ) -> None:
     """Four passes of one make_charts call read a derived frame whose first
-    read fails, and later reads would succeed. A refusal dfo-apis marks not
-    retryable, or a file that does not decode, leaves the frame unread for the
-    call: one request, and one decode at most. A timeout, a transport error or a
-    retryable refusal costs the first pass only, as on the stored path, and the
-    next pass reads the frame."""
+    read fails. A refusal dfo-apis marks not retryable, a file that does not
+    decode and a file whose Parquet footer does not parse (read by
+    `derived_file` itself) leave the frame unread for the call after one
+    request, logged at error. A timeout, a transport error or a retryable
+    refusal is asked once more: a second failure leaves the frame unread for
+    the call, two requests in all, and a success charts it."""
     served: list[FrameRef] = []
 
-    async def derived(ref: FrameRef) -> DerivedFile:
+    async def read_file(ref: FrameRef) -> bytes:
         served.append(ref)
-        if len(served) > 1:
+        assert isinstance(first, bytes)
+        return first
+
+    async def derived(ref: FrameRef) -> DerivedFile:
+        if isinstance(first, bytes):
+            return await derived_frames.derived_file(ref)
+        served.append(ref)
+        if len(served) > 1 and not later_fails:
             return _runner_file(_THREE_DERIVED_ROWS)
         if isinstance(first, Exception):
             raise first
         return first
 
+    async def manifest(_: FrameRef) -> dict[str, Any]:
+        return {}
+
     monkeypatch.setattr(orchestrator_tools, "derived_file", derived)
+    monkeypatch.setattr(derived_frames, "read_derived_manifest", manifest)
+    monkeypatch.setattr(derived_frames, "read_derived_file", read_file)
 
     with (
         caplog.at_level(logging.ERROR, logger=orchestrator_tools.logger.name),
@@ -5011,9 +5047,9 @@ async def test_a_failed_derived_read_stays_unread_only_when_it_recurs(
             for _ in range(4)
         ]
 
-    assert read == ([None] * 4 if recurs else [None, 3, 3, 3])
-    assert len(served) == (1 if recurs else 2)
-    assert len([r for r in caplog.records if r.levelno == logging.ERROR]) == decode_errors
+    assert read == reads
+    assert len(served) == recurs
+    assert len([r for r in caplog.records if r.levelno == logging.ERROR]) == errors
 
 
 class _WorkError(Exception):
