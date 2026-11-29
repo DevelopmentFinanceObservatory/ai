@@ -56,7 +56,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -946,8 +946,8 @@ def unit_card(
     own role names, and may name facets the scope cannot carry. A retrieval
     recorded before the requested spec was kept reads the one block that
     matches so; with several, or none, it reads its own spec and offers no
-    change. A served identity that differs in anything else, its facets
-    among them, offers no change."""
+    change. A served identity that differs in anything else offers no
+    change, facets other than refs among them."""
     if lineage is None or len(lineage.lineage) != 1:
         return None
     (member,) = lineage.lineage
@@ -1079,16 +1079,69 @@ def _read_nouns(stored: Any) -> dict[str, dict[str, str]] | None:
     return nouns or None
 
 
+def _open_roles_left_open(base: Mapping[str, Any], bound: Iterable[str]) -> list[str]:
+    """`base`'s `open_roles` less each one whose flow axis a key of `bound`
+    names, an axis label or a known role on it (`creditor` names `origin`),
+    as the datasets API closes them (`datasets_api.surgery.open_roles_left_open`)."""
+    axes = {IDENTITY_KEY_AXES.get(role) for role in bound} & {"origin", "destination"}
+    return [role for role in base.get("open_roles") or () if role not in axes]
+
+
+def _ref_facets(facets: Any) -> dict[str, str] | None:
+    """The ref each binding of an identity's `facets` binds by value, by
+    axis; `None` when one binds otherwise, as a unit request does."""
+    refs: dict[str, str] = {}
+    for axis, binding in (facets or {}).items():
+        if not isinstance(binding, Mapping) or binding != {
+            "state": "value",
+            "ref": binding.get("ref"),
+        }:
+            return None
+        if not isinstance(binding["ref"], str):
+            return None
+        refs[str(axis)] = binding["ref"]
+    return refs
+
+
 def _scope_over(base: Any, served: Any) -> dict[str, Any] | None:
     """The `get_data` scope that serves identity `served` over identity
-    `base`: their places (`entities`) and window (`requested_window`) where
-    they differ, `None` where the two differ elsewhere or either is unread.
-    Slots compare in any order."""
+    `base`, as the datasets API applies a scope (`datasets_api.surgery`):
+    their places (`entities`) and window (`requested_window`) where they
+    differ; `None` where the two differ elsewhere or either is unread.
+
+    Scoped places close each of `base`'s `open_roles` on an axis they bind,
+    so `served` drops those and keeps the rest. Facets may differ only as a
+    fetch binding the card's drawn facets does (`bound_facets`): every facet
+    `served` binds is a ref bound by value, and each one `base` binds it
+    binds alike. The scope leaves them out, since every later fetch of the
+    card binds its drawn facets again, and a unit change binds a unit of
+    its own. Slots compare in any order."""
     if not isinstance(base, Mapping) or not isinstance(served, Mapping):
         return None
+    scope: dict[str, Any] = {}
+    expected = dict(base)
+    entities = served.get("entities")
+    if entities != base.get("entities") and isinstance(entities, Mapping):
+        scope["entities"] = {
+            str(role): [f"dcid:{ref}" for ref in refs] for role, refs in entities.items()
+        }
+        expected["entities"] = entities
+        expected.pop("open_roles", None)
+        if left := _open_roles_left_open(base, entities):
+            expected["open_roles"] = left
+    window = served.get("requested_window")
+    if window != base.get("requested_window") and isinstance(window, Mapping):
+        scope["window"] = dict(window)
+        expected["requested_window"] = window
+    facets = served.get("facets")
+    if facets != base.get("facets"):
+        refs, own = _ref_facets(facets), _ref_facets(base.get("facets"))
+        if not refs or own is None or any(refs.get(axis) != ref for axis, ref in own.items()):
+            return None
+        expected["facets"] = facets
 
-    def rest(identity: Mapping[str, Any]) -> dict[str, Any]:
-        kept = {k: v for k, v in identity.items() if k not in {"entities", "requested_window"}}
+    def normal(identity: Mapping[str, Any]) -> dict[str, Any]:
+        kept = dict(identity)
         slots = kept.get("slots")
         if isinstance(slots, list):
             kept["slots"] = sorted(
@@ -1099,18 +1152,7 @@ def _scope_over(base: Any, served: Any) -> dict[str, Any] | None:
             )
         return kept
 
-    if rest(base) != rest(served):
-        return None
-    scope: dict[str, Any] = {}
-    entities = served.get("entities")
-    if entities != base.get("entities") and isinstance(entities, Mapping):
-        scope["entities"] = {
-            str(role): [f"dcid:{ref}" for ref in refs] for role, refs in entities.items()
-        }
-    window = served.get("requested_window")
-    if window != base.get("requested_window") and isinstance(window, Mapping):
-        scope["window"] = dict(window)
-    return scope
+    return scope if normal(expected) == normal(served) else None
 
 
 class ConversationBlocks(Mapping[str, Mapping[str, Any]]):
@@ -1294,22 +1336,77 @@ def _years_of(card: UnitCard, block: Mapping[str, Any]) -> tuple[int, int, list[
     return years.first, years.last, list(years.gaps)
 
 
+def _window_include(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
+    """The `include` of the window `card` reads, as `{"include": [...]}`, or
+    `{}` for none: its scope's window, which replaces the block's whole, else
+    the window its block's identity requests."""
+    window = (card.scope or {}).get("window")
+    if not isinstance(window, Mapping):
+        window = ((block.get("definition") or {}).get("identity") or {}).get("requested_window")
+    include = window.get("include") if isinstance(window, Mapping) else None
+    return {"include": list(include)} if isinstance(include, list) and include else {}
+
+
+def drawn_window(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The `get_data` window `card` reads over its block, with the `include`
+    of the window it reads (`_window_include`). A card showing one value per
+    series reads the one year it draws (`drawn_year`), whatever its data
+    holds and its scope or block requests, so the picker lists the places
+    with a value that year and a change of its places fetches it, which its
+    title keeps. Any other card reads its scope's window; `None` when the
+    scope names none, so the block's own applies."""
+    if card.single and card.drawn_year is not None:
+        year = card.drawn_year
+        return {
+            "kind": "range",
+            "start_year": year,
+            "end_year": year,
+            **_window_include(card, block),
+        }
+    window = (card.scope or {}).get("window")
+    return dict(window) if isinstance(window, Mapping) else None
+
+
 def effective_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
-    """The identity `card` reads: its block's, with the places and window its
-    scope names in place of the block's own (`_SCOPE_REPLACES`' members), as
-    the data API reads `get_data`'s scope over it. A card showing one value
-    per series whose scope names no window reads the year it draws
-    (`drawn_year`), the year a change of its places fetches."""
-    identity = dict((block.get("definition") or {}).get("identity") or {})
+    """The identity `card` reads, which the picker's search, the years read
+    for new places (`years_identity`) and a change's fetch all state: its
+    block's, with the places its scope names (each of the block's
+    `open_roles` on an axis they bind closed, as the data API closes it),
+    the window it draws (`drawn_window`), and the facets a change's fetch
+    binds (`bound_facets`), each bound by value, in place of the block's
+    own, as the data API reads `get_data`'s scope over it."""
+    own = (block.get("definition") or {}).get("identity") or {}
+    identity = dict(own)
     scoped = _scoped_entities(card)
     if scoped is not None:
         identity["entities"] = scoped
-    window = (card.scope or {}).get("window")
-    if isinstance(window, Mapping):
-        identity["requested_window"] = dict(window)
-    elif card.single and card.drawn_year is not None:
-        year = card.drawn_year
-        identity["requested_window"] = {"kind": "range", "start_year": year, "end_year": year}
+        identity.pop("open_roles", None)
+        if left := _open_roles_left_open(own, scoped):
+            identity["open_roles"] = left
+    window = drawn_window(card, block)
+    if window is not None:
+        identity["requested_window"] = window
+    facets = bound_facets(card, block)
+    if facets is not None:
+        identity["facets"] = {
+            axis: {"state": "value", "ref": binding["ref"]} for axis, binding in facets.items()
+        }
+    return identity
+
+
+def years_identity(card: UnitCard, block: Mapping[str, Any]) -> dict[str, Any]:
+    """The identity whose years Search states for the places `card`'s scope
+    names (`harness.unit_switch.scope_years`): `effective_identity`, over the
+    years its block requests with the `include` the card reads, since the
+    card offers every year its spec holds over those places, and not only
+    the ones it draws."""
+    identity = effective_identity(card, block)
+    own = ((block.get("definition") or {}).get("identity") or {}).get("requested_window")
+    if isinstance(own, Mapping):
+        window = {k: v for k, v in own.items() if k != "include"}
+        identity["requested_window"] = {**window, **_window_include(card, block)}
+    else:
+        identity.pop("requested_window", None)
     return identity
 
 
@@ -1663,7 +1760,7 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
     drawn = (first, last) if first is not None and last is not None else None
     change = pick.change
     if isinstance(change, WindowChange):
-        scope, words = _window_move(card, offer, change)
+        scope, words = _window_move(card, block, offer, change)
         if isinstance(scope, str):
             return scope, words
         return ChangeMove(
@@ -1693,7 +1790,7 @@ async def change_move(  # noqa: PLR0911 -- one refusal per way a change cannot a
 
 
 def _window_move(
-    card: UnitCard, offer: CardChanges, change: WindowChange
+    card: UnitCard, block: Mapping[str, Any], offer: CardChanges, change: WindowChange
 ) -> tuple[dict[str, Any], str] | tuple[str, str]:
     window = offer.window
     if window is None:
@@ -1711,11 +1808,14 @@ def _window_move(
     missing = set(window.missing_years or ())
     if all(year in missing for year in range(start, end + 1)):
         return "change_no_data", f"The data holds no figures from {start} to {end}."
-    held = (card.scope or {}).get("window") or {}
-    kept = {"include": held["include"]} if isinstance(held, Mapping) and "include" in held else {}
     scope = {
         **(card.scope or {}),
-        "window": {"kind": "range", "start_year": start, "end_year": end, **kept},
+        "window": {
+            "kind": "range",
+            "start_year": start,
+            "end_year": end,
+            **_window_include(card, block),
+        },
     }
     return scope, f"{start} to {end}"
 
@@ -1757,21 +1857,12 @@ def _places_move(
         **(card.scope or {}),
         "entities": {role: [f"dcid:{ref}" for ref in refs] for role, refs in entities.items()},
     }
-    window = offer.window
-    if window is not None and window.single:
-        # A card showing one value per series draws the latest year its
-        # frame holds, so the new places are fetched at the year it shows
-        # and its title keeps it. A place with none there holds no figures.
-        held = scope.get("window") or {}
-        include = (
-            {"include": held["include"]} if isinstance(held, Mapping) and "include" in held else {}
-        )
-        scope["window"] = {
-            "kind": "range",
-            "start_year": window.start_year,
-            "end_year": window.start_year,
-            **include,
-        }
+    # The window the picker listed the places over, so a card showing one
+    # value per series fetches the year its title keeps. A place with none
+    # there holds no figures.
+    window = drawn_window(card, block)
+    if window is not None:
+        scope["window"] = window
     new = tuple(labels[ref] for ref in picked)
     return ChangeMove(
         component_id,

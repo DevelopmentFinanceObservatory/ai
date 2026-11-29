@@ -79,6 +79,7 @@ from harness.card_unit import (
     unit_card,
     unit_pattern,
     unlike_series,
+    years_identity,
 )
 from harness.conversation import current_conversation_id, current_conversation_key
 from harness.graph.state import ORCHESTRATOR_SEARCHES_KEY, store_search
@@ -1211,8 +1212,9 @@ async def _with_years(
     """`card` with the years its spec holds over the places its scope names,
     read from Search (`harness.unit_switch.scope_years`) when its scope names
     other places than the spec's block and the card holds none for them: one
-    Search read, made only after a change that leaves the card on other
-    places than its block's. A read that fails leaves the card with no years,
+    Search read of the card's spec over those places, with the facets and
+    `include` its fetch binds (`harness.card_unit.years_identity`), made only
+    after a change that leaves the card on other places than its block's. A read that fails leaves the card with no years,
     and it offers none (`harness.card_unit.card_changes`)."""
     block = read.specs.get(read.spec_id) or stored_block(
         conversation.turn_specs, conversation.turns, read.spec_id
@@ -1230,7 +1232,7 @@ async def _with_years(
         == {r: sorted(v) for r, v in entities.items()}
     ):
         return card
-    years = await scope_years(surface, block=block, entities=entities)
+    years = await scope_years(surface, identity=years_identity(card, block))
     if years is None:
         return replace(card, years=None)
     first, last, gaps = years

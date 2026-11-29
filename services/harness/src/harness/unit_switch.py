@@ -15,7 +15,8 @@ it is the identity of the block the part was read from.
 A Search refusal comes back as a `UnitRefused` value.
 
 `scope_years` reads, the same way, the years a spec holds over other places
-than its Search block names, which a card whose places changed offers.
+than its Search block names, with the facets and window the card reads,
+which a card whose places changed offers.
 """
 
 from __future__ import annotations
@@ -156,18 +157,15 @@ def _bound(identity: Mapping[str, Any], facets: Mapping[str, str]) -> dict[str, 
 
 
 async def scope_years(
-    surface: ToolSurface, *, block: Mapping[str, Any], entities: Mapping[str, list[str]]
+    surface: ToolSurface, *, identity: Mapping[str, Any]
 ) -> tuple[int, int, tuple[int, ...]] | None:
-    """The first and last year the spec of `block` holds data over the places
-    `entities` names, by role, and the years between with none, as Search
-    states them for the block's identity with those places
-    (`resolve_definition`, read as `harness.card_unit.years_held` reads a
-    block): one Search read. `None` when Search refuses, or states no years."""
-    definition = block.get("definition")
-    identity = definition.get("identity") if isinstance(definition, Mapping) else None
-    if not isinstance(identity, Mapping):
-        return None
-    scoped = {**identity, "entities": {role: list(refs) for role, refs in entities.items()}}
+    """The first and last year Search holds data for `identity`, a card's
+    spec over the places, facets and window its scope reads
+    (`harness.card_unit.years_identity`), and the years between with none,
+    as Search states them (`resolve_definition`, read as
+    `harness.card_unit.years_held` reads a block): one Search read. `None`
+    when Search refuses, or states no years."""
+    scoped = dict(identity)
     try:
         part = await resolve_definition(
             surface, spec_id=spec_id_for(canonicalize(scoped)), identity=scoped
