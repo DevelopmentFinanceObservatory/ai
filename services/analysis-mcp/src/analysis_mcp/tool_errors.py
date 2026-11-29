@@ -231,19 +231,8 @@ from common.place_type import (
     levels_of,
     whole_column,
 )
-from common.refusal import SERVICE_FAILURE, internal_error_message, refusal_meta, refusal_text
+from common.refusal import SERVICE_FAILURE, RetryMode, internal_error_message, refusal_result
 from fastmcp.tools import ToolResult
-
-
-class RetryMode(StrEnum):
-    """How a caller should react to a `ToolRefusal`, distinct from the code that caused it."""
-
-    CORRECT_AND_RETRY = "correct_and_retry"
-    RETRY_AFTER_DELAY = "retry_after_delay"
-    DO_NOT_RETRY = "do_not_retry"
-    # The data the call read changed upstream: find it again, then retry. Only a
-    # runner refusal takes it (`runner_client._FIXED_MODES`).
-    REFRESH_THEN_RETRY = "refresh_then_retry"
 
 
 class ToolErrorCode(StrEnum):
@@ -929,28 +918,21 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
     `structured_content` also carries `upstream_code` when set, and `meta` is
     `common.refusal.refusal_meta` of `code` and `upstream_code`.
     """
-    return ToolResult(
-        content=refusal_text(
-            message=refusal.message,
-            code=str(refusal.code),
-            retry_mode=refusal.retry_mode.value,
-            fix=refusal.fix,
-            retry_after_s=refusal.retry_after_s,
-            preamble=preamble,
+    return refusal_result(
+        code=str(refusal.code),
+        retry_mode=refusal.retry_mode,
+        # `refusal.message` itself, not just `content`: a caller that
+        # reads `structured_content` alone (`executor.classify.
+        # parse_tool_failure`, reading the raw MCP payload rather than
+        # this module's own `content` text) needs the same prose a
+        # human reader of `content` gets, preamble aside.
+        message=refusal.message,
+        fix=refusal.fix,
+        retry_after_s=refusal.retry_after_s,
+        upstream_code=refusal.upstream_code,
+        preamble=preamble,
+        structured_extra=(
+            ({} if refusal.retry_after_s is None else {"retry_after_s": refusal.retry_after_s})
+            | ({} if refusal.upstream_code is None else {"upstream_code": refusal.upstream_code})
         ),
-        structured_content={
-            "code": str(refusal.code),
-            "retry_mode": refusal.retry_mode.value,
-            # `refusal.message` itself, not just `content`: a caller that
-            # reads `structured_content` alone (`executor.classify.
-            # parse_tool_failure`, reading the raw MCP payload rather than
-            # this module's own `content` text) needs the same prose a
-            # human reader of `content` gets, preamble aside.
-            "message": refusal.message,
-            "fix": refusal.fix,
-        }
-        | ({} if refusal.retry_after_s is None else {"retry_after_s": refusal.retry_after_s})
-        | ({} if refusal.upstream_code is None else {"upstream_code": refusal.upstream_code}),
-        meta=refusal_meta(code=str(refusal.code), upstream_code=refusal.upstream_code),
-        is_error=True,
     )

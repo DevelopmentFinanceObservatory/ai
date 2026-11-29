@@ -412,33 +412,6 @@ class Manifest(BaseModel):
         return self
 
 
-_MAX_RENDERED_VALIDATION_ERRORS = 5
-
-
-def render_validation_errors(exc: ValidationError) -> str:
-    """Render `exc`'s errors as `location: message` pairs, without the raw input they failed on.
-
-    `str(exc)` embeds pydantic-core's `input_value` for each failing field. For an
-    `ArtifactEntry`, that's the artifact's raw, un-stripped dict -- `extra="ignore"`
-    only drops its `url` on a successful build, so a validation failure on the
-    same field would otherwise render that link straight into a refusal detail.
-    `include_url=False` refers to pydantic's own per-error docs link
-    (errors.pydantic.dev/...), not the artifact link; paired with `include_input=False`,
-    neither the docs link nor the raw input value is rendered. Capped at
-    `_MAX_RENDERED_VALIDATION_ERRORS` so a payload with many failing fields can't blow
-    up the refusal string.
-    """
-    errors = exc.errors(include_url=False, include_input=False)
-    rendered = [
-        f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
-        for error in errors[:_MAX_RENDERED_VALIDATION_ERRORS]
-    ]
-    omitted = len(errors) - len(rendered)
-    if omitted > 0:
-        rendered.append(f"... and {omitted} more")
-    return "; ".join(rendered)
-
-
 def strip_manifest(payload: Mapping[str, Any]) -> Manifest:
     """Validate a raw mint-route response into a URL-free `Manifest`.
 
