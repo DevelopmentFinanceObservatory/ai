@@ -95,20 +95,21 @@ async def compare(
 ) -> ToolResult:
     """Subtract or add two slices, period by period, over the periods both report.
 
-    Each side is `frame_ref` (or `right_frame_ref`) narrowed by an `entity`
-    binding down to one row per `time_period`. `operation` picks the form:
-    `difference` (the default) gives `delta`, `right - left`, at each period;
-    `sum` adds the two sides. A period only one side reports is left out,
-    never counted as zero; the digest names those periods and each side's
-    coverage. Periods with no overlap refuse (`comparison_periods_disjoint`),
-    naming each side's own available periods. A sum needs both sides in the
-    same unit (`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`);
-    differing provenance or measurement method is a warning, and the result
-    leaves that facet unbound. The result is one series under its own
-    stat_var. With `on`, the result holds one series per paired member, a
-    member one side lacks is left out and named, and no pair refuses
-    (`compare_no_key_matched`; `sum_of_no_key_matched` for a sum). Use `join`
-    to set two variables side by side for one entity.
+    With `on`, the result holds one series per paired member; without it,
+    each side is `frame_ref` (or `right_frame_ref`) narrowed by an `entity`
+    binding down to one row per `time_period`, and the result is one series.
+    `operation` picks the form: `difference` (the default) gives `delta`,
+    `right - left`, at each period; `sum` adds the two sides. A period only
+    one side reports is left out, never counted as zero; the digest names
+    those periods and each side's coverage. Periods with no overlap refuse
+    (`comparison_periods_disjoint`), naming each side's own available
+    periods. A sum needs both sides in the same unit
+    (`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`); differing
+    provenance or measurement method is a warning, and the result leaves
+    that facet unbound. A member one side lacks is left out and named, and a
+    pairing in which no member matches refuses (`compare_no_key_matched`;
+    `sum_of_no_key_matched` for a sum). Use `join` to set two variables side
+    by side for one entity.
 
     Args:
         frame_ref: The left side's frame_ref.

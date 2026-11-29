@@ -34,6 +34,7 @@ from typing import Any, Literal, NamedTuple
 from dfo_analysis_engine.place_type import type_column
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.rolling import (
+    PairingKeysUnstatedError,
     PopulationEmptyError,
     PopulationLevelColumnMissingError,
 )
@@ -2628,6 +2629,23 @@ class _Build:
                 f"a period of this plan follows the newest data, and {exc}",
                 operation_id=retrieve.id,
                 requirement_id=retrieve.requirement_id,
+            )
+            return None
+        except PairingKeysUnstatedError as exc:
+            # The compiler names the verb of every step it writes, so this is its own
+            # fault too. It names no retrieval, so the issue names the first rolling step.
+            logger.error("the compiled rolling steps state no pairing keys: %s", exc)
+            rolling = next(
+                self.operations[op_id]
+                for op_id in self.order
+                if ROLLING_PARAMETER in written[op_id][0]
+            )
+            self._issue(
+                CompileIssueCode.ROLLING_POPULATION_UNUSABLE,
+                "a period of this plan follows the newest data, and the compiler wrote "
+                "a pairing whose keys its population cannot state",
+                operation_id=rolling.id,
+                requirement_id=rolling.requirement_id,
             )
             return None
         except AnalysisRefused as exc:

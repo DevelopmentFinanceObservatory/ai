@@ -43,7 +43,7 @@ from compiler.surface import McpSurface, ToolSchema
 from data_mcp.server import mcp as data_mcp
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
-from dfo_analysis_engine.rolling import anchor_populations
+from dfo_analysis_engine.rolling import PairingKeysUnstatedError, anchor_populations
 from planner.operations import (
     AggregateOperation,
     CompareOperation,
@@ -1066,6 +1066,36 @@ def test_a_walk_the_engine_refuses_leaves_no_population(
     assert result.workflow is None
 
 
+def test_a_pairing_that_states_no_keys_leaves_no_population(
+    build: Compile,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    wide_source: SourceFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A pairing the engine cannot key is reported on the plan's first rolling step
+    as a population the compiler cannot state, and compiles no workflow."""
+
+    def unstated(*args: Any, **kwargs: Any) -> Any:
+        del args, kwargs
+        raise PairingKeysUnstatedError
+
+    monkeypatch.setattr(compiler_rolling, "anchor_populations", unstated)
+    newest_req, newest = _newest_year_pair()
+
+    result = build(
+        [requirement(period_end_open=True), newest_req],
+        [_retrieve(), newest],
+        terminal=["newest"],
+        decisions=[decision()],
+        discovered={"annual_debt_service": wide_source()},
+    )
+
+    assert _codes(result) == [CompileIssueCode.ROLLING_POPULATION_UNUSABLE]
+    assert result.issues[0].operation_id == "newest"
+    assert result.workflow is None
+
+
 def test_rolling_steps_carrying_different_populations_are_a_fault(
     build: Compile, decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
@@ -1485,3 +1515,16 @@ def test_a_rolling_step_over_a_pairing_keys_it_as_the_tool_reads_on(
             }
         ]
     }
+
+
+@pytest.mark.parametrize(
+    "on", [["recipient", "recipient"], [{"a": "b"}]], ids=["repeated", "not-a-column"]
+)
+def test_a_pairing_on_a_repeated_or_non_column_is_refused_as_the_tool_refuses_it(
+    on: list[Any],
+) -> None:
+    """A list `on` is read by the tool's own rule (`analysis_mcp.op_spec`), so a
+    column named twice or a list item that is no column name is refused, not
+    collapsed into a key map or left to fail on an unhashable item."""
+    with pytest.raises(ValueError, match="on "):
+        compiler_rolling._op_spec("sum_of", {"on": on})
