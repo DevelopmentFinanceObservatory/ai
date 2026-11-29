@@ -45,7 +45,7 @@ from dfo_analysis_engine.artifact import Exclusion, Interval
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_frame_grammar import Frame
 from digest_corpus import quotient_of_result, share_of_result
-from digest_facts import computed, facts
+from digest_facts import computed, computed_json, facts
 from party_frames import (
     GROUP_TOTAL,
     OFFICIAL,
@@ -1366,16 +1366,19 @@ def test_every_cell_a_keyed_quotient_leaves_out_is_named_by_one_left_out_line() 
         "E": {"2020": 0.0},
         "F": {"2020": 2.0, "2021": 0.0},
     }
-    result = computed(
-        "quotient_of",
+    arguments: dict[str, Any] = {
+        "stat_var": "dcid:ops_" + "a" * 32,
+        "numerator_entity": {},
+        "denominator_entity": {},
+        "numerator_by": ["recipient"],
+        "denominator_by": {"recipient": "observationAbout"},
+    }
+    frames = (
         _keyed_frame("dcid:Aid", "recipient", numerator),
         _keyed_frame("dcid:Count_Person", "observationAbout", denominator),
-        stat_var="dcid:ops_" + "a" * 32,
-        numerator_entity={},
-        denominator_entity={},
-        numerator_by=["recipient"],
-        denominator_by={"recipient": "observationAbout"},
     )
+    result = computed("quotient_of", *frames, **arguments)
+    whole = computed_json("quotient_of", *frames, **arguments)
     lines = render_quotient_of_digest(
         result=result,
         op_spec_hash="ops_" + "a" * 32,
@@ -1397,22 +1400,24 @@ def test_every_cell_a_keyed_quotient_leaves_out_is_named_by_one_left_out_line() 
     def one_sided(by_key: tuple) -> set[tuple[str, str]]:
         return {(key[0][1], period) for key, periods in by_key for period in periods}
 
-    in_a_quotient = {(entry.key[0][1], entry.time_period) for entry in result.period_quotients}
+    in_a_quotient = {
+        (entry["key"][0][1], entry["time_period"]) for entry in whole["period_quotients"]
+    }
     dropped_keys = {
         key[0][1]
         for key in (
-            *result.unmatched_keys,
-            *result.keys_without_shared_period,
-            *result.keys_with_zero_denominator,
+            *whole["unmatched_keys"],
+            *whole["keys_without_shared_period"],
+            *whole["keys_with_zero_denominator"],
         )
     }
     assert dropped_keys == {"C", "D", "E"}
-    zero = {(cell.key[0][1], cell.time_period) for cell in result.zero_denominator_cells}
+    zero = {(cell["key"][0][1], cell["time_period"]) for cell in whole["zero_denominator_cells"]}
     # Each side's left-out cells are those of the dropped keys, the zero
     # cells and the one-sided cells the two lines above name, with no overlap.
     for offered, by_key in (
-        (cells(numerator), result.numerator_only_periods),
-        (cells(denominator), result.denominator_only_periods),
+        (cells(numerator), whole["numerator_only_periods"]),
+        (cells(denominator), whole["denominator_only_periods"]),
     ):
         of_dropped_keys = {cell for cell in offered if cell[0] in dropped_keys}
         accounted = [of_dropped_keys, zero - of_dropped_keys, one_sided(by_key)]

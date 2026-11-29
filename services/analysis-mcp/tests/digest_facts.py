@@ -88,13 +88,19 @@ def _record(key: str, verb: str, frames: tuple[Frame, ...], arguments: Mapping[s
     path.write_text(json.dumps(written, indent=1, sort_keys=True))
 
 
-def computed(verb: str, *frames: Frame, **arguments: Any) -> Any:
+def computed_json(verb: str, *frames: Frame, **arguments: Any) -> dict[str, Any]:
     """The facts dfo-apis' engine computes for `verb` over `frames` with
-    `arguments`, the keyword arguments of its `run_<verb>`."""
+    `arguments`, the keyword arguments of its `run_<verb>`, as JSON and whole: a
+    facts model holds only the entries a digest shows."""
     key = _key(verb, frames, arguments)
     recorded = json.loads(FACTS_PATH.read_text()) if FACTS_PATH.exists() else {}
     if key not in recorded:
         if os.environ.get("DIGEST_FACTS_RECORD"):
             _record(key, verb, frames, arguments)
         pytest.fail(f"no engine facts are recorded for {key}")
-    return _MODELS[verb].model_validate(recorded[key])
+    return recorded[key]
+
+
+def computed(verb: str, *frames: Frame, **arguments: Any) -> Any:
+    """`computed_json`'s facts, read into `verb`'s facts model."""
+    return _MODELS[verb].model_validate(computed_json(verb, *frames, **arguments))
