@@ -18,15 +18,17 @@ Every list is capped at `LIST_CAP` entries, following `data_mcp.digest`'s
 own discipline of bounding the model-facing text while the full result stays
 reachable, here by resolving the same `{spec_id, content_version}` pair as a
 downstream verb's `frame_ref`. `tests/test_digest_budget.py` catches a leak
-of that bound. The facts hold only the entries a digest shows, beside the
-count of each whole list (`summary.reduce_raw`), and a renderer reads
-those. A rank digest shows the head of each block of the caller-ordered
-ranks within the limit, since `ascending` states which end of the ranking
-the caller wants. Every other renderer lists its entries in an order the
-framework sets (canonical, chronological, or by grain), which says nothing
-about what the caller wants, so those show the entries of largest magnitude
-(`summary.capped`).
-Each renderer's `_truncation_note` call names which rule it used.
+of that bound. The facts hold only the entries the bounded summary shows,
+each list a `summary.Bounded` beside the count of the whole list, and a
+renderer reads those and states the counts. A rank digest shows the head of
+each block of the caller-ordered ranks within the limit, since `ascending`
+states which end of the ranking the caller wants. Every other renderer lists
+its entries in an order the framework sets (canonical, chronological, or by
+grain), which says nothing about what the caller wants, so those show the
+entries of largest magnitude, as the shared rule picks them.
+Each renderer's `_truncation_note` call names which rule it used. A list with
+one entry per period shows its first and its latest periods, and a digest
+names the periods it leaves out by their count.
 """
 
 from __future__ import annotations
@@ -49,6 +51,7 @@ from analysis_mcp.summary import (
     NAMED_CAP,
     AggregateFacts,
     BlockRanks,
+    Bounded,
     CompareFacts,
     EntityGrowth,
     EntityRank,
@@ -58,8 +61,8 @@ from analysis_mcp.summary import (
     GrowthFacts,
     JoinFacts,
     KeyPairs,
-    KeyPeriods,
     MatchedKey,
+    OneSidedPair,
     PairedCell,
     PairedFacts,
     PeriodComparison,
@@ -250,8 +253,8 @@ def _two_sided_pooled_lines(
     """The private-party lines of a two-input verb's sums. A denominator that pools a role the
     numerator is keyed by ("each donor's share") divides by the sum of the listed parties, and
     says so, whether or not private parties are among them."""
-    lines = _private_lines(result.numerator_pooled, subject="The numerator sum")
-    listed = [entry for entry in result.denominator_pooled if entry.role in keyed_roles]
+    lines = _private_lines(result.numerator_pooled.shown, subject="The numerator sum")
+    listed = [entry for entry in result.denominator_pooled.shown if entry.role in keyed_roles]
     for entry in listed:
         text = f"Shares of the sum of the {_pool_text(entry, qualifier='listed ')}"
         if entry.private_count:
@@ -259,7 +262,7 @@ def _two_sided_pooled_lines(
         lines.append(f"{text}.")
     lines.extend(
         _private_lines(
-            [entry for entry in result.denominator_pooled if entry not in listed],
+            [entry for entry in result.denominator_pooled.shown if entry not in listed],
             subject="The denominator sum",
         )
     )
@@ -410,7 +413,7 @@ def _time_line(time: Time | None, *, per_item_note: str = "") -> str | None:
 
 
 def _rank_time_line(
-    time: Time | None, *, per_period: bool, periods_in_window: Sequence[str]
+    time: Time | None, *, per_period: bool, periods_in_window: Bounded[str]
 ) -> str | None:
     """`time: rows are labelled {label}; real periods span {start} to
     {end}...` for an `Interval`, where `{label}` is the one `time_period`
@@ -419,22 +422,28 @@ def _rank_time_line(
     absent `time`.
 
     `per_period=True` states which periods were ranked instead, since each
-    row carries the period it was ranked in. `None` when `periods_in_window`
+    row carries the period it was ranked in: each of them, or, when the list is
+    cut, how many and the first and the latest. `None` when `periods_in_window`
     is empty, which a real call never has but a hand-built `RankFacts` in a
     test may.
     """
-    if not periods_in_window:
+    shown = periods_in_window.shown
+    if not shown:
         return None
     if per_period:
+        ranked = (
+            ", ".join(shown)
+            if periods_in_window.complete
+            else f"{periods_in_window.count:,}, {shown[0]} to {shown[-1]}"
+        )
         return (
-            "time: each row's time_period is the period it was ranked in; "
-            f"periods ranked: {', '.join(periods_in_window)}"
+            f"time: each row's time_period is the period it was ranked in; periods ranked: {ranked}"
         )
     if not isinstance(time, Interval):
         return None
+    # The first and the latest period bound the label however the list is cut.
     text = (
-        f"time: rows are labelled {span_label(periods_in_window)}; "
-        f"real periods span {time.start} to {time.end}"
+        f"time: rows are labelled {span_label(shown)}; real periods span {time.start} to {time.end}"
     )
     return text + _absent_clause(time)
 
@@ -552,18 +561,17 @@ def render_aggregate_digest(
     if result.period_label is not None:
         header += f"; every row's time_period is {result.period_label}"
 
-    # The facts hold the groups of largest magnitude (`summary.reduce_raw`), in
+    # The facts hold the groups of largest magnitude, in
     # the group_key's canonical sort, which the caller did not choose (see this
     # module's docstring). When `group_by` names `time_period`, the group key is
     # the time axis, so the shown years can be a scattered subset of a
     # contiguous run, and a model scanning them reads a gapped chronology as
     # contiguous.
-    shown = result.group_summaries
+    shown = result.group_summaries.shown
+    count = result.group_summaries.count
     group_lines = [_group_line(summary, period_label=result.period_label) for summary in shown]
-    groups_block = "\n".join([f"{result.group_summary_count} group(s):", *group_lines])
-    groups_block += _truncation_note(
-        shown, result.group_summary_count, selection=_MAGNITUDE_SELECTION
-    )
+    groups_block = "\n".join([f"{count} group(s):", *group_lines])
+    groups_block += _truncation_note(shown, count, selection=_MAGNITUDE_SELECTION)
 
     unit_line = f"unit: {_unit_text(result.resolved_unit)}"
     coverage_line = (
@@ -574,7 +582,7 @@ def render_aggregate_digest(
 
     sections = [header, groups_block, unit_line, coverage_line]
     if aggregation == "sum":
-        sections.extend(_private_lines(result.pooled_parties, subject="This sum"))
+        sections.extend(_private_lines(result.pooled_parties.shown, subject="This sum"))
 
     if result.warnings:
         sections.append(
@@ -672,12 +680,11 @@ def render_growth_digest(
     header = f"growth: {window_start}..{window_end}, entity_by {entity_by_text}"
 
     ordinal = bool(derived and derived.get("ordinal"))
-    shown = result.entity_growths
+    shown = result.entity_growths.shown
+    count = result.entity_growths.count
     lines = [_growth_line(growth, change=result.change, ordinal=ordinal) for growth in shown]
-    entities_block = "\n".join([f"{result.entity_growth_count} entit(y/ies):", *lines])
-    entities_block += _truncation_note(
-        shown, result.entity_growth_count, selection=_MAGNITUDE_SELECTION
-    )
+    entities_block = "\n".join([f"{count} entit(y/ies):", *lines])
+    entities_block += _truncation_note(shown, count, selection=_MAGNITUDE_SELECTION)
 
     if ordinal:
         unit_line = "unit: absolute change (places)"
@@ -797,20 +804,19 @@ def render_compare_digest(
     states) into the digest text a successful `compare` tool call returns. The label line
     names the result's StatVar by what it subtracts (`_difference_label`)."""
     header = (
-        f"compare: {len(result.intersected_periods)} intersected period(s) "
-        f"(left offered {len(result.left_periods)}, right offered {len(result.right_periods)})"
+        f"compare: {result.intersected_periods.count} intersected period(s) "
+        f"(left offered {result.left_periods.count}, right offered {result.right_periods.count})"
     )
     label_line = f"stat_var {result.stat_var}: {_difference_label(result)}"
 
-    # The facts hold the periods of largest delta (`summary.reduce_raw`), in
-    # chronological order. The periods of smallest delta are left out, and they
-    # are often the direct answer to "in which years did these two match?"
-    shown = result.period_comparisons
+    # The facts hold the periods of largest delta, in chronological order. The
+    # periods of smallest delta are left out, and they are often the direct answer
+    # to "in which years did these two match?"
+    shown = result.period_comparisons.shown
+    count = result.period_comparisons.count
     lines = [_comparison_line(comparison) for comparison in shown]
-    comparisons_block = "\n".join([f"{result.period_comparison_count} compared period(s):", *lines])
-    comparisons_block += _truncation_note(
-        shown, result.period_comparison_count, selection=_MAGNITUDE_SELECTION
-    )
+    comparisons_block = "\n".join([f"{count} compared period(s):", *lines])
+    comparisons_block += _truncation_note(shown, count, selection=_MAGNITUDE_SELECTION)
 
     coverage_line = (
         f"period overlap: left {result.left_coverage_fraction:.1%}, "
@@ -853,11 +859,11 @@ def _sum_line(entry: PeriodSum) -> str:
 def _left_out_block(result: SumOfFacts) -> str:
     """Each period the sum leaves out, the one side reporting it, named by its
     StatVar, and that side's value there, capped at `LIST_CAP` in period order."""
-    count = result.left_out_count
+    count = result.left_out.count
     if not count:
         return "left out of the sum: none; both sides report every period"
     measured = {"left": result.left_stat_vars, "right": result.right_stat_vars}
-    shown = result.left_out
+    shown = result.left_out.shown
     lines = [
         f"  {entry.time_period}: not in the sum; only the {entry.side} side "
         f"({_side_refs(measured[entry.side])}) reports it: {_format_number(entry.value)}"
@@ -869,17 +875,19 @@ def _left_out_block(result: SumOfFacts) -> str:
     return block
 
 
-def _side_refs(refs: Sequence[str]) -> str:
+def _side_refs(refs: Bounded[str]) -> str:
     """A side's first StatVar ref, and how many more it measured."""
-    if not refs:
+    if not refs.shown:
         return "no StatVar"
-    more = f" and {len(refs) - 1} more" if len(refs) > 1 else ""
-    return f"{truncate_value(refs[0])}{more}"
+    more = f" and {refs.count - 1} more" if refs.count > 1 else ""
+    return f"{truncate_value(refs.shown[0])}{more}"
 
 
-def _period_range_text(periods: Sequence[str]) -> str:
-    """`first to last` of sorted `periods`, or the one period alone."""
-    return periods[0] if len(periods) == 1 else f"{periods[0]} to {periods[-1]}"
+def _period_range_text(periods: Bounded[str]) -> str:
+    """`first to last` of sorted `periods`, or the one period alone. A list of periods
+    shows its first and its latest however it is cut."""
+    shown = periods.shown
+    return shown[0] if periods.count == 1 else f"{shown[0]} to {shown[-1]}"
 
 
 def render_sum_of_digest(
@@ -900,21 +908,20 @@ def render_sum_of_digest(
     the digest's start still has it. The coverage line states the summed
     span and each side's offered span and coverage."""
     header = (
-        f"{heading}: {len(result.intersected_periods)} period(s) both sides report "
-        f"(left offered {len(result.left_periods)}, right offered {len(result.right_periods)})"
+        f"{heading}: {result.intersected_periods.count} period(s) both sides report "
+        f"(left offered {result.left_periods.count}, right offered {result.right_periods.count})"
     )
     label_line = (
         f"stat_var {result.stat_var}: sum of {_side_refs(result.left_stat_vars)} and "
         f"{_side_refs(result.right_stat_vars)}"
     )
 
-    # The facts hold the periods of largest sum (`summary.reduce_raw`), in
-    # chronological order, as `render_compare_digest`'s do.
-    shown = result.period_sums
-    sums_block = "\n".join(
-        [f"{result.period_sum_count} summed period(s):", *(_sum_line(entry) for entry in shown)]
-    )
-    sums_block += _truncation_note(shown, result.period_sum_count, selection=_MAGNITUDE_SELECTION)
+    # The facts hold the periods of largest sum, in chronological order, as
+    # `render_compare_digest`'s do.
+    shown = result.period_sums.shown
+    count = result.period_sums.count
+    sums_block = "\n".join([f"{count} summed period(s):", *(_sum_line(entry) for entry in shown)])
+    sums_block += _truncation_note(shown, count, selection=_MAGNITUDE_SELECTION)
 
     coverage_line = (
         f"sum over {_period_range_text(result.intersected_periods)}, the periods both sides "
@@ -985,14 +992,15 @@ def _partitioned_rank_block(
             f"({len(group)} of {partition.count} shown):"
         )
         lines.extend("  " + _rank_line(rank, private=private, within=within) for rank in group)
-    if block.omitted_partition_count:
+    omitted = block.omitted_partitions
+    if omitted.count:
         named = "; ".join(
             f"{_key_text(partition.key, private=private)} ({partition.count} ranked)"
-            for partition in block.omitted_partitions
+            for partition in omitted.shown
         )
-        more_count = block.omitted_partition_count - len(block.omitted_partitions)
+        more_count = omitted.count - len(omitted.shown)
         more = f"; and {more_count} more" if more_count > 0 else ""
-        lines.append(f"  ... {block.omitted_partition_count} partitions not shown: {named}{more}.")
+        lines.append(f"  ... {omitted.count} partitions not shown: {named}{more}.")
     if len(ranks) < block.count:
         lines.append(
             "  ... the result frame holds every entry; read it by the frame reference below."
@@ -1025,9 +1033,10 @@ def _rank_blocks(
     private: frozenset[tuple[str, str]],
     partition_by: Sequence[str],
 ) -> str:
-    """Every block of `result`, each beside its shown ranks (`summary.ranks_by_block`):
-    one ranking, or one per period, each capped and truncation-noted alike, under its
-    period's heading."""
+    """Every shown block of `result`, each beside its shown ranks
+    (`summary.ranks_by_block`): one ranking, or one per period, each capped and
+    truncation-noted alike, under its period's heading. Ranked per period over more
+    periods than the summary shows, a last line counts the periods left out."""
     if not result.per_period:
         block, ranks = blocks[0]
         return _rank_block(ranks, block, private=private, partition_by=partition_by)
@@ -1039,6 +1048,13 @@ def _rank_blocks(
     for block, ranks in blocks:
         text = _rank_block(ranks, block, private=private, partition_by=partition_by)
         texts.append(f"{block.time_period}:\n  " + text.replace("\n", "\n  "))
+    shown_blocks = result.rank_blocks
+    if not shown_blocks.complete:
+        texts.append(
+            f"... {shown_blocks.count - len(shown_blocks.shown):,} more periods not shown "
+            f"(kept the first and the latest {shown_blocks.cap - 1}); the frame holds every "
+            "period's ranks"
+        )
     return "\n".join(texts)
 
 
@@ -1072,7 +1088,7 @@ def render_rank_digest(
         ValueError: `result`'s blocks do not fit a call ranked within `partition_by`.
     """
     blocks = ranks_by_block(result)
-    check_rank_blocks(blocks, partition_by=partition_by)
+    check_rank_blocks(blocks, partition_by=partition_by, list_cap=result.caps.list_cap)
     reduction_text = result.aggregation if result.aggregation is not None else "(raw value)"
     if result.window_start is None:
         window_text = "(no window)"
@@ -1092,14 +1108,14 @@ def render_rank_digest(
         counted = "rows" if result.per_period else "entities"
         header += (
             f", limit {result.limit}{scope} (kept {result.kept_rank_count} of "
-            f"{result.entity_rank_count} ranked {counted})"
+            f"{result.entity_ranks.count} ranked {counted})"
         )
 
     # Each block shows the head of its ranks. The ranks within the limit come in
     # the order the caller asked for (`ascending`, or its default) within each
     # period, so the head is what a caller asking for "the 20 lowest" or "the 20
-    # highest" wants. The largest magnitudes (`summary.capped`) would show the
-    # far end of the ranking from rank 1.
+    # highest" wants. The largest magnitudes would show the far end of the
+    # ranking from rank 1.
     private = frozenset(result.private_parties)
     ranks_block = _rank_blocks(result, blocks, private=private, partition_by=partition_by)
 
@@ -1153,12 +1169,31 @@ def _first_latest_text(first: PeriodShare, latest: PeriodShare, *, count: int) -
     )
 
 
-def _key_share_block(key: tuple[tuple[str, str], ...], shares: Sequence[PeriodShare]) -> str:
+def _key_share_block(
+    key: tuple[tuple[str, str], ...], shares: Sequence[PeriodShare], *, count: int
+) -> str:
+    """One key's shares under a heading stating its first and latest share. A key with
+    more than the `count` shares shown states how many it has, and its largest share,
+    which the summary keeps beside its first and its latest and which can fall in a
+    period no other shown share is near."""
     key_text = _key_text(key)
     lines = [_share_line(share) for share in shares]
-    first_latest = _first_latest_text(shares[0], shares[-1], count=len(shares))
-    heading = f"{key_text} [{len(shares)} period(s)], {first_latest}:"
-    return "\n".join([heading, *lines])
+    if count == len(shares):
+        first_latest = _first_latest_text(shares[0], shares[-1], count=len(shares))
+        return "\n".join([f"{key_text} [{len(shares)} period(s)], {first_latest}:", *lines])
+    # `max` keeps the earliest of equal shares, as the summary's rule picks it.
+    largest = max(shares, key=lambda share: abs(share.percent))
+    heading = (
+        f"{key_text} [{count:,} period(s), {len(shares)} shown], "
+        f"first {shares[0].time_period}: {_percent_text(shares[0])}; "
+        f"largest {largest.time_period}: {_percent_text(largest)}; "
+        f"latest {shares[-1].time_period}: {_percent_text(shares[-1])}:"
+    )
+    note = (
+        f"  ... {count - len(shares):,} more periods not shown (kept the first, the largest "
+        "and the latest); the frame holds every period's shares"
+    )
+    return "\n".join([heading, *lines, note])
 
 
 def render_share_of_digest(
@@ -1187,40 +1222,36 @@ def render_share_of_digest(
     selection rule every other renderer's own grouped list uses.
     """
     unit_text = _unit_text(PERCENT_UNIT)
-    keyed = any(share.key for share in result.period_shares)
+    shares = result.period_shares
+    keyed = any(share.key for share in shares.shown)
     lead: list[str] = []
     if keyed:
         grouped: dict[tuple[tuple[str, str], ...], list[PeriodShare]] = {}
-        for share in result.period_shares:
+        for share in shares.shown:
             grouped.setdefault(share.key, []).append(share)
+        counts = {entry.key: entry.count for entry in result.key_share_counts}
         header = (
-            f"share_of: {result.key_count} key(s), {result.period_share_count} matched "
+            f"share_of: {result.key_count} key(s), {shares.count} matched "
             f"(key, period) pair(s), in per cent ({unit_text})"
         )
-        shares_block = "\n\n".join(_key_share_block(key, shares) for key, shares in grouped.items())
+        shares_block = "\n\n".join(
+            _key_share_block(key, held, count=counts[key]) for key, held in grouped.items()
+        )
         shares_block += _truncation_note(
             list(grouped), result.key_count, selection=_MAGNITUDE_SELECTION
         )
     else:
-        header = (
-            f"share_of: {result.period_share_count} matched period(s), in per cent ({unit_text})"
-        )
+        header = f"share_of: {shares.count} matched period(s), in per cent ({unit_text})"
         if result.first_share is not None and result.latest_share is not None:
             lead.append(
-                _first_latest_text(
-                    result.first_share, result.latest_share, count=result.period_share_count
-                )
+                _first_latest_text(result.first_share, result.latest_share, count=shares.count)
             )
-        # The facts hold the largest shares (`summary.reduce_raw`), in
-        # chronological order. The periods of smallest share are left out, and
-        # they are often the direct answer to "in which periods was this share
-        # near zero?"
-        shown = result.period_shares
-        lines = [_share_line(share) for share in shown]
-        shares_block = "\n".join([f"{result.period_share_count} period share(s):", *lines])
-        shares_block += _truncation_note(
-            shown, result.period_share_count, selection=_MAGNITUDE_SELECTION
-        )
+        # The facts hold the largest shares, in chronological order. The periods of
+        # smallest share are left out, and they are often the direct answer to "in
+        # which periods was this share near zero?"
+        lines = [_share_line(share) for share in shares.shown]
+        shares_block = "\n".join([f"{shares.count} period share(s):", *lines])
+        shares_block += _truncation_note(shares.shown, shares.count, selection=_MAGNITUDE_SELECTION)
 
     label_line = (
         f"stat_var {result.stat_var}: "
@@ -1238,17 +1269,13 @@ def render_share_of_digest(
         label_line,
         *_two_sided_pooled_lines(
             result,
-            keyed_roles=frozenset(role for share in result.period_shares for role, _ in share.key),
+            keyed_roles=frozenset(role for share in shares.shown for role, _ in share.key),
         ),
         *_periods_left_out_lines(result),
         *_dropped_keys_lines(
             (
-                (_NO_DENOMINATOR_MATCH, result.unmatched_keys, result.unmatched_key_count),
-                (
-                    _NO_SHARED_PERIOD,
-                    result.keys_without_shared_period,
-                    result.key_without_shared_period_count,
-                ),
+                (_NO_DENOMINATOR_MATCH, result.unmatched_keys),
+                (_NO_SHARED_PERIOD, result.keys_without_shared_period),
             )
         ),
         shares_block,
@@ -1319,34 +1346,24 @@ def _periods_left_out_lines(result: QuotientOfFacts | ShareOfFacts) -> list[str]
     no key, and one for the (key, period) pairs one side alone reports under
     a key that has rows, when there are any. A key's one-sided period goes
     to the pairs line when the other side reports that period under another
-    key, and to the periods line otherwise, so each is named once: the facts
-    hold only the one-sided periods the other side reports."""
-    lines = []
+    key, and to the periods line otherwise, so each is named once. The summary
+    states both (`numerator_unmatched_periods`, `numerator_only_periods` and the
+    denominator's), so no line is worked out from period lists that may be cut."""
     sides = (
-        (
-            "numerator",
-            result.numerator_periods,
-            result.numerator_only_periods,
-            result.numerator_only_key_count,
-        ),
-        (
-            "denominator",
-            result.denominator_periods,
-            result.denominator_only_periods,
-            result.denominator_only_key_count,
-        ),
+        ("numerator", result.numerator_unmatched_periods, result.numerator_only_periods),
+        ("denominator", result.denominator_unmatched_periods, result.denominator_only_periods),
     )
-    one_sided = []
-    one_sided_pairs = []
-    for (side, own, pairs, count), (_, other, _, _) in zip(sides, reversed(sides), strict=True):
-        other_reports = set(other)
-        unmatched = [period for period in own if period not in other_reports]
-        if unmatched:
-            one_sided.append(f"only the {side} reports {_named(unmatched)}")
-        if count:
-            one_sided_pairs.append(
-                f"only the {side} reports {_named(pairs, _pair_text, total=count)}"
-            )
+    one_sided = [
+        f"only the {side} reports {_named(periods.shown, total=periods.count)}"
+        for side, periods, _ in sides
+        if periods.count
+    ]
+    one_sided_pairs = [
+        f"only the {side} reports {_named(pairs.shown, _pair_text, total=pairs.count)}"
+        for side, _, pairs in sides
+        if pairs.count
+    ]
+    lines = []
     if one_sided:
         lines.append(f"periods left out: {'; '.join(one_sided)}")
     if one_sided_pairs:
@@ -1354,10 +1371,11 @@ def _periods_left_out_lines(result: QuotientOfFacts | ShareOfFacts) -> list[str]
     return lines
 
 
-def _pair_text(pair: tuple[KeyPairs, Sequence[str]]) -> str:
-    """A key and the periods one side alone reports under it."""
-    key, periods = pair
-    return f"{_key_text(key)} {_period_range_text(periods)} ({len(periods)})"
+def _pair_text(pair: OneSidedPair) -> str:
+    """A key and the periods one side alone reports under it: the first and the last,
+    or the one alone, and how many."""
+    span = pair.first if pair.period_count == 1 else f"{pair.first} to {pair.last}"
+    return f"{_key_text(pair.key)} {span} ({pair.period_count})"
 
 
 def _coverage_line(result: QuotientOfFacts | ShareOfFacts, *, keyed: bool) -> str:
@@ -1374,14 +1392,13 @@ def _coverage_line(result: QuotientOfFacts | ShareOfFacts, *, keyed: bool) -> st
     )
 
 
-def _dropped_keys_lines(dropped: Sequence[tuple[str, Sequence[KeyPairs], int]]) -> list[str]:
+def _dropped_keys_lines(dropped: Sequence[tuple[str, Bounded[KeyPairs]]]) -> list[str]:
     """A line naming the numerator keys a two-sided result holds no row for,
-    each `(why, keys, count)` of `dropped` that has keys, `keys` the head of the
-    `count` of them, or no line when none has."""
+    each `(why, keys)` of `dropped` that has keys, or no line when none has."""
     named = [
-        f"{count} {why} ({_named(keys, _key_text, total=count)})"
-        for why, keys, count in dropped
-        if count
+        f"{keys.count} {why} ({_named(keys.shown, _key_text, total=keys.count)})"
+        for why, keys in dropped
+        if keys.count
     ]
     return [f"numerator keys left out: {'; '.join(named)}"] if named else []
 
@@ -1400,23 +1417,17 @@ def _quotient_left_out_lines(result: QuotientOfFacts) -> list[str]:
     lines = _periods_left_out_lines(result)
     lines += _dropped_keys_lines(
         (
-            (_NO_DENOMINATOR_MATCH, result.unmatched_keys, result.unmatched_key_count),
-            (
-                _NO_SHARED_PERIOD,
-                result.keys_without_shared_period,
-                result.key_without_shared_period_count,
-            ),
+            (_NO_DENOMINATOR_MATCH, result.unmatched_keys),
+            (_NO_SHARED_PERIOD, result.keys_without_shared_period),
             (
                 "with a zero denominator in every matched period",
                 result.keys_with_zero_denominator,
-                result.key_with_zero_denominator_count,
             ),
         )
     )
     if result.zero_denominator_cell_count:
-        periods = _named(
-            result.zero_denominator_periods, total=result.zero_denominator_period_count
-        )
+        zero = result.zero_denominator_periods
+        periods = _named(zero.shown, total=zero.count)
         lines.append(
             f"zero denominators: {result.zero_denominator_cell_count} matched cell(s) left out, "
             f"the denominator summing to zero there, in {periods}"
@@ -1441,43 +1452,31 @@ def _paired_left_out_lines(result: PairedFacts, *, on: Mapping[str, str]) -> lis
     side's pairs are renamed through `on` to that side's own columns, as its
     members with no partner are named."""
 
-    def own(side: str, pair: KeyPeriods) -> KeyPeriods:
-        key, periods = pair
+    def own(side: str, pair: OneSidedPair) -> OneSidedPair:
         if side == result.data_side:
             return pair
-        return tuple((on.get(column, column), value) for column, value in key), periods
+        key = tuple((on.get(column, column), value) for column, value in pair.key)
+        return pair.model_copy(update={"key": key})
 
     dropped = (
-        (
-            "of the left side with no partner",
-            result.left_unmatched_keys,
-            result.left_unmatched_key_count,
-        ),
-        (
-            "of the right side with no partner",
-            result.right_unmatched_keys,
-            result.right_unmatched_key_count,
-        ),
-        (
-            "paired but sharing no period",
-            result.keys_without_shared_period,
-            result.key_without_shared_period_count,
-        ),
+        ("of the left side with no partner", result.left_unmatched_keys),
+        ("of the right side with no partner", result.right_unmatched_keys),
+        ("paired but sharing no period", result.keys_without_shared_period),
     )
     named = [
-        f"{count} {why} ({_named(keys, _key_text, total=count)})"
-        for why, keys, count in dropped
-        if count
+        f"{keys.count} {why} ({_named(keys.shown, _key_text, total=keys.count)})"
+        for why, keys in dropped
+        if keys.count
     ]
     lines = [f"members left out: {'; '.join(named)}"] if named else []
     one_sided = [
         f"only the {side} reports "
-        f"{_named([own(side, pair) for pair in by_key], _pair_text, total=count)}"
-        for side, by_key, count in (
-            ("left", result.left_only_periods, result.left_only_key_count),
-            ("right", result.right_only_periods, result.right_only_key_count),
+        f"{_named([own(side, pair) for pair in by_key.shown], _pair_text, total=by_key.count)}"
+        for side, by_key in (
+            ("left", result.left_only_periods),
+            ("right", result.right_only_periods),
         )
-        if count
+        if by_key.count
     ]
     if one_sided:
         lines.append(f"pairs left out: {'; '.join(one_sided)}")
@@ -1515,12 +1514,12 @@ def render_paired_digest(
     the shown cells are bounded however many members and periods pair.
     """
     compare = verb == "compare"
-    shown = result.cells
+    shown = result.cells.shown
     grouped: dict[KeyPairs, list[PairedCell]] = {}
     for cell in shown:
         grouped.setdefault(cell.key, []).append(cell)
     header = (
-        f"{heading or verb}: {result.member_count} paired member(s), {result.cell_count} "
+        f"{heading or verb}: {result.member_count} paired member(s), {result.cells.count} "
         "(member, period) cell(s) both sides report"
     )
     label_line = (
@@ -1531,7 +1530,7 @@ def render_paired_digest(
         "\n".join([f"{_key_text(key)}:", *(_paired_line(cell, compare=compare) for cell in cells)])
         for key, cells in grouped.items()
     )
-    if (left_out := result.cell_count - len(shown)) > 0:
+    if (left_out := result.cells.count - len(shown)) > 0:
         cells_block += f"\n  ... {left_out} more cell(s) not shown ({_MAGNITUDE_SELECTION})"
     coverage_line = (
         f"over {_period_range_text(result.intersected_periods)}, the periods paired members "
@@ -1604,13 +1603,14 @@ def render_quotient_of_digest(
     every (key, period), so a keyed call over many keys and periods stays
     within the same bound as an un-keyed one.
     """
-    quotients = result.period_quotients
+    quotients = result.period_quotients.shown
+    count = result.period_quotients.count
     unit_text = _unit_text(result.unit)
     keyed = any(entry.key for entry in quotients)
     counted = (
-        f"{result.key_count} key(s), {result.period_quotient_count} matched (key, period) pair(s)"
+        f"{result.key_count} key(s), {count} matched (key, period) pair(s)"
         if keyed
-        else f"{result.period_quotient_count} matched period(s)"
+        else f"{count} matched period(s)"
     )
     header = f"{heading}: {counted}, in {unit_text}"
     label_line = (
@@ -1619,17 +1619,15 @@ def render_quotient_of_digest(
         f"{_side_text(result.denominator_stat_var, result.denominator_resolved_unit)}"
     )
 
-    # The facts hold the largest quotients across every (key, period)
-    # (`summary.reduce_raw`), as `render_share_of_digest`'s hold its shares.
+    # The facts hold the largest quotients across every (key, period), as
+    # `render_share_of_digest`'s hold its shares.
     quotients_block = "\n".join(
         [
-            f"{result.period_quotient_count} quotient(s), numerator / denominator, in {unit_text}:",
+            f"{count} quotient(s), numerator / denominator, in {unit_text}:",
             *(_quotient_line(entry) for entry in quotients),
         ]
     )
-    quotients_block += _truncation_note(
-        quotients, result.period_quotient_count, selection=_MAGNITUDE_SELECTION
-    )
+    quotients_block += _truncation_note(quotients, count, selection=_MAGNITUDE_SELECTION)
 
     coverage_line = _coverage_line(result, keyed=keyed)
 
@@ -1686,24 +1684,24 @@ def render_join_digest(
     join_keys_text = (
         ", ".join(
             left if left == right else f"{left}={right}"
-            for left, right in zip(result.join_keys, result.right_key_columns, strict=True)
+            for left, right in zip(
+                result.join_keys.shown, result.right_key_columns.shown, strict=True
+            )
         )
         or "(none -- time_period only)"
     )
     header = (
-        f"join: on {join_keys_text} + time_period, {result.matched_key_count} matched key(s) "
+        f"join: on {join_keys_text} + time_period, {result.matched_keys.count} matched key(s) "
         f"({result.left_dropped_key_count} left-only, {result.right_dropped_key_count} "
         "right-only, dropped)"
     )
 
-    # `JoinFacts` holds the keys the digest shows (`summary.capped`), ties broken to the
-    # earlier key.
-    shown = result.matched_keys
+    # `JoinFacts` holds the keys the digest shows, ties broken to the earlier key.
+    shown = result.matched_keys.shown
+    count = result.matched_keys.count
     lines = [_matched_key_line(matched) for matched in shown]
-    matches_block = "\n".join([f"{result.matched_key_count} matched key(s):", *lines])
-    matches_block += _truncation_note(
-        shown, result.matched_key_count, selection=_MAGNITUDE_SELECTION
-    )
+    matches_block = "\n".join([f"{count} matched key(s):", *lines])
+    matches_block += _truncation_note(shown, count, selection=_MAGNITUDE_SELECTION)
 
     left_unit_text = _unit_text(result.left_resolved_unit)
     right_unit_text = _unit_text(result.right_resolved_unit)
@@ -1757,14 +1755,13 @@ def render_filter_digest(
     # Magnitude, not positional: `kept_row_summaries` is ordered by the
     # frame grammar's grain order, not a criterion the caller stated. A
     # predicate filters by a threshold, not by magnitude, so there is no
-    # caller-stated ordering to preserve here. `FilterFacts` holds the rows
-    # `capped` shows.
-    shown = result.kept_row_summaries
+    # caller-stated ordering to preserve here. `FilterFacts` holds the rows the
+    # summary shows.
+    shown = result.kept_row_summaries.shown
+    count = result.kept_row_summaries.count
     lines = [_filter_row_line(summary) for summary in shown]
-    rows_block = "\n".join([f"{result.kept_row_summary_count} kept row(s):", *lines])
-    rows_block += _truncation_note(
-        shown, result.kept_row_summary_count, selection=_MAGNITUDE_SELECTION
-    )
+    rows_block = "\n".join([f"{count} kept row(s):", *lines])
+    rows_block += _truncation_note(shown, count, selection=_MAGNITUDE_SELECTION)
 
     sections = [header, rows_block]
     sections.extend(_artifact_sections(exclusions=exclusions, time_line=_time_line(time)))
@@ -1864,11 +1861,69 @@ def render_summary_digest(
         _cell_label.reset(token)
 
 
+# The line a digest states in place of a result past the summary's byte ceiling.
+DETAIL_OMITTED_LINE = "the result's detail is too large to state; read the frame"
+
+
+def _exclusion_counts_block(summary: VerbSummary) -> str | None:
+    """The rows a minimal header states left out, one line per reason and side, as
+    `_exclusions_block` counts them, or `None` when it states none to show."""
+    lines = [
+        f"  {_exclusion_group_label(entry.reason, entry.side)}: {entry.rows} row(s)"
+        for entry in summary.exclusion_counts
+        if entry.reason not in _DIGEST_HIDDEN_EXCLUSION_REASONS
+    ]
+    return "\n".join(["exclusions:", *lines]) if lines else None
+
+
+def render_header_digest(summary: VerbSummary) -> str:
+    """The digest of a summary that states its header alone, its result past the byte
+    ceiling (`VerbSummary.detail_omitted`): the verb, its rows and role keys, the line
+    pointing to the frame, the warnings, exclusions and time it states, and the
+    identity. A minimal header names its role keys and warnings by count where it
+    leaves them out, and its exclusions by rows per reason and side."""
+    keys = (
+        f"role keys {', '.join(summary.role_keys)}"
+        if summary.role_keys
+        else f"{summary.role_key_count} role key(s)"
+        if summary.role_key_count
+        else "no role keys"
+    )
+    sections = [f"{summary.verb}: {summary.rows} row(s), {keys}", f"{DETAIL_OMITTED_LINE}."]
+    if summary.warnings:
+        warnings = [
+            "warnings:",
+            *(f"  - {truncate_value(warning)}" for warning in summary.warnings),
+        ]
+        if summary.warning_count is not None and summary.warning_count > len(summary.warnings):
+            warnings.append(f"  ... {summary.warning_count} warnings in all")
+        sections.append("\n".join(warnings))
+    exclusions = _exclusion_counts_block(summary)
+    if exclusions is not None:
+        sections.append(exclusions)
+    sections.extend(
+        _artifact_sections(exclusions=summary.exclusions, time_line=_time_line(summary.time))
+    )
+    derived_note = _derived_note(summary.derived)
+    if derived_note is not None:
+        sections.append(derived_note)
+    sections.append(
+        _identity_block(
+            op_spec_hash=summary.spec_id,
+            content_version=summary.content_version,
+            execution_identity=summary.execution_identity,
+        )
+    )
+    return "\n\n".join(sections)
+
+
 def _render_summary_digest(summary: VerbSummary, *, heading: str | None) -> str:
     parameters = summary.parameters
     result = summary.result
     render: Callable[..., str]
     own: dict[str, Any] = {}
+    if result is None:
+        return _with_added(summary, render_header_digest(summary))
     match result:
         case AggregateFacts():
             render = render_aggregate_digest
@@ -1923,6 +1978,12 @@ def _render_summary_digest(summary: VerbSummary, *, heading: str | None) -> str:
         exclusions=summary.exclusions,
         time=summary.time,
     )
+    return _with_added(summary, digest)
+
+
+def _with_added(summary: VerbSummary, digest: str) -> str:
+    """`digest` with the latest year the call's relative periods were filled from and
+    the StatVars each summed read added up, before its identity block."""
     added = [
         *([] if summary.rolling is None else [_rolling_section(summary.rolling)]),
         *([_summed_line(summary.stat_vars_summed)] if summary.stat_vars_summed else []),

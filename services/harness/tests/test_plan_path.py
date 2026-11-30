@@ -18,7 +18,7 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp.digest import render_rank_digest
-from analysis_mcp.summary import EntityRank, RankFacts, reduce_raw
+from analysis_mcp.summary import EntityRank, RankFacts, result_facts
 from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
 from compiler.surface import ToolCallResult
 from data_mcp.tool_errors import ToolErrorCode as DataCode
@@ -904,7 +904,8 @@ def _ranking(
         "per_period": per_period,
         "limit": limit,
     }
-    result = RankFacts.model_validate(reduce_raw({"verb": "rank", "result": full})["result"])
+    result = result_facts({"verb": "rank", "parameters": {}, "result": full})
+    assert isinstance(result, RankFacts)
     digest = render_rank_digest(
         rank_by=("observationAbout",),
         result=result,

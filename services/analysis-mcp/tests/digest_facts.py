@@ -1,9 +1,9 @@
 """The facts a digest renderer reads, as the digest tests build them.
 
 `facts` builds a summary facts model (`analysis_mcp.summary.AggregateFacts` and the
-rest) from the full result a test names, read through its JSON form and cut to the
-bounded shape as a runner summary's `result` is (`analysis_mcp.summary.reduce_raw`).
-A field the model does not hold, such as a frame, is left out.
+rest) from the full result a test names, read through its JSON form and bounded as a
+runner summary's full `result` is (`analysis_mcp.summary.result_facts`). A field the
+model does not hold, such as a frame, is left out.
 
 `computed` is the facts dfo-apis' engine computes for one verb over a test's
 frames, replayed from `fixtures/digest_engine_facts.json`, keyed by the verb, the
@@ -33,9 +33,10 @@ from analysis_mcp.summary import (
     QuotientOfFacts,
     RankFacts,
     ShareOfFacts,
-    reduce_raw,
+    result_facts,
 )
 from common.materialisation.frame_codec import frame_to_parquet_bytes
+from dfo_client_contract.analysis_summary import SUMMARY_TABLE
 from dfo_frame_grammar import Frame, frame_sha256
 from dfo_frame_grammar.grammar import ComposedUnit, UnitRequest
 from pydantic import BaseModel
@@ -76,23 +77,35 @@ _PARAMETERS: Mapping[str, Mapping[str, str]] = {
 }
 
 
-def bounded(
-    verb: str, result: Mapping[str, Any], *, partition_by: tuple[str, ...] = ()
-) -> dict[str, Any]:
-    """`result`, a full result of `verb` as JSON, in the bounded shape the facts models
-    hold (`reduce_raw`), for a call ranked within `partition_by`."""
+# The lists dfo-apis' engine states in every full result of a verb, empty when there is
+# nothing in them: the lists of what a result leaves out, which a test names only when
+# it fills one.
+_ALWAYS_STATED = frozenset({"head", "pairs"})
+
+
+def bounded(verb: str, result: Mapping[str, Any], *, partition_by: tuple[str, ...] = ()) -> Any:
+    """The facts of `result`, a full result of `verb` as JSON, bounded as a summary's
+    (`result_facts`), for a call ranked within `partition_by`. Each list the engine
+    always states and `result` leaves out is stated empty."""
     parameters = {**_PARAMETERS.get(verb, {}), "partition_by": list(partition_by)}
-    summary = {"verb": verb, "parameters": parameters, "result": result}
-    return dict(reduce_raw(summary)["result"])
+    stated = {
+        bound.name: []
+        for bound in SUMMARY_TABLE[verb]
+        if bound.rule in _ALWAYS_STATED or bound.name == "zero_denominator_cells"
+    }
+    summary = {"verb": verb, "parameters": parameters, "result": stated | dict(result)}
+    return result_facts(summary)
 
 
 def facts[T: BaseModel](
     model: type[T], *, partition_by: tuple[str, ...] = (), **fields: object
 ) -> T:
-    """`model` holding the full result of `fields`, each through its JSON form, in the
-    bounded shape (`bounded`). A frame is left out."""
+    """`model` holding the full result of `fields`, each through its JSON form, bounded
+    (`bounded`). A frame is left out."""
     result = {name: _json(value) for name, value in fields.items() if not isinstance(value, Frame)}
-    return model.model_validate(bounded(_VERBS[model], result, partition_by=partition_by))
+    built = bounded(_VERBS[model], result, partition_by=partition_by)
+    assert isinstance(built, model)
+    return built
 
 
 def _key(verb: str, frames: tuple[Frame, ...], arguments: Mapping[str, Any]) -> str:
@@ -132,4 +145,6 @@ def computed(verb: str, *frames: Frame, **arguments: Any) -> Any:
     facts model."""
     whole = computed_json(verb, *frames, **arguments)
     partition_by = tuple(arguments.get("partition_by", ()))
-    return _MODELS[verb].model_validate(bounded(verb, whole, partition_by=partition_by))
+    built = bounded(verb, whole, partition_by=partition_by)
+    assert isinstance(built, _MODELS[verb])
+    return built
