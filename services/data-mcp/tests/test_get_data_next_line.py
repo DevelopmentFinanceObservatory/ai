@@ -34,13 +34,20 @@ from data_mcp.frame_materialisation import (
     frame_from_parquet_bytes,
 )
 from data_mcp.manifest import Manifest
+from data_mcp.mint_admission import BACKGROUND_OUTCOME_KEY
 from dfo_analysis_engine import calls as engine_calls
 from dfo_analysis_engine.place_type import UNTYPED
 from fastmcp.client.client import CallToolResult
 
 from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .test_client import text_of
-from .test_get_data_tool import _call_get_data, _StubStore, mint_pair
+from .test_get_data_tool import (
+    _BACKGROUND_META,
+    _call_get_data,
+    _over_loopback,
+    _StubStore,
+    mint_pair,
+)
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 _COMPOSITE = json.loads((_FIXTURES / "mint_composite_kenya_education.json").read_text())
@@ -210,6 +217,31 @@ async def test_a_goal_reorders_the_line_and_appears_nowhere_in_the_result(
     assert body == text_of(plain).rsplit("\n\n", 1)[0]
     assert line == "Next: filter, write_component"
     assert asked.structured_content == plain.structured_content
+
+
+async def test_a_background_mint_builds_and_logs_no_next_line(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    manifest = _MANIFESTS["kenya-education-composite"]
+    stored = StoredDefinition(
+        spec_id=manifest["definition"]["spec_id"],
+        schema_version=1,
+        canonical_bytes=canonicalize(manifest["definition"]["identity"]),
+    )
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json=copy.deepcopy(dict(manifest)))
+
+    with caplog.at_level(logging.INFO), _over_loopback():
+        result = await _call_get_data(
+            handler,
+            _StubStore(stored),
+            {"spec_id": stored.spec_id, "goal": "x"},
+            meta=_BACKGROUND_META,
+        )
+
+    assert (result.structured_content or {}).get(BACKGROUND_OUTCOME_KEY) == "minted"
+    assert not [r for r in caplog.records if r.getMessage() == next_moves.NEXT_LINE_LOG]
 
 
 async def test_the_next_line_waits_within_the_calls_deadline(

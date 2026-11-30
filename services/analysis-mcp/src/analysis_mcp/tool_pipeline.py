@@ -352,38 +352,45 @@ async def run_on_runner(
     # Jev ranks the line's moves while the Spec reads are recorded and the cell labels
     # read, reading the digest as it stands before the labels.
     pending = await _start_next_line(answer, goal=goal, body=digest, tool=tool or answer.verb)
-    # A Spec read left unrecorded costs its sentence and a later call's record, not the
-    # answer, so the records give way to the label read and the label read to the deadline.
-    read = (
-        await _by_deadline(
-            record_spec_reads(
-                FrameRef(spec_id=answer.spec_id, content_version=answer.content_version),
-                sent.node,
-            ),
-            reserve_s=NODES_READ_TIMEOUT_S,
-            missed={},
-            what="recording the Spec reads",
+    # The line's call can end before it renders, so the pending line ends in every case.
+    rendered = False
+    try:
+        # A Spec read left unrecorded costs its sentence and a later call's record, not the
+        # answer, so the records give way to the label read and the label read to the deadline.
+        read = (
+            await _by_deadline(
+                record_spec_reads(
+                    FrameRef(spec_id=answer.spec_id, content_version=answer.content_version),
+                    sent.node,
+                ),
+                reserve_s=NODES_READ_TIMEOUT_S,
+                missed={},
+                what="recording the Spec reads",
+            )
+            if sent is not None and sent.spec_roots
+            else {}
         )
-        if sent is not None and sent.spec_roots
-        else {}
-    )
-    sentences = [
-        sentence
-        for sentence in (
-            *(_newest_sentence(spec_id, read) for spec_id in newest),
-            *(_rebuilt_sentence(root, read) for root in rebuilt.values()),
+        sentences = [
+            sentence
+            for sentence in (
+                *(_newest_sentence(spec_id, read) for spec_id in newest),
+                *(_rebuilt_sentence(root, read) for root in rebuilt.values()),
+            )
+            if sentence is not None
+        ]
+        labels = await _by_deadline(
+            label_cells(cells, read_nodes=read_graph_nodes),
+            reserve_s=0.0,
+            missed=NO_LABELS,
+            what="reading the cell labels",
         )
-        if sentence is not None
-    ]
-    labels = await _by_deadline(
-        label_cells(cells, read_nodes=read_graph_nodes),
-        reserve_s=0.0,
-        missed=NO_LABELS,
-        what="reading the cell labels",
-    )
-    if labels.labels:
-        digest = render_summary_digest(answer, heading=heading, labels=labels)
-    line = None if pending is None else await _finished_line(pending, answer, tool=tool)
+        if labels.labels:
+            digest = render_summary_digest(answer, heading=heading, labels=labels)
+        rendered = True
+        line = None if pending is None else await _finished_line(pending, answer, tool=tool)
+    finally:
+        if pending is not None and not rendered:
+            await pending.abandon()
     content = "\n\n".join([" ".join(sentences), digest]) if sentences else digest
     return ToolResult(
         content=content if line is None else f"{content}\n\n{line}",

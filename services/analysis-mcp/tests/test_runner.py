@@ -27,7 +27,7 @@ from analysis_mcp.runner_client import (
 from analysis_mcp.summary import LIST_CAP, VerbSummary
 from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
 from common import next_moves
-from common.breakdown_labels import NO_LABELS, NODES_READ_TIMEOUT_S
+from common.breakdown_labels import NO_LABELS, NODES_READ_TIMEOUT_S, CellLabels
 from common.call_limit import CallDeadline, use_call_deadline
 from common.logging import JSON_FIELDS
 from common.materialisation import (
@@ -787,6 +787,44 @@ async def test_jev_ranks_a_verbs_line_while_its_cell_labels_are_read(
     [record] = [r for r in caplog.records if r.getMessage() == next_moves.NEXT_LINE_LOG]
     assert asked_while_reading == [True]
     assert getattr(record, JSON_FIELDS)["tier"] == 2
+
+
+async def test_a_render_that_raises_cancels_the_pending_line_and_logs_it(
+    store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The exchange starts before the label read and the render, so a render that
+    raises leaves a Jev exchange holding an in-flight slot unless the line ends."""
+    _install(httpx2.Response(200, json=_recorded_ready()))
+
+    async def jev(request: httpx2.Request) -> httpx2.Response:
+        await asyncio.sleep(30)
+        raise AssertionError("the exchange is cancelled before it answers")
+
+    jev_client = httpx2.AsyncClient(transport=httpx2.MockTransport(jev))
+
+    async def shared() -> httpx2.AsyncClient:
+        return jev_client
+
+    async def labels(*args: Any, **kwargs: Any) -> Any:
+        return CellLabels({("stat_var_sector", "sector/x"): "Sector"})
+
+    def unrenderable(*args: Any, **kwargs: Any) -> str:
+        raise ValueError("render")
+
+    monkeypatch.setattr(next_moves, "_shared_client", shared)
+    monkeypatch.setattr(next_moves, "jev_settings", lambda: JevSettings(dfo_jev_api_key="k"))
+    monkeypatch.setattr(tool_pipeline, "label_cells", labels)
+    monkeypatch.setattr(tool_pipeline, "render_summary_digest", unrenderable)
+    with caplog.at_level(logging.INFO, logger=next_moves.logger.name):
+        with pytest.raises(ValueError, match="render"):
+            await verbs.aggregate(frame_ref=_FRAME, aggregation="sum", goal="total aid")
+        await asyncio.sleep(0.01)
+
+    [record] = [r for r in caplog.records if r.getMessage() == next_moves.NEXT_LINE_LOG]
+    assert getattr(record, JSON_FIELDS)["fallback"] == "abandoned"
+    assert not next_moves._exchanges
 
 
 # A per-period rank dfo-apis computed, 26 donors in each of 2019 to 2021: a full summary

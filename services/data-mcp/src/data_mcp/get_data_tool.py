@@ -2066,9 +2066,10 @@ async def get_data(
         # so it holds no reference to the request's `ctx`.
         on_poll=_report_progress(ctx) if admission is None else None,
         admission=admission,
-        # A background mint ends on apis' answer to its POST and builds no line, so
-        # the goal stays with the request.
-        goal=goal if admission is None else None,
+        # A background mint ends on apis' answer to its POST, before any line is
+        # built, so only a foreground mint, whose result returns to the caller, reaches
+        # the line, and it reads the call's goal.
+        goal=goal,
     )
     # A background mint answers once its POST is out. The POST stays open in a task.
     return await (mint() if admission is None else _posted_in_background(mint, spec_id=spec_id))

@@ -367,6 +367,46 @@ ONE_YEAR = {"count": 1, "first": "2022", "last": "2022", "complete_through": "20
             ["aggregate", "compare", "share_of", "filter", "write_component"],
             id="checked-outside-the-contract-reads-as-unchecked",
         ),
+        # `rank_by` states one column as a string, or several, and ranks a plural role
+        # when any column is one.
+        pytest.param(
+            flow(
+                calls=[
+                    rank_call(DONORS)
+                    | {"arguments": rank_call(DONORS)["arguments"] | {"rank_by": DONORS}}
+                ]
+            ),
+            ["rank()", "aggregate", "compare", "share_of", "filter", "write_component"],
+            id="a-bare-string-rank-by-ranks-its-plural-role",
+        ),
+        pytest.param(
+            flow(
+                roles=[role(DONORS, 30), role(RECIPIENTS, 5)],
+                calls=[
+                    rank_call(DONORS)
+                    | {
+                        "arguments": rank_call(DONORS)["arguments"]
+                        | {"rank_by": [RECIPIENTS, DONORS]}
+                    }
+                ],
+            ),
+            ["aggregate", "compare", "rank", "share_of", "filter", "write_component"],
+            id="a-two-column-rank-by-over-two-plural-roles-is-named",
+        ),
+        pytest.param(
+            flow(
+                roles=[role(DONORS, 30), role(RECIPIENTS, 1)],
+                calls=[
+                    rank_call(DONORS)
+                    | {
+                        "arguments": rank_call(DONORS)["arguments"]
+                        | {"rank_by": [RECIPIENTS, DONORS]}
+                    }
+                ],
+            ),
+            ["rank()", "aggregate", "compare", "share_of", "filter", "write_component"],
+            id="a-two-column-rank-by-with-one-plural-column-is-plural",
+        ),
         pytest.param(
             flow(sum_all=7),
             ["rank()", "growth()", "aggregate", "compare", "filter", "write_component"],
@@ -421,6 +461,27 @@ def test_only_stated_calls_that_run_are_copied(
         moves = valid_moves(flow(calls=calls))
 
     assert [m.verb for m in moves if m.complete] == copied
+
+
+def test_a_stated_rank_reads_json_scalar_arguments_and_prints_them_as_json() -> None:
+    stated = rank_call(DONORS)
+    stated["arguments"] = stated["arguments"] | {"per_period": True, "limit": 5, "note": "x"}
+
+    [rank] = [m for m in valid_moves(flow(calls=[stated])) if m.verb == "rank"]
+
+    assert rank.render().endswith('per_period=true, limit=10, note="x")')
+
+
+def test_a_call_of_a_verb_the_line_does_not_read_is_skipped_without_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    aggregate = {"verb": "aggregate", "arguments": {"group_by": ["time_period"]}, "code": None}
+    with caplog.at_level(logging.WARNING, logger="common.move_facts"):
+        moves = valid_moves(flow(calls=[aggregate, rank_call(DONORS)]))
+
+    assert not caplog.records
+    assert [m.verb for m in moves if m.complete] == ["rank"]
+    assert "aggregate(" not in "".join(m.render() for m in moves)
 
 
 def test_a_series_from_zero_is_stated_an_absolute_growth_the_engine_runs() -> None:
@@ -970,7 +1031,7 @@ def test_a_closed_loop_lets_its_client_go() -> None:
             port = server.sockets[0].getsockname()[1]
             loop = asyncio.get_running_loop()
             client = await next_moves._shared_client()
-            assert next_moves._clients[loop][0] is client
+            assert next_moves._clients[loop] is client
             response = await client.get(f"http://127.0.0.1:{port}/")
             assert response.status_code == 200
             assert client._transport._pool.connections  # the pooled connection stays open
@@ -986,6 +1047,23 @@ def test_a_closed_loop_lets_its_client_go() -> None:
 
     loop, client = held
     assert loop() is None and client() is None
+
+
+def test_a_loop_closed_without_shutting_down_its_generators_lets_its_entry_go() -> None:
+    """A loop closed with `loop.close()` runs no `shutdown_asyncgens`, so the entry for
+    its client goes only because `_clients` holds the loop weakly."""
+    loop = asyncio.new_event_loop()
+    loop.run_until_complete(_started_client(loop))
+    assert len(next_moves._clients) == 1
+    loop.close()
+    del loop
+    gc.collect()
+
+    assert len(next_moves._clients) == 0
+
+
+async def _started_client(_loop: asyncio.AbstractEventLoop) -> None:
+    await next_moves._shared_client()
 
 
 def test_the_longest_line_fits_the_budget() -> None:

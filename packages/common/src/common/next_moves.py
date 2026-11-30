@@ -37,6 +37,7 @@ import json
 import logging
 import math
 import time
+import weakref
 from collections.abc import AsyncGenerator, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
@@ -122,6 +123,7 @@ type Fallback = Literal[
     "timeout",
     "error",
     "malformed",
+    "abandoned",
 ]
 
 
@@ -265,10 +267,14 @@ def _ranks_plural(
     call: StatedCall, roles: tuple[MoveRole, ...] | None, plural: Sequence[MoveRole]
 ) -> bool:
     """Whether the stated `rank` ranks a role holding more than one value, or any role
-    when the role counts are unknown."""
+    when the role counts are unknown. `rank_by` is one column or a list of them."""
     if roles is None:
         return True
-    return call.arguments.get("rank_by") in ([role.column] for role in plural)
+    rank_by = call.arguments.get("rank_by")
+    columns = [rank_by] if isinstance(rank_by, str) else rank_by
+    if not isinstance(columns, list):
+        return False
+    return any(role.column in columns for role in plural)
 
 
 def _pooling_sum_runs(stated: MoveFacts, plural: Sequence[MoveRole]) -> bool:
@@ -442,6 +448,16 @@ class PendingLine:
     def _mark_finished(self, _exchange: asyncio.Task[dict[str, float]]) -> None:
         """Record when the exchange ended, whether or not its caller was waiting."""
         self.finished = _clock()
+
+    async def abandon(self) -> None:
+        """End a line whose call ended before it rendered: cancel the Jev exchange, so
+        its in-flight slot frees, and write the log line as `line` does, with fallback
+        `abandoned` and no Jev latency."""
+        if self.exchange is not None:
+            self.exchange.cancel()
+            self.exchange = None
+            self.fallback = "abandoned"
+        await self.line()
 
     async def line(self) -> str | None:
         """The line: Jev's order when its answer comes by the wait's end, else the
@@ -628,20 +644,27 @@ async def _closed_at_shutdown(client: httpx2.AsyncClient) -> AsyncGenerator[None
     """An async generator that closes `client` and drops its `_clients` entry when it
     is finalised. Started on a loop, it is one of the generators that loop's
     `shutdown_asyncgens` closes, which `asyncio.run` calls before it closes the loop.
-    The generator holds its loop's finaliser hook, so the entry must go with it."""
+    The generator holds its loop's finaliser hook, so the entry must go with it. It
+    closes the entry of the loop it started on, which a finaliser running elsewhere
+    cannot ask for."""
+    loop = asyncio.get_running_loop()
     try:
         yield
     finally:
-        loop = asyncio.get_running_loop()
-        if (entry := _clients.get(loop)) is not None and entry[0] is client:
+        if _clients.get(loop) is client:
             del _clients[loop]
         await client.aclose()
 
 
-# Each loop's client with the generator that closes it at the loop's shutdown. The
-# client's pooled connections and the generator both hold the loop, so the entry goes
-# when either closes the client, and the loop with it.
-_clients: dict[asyncio.AbstractEventLoop, tuple[httpx2.AsyncClient, AsyncGenerator[None]]] = {}
+# Each loop's client. The entry is weak in its loop, so a loop closed without shutting
+# down its generators takes its entry with it. The client's pooled connections hold the
+# loop, so `_closed_at_shutdown` drops the entry when it closes the client.
+_clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx2.AsyncClient] = (
+    weakref.WeakKeyDictionary()
+)
+# The attribute of a loop that holds the generator closing its client. The generator
+# holds the loop, so it lives and dies with the loop, in no table of its own.
+_CLOSER = "_jev_client_closer"
 
 
 async def _shared_client() -> httpx2.AsyncClient:
@@ -649,20 +672,22 @@ async def _shared_client() -> httpx2.AsyncClient:
     `JEV_KEEPALIVE_S`. The loop's shutdown closes it (`_closed_at_shutdown`), and a
     server's lifespan closes it first (`aclose_jev_client`)."""
     loop = asyncio.get_running_loop()
-    if (entry := _clients.get(loop)) is None:
+    if (client := _clients.get(loop)) is None:
         client = httpx2.AsyncClient(limits=httpx2.Limits(keepalive_expiry=JEV_KEEPALIVE_S))
         closer = _closed_at_shutdown(client)
         await anext(closer)
-        entry = _clients[loop] = (client, closer)
-    return entry[0]
+        setattr(loop, _CLOSER, closer)
+        _clients[loop] = client
+    return client
 
 
 async def aclose_jev_client() -> None:
     """Close the running event loop's Jev client, if it made one. A server's lifespan
     calls it on shutdown; a later call makes a new client."""
-    entry = _clients.pop(asyncio.get_running_loop(), None)
-    if entry is not None:
-        await entry[1].aclose()
+    loop = asyncio.get_running_loop()
+    if (closer := getattr(loop, _CLOSER, None)) is not None:
+        delattr(loop, _CLOSER)
+        await closer.aclose()
 
 
 def _json(value: object) -> str:

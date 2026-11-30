@@ -31,6 +31,7 @@ from typing import Annotated, Literal
 from pydantic import (
     BaseModel,
     ConfigDict,
+    JsonValue,
     ValidationError,
     ValidationInfo,
     ValidatorFunctionWrapHandler,
@@ -96,6 +97,10 @@ class MoveRole(BaseModel):
     sum_over: Annotated[str | None, _LineOnlyCode] = UNREAD_CODE
 
 
+# The verbs of a stated call that the `Next:` line reads.
+_READ_VERBS = ("rank", "growth")
+
+
 class StatedCall(BaseModel):
     """A call the engine checked over the frame: `verb`, `arguments`, every argument but
     the verb and the frame, in the order the engine states them, and `code`, the refusal
@@ -104,7 +109,7 @@ class StatedCall(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     verb: Literal["rank", "growth"]
-    arguments: dict[str, str | list[str]]
+    arguments: dict[str, JsonValue]
     code: str | None
 
 
@@ -112,12 +117,17 @@ def _each_call(
     value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo
 ) -> object:
     """`calls` read one entry at a time: an entry outside the contract is dropped with one
-    warning and the rest are kept. A value that is no list reads as no calls."""
+    warning and the rest are kept, except an entry whose verb the line does not read
+    (`StatedCall.verb`), which is skipped without one. A value that is no list reads as
+    no calls."""
     if not isinstance(value, list | tuple):
         logger.warning("dfo-apis stated %s outside the contract; read as absent", info.field_name)
         return ()
     kept: list[StatedCall] = []
     for entry in value:
+        verb = entry.get("verb") if isinstance(entry, dict) else None
+        if isinstance(verb, str) and verb not in _READ_VERBS:
+            continue
         try:
             kept.append(StatedCall.model_validate(entry))
         except ValidationError:
