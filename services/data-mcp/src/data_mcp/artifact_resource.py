@@ -45,7 +45,11 @@ from collections.abc import Mapping
 from typing import Any, NoReturn
 from urllib.parse import urlsplit
 
-from common.refusal import internal_error_message, log_unexpected_error
+from common.refusal import (
+    internal_error_message,
+    log_unexpected_error,
+    render_validation_errors_without_input,
+)
 from common.telemetry import current_trace_id
 from fastmcp.exceptions import ResourceError
 from pydantic import ValidationError
@@ -53,7 +57,7 @@ from pydantic import ValidationError
 from data_mcp.client_holder import get_client
 from data_mcp.errors import UpstreamError, UpstreamSurfaceUnavailable, UpstreamTransportError
 from data_mcp.get_data_tool import _SPEC_ID_PATTERN
-from data_mcp.manifest import ArtifactEntry, Manifest, render_validation_errors, strip_manifest
+from data_mcp.manifest import ArtifactEntry, Manifest, strip_manifest
 
 logger = logging.getLogger(__name__)
 
@@ -369,7 +373,7 @@ async def _read_snapshot(subject_id: str, content_version: str) -> tuple[dict[st
         _refuse(
             _UPSTREAM_RESPONSE_UNUSABLE,
             f"the snapshot response did not match the manifest shape this service expects: "
-            f"{render_validation_errors(exc)}",
+            f"{render_validation_errors_without_input(exc, Manifest)}",
         )
 
     return payload, manifest
