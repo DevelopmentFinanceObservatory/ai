@@ -165,7 +165,7 @@ class Replays:
         deadline: CallDeadline,
         surface: str,
         populations: Sequence[Mapping[str, Any]],
-        minted: Sequence[RootMint],
+        minted: Sequence[RootMint | None],
     ) -> Replayed | Pending | Refused:
         self.populations.append(populations)
         self.surfaces.append(surface)
@@ -342,7 +342,7 @@ class _ReplayedOnce:
 
     def __init__(self) -> None:
         self.populations: list[Sequence[Mapping[str, Any]]] = []
-        self.minted: list[Sequence[RootMint]] = []
+        self.minted: list[Sequence[RootMint | None]] = []
 
     async def __call__(
         self,
@@ -351,7 +351,7 @@ class _ReplayedOnce:
         deadline: CallDeadline,
         surface: str,
         populations: Sequence[Mapping[str, Any]],
-        minted: Sequence[RootMint],
+        minted: Sequence[RootMint | None],
     ) -> Replayed | Pending | Refused:
         del recipe, deadline, surface
         self.populations.append(populations)
@@ -588,6 +588,40 @@ async def test_a_root_evicted_between_its_mint_and_its_read_is_pending(
             await _admit(cards, card)
         assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
     assert len(scene.dataset.minted) == 2
+
+
+async def test_a_cold_read_sends_the_mint_of_every_root_before_it_is_pending(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A queued mint of the first root leaves the second root's mint to be sent on
+    the same read, so one card queues every root the frame needs."""
+    ref, root, _ = await _runner_named(scene, monkeypatch, _SUMMED)
+    runner_recipe = rolling_cards._recipe_of
+
+    async def two_roots(frame: FrameRef) -> dict[str, Any]:
+        recipe = await runner_recipe(frame)
+        (first,) = recipe["roots"]
+        recipe["roots"] = [first, {**first, "options": OPTIONS | {"columns": ["sector"]}}]
+        return recipe
+
+    monkeypatch.setattr(rolling_cards, "_recipe_of", two_roots)
+    sent: list[MintRecord] = []
+
+    async def queued(record: MintRecord, *, deadline: CallDeadline) -> QueuedOperation:
+        del deadline
+        sent.append(record)
+        return QueuedOperation(
+            operation_id="op_" + str(len(sent)) * 64, status="pending", retry_after_s=1.5
+        )
+
+    cards = RollingCards(replay=_ReplayedOnce(), mint_root=queued)
+
+    with pytest.raises(CardWithheld) as withheld:
+        await _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
+
+    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
+    assert [record.options for record in sent] == [_SUMMED, OPTIONS | {"columns": ["sector"]}]
+    assert {record.dataset.spec_id for record in sent} == {root["dataset"]["spec_id"]}
 
 
 async def test_a_root_past_the_stores_retention_is_minted_again_for_its_columns(

@@ -898,11 +898,14 @@ class RollingCards:
         frame for under that pair, such as a summed root, one with columns, or one
         past the store's retention, is minted again from its record (`data_mcp.get_data_tool.mint_recorded_root`) and
         read under the pair the mint names. Roots are minted one after another,
-        since data-mcp admits one mint at a time (`data_mcp.mint_ledger`).
+        since data-mcp admits one mint at a time (`data_mcp.mint_ledger`). A root
+        that ends pending leaves the read going, so one read sends the mint of
+        every root it lacks, and the read is pending once all are sent.
 
         Raises:
             CardWithheld: A root record cannot be read, a root frame cannot be
-                read, or a mint was queued, ran past its hard stop, or was refused.
+                read, a mint was refused or ran past its hard stop, or any root
+                ended pending.
         """
         try:
             records = [read_mint_record(root) for root in frame.recipe["roots"]]
@@ -910,21 +913,17 @@ class RollingCards:
             raise _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc) from exc
         columns: list[frozenset[str]] = []
         minted: list[RootMint | None] = []
+        pending: list[str] = []
         try:
             async with asyncio.timeout(deadline.remaining() + _HARD_STOP_GRACE_S):
                 for record in records:
-                    held = await _held_columns(record.frame)
-                    root_mint = None if held is not None else await self._mint(record, deadline)
-                    if root_mint is not None:
-                        held = await _held_columns(root_mint.frame)
-                    if held is None:
-                        # The mint confirmed the frame a moment ago, so the store
-                        # has evicted it since, and the next card mints it again.
-                        raise _withheld(
-                            HarnessCode.ROLLING_REPLAY_PENDING,
-                            _PENDING_MESSAGE,
-                            f"the store evicted the root frame {record.dataset.spec_id}",
-                        )
+                    try:
+                        held, root_mint = await self._read_root(record, deadline)
+                    except CardWithheld as withheld:
+                        if withheld.refusal["code"] != HarnessCode.ROLLING_REPLAY_PENDING:
+                            raise
+                        pending.append(record.dataset.spec_id)
+                        continue
                     columns.append(held)
                     minted.append(root_mint)
         except TimeoutError as exc:
@@ -933,8 +932,39 @@ class RollingCards:
                 _PENDING_MESSAGE,
                 "a root mint ran past its hard stop",
             ) from exc
+        if pending:
+            raise _withheld(
+                HarnessCode.ROLLING_REPLAY_PENDING,
+                _PENDING_MESSAGE,
+                f"{len(pending)} of {len(records)} root frames pending: {', '.join(pending)}",
+            )
         self._root_columns[(frame.ref.spec_id, frame.ref.content_version)] = columns
         return columns, minted
+
+    async def _read_root(
+        self, record: MintRecord, deadline: CallDeadline
+    ) -> tuple[frozenset[str], RootMint | None]:
+        """The column names of the root `record` describes, with its mint when the
+        store held no live frame for it and it was minted to read them.
+
+        Raises:
+            CardWithheld: The root frame cannot be read, or its mint was queued
+                or refused.
+        """
+        held = await _held_columns(record.frame)
+        if held is not None:
+            return held, None
+        root_mint = await self._mint(record, deadline)
+        held = await _held_columns(root_mint.frame)
+        if held is None:
+            # The mint confirmed the frame a moment ago, so the store has
+            # evicted it since, and the next card mints it again.
+            raise _withheld(
+                HarnessCode.ROLLING_REPLAY_PENDING,
+                _PENDING_MESSAGE,
+                f"the store evicted the root frame {record.dataset.spec_id}",
+            )
+        return held, root_mint
 
     async def _mint(self, record: MintRecord, deadline: CallDeadline) -> RootMint:
         """The root `record` describes, minted again inside `deadline`.
