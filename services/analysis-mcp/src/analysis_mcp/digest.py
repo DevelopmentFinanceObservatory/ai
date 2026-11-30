@@ -77,10 +77,13 @@ from analysis_mcp.summary import (
     RecomputedInput,
     Rolling,
     ShareOfFacts,
+    SidedFacts,
     SumOfFacts,
     VerbSummary,
+    cell_count,
     check_rank_blocks,
     ranks_by_block,
+    stat_var_pairing,
 )
 from analysis_mcp.units import unit_name
 
@@ -753,57 +756,92 @@ def _comparison_line(comparison: PeriodComparison) -> str:
 
 
 def _difference_label(result: CompareFacts | PairedFacts) -> str:
-    """What `result`'s StatVar measures, in the order `delta` subtracts.
+    """What `result`'s StatVar measures, in the order `delta` subtracts: right minus
+    left (`_sides_label`)."""
+    return _sides_label(result, summed=False)
 
-    Two sides holding different StatVars read "<right> minus <left>". Two
-    sides holding one StatVar read "<StatVar>, <right entity> minus <left
-    entity>" when exactly one entity column both sides hold
-    (`left_entities`, `right_entities`) holds a different value on each,
-    and "difference in <StatVar>" otherwise. A side names its
-    first StatVar and how many more it measured (`_side_refs`). Two sides hold
-    one StatVar only when both lists are whole and alike (`Bounded.same_entries`).
-    """
-    left = _side_refs(result.left_stat_vars)
-    right = _side_refs(result.right_stat_vars)
-    if not result.left_stat_vars.same_entries(result.right_stat_vars):
-        return f"{right} minus {left}"
-    if column := _differing_entity(result.left_entities, result.right_entities):
-        return (
-            f"{left}, {_cell(column, result.right_entities[column])} minus "
-            f"{_cell(column, result.left_entities[column])}"
+
+def _sum_label(result: SumOfFacts | PairedFacts) -> str:
+    """What a `sum_of` result's StatVar measures, left and right (`_sides_label`)."""
+    return _sides_label(result, summed=True)
+
+
+def _sides_label(result: SidedFacts, *, summed: bool) -> str:
+    """What `result`'s StatVar measures, from two facts read apart: the entity columns
+    whose values differ between the sides (`_differing_entities`), named whenever any
+    does, and whether each cell pairs one StatVar with itself (`stat_var_pairing`).
+
+    When every cell does, the label names the StatVars once: "difference in X,
+    donor=FRA minus donor=GBR", or "difference in each of 3 StatVars (...)". Otherwise
+    each side is named with its own StatVars and entities, "Y (donor=FRA) minus X
+    (donor=GBR)", and when some cells do, how many. A result that does not state the
+    count reads per side, which claims nothing it does not state. A sum reads "sum of"
+    and joins left and right with "and"."""
+    named_cap = result.caps.named_cap
+    columns = _differing_entities(result.left_entities, result.right_entities)
+    sides = [
+        (result.left_stat_vars, result.left_entities),
+        (result.right_stat_vars, result.right_entities),
+    ]
+    if not summed:
+        sides.reverse()
+    joiner = " and " if summed else " minus "
+    pairing = stat_var_pairing(result)
+    if pairing == "all":
+        measured = _stat_vars_text(result.left_stat_vars, named_cap=named_cap)
+        each = "" if result.left_stat_vars.count == 1 else "each of "
+        label = f"{'sum of' if summed else 'difference in'} {each}{measured}"
+        if not columns:
+            return label
+        texts = [_entities_text(entities, columns) for _, entities in sides]
+        if len(columns) > 1:
+            texts = [f"({text})" for text in texts]
+        return f"{label}, {joiner.join(texts)}"
+    label = joiner.join(
+        _stat_vars_text(stat_vars, named_cap=named_cap)
+        + (f" ({_entities_text(entities, columns)})" if columns else "")
+        for stat_vars, entities in sides
+    )
+    if summed:
+        label = f"sum of {label}"
+    if pairing == "some":
+        label += (
+            f"; {result.same_stat_var_cell_count} of {cell_count(result)} cells pair one "
+            "StatVar with itself"
         )
-    return f"difference in {left}"
+    return label
 
 
-def _differing_entity(
+def _differing_entities(
     left_entities: Mapping[str, str], right_entities: Mapping[str, str]
-) -> str | None:
-    """The one entity column both sides hold with a different value on each,
-    or `None` when no column or more than one differs."""
-    differing = [
+) -> list[str]:
+    """The entity columns both sides hold with a different value on each, in the left
+    side's order."""
+    return [
         column
         for column, value in left_entities.items()
         if right_entities.get(column, value) != value
     ]
-    return differing[0] if len(differing) == 1 else None
 
 
-def _sum_label(result: PairedFacts) -> str:
-    """What a paired `sum_of` measures, read as `_difference_label` reads a
-    difference: "sum of <StatVar>, <left entity> and <right entity>" for two
-    sides holding one StatVar with exactly one entity column differing
-    (`_differing_entity`), "sum of <StatVar>" for two holding one StatVar with no
-    entity differing, and "sum of <left> and <right>" otherwise, sameness read by
-    `Bounded.same_entries`."""
-    left = _side_refs(result.left_stat_vars)
-    if result.left_stat_vars.same_entries(result.right_stat_vars):
-        if column := _differing_entity(result.left_entities, result.right_entities):
-            return (
-                f"sum of {left}, {_cell(column, result.left_entities[column])} and "
-                f"{_cell(column, result.right_entities[column])}"
-            )
-        return f"sum of {left}"
-    return f"sum of {left} and {_side_refs(result.right_stat_vars)}"
+def _entities_text(entities: Mapping[str, str], columns: Sequence[str]) -> str:
+    """`column=value` for each of `columns` a side holds, each cell named by `_cell`."""
+    return ", ".join(f"{column}={_cell(column, entities[column])}" for column in columns)
+
+
+def _stat_vars_text(refs: Bounded[str], *, named_cap: int) -> str:
+    """A side's StatVars: the one it measures, up to `named_cap` named in full beside
+    their count, or past it the first and how many more. A list of up to `named_cap`
+    is whole under any cap the rule stamps, so every name is shown."""
+    if not refs.shown:
+        return "no StatVar"
+    if refs.count == 1:
+        return truncate_value(refs.shown[0])
+    if refs.count <= named_cap:
+        named = _join_and([truncate_value(ref) for ref in refs.shown[: refs.count]])
+    else:
+        named = f"{truncate_value(refs.shown[0])} and {refs.count - 1} more"
+    return f"{refs.count} StatVars ({named})"
 
 
 def render_compare_digest(
@@ -927,10 +965,7 @@ def render_sum_of_digest(
         f"{heading}: {result.intersected_periods.count} period(s) both sides report "
         f"(left offered {result.left_periods.count}, right offered {result.right_periods.count})"
     )
-    label_line = (
-        f"stat_var {result.stat_var}: sum of {_side_refs(result.left_stat_vars)} and "
-        f"{_side_refs(result.right_stat_vars)}"
-    )
+    label_line = f"stat_var {result.stat_var}: {_sum_label(result)}"
 
     # The facts hold the periods of largest sum, in chronological order, as
     # `render_compare_digest`'s do.

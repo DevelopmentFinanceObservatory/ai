@@ -561,6 +561,21 @@ def _more_cells_than_members_over_periods(result: dict[str, Any]) -> None:
     result["cell_count"] = result["member_count"] * result["intersected_periods_count"] + 1
 
 
+def _same_stat_var_cells_past(cells: str) -> Callable[[dict[str, Any]], None]:
+    def overcount(result: dict[str, Any]) -> None:
+        result["same_stat_var_cell_count"] = result[cells] + 1
+
+    return overcount
+
+
+def _every_cell_matching_across_unequal_sides(result: dict[str, Any]) -> None:
+    """Every compared period pairs one StatVar with itself, and the left side measures
+    a StatVar more than the right."""
+    result["same_stat_var_cell_count"] = result["period_comparison_count"]
+    result["left_stat_vars"] = [*result["left_stat_vars"], "dcid:Other"]
+    result["left_stat_vars_count"] += 1
+
+
 def _swapped_head(result: dict[str, Any]) -> None:
     """The head swapped with the first rank after it of another number."""
     ranks = result["entity_ranks"]
@@ -597,6 +612,10 @@ def _head_past_rank_one(result: dict[str, Any]) -> None:
         ("sum_of", _raised("left_out_count")),
         ("rank", _raised("entity_rank_count")),
         ("paired_compare_wide", _more_cells_than_members_over_periods),
+        ("compare", _same_stat_var_cells_past("period_comparison_count")),
+        ("sum_of", _same_stat_var_cells_past("period_sum_count")),
+        ("paired_compare_wide", _same_stat_var_cells_past("cell_count")),
+        ("compare", _every_cell_matching_across_unequal_sides),
         ("rank", _swapped_head),
         ("rank_partitioned_deep", _swapped_head),
         ("rank", _head_past_rank_one),
@@ -624,6 +643,10 @@ def _head_past_rank_one(result: dict[str, Any]) -> None:
         "left-out count past the periods one side reports",
         "ranked count past the kept ranks of an unlimited ranking",
         "cells past members times periods",
+        "same-StatVar cells past the compared periods",
+        "same-StatVar cells past the summed periods",
+        "same-StatVar cells past the paired cells",
+        "every cell matching across sides of unequal StatVar counts",
         "ranks out of order",
         "partition's ranks out of order",
         "head past rank 1",

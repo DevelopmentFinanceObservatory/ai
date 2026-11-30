@@ -742,7 +742,7 @@ def _compare_of_purposes() -> dict[str, Any]:
         pytest.param(
             _compare_of_purposes,
             lambda: verbs.compare(frame_ref=_FRAME, right_frame_ref=_DERIVED),
-            [f", {_PEACE} (CRSPurposeCode15220) minus agriculture"],
+            [f", {_BREAKDOWN}={_PEACE} (CRSPurposeCode15220) minus {_BREAKDOWN}=agriculture"],
             id="compare difference",
         ),
     ],
