@@ -791,7 +791,8 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "rate_limited",
             "caller_over_share",
             # A derived root's recipe waits on dfo-apis' recipe migration, as a
-            # rolling card's replay does (`ROLLING_REPLAY_PENDING`).
+            # rolling card's replay does (`ROLLING_REPLAY_PENDING`). Its own text
+            # in `CODE_SENTENCES` says so.
             "recipe_not_migrated",
             HarnessCode.TRANSIENT_UNAVAILABLE,
             HarnessCode.DEADLINE_EXCEEDED,
@@ -886,6 +887,8 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "operation_uncovered",
             "derived_input_ordinal",
             "derived_input_unrecoverable",
+            # A derived root's recipe its owner accepted as one no replay settles.
+            "recipe_frozen",
             "rolling_reanchor_unavailable",
             "derived_input_unusable",
             "rendering_not_recorded",
@@ -926,8 +929,6 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "snapshot_not_found",
             "snapshot_revoked",
             "recipe_not_found",
-            # A derived root's recipe its owner accepted as one no replay settles.
-            "recipe_frozen",
             "spec_not_found",
             "definition_not_reproducible",
             "not_found",
@@ -1094,6 +1095,12 @@ _MODEL_MAY_CORRECT = FailureText(
 CODE_SENTENCES: Mapping[str, FailureText] = {
     "operation_still_processing": FailureText(
         "The data is still being prepared", "and asking again in a moment may pick it up"
+    ),
+    # Only an operator's run of dfo-apis' `normalise-recipes` clears it, and
+    # dfo-apis names an hour's wait.
+    "recipe_not_migrated": FailureText(
+        "A saved calculation this step builds on is waiting on maintenance",
+        "and asking again later should work",
     ),
     "entity_ambiguous": FailureText(
         "A place or organisation you named could be more than one in the data",
