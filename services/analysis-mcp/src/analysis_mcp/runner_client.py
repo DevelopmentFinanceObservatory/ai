@@ -162,11 +162,17 @@ _FIXED_MODES: Mapping[str, RetryMode] = {
 }
 # The endpoint the code registry maps the analysis route's refusals to.
 ANALYSIS_ENDPOINT = "datasets.analysis"
+# The registry channel of a refusal body; the analysis route's warnings, such as
+# `reporters_summed`, map to the same endpoint on `manifest_warning`.
+_REFUSAL_CHANNEL = "problem_details"
 # Every code the analysis route may refuse with (`dfo_spec_kit.registry`).
 RUNNER_CODES = frozenset(
     entry.code
     for entry in REGISTRY
-    if any(mapping.endpoint == ANALYSIS_ENDPOINT for mapping in entry.mappings)
+    if any(
+        mapping.endpoint == ANALYSIS_ENDPOINT and mapping.channel == _REFUSAL_CHANNEL
+        for mapping in entry.mappings
+    )
 )
 _TOOL_CODES = frozenset(ToolErrorCode)
 _UNHELD_ROOT_CODES = frozenset({"snapshot_not_found", "recipe_not_found"})
