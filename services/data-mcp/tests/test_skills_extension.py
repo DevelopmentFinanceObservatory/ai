@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import contextlib
-import json
 import logging
 from collections.abc import Callable
 from typing import Any
 
 import httpx2
 import pytest
-from data_mcp import client_holder, skills_client, skills_extension
+from data_mcp import client_holder, skills_client
 from data_mcp.skills_extension import (
     SKILLS_EXTENSION_ID,
     SkillsExtension,
@@ -110,8 +109,8 @@ async def test_skills_list_names_only_the_advertised_skills() -> None:
         serving_skill(catalogue=catalogue, requests=requests), "skills/list", {}
     )
 
-    # The list door carries no SKILL.md, so the listing reads the advertised skill's door.
-    assert [request.url.path for request in requests] == ["/api/skills", "/api/skills/dfo"]
+    # The list door carries each skill's front matter text, so no skill door is read.
+    assert [request.url.path for request in requests] == ["/api/skills"]
     assert result == {
         "resultType": "complete",
         "skills": [
@@ -121,8 +120,8 @@ async def test_skills_list_names_only_the_advertised_skills() -> None:
                     **_entry("dfo")["frontmatter"],
                     "metadata": {"dfo-advertised": "true"},
                 },
-                # The door serves a SKILL.md stating the entry's front matter, and its
-                # manifest record describes that file.
+                # The door serves a SKILL.md stating the entry's front matter, and the
+                # list door's manifest record describes that file.
                 "resources": [
                     {
                         "uri": "skill://dfo/SKILL.md",
@@ -211,35 +210,62 @@ async def test_skills_get_keeps_the_skills_apis_front_matter_for_an_unparsable_s
     assert len(records) == 1
 
 
-async def test_skills_list_leaves_out_an_advertised_skill_whose_door_refuses(
+@pytest.mark.usefixtures("_forget_unparsable_skills")
+async def test_skills_get_warns_again_when_an_unparsable_skill_md_fails_another_way(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    unparsable = ["# No front matter\n", "---\nname: oda-concepts\n---\n"]
+
+    with caplog.at_level(logging.WARNING, logger="data_mcp.skills_client"):
+        for text in unparsable:
+            await _request(
+                serving_skill(content_text=text),
+                "skills/get",
+                {"uri": f"skill://{SKILL_ID}/SKILL.md"},
+            )
+
+    records = [r for r in caplog.records if r.name == "data_mcp.skills_client"]
+    assert len(records) == 2
+
+
+def _with_frontmatter(entry: dict[str, Any], **fields: Any) -> dict[str, Any]:
+    return {**entry, "frontmatter": {**entry["frontmatter"], **fields}}
+
+
+async def test_skills_list_leaves_out_an_advertised_skill_whose_front_matter_fastmcp_refuses(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     catalogue = [
         list_entry(skill_id="dfo", advertised=True),
-        list_entry(skill_id="gone", advertised=True),
-        list_entry(skill_id="building", advertised=True),
+        # FastMCP's client refuses an entry whose name differs from its URI's id.
+        _with_frontmatter(list_entry(skill_id="renamed", advertised=True), name="other"),
+        # And one whose description is over SkillFrontmatter's 1024 characters.
+        _with_frontmatter(list_entry(skill_id="wordy", advertised=True), description="x" * 1025),
+        {**list_entry(skill_id="bare", advertised=True), "frontmatter_text": None},
+        {
+            **list_entry(skill_id="broken", advertised=True),
+            "frontmatter_text": "---\nname: [\n---\n",
+        },
         list_entry(skill_id="oda-concepts", advertised=True),
     ]
-    served = serving_skill(catalogue=catalogue)
-    refusals = {"/api/skills/gone": (404, "skill_not_found"), "/api/skills/building": (503, "x")}
+    requests: list[httpx2.Request] = []
+    handler = serving_skill(catalogue=catalogue, requests=requests)
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if request.url.path in refusals:
-            return refusal(*refusals[request.url.path])
-        return served(request)
-
-    skills_extension._warned_door_refusals.clear()
-    with caplog.at_level(logging.WARNING, logger="data_mcp.skills_extension"):
+    skills_client._warned_unlisted_skills.clear()
+    with caplog.at_level(logging.WARNING, logger="data_mcp.skills_client"):
         first = await _request(handler, "skills/list", {})
-        await _request(handler, "skills/list", {})
+        second = await _request(handler, "skills/list", {})
 
+    assert [request.url.path for request in requests] == ["/api/skills"] * 2
     assert [entry["uri"] for entry in first["skills"]] == [
         "skill://dfo/SKILL.md",
         "skill://oda-concepts/SKILL.md",
     ]
-    warned = {record.args[:2] for record in caplog.records if isinstance(record.args, tuple)}
-    assert {args[0] for args in warned} == {"gone", "building"}
-    assert len(caplog.records) == 2
+    assert second == first
+    # One warning per skill and reason in the process, its first argument the skill id.
+    warned = [r.args[0] for r in caplog.records if isinstance(r.args, tuple) and r.args]
+    assert sorted(warned) == ["bare", "broken", "renamed", "wordy"]
+    assert len(caplog.records) == 4
 
 
 async def test_skills_list_refuses_as_an_internal_error_when_the_list_door_refuses() -> None:
@@ -251,18 +277,9 @@ async def test_skills_list_refuses_as_an_internal_error_when_the_list_door_refus
 async def test_skills_list_parses_each_skill_md_once_per_version(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    catalogue = [list_entry(skill_id="dfo", advertised=True)]
-    served = serving_skill(catalogue=catalogue)
     boolean_mark = "---\nname: dfo\ndescription: x\nmetadata:\n  dfo-advertised: true\n---\n"
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        response = served(request)
-        if request.url.path == "/api/skills/dfo":
-            body = json.loads(response.content)
-            return httpx2.Response(
-                200, json={**body, "content_text": boolean_mark}, headers=response.headers
-            )
-        return response
+    catalogue = [{**list_entry(skill_id="dfo", advertised=True), "frontmatter_text": boolean_mark}]
+    handler = serving_skill(catalogue=catalogue)
 
     skills_client._parse_skill_md.cache_clear()
     with caplog.at_level(logging.INFO, logger="fastmcp.skills._snapshot"):
@@ -270,20 +287,6 @@ async def test_skills_list_parses_each_skill_md_once_per_version(
         await _request(handler, "skills/list", {})
 
     assert len([r for r in caplog.records if r.name == "fastmcp.skills._snapshot"]) == 1
-
-
-async def test_skills_list_carries_the_shortest_max_age_among_the_doors_read() -> None:
-    served = serving_skill(catalogue=[list_entry(advertised=True)])
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        response = served(request)
-        if request.url.path == f"/api/skills/{SKILL_ID}":
-            response.headers["cache-control"] = "public, max-age=30"
-        return response
-
-    result = await _request(handler, "skills/list", {})
-
-    assert result["ttlMs"] == 30_000
 
 
 async def test_an_answer_without_a_max_age_gives_a_ttl_of_zero() -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -76,6 +77,13 @@ def skill_body(
     }
 
 
+def frontmatter_block(text: str) -> str | None:
+    """`text`'s front matter block as the list door serves it, from the opening `---`
+    line through the closing one with its newline, or `None` without one."""
+    match = re.match(r"---\r?\n.*?\r?\n---(?:\r?\n|\Z)", text, re.DOTALL)
+    return match.group(0) if match else None
+
+
 def list_entry(
     *,
     skill_id: str = SKILL_ID,
@@ -85,6 +93,7 @@ def list_entry(
     metadata: object = None,
 ) -> dict[str, Any]:
     """One `GET /api/skills` entry: the skill door's body without `content_text`.
+    `serving_skill` adds `frontmatter_text` from the `SKILL.md` its door serves.
 
     An `advertised` entry's front matter carries `metadata: {dfo-advertised: "true"}`;
     any other `metadata` given is carried as written. Giving both raises `ValueError`.
@@ -124,6 +133,15 @@ def _served_entry(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _list_door_entry(entry: dict[str, Any], doors: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    door = doors[f"/api/skills/{entry['id']}"]
+    return {
+        "frontmatter_text": frontmatter_block(door["content_text"]),
+        **entry,
+        "resources": [door["resources"][0], *entry["resources"][1:]],
+    }
+
+
 def file_body(path: str, text: str) -> dict[str, Any]:
     """`GET /api/skills/{skill_id}/resources/{path}` as the Skills API serves it."""
     return {"skill_id": SKILL_ID, **_manifest_entry(path, text), "content_text": text}
@@ -138,7 +156,9 @@ def serving_skill(
 ) -> Handler:
     """A Skills API holding one skill, answering the list, skill and resources doors.
 
-    The list door answers `catalogue`, by default the one skill's entry. The skill
+    The list door answers `catalogue`, by default the one skill's entry, each entry's
+    `frontmatter_text` and `SKILL.md` manifest record taken from the `SKILL.md` its
+    skill door serves unless the entry sets `frontmatter_text` itself. The skill
     door answers for `SKILL_ID` with `content_text`, and for every other catalogue
     entry with that entry and a `SKILL.md` stating its front matter as quoted
     strings, so the file parses to the Skills API's front matter.
@@ -147,11 +167,17 @@ def serving_skill(
     prefix = f"/api/skills/{SKILL_ID}"
 
     listed = [list_entry()] if catalogue is None else catalogue
-    bodies = {
-        "/api/skills/healthz": {"status": "ok"},
-        "/api/skills": {"skills": listed, "warnings": []},
+    doors = {
         **{f"/api/skills/{entry['id']}": _served_entry(entry) for entry in listed},
         prefix: skill_body(content_text=content_text, references=references),
+    }
+    bodies = {
+        "/api/skills/healthz": {"status": "ok"},
+        "/api/skills": {
+            "skills": [_list_door_entry(entry, doors) for entry in listed],
+            "warnings": [],
+        },
+        **doors,
         **{f"{prefix}/resources/{path}": file_body(path, text) for path, text in files.items()},
     }
 

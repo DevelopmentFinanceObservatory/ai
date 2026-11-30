@@ -3,7 +3,7 @@
 The module holds the skill id and bundle-relative path grammar, the models of
 the three doors data-mcp reads (`GET /api/skills`, `GET /api/skills/{skill_id}`
 and `GET /api/skills/{skill_id}/resources/{path}`), the SEP-2640 skill entry
-built from a skill door answer, the mapping of the Skills API's
+built from a skill door answer or a list door entry, the mapping of the Skills API's
 refusals onto the tool refusal grammar, and the paging both skill tools
 share. Requests go through `get_client()`, whose probe of
 `/api/skills/healthz` tells an unmounted Skills API from an unknown id.
@@ -101,12 +101,18 @@ class SkillFile(BaseModel):
 
 
 class SkillSummary(BaseModel):
-    """The fields of one Skills API list entry that data-mcp reads."""
+    """The fields of one Skills API list entry that data-mcp reads.
+
+    `frontmatter_text` is `SKILL.md`'s front matter block verbatim, from the
+    opening `---` line through the closing `---` line with its newline, and `None`
+    when the file has none or the block is over the Skills API's 64 KiB bound.
+    """
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     id: str
     frontmatter: dict[str, Any]
+    frontmatter_text: str | None = None
     resources: list[SkillFile]
 
     @model_validator(mode="after")
@@ -230,13 +236,18 @@ def skill_entry(skill: Skill) -> dict[str, Any]:
     """`skill` as a SEP-2640 skill entry: `uri`, `frontmatter`, and `resources`
     as the full manifest of `uri`, `digest` and `size`.
 
-    `frontmatter` is `skill_md_frontmatter`'s, so every surface that states a
+    `frontmatter` is `skill_md_frontmatter`'s, the parse `listed_skill_entry`
+    makes of the same file's front matter block, so every surface that states a
     skill's front matter (`skills/list`, `skills/get` and the `get_skill` tool's
-    structured result) states the same values for it.
+    structured result) states the same values for a skill FastMCP can parse.
     """
+    return _entry(skill, skill_md_frontmatter(skill))
+
+
+def _entry(skill: SkillSummary, frontmatter: dict[str, Any]) -> dict[str, Any]:
     return {
         "uri": skill_uri(skill.id),
-        "frontmatter": skill_md_frontmatter(skill),
+        "frontmatter": frontmatter,
         "resources": [
             {"uri": skill_uri(skill.id, file.path), "digest": file.digest, "size": file.size}
             for file in skill.resources
@@ -244,15 +255,19 @@ def skill_entry(skill: Skill) -> dict[str, Any]:
     }
 
 
-_warned_unparsable_skills: set[str] = set()
+# The (skill id, reason) pairs a skill entry or listing has warned of in this process.
+_warned_unparsable_skills: set[tuple[str, str]] = set()
+_warned_unlisted_skills: set[tuple[str, str]] = set()
 
 
 @lru_cache(maxsize=256)
 def _parse_skill_md(content_text: str) -> tuple[dict[str, Any] | None, str]:
-    """FastMCP's parse of one `SKILL.md`: its front matter, or `None` and the error.
+    """FastMCP's parse of one `SKILL.md`, or of its front matter block alone: the
+    front matter, or `None` and the error.
 
-    FastMCP logs at INFO for each non-string `metadata` value on every parse, so
-    the parse is cached by file content, which fixes it once per skill version.
+    FastMCP logs one INFO line per parse when `metadata` holds a non-string value or
+    `allowed-tools` is a list, so the parse is cached by content, which fixes it once
+    per skill version.
     """
     try:
         return AuthoredSkill.from_files({SKILL_MAIN_FILE: content_text}).frontmatter.root, ""
@@ -269,21 +284,55 @@ def skill_md_frontmatter(skill: Skill) -> dict[str, Any]:
     arrives as `"1.10"` where the parse gives `1.1`, and `dfo-advertised: true` as
     `"true"` where the parse gives `True`. A `SKILL.md` FastMCP cannot parse keeps
     the Skills API's front matter, since no client can read that skill whole either
-    way; the first such read of each skill id in the process warns.
+    way; the first such read of each (skill id, parse error) in the process warns.
     """
     parsed, error = _parse_skill_md(skill.content_text)
     if parsed is not None:
         return deepcopy(parsed)
-    if skill.id not in _warned_unparsable_skills:
-        _warned_unparsable_skills.add(skill.id)
-        logger.warning(
-            "skill entry: %s has a %s FastMCP cannot parse, so its entry carries the "
-            "Skills API's front matter: %s",
-            skill.id,
-            SKILL_MAIN_FILE,
-            error,
-        )
+    _warn_once(
+        _warned_unparsable_skills,
+        skill.id,
+        error,
+        "skill entry: %s has a SKILL.md FastMCP cannot parse, so its entry carries the "
+        "Skills API's front matter: %s",
+    )
     return skill.frontmatter
+
+
+def listed_skill_entry(skill: SkillSummary) -> dict[str, Any] | None:
+    """`skill` as the SEP-2640 entry `skills/list` names, its front matter parsed from
+    the list entry's `frontmatter_text` as `skill_md_frontmatter` parses the whole
+    file, or `None` for a skill the listing leaves out.
+
+    FastMCP's `Client.list_skills` refuses the whole list when one entry's front
+    matter fails `SkillFrontmatter` or names a skill other than its URI's id, so a
+    skill whose `frontmatter_text` is `None`, does not parse, or names another skill
+    is left out. The first listing to leave out each (skill id, reason) in the
+    process warns.
+    """
+    if skill.frontmatter_text is None:
+        reason = "the Skills API serves no front matter text for it"
+    else:
+        parsed, reason = _parse_skill_md(skill.frontmatter_text)
+        if parsed is not None and parsed.get("name") == skill.id:
+            return _entry(skill, deepcopy(parsed))
+        if parsed is not None:
+            reason = f"its front matter names {parsed.get('name')!r}"
+    _warn_once(
+        _warned_unlisted_skills,
+        skill.id,
+        reason,
+        "skill listing: %s is left out, since FastMCP cannot list it: %s",
+    )
+    return None
+
+
+def _warn_once(warned: set[tuple[str, str]], skill_id: str, reason: str, message: str) -> None:
+    """Log `message` with `skill_id` and `reason` the first time `warned` meets the pair."""
+    if (skill_id, reason) in warned:
+        return
+    warned.add((skill_id, reason))
+    logger.warning(message, skill_id, reason)
 
 
 def check_skill_id(skill_id: str) -> ToolRefusal | None:

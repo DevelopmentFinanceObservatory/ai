@@ -79,7 +79,7 @@ from fastmcp import Client, FastMCP
 from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
-from fastmcp.server.providers import FastMCPProvider
+from fastmcp.server.providers import FastMCPProvider, LocalProvider
 from fastmcp.skills import SkillsClientExtension
 from fastmcp.tools.base import ToolResult
 from fastmcp.utilities.lifespan import combine_lifespans
@@ -337,9 +337,6 @@ async def test_the_combined_server_lists_what_the_direct_mounts_list(
 
 
 async def test_the_parent_mounts_the_three_children_and_serves_only_their_tools() -> None:
-    # FastMCP-private; imported here so a rename fails this test only.
-    from fastmcp.server.server import _SchemaCacheLocalProvider  # noqa: PLC0415
-
     combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
     mounted = [p.server for p in combined.providers if isinstance(p, FastMCPProvider)]
     others = [type(p) for p in combined.providers if not isinstance(p, FastMCPProvider)]
@@ -351,8 +348,9 @@ async def test_the_parent_mounts_the_three_children_and_serves_only_their_tools(
     }
 
     assert mounted == [data_server.mcp, analysis_server.mcp, presentation_server.mcp]
-    # FastMCP 4.2 installs its own tools' provider as this LocalProvider subclass.
-    assert others == [_SchemaCacheLocalProvider]
+    # The one other provider is FastMCP's own, holding tools the parent adds itself.
+    assert len(others) == 1
+    assert issubclass(others[0], LocalProvider)
     assert children >= HARNESS_ONLY_TOOLS
     assert served == children - HARNESS_ONLY_TOOLS
 
@@ -3476,9 +3474,12 @@ _ADVERTISED = {"metadata": {"dfo-advertised": "true"}}
 def _skill_entry(
     skill_id: str, *, attached: bool = True, excluded: bool = False, advertised: bool = False
 ) -> dict[str, Any]:
-    """One Skills API list entry, whose manifest holds `SKILL.md` and one reference."""
+    """One Skills API list entry, whose manifest holds `SKILL.md` and one reference,
+    and whose `frontmatter_text` is the front matter of the `SKILL.md` its door serves."""
+    skill_md = _DFO_MD if skill_id == "dfo" else _SKILL_MD
     return {
         "id": skill_id,
+        "frontmatter_text": skill_md.split("\n\n", 1)[0] + "\n",
         "frontmatter": {
             "name": skill_id,
             "description": "Core ODA concepts.",
@@ -3780,6 +3781,7 @@ def _typed_frontmatter_skills_api(request: httpx2.Request) -> httpx2.Response:
             "version": "1.10",
             **_ADVERTISED,
         },
+        "frontmatter_text": _TYPED_SKILL_MD.split("\n\n", 1)[0] + "\n",
         "attached": True,
         "excluded": False,
         "resources": [manifest],

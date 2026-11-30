@@ -67,11 +67,9 @@ The parent registers the Skills over MCP extension
 extensions do not reach it. Middleware sees no extension method, so
 `_guard_extension_method` wraps each of its handlers in the request span, a
 slot of the same `_InFlightLimit`, and `_SKILLS_READ_LIMIT_S`. The
-token bucket is left out. `skills/get` costs one Skills API read and `skills/list`
-1 + N, N being the advertised skills, read eight at a time. The bound still holds at
-that count: a host calls each method about once per session, the in-flight cap
-admits a fixed number at once, and `_SKILLS_READ_LIMIT_S` ends a slow one, so reads
-a second per caller stay at about N + 1 over that limit, with N a handful of skills.
+token bucket is left out. Each method makes one Skills API read. The bound holds
+without the bucket: a host calls each method about once per session, the in-flight
+cap admits a fixed number at once, and `_SKILLS_READ_LIMIT_S` ends a slow one.
 
 The two admission checks sit outside the call limit, so a refusal they
 write is immediate and spends no time from it. The in-flight cap sits
@@ -215,12 +213,11 @@ _PUBLIC_SHAPES: dict[str, PublicShape] = {
 # runs for up to `EXTERNAL_CALL_LIMIT_S`, and most finish within a few seconds.
 _IN_FLIGHT_RETRY_AFTER_S = 5.0
 
-# The longest an extension method or a `resources/list` runs. `skills/get` and
-# `resources/list` make one Skills API GET and `skills/list` 1 + N (N advertised
-# skills, read eight at a time), none cached by data-mcp, so this sits well above
-# a slow read and well below the call limit. Omitting the token bucket holds at
-# that count because the in-flight cap and this limit bound the reads a caller
-# can have open, and a host lists once per session.
+# The longest an extension method or a `resources/list` runs. Each makes one Skills
+# API GET, which data-mcp does not cache, so this sits well above a slow read and
+# well below the call limit. Omitting the token bucket holds because the in-flight
+# cap and this limit bound the reads a caller can have open, and a host lists once
+# per session.
 _SKILLS_READ_LIMIT_S = 10.0
 
 # Each mounted child with its own `/healthz` handler, which the parent's
@@ -686,13 +683,14 @@ class _InFlightLimit(Middleware):
     others run.
 
     The token bucket limits how often calls start; this limits how many run at
-    once on this instance. A tool call over the cap refuses `rate_limited`, a
-    resource read fails with a `ResourceError` marked `rate_limited`, and a
-    resource listing, or an extension method, which takes its slot through
-    `_guard_extension_method`, fails with `-32603` marked the same way. FastMCP
-    answers any other exception a listing raises with fixed text. None waits for a slot, since a
-    queued call would spend its own time limit waiting. The check and the count's update run on the event loop with no
-    await between them, so concurrent calls need no lock.
+    once on this instance. Over the cap, a tool call refuses `rate_limited` and a
+    resource read fails with a `ResourceError` marked `rate_limited`. A resource
+    listing fails with `-32603` marked the same way, as does an extension method,
+    which takes its slot through `_guard_extension_method`. FastMCP answers any
+    other exception a listing raises with fixed text. None waits for a slot, since
+    a queued call would spend its own time limit waiting. The check and the
+    count's update run on the event loop with no await between them, so
+    concurrent calls need no lock.
     """
 
     def __init__(self, *, max_in_flight: int) -> None:
