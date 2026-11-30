@@ -11,7 +11,8 @@ import hashlib
 import io
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -84,13 +85,37 @@ SECOND = version_of(SECOND_VALUES)
 
 _DESCRIPTION_PATH = re.compile(r"/api/datasets/[^/]+/[^/]+/description")
 DATASETS_CAPABILITIES = GATED_PREFIXES[DATASETS_PREFIX]
-# The execution identity of the runner `fixtures/runner_replies.json` was recorded
-# from, as apis' capabilities document names it.
-RUNNER_EXECUTION_IDENTITY = {
-    "engine_version": "0.9.1",
-    "frame_grammar_version": "1.2.0",
-    "reduction_policy_version": "0.2.0",
-}
+_RUNNER_REPLIES = Path(__file__).resolve().parent / "fixtures" / "runner_replies.json"
+_IDENTITY_FIELDS = ("engine_version", "frame_grammar_version", "reduction_policy_version")
+
+
+def _recorded_identities(node: object) -> Iterator[tuple[str, ...]]:
+    """Every `execution_identity` under `node`, as its three versions in order.
+    apis states one as an object or as its pipe-joined canonical string."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key != "execution_identity":
+                yield from _recorded_identities(value)
+            elif isinstance(value, str):
+                yield tuple(value.split("|"))
+            else:
+                assert set(value) == set(_IDENTITY_FIELDS), value
+                yield tuple(value[field] for field in _IDENTITY_FIELDS)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _recorded_identities(item)
+
+
+def _runner_execution_identity() -> dict[str, str]:
+    """The execution identity of the runner `fixtures/runner_replies.json` was
+    recorded from. Every reply must name the same one."""
+    identities = set(_recorded_identities(json.loads(_RUNNER_REPLIES.read_text())))
+    assert len(identities) == 1, f"{_RUNNER_REPLIES.name} names {sorted(identities)}"
+    (identity,) = identities
+    return dict(zip(_IDENTITY_FIELDS, identity, strict=True))
+
+
+RUNNER_EXECUTION_IDENTITY = _runner_execution_identity()
 
 
 def problem(status: int, code: str, **members: object) -> httpx2.Response:

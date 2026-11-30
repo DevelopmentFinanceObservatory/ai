@@ -75,6 +75,8 @@ from harness.graph.plan_done import authored_report, frame_unavailable_reason, p
 from harness.graph.seed import seed_node
 from harness.graph.state import (
     APPROVE_PAUSE,
+    FRAME_PLAN_REVISION,
+    FRAME_PLAN_STEP,
     ORCHESTRATOR_FRAMES_KEY,
     ORCHESTRATOR_KEPT_ASKS_KEY,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
@@ -1889,6 +1891,7 @@ _FINAL_RETRIEVAL = {"step_id": "get_data", "tool": "get_data"}
             {
                 "frame_refs": [REF_A],
                 "frame_ref_steps": [_FINAL_RETRIEVAL | {"is_final_step": True}],
+                "plan_revision": "rev_ran",
             },
         ),
         (
@@ -1896,6 +1899,7 @@ _FINAL_RETRIEVAL = {"step_id": "get_data", "tool": "get_data"}
                 ASKS_STATE_KEY: ["Kenya's debt service"],
                 ORCHESTRATOR_KEPT_ASKS_KEY: {
                     "0": {
+                        "plan_revision": "rev_ran",
                         "steps": [_FINAL_RETRIEVAL | {"frame_ref": REF_A, "digest": "fetched"}],
                         "totals": [],
                     }
@@ -1911,13 +1915,21 @@ async def test_a_hand_back_recorded_without_store_pairs_registers_its_frames(
 ) -> None:
     """A hand-back event or kept ask recorded without store pairs names each
     frame by the pair apis serves alone. Its frame is registered without
-    a store pair, so the store is opened by the frame's own pair."""
+    a store pair, so the store is opened by the frame's own pair, and with
+    the step that gave it and the revision of the plan that step ran in."""
     ctx = node_ctx(state=dict(state))
     plan_done = plan_done_node(executor=ScriptedExecutor(), run_ledger=InMemoryRunLedger())
 
     await plan_done.run(ctx, node_input)
 
-    assert ctx.state[ORCHESTRATOR_FRAMES_KEY] == {frame_id_for(REF_A): {"ref": REF_A, "view": {}}}
+    assert ctx.state[ORCHESTRATOR_FRAMES_KEY] == {
+        frame_id_for(REF_A): {
+            "ref": REF_A,
+            "view": {},
+            FRAME_PLAN_STEP: _FINAL_RETRIEVAL["step_id"],
+            FRAME_PLAN_REVISION: "rev_ran",
+        }
+    }
     entry = ctx.state[ORCHESTRATOR_FRAMES_KEY][frame_id_for(REF_A)]
     assert frame_store_ref(entry) == REF_A
 

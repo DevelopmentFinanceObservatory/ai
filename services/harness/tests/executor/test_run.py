@@ -71,6 +71,8 @@ from executor.run import (
     execute_approved_plan,
     step_budget_s,
 )
+from harness.graph.plan_done import _user_sentence
+from harness.sentences import failure_sentence
 from planner.operations import (
     AggregateOperation,
     GroupBy,
@@ -896,6 +898,28 @@ async def test_a_runner_upstream_version_change_on_an_analysis_step_is_posted_on
     first, second = [arguments for tool, arguments in surface.calls if tool == "aggregate"]
     assert first == second
     assert sleeps.delays == [0.0]
+
+
+async def test_an_unmigrated_recipe_stops_at_its_first_refusal_and_says_why(
+    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
+) -> None:
+    """dfo-apis answers `recipe_not_migrated` as `retry_after_delay` with an hour's
+    Retry-After, which only an operator's step outlasts, so no wait comes first."""
+    refused = await runner_refused(
+        status=503, code="recipe_not_migrated", title="Recipe Not Migrated", retry_after=3600
+    )
+    assert (refused.structured_content or {})["retry_after_s"] == 3600
+    surface = _surface(real_schemas, manifest(), aggregate=[refused])
+    sleeps = _Sleeps()
+
+    outcome = await _run(approved_plan(), surface=surface, sleep=sleeps)
+
+    assert isinstance(outcome, Refused), outcome
+    assert [tool for tool, _ in surface.calls] == ["get_data", "aggregate"]
+    assert sleeps.delays == []
+    assert _user_sentence(failed_step(outcome)) == failure_sentence(
+        "recipe_not_migrated", "retry_after_delay"
+    )
 
 
 async def _definition_not_held() -> ToolCallResult:
