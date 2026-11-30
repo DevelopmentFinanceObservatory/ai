@@ -166,11 +166,9 @@ def _settings(
     dfo_caller_principal: str | None = None,
     live_refresh_principal: str | None = _LIVE_PRINCIPAL,
 ) -> Settings:
-    """Configured with a publish principal by default, so every existing
-    publish-mechanics test here (path, body, memoisation, ...) exercises
-    those mechanics rather than the `publish_not_configured` local refusal --
-    the dedicated `--- x-dfo-principal on publish ---` tests below cover that
-    refusal, and the unconfigured default, on their own.
+    """Configured with the publish principal by default, as Studio's deployment
+    is. `test_a_component_write_names_whose_card_allowance_it_spends` covers
+    the principal unset.
     """
     return Settings(
         upstream_connect_timeout_s=upstream_connect_timeout_s,

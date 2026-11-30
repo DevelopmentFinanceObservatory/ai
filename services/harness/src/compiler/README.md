@@ -151,6 +151,11 @@ a live schema declaring an output schema or a version the row pins as `None`
 is `capability_unpinned`. Either way the plan does not compile, and `tests/compiler/test_capabilities.py` fails until the row is
 re-read and re-pinned. Changing a tool the compiler targets therefore costs a
 reviewed change here, which is the point.
+Each hash covers the schema's structure as `surface.structural_schema` keeps
+it: property names, types, `required`, enums, defaults and every other
+validation keyword, with titles, descriptions, examples and comments dropped.
+A reworded description moves no pin; analysis-mcp's
+`tests/fixtures/tool_schemas.json` is where that wording is reviewed.
 
 **The six analysis verbs beyond aggregate, growth and compare.** `rank`
 orders `RankRequirement`'s entities and writes the requirement's own role

@@ -28,7 +28,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import partial
-from typing import Literal, Protocol, Self
+from typing import Final, Literal, Protocol, Self
 
 import aiohttp
 import anyio
@@ -63,18 +63,102 @@ class UnhashableSchemaError(ValueError):
     """
 
 
-def schema_hash(schema: Mapping[str, object]) -> str:
-    """Return the SHA-256 of `schema` as canonical JSON (RFC 8785).
+# Annotations written for people and models. No JSON Schema validator and no
+# compiler check reads them.
+_PROSE_KEYWORDS: Final = frozenset({"title", "description", "examples", "$comment"})
+# Keywords whose value is a subschema or a list of subschemas.
+_SUBSCHEMA_KEYWORDS: Final = frozenset(
+    {
+        "additionalItems",
+        "additionalProperties",
+        "allOf",
+        "anyOf",
+        "contains",
+        "else",
+        "if",
+        "items",
+        "not",
+        "oneOf",
+        "prefixItems",
+        "propertyNames",
+        "then",
+        "unevaluatedItems",
+        "unevaluatedProperties",
+    }
+)
+# Keywords whose value maps a name to a subschema. The names are structure.
+_SUBSCHEMA_MAP_KEYWORDS: Final = frozenset(
+    {"$defs", "definitions", "dependencies", "dependentSchemas", "patternProperties", "properties"}
+)
 
-    Canonical, so the hash sees the schema's content and not the order a
-    server happened to serialise it in.
+
+def structural_schema(schema: Mapping[str, object]) -> dict[str, object]:
+    """Return `schema` without its prose, the structure a capability pin hashes.
+
+    The rule: drop `title`, `description`, `examples` and `$comment` from
+    every subschema, and keep every other keyword and value as served. A
+    subschema is the schema itself and each value under a keyword that holds
+    schemas (`properties`, `items`, `anyOf`, `$defs` and the rest of
+    `_SUBSCHEMA_KEYWORDS` and `_SUBSCHEMA_MAP_KEYWORDS`). Property and `$defs`
+    names, `required`, `type`, `enum`, `const`, `default`, bounds, patterns,
+    `additionalProperties` and `$ref` all stay, and so do values under any
+    other keyword, which are copied whole: a property named `description`,
+    or an `enum` member carrying one, is structure.
+
+    These are the readers the rule serves. `compiler.arguments` validates
+    literal arguments against the input schema with jsonschema at compile
+    time and again before each call (`literal_argument_errors`), which reads
+    every validation keyword and no annotation, and checks that each bound
+    argument is a declared property (`undeclared_parameters`). The executor
+    reads only whether a step pins an output schema, as the promise of a row
+    count. The planner reads no served schema: its declarations come from
+    `planner.tool_spec`. `default` stays because a compiled call that omits
+    an argument runs on it.
+    """
+    return {
+        keyword: _structural(keyword, value)
+        for keyword, value in schema.items()
+        if keyword not in _PROSE_KEYWORDS
+    }
+
+
+def _structural(keyword: object, value: object) -> object:
+    """The structural form of `value`, held under `keyword` in a subschema."""
+    if keyword in _SUBSCHEMA_MAP_KEYWORDS and isinstance(value, Mapping):
+        return {name: _subschema(member) for name, member in value.items()}
+    if keyword in _SUBSCHEMA_KEYWORDS and isinstance(value, list):
+        return [_subschema(member) for member in value]
+    if keyword in _SUBSCHEMA_KEYWORDS:
+        return _subschema(value)
+    return value
+
+
+def _subschema(node: object) -> object:
+    """`structural_schema` of one subschema. A boolean schema, or a list of
+    names under `dependencies`, passes as it is."""
+    if not isinstance(node, Mapping):
+        return node
+    return {
+        keyword: _structural(keyword, value)
+        for keyword, value in node.items()
+        if keyword not in _PROSE_KEYWORDS
+    }
+
+
+def schema_hash(schema: Mapping[str, object]) -> str:
+    """Return the SHA-256 of `structural_schema(schema)` as canonical JSON (RFC 8785).
+
+    Structural, so a wording change to a description or a docstring moves no
+    pin while a renamed property, a changed type, `required` list or `enum`
+    does. Canonical, so the hash sees the schema's content and not the order
+    a server happened to serialise it in.
 
     Raises:
         UnhashableSchemaError: If `schema` holds a value RFC 8785 cannot
             encode, e.g. an out-of-range integer bound.
     """
     try:
-        encoded = rfc8785.dumps(dict(schema))
+        encoded = rfc8785.dumps(structural_schema(schema))
     except ValueError as exc:
         raise UnhashableSchemaError(str(exc)) from exc
     return hashlib.sha256(encoded).hexdigest()
@@ -114,12 +198,12 @@ class ToolSchema(BaseModel):
 
     @property
     def input_schema_hash(self) -> str:
-        """The hash a capability pins this tool's argument schema by."""
+        """The structural hash a capability pins this tool's argument schema by (`schema_hash`)."""
         return schema_hash(self.parameters)
 
     @property
     def output_schema_hash(self) -> str | None:
-        """The hash a capability pins this tool's output schema by, when it declares one."""
+        """The structural hash a capability pins this tool's output schema by, when it declares one."""
         return schema_hash(self.output_schema) if self.output_schema is not None else None
 
 
