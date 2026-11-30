@@ -1866,8 +1866,9 @@ _UNSTORED_SPEC = spec_id_for(canonicalize(_UNSTORED_IDENTITY))
 class _StalledUpstream:
     """apis holding every request until `release` is set, recording the path of each
     request whose wait was cancelled. Once released, it answers 400. It has received
-    each request, so it reports the body written out to the request's trace extension,
-    as httpcore does before it waits for a response."""
+    each request, so it reports the body written out to the request's trace extension
+    on a connection the request opened, as httpcore does before it waits for a
+    response."""
 
     def __init__(self) -> None:
         self.release = asyncio.Event()
@@ -1876,6 +1877,7 @@ class _StalledUpstream:
     async def handler(self, request: httpx2.Request) -> httpx2.Response:
         trace = request.extensions.get("trace")
         if trace is not None:
+            await trace("connection.connect_tcp.complete", {"request": request})
             await trace("http11.send_request_body.complete", {"request": request})
         try:
             await self.release.wait()

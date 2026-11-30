@@ -228,11 +228,31 @@ _MINT_SLOT_WAIT_S = 5.0
 # the `UpstreamError` it raised.
 type _MintOutcome = httpx2.Response | ToolRefusal | UpstreamError
 
-# Each mint POST still open, under its request key (`_post_mint`), and the future
-# set when it ends: to its outcome, to `None` when it was never written out, or
-# cancelled when it was written out and ended without one. Per process. Only the
-# POST that added an entry removes it.
-_open_mint_posts: dict[str, asyncio.Future[_MintOutcome | None]] = {}
+# Each mint POST still open, under its caller class and request key (`_post_mint`),
+# and the future set when it ends: to its outcome, to `None` when it was never
+# written out, or cancelled when it was written out and ended without one. Per
+# process. Only the POST that added an entry removes it.
+_open_mint_posts: dict[tuple[bool, str], asyncio.Future[_MintOutcome | None]] = {}
+
+
+def _open_post_for(
+    request_key: str, *, outside: bool
+) -> asyncio.Future[_MintOutcome | None] | None:
+    """The open POST of `request_key` a call of its class joins, or `None`.
+
+    `outside` is the caller class, true for a call under a budget that does not wait
+    out apis' synchronous mint (`CallBudget.waits_out_sync_mint`). An outside call joins
+    an outside POST, else a harness POST, which its own deadline bounds its wait on. A
+    harness call joins only a harness POST: an outside POST can end in a 503 or 504
+    under the outside deadline, and apis shares one build between the two POSTs and
+    runs it at the harness's priority.
+    """
+    for post_outside in (True, False) if outside else (False,):
+        open_post = _open_mint_posts.get((post_outside, request_key))
+        if open_post is not None:
+            return open_post
+    return None
+
 
 logger = logging.getLogger(__name__)
 
@@ -1175,14 +1195,15 @@ async def _post_mint(
     sent until it ends, answered, failed or cancelled, and only that POST removes
     its entry. The dedupe therefore holds where the harness reaches data-mcp
     in-process, as it does over its loopback mount, and two processes can still mint
-    the same request twice.
+    the same request twice. A harness call joins only a harness POST (`_open_post_for`).
 
     Raises:
         UpstreamError: from this call's POST, or from the open POST it joined.
     """
     request_key = json.dumps(request_body, sort_keys=True)
+    outside = not current_call_budget().waits_out_sync_mint
     while True:
-        while (open_post := _open_mint_posts.get(request_key)) is not None:
+        while (open_post := _open_post_for(request_key, outside=outside)) is not None:
             if admission is not None:
                 return background_result(spec_id=spec_id, outcome="joined")
             joined = await _joined_outcome(open_post, spec_id=spec_id, deadline=deadline)
@@ -1193,15 +1214,17 @@ async def _post_mint(
         held = await _admit_external_mint(
             request_key=request_key, spec_id=spec_id, settings=settings, deadline=deadline
         )
-        if request_key not in _open_mint_posts:
+        if _open_post_for(request_key, outside=outside) is None:
             break
         # A POST of this request opened while the call waited for a slot: join it.
-        if isinstance(held, HeldMint):
-            _mint_ledger.release(held)
+        # `held` is None here. `admit_within` returns a slot or a refusal only from a
+        # pass that found no such POST open (`join_open`), and no await separates that
+        # pass from this check, so no POST can have opened since.
     if isinstance(held, ToolRefusal):
         return to_tool_result(held)
+    post_key = (outside, request_key)
     ended: asyncio.Future[_MintOutcome | None] = asyncio.get_running_loop().create_future()
-    _open_mint_posts[request_key] = ended
+    _open_mint_posts[post_key] = ended
     _mint_ledger.wake_waiters()
     written = _WrittenOut(on_sent=on_sent, held=held, clock=deadline.clock)
     outcome: _MintOutcome | None = None
@@ -1226,7 +1249,7 @@ async def _post_mint(
             ended.cancel()
         else:
             ended.set_result(outcome)
-        del _open_mint_posts[request_key]
+        del _open_mint_posts[post_key]
     return to_tool_result(sent) if isinstance(sent, ToolRefusal) else sent
 
 
@@ -1326,7 +1349,7 @@ async def _admit_external_mint(
         limit=settings.external_mint_concurrency,
         wait_s=min(_MINT_SLOT_WAIT_S, timeout_s - budget.min_mint_timeout_s),
         clock=deadline.clock,
-        join_open=lambda: request_key in _open_mint_posts,
+        join_open=lambda: _open_post_for(request_key, outside=True) is not None,
     )
 
 
@@ -1355,8 +1378,9 @@ async def _send_mint(
 
     Whether the body was written out decides the rest:
 
-    - Not written out (a refused or timed-out connection, a pool timeout, or a call
-      cancelled first): apis received nothing, so `held` is freed at once, and an
+    - Not written out (a refused or timed-out connection, a pool timeout, a call
+      cancelled first, or a body written onto a pooled connection apis had already
+      closed, which `UpstreamClient.request` sends once more): apis received nothing, so `held` is freed at once, and an
       `UpstreamTransportError` refuses `mint_not_sent` with `DEADLINE_RETRY_AFTER_S`.
     - Written out with no answer (a read timeout, whether `mint_timeout_s` or the
       deadline ended it, or a connection that broke before the answer, or a call

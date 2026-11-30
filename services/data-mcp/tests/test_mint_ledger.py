@@ -262,6 +262,28 @@ async def test_a_mint_queued_behind_another_waits_out_its_wait() -> None:
         await ahead
 
 
+async def test_a_mint_no_slot_can_free_for_refuses_naming_no_calls_ahead() -> None:
+    """The one slot is held by an unanswered mint whose window ends in 3 s. The call
+    ahead waits for it, and a call behind with a 1 s wait refuses at once: no slot frees
+    within its wait, whatever the queue, so the refusal names no calls ahead."""
+    ledger = MintLedger()
+    await _monotonic_admit(ledger, "a", window_left_s=3.0, post_open=False)
+    ahead = _monotonic_admit_within(ledger, "b", limit=1, wait_s=10.0)
+    await asyncio.sleep(0.01)
+    started = time.monotonic()
+
+    refused = await _monotonic_admit_within(ledger, "c", limit=1, wait_s=1.0)
+
+    assert time.monotonic() - started < 0.5
+    assert isinstance(refused, ToolRefusal)
+    assert refused.code is ToolErrorCode.SERVICE_UNAVAILABLE
+    assert refused.fix == {"service": "dfo-apis", "limit": 1}
+    assert refused.retry_after_s == pytest.approx(3.0, abs=0.1)
+    ahead.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await ahead
+
+
 async def test_a_mint_holds_its_slot_for_the_window_from_the_moment_its_body_is_written() -> None:
     """apis starts its mint timer when the body arrives, so a POST that waited 20 s
     before its body went out keeps its slot until 20 s plus the window."""

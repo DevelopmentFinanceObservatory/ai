@@ -157,10 +157,11 @@ class MintLedger:
         waiting call that finds it true stops waiting and returns `None`, leaving the
         caller to join that POST; `wake_waiters` ends the sleep of the calls waiting.
 
-        The call refuses `mint_slots_full` when its wait has ended, or at once when
-        every slot is held and none can free before the wait ends: no held POST is open
-        and no held window ends in time. The refusal's wait is the soonest a held slot
-        may free (`_slots_full`).
+        The call refuses `mint_slots_full` at once when every slot is held and none can
+        free before the wait ends: no held POST is open and no held window ends in time.
+        That refusal names no calls ahead, since unanswered mints hold every slot.
+        Otherwise it refuses when its wait has ended, naming the calls queued ahead of
+        it. The refusal's wait is the soonest a held slot may free (`_slots_full`).
 
         `clock` gives the ledger's times, the call deadline's clock. The wait is timed on
         the event loop's clock, so it ends after `wait_s` however `clock` moves.
@@ -181,9 +182,14 @@ class MintLedger:
                 ahead = self._queue.index(woken)
                 if ahead < limit - len(self._held):
                     return self._hold(request_key, now=now, answer_by=answer_by)
-                sleep_s = self._sleep_s(now, left_s=wait_ends - loop.time(), limit=limit)
-                if sleep_s is None:
+                left_s = wait_ends - loop.time()
+                if not self._can_free_within(now, left_s=left_s, limit=limit):
+                    # Every slot is held by a mint that keeps it past the wait.
+                    return self._slots_full(now, limit=limit, ahead=0)
+                if left_s <= 0:
                     return self._slots_full(now, limit=limit, ahead=ahead)
+                soonest_free_s = min((mint.expires_at - now for mint in self._held), default=left_s)
+                sleep_s = min(left_s, soonest_free_s)
                 woken.clear()
                 with contextlib.suppress(TimeoutError):
                     async with asyncio.timeout(sleep_s):
@@ -192,20 +198,13 @@ class MintLedger:
             self._queue.remove(woken)
             self._wake_all()
 
-    def _sleep_s(self, now: float, *, left_s: float, limit: int) -> float | None:
-        """How long a waiting call sleeps before it looks again, or `None` when it should
-        refuse: its wait has ended, or every slot is held and none can free in the
-        `left_s` the wait has left, since no held POST is open and no held window ends
-        in time. A call behind others waits out its wait, since the slots the calls
-        ahead take often free again within it."""
-        if left_s <= 0:
-            return None
-        if len(self._held) >= limit and not any(
-            mint.post_open(now) or mint.expires_at - now <= left_s for mint in self._held
-        ):
-            return None
-        soonest_free_s = min((mint.expires_at - now for mint in self._held), default=left_s)
-        return min(left_s, soonest_free_s)
+    def _can_free_within(self, now: float, *, left_s: float, limit: int) -> bool:
+        """Whether a slot is free or one can free in the `left_s` the wait has left: a
+        held POST is open, or a held window ends in time. A call behind others waits out
+        its wait, since the slots the calls ahead take often free again within it."""
+        return len(self._held) < limit or any(
+            mint.post_open(now) or mint.expires_at - now <= max(left_s, 0.0) for mint in self._held
+        )
 
     def _hold(self, request_key: str, *, now: float, answer_by: float) -> HeldMint:
         mint = HeldMint(
@@ -235,10 +234,12 @@ class MintLedger:
         return None
 
     def _slots_full(self, now: float, *, limit: int, ahead: int) -> ToolRefusal:
-        """The refusal of a call that found no slot with `ahead` calls queued before it.
-        Its wait is the soonest a held slot may free, which is after `now` for every
-        mint left once the ledger is pruned, or `_MIN_RETRY_AFTER_S` when no mint is
-        held and the free slots went to the calls ahead."""
+        """The refusal of a call that found no slot. `ahead` counts the calls queued
+        before it that the slots freeing within its wait go to, and is 0 when every slot
+        is held by a mint that keeps it past the wait. Its wait is the soonest a held
+        slot may free, which is after `now` for every mint left once the ledger is
+        pruned, or `_MIN_RETRY_AFTER_S` when no mint is held and the free slots went to
+        the calls ahead."""
         self._prune(now)
         waits = [mint.wait_s(now) for mint in self._held]
         return ToolRefusal.mint_slots_full(

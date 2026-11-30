@@ -139,11 +139,10 @@ class Settings(FrameServiceSettings):
     the client leaves. A call that finds every slot held waits up to 5 s for one
     (`get_data_tool._MINT_SLOT_WAIT_S`), taking freed slots in arrival order, and
     otherwise refuses `service_unavailable`. The cap is per process, so a deployment of
-    N harness instances holds at most N times the default of one outside mint. A
-    deployment changes the cap with `EXTERNAL_MINT_CONCURRENCY`, and raises it to 2
-    only after a mixed-load test on the 4 GiB service. At 1 a second mint waits up to
-    that same wait while the held POST is open, and refuses once it is not. Calls through the harness's own mount are
-    not counted.
+    N harness instances holds at most N times it in outside mints, each one of the four
+    mint slots an apis instance has. At the default of 1 a second mint waits up to that
+    same wait while the held POST is open, and refuses once it is not. Calls through
+    the harness's own mount are not counted.
 
     `search_sends_conversation_context` gates the parsed input's `user_message`
     and `carried_entries`, and is on by default.

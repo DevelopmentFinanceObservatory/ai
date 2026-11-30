@@ -1,8 +1,10 @@
 import asyncio
 import contextlib
 import json
+import socket
+import struct
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterator, Mapping
 
 import httpx2
 import pytest
@@ -1227,36 +1229,49 @@ async def test_stream_link_names_the_caller_to_dfo_apis_and_not_to_the_signed_ur
 # `on_sent` over a real socket: httpx's own transport and httpcore, with no stub.
 
 
+async def _read_request(reader: asyncio.StreamReader) -> None:
+    """Read one whole HTTP/1.1 request, its body sized by `Content-Length`."""
+    head = await reader.readuntil(b"\r\n\r\n")
+    length = next(
+        (
+            int(line.split(b":", 1)[1])
+            for line in head.split(b"\r\n")
+            if line.lower().startswith(b"content-length:")
+        ),
+        0,
+    )
+    await reader.readexactly(length)
+
+
 @contextlib.asynccontextmanager
-async def _silent_server(*, accept: bool = True) -> AsyncIterator[tuple[int, asyncio.Event]]:
+async def _silent_server() -> AsyncIterator[tuple[int, asyncio.Event]]:
     """A local HTTP server that reads each whole request and never answers. Yields its
-    port and an event set once a request body has arrived. With `accept` false the
-    port is closed, so a connection to it is refused."""
+    port and an event set once a request body has arrived."""
     received = asyncio.Event()
     writers: list[asyncio.StreamWriter] = []
 
     async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         writers.append(writer)
-        head = await reader.readuntil(b"\r\n\r\n")
-        length = next(
-            int(line.split(b":", 1)[1])
-            for line in head.split(b"\r\n")
-            if line.lower().startswith(b"content-length:")
-        )
-        await reader.readexactly(length)
+        await _read_request(reader)
         received.set()
 
     server = await asyncio.start_server(serve, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
-    if not accept:
-        server.close()
-        await server.wait_closed()
     try:
         yield port, received
     finally:
         for writer in writers:
             writer.close()
         server.close()
+
+
+@contextlib.contextmanager
+def _refusing_port() -> Iterator[int]:
+    """A local port held by a bound socket that never listens, so every connection to
+    it is refused and no other test can take the port while it is held."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as held:
+        held.bind(("127.0.0.1", 0))
+        yield held.getsockname()[1]
 
 
 async def _post_reporting_sent(port: int, *, timeout: float, sent: list[str]) -> httpx2.Response:
@@ -1301,8 +1316,83 @@ async def test_on_sent_has_fired_when_a_call_is_cancelled_after_the_body_is_writ
 
 async def test_on_sent_never_fires_when_the_connection_is_refused() -> None:
     sent: list[str] = []
-    async with asyncio.timeout(5.0), _silent_server(accept=False) as (port, _):
-        with pytest.raises(UpstreamTransportError):
-            await _post_reporting_sent(port, timeout=0.3, sent=sent)
+    with _refusing_port() as port:
+        async with asyncio.timeout(5.0):
+            with pytest.raises(UpstreamTransportError):
+                await _post_reporting_sent(port, timeout=0.3, sent=sent)
 
     assert sent == []
+
+
+_OK = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"
+
+
+@contextlib.asynccontextmanager
+async def _server_dropping_idle_connections(*, reset: bool) -> AsyncIterator[tuple[int, list[int]]]:
+    """A local HTTP/1.1 server that answers the first request on each connection 200
+    and keeps the connection alive, then reads the next request on it whole and closes
+    the connection with no answer, as a server does that drops an idle keep-alive
+    connection just as a request is written onto it. `reset` closes with a TCP reset,
+    and otherwise with a FIN. Yields its port and the requests each connection read."""
+    requests_read: list[int] = []
+    writers: list[asyncio.StreamWriter] = []
+
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        writers.append(writer)
+        requests_read.append(0)
+        connection = len(requests_read) - 1
+        await _read_request(reader)
+        requests_read[connection] += 1
+        writer.write(_OK)
+        await writer.drain()
+        with contextlib.suppress(asyncio.IncompleteReadError):
+            await _read_request(reader)
+            requests_read[connection] += 1
+        if reset:
+            writer.get_extra_info("socket").setsockopt(
+                socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)
+            )
+            writer.transport.abort()
+        else:
+            writer.close()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    try:
+        yield server.sockets[0].getsockname()[1], requests_read
+    finally:
+        for writer in writers:
+            writer.close()
+        server.close()
+
+
+@pytest.mark.parametrize("reset", [False, True], ids=["fin", "reset"])
+async def test_a_post_onto_a_pooled_connection_the_server_dropped_is_sent_again(
+    reset: bool,
+) -> None:
+    """A body written onto a reused keep-alive connection the server then closes, with
+    no response byte, reached no handler that answers, so `on_sent` stays silent for it
+    and the POST is sent once more on a new connection, even with `retry` off, and that
+    POST alone is reported sent."""
+    sent: list[str] = []
+    async with (
+        asyncio.timeout(5.0),
+        _server_dropping_idle_connections(reset=reset) as (
+            port,
+            requests_read,
+        ),
+    ):
+        settings = _settings(dfo_apis_url=f"http://127.0.0.1:{port}")
+        async with UpstreamClient(settings=settings) as client:
+            await client.request("GET", "/api/datasets/warm", route="/api/datasets/{id}")
+            response = await client.request(
+                "POST",
+                "/api/datasets",
+                route="/api/datasets",
+                json={"input": {"spec_id": "spec_" + "a" * 32}},
+                retry=False,
+                on_sent=lambda: sent.append("sent"),
+            )
+
+    assert response.status_code == 200
+    assert requests_read == [2, 1]
+    assert sent == ["sent"]

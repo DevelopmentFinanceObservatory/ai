@@ -37,6 +37,7 @@ from data_mcp import client_holder, get_data_tool, mint_admission
 from data_mcp.client import UpstreamClient
 from data_mcp.deadline import (
     DEADLINE_RETRY_AFTER_S,
+    DIRECT_CALL_BUDGET,
     EXTERNAL_CALL_BUDGET,
     CallBudget,
     use_call_budget,
@@ -723,9 +724,7 @@ class _ApisStillMinting(httpx2.AsyncBaseTransport):
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/api/datasets", request.url.path
         self.posts += 1
-        trace = request.extensions.get("trace")
-        if trace is not None:
-            await trace("http11.send_request_body.complete", {"request": request})
+        await _body_written(request)
         await self.answer.wait()
         self.answered = True
         if self.declined:
@@ -924,9 +923,8 @@ class _ApisFirstPostOpen(httpx2.AsyncBaseTransport):
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.posts += 1
         first = self.posts == 1
-        trace = request.extensions.get("trace")
-        if trace is not None and not (first and isinstance(self.first, Exception)):
-            await trace("http11.send_request_body.complete", {"request": request})
+        if not (first and isinstance(self.first, Exception)):
+            await _body_written(request)
         if not first:
             await asyncio.sleep(0.05)
             return httpx2.Response(200, json={})
@@ -1139,6 +1137,67 @@ async def test_a_foreground_mint_joined_to_a_declined_background_post_posts_its_
     assert isinstance(posted, httpx2.Response)
     assert posted.status_code == 200
     assert apis.posts == 2
+    assert not get_data_tool._open_mint_posts
+
+
+def _post_mint_as(
+    upstream: UpstreamClient, *, outside: bool
+) -> asyncio.Task[httpx2.Response | ToolResult]:
+    """A `_post_mint` of `_REQUEST_BODY` from an outside caller, under
+    `EXTERNAL_CALL_BUDGET`, or from the harness, under the default budget."""
+    budget = EXTERNAL_CALL_BUDGET if outside else DIRECT_CALL_BUDGET
+    with use_call_budget(budget):
+        return asyncio.create_task(
+            get_data_tool._post_mint(
+                upstream,
+                _REQUEST_BODY,
+                spec_id="spec",
+                settings=_settings(),
+                deadline=CallDeadline.after(budget.deadline_s or _DIRECT_DEADLINE_S),
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    ("open_outside", "joiner_outside", "joins"),
+    [(True, False, False), (True, True, True), (False, False, True), (False, True, True)],
+    ids=[
+        "harness_beside_outside",
+        "outside_beside_outside",
+        "harness_beside_harness",
+        "outside_beside_harness",
+    ],
+)
+async def test_a_mint_joins_an_open_post_of_its_request_unless_a_harness_call_meets_an_outside_post(
+    open_outside: bool, joiner_outside: bool, joins: bool
+) -> None:
+    """A harness call for the request an outside POST is minting sends its own POST, so
+    it never takes the 503 the outside POST ends in. Two calls of one class share one
+    POST, and an outside call joins a harness POST."""
+    apis = _ApisFirstPostOpen(
+        httpx2.Response(503, content=_problem_body(code="service_unavailable", retryable=True))
+    )
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+        async with asyncio.timeout(5):
+            open_post = _post_mint_as(upstream, outside=open_outside)
+            while apis.posts == 0:
+                await asyncio.sleep(0.01)
+            joiner = _post_mint_as(upstream, outside=joiner_outside)
+            await asyncio.sleep(0.05)
+            posts_while_open = apis.posts
+            apis.answer.set()
+            ended = await asyncio.gather(open_post, joiner, return_exceptions=True)
+
+    assert isinstance(ended[0], UpstreamError)
+    assert ended[0].status == 503
+    assert posts_while_open == (1 if joins else 2)
+    if joins:
+        assert isinstance(ended[1], UpstreamError)
+        assert ended[1].status == 503
+    else:
+        assert isinstance(ended[1], httpx2.Response)
+        assert ended[1].status_code == 200
     assert not get_data_tool._open_mint_posts
 
 
@@ -1495,10 +1554,11 @@ async def test_registry_fallback_reports_no_dropped_roles() -> None:
 
 
 async def _body_written(request: httpx2.Request) -> None:
-    """Report `request`'s body written out to its trace extension, as httpcore does
-    before a read can time out or break."""
+    """Report `request`'s body written out to its trace extension on a connection the
+    request opened, as httpcore does before a read can time out or break."""
     trace = request.extensions.get("trace")
     if trace is not None:
+        await trace("connection.connect_tcp.complete", {"request": request})
         await trace("http11.send_request_body.complete", {"request": request})
 
 

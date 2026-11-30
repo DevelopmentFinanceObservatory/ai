@@ -203,9 +203,8 @@ class Settings(BaseServiceSettings):
     once rather than queueing, since a queued call would spend its own 45 s
     waiting. The cap is per instance because nothing shares a count across
     instances, so n instances run up to n times it. The default, 16, sits far
-    below the 160 requests Cloud Run sends an instance. A deployment raises it
-    with `COMBINED_MCP_MAX_IN_FLIGHT`, after a mixed-load test on the 4 GiB service. Frame memory is bounded
-    apart from it, by the frame row budget (`frame_rows_in_flight_max`), and most
+    below the 160 requests Cloud Run sends an instance, and
+    `COMBINED_MCP_MAX_IN_FLIGHT` sets it. Frame memory is bounded apart from it, by the frame row budget (`frame_rows_in_flight_max`), and most
     calls in flight wait on dfo-apis, so the cap bounds open upstream connections
     and the work queued on the event loop.
 
