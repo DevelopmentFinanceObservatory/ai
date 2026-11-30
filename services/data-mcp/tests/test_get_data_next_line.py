@@ -11,7 +11,7 @@ import io
 import json
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
@@ -27,6 +27,7 @@ from common.breakdown_labels import NO_LABELS, CellLabels
 from common.call_limit import CallDeadline
 from common.logging import JSON_FIELDS
 from common.next_moves import JevSettings, jev_settings
+from common.public_shape import set_public_schemas
 from data_mcp import get_data_tool
 from data_mcp.definition_store import StoredDefinition, canonicalize, spec_id_for
 from data_mcp.frame_materialisation import (
@@ -130,6 +131,16 @@ def _materialising(frame_bytes: bytes | None = None, *, degraded: bool = False) 
 @pytest.fixture(autouse=True)
 def _stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising())
+
+
+@pytest.fixture(autouse=True)
+def _public_schemas() -> Iterator[None]:
+    """Each verb's input schema recorded as the harness records the combined list's
+    (`harness.combined_mcp.lists_public_schemas`). analysis-mcp's pinned definitions
+    stand in for the public ones, which only leave out arguments no stated call names."""
+    set_public_schemas({name: tool["inputSchema"] for name, tool in _ANALYSIS_TOOL_SCHEMAS.items()})
+    yield
+    set_public_schemas(None)
 
 
 async def _get_data(manifest: Mapping[str, Any], **arguments: object) -> CallToolResult:
@@ -925,6 +936,27 @@ async def test_a_stated_call_that_fails_its_public_schema_is_named_with_one_warn
     assert line == "Next: aggregate, compare, growth, rank, share_of, filter, write_component"
     warned = [r for r in caplog.records if r.name == "common.next_moves"]
     assert [r.levelno for r in warned] == [logging.WARNING] * 2
+
+
+async def test_with_no_public_schemas_recorded_the_stated_calls_render(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # A standalone data-mcp lists no combined server, so a scalar `rank_by` the engine
+    # stated still renders as its call.
+    set_public_schemas(None)
+    rank, growth = copy.deepcopy(MOVE_FACTS["calls"])
+    rank["arguments"]["rank_by"] = "financingProvider"
+    manifest = {
+        **copy.deepcopy(_EVERY_PARTY["kinds"]["manifest"]),
+        "move_facts": {**MOVE_FACTS, "calls": [rank, growth]},
+    }
+
+    with caplog.at_level(logging.WARNING, logger="common.next_moves"):
+        line = await _line_of(monkeypatch, manifest, _KINDS_FRAME)
+
+    assert [name for name, _ in _complete_calls(line)] == ["rank", "growth"]
+    assert 'rank_by="financingProvider"' in line
+    assert [r for r in caplog.records if r.name == "common.next_moves"] == []
 
 
 # The tool schemas the rendered calls run against. These are analysis-mcp's pinned

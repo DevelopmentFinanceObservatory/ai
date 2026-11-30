@@ -13,9 +13,10 @@ when a stated rank runs but cannot be completed), then `write_component` by name
 `growth` appears only as complete calls. A move whose validity the facts cannot
 establish is left out.
 
-`within_schemas(moves, schemas=...)` checks each complete call against its tool's input
-schema, as the tool declares it, before the line renders: a call that fails it is
-dropped with one warning and its verb is named in its place, `growth` included.
+`within_schemas(moves)` checks each complete call against its tool's public input
+schema (`common.public_shape.public_schemas`) before the line renders: a call that
+fails it is dropped with one warning and its verb is named in its place, `growth`
+included. A process that records no public schemas keeps every call.
 
 `tier_one_line(moves)` renders the line in the order given: every move up to the
 `MAX_CALLS`-th complete call in its own form, a call when complete and the bare verb
@@ -58,6 +59,7 @@ from common.call_limit import CallDeadline
 from common.logging import JSON_FIELDS
 from common.materialisation import FrameRef
 from common.move_facts import MoveFacts, MoveRole, StatedCall
+from common.public_shape import public_schemas
 
 logger = logging.getLogger(__name__)
 
@@ -270,13 +272,16 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     return _in_order(complete, named)
 
 
-def within_schemas(
-    moves: Sequence[Move], *, schemas: Mapping[str, Mapping[str, Any]]
-) -> tuple[Move, ...]:
-    """`moves` with each complete call checked against `schemas[verb]`, the input schema
-    its tool declares, read as JSON as a caller parses the call back. A call that fails
-    it, or whose verb `schemas` lacks, is dropped with one warning, and its verb is
-    named, in catalogue order after the calls that pass. Named moves are kept."""
+def within_schemas(moves: Sequence[Move]) -> tuple[Move, ...]:
+    """`moves` with each complete call checked against its tool's input schema as the
+    combined server lists it (`common.public_shape.public_schemas`), read as JSON as a
+    caller parses the call back. A call that fails it, or whose tool the list lacks, is
+    dropped with one warning, and its verb is named, in catalogue order after the calls
+    that pass. Named moves are kept. With no schemas recorded, `moves` are kept as they
+    are, since the engine checked every stated call."""
+    schemas = public_schemas()
+    if schemas is None:
+        return tuple(moves)
     complete: list[Move] = []
     named: dict[str, Move] = {}
     for move in moves:

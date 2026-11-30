@@ -9,7 +9,7 @@ import functools
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +24,7 @@ from analysis_mcp.runner_client import (
     run_tree,
     runner_holder,
 )
+from analysis_mcp.server import PUBLIC_SHAPES, mcp
 from analysis_mcp.summary import LIST_CAP, VerbSummary
 from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
 from common import next_moves
@@ -42,6 +43,7 @@ from common.materialisation import (
     set_store,
 )
 from common.next_moves import NEXT_LINE_PREFIX, JevSettings, jev_settings
+from common.public_shape import PublicShape, set_public_schemas
 from common.refusal import SERVICE_FAILURE
 from dfo_analysis_engine.calls import CarriedFacts, admit, build_op_spec, call_verb
 from dfo_client_contract.analysis_summary import BOUNDED_MEMBER, bound_summary
@@ -152,6 +154,22 @@ _UNPAIRED_FIX = {
 def _problem(status: int, code: str, *, fix: object = None, **extra: object) -> httpx2.Response:
     body = {"code": code, "detail": f"{code} detail", "retryable": False, "fix": fix, **extra}
     return httpx2.Response(status, json=body)
+
+
+@pytest.fixture(autouse=True)
+async def _public_schemas() -> AsyncIterator[None]:
+    """Each verb's input schema recorded as the harness records the combined list's
+    (`harness.combined_mcp.lists_public_schemas`): the schema the verb declares, under its
+    `PUBLIC_SHAPES` entry."""
+    tools = await mcp.list_tools(run_middleware=False)
+    set_public_schemas(
+        {
+            tool.name: PUBLIC_SHAPES.get(tool.name, PublicShape()).parameters(tool.parameters)
+            for tool in tools
+        }
+    )
+    yield
+    set_public_schemas(None)
 
 
 @pytest.fixture

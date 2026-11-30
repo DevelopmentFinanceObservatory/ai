@@ -4,9 +4,6 @@ version = "0.1.0"
 description = "Thin FastMCP wrapper over the apis' Search and Datasets APIs."
 requires-python = ">=3.13"
 dependencies = [
-    # A `Next:` line names analysis-mcp's verbs, so `get_data` checks its calls
-    # against their public schemas (`analysis_mcp.server.public_verb_schemas`).
-    "analysis_mcp",
     "common",
     "dfo-analysis-engine",
     "dfo-spec-kit",
@@ -49,7 +46,6 @@ show_missing = true
 precision = 2
 
 [tool.uv.sources]
-analysis_mcp = { workspace = true }
 common = { workspace = true }
 dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "6c979bdee88ea9880e09005356fc7db7bbde0041", subdirectory = "packages/dfo-analysis-engine" }
 dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "d78b9778dc4b2e9e5d6705b4f5a2d4d70ab52fbd", subdirectory = "python/spec-kit" }

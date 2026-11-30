@@ -733,7 +733,6 @@ name = "data-mcp"
 version = "0.1.0"
 source = { editable = "services/data-mcp" }
 dependencies = [
-    { name = "analysis-mcp" },
     { name = "common" },
     { name = "dfo-analysis-engine" },
     { name = "dfo-spec-kit" },
@@ -749,7 +748,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "analysis-mcp", editable = "services/analysis-mcp" },
     { name = "common", editable = "packages/common" },
     { name = "dfo-analysis-engine", git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=6c979bdee88ea9880e09005356fc7db7bbde0041" },
     { name = "dfo-spec-kit", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=d78b9778dc4b2e9e5d6705b4f5a2d4d70ab52fbd" },

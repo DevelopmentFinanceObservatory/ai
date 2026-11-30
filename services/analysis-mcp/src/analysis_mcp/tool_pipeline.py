@@ -408,13 +408,10 @@ async def _start_next_line(
     The line is advice on a call that already succeeded, so a fault while reading the
     summary's facts, building the moves, reading the Jev settings or rendering the line
     gives no line and one warning, and the call answers as it would without one. Each
-    call is checked against its verb's public schema (`server.public_verb_schemas`)."""
+    call is checked against its verb's public schema where this process lists the
+    combined server (`common.next_moves.within_schemas`)."""
     try:
-        from analysis_mcp.server import (  # noqa: PLC0415 -- `server` imports the verbs, which import this module
-            public_verb_schemas,
-        )
-
-        moves = within_schemas(valid_moves(output_shape(answer)), schemas=public_verb_schemas())
+        moves = within_schemas(valid_moves(output_shape(answer)))
         return await start_next_line(
             moves, goal=goal, body=body, tool=tool, deadline=current_call_deadline()
         )

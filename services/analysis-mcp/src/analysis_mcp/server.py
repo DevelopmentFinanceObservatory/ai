@@ -195,12 +195,7 @@ def _register(fn: Callable[..., Awaitable[ToolResult]], wire_name: str) -> None:
         annotations=READ_ONLY_CATALOGUE,
         output_schema=VERB_OUTPUT_SCHEMA,
     )
-    _VERBS[wire_name] = declared_tool(tool)
-    mcp.add_tool(_VERBS[wire_name])
-
-
-# Each verb as `_register` declares it.
-_VERBS: dict[str, Tool] = {}
+    mcp.add_tool(declared_tool(tool))
 
 
 _register(aggregate, "aggregate")
@@ -243,18 +238,6 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = {
     **dict.fromkeys(("aggregate", "compare", "share_of", "join"), _PUBLIC_VERB),
     **dict.fromkeys(("growth", "rank", "filter"), _PUBLIC_ROLLING_VERB),
 }
-
-
-@functools.cache
-def public_verb_schemas() -> Mapping[str, Mapping[str, Any]]:
-    """Each verb's input schema as the combined server lists it: the schema the verb
-    declares, under its `PUBLIC_SHAPES` entry. A `Next:` line checks its calls against
-    these (`common.next_moves.within_schemas`). Read once, after every verb has
-    registered at import."""
-    return {
-        name: PUBLIC_SHAPES.get(name, PublicShape()).parameters(tool.parameters)
-        for name, tool in _VERBS.items()
-    }
 
 
 class _NameUnknownVerbsMiddleware(Middleware):

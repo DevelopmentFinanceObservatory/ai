@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import dataclasses
 import importlib.metadata
 import json
 import logging
@@ -53,6 +54,7 @@ from common.materialisation import FrameRef, MintRecord
 from common.materialisation import get_store as get_frame_store
 from common.move_facts import MoveFacts
 from common.next_moves import FrameFacts, jev_settings, tier_one_line, valid_moves
+from common.public_shape import public_schemas
 from common.refusal import internal_error_message, refusal_meta
 from common.uri_redaction import UriRedactingExporter
 from data_mcp import (
@@ -79,6 +81,11 @@ from data_mcp.definition_store import (
     set_store,
 )
 from data_mcp.definition_store.identity import canonicalize, spec_id_for
+from data_mcp.frame_materialisation import (
+    MaterialisationOutcome,
+    _read_outcome,
+    frame_from_parquet_bytes,
+)
 from data_mcp.mint_ledger import MintLedger
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.settings import Settings as DataMcpSettings
@@ -4208,6 +4215,98 @@ async def test_a_next_call_naming_an_unknown_argument_fails_the_public_schema(
     with pytest.raises(jsonschema.ValidationError):
         for name, arguments in calls:
             jsonschema.validate(arguments, schemas[name])
+
+
+_DATA_FIXTURES = Path(__file__).resolve().parents[2] / "data-mcp" / "tests" / "fixtures"
+
+
+def _minted_with_a_scalar_rank_by() -> tuple[dict[str, Any], bytes]:
+    """data-mcp's recorded every-party mint and its kinds frame, stating a `rank` whose
+    `rank_by` is one column where the public `rank` takes a list."""
+    manifest = json.loads((_DATA_FIXTURES / "mint_crs_health_every_party.json").read_text())[
+        "kinds"
+    ]["manifest"]
+    manifest["move_facts"] = {
+        "version": 2,
+        "rows": manifest["coverage"]["rows"],
+        "periods": {"count": 1, "first": "2023", "last": "2023", "complete_through": "2023"},
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": True,
+        "additive_across_entities": True,
+        "dimensionless": False,
+        "ordinal": False,
+        "composed_unit": False,
+        "summed_read": None,
+        "sum_all": None,
+        "roles": None,
+        "calls": [
+            {
+                "verb": "rank",
+                "arguments": {
+                    "rank_by": "financingProvider",
+                    "aggregation": "sum",
+                    "window_start": "2023",
+                    "window_end": "2023",
+                },
+                "code": None,
+            }
+        ],
+    }
+    frame = (_DATA_FIXTURES / "mint_crs_health_every_party_kinds.parquet").read_bytes()
+    return manifest, frame
+
+
+async def test_startup_records_the_public_schemas_and_a_get_data_line_checks_against_them(
+    monkeypatch: pytest.MonkeyPatch,
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    pg_database_url: str,
+) -> None:
+    manifest, frame = _minted_with_a_scalar_rank_by()
+    identity = manifest["definition"]["identity"]
+    spec_id = manifest["definition"]["spec_id"]
+    ref = FrameRef.model_construct(spec_id=spec_id, content_version=manifest["content_version"])
+
+    async def materialise(**_: Any) -> MaterialisationOutcome:
+        outcome = _read_outcome(frame_from_parquet_bytes(frame), ref=ref, attempts=1)
+        return dataclasses.replace(outcome, frame_ref=ref)
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/datasets":
+            return httpx2.Response(200, json=manifest)
+        return httpx2.Response(404, json={})
+
+    monkeypatch.setattr(get_data_tool, "materialise_and_register", materialise)
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
+
+    async with running_lifespan(app):
+        store = InMemoryDefinitionStore()
+        await store.put_many(
+            [
+                StoredDefinition(
+                    spec_id=spec_id, schema_version=1, canonical_bytes=canonicalize(identity)
+                )
+            ]
+        )
+        set_store(store)
+        client_holder.set_client(
+            UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
+        )
+        try:
+            async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
+                listed = await client.list_tools()
+                recorded = public_schemas()
+                result = await client.call_tool("get_data", {"spec_id": spec_id})
+        finally:
+            client_holder.set_client(None)
+
+    assert recorded == {tool.name: tool.input_schema for tool in listed}
+    line = result.content[0].text.rpartition("\n\n")[2]
+    assert line.startswith("Next: ")
+    assert "rank(" not in line
+    assert "rank" in line.removeprefix("Next: ").split(", ")
+    assert public_schemas() is None
 
 
 def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

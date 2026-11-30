@@ -105,7 +105,7 @@ from common.caller import MCP_CLIENT_NAME_LIMIT, current_caller, current_user_ag
 from common.echoed_text import truncate_value
 from common.logging import JSON_FIELDS
 from common.materialisation import get_store as get_frame_store
-from common.public_shape import PublicShape
+from common.public_shape import PublicShape, set_public_schemas
 from common.refusal import (
     REFUSAL_META_KEY,
     RetryMode,
@@ -1312,3 +1312,23 @@ def children_start_once[AppT](lifespan: Lifespan[AppT]) -> StatelessLifespan[App
             yield
 
     return checked
+
+
+def lists_public_schemas[AppT](combined: FastMCP) -> StatelessLifespan[AppT]:
+    """A lifespan that records each tool `combined` lists, by name, with its input schema
+    as `public_tool` lists it (`common.public_shape.set_public_schemas`), and clears the
+    record at shutdown. A `Next:` line served in this process checks its calls against
+    these (`common.next_moves.within_schemas`).
+
+    Enter it after `combined`'s own lifespan, once every mounted child has its tools."""
+
+    @asynccontextmanager
+    async def recorded(app: AppT) -> AsyncIterator[None]:
+        tools = await combined.list_tools(run_middleware=False)
+        set_public_schemas({tool.name: public_tool(tool).parameters for tool in tools})
+        try:
+            yield
+        finally:
+            set_public_schemas(None)
+
+    return recorded
