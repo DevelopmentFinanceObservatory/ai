@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import hashlib
 import importlib.metadata
 import json
 import logging
@@ -25,6 +26,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast, override
 
+import fastmcp
 import httpx2
 import jsonschema
 import langfuse
@@ -78,6 +80,7 @@ from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.server.providers import FastMCPProvider, LocalProvider
+from fastmcp.skills import SkillsClientExtension
 from fastmcp.tools.base import ToolResult
 from fastmcp.utilities.lifespan import combine_lifespans
 from harness import combined_mcp
@@ -345,7 +348,9 @@ async def test_the_parent_mounts_the_three_children_and_serves_only_their_tools(
     }
 
     assert mounted == [data_server.mcp, analysis_server.mcp, presentation_server.mcp]
-    assert others == [LocalProvider]
+    # The one other provider is FastMCP's own, holding tools the parent adds itself.
+    assert len(others) == 1
+    assert issubclass(others[0], LocalProvider)
     assert children >= HARNESS_ONLY_TOOLS
     assert served == children - HARNESS_ONLY_TOOLS
 
@@ -2699,9 +2704,12 @@ async def test_each_call_through_the_combined_server_is_logged(
     messages = [
         record.getMessage() for record in caplog.records if record.name == "harness.combined_mcp"
     ]
-    # fastmcp's own client names itself `mcp` and declares no MCP Apps extension.
-    # A 2025-11-25 client says so on initialize alone.
-    host = 'client="mcp" client_version="0.1.0" views=undeclared view_mime_types=None'
+    # fastmcp's own client names itself `fastmcp` at its package version and
+    # declares no MCP Apps extension. A 2025-11-25 client says so on initialize alone.
+    host = (
+        f'client="fastmcp" client_version="{fastmcp.__version__}" '
+        "views=undeclared view_mime_types=None"
+    )
     # Every request carries the user agent, so a 2025-11-25 client's calls, which
     # log no client, still name it by its whole User-Agent.
     user_agent = 'user_agent="claude-user/1.0 (+https://claude.ai)"'
@@ -3456,6 +3464,11 @@ _SKILL_MD = "---\nname: oda-concepts\ndescription: Core ODA concepts.\n---\n\n# 
 _SKILL_MAX_AGE_S = 300
 
 
+# `dfo`'s SKILL.md, whose quoted mark parses to the Skills API's string.
+_DFO_MD = (
+    "---\nname: dfo\ndescription: Core ODA concepts.\n"
+    'metadata:\n  dfo-advertised: "true"\n---\n\n# DFO\n'
+)
 _SKILL_REFERENCE = "references/flows.md"
 _SKILL_REFERENCE_MD = "# Flows\n\nGrant equivalents count loans.\n"
 _ADVERTISED = {"metadata": {"dfo-advertised": "true"}}
@@ -3464,9 +3477,12 @@ _ADVERTISED = {"metadata": {"dfo-advertised": "true"}}
 def _skill_entry(
     skill_id: str, *, attached: bool = True, excluded: bool = False, advertised: bool = False
 ) -> dict[str, Any]:
-    """One Skills API list entry, whose manifest holds `SKILL.md` and one reference."""
+    """One Skills API list entry, whose manifest holds `SKILL.md` and one reference,
+    and whose `frontmatter_text` is the front matter of the `SKILL.md` its door serves."""
+    skill_md = _DFO_MD if skill_id == "dfo" else _SKILL_MD
     return {
         "id": skill_id,
+        "frontmatter_text": skill_md.split("\n\n", 1)[0] + "\n",
         "frontmatter": {
             "name": skill_id,
             "description": "Core ODA concepts.",
@@ -3499,17 +3515,23 @@ _SKILL_CATALOGUE = [
 
 
 def _skills_api(request: httpx2.Request) -> httpx2.Response:
-    """A Skills API serving `_SKILL_CATALOGUE`, whose `oda-concepts` reads in full."""
+    """A Skills API serving `_SKILL_CATALOGUE`, whose `oda-concepts` reads in full
+    and whose `dfo` answers its skill door."""
     cache = {"cache-control": f"public, max-age={_SKILL_MAX_AGE_S}"}
     path = request.url.path
     if path == "/api/skills":
         return httpx2.Response(
             200, json={"skills": _SKILL_CATALOGUE, "warnings": []}, headers=cache
         )
-    if path == "/api/skills/oda-concepts":
-        return httpx2.Response(
-            200, json={**_skill_entry("oda-concepts"), "content_text": _SKILL_MD}, headers=cache
-        )
+    skill_doors = {
+        "/api/skills/oda-concepts": {**_skill_entry("oda-concepts"), "content_text": _SKILL_MD},
+        "/api/skills/dfo": {
+            **_skill_entry("dfo", attached=False, advertised=True),
+            "content_text": _DFO_MD,
+        },
+    }
+    if path in skill_doors:
+        return httpx2.Response(200, json=skill_doors[path], headers=cache)
     files = dict(zip(("SKILL.md", _SKILL_REFERENCE), (_SKILL_MD, _SKILL_REFERENCE_MD), strict=True))
     for index, (file_path, text) in enumerate(files.items()):
         if path == f"/api/skills/oda-concepts/resources/{file_path}":
@@ -3735,6 +3757,80 @@ async def test_skills_list_and_skills_get_answer_through_the_combined_server(
     # `oda-concepts` is not advertised, so skills/list leaves it out and skills/get serves it.
     assert listed == {"resultType": "complete", "skills": [entry("dfo", **_ADVERTISED)], **cache}
     assert got == {"resultType": "complete", "skill": entry("oda-concepts"), **cache}
+
+
+# A `SKILL.md` whose front matter holds a number and a boolean, which the Skills
+# API serves as the strings they were written as.
+_TYPED_SKILL_MD = (
+    "---\nname: oda-concepts\ndescription: Core ODA concepts.\nversion: 1.10\n"
+    "metadata:\n  dfo-advertised: true\n---\n\n# ODA concepts\n"
+)
+
+
+def _typed_frontmatter_skills_api(request: httpx2.Request) -> httpx2.Response:
+    """A Skills API holding one advertised skill, `_TYPED_SKILL_MD` and its real digest."""
+    cache = {"cache-control": f"public, max-age={_SKILL_MAX_AGE_S}"}
+    manifest = {
+        "path": "SKILL.md",
+        "size": len(_TYPED_SKILL_MD.encode()),
+        "digest": "sha256:" + hashlib.sha256(_TYPED_SKILL_MD.encode()).hexdigest(),
+        "media_type": "text/markdown",
+    }
+    entry = {
+        "id": "oda-concepts",
+        "frontmatter": {
+            "name": "oda-concepts",
+            "description": "Core ODA concepts.",
+            "version": "1.10",
+            **_ADVERTISED,
+        },
+        "frontmatter_text": _TYPED_SKILL_MD.split("\n\n", 1)[0] + "\n",
+        "attached": True,
+        "excluded": False,
+        "resources": [manifest],
+    }
+    bodies = {
+        "/api/skills": {"skills": [entry], "warnings": []},
+        "/api/skills/oda-concepts": {**entry, "content_text": _TYPED_SKILL_MD},
+        "/api/skills/oda-concepts/resources/SKILL.md": {
+            "skill_id": "oda-concepts",
+            **manifest,
+            "content_text": _TYPED_SKILL_MD,
+        },
+        "/api/skills/healthz": {"status": "ok"},
+    }
+    if request.url.path in bodies:
+        return httpx2.Response(200, json=bodies[request.url.path], headers=cache)
+    return _skills_refusal(404, "skill_not_found")
+
+
+async def test_fastmcps_skills_client_reads_a_listed_skill_through_the_combined_server(
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    pg_database_url: str,
+) -> None:
+    # `read_skill` checks the downloaded `SKILL.md`'s parsed front matter against
+    # the `skills/get` entry's, so the entries carry `version` and the mark as the
+    # parse gives them.
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
+
+    with _skills_upstream(_typed_frontmatter_skills_api):
+        async with (
+            running_lifespan(app),
+            Client(
+                mounted_mcp_transport(app, COMBINED, token=TOKEN),
+                mode="auto",
+                extensions=[SkillsClientExtension()],
+            ) as client,
+        ):
+            [listed] = await client.list_skills()
+            skill = await client.read_skill("skill://oda-concepts/SKILL.md")
+
+    assert listed.uri == "skill://oda-concepts/SKILL.md"
+    assert skill.files == {"SKILL.md": _TYPED_SKILL_MD.encode()}
+    assert skill.frontmatter.root["version"] == 1.1
+    assert skill.frontmatter.root["metadata"] == {"dfo-advertised": True}
+    assert listed.frontmatter.root == skill.frontmatter.root
 
 
 @pytest.mark.parametrize(
