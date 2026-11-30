@@ -3291,7 +3291,8 @@ async def test_a_card_the_turn_lands_is_written_onto_the_canvas_as_stored(new_st
 
 
 def _card_lineage(component_id: str, *, count: int | None) -> CardLineage:
-    """A card drawn on frame `ops_f` resting on two retrievals, asked for as `ops_asked`."""
+    """A card drawn on frame `ops_f` resting on two retrievals, asked for as
+    `ops_asked`, whose step raised `reporters_summed`."""
     return CardLineage(
         component_id=component_id,
         frame=("ops_f", "ocv_f"),
@@ -3301,6 +3302,7 @@ def _card_lineage(component_id: str, *, count: int | None) -> CardLineage:
         ),
         stat_var_count=count,
         requested=("ops_asked", "ocv_asked"),
+        warnings=({"code": "reporters_summed", "severity": "warning", "message": "m"},),
     )
 
 

@@ -656,13 +656,15 @@ class _Written:
 @dataclasses.dataclass(frozen=True)
 class _Assembled:
     """A card `McpExecutor._assemble_component` built: the wire component,
-    and the frame, lineage and stored StatVar count (`None` when the store
-    holds none) it was built from, which the card's write commits."""
+    and the frame, lineage, stored StatVar count (`None` when the store
+    holds none) and stored step warnings it was built from, which the card's
+    write commits."""
 
     component: dict[str, Any]
     frame: tuple[str | None, str | None]
     lineage: Lineage
     stat_var_count: int | None
+    warnings: tuple[Mapping[str, Any], ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1130,6 +1132,7 @@ class McpExecutor:
             frame=assembled.frame,
             lineage=assembled.lineage,
             stat_var_count=assembled.stat_var_count,
+            warnings=assembled.warnings,
         )
         return outcome
 
@@ -1165,6 +1168,9 @@ class McpExecutor:
                 content_version=target["content_version"],
                 sources=[source],
                 stat_var_count=self._provenance.stat_var_count(
+                    conversation=conversation, spec_id=source[0], content_version=source[1]
+                ),
+                warnings=self._provenance.warnings(
                     conversation=conversation, spec_id=source[0], content_version=source[1]
                 ),
             )
@@ -1435,8 +1441,10 @@ class McpExecutor:
         mapped from the platform's, and the wire provenance is assembled
         from the cached mint manifest(s) of that frame. A card drawn from a
         derived (`ops_`) frame also states the warnings dfo-apis serves in
-        that frame's manifest (`_derived_frame_warnings`), after the
-        retrievals' own.
+        that frame's manifest (`_derived_frame_warnings`), then those the
+        step that produced the frame raised (`ProvenanceStore.warnings`),
+        after the retrievals' own and each code once, so a failed manifest
+        read still states what the step raised.
 
         A frame resting on several retrievals (a join, a compare) has a
         lineage of several manifests (`harness.provenance.ProvenanceStore`),
@@ -1485,7 +1493,12 @@ class McpExecutor:
             )
             return None
         manifest = merged_manifest(lineage)
-        frame_warnings = await _derived_frame_warnings(frame_ref)
+        step_warnings = self._provenance.warnings(
+            conversation=current_conversation_id.get(),
+            spec_id=frame_ref.get("spec_id"),
+            content_version=frame_ref.get("content_version"),
+        )
+        frame_warnings = [*await _derived_frame_warnings(frame_ref), *step_warnings]
         component = {
             "component_id": component_id,
             "revision": revision,
@@ -1520,6 +1533,7 @@ class McpExecutor:
             frame=(frame_ref.get("spec_id"), frame_ref.get("content_version")),
             lineage=lineage,
             stat_var_count=frame_stat_var_count,
+            warnings=step_warnings,
         )
 
 
@@ -1932,10 +1946,9 @@ async def _derived_frame_warnings(frame_ref: Mapping[str, Any]) -> list[dict[str
     (`harness.derived_frames.derived_warnings`), one read per card. Empty for a
     retrieval's frame or a pair that is not complete.
 
-    A failed read leaves the card to render with its retrievals' warnings and
-    logs the frame at WARNING. The warnings the analysis step itself returned
-    (`executor.outcomes.StepRecord.warnings`) live on the run record and do not
-    reach card assembly, so there is nothing to fall back to here.
+    A failed read logs the frame at WARNING and leaves the card to render
+    with its retrievals' warnings and those the step that produced the frame
+    raised (`harness.provenance.ProvenanceStore.warnings`).
     """
     spec_id, content_version = frame_ref.get("spec_id"), frame_ref.get("content_version")
     if not (

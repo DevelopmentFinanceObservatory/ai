@@ -346,6 +346,9 @@ def link_evidence_to_terminal_frames(
     carries (`_carried_parts`), each sum with the retrievals under it, so a
     summed family's ref counts as the StatVars it sums and a sum's ref as the
     distinct StatVars under its sides, and a quotient's ref the same way.
+    It carries the warnings the terminal step's answer raised
+    (`StepRecord.warnings`), which hold for the whole frame, so its card
+    states them even when the frame's derived manifest does not read back.
 
     All-or-nothing: a frame with no retrieval under it (a workflow defect,
     never a valid one), or one whose retrieval has no `EvidenceRecord`, is
@@ -419,6 +422,10 @@ def link_evidence_to_terminal_frames(
                 {**evidence_by_step[source].frame_ref.model_dump(), "count": count}
                 for source in sources
                 if (count := carried.get(source)) is not None
+            ],
+            warnings=[
+                warning.model_dump(mode="json")
+                for warning in (records[step_id].warnings if step_id in records else ())
             ],
         )
 
