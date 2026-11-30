@@ -41,6 +41,7 @@ from common.next_moves import (
     FrameFacts,
     PendingLine,
     jev_settings,
+    normalise_goal,
     start_next_line,
     valid_moves,
 )
@@ -1064,34 +1065,44 @@ async def _finish_mint_response(
         description=description,
         summed=summed,
     )
-    # Jev ranks the line's moves while the breakdown labels are read, reading the digest
-    # as it stands before them. A digest that cannot render starts no line; the render
-    # below refuses the call.
+    # A line that asks Jev starts before the breakdown labels are read, so Jev ranks its
+    # moves during the read, reading the digest as it stands before them. A line that
+    # does not ask Jev starts once the digest is rendered. A digest that cannot render
+    # starts no line; the render below refuses the call.
+    line_follows = outcome.status == "registered"
     label_free: str | None = None
-    if outcome.status == "registered":
+    if line_follows and _asks_jev(goal):
         with contextlib.suppress(ValueError):
             label_free = render()
-    pending = (
-        await _start_next_line(
-            manifest=manifest,
-            frame_ref=frame_ref,
-            goal=goal,
-            body=label_free,
-            deadline=deadline,
-        )
-        if label_free is not None
-        else None
+    start_line = functools.partial(
+        _start_next_line, manifest=manifest, frame_ref=frame_ref, goal=goal, deadline=deadline
     )
-    cell_labels = await _fetch_breakdown_labels(series_stats, deadline=deadline)
-    if label_free is not None and not cell_labels.labels:
-        # No cell was labelled, so the label-free render is the digest.
-        content = label_free
-    else:
-        try:
-            content = render(cell_labels=cell_labels)
-        except ValueError as exc:
-            return to_tool_result(ToolRefusal.upstream_response_unusable(detail=str(exc)))
-    if pending is not None and (line := await _finished_line(pending, frame_ref)) is not None:
+    pending: PendingLine | None = None
+    line: str | None = None
+    # The call can end before the line renders, by a refusal, an exception or a
+    # cancellation, so a started line ends in every case.
+    rendered = False
+    try:
+        if label_free is not None:
+            pending = await start_line(body=label_free)
+        cell_labels = await _fetch_breakdown_labels(series_stats, deadline=deadline)
+        if label_free is not None and not cell_labels.labels:
+            # No cell was labelled, so the label-free render is the digest.
+            content = label_free
+        else:
+            try:
+                content = render(cell_labels=cell_labels)
+            except ValueError as exc:
+                return to_tool_result(ToolRefusal.upstream_response_unusable(detail=str(exc)))
+        if line_follows and label_free is None:
+            pending = await start_line(body=content)
+        if pending is not None:
+            line = await _finished_line(pending, frame_ref)
+        rendered = True
+    finally:
+        if pending is not None and not rendered:
+            await pending.abandon()
+    if line is not None:
         content = f"{content}\n\n{line}"
     # The harness reads the stripped manifest and the frame's role keys and StatVar
     # count from structured content. The combined server drops structured content from
@@ -1134,10 +1145,13 @@ async def _start_next_line(
     deadline: CallDeadline,
 ) -> PendingLine | None:
     """The `Next:` line for the registered frame held under `frame_ref`, started now
-    (`common.next_moves.start_next_line`), with Jev reading `body`, the digest without
-    breakdown labels; `None` for no line. The moves come from the manifest's row count
-    and the move facts dfo-apis states over the frame (`Manifest.move_facts`). Jev's
-    ranking waits only for what `deadline` leaves.
+    (`common.next_moves.start_next_line`), with Jev reading `body`, the digest as it
+    stands when the line starts; `None` for no line. The moves come from the manifest's
+    row count and the move facts dfo-apis states over the frame (`Manifest.move_facts`).
+    apis states the facts of each file it links, and a mint response lists the file of
+    the rendering it resolved, so they describe the rendering this call read, which a
+    pair derived for `options.columns`, `options.groupby` or `without_party_totals`
+    names. Jev's ranking waits only for what `deadline` leaves.
 
     The line is advice on a call that already succeeded, so a fault while building the
     frame's moves gives no line and one `NEXT_LINE_FAILED` warning, and the call
@@ -1159,6 +1173,12 @@ async def _start_next_line(
     except Exception as exc:
         _log_next_line_failed(frame_ref, exc)
         return None
+
+
+def _asks_jev(goal: str | None) -> bool:
+    """Whether a line for `goal` asks Jev for its order: a goal that is not blank and a Jev
+    key (`common.next_moves.start_next_line`)."""
+    return normalise_goal(goal) is not None and jev_settings().dfo_jev_api_key is not None
 
 
 async def _finished_line(pending: PendingLine, frame_ref: FrameRef) -> str | None:

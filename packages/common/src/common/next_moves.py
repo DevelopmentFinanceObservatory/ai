@@ -456,7 +456,7 @@ class PendingLine:
         if self.exchange is not None:
             self.exchange.cancel()
             self.exchange = None
-            self.fallback = "abandoned"
+        self.fallback = "abandoned"
         await self.line()
 
     async def line(self) -> str | None:

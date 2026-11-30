@@ -321,7 +321,11 @@ def test_a_manifest_without_held_back_or_incomplete_after_dumps_neither() -> Non
 
 # `move_facts` as dfo-apis states it on a mint manifest
 # (`datasets_api.manifest_models.MoveFactsModel`).
-_MOVE_FACTS = {
+# Move facts as a mint manifest states them: every field of dfo-apis'
+# `datasets_api.manifest_models.MoveFactsModel`, which forbids any other, with `checked`
+# left out as apis leaves it out when true.
+MOVE_FACTS = {
+    "version": 2,
     "rows": 120,
     "periods": {"count": 3, "first": "2022", "last": "2024", "complete_through": "2023"},
     "units": 1,
@@ -333,18 +337,40 @@ _MOVE_FACTS = {
     "composed_unit": False,
     "summed_read": None,
     "sum_all": None,
-    "roles": [{"column": "financingProvider", "count": 40, "rank": None, "sum_over": None}],
+    "roles": [{"column": "financingProvider", "count": 40, "sum_over": None}],
+    "calls": [
+        {
+            "verb": "rank",
+            "arguments": {
+                "rank_by": ["financingProvider"],
+                "aggregation": "sum",
+                "window_start": "2023",
+                "window_end": "2023",
+            },
+            "code": None,
+        },
+        {
+            "verb": "growth",
+            "arguments": {
+                "window_start": "2022",
+                "window_end": "2023",
+                "entity_by": ["financingProvider"],
+                "change": "relative",
+            },
+            "code": None,
+        },
+    ],
 }
 
 
 @pytest.mark.parametrize(
     ("move_facts", "complete_through", "additive", "warnings"),
     [
-        (_MOVE_FACTS, "2023", True, 0),
+        (MOVE_FACTS, "2023", True, 0),
         ({"periods": 3}, None, None, 1),
         ({"additive_across_entities": True}, None, True, 0),
-        ({**_MOVE_FACTS, "periods": {"complete_through": 2023}}, None, True, 1),
-        ({**_MOVE_FACTS, "additive_across_entities": "maybe"}, "2023", None, 1),
+        ({**MOVE_FACTS, "periods": {"complete_through": 2023}}, None, True, 1),
+        ({**MOVE_FACTS, "additive_across_entities": "maybe"}, "2023", None, 1),
     ],
     ids=[
         "stated",

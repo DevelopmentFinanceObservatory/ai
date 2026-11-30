@@ -5,6 +5,7 @@ needs stated move facts takes them from the pinned engine over the frame it serv
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import copy
 import io
 import json
@@ -32,6 +33,7 @@ from data_mcp.frame_materialisation import (
     MaterialisationOutcome,
     _read_outcome,
     frame_from_parquet_bytes,
+    frame_ref_for,
 )
 from data_mcp.manifest import Manifest
 from data_mcp.mint_admission import BACKGROUND_OUTCOME_KEY
@@ -43,11 +45,14 @@ from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixt
 from .test_client import text_of
 from .test_get_data_tool import (
     _BACKGROUND_META,
+    _SECTOR_BREAKDOWN,
+    _SECTOR_BREAKDOWN_GROUPBY,
     _call_get_data,
     _over_loopback,
     _StubStore,
     mint_pair,
 )
+from .test_manifest import MOVE_FACTS
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 _COMPOSITE = json.loads((_FIXTURES / "mint_composite_kenya_education.json").read_text())
@@ -626,14 +631,50 @@ async def test_a_degraded_frame_gets_no_next_line(monkeypatch: pytest.MonkeyPatc
     assert "Next: " not in text
 
 
+def _asking_jev(monkeypatch: pytest.MonkeyPatch, jev: Any) -> None:
+    """Give `get_data` a Jev key and answer each Jev request with `jev`."""
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(jev))
+
+    async def shared() -> httpx2.AsyncClient:
+        return client
+
+    monkeypatch.setattr(next_moves, "_shared_client", shared)
+    monkeypatch.setattr(
+        get_data_tool, "jev_settings", lambda: JevSettings(dfo_jev_api_key="test-key")
+    )
+
+
+def _scoring(request: httpx2.Request) -> httpx2.Response:
+    questions = json.loads(request.content)["questions"]
+    return httpx2.Response(200, json={"answers": {verb: {"noul": 0.5} for verb in questions}})
+
+
 @pytest.mark.parametrize(
-    ("degraded", "labelled", "renders"),
-    [(False, False, 1), (False, True, 2), (True, False, 1)],
-    ids=["unlabelled", "labelled-is-rendered-again", "degraded"],
+    ("asks_jev", "degraded", "labelled", "renders"),
+    [
+        (False, False, False, 1),
+        (False, False, True, 1),
+        (True, False, False, 1),
+        (True, False, True, 2),
+        (True, True, False, 1),
+    ],
+    ids=[
+        "unlabelled",
+        "labelled",
+        "jev-unlabelled",
+        "jev-labelled-is-rendered-again",
+        "jev-degraded",
+    ],
 )
 async def test_the_digest_renders_twice_only_when_labels_change_it(
-    monkeypatch: pytest.MonkeyPatch, degraded: bool, labelled: bool, renders: int
+    monkeypatch: pytest.MonkeyPatch,
+    asks_jev: bool,
+    degraded: bool,
+    labelled: bool,
+    renders: int,
 ) -> None:
+    # A label-free digest is rendered only for Jev to read, so only a line that asks Jev
+    # renders the digest before the labels are read.
     calls: list[object] = []
     real = get_data_tool.render_get_data_digest
 
@@ -649,8 +690,10 @@ async def test_the_digest_renders_twice_only_when_labels_change_it(
     monkeypatch.setattr(
         get_data_tool, "materialise_and_register", _materialising(_KINDS_FRAME, degraded=degraded)
     )
+    if asks_jev:
+        _asking_jev(monkeypatch, _scoring)
 
-    await _get_data(_EVERY_PARTY["kinds"]["manifest"])
+    await _get_data(_EVERY_PARTY["kinds"]["manifest"], goal="top recipients")
 
     assert len(calls) == renders
 
@@ -714,6 +757,133 @@ async def test_a_frame_of_two_provenances_offers_no_sum_rank_or_growth(
     line = await _line_of(monkeypatch, _stating(manifest, mixed, partial=[]), mixed)
 
     assert line == "Next: compare, filter, write_component"
+
+
+async def _never_answers(request: httpx2.Request) -> httpx2.Response:
+    await asyncio.Event().wait()
+    raise AssertionError("the exchange is cancelled before it answers")
+
+
+@pytest.mark.parametrize("ending", ["refusal", "raise", "cancel"])
+async def test_a_call_that_ends_before_its_line_renders_ends_the_line(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, ending: str
+) -> None:
+    """The Jev exchange starts before the label read, so a call that refuses at the
+    labelled render, raises in the label read or is cancelled during it still logs its
+    line, `abandoned`, and frees the exchange's in-flight slot."""
+    reading = asyncio.Event()
+
+    async def labels(*args: Any, **kwargs: Any) -> CellLabels:
+        reading.set()
+        if ending == "raise":
+            raise RuntimeError("labels")
+        if ending == "cancel":
+            await asyncio.Event().wait()
+        return CellLabels({("stat_var_sector", "sector/x"): "Sector"})
+
+    real = get_data_tool.render_get_data_digest
+
+    def unrenderable_with_labels(**kwargs: Any) -> str:
+        if kwargs.get("cell_labels") is not None:
+            raise ValueError("labelled render")
+        return real(**kwargs)
+
+    _asking_jev(monkeypatch, _never_answers)
+    monkeypatch.setattr(get_data_tool, "_fetch_breakdown_labels", labels)
+    monkeypatch.setattr(get_data_tool, "render_get_data_digest", unrenderable_with_labels)
+    manifest = _MANIFESTS["kenya-education-composite"]
+    stored = StoredDefinition(
+        spec_id=manifest["definition"]["spec_id"],
+        schema_version=1,
+        canonical_bytes=canonicalize(manifest["definition"]["identity"]),
+    )
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json=copy.deepcopy(dict(manifest)))
+
+    with caplog.at_level(logging.INFO, logger=next_moves.logger.name):
+        call = asyncio.create_task(
+            _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id, "goal": "x"})
+        )
+        await asyncio.wait_for(reading.wait(), 5)
+        if ending == "cancel":
+            call.cancel()
+        with (
+            pytest.raises(asyncio.CancelledError)
+            if ending == "cancel"
+            else contextlib.nullcontext()
+        ):
+            result = await call
+            assert result.is_error
+        await asyncio.sleep(0.01)
+
+    [record] = [r for r in caplog.records if r.getMessage() == next_moves.NEXT_LINE_LOG]
+    assert getattr(record, JSON_FIELDS)["fallback"] == "abandoned"
+    assert not next_moves._exchanges
+
+
+async def test_a_breakdown_line_calls_the_breakdown_frame_with_its_stated_facts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """apis states the move facts of the file a mint renders, and a breakdown mint
+    renders its groupby's file, so the line's complete calls name the pair derived for
+    that rendering, which the call returns as its `frame_ref`."""
+    manifest = copy.deepcopy(_EVERY_PARTY["kinds"]["manifest"])
+    manifest["move_facts"] = MOVE_FACTS
+    spec_id = manifest["definition"]["spec_id"]
+    derived = frame_ref_for(
+        spec_id=spec_id,
+        content_version=manifest["content_version"],
+        groupby=_SECTOR_BREAKDOWN_GROUPBY,
+        artifact_digest="sha256:" + "b" * 64,
+    )
+
+    async def materialise(*, manifest: Manifest, **_: Any) -> MaterialisationOutcome:
+        return replace(_outcome_for(manifest, _KINDS_FRAME), frame_ref=derived)
+
+    monkeypatch.setattr(get_data_tool, "materialise_and_register", materialise)
+    stored = StoredDefinition(
+        spec_id=spec_id,
+        schema_version=1,
+        canonical_bytes=canonicalize(manifest["definition"]["identity"]),
+    )
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/datasets/capabilities":
+            return httpx2.Response(200, json={"groupby_level_axes": ["crsPurpose"]})
+        if request.url.path == "/api/datasets":
+            return httpx2.Response(200, json=copy.deepcopy(manifest))
+        return httpx2.Response(404, json={})
+
+    result = await _call_get_data(
+        handler, _StubStore(stored), {"spec_id": spec_id, "breakdown": _SECTOR_BREAKDOWN}
+    )
+
+    assert result.is_error is False, result.structured_content
+    assert result.structured_content is not None
+    assert result.structured_content["frame_ref"] == derived.model_dump(mode="json")
+    calls = _complete_calls(text_of(result).rsplit("\n\n", 1)[1])
+    assert [name for name, _ in calls] == ["rank", "growth"]
+    assert {json.dumps(arguments["frame_ref"]) for _, arguments in calls} == {
+        json.dumps(derived.model_dump(mode="json"))
+    }
+
+
+async def test_move_facts_shaped_as_apis_states_them_give_complete_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # `MOVE_FACTS` holds every field apis' `MoveFactsModel` states and no other.
+    manifest = {**copy.deepcopy(_EVERY_PARTY["kinds"]["manifest"]), "move_facts": MOVE_FACTS}
+
+    line = await _line_of(monkeypatch, manifest, _KINDS_FRAME)
+
+    assert [
+        (name, {k: v for k, v in arguments.items() if k != "frame_ref"})
+        for name, arguments in _complete_calls(line)
+    ] == [
+        ("rank", {**MOVE_FACTS["calls"][0]["arguments"], "limit": next_moves.RANK_LIMIT}),
+        ("growth", MOVE_FACTS["calls"][1]["arguments"]),
+    ]
 
 
 # The tool schemas the rendered calls run against. These are analysis-mcp's pinned

@@ -1013,6 +1013,28 @@ async def test_a_burst_keeps_at_most_the_cap_of_exchanges_outstanding(
     assert fallbacks.count("in_flight_cap") == 100 - JEV_MAX_IN_FLIGHT
 
 
+@pytest.mark.parametrize(
+    ("goal", "settings"),
+    [("top donors", KEY), (None, KEY), ("top donors", NO_KEY)],
+    ids=["asked", "no-goal", "no-key"],
+)
+async def test_an_abandoned_line_logs_abandoned_whether_or_not_jev_was_asked(
+    goal: str | None, settings: JevSettings, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(_slow_answer))
+    with caplog.at_level(logging.INFO, logger="common.next_moves"):
+        pending = await start_next_line(
+            MOVES, goal=goal, body=BODY, tool="get_data", client=client, settings=settings
+        )
+        await pending.abandon()
+        await asyncio.sleep(0.01)
+
+    [record] = [r for r in caplog.records if r.getMessage() == NEXT_LINE_LOG]
+    fields = getattr(record, JSON_FIELDS)
+    assert (fields["tier"], fields["fallback"], fields["jev_ms"]) == (1, "abandoned", None)
+    assert not next_moves._exchanges
+
+
 def test_a_closed_loop_lets_its_client_go() -> None:
     """A client whose pool holds a connection, which holds its loop, is closed when
     the loop shuts down, so neither outlives it."""

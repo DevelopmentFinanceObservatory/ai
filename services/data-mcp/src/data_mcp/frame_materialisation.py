@@ -33,7 +33,6 @@ import io
 import json
 import logging
 from collections.abc import Iterable, Mapping, Sequence
-from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from functools import partial
@@ -571,22 +570,6 @@ async def _check_store(
     before it is read (`_read_held`), a claim that does not fit refuses
     `service_unavailable`, and a pair over `max_frame_rows` refuses `over_ceiling`.
     """
-    with ExitStack() as claims:
-        return await _checked_read(
-            store, ref, max_frame_rows=max_frame_rows, deadline=deadline, claims=claims
-        )
-
-
-async def _checked_read(
-    store: MaterialisationStore,
-    ref: FrameRef,
-    *,
-    max_frame_rows: int,
-    deadline: CallDeadline | None,
-    claims: ExitStack,
-) -> MaterialisationOutcome | DegradedReason:
-    """`_check_store`'s store read, bounded by the deadline it leaves the fetch, with
-    a hit's row claim entered on `claims`."""
     read_deadline = (
         deadline.reserving(_STORE_WRITE_RESERVE_S + _MIN_FETCH_BUDGET_S)
         if deadline is not None
@@ -594,7 +577,7 @@ async def _checked_read(
     )
     try:
         async with asyncio.timeout(_seconds_left(read_deadline)):
-            held = await _read_held(store, ref, max_frame_rows=max_frame_rows, claims=claims)
+            held = await _read_held(store, ref, max_frame_rows=max_frame_rows)
     except TimeoutError:
         logger.warning(
             "materialise_and_register: the store read for %s/%s ran out of deadline; "
@@ -638,12 +621,12 @@ async def _checked_read(
 
 
 async def _read_held(
-    store: MaterialisationStore, ref: FrameRef, *, max_frame_rows: int, claims: ExitStack
+    store: MaterialisationStore, ref: FrameRef, *, max_frame_rows: int
 ) -> MaterialisationOutcome | None:
     """The no-op outcome of the frame the store holds under `ref` (`_read_outcome`), or
     `None` when the store does not hold `ref`. The frame is read in full under a claim on
-    its rows, entered on `claims`, so a cache hit passes every check a read makes, the
-    store's content-version check included, and is discarded when `claims` closes.
+    its rows, so a cache hit passes every check a read makes, the store's content-version
+    check included, and is then discarded.
 
     The claim is the row count the store recorded, or `max_frame_rows` for an object
     stored without one, and the read refuses an object holding more rows than that
@@ -663,9 +646,9 @@ async def _read_held(
             ),
         )
     rows = max_frame_rows if held.num_rows is None else held.num_rows
-    claim = claims.enter_context(row_budget().claim(rows))
-    frame, _trace = await claim.hold_through(held.read(max_rows=rows))
-    return _read_outcome(frame, ref=ref, attempts=0)
+    with row_budget().claim(rows) as claim:
+        frame, _trace = await claim.hold_through(held.read(max_rows=rows))
+        return _read_outcome(frame, ref=ref, attempts=0)
 
 
 def _seconds_left(deadline: CallDeadline | None) -> float | None:
