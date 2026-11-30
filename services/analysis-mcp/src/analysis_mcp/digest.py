@@ -1121,7 +1121,7 @@ def _partitioned_rank_block(
 ) -> str:
     """`block`, ranked within the partitions `partition_by` names, as one block per
     partition it shows under its key, holding its shown `ranks`, the `LIST_CAP`
-    lines shared across partitions (`summary.preview_counts`). A partition shown in
+    lines shared across partitions (`dfo_client_contract.analysis_summary.preview_counts`). A partition shown in
     part says how many it holds, and the partitions past the cap are named with
     their counts, up to `LIST_CAP` of them."""
     within = frozenset(partition_by)
@@ -2068,7 +2068,11 @@ def digest_cells(summary: VerbSummary, *, heading: str | None = None) -> tuple[s
 
 
 def render_summary_digest(
-    summary: VerbSummary, *, heading: str | None = None, labels: CellLabels = NO_LABELS
+    summary: VerbSummary,
+    *,
+    heading: str | None = None,
+    labels: CellLabels = NO_LABELS,
+    decided: bool = False,
 ) -> str:
     """The digest of a verb call the runner `summary` states, rendered by its
     verb's `render_*_digest` from the summary's facts, canonical parameters,
@@ -2077,9 +2081,13 @@ def render_summary_digest(
     summed read added up (`_summed_line`) before the identity.
     `heading`, when given, opens a `sum_of` or `quotient_of` digest in the verb's
     place. Every key's breakdown cell reads as its label in `labels`, else as its
-    value."""
+    value. `decided` says `digest_cells` already settled that the verb digest fits
+    with every named cell labelled at `MAX_LABEL_CHARS`, so no second check can send
+    the labelled digest to its header."""
     token = _cell_label.set(labels.label)
     try:
+        if decided:
+            return _render_summary_digest(summary, heading=heading, decided=True)
         return _render_summary_digest(summary, heading=heading)
     finally:
         _cell_label.reset(token)
@@ -2185,22 +2193,34 @@ def render_header_digest(summary: VerbSummary, *, heading: str | None = None) ->
     return "\n\n".join(sections)
 
 
-def _render_summary_digest(summary: VerbSummary, *, heading: str | None) -> str:
+def _render_summary_digest(
+    summary: VerbSummary, *, heading: str | None, decided: bool = False
+) -> str:
     """`summary`'s verb digest, or past `DIGEST_MAX_CHARS` its header digest
     (`render_header_digest`), which keeps the counts, the line pointing to the frame
-    and the identity, logged as an error. The cells the verb digest named are
-    forgotten (`_named_cells`), since the header digest shows none of them."""
+    and the identity, logged as one error. While `digest_cells` collects the cells
+    (`_named_cells`), the size counted is the digest with each named cell widened to
+    `MAX_LABEL_CHARS`, the most its label can add, so the call's one decision holds
+    for the labelled render (`decided`). The cells the verb digest named are
+    forgotten on a fallback, since the header digest shows none of them."""
     digest = _render_verb_digest(summary, heading=heading)
-    if len(digest) <= DIGEST_MAX_CHARS:
+    if decided:
+        return digest
+    named = _named_cells.get()
+    worst = len(digest) + sum(
+        max(MAX_LABEL_CHARS - len(truncate_value(value)), 0) for _, value in named or ()
+    )
+    if worst <= DIGEST_MAX_CHARS:
         return digest
     logger.error(
-        "%s digest of %d characters exceeds DIGEST_MAX_CHARS (%d); rendered its header",
+        "%s digest of %d characters (%d with its cells labelled) exceeds "
+        "DIGEST_MAX_CHARS (%d); rendered its header",
         summary.verb,
         len(digest),
+        worst,
         DIGEST_MAX_CHARS,
         extra={"spec_id": summary.spec_id, "digest_chars": len(digest)},
     )
-    named = _named_cells.get()
     if named is not None:
         named.clear()
     return _with_added(summary, render_header_digest(summary, heading=heading))

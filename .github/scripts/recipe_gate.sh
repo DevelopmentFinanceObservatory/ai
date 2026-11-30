@@ -17,9 +17,11 @@
 # - Every serving image reads TARGET_LEVEL or above: the environment has cut
 #   over, and the script passes.
 # - Otherwise, including when a serving revision or its image cannot be read,
-#   it executes dfo-apis' maintenance job as `list-frame-references` with an
-#   `--accept` for each disposition in RECIPE_GATE_ACCEPTS, and passes only when
-#   the execution succeeds, which it does only when the listing exits 0.
+#   it executes dfo-apis' reference gate job, which runs
+#   `datasets-maintenance reference-gate` and nothing else, and passes only
+#   when the execution succeeds, which it does only when the task exits 0. The
+#   job holds its own command and the exceptions it accepts, so the execution
+#   carries no override and this script passes no exception.
 #
 # OVERRIDE equal to ENVIRONMENT skips every check with a `::warning::`. It is
 # the `recipe_gate_override` input of a `workflow_dispatch` run, which a push
@@ -33,12 +35,10 @@
 #   SERVICE_AI                Cloud Run service (vars.SERVICE_AI) -- required
 #   REGION                    Cloud Run region (vars.REGION) -- required
 #   PROJECT_ID                GCP project id (vars.PROJECT_ID) -- required
-#   JOB_DATASETS_MAINTENANCE  dfo-apis' maintenance job
-#                             (vars.JOB_DATASETS_MAINTENANCE) -- required when
-#                             the listing runs
-#   RECIPE_GATE_ACCEPTS       dispositions the owner has accepted, separated by
-#                             commas or spaces: recipe_frozen, artifact_missing,
-#                             artifact_expired (vars.RECIPE_GATE_ACCEPTS)
+#   JOB_DATASETS_REFERENCE_GATE
+#                             dfo-apis' reference gate job
+#                             (vars.JOB_DATASETS_REFERENCE_GATE) -- required
+#                             when the gate runs
 #
 # Reads image labels with `docker buildx imagetools inspect`, so the registry
 # login must come first. Exits 0 when the deploy may go on, 1 when it may not,
@@ -52,18 +52,13 @@ set -euo pipefail
 : "${REGION:?REGION is required}"
 : "${PROJECT_ID:?PROJECT_ID is required}"
 OVERRIDE="${OVERRIDE:-}"
-JOB_DATASETS_MAINTENANCE="${JOB_DATASETS_MAINTENANCE:-}"
-RECIPE_GATE_ACCEPTS="${RECIPE_GATE_ACCEPTS:-}"
+JOB_DATASETS_REFERENCE_GATE="${JOB_DATASETS_REFERENCE_GATE:-}"
 
 LEVEL_LABEL=org.developmentfinance.ai.recipe-reader-version
-# The dispositions the gate may accept. `recipe_missing` and
-# `recipe_unmigrated` name cards the strict image refuses, so accepting either
-# would pass the gate on exactly what it guards.
-ACCEPTABLE="recipe_frozen artifact_missing artifact_expired"
 
 if [ -n "$OVERRIDE" ]; then
   if [ "$OVERRIDE" = "$ENVIRONMENT" ]; then
-    echo "::warning::recipe_gate_override names '$ENVIRONMENT', so this deploy skips the recipe gate. Run dfo-apis' list-frame-references by hand (deploy/README.md)."
+    echo "::warning::recipe_gate_override names '$ENVIRONMENT', so this deploy skips the recipe gate. Run dfo-apis' reference gate job by hand (deploy/README.md)."
     exit 0
   fi
   echo "::notice::recipe_gate_override names '$OVERRIDE', not '$ENVIRONMENT', so the recipe gate runs."
@@ -146,36 +141,24 @@ if cut_over "$TARGET_LEVEL"; then
   exit 0
 fi
 
-if [ -z "$JOB_DATASETS_MAINTENANCE" ]; then
-  echo "::error::Missing vars.JOB_DATASETS_MAINTENANCE in the '$ENVIRONMENT' GitHub Environment, so the recipe gate cannot run dfo-apis' list-frame-references."
+if [ -z "$JOB_DATASETS_REFERENCE_GATE" ]; then
+  echo "::error::Missing vars.JOB_DATASETS_REFERENCE_GATE in the '$ENVIRONMENT' GitHub Environment, so the recipe gate cannot run dfo-apis' reference gate job."
   exit 1
 fi
-args=list-frame-references
-accepted=0
-IFS=$', \t\n' read -r -a accepts <<<"$RECIPE_GATE_ACCEPTS"
-for disposition in ${accepts[@]+"${accepts[@]}"}; do
-  if [[ " $ACCEPTABLE " != *" $disposition "* ]]; then
-    echo "::error::vars.RECIPE_GATE_ACCEPTS names '$disposition'; the recipe gate accepts only $ACCEPTABLE."
-    exit 1
-  fi
-  args="$args,--accept=$disposition"
-  accepted=$((accepted + 1))
-done
-echo "Running $JOB_DATASETS_MAINTENANCE with $args ($accepted accepted dispositions)."
+echo "Executing $JOB_DATASETS_REFERENCE_GATE, which runs dfo-apis' reference-gate with the exceptions its own definition holds."
 
 errors="$(mktemp)"
 rc=0
-gcloud run jobs execute "$JOB_DATASETS_MAINTENANCE" \
-  --region="$REGION" --project="$PROJECT_ID" \
-  --wait --args="$args" 2>"$errors" || rc=$?
+gcloud run jobs execute "$JOB_DATASETS_REFERENCE_GATE" \
+  --region="$REGION" --project="$PROJECT_ID" --wait 2>"$errors" || rc=$?
 cat "$errors" >&2
 if [ "$rc" -eq 0 ]; then
-  echo "dfo-apis' list-frame-references exited 0 in '$ENVIRONMENT', so the recipe gate passes."
+  echo "dfo-apis' reference gate exited 0 in '$ENVIRONMENT', so the recipe gate passes."
   exit 0
 fi
 if grep -qiE 'PERMISSION_DENIED|permission' "$errors"; then
-  echo "::error::The deploy identity may not run or watch $JOB_DATASETS_MAINTENANCE (gcloud exit $rc), so the recipe gate cannot pass. deploy/README.md names the grant it needs."
+  echo "::error::The deploy identity may not run or watch $JOB_DATASETS_REFERENCE_GATE (gcloud exit $rc), so the recipe gate cannot pass. deploy/README.md names the grant it needs."
 else
-  echo "::error::dfo-apis' list-frame-references did not exit 0 in '$ENVIRONMENT' (gcloud exit $rc). Exit 1 lists references neither served nor accepted, exit 2 a run that could not finish or a job image that does not know the task. The execution's logs say which."
+  echo "::error::dfo-apis' reference gate did not exit 0 in '$ENVIRONMENT' (gcloud exit $rc). Exit 1 names references neither served nor excepted, or recipe rows no sweep has settled; exit 2 a run that could not finish, a malformed exception, or a job image that does not know the task. The execution's logs say which."
 fi
 exit 1

@@ -270,3 +270,21 @@ def test_a_digest_past_the_total_budget_renders_its_header_and_logs_an_error(
     # The header names only the cells of its exclusions, none of the shares.
     assert len(cells) < len(full_cells)
     assert all(value in text for _, value in cells)
+
+
+def test_a_digest_that_fits_unlabelled_but_not_labelled_renders_its_header_once(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The fallback is decided once, on the unlabelled digest widened to every named
+    cell at `MAX_LABEL_CHARS`: the digest and its cells agree, with one error logged."""
+    summary = VerbSummary.parse(_BY_NAME["share-of-keyed"]["bounded"])
+    full = render_full_summary_digest(summary)
+    monkeypatch.setattr(digest_module, "DIGEST_MAX_CHARS", len(full) + 1)
+
+    with caplog.at_level(logging.ERROR, logger="analysis_mcp.digest"):
+        text, cells = digest_cells(summary)
+
+    assert len(full) <= digest_module.DIGEST_MAX_CHARS
+    assert text == render_header_digest(summary)
+    assert all(value in text for _, value in cells)
+    assert [record.levelno for record in caplog.records] == [logging.ERROR]

@@ -385,7 +385,7 @@ async def run_on_runner(
             what="reading the cell labels",
         )
         if labels.labels:
-            digest = render_summary_digest(answer, heading=heading, labels=labels)
+            digest = render_summary_digest(answer, heading=heading, labels=labels, decided=True)
         rendered = True
         line = None if pending is None else await _finished_line(pending, answer, tool=tool)
     finally:
