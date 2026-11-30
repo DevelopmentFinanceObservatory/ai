@@ -13,8 +13,8 @@ import re
 import threading
 import weakref
 from collections.abc import Callable
-from dataclasses import replace
-from typing import Any, TypedDict, cast
+from dataclasses import asdict, replace
+from typing import Any, cast
 
 import httpx2
 import pytest
@@ -22,6 +22,7 @@ from common import next_moves
 from common.call_limit import CallDeadline
 from common.logging import JSON_FIELDS
 from common.materialisation import FrameRef
+from common.move_facts import MoveFacts
 from common.next_moves import (
     GOAL_MAX_CHARS,
     JEV_EXCHANGE_LIMIT_S,
@@ -36,14 +37,15 @@ from common.next_moves import (
     FrameFacts,
     JevSettings,
     Move,
-    RoleFacts,
     next_line,
     normalise_goal,
     start_next_line,
     tier_one_line,
     valid_moves,
 )
+from dfo_analysis_engine import calls as engine_calls
 from dfo_analysis_engine.place_type import TYPED_ROLES
+from dfo_frame_grammar import Frame
 
 SPEC = FrameRef(
     spec_id="spec_9f2e41a7c03b58d2a4c1f6b2e8d35790",
@@ -62,46 +64,82 @@ OPS_JSON = (
     '"content_version":"ocv_00112233445566778899aabbccddeeff"}'
 )
 
-DONORS = RoleFacts(column="financingProvider", count=30, mixed_place_levels=False)
-ONE_RECIPIENT = RoleFacts(column="financingRecipient", count=1, mixed_place_levels=False)
-RECIPIENTS = RoleFacts(column="financingRecipient", count=12, mixed_place_levels=False)
+DONORS = "financingProvider"
+RECIPIENTS = "financingRecipient"
+# The refusal codes the engine states for the checks these frames fail.
+MIXED = "place_levels_mixed"
+COMPOSED = "composed_unit_sum_unsupported"
+ORDINAL = "derived_input_ordinal"
+FACETS = "facet_heterogeneous"
 
 
-class Guards(TypedDict):
-    unit_count: int | None
-    stat_var_count: int | None
-    composed_unit: bool | None
-    ordinal: bool | None
-    dimensionless: bool | None
-    additive: bool | None
-    facets_uniform: bool | None
+def rank_call(role: str, *, through: str = "2022", code: str | None = None) -> dict[str, Any]:
+    """The `rank` the engine states for `role`, over the year `through`."""
+    return {
+        "verb": "rank",
+        "arguments": {
+            "rank_by": [role],
+            "aggregation": "sum",
+            "window_start": through,
+            "window_end": through,
+        },
+        "code": code,
+    }
 
 
-# The guarding facts of a frame of one measured StatVar in one unit and one facet.
-MEASURED: Guards = {
-    "unit_count": 1,
-    "stat_var_count": 1,
-    "composed_unit": False,
-    "ordinal": False,
-    "dimensionless": False,
-    "additive": True,
+def growth_call(
+    *roles: str,
+    change: str = "relative",
+    first: str = "2015",
+    through: str = "2022",
+    code: str | None = None,
+) -> dict[str, Any]:
+    """The `growth` the engine states from `first` to `through` over `roles`."""
+    return {
+        "verb": "growth",
+        "arguments": {
+            "window_start": first,
+            "window_end": through,
+            "entity_by": list(roles),
+            "change": change,
+        },
+        "code": code,
+    }
+
+
+def role(column: str, count: int, sum_over: str | None = None) -> dict[str, Any]:
+    return {"column": column, "count": count, "sum_over": sum_over}
+
+
+# The move facts the engine states over thirty donors to one recipient, 2015 to 2022,
+# every year complete: one measured StatVar in one unit and one facet. Every family of
+# move fits.
+FLOW_FACTS: dict[str, Any] = {
+    "version": 2,
+    "rows": 240,
+    "periods": {"count": 8, "first": "2015", "last": "2022", "complete_through": "2022"},
+    "units": 1,
+    "stat_vars": 1,
     "facets_uniform": True,
+    "additive_across_entities": True,
+    "dimensionless": False,
+    "ordinal": False,
+    "composed_unit": False,
+    "summed_read": None,
+    "sum_all": None,
+    "roles": [role(DONORS, 30), role(RECIPIENTS, 1)],
+    "calls": [rank_call(DONORS), rank_call(RECIPIENTS), growth_call(DONORS)],
 }
-# Every year of 2015 to 2022, each one in which some entity holds rows as in 2015.
-EVERY_YEAR = frozenset(str(year) for year in range(2015, 2023))
-# Thirty donors to one recipient over 2015 to 2022. Every family of move fits.
-FLOW = FrameFacts(
-    frame_ref=SPEC,
-    rows=240,
-    roles=(DONORS, ONE_RECIPIENT),
-    first_year="2015",
-    last_year="2022",
-    growth_end_years=EVERY_YEAR,
-    period_count=8,
-    **MEASURED,
-)
-# Every cell of 30 donors by 12 recipients by the 8 years 2015 to 2022.
-FULL_GRID = 30 * 12 * 8
+
+
+def flow(**changes: Any) -> FrameFacts:
+    """`FLOW_FACTS` with `changes`, as the facts of a frame of 240 rows under `SPEC`."""
+    return FrameFacts(
+        frame_ref=SPEC, rows=240, move_facts=MoveFacts.model_validate(FLOW_FACTS | changes)
+    )
+
+
+FLOW = flow()
 KEY = JevSettings(dfo_jev_api_key="test-key")
 NO_KEY = JevSettings(dfo_jev_api_key=None)
 
@@ -109,6 +147,10 @@ NO_KEY = JevSettings(dfo_jev_api_key=None)
 def verbs(facts: FrameFacts) -> list[str]:
     """Each move as its verb, with `()` after a complete call."""
     return [f"{m.verb}()" if m.complete else m.verb for m in valid_moves(facts)]
+
+
+# One year of 2022 alone, so no growth spans it and nothing aggregates across periods.
+ONE_YEAR = {"count": 1, "first": "2022", "last": "2022", "complete_through": "2022"}
 
 
 @pytest.mark.parametrize(
@@ -128,163 +170,87 @@ def verbs(facts: FrameFacts) -> list[str]:
             id="many-donors-many-years",
         ),
         pytest.param(
-            replace(FLOW, first_year="2022", period_count=1),
+            FrameFacts(frame_ref=SPEC, rows=240, move_facts=None),
+            ["filter", "write_component"],
+            id="no-move-facts-rows-only",
+        ),
+        pytest.param(replace(FLOW, rows=0), [], id="no-rows-no-moves"),
+        pytest.param(
+            flow(periods=ONE_YEAR, calls=[rank_call(DONORS), rank_call(RECIPIENTS)]),
             ["rank()", "aggregate", "compare", "share_of", "filter", "write_component"],
             id="one-year-no-growth",
         ),
         pytest.param(
-            replace(FLOW, roles=(ONE_RECIPIENT,)),
+            flow(roles=[role(RECIPIENTS, 1)], calls=[rank_call(RECIPIENTS), growth_call()]),
             ["growth()", "aggregate", "compare", "share_of", "filter", "write_component"],
             id="one-series-no-rank",
         ),
-        # 2023 and 2024 are partial, so only 2022 is a complete year: no growth, yet the
-        # three periods still aggregate and compare.
+        # 2023 and 2024 are partial and 2022 the first year, so the engine states no
+        # growth, yet the three periods still aggregate and compare.
         pytest.param(
-            replace(FLOW, roles=(ONE_RECIPIENT,), first_year="2022", period_count=3),
+            flow(
+                roles=[role(RECIPIENTS, 1)],
+                periods={"count": 3, "first": "2022", "last": "2024", "complete_through": "2022"},
+                calls=[rank_call(RECIPIENTS)],
+            ),
             ["aggregate", "compare", "share_of", "filter", "write_component"],
             id="incomplete-periods-compare-but-do-not-grow",
         ),
+        # No complete period: the engine states no calls.
         pytest.param(
-            replace(FLOW, roles=(ONE_RECIPIENT,), first_year="2022", period_count=1),
+            flow(periods=FLOW_FACTS["periods"] | {"complete_through": None}, calls=[]),
+            ["aggregate", "compare", "share_of", "filter", "write_component"],
+            id="no-complete-period-no-calls",
+        ),
+        # Facts of the earlier form state no version, so no call they hold is copied.
+        pytest.param(
+            flow(version=None),
+            ["aggregate", "compare", "share_of", "filter", "write_component"],
+            id="earlier-form-states-no-calls",
+        ),
+        pytest.param(
+            flow(roles=[role(RECIPIENTS, 1)], periods=ONE_YEAR, calls=[rank_call(RECIPIENTS)]),
             ["share_of", "filter", "write_component"],
             id="one-value-no-compare",
         ),
+        # Donors at several place levels: the engine refuses the rank and every sum that
+        # pools them.
         pytest.param(
-            replace(FLOW, rows=0),
-            [],
-            id="no-rows-no-moves",
-        ),
-        pytest.param(
-            replace(FLOW, roles=(replace(DONORS, mixed_place_levels=True), ONE_RECIPIENT)),
+            flow(
+                sum_all=MIXED,
+                roles=[role(DONORS, 30), role(RECIPIENTS, 1, MIXED)],
+                calls=[rank_call(DONORS, code=MIXED), rank_call(RECIPIENTS), growth_call(DONORS)],
+            ),
             ["growth()", "aggregate", "compare", "filter", "write_component"],
             id="mixed-levels-block-rank-and-share",
         ),
+        # One year leaves nothing to aggregate across but the mixed role.
         pytest.param(
-            replace(FLOW, roles=(replace(DONORS, mixed_place_levels=None), ONE_RECIPIENT)),
-            ["growth()", "aggregate", "compare", "filter", "write_component"],
-            id="unknown-levels-block-like-mixed",
-        ),
-        # The engine refuses an aggregate pooling a mixed role (`pooled_roles`). One year
-        # leaves nothing to aggregate across but that role.
-        pytest.param(
-            replace(
-                FLOW,
-                roles=(replace(DONORS, mixed_place_levels=True), ONE_RECIPIENT),
-                first_year="2022",
-                period_count=1,
+            flow(
+                periods=ONE_YEAR,
+                sum_all=MIXED,
+                roles=[role(DONORS, 30), role(RECIPIENTS, 1, MIXED)],
+                calls=[rank_call(DONORS, code=MIXED), rank_call(RECIPIENTS)],
             ),
             ["compare", "filter", "write_component"],
             id="mixed-levels-in-one-year-block-aggregate",
         ),
+        # Recipients at several levels: grouped by them, the sum pools the donors alone.
         pytest.param(
-            replace(
-                FLOW,
-                roles=(replace(DONORS, mixed_place_levels=None), ONE_RECIPIENT),
-                first_year="2022",
-                period_count=1,
-            ),
-            ["compare", "filter", "write_component"],
-            id="unknown-levels-in-one-year-block-aggregate",
-        ),
-        pytest.param(
-            replace(
-                FLOW,
-                roles=(DONORS, replace(RECIPIENTS, mixed_place_levels=True)),
-                rows=30 * 12,
-                first_year="2022",
-                period_count=1,
+            flow(
+                periods=ONE_YEAR,
+                sum_all=MIXED,
+                roles=[role(DONORS, 30, MIXED), role(RECIPIENTS, 12)],
+                calls=[rank_call(DONORS, code=MIXED), rank_call(RECIPIENTS, code=MIXED)],
             ),
             ["aggregate", "compare", "filter", "write_component"],
             id="one-year-aggregates-across-the-role-that-passes",
         ),
         pytest.param(
-            replace(FLOW, roles=(DONORS, replace(ONE_RECIPIENT, mixed_place_levels=None))),
-            [
-                "rank()",
-                "growth()",
-                "aggregate",
-                "compare",
-                "share_of",
-                "filter",
-                "write_component",
-            ],
-            id="one-place-passes-any-level",
-        ),
-        pytest.param(
-            replace(
-                FLOW,
-                roles=(DONORS, replace(RECIPIENTS, mixed_place_levels=True)),
-                rows=FULL_GRID,
+            flow(
+                roles=[role(DONORS, 30), role(RECIPIENTS, 12)],
+                calls=[rank_call(DONORS), rank_call(RECIPIENTS), growth_call(DONORS, RECIPIENTS)],
             ),
-            ["growth()", "aggregate", "compare", "filter", "write_component"],
-            id="two-plural-roles-with-a-mixed-one-no-rank",
-        ),
-        pytest.param(
-            replace(FLOW, frame_ref=OPS, composed_unit=True),
-            ["growth()", "compare", "filter", "write_component"],
-            id="quotient-blocks-sums-and-share",
-        ),
-        pytest.param(
-            replace(FLOW, composed_unit=None),
-            ["growth()", "compare", "filter", "write_component"],
-            id="unknown-unit-kind-blocks-sums",
-        ),
-        pytest.param(
-            replace(FLOW, frame_ref=OPS, ordinal=True),
-            ["growth()", "compare", "filter", "write_component"],
-            id="rank-positions-block-rank-aggregate-share",
-        ),
-        pytest.param(
-            replace(FLOW, frame_ref=OPS, dimensionless=True),
-            ["rank()", "growth()", "compare", "filter", "write_component"],
-            id="shares-block-aggregate-and-share",
-        ),
-        pytest.param(
-            replace(FLOW, frame_ref=OPS, dimensionless=True, roles=(DONORS, RECIPIENTS)),
-            ["growth()", "compare", "rank", "filter", "write_component"],
-            id="shares-by-donor-and-recipient-rank-named",
-        ),
-        pytest.param(
-            replace(
-                FLOW,
-                dimensionless=True,
-                roles=(DONORS, RoleFacts(column="sector", count=None, mixed_place_levels=False)),
-            ),
-            ["compare", "filter", "write_component"],
-            id="shares-with-partial-count-no-rank-or-growth",
-        ),
-        pytest.param(
-            replace(FLOW, dimensionless=None),
-            ["rank()", "growth()", "compare", "filter", "write_component"],
-            id="unknown-shares-block-like-shares",
-        ),
-        pytest.param(
-            replace(FLOW, frame_ref=OPS, additive=False),
-            ["rank()", "growth()", "compare", "filter", "write_component"],
-            id="means-block-aggregate-and-share",
-        ),
-        pytest.param(
-            replace(FLOW, additive=None),
-            ["rank()", "growth()", "compare", "filter", "write_component"],
-            id="unknown-additivity-blocks-like-means",
-        ),
-        pytest.param(
-            replace(FLOW, facets_uniform=False),
-            ["compare", "filter", "write_component"],
-            id="two-facets-block-unit-verbs",
-        ),
-        pytest.param(
-            replace(FLOW, facets_uniform=None),
-            ["compare", "filter", "write_component"],
-            id="unknown-facets-block-unit-verbs",
-        ),
-        pytest.param(
-            replace(FLOW, ordinal=None),
-            ["growth()", "compare", "filter", "write_component"],
-            id="unknown-ordinal-blocks-like-rank-positions",
-        ),
-        pytest.param(
-            replace(FLOW, roles=(DONORS, RECIPIENTS)),
             [
                 "growth()",
                 "aggregate",
@@ -297,52 +263,114 @@ def verbs(facts: FrameFacts) -> list[str]:
             id="two-plural-roles-rank-named",
         ),
         pytest.param(
-            replace(FLOW, unit_count=2),
-            ["compare", "filter", "write_component"],
-            id="two-units-block-unit-verbs",
-        ),
-        pytest.param(
-            replace(FLOW, stat_var_count=3),
-            ["compare", "filter", "write_component"],
-            id="several-stat-vars-block-unit-verbs",
-        ),
-        pytest.param(
-            replace(FLOW, stat_var_count=None),
-            ["compare", "filter", "write_component"],
-            id="unknown-stat-vars-block-unit-verbs",
-        ),
-        pytest.param(
-            replace(FLOW, unit_count=None),
-            ["compare", "filter", "write_component"],
-            id="unknown-units-block-unit-verbs",
-        ),
-        pytest.param(
-            replace(FLOW, frame_ref=OPS, first_year=None, last_year=None),
-            ["aggregate", "compare", "share_of", "filter", "write_component"],
-            id="span-rows-no-rank-or-growth",
-        ),
-        pytest.param(
-            replace(FLOW, first_year="2015-01", last_year="2022-12"),
-            ["aggregate", "compare", "share_of", "filter", "write_component"],
-            id="month-grain-no-year-window",
-        ),
-        pytest.param(
-            replace(FLOW, first_year="²⁰¹⁵", last_year="²⁰²²"),
-            ["aggregate", "compare", "share_of", "filter", "write_component"],
-            id="superscript-digits-no-year-window",
-        ),
-        pytest.param(
-            replace(FLOW, first_year="٢٠١٥", last_year="٢٠٢٢"),
-            ["aggregate", "compare", "share_of", "filter", "write_component"],
-            id="arabic-indic-digits-no-year-window",
-        ),
-        pytest.param(
-            replace(
-                FLOW,
-                roles=(DONORS, RoleFacts(column="sector", count=None, mixed_place_levels=False)),
+            flow(
+                composed_unit=True,
+                sum_all=COMPOSED,
+                roles=[role(DONORS, 30, COMPOSED), role(RECIPIENTS, 1, COMPOSED)],
+                calls=[
+                    rank_call(DONORS, code=COMPOSED),
+                    rank_call(RECIPIENTS, code=COMPOSED),
+                    growth_call(DONORS),
+                ],
             ),
+            ["growth()", "compare", "filter", "write_component"],
+            id="quotient-blocks-sums-and-share",
+        ),
+        pytest.param(
+            flow(
+                ordinal=True,
+                additive_across_entities=False,
+                sum_all=ORDINAL,
+                roles=[role(DONORS, 30, ORDINAL), role(RECIPIENTS, 1, ORDINAL)],
+                calls=[
+                    rank_call(DONORS, code=ORDINAL),
+                    rank_call(RECIPIENTS, code=ORDINAL),
+                    growth_call(DONORS, change="absolute"),
+                ],
+            ),
+            ["growth()", "compare", "filter", "write_component"],
+            id="rank-positions-block-rank-aggregate-share",
+        ),
+        pytest.param(
+            flow(
+                dimensionless=True,
+                additive_across_entities=False,
+                calls=[
+                    rank_call(DONORS),
+                    rank_call(RECIPIENTS),
+                    growth_call(DONORS, change="absolute"),
+                ],
+            ),
+            ["rank()", "growth()", "compare", "filter", "write_component"],
+            id="shares-block-aggregate-and-share",
+        ),
+        pytest.param(
+            flow(dimensionless=None),
+            ["rank()", "growth()", "compare", "filter", "write_component"],
+            id="unknown-shares-block-like-shares",
+        ),
+        pytest.param(
+            flow(additive_across_entities=False),
+            ["rank()", "growth()", "compare", "filter", "write_component"],
+            id="means-block-aggregate-and-share",
+        ),
+        pytest.param(
+            flow(additive_across_entities=None),
+            ["rank()", "growth()", "compare", "filter", "write_component"],
+            id="unknown-additivity-blocks-like-means",
+        ),
+        pytest.param(
+            flow(
+                facets_uniform=False,
+                calls=[
+                    rank_call(DONORS, code=FACETS),
+                    rank_call(RECIPIENTS, code=FACETS),
+                    growth_call(DONORS, code=FACETS),
+                ],
+            ),
+            ["compare", "filter", "write_component"],
+            id="two-facets-block-unit-verbs",
+        ),
+        # The engine runs the rank over several StatVars, yet it would sum them per donor.
+        pytest.param(
+            flow(stat_vars=3),
+            ["growth()", "compare", "rank", "filter", "write_component"],
+            id="several-stat-vars-rank-named",
+        ),
+        pytest.param(
+            flow(units=None),
+            ["growth()", "compare", "rank", "filter", "write_component"],
+            id="unknown-units-block-the-sums",
+        ),
+        # Role entries outside the contract leave every role count unknown.
+        pytest.param(
+            flow(roles=[{"column": DONORS}]),
+            ["growth()", "aggregate", "compare", "rank", "share_of", "filter", "write_component"],
+            id="unknown-roles-rank-named",
+        ),
+        # Past the engine's cap the facts state no calls and leave every sum unchecked:
+        # the sums and compare are named from the roles and the measure alone.
+        pytest.param(
+            flow(checked=False, periods=ONE_YEAR, calls=[]),
             ["aggregate", "compare", "share_of", "filter", "write_component"],
-            id="partial-count-blocks-rank-and-growth",
+            id="unchecked-facts-name-the-sums",
+        ),
+        # Unchecked facts' null sum codes are no verdict, and any call they state is
+        # copied nowhere.
+        pytest.param(
+            flow(checked=False, sum_all=None, roles=[role(DONORS, 30, None)]),
+            ["aggregate", "compare", "share_of", "filter", "write_component"],
+            id="unchecked-facts-copy-no-call",
+        ),
+        pytest.param(
+            flow(checked="maybe"),
+            ["aggregate", "compare", "share_of", "filter", "write_component"],
+            id="checked-outside-the-contract-reads-as-unchecked",
+        ),
+        pytest.param(
+            flow(sum_all=7),
+            ["rank()", "growth()", "aggregate", "compare", "filter", "write_component"],
+            id="unread-sum-code-reads-as-refused",
         ),
     ],
 )
@@ -350,7 +378,7 @@ def test_valid_moves(facts: FrameFacts, expected: list[str]) -> None:
     assert verbs(facts) == expected
 
 
-def test_each_complete_call_renders_sendable_arguments() -> None:
+def test_each_complete_call_renders_the_stated_arguments() -> None:
     rendered = {m.verb: m.render() for m in valid_moves(FLOW)}
 
     assert rendered["rank"] == (
@@ -359,91 +387,86 @@ def test_each_complete_call_renders_sendable_arguments() -> None:
     )
     assert rendered["growth"] == (
         f'growth(frame_ref={SPEC_JSON}, window_start="2015", window_end="2022", '
-        'entity_by=["financingProvider"])'
+        'entity_by=["financingProvider"], change="relative")'
     )
     assert rendered["write_component"] == "write_component"
 
 
 @pytest.mark.parametrize(
-    "facts",
+    ("calls", "copied"),
     [
-        pytest.param(FLOW, id="many-years"),
-        pytest.param(replace(FLOW, first_year="2022", period_count=1), id="one-year"),
-        pytest.param(replace(FLOW, roles=(DONORS, RECIPIENTS)), id="two-plural-roles"),
-        pytest.param(replace(FLOW, roles=(ONE_RECIPIENT,)), id="one-series"),
-        pytest.param(replace(FLOW, frame_ref=OPS), id="derived-frame"),
-    ],
-)
-def test_aggregate_is_never_a_complete_call(facts: FrameFacts) -> None:
-    aggregates = [m for m in valid_moves(facts) if m.verb == "aggregate"]
-
-    assert aggregates
-    assert not any(m.complete for m in aggregates)
-
-
-@pytest.mark.parametrize(
-    ("extra_roles", "rank_complete"),
-    [
-        pytest.param((), True, id="countries-alone"),
+        pytest.param([rank_call(DONORS), growth_call(DONORS)], ["rank", "growth"], id="both-run"),
         pytest.param(
-            (RoleFacts(column="sector", count=2, mixed_place_levels=False),),
-            False,
-            id="a-second-plural-role",
+            [rank_call(DONORS), growth_call(DONORS, code="insufficient_overlap")],
+            ["rank"],
+            id="a-refused-growth-is-left-out",
         ),
+        pytest.param(
+            [{"verb": "rank", "arguments": {"rank_by": 3}, "code": None}, growth_call(DONORS)],
+            ["growth"],
+            id="an-entry-outside-the-contract-is-dropped",
+        ),
+        pytest.param(
+            [{"verb": "join", "arguments": {}, "code": None}, rank_call(DONORS)],
+            ["rank"],
+            id="an-unknown-verb-is-dropped",
+        ),
+        pytest.param("not-a-list", [], id="calls-outside-the-contract"),
     ],
 )
-def test_per_capita_over_three_countries_and_four_years_sums_nothing(
-    extra_roles: tuple[RoleFacts, ...], rank_complete: bool
+def test_only_stated_calls_that_run_are_copied(
+    calls: object, copied: list[str], caplog: pytest.LogCaptureFixture
 ) -> None:
-    countries = RoleFacts(column="financingProvider", count=3, mixed_place_levels=False)
-    facts = replace(
-        FLOW,
-        rows=12,
-        roles=(countries, *extra_roles),
-        first_year="2020",
-        last_year="2023",
-        period_count=4,
+    with caplog.at_level(logging.WARNING, logger="common.move_facts"):
+        moves = valid_moves(flow(calls=calls))
+
+    assert [m.verb for m in moves if m.complete] == copied
+
+
+def test_a_series_from_zero_is_stated_an_absolute_growth_the_engine_runs() -> None:
+    # Kenya receives 0 then 8 and Ethiopia 0 then 5, with 2024 partly reported: a
+    # relative change has no base, so the engine states the absolute one it computes.
+    rows = [
+        {
+            "stat_var": "dcid:X",
+            "financingRecipient": recipient,
+            "time_period": year,
+            "value": float(value),
+            "unit": "dcid:USDollar",
+        }
+        for recipient, values in (("dcid:KEN", (0, 2, 8, 9)), ("dcid:ETH", (0, 1, 5, 6)))
+        for year, value in zip(("2021", "2022", "2023", "2024"), values, strict=True)
+    ]
+    frame = Frame.build(role_keys=["financingRecipient"], rows=rows)
+    stated = engine_calls.move_facts(
+        frame, partial_periods=["2024"], dimensionless=False, additive_across_entities=True
+    )
+    facts = FrameFacts(
+        frame_ref=SPEC,
+        rows=frame.num_rows,
+        move_facts=MoveFacts.model_validate(json.loads(json.dumps(asdict(stated)))),
     )
 
-    moves = valid_moves(facts)
+    [growth] = [m for m in valid_moves(facts) if m.verb == "growth"]
 
-    assert not [m for m in moves if m.verb == "aggregate" and m.complete]
-    assert "aggregate" in [m.verb for m in moves]
-    assert any(m.verb == "rank" and m.complete for m in moves) is rank_complete
-
-
-@pytest.mark.parametrize(
-    ("ends", "growth"),
-    [
-        (EVERY_YEAR, "complete"),
-        (frozenset({"2015", "2016"}), "named"),
-        (None, "named"),
-    ],
-    ids=["an-entity-spans-the-window", "no-entity-reaches-the-last-year", "unknown"],
-)
-def test_a_complete_growth_needs_an_entity_at_both_ends(
-    ends: frozenset[str] | None, growth: str
-) -> None:
-    # Donor A in 2015 and donor B in 2022 make a frame of 2015 to 2022 in which no
-    # donor grows from one end to the other.
-    [move] = [m for m in valid_moves(replace(FLOW, growth_end_years=ends)) if m.verb == "growth"]
-    assert ("complete" if move.complete else "named") == growth
-
-
-@pytest.mark.parametrize(
-    ("facts", "change"),
-    [
-        pytest.param(FLOW, None, id="measured-values-default-relative"),
-        pytest.param(replace(FLOW, ordinal=True), "absolute", id="rank-positions"),
-        pytest.param(replace(FLOW, dimensionless=True), "absolute", id="shares"),
-        pytest.param(replace(FLOW, dimensionless=None), "absolute", id="unknown-shares"),
-    ],
-)
-def test_growth_change_mode(facts: FrameFacts, change: str | None) -> None:
-    growth = next(m for m in valid_moves(facts) if m.verb == "growth")
-
-    assert growth.arguments is not None
-    assert growth.arguments.get("change") == change
+    assert growth.complete
+    rendered = growth.render()
+    assert rendered == (
+        f'growth(frame_ref={SPEC_JSON}, window_start="2021", window_end="2023", '
+        'entity_by=["financingRecipient"], change="absolute")'
+    )
+    # The call as written runs: each argument parsed back from its compact JSON.
+    arguments = {
+        name: json.loads(value)
+        for name, value in re.findall(r'(\w+)=("[^"]*"|\[[^\]]*\]|\{[^}]*\})', rendered)
+    }
+    op_spec = engine_calls.build_op_spec({"verb": "growth", **arguments})
+    admitted = engine_calls.admit(frame, content_version=SPEC.content_version)
+    result = engine_calls.call_verb(op_spec, {"frame_ref": admitted})
+    kenya = [
+        row for row in result.frame.table.to_pylist() if row["financingRecipient"] == "dcid:KEN"
+    ]
+    assert [row["value"] for row in kenya] == [8.0]
 
 
 def test_tier_one_line_names_write_component_after_the_calls() -> None:
@@ -460,14 +483,46 @@ def test_tier_one_line_names_write_component_after_the_calls() -> None:
 def test_tier_one_line_renders_at_most_three_calls() -> None:
     moves = [Move(verb, {"frame_ref": SPEC.model_dump()}) for verb in ("a", "b", "c", "d")]
 
-    assert tier_one_line([Move("e"), *moves]) == (
+    assert tier_one_line([*moves, Move("e")]) == (
         f"Next: a(frame_ref={SPEC_JSON}) · b(frame_ref={SPEC_JSON}) · "
-        f"c(frame_ref={SPEC_JSON}) · also: e, d"
+        f"c(frame_ref={SPEC_JSON}) · also: d, e"
     )
 
 
+@pytest.mark.parametrize(
+    ("order", "line"),
+    [
+        pytest.param(
+            ["aggregate", "rank", "compare"],
+            f"Next: aggregate · rank(frame_ref={SPEC_JSON}) · also: compare",
+            id="a-named-verb-ahead-of-the-call",
+        ),
+        pytest.param(
+            ["compare", "growth", "aggregate", "rank"],
+            f"Next: compare · growth(frame_ref={SPEC_JSON}) · aggregate · "
+            f"rank(frame_ref={SPEC_JSON})",
+            id="calls-and-names-interleaved",
+        ),
+        pytest.param(
+            ["e", "a", "b", "c", "d"],
+            f"Next: e · a(frame_ref={SPEC_JSON}) · b(frame_ref={SPEC_JSON}) · "
+            f"c(frame_ref={SPEC_JSON}) · also: d",
+            id="calls-past-the-third-follow-also",
+        ),
+    ],
+)
+def test_tier_one_line_keeps_the_order_it_is_given(order: list[str], line: str) -> None:
+    complete = {"rank", "growth", "a", "b", "c", "d"}
+    moves = [
+        Move(verb, {"frame_ref": SPEC.model_dump()}) if verb in complete else Move(verb)
+        for verb in order
+    ]
+
+    assert tier_one_line(moves) == line
+
+
 def test_tier_one_line_without_complete_calls_names_every_move() -> None:
-    moves = valid_moves(replace(FLOW, unit_count=2))
+    moves = valid_moves(flow(facets_uniform=False, calls=[]))
 
     assert tier_one_line(moves) == "Next: compare, filter, write_component"
 
@@ -536,9 +591,16 @@ async def test_jev_order_replaces_tier_one(caplog: pytest.LogCaptureFixture) -> 
         )
 
     assert line is not None
+    # Jev's order whole: its top move first, though it is offered by name.
     parts = line.removeprefix(NEXT_LINE_PREFIX).split(" · ")
-    assert [p.split("(", 1)[0] for p in parts[:2]] == ["growth", "rank"]
-    assert parts[2] == "also: filter, share_of, aggregate, compare, write_component"
+    assert [p.split("(", 1)[0] for p in parts] == [
+        "filter",
+        "growth",
+        "share_of",
+        "aggregate",
+        "rank",
+        "also: compare, write_component",
+    ]
     [request] = jev.requests
     assert request["state"] == {
         "user_question": "How did US aid to Kenya change since 2015?",
@@ -757,12 +819,10 @@ def test_key_reads_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     assert key.get_secret_value() == "from-env"
 
 
-@pytest.mark.parametrize("fact", sorted(MEASURED))
-def test_every_guarding_fact_must_be_stated(fact: str) -> None:
-    stated = {name: value for name, value in MEASURED.items() if name != fact}
-
-    with pytest.raises(TypeError, match=fact):
-        cast(Any, FrameFacts)(frame_ref=SPEC, rows=1, **stated)
+def test_move_facts_must_be_stated() -> None:
+    # A caller that has none passes `None`, which leaves the rows-only moves.
+    with pytest.raises(TypeError, match="move_facts"):
+        cast(Any, FrameFacts)(frame_ref=SPEC, rows=1)
 
 
 async def test_the_jev_line_logs_the_time_spent_connecting(
@@ -929,31 +989,35 @@ def test_a_closed_loop_lets_its_client_go() -> None:
 
 
 def test_the_longest_line_fits_the_budget() -> None:
-    # The longest role names render longest. `growth` takes change="absolute" only on
-    # shares or rank positions, so the shares frame is the one that renders it.
-    names = sorted(TYPED_ROLES, key=len, reverse=True)
-    roles = tuple(
-        RoleFacts(column=name, count=count, mixed_place_levels=False)
-        for name, count in zip(names, (30, 1, 1), strict=True)
+    # The longest role names render longest, and the growth states its `change` in full.
+    names = sorted(TYPED_ROLES, key=len, reverse=True)[:3]
+    measured = flow(
+        roles=[role(name, count) for name, count in zip(names, (30, 1, 1), strict=True)],
+        calls=[*(rank_call(name) for name in names), growth_call(names[0])],
     )
-    measured = FrameFacts(
-        frame_ref=SPEC,
-        rows=30 * 8,
-        roles=roles,
-        first_year="2015",
-        last_year="2022",
-        growth_end_years=EVERY_YEAR,
-        period_count=8,
-        **MEASURED,
+    shares = replace(
+        measured,
+        frame_ref=OPS,
+        move_facts=MoveFacts.model_validate(
+            FLOW_FACTS
+            | {
+                "dimensionless": True,
+                "additive_across_entities": False,
+                "roles": [role(name, count) for name, count in zip(names, (30, 1, 1), strict=True)],
+                "calls": [
+                    *(rank_call(name) for name in names),
+                    growth_call(names[0], change="absolute"),
+                ],
+            }
+        ),
     )
-    shares = replace(measured, frame_ref=OPS, dimensionless=True)
     lines = {
         name: tier_one_line(valid_moves(facts)) or ""
         for name, facts in (("measured", measured), ("shares", shares))
     }
 
     assert lines["measured"].endswith("also: aggregate, compare, share_of, filter, write_component")
-    assert '"change":' not in lines["measured"]
+    assert 'change="relative"' in lines["measured"]
     assert 'change="absolute"' in lines["shares"]
     longest = max(len(line) for line in lines.values())
     # The line is under 800 characters (two calls, every offered named verb). Each complete call

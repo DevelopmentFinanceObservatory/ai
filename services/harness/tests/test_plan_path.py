@@ -21,7 +21,8 @@ from analysis_mcp.digest import render_rank_digest
 from analysis_mcp.summary import EntityRank, RankFacts, result_facts
 from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
 from common.materialisation import FrameRef
-from common.next_moves import NEXT_LINE_PREFIX, FrameFacts, RoleFacts, tier_one_line, valid_moves
+from common.move_facts import MoveFacts
+from common.next_moves import NEXT_LINE_PREFIX, FrameFacts, tier_one_line, valid_moves
 from compiler.surface import ToolCallResult
 from data_mcp.tool_errors import ToolErrorCode as DataCode
 from data_mcp.tool_errors import ToolRefusal as DataRefusal
@@ -955,18 +956,38 @@ def test_a_digests_next_line_is_not_handed_back() -> None:
             content_version="ocv_00112233445566778899aabbccddeeff",
         ),
         rows=4,
-        roles=(RoleFacts(column="observationAbout", count=4, mixed_place_levels=False),),
-        first_year="2015",
-        last_year="2022",
-        growth_end_years=frozenset({"2015", "2022"}),
-        period_count=8,
-        unit_count=1,
-        stat_var_count=1,
-        composed_unit=False,
-        ordinal=False,
-        dimensionless=False,
-        additive=True,
-        facets_uniform=True,
+        move_facts=MoveFacts.model_validate(
+            {
+                "version": 2,
+                "periods": {
+                    "count": 8,
+                    "first": "2015",
+                    "last": "2022",
+                    "complete_through": "2022",
+                },
+                "units": 1,
+                "stat_vars": 1,
+                "facets_uniform": True,
+                "additive_across_entities": True,
+                "dimensionless": False,
+                "ordinal": False,
+                "composed_unit": False,
+                "sum_all": None,
+                "roles": [{"column": "observationAbout", "count": 4, "sum_over": None}],
+                "calls": [
+                    {
+                        "verb": "rank",
+                        "arguments": {
+                            "rank_by": ["observationAbout"],
+                            "aggregation": "sum",
+                            "window_start": "2022",
+                            "window_end": "2022",
+                        },
+                        "code": None,
+                    }
+                ],
+            }
+        ),
     )
     next_line = tier_one_line(valid_moves(facts))
     ranking = _ranking(4)

@@ -1,4 +1,6 @@
-"""The `Next:` line `get_data` appends to its digest, over recorded manifests."""
+"""The `Next:` line `get_data` appends to its digest, over recorded manifests. A test that
+needs stated move facts takes them from the pinned engine over the frame it serves
+(`_engine_facts`)."""
 
 from __future__ import annotations
 
@@ -8,9 +10,8 @@ import io
 import json
 import logging
 import re
-import threading
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
@@ -25,23 +26,15 @@ from common.breakdown_labels import NO_LABELS, CellLabels
 from common.call_limit import CallDeadline
 from common.logging import JSON_FIELDS
 from common.next_moves import JevSettings, jev_settings
-from common.row_budget import RowBudget
-from data_mcp import frame_materialisation, get_data_tool
+from data_mcp import get_data_tool
 from data_mcp.definition_store import StoredDefinition, canonicalize, spec_id_for
 from data_mcp.frame_materialisation import (
-    NEXT_LINE_FACTS_FAILED,
-    NEXT_LINE_FACTS_SKIPPED,
-    NEXT_LINE_FACTS_SLOW,
-    UNREAD_TABLE_FACTS,
     MaterialisationOutcome,
-    TableFacts,
     _read_outcome,
-    _read_table_facts,
     frame_from_parquet_bytes,
-    pooling_refused_by_role,
-    table_facts,
 )
 from data_mcp.manifest import Manifest
+from dfo_analysis_engine import calls as engine_calls
 from dfo_analysis_engine.place_type import UNTYPED
 from fastmcp.client.client import CallToolResult
 
@@ -107,7 +100,6 @@ def _outcome_for(
         ref=mint_pair(manifest),
         attempts=1,
         degraded_reason="store_write" if degraded else None,
-        table_facts=table_facts(frame.table),
     )
     return replace(outcome, frame_ref=mint_pair(manifest))
 
@@ -150,14 +142,11 @@ async def _get_data(manifest: Mapping[str, Any], **arguments: object) -> CallToo
 
 
 # The line each recorded frame ends with, `{ref}` standing for its frame reference as the
-# digest names it. The Kenya frame holds one provider and one recipient, so no role ranks,
-# and 18 StatVars, so nothing sums or grows. The every-party frame holds 3 providers and
-# 43 recipients in one year and one unit. Two roles vary, so no rank is a complete call.
-# Neither recording states move facts, so neither says its values add up, and neither
-# offers an aggregate or a share_of.
+# digest names it. Neither recording states move facts, so each offers only the moves
+# its rows allow.
 _EXPECTED = {
-    "kenya-education-composite": "Next: compare, filter, write_component",
-    "crs-health-every-party": "Next: compare, filter, write_component",
+    "kenya-education-composite": "Next: filter, write_component",
+    "crs-health-every-party": "Next: filter, write_component",
 }
 
 
@@ -219,7 +208,7 @@ async def test_a_goal_reorders_the_line_and_appears_nowhere_in_the_result(
     assert goal not in questions[0]["state"]["frame_digest"]
     body, line = text_of(asked).rsplit("\n\n", 1)
     assert body == text_of(plain).rsplit("\n\n", 1)[0]
-    assert line == "Next: filter, compare, write_component"
+    assert line == "Next: filter, write_component"
     assert asked.structured_content == plain.structured_content
 
 
@@ -241,14 +230,28 @@ async def test_the_next_line_waits_within_the_calls_deadline(
     assert deadline.remaining() > 0
 
 
-def _adding_up(manifest: Mapping[str, Any]) -> dict[str, Any]:
-    """`manifest` with move facts stating its values add up across entities and no
-    complete period, so its line offers the sums and no rank or growth year."""
-    served = [manifest["coverage"]["window"]["end_year"]]
-    return {
-        **copy.deepcopy(dict(manifest)),
-        "move_facts": _move_facts(served, complete_through=None, additive=True),
-    }
+def _engine_facts(
+    frame: bytes,
+    *,
+    partial: Sequence[str] | None = None,
+    dimensionless: bool = False,
+    additive: bool | None = True,
+) -> dict[str, Any]:
+    """The move facts the pinned engine states over `frame` (`calls.move_facts`), as a
+    mint manifest carries them, with `partial` the periods served partly reported or
+    projected (`None` when the version states none, which leaves no period complete)."""
+    facts = engine_calls.move_facts(
+        frame_from_parquet_bytes(frame),
+        partial_periods=partial,
+        dimensionless=dimensionless,
+        additive_across_entities=additive,
+    )
+    return json.loads(json.dumps(asdict(facts)))
+
+
+def _stating(manifest: Mapping[str, Any], frame: bytes, **facts: Any) -> dict[str, Any]:
+    """`manifest` stating the engine's move facts over `frame` (`_engine_facts`)."""
+    return {**copy.deepcopy(dict(manifest)), "move_facts": _engine_facts(frame, **facts)}
 
 
 def _with_recipient_kind(kind: str) -> bytes:
@@ -271,7 +274,7 @@ async def test_recipients_mixing_countries_and_regions_pool_by_their_party_kind(
     # with a kind, so the verb layer pools them and the line offers share_of.
     monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising(_KINDS_FRAME))
 
-    text = text_of(await _get_data(_adding_up(_EVERY_PARTY["kinds"]["manifest"])))
+    text = text_of(await _get_data(_stating(_EVERY_PARTY["kinds"]["manifest"], _KINDS_FRAME)))
 
     line = text.rsplit("\n\n", 1)[1]
     assert line == "Next: aggregate, compare, share_of, filter, write_component"
@@ -280,252 +283,13 @@ async def test_recipients_mixing_countries_and_regions_pool_by_their_party_kind(
 async def test_a_recipient_with_no_kind_blocks_the_calls_that_pool_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        get_data_tool,
-        "materialise_and_register",
-        _materialising(_with_recipient_kind(UNTYPED)),
-    )
+    frame = _with_recipient_kind(UNTYPED)
+    monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising(frame))
 
-    text = text_of(await _get_data(_adding_up(_EVERY_PARTY["kinds"]["manifest"])))
+    text = text_of(await _get_data(_stating(_EVERY_PARTY["kinds"]["manifest"], frame)))
 
     line = text.rsplit("\n\n", 1)[1]
     assert line == "Next: aggregate, compare, filter, write_component"
-
-
-@pytest.mark.parametrize(
-    ("types", "refused"),
-    [
-        (["Country", "Country,Place"], False),
-        (["Country", "UNGeoRegion"], True),
-        (["Country", UNTYPED], True),
-    ],
-    ids=["countries", "country-and-region", "untyped-place"],
-)
-def test_a_place_role_is_refused_when_its_places_share_no_level(
-    types: list[str], refused: bool
-) -> None:
-    table = pa.table(
-        {
-            "stat_var": ["dcid:Population"] * 2,
-            "observationAbout": ["country/KEN", "wikidataId/Q1"],
-            "observationAbout_type": types,
-            "time_period": ["2024", "2024"],
-            "value": [1.0, 2.0],
-        }
-    )
-
-    assert pooling_refused_by_role(table) == {"observationAbout": refused}
-
-
-def test_two_parties_without_their_kind_column_are_refused() -> None:
-    # The engine refuses `place_levels_mixed` on such a role, as analysis-mcp's line
-    # assumes (`common.place_type.pooling_refused_by_columns`).
-    table = pa.table(
-        {
-            "stat_var": ["dcid:ODA"] * 2,
-            "financingProvider": ["dac/USA", "dac/FRA"],
-            "time_period": ["2024", "2024"],
-            "value": [1.0, 2.0],
-        }
-    )
-
-    assert pooling_refused_by_role(table) == {"financingProvider": True}
-
-
-# A frame of every column `table_facts` reads: a whole total beside two donors, which
-# refuses, a member and a residual recipient, countries of one level, two calendar years,
-# and one provenance beside a null, which the engine's `_resolve_facets` passes.
-_FACTS_TABLE = pa.table(
-    {
-        "stat_var": ["dcid:ODA"] * 4,
-        "financingProvider": ["dac/USA", "dac/FRA", "dac/DAC", "dac/USA"],
-        "financingProvider_party_kind": ["party", "party", "total", "party"],
-        "financingProvider_party_whole": ["false", "false", "true", "false"],
-        "financingRecipient": ["country/KEN", "dac/AfricaRegional"] * 2,
-        "financingRecipient_party_kind": ["party", "residual"] * 2,
-        "observationAbout": ["country/KEN", "country/GHA"] * 2,
-        "observationAbout_type": ["Country", "Country,Place"] * 2,
-        "time_period": ["2020", "2021"] * 2,
-        "value": [1.0, 2.0, 3.0, 4.0],
-        "provenance": ["dc/p", None, "dc/p", "dc/p"],
-        "measurementMethod": pa.nulls(4, pa.string()),
-    }
-)
-_FACTS = TableFacts(
-    pooling_refused={
-        "financingProvider": True,
-        "financingRecipient": False,
-        "observationAbout": False,
-    },
-    calendar_years=True,
-    facets_uniform=True,
-    period_count=2,
-    # No 2020 entity, a donor, recipient and place together, holds rows in 2021.
-    growth_ends=("2020", frozenset({"2020"})),
-)
-
-
-def _recoded(table: pa.Table, column: str, cells: pa.ChunkedArray) -> pa.Table:
-    return table.set_column(table.schema.get_field_index(column), column, cells)
-
-
-def _dictionary(column: str) -> pa.Table:
-    return _recoded(_FACTS_TABLE, column, _FACTS_TABLE.column(column).dictionary_encode())
-
-
-@pytest.mark.parametrize(
-    "table",
-    [
-        pytest.param(_FACTS_TABLE, id="strings"),
-        *(
-            pytest.param(_dictionary(column), id=f"dictionary-{column}")
-            for column in _FACTS_TABLE.schema.names
-            if column not in {"value", "measurementMethod"}
-        ),
-        pytest.param(
-            _recoded(
-                _FACTS_TABLE,
-                "financingProvider_party_whole",
-                pa.chunked_array([pa.array([False, False, True, False])]),
-            ),
-            id="boolean-whole",
-        ),
-        pytest.param(
-            _recoded(_FACTS_TABLE, "measurementMethod", pa.chunked_array([pa.nulls(4)])),
-            id="null-typed-facet",
-        ),
-    ],
-)
-def test_table_facts_read_every_column_encoding_alike(table: pa.Table) -> None:
-    assert table_facts(table) == _FACTS
-
-
-@pytest.mark.parametrize(
-    ("period", "calendar"),
-    [("2025", True), ("²⁰²⁵", False), ("٢٠٢٥", False), ("2025-03", False)],
-    ids=["ascii", "superscript", "arabic-indic", "monthly"],
-)
-def test_calendar_years_follow_the_one_calendar_year_rule(period: str, calendar: bool) -> None:
-    table = _recoded(_FACTS_TABLE, "time_period", pa.chunked_array([[period] * 4]))
-    assert table_facts(table).calendar_years is calendar
-
-
-async def test_the_facts_are_read_off_the_event_loop_under_the_claim(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    frame = frame_from_parquet_bytes(_KINDS_FRAME)
-    rows = frame.table.num_rows
-    budget = RowBudget(max_rows=rows)
-    seen: list[tuple[bool, int]] = []
-    read = frame_materialisation.table_facts
-
-    def recording(table: pa.Table) -> TableFacts:
-        seen.append((threading.current_thread() is threading.main_thread(), budget.in_flight))
-        return read(table)
-
-    monkeypatch.setattr(frame_materialisation, "table_facts", recording)
-    ref = mint_pair(Manifest.model_validate(_EVERY_PARTY["kinds"]["manifest"]))
-    with budget.claim(rows) as claim:
-        facts = await _read_table_facts(frame, ref=ref, claim=claim)
-
-    assert facts == read(frame.table)
-    assert seen == [(False, rows)]
-
-
-@pytest.mark.parametrize(
-    ("deadline_s", "code"),
-    [(0.0, NEXT_LINE_FACTS_SKIPPED), (None, NEXT_LINE_FACTS_SLOW)],
-    ids=["no-time-left", "slower-than-the-budget"],
-)
-async def test_facts_with_no_time_to_read_are_unread_and_say_why(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    deadline_s: float | None,
-    code: str,
-) -> None:
-    frame = frame_from_parquet_bytes(_KINDS_FRAME)
-    ref = mint_pair(Manifest.model_validate(_EVERY_PARTY["kinds"]["manifest"]))
-    budget = RowBudget(max_rows=frame.table.num_rows)
-    released = threading.Event()
-    started: list[bool] = []
-
-    def slow(table: pa.Table) -> TableFacts:
-        started.append(True)
-        released.wait(1.0)
-        return _FACTS
-
-    monkeypatch.setattr(frame_materialisation, "table_facts", slow)
-    monkeypatch.setattr(frame_materialisation, "TABLE_FACTS_BUDGET_S", 0.05)
-    deadline = None if deadline_s is None else CallDeadline.after(deadline_s)
-    try:
-        with (
-            caplog.at_level(logging.WARNING, logger=frame_materialisation.__name__),
-            budget.claim(frame.table.num_rows) as claim,
-        ):
-            facts = await _read_table_facts(frame, ref=ref, claim=claim, deadline=deadline)
-    finally:
-        released.set()
-
-    assert facts is UNREAD_TABLE_FACTS
-    assert [r.getMessage() for r in caplog.records] == [code]
-    assert started == ([] if code == NEXT_LINE_FACTS_SKIPPED else [True])
-
-
-@pytest.mark.parametrize(
-    "error",
-    [pa.ArrowNotImplementedError("Unsupported cast from struct to utf8"), RuntimeError("bug")],
-    ids=["arrow", "any-other"],
-)
-async def test_a_frame_whose_facts_fail_registers_without_a_line(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, error: Exception
-) -> None:
-    def unreadable(table: pa.Table) -> TableFacts:
-        raise error
-
-    monkeypatch.setattr(frame_materialisation, "table_facts", unreadable)
-    frame = frame_from_parquet_bytes(_KINDS_FRAME)
-    ref = mint_pair(Manifest.model_validate(_EVERY_PARTY["kinds"]["manifest"]))
-    budget = RowBudget(max_rows=frame.table.num_rows)
-
-    with caplog.at_level(logging.WARNING, logger=frame_materialisation.__name__):
-        with budget.claim(frame.table.num_rows) as claim:
-            facts = await _read_table_facts(frame, ref=ref, claim=claim)
-        outcome = _read_outcome(frame, ref=ref, attempts=1, table_facts=facts)
-
-    assert (outcome.status, outcome.table_facts) == ("registered", None)
-    assert [r.getMessage() for r in caplog.records] == [NEXT_LINE_FACTS_FAILED]
-    assert budget.in_flight == 0
-
-
-# `_every_party_over`'s default `complete_through`: the last year it serves.
-_LAST_SERVED = "last-served"
-
-
-def _move_facts(
-    served: Sequence[int], *, complete_through: str | None, additive: bool | None = True
-) -> dict[str, Any]:
-    """Move facts as dfo-apis states them on a mint manifest, over the `served` years
-    (`datasets_api.manifest_models.MoveFactsModel`), complete through `complete_through`
-    and `additive` across entities, as a flow's amounts are. The line reads only those
-    two."""
-    return {
-        "periods": {
-            "count": len(served),
-            "first": str(served[0]),
-            "last": str(served[-1]),
-            "complete_through": complete_through,
-        },
-        "units": 1,
-        "stat_vars": 1,
-        "facets_uniform": True,
-        "additive_across_entities": additive,
-        "dimensionless": None,
-        "ordinal": False,
-        "composed_unit": False,
-        "summed_read": None,
-        "sum_all": None,
-        "roles": [],
-    }
 
 
 def _every_party_over(
@@ -535,17 +299,15 @@ def _every_party_over(
     unit: str = "CurrencyUSD",
     provider: str | None = None,
     held_back: Sequence[Mapping[str, Any]] = (),
-    complete_through: str | None = _LAST_SERVED,
     additive: bool | None = True,
 ) -> tuple[dict[str, Any], bytes]:
     """The recorded every-party mint and its kinds frame, its rows repeated for each of
     `served` (all of `years` when `None`) in `unit`, kept to `provider` when one is
     named, and the manifest's coverage counting that frame over a window of `years`.
 
-    The manifest's `move_facts` state `complete_through`, by default the last served
-    year, as dfo-apis states it for a frame that serves no partial or projected year,
-    and `additive`, and the manifest states no move facts when `complete_through` is
-    `None`, as a dfo-apis without them answers."""
+    The manifest states the engine's move facts over that frame (`_engine_facts`), the
+    years of each `held_back` run it serves partial, its values shares in `Percent` and
+    `additive` across entities."""
     table = pq.read_table(io.BytesIO(_KINDS_FRAME))
     if provider is not None:
         table = table.filter(pc.equal(table.column("financingProvider"), provider))
@@ -570,9 +332,15 @@ def _every_party_over(
         dimension["count"] = counts[dimension["label"]]
     coverage["window"] = {**coverage["window"], "start_year": years[0], "end_year": years[-1]}
     coverage["held_back"] = list(held_back)
-    if complete_through is not None:
-        through = str(served[-1]) if complete_through == _LAST_SERVED else complete_through
-        manifest["move_facts"] = _move_facts(served, complete_through=through, additive=additive)
+    partial = [
+        str(year)
+        for run in held_back
+        if run.get("served")
+        for year in range(run["start_year"], run["end_year"] + 1)
+    ]
+    manifest["move_facts"] = _engine_facts(
+        _parquet(table), partial=partial, dimensionless=unit == "Percent", additive=additive
+    )
     for facet in manifest["trace"]["facets"]:
         if facet["axis"] == "unit":
             facet["ref"] = unit
@@ -598,7 +366,7 @@ async def test_a_multi_year_frame_with_enrichment_columns_offers_growth(
     assert (
         "growth(frame_ref=" in line
         and 'window_start="2023", window_end="2025", '
-        'entity_by=["financingProvider","financingRecipient"])'
+        'entity_by=["financingProvider","financingRecipient"], change="relative")'
         in line
     )
 
@@ -654,11 +422,11 @@ _WEO_PROJECTED = {
 
 
 @pytest.mark.parametrize(
-    ("years", "served", "held_back", "complete_through", "last"),
+    ("years", "served", "held_back", "last"),
     [
-        ([2023, 2024, 2025], [2023, 2024], [_CRS_PARTIAL_2025], "2024", "2024"),
-        ([2023, 2024, 2025], None, [{**_CRS_PARTIAL_2025, "served": True}], "2024", "2024"),
-        ([2023, 2024, 2025, 2026, 2027], None, [_WEO_PROJECTED], "2025", "2025"),
+        ([2023, 2024, 2025], [2023, 2024], [_CRS_PARTIAL_2025], "2024"),
+        ([2023, 2024, 2025], None, [{**_CRS_PARTIAL_2025, "served": True}], "2024"),
+        ([2023, 2024, 2025, 2026, 2027], None, [_WEO_PROJECTED], "2025"),
     ],
     ids=["partial-held-back", "partial-served", "projected-served"],
 )
@@ -667,7 +435,6 @@ async def test_rank_and_growth_end_in_the_last_complete_served_year(
     years: list[int],
     served: list[int] | None,
     held_back: list[dict[str, Any]],
-    complete_through: str,
     last: str,
 ) -> None:
     # dfo-apis states `complete_through` as the year before the first served partial or
@@ -677,33 +444,12 @@ async def test_rank_and_growth_end_in_the_last_complete_served_year(
         provider="country/AUT",
         served=served,
         held_back=held_back,
-        complete_through=complete_through,
     )
 
     line = await _line_of(monkeypatch, manifest, frame)
 
     assert f'window_start="{last}", window_end="{last}", limit=10)' in line
     assert "growth(frame_ref=" in line and f'window_start="2023", window_end="{last}"' in line
-
-
-@pytest.mark.parametrize(
-    ("complete_through", "last"),
-    [("2024", "2024"), ("2030", "2025"), (None, None), ("2022", None), ("2024-06", None)],
-    ids=["ends-the-window", "after-the-window", "no-move-facts", "before-the-window", "monthly"],
-)
-async def test_the_stated_complete_period_ends_rank_and_growth_or_blocks_them(
-    monkeypatch: pytest.MonkeyPatch, complete_through: str | None, last: str | None
-) -> None:
-    manifest, frame = _every_party_over(
-        [2023, 2024, 2025], provider="country/AUT", complete_through=complete_through
-    )
-
-    line = await _line_of(monkeypatch, manifest, frame)
-
-    if last is None:
-        assert "growth" not in line and "window_" not in line
-    else:
-        assert f'window_start="2023", window_end="{last}"' in line
 
 
 @pytest.mark.parametrize(
@@ -721,10 +467,11 @@ async def test_only_values_stated_to_add_up_offer_an_aggregate_or_share_of(
     assert ("aggregate" in line, "share_of" in line) == (sums, sums)
 
 
-async def test_growth_with_no_entity_at_both_ends_is_named_without_a_window(
+async def test_a_growth_with_no_entity_at_both_ends_is_left_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Donor A reports in 2020 only and donor B in 2021 only, so no donor grows.
+    # Donor A reports in 2020 only and donor B in 2021 only, so no donor grows, and the
+    # engine states the growth with its refusal.
     manifest, frame = _every_party_over([2020, 2021])
     table = pq.read_table(io.BytesIO(frame))
     donors = sorted(set(table.column("financingProvider").to_pylist()))[:2]
@@ -740,10 +487,12 @@ async def test_growth_with_no_entity_at_both_ends_is_named_without_a_window(
     )
     split = table.filter(kept)
 
-    line = await _line_of(monkeypatch, manifest, _parquet(split))
+    line = await _line_of(
+        monkeypatch, _stating(manifest, _parquet(split), partial=[]), _parquet(split)
+    )
     spanning = await _line_of(monkeypatch, manifest, frame)
 
-    assert "growth(" not in line and "growth" in line
+    assert "growth" not in line
     assert "growth(frame_ref=" in spanning
 
 
@@ -803,7 +552,7 @@ async def test_a_sub_annual_frame_names_no_year(monkeypatch: pytest.MonkeyPatch)
         table.set_column(column, "time_period", pa.array(["2025-03"] * table.num_rows))
     )
 
-    line = await _line_of(monkeypatch, manifest, monthly)
+    line = await _line_of(monkeypatch, _stating(manifest, monthly, partial=[]), monthly)
 
     assert "rank(" not in line and "window_" not in line
 
@@ -828,7 +577,9 @@ async def test_the_period_count_is_the_frames_distinct_periods(
         if dimension["label"] == "financingRecipient":
             dimension["count"] = 1
 
-    line = await _line_of(monkeypatch, manifest, _parquet(rows))
+    line = await _line_of(
+        monkeypatch, _stating(manifest, _parquet(rows), partial=[]), _parquet(rows)
+    )
 
     assert ("aggregate" in line, "compare" in line) == (across_periods, across_periods)
 
@@ -878,10 +629,10 @@ async def test_a_fault_building_the_line_leaves_the_call_answering_without_it(
     manifest = _EVERY_PARTY["kinds"]["manifest"]
     plain = await _get_data(manifest)
 
-    def broken(**_: object) -> None:
+    def broken(_facts: object) -> None:
         raise TypeError("facts")
 
-    monkeypatch.setattr(get_data_tool, "frame_facts", broken)
+    monkeypatch.setattr(get_data_tool, "valid_moves", broken)
     with caplog.at_level(logging.WARNING, logger=get_data_tool.logger.name):
         faulted = await _get_data(manifest)
 
@@ -928,7 +679,7 @@ async def test_a_frame_of_two_provenances_offers_no_sum_rank_or_growth(
     column = table.schema.get_field_index("provenance")
     mixed = _parquet(table.set_column(column, "provenance", pa.array(cells)))
 
-    line = await _line_of(monkeypatch, manifest, mixed)
+    line = await _line_of(monkeypatch, _stating(manifest, mixed, partial=[]), mixed)
 
     assert line == "Next: compare, filter, write_component"
 
@@ -989,13 +740,13 @@ async def _facts_of(
 ) -> list[Any]:
     """The `FrameFacts` `get_data` builds for `manifest` read with `frame`."""
     built: list[Any] = []
-    build = get_data_tool.frame_facts
+    moves = get_data_tool.valid_moves
 
-    def capture(**arguments: Any) -> Any:
-        built.append(build(**arguments))
-        return built[-1]
+    def capture(facts: Any) -> Any:
+        built.append(facts)
+        return moves(facts)
 
-    monkeypatch.setattr(get_data_tool, "frame_facts", capture)
+    monkeypatch.setattr(get_data_tool, "valid_moves", capture)
     if frame is not None:
         monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising(frame))
     await _get_data(manifest)

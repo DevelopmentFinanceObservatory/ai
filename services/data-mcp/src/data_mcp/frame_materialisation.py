@@ -35,7 +35,6 @@ import logging
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
-from dataclasses import field as dataclass_field
 from datetime import UTC, datetime, timedelta, tzinfo
 from functools import partial
 from types import MappingProxyType
@@ -47,7 +46,6 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from common.call_limit import CallDeadline
-from common.logging import JSON_FIELDS
 from common.materialisation import (
     DEFAULT_MINT_OPTIONS,
     KIND_COLUMNS,
@@ -65,21 +63,11 @@ from common.materialisation import (
     normal_groupby,
     requests_kinds,
 )
-from common.move_facts import CALENDAR_YEAR
-from common.place_type import pooling_refused_by_columns, role_columns
 from common.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from dfo_analysis_engine.place_type import (
-    PARTY_KINDS,
-    PARTY_ROLES,
-    PLACE_LEVELS,
-    TYPED_ROLES,
     UNTYPED,
-    WHOLE_CELL,
     enrichment_role,
     kind_column,
-    levels_of,
-    type_column,
-    whole_column,
 )
 from dfo_frame_grammar import (
     FACET_IDENTITY_COLUMNS,
@@ -94,7 +82,6 @@ from dfo_frame_grammar import (
     UnitRequest,
     array_kernel,
     build_frame_from_arrow,
-    call_kernel,
     canonical_frame_schema,
     frame_sha256,
     map_units,
@@ -121,7 +108,6 @@ __all__ = [
     "WITHOUT_PARTY_TOTALS",
     "DegradedReason",
     "MaterialisationOutcome",
-    "TableFacts",
     "frame_from_parquet_bytes",
     "frame_ref_for",
     "materialise_and_register",
@@ -129,17 +115,6 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
-
-# The warning `_table_facts_or_none` logs when a frame's `TableFacts` cannot be read.
-NEXT_LINE_FACTS_FAILED = "next_line_facts_failed"
-# The warning `_read_table_facts` logs when the read outlasts `TABLE_FACTS_BUDGET_S`.
-NEXT_LINE_FACTS_SLOW = "next_line_facts_slow"
-# The warning `_read_table_facts` logs when the deadline leaves no time to start the read.
-NEXT_LINE_FACTS_SKIPPED = "next_line_facts_skipped"
-# How long a frame's `TableFacts` may take to read. They take about 17 ms on a
-# 250,000-row frame, so this leaves room for a loaded instance and bounds what the line
-# adds to a call.
-TABLE_FACTS_BUDGET_S = 0.5
 
 # The mint option that asks apis to add the enrichment the version's own role columns take
 # (apis' `MintOptions.enrichment`). apis answers as a mint naming the columns it resolved to,
@@ -174,11 +149,6 @@ _MIN_FETCH_BUDGET_S = 5.0
 # Seconds of a caller's deadline the store write leaves unspent, for the caller's
 # rendering of its result.
 _AFTER_WRITE_RESERVE_S = 3.0
-
-# Seconds before the mint record write's own bound that a fetched frame's facts read must
-# end by, so the record write keeps them whatever the read takes. The record is one small
-# object, written in one store request.
-_MINT_RECORD_WRITE_RESERVE_S = 1.0
 
 # The `rendering` apis links every version's canonical frame under
 # (`datasets_api.render.CANONICAL_FRAME_RENDERING`). The snapshot route lists it,
@@ -264,10 +234,9 @@ class MaterialisationOutcome:
     family ref `dcid:<spec_id>` (`holds_family_ref`), all three set whenever this call
     read the held frame or parsed the fetched one: on every `"registered"` outcome and
     on a `"store_write"` degrade. `frame_ref` is the reference the frame is held under
-    (`frame_ref_for`), set on every outcome but a refusal. `table_facts` is what
-    `data_mcp.frame_facts` reads from the frame's cells (`table_facts`), set where
-    `role_keys` is. The outcome holds no reference to the frame itself, so the frame's
-    rows are freed when the row claim they were read under ends.
+    (`frame_ref_for`), set on every outcome but a refusal. The outcome holds no
+    reference to the frame itself, so the frame's rows are freed when the row claim they
+    were read under ends.
     """
 
     status: Literal["registered", "degraded", "refused"]
@@ -278,46 +247,6 @@ class MaterialisationOutcome:
     stat_var_count: int | None = None
     family_summed: bool | None = None
     frame_ref: FrameRef | None = None
-    table_facts: TableFacts | None = dataclass_field(default=None, compare=False)
-
-
-@dataclass(frozen=True, kw_only=True)
-class TableFacts:
-    """What `data_mcp.frame_facts` reads from a frame's cells, taken while its rows are
-    claimed (`common.row_budget`). On a 250,000-row frame of three role columns and 66
-    years, `table_facts` takes about 17 ms (median of 5), of which `growth_ends` takes
-    8.5 ms.
-
-    Attributes:
-        pooling_refused: `pooling_refused_by_role`'s verdict for each typed role.
-        calendar_years: Whether every `time_period` cell is a calendar year, such as
-            `2024`.
-        period_count: How many distinct `time_period` cells the rows hold, whatever
-            their grain, or `None` when the column is missing or holds a null.
-        growth_ends: The first `time_period` cell, the least as text, with every cell in
-            which some entity of the first, one value of every role column, also holds
-            rows, or `None` when a `time_period` cell is null or missing.
-        facets_uniform: Whether the rows hold at most one provenance and one
-            measurementMethod, as the engine's `facet_heterogeneous` check reads the
-            frame, or `None` when a facet column is missing.
-    """
-
-    pooling_refused: Mapping[str, bool]
-    calendar_years: bool
-    facets_uniform: bool | None
-    period_count: int | None
-    growth_ends: tuple[str, frozenset[str]] | None
-
-
-# The facts of a frame whose cells were not read in time: no typed role's verdict, no
-# calendar years and no facet verdict, so the line leaves out every move they guard.
-UNREAD_TABLE_FACTS = TableFacts(
-    pooling_refused={},
-    calendar_years=False,
-    facets_uniform=None,
-    period_count=None,
-    growth_ends=None,
-)
 
 
 async def materialise_and_register(
@@ -330,7 +259,6 @@ async def materialise_and_register(
     transport: httpx2.AsyncBaseTransport | None = None,
     deadline: CallDeadline | None = None,
     kinds_asked: bool = False,
-    read_table_facts: bool = False,
 ) -> MaterialisationOutcome:
     """Fetch, parse, and register the frame `manifest` names, or report why it couldn't.
 
@@ -387,10 +315,6 @@ async def materialise_and_register(
     its reference names could not be checked. A genuinely unusable manifest or artifact
     refuses -- see each refusal branch below for which.
 
-    `read_table_facts` asks a registered outcome to carry the frame's `TableFacts`,
-    read under the same row claim as the frame, for a caller that renders a `Next:`
-    line (`get_data`).
-
     `deadline` bounds each step. The store read must end with `_MIN_FETCH_BUDGET_S`
     plus `_STORE_WRITE_RESERVE_S` left, and one that runs out is followed by a fetch
     whose failure degrades with `degraded_reason="store_unchecked"`. The
@@ -399,8 +323,7 @@ async def materialise_and_register(
     under `_MIN_FETCH_BUDGET_S` the fetch is not started and the outcome is degraded.
     The store write must end with `_AFTER_WRITE_RESERVE_S` left, and one that runs out
     degrades with `degraded_reason="store_write"`. The mint record write must end by
-    the same instant, and a fetched frame's facts read ends
-    `_MINT_RECORD_WRITE_RESERVE_S` before it.
+    the same instant.
     """
     stamp = _named_stamp(manifest, options=options)
     ref = _ref_or_refusal(manifest, options=options, stamp=stamp)
@@ -417,7 +340,6 @@ async def materialise_and_register(
         transport=transport,
         deadline=deadline,
         kinds_asked=kinds_asked,
-        read_table_facts=read_table_facts,
     )
     if outcome.status == "refused":
         return outcome
@@ -482,7 +404,6 @@ async def _register(
     transport: httpx2.AsyncBaseTransport | None,
     deadline: CallDeadline | None,
     kinds_asked: bool,
-    read_table_facts: bool,
 ) -> MaterialisationOutcome:
     """`materialise_and_register` for the frame held under `ref`, named under `stamp`
     (`_named_stamp`) and the requested artifact's digest (`_requested_digest`)."""
@@ -503,7 +424,6 @@ async def _register(
         ref,
         max_frame_rows=settings.max_frame_rows,
         deadline=deadline,
-        read_table_facts=read_table_facts,
     )
     if isinstance(checked, MaterialisationOutcome):
         return _held_kinds_checked(checked, spec_id=ref.spec_id, kinds_asked=kinds_asked)
@@ -564,7 +484,6 @@ async def _register(
         writer=writer,
         store=store,
         kinds_asked=kinds_asked,
-        read_table_facts=read_table_facts,
         write_deadline=deadline.reserving(_AFTER_WRITE_RESERVE_S) if deadline is not None else None,
     )
 
@@ -639,7 +558,6 @@ async def _check_store(
     ref: FrameRef,
     *,
     max_frame_rows: int,
-    read_table_facts: bool,
     deadline: CallDeadline | None,
 ) -> MaterialisationOutcome | DegradedReason:
     """The outcome the store read settles on its own, or the reason a failed fetch
@@ -652,30 +570,11 @@ async def _check_store(
     since the pair may be held. A held pair's rows are claimed
     before it is read (`_read_held`), a claim that does not fit refuses
     `service_unavailable`, and a pair over `max_frame_rows` refuses `over_ceiling`.
-
-    `read_table_facts` reads a hit's `TableFacts` after the store read's deadline, under
-    the same row claim and their own bound (`_read_table_facts`), so a slow facts read
-    leaves a hit a hit.
     """
     with ExitStack() as claims:
-        held = await _checked_read(
+        return await _checked_read(
             store, ref, max_frame_rows=max_frame_rows, deadline=deadline, claims=claims
         )
-        if not isinstance(held, _Held):
-            return held
-        if not read_table_facts:
-            return held.outcome
-        facts = await _read_table_facts(held.frame, ref=ref, claim=held.claim)
-        return replace(held.outcome, table_facts=facts)
-
-
-@dataclass(frozen=True, kw_only=True)
-class _Held:
-    """A cache hit's outcome, with the frame read back and the claim on its rows."""
-
-    outcome: MaterialisationOutcome
-    frame: Frame
-    claim: RowClaim
 
 
 async def _checked_read(
@@ -685,7 +584,7 @@ async def _checked_read(
     max_frame_rows: int,
     deadline: CallDeadline | None,
     claims: ExitStack,
-) -> _Held | MaterialisationOutcome | DegradedReason:
+) -> MaterialisationOutcome | DegradedReason:
     """`_check_store`'s store read, bounded by the deadline it leaves the fetch, with
     a hit's row claim entered on `claims`."""
     read_deadline = (
@@ -740,7 +639,7 @@ async def _checked_read(
 
 async def _read_held(
     store: MaterialisationStore, ref: FrameRef, *, max_frame_rows: int, claims: ExitStack
-) -> _Held | None:
+) -> MaterialisationOutcome | None:
     """The no-op outcome of the frame the store holds under `ref` (`_read_outcome`), or
     `None` when the store does not hold `ref`. The frame is read in full under a claim on
     its rows, entered on `claims`, so a cache hit passes every check a read makes, the
@@ -766,7 +665,7 @@ async def _read_held(
     rows = max_frame_rows if held.num_rows is None else held.num_rows
     claim = claims.enter_context(row_budget().claim(rows))
     frame, _trace = await claim.hold_through(held.read(max_rows=rows))
-    return _Held(outcome=_read_outcome(frame, ref=ref, attempts=0), frame=frame, claim=claim)
+    return _read_outcome(frame, ref=ref, attempts=0)
 
 
 def _seconds_left(deadline: CallDeadline | None) -> float | None:
@@ -788,7 +687,6 @@ async def _verify_parse_and_register(
     store: MaterialisationStore,
     kinds_asked: bool,
     write_deadline: CallDeadline | None,
-    read_table_facts: bool,
 ) -> MaterialisationOutcome:
     """Verify `fetched` against `artifact_digest`, bound and parse it into a
     `Frame`, and register the result under `ref` before `write_deadline` -- or the
@@ -861,7 +759,6 @@ async def _verify_parse_and_register(
             store=store,
             claim=claim,
             write_deadline=write_deadline,
-            read_table_facts=read_table_facts,
         )
 
 
@@ -888,7 +785,6 @@ async def _parse_and_register(
     store: MaterialisationStore,
     claim: RowClaim,
     write_deadline: CallDeadline | None,
-    read_table_facts: bool,
 ) -> MaterialisationOutcome:
     """Parse `fetched` into a `Frame` and register it under `ref` before
     `write_deadline`, or the outcome for whichever step failed. `claim` holds the
@@ -971,19 +867,7 @@ async def _parse_and_register(
             attempts=1,
             refusal=ToolRefusal.over_ceiling(detail=exc.reason, ceiling_kind="rows"),
         )
-    facts = (
-        await _read_table_facts(
-            frame,
-            ref=ref,
-            claim=claim,
-            deadline=write_deadline.reserving(_MINT_RECORD_WRITE_RESERVE_S)
-            if write_deadline is not None
-            else None,
-        )
-        if read_table_facts
-        else None
-    )
-    return _read_outcome(frame, ref=ref, attempts=1, table_facts=facts)
+    return _read_outcome(frame, ref=ref, attempts=1)
 
 
 def _read_outcome(
@@ -992,14 +876,11 @@ def _read_outcome(
     ref: FrameRef,
     attempts: int,
     degraded_reason: DegradedReason | None = None,
-    table_facts: TableFacts | None = None,
 ) -> MaterialisationOutcome:
     """The outcome of a call that read or parsed `frame`, registered unless
-    `degraded_reason` says otherwise, carrying what the frame itself shows and
-    `table_facts`, which a degraded outcome never carries. Every caller holds the
-    claim on `frame`'s rows while this runs."""
+    `degraded_reason` says otherwise, carrying what the frame itself shows. Every
+    caller holds the claim on `frame`'s rows while this runs."""
     role_keys, stat_var_count = observed_shape(frame)
-    facts = table_facts if degraded_reason is None else None
     return MaterialisationOutcome(
         status="registered" if degraded_reason is None else "degraded",
         attempts=attempts,
@@ -1007,61 +888,7 @@ def _read_outcome(
         role_keys=role_keys,
         stat_var_count=stat_var_count,
         family_summed=holds_family_ref(frame, spec_id=ref.spec_id),
-        table_facts=facts,
     )
-
-
-async def _read_table_facts(
-    frame: Frame, *, ref: FrameRef, claim: RowClaim, deadline: CallDeadline | None = None
-) -> TableFacts | None:
-    """`frame`'s `TableFacts` (`_table_facts_or_none`), read in a worker thread so the
-    event loop keeps serving other calls. `claim` holds the frame's rows until that
-    thread ends, even when the call is cancelled first.
-
-    The read gets `TABLE_FACTS_BUDGET_S`, cut to what `deadline` leaves. A fetched
-    frame's read ends `_MINT_RECORD_WRITE_RESERVE_S` before the mint record write's own
-    bound, so the record write keeps that much whatever the read takes. A read past that budget gives
-    `UNREAD_TABLE_FACTS`, which leave out the moves the facts guard, with one
-    `NEXT_LINE_FACTS_SLOW` warning; a budget already spent before the read starts gives
-    them with one `NEXT_LINE_FACTS_SKIPPED` warning, and starts no read."""
-    budget_s = TABLE_FACTS_BUDGET_S
-    if deadline is not None:
-        budget_s = max(min(budget_s, deadline.remaining()), 0.0)
-    fields = {"spec_id": ref.spec_id, "content_version": ref.content_version}
-    if budget_s <= 0:
-        logger.warning(NEXT_LINE_FACTS_SKIPPED, extra={JSON_FIELDS: fields})
-        return UNREAD_TABLE_FACTS
-    try:
-        async with asyncio.timeout(budget_s):
-            return await claim.hold_through(
-                asyncio.to_thread(_table_facts_or_none, frame.table, ref=ref)
-            )
-    except TimeoutError:
-        logger.warning(NEXT_LINE_FACTS_SLOW, extra={JSON_FIELDS: {**fields, "budget_s": budget_s}})
-        return UNREAD_TABLE_FACTS
-
-
-def _table_facts_or_none(table: pa.Table, *, ref: FrameRef) -> TableFacts | None:
-    """`table_facts(table)`, or `None` with one `NEXT_LINE_FACTS_FAILED` warning when
-    the read fails. The facts only feed the `Next:` line, so a frame they fail on is
-    registered without them."""
-    try:
-        return table_facts(table)
-    # The line is advice on a frame that already registered, so any fault reading its
-    # facts gives no line and reaches no caller.
-    except Exception as exc:
-        logger.warning(
-            NEXT_LINE_FACTS_FAILED,
-            extra={
-                JSON_FIELDS: {
-                    "spec_id": ref.spec_id,
-                    "content_version": ref.content_version,
-                    "error": type(exc).__name__,
-                }
-            },
-            exc_info=True,
-        )
-        return None
 
 
 def recorded_stamp(columns: Iterable[str], stamp: str | None) -> str | None:
@@ -1541,163 +1368,6 @@ def observed_shape(frame: Frame) -> tuple[tuple[str, ...], int]:
     `stat_var_count` (`analysis_mcp.result.VerbResult`)."""
     role_keys = tuple(column for column in frame.columns if column not in _RESERVED_COLUMNS)
     return role_keys, len(frame.table.column(STAT_VAR_COLUMN).unique())
-
-
-def table_facts(table: pa.Table) -> TableFacts:
-    """The `TableFacts` of `table`, whatever encoding its columns take: a dictionary-encoded
-    column reads as its values, and a non-string enrichment or `time_period` column as
-    its cells cast to text, so a `{role}_party_whole` of booleans reads `true` and `false`.
-    Raises `pyarrow.ArrowException` for a column no cast turns into text."""
-    return TableFacts(
-        pooling_refused=pooling_refused_by_role(table),
-        calendar_years=_calendar_years(table),
-        facets_uniform=_facets_uniform(table),
-        period_count=_period_count(table),
-        growth_ends=_growth_ends(table),
-    )
-
-
-def pooling_refused_by_role(table: pa.Table) -> dict[str, bool]:
-    """For each typed role `table` holds, whether the verb layer refuses
-    `place_levels_mixed` when it pools or ranks the role's several values.
-
-    One value alone never refuses. Where the columns settle the verdict
-    (`common.place_type.pooling_refused_by_columns`), it is theirs: a flow party role
-    without its kind column refuses, and a place role without its type column passes.
-    Otherwise a place role (`observationAbout`) refuses when its places share no level
-    of `PLACE_LEVELS`, an untyped place included, and a flow party role refuses when a
-    kind cell names no kind, when the role holds totals alone and not all of them
-    whole, or when a whole total sits beside members.
-
-    The verdict is stricter than the engine's (`dfo_analysis_engine.engine.common`) in
-    four places, so a move it allows the engine runs, and a few the engine would run are
-    not offered. The engine checks a place role's levels within each period a per-period
-    rank ranks in, and this checks the whole frame. The engine refuses a whole total beside
-    members only when the total may hold one of them (no class, or a member of its class
-    or of none), and this refuses any whole total beside members. The engine leaves out
-    totals beside members when the frame has no whole column, and this refuses them. The
-    engine ranks a role of totals alone, and this refuses it unless every total is whole.
-    """
-    names = set(table.schema.names)
-    refused: dict[str, bool] = {}
-    for role in TYPED_ROLES:
-        if role not in names:
-            continue
-        if len(array_kernel("unique", table.column(role))) <= 1:
-            refused[role] = False
-        elif (by_columns := pooling_refused_by_columns(role, names)) is not None:
-            refused[role] = by_columns
-        elif role in PARTY_ROLES:
-            refused[role] = _party_pooling_refused(table, role, names)
-        else:
-            types = _text(array_kernel("unique", table.column(type_column(role))))
-            cells = [cell or UNTYPED for cell in array_kernel("unique", types).to_pylist()]
-            shared = frozenset.intersection(*(levels_of(cell) for cell in cells)) & PLACE_LEVELS
-            refused[role] = not shared
-    return refused
-
-
-# The `{role}_party_kind` cell of a total (`dfo_analysis_engine.place_type.PartyKind`).
-_TOTAL_KIND = "total"
-
-
-def _party_pooling_refused(table: pa.Table, role: str, names: set[str]) -> bool:
-    """`pooling_refused_by_role`'s verdict on a party role of several parties that
-    carries its kind column."""
-    kind_cells = _text(table.column(kind_column(role)))
-    present = set(array_kernel("unique", kind_cells).to_pylist())
-    if not present <= PARTY_KINDS:
-        return True
-    if _TOTAL_KIND not in present:
-        return False
-    whole = whole_column(role)
-    if whole not in names:
-        return True
-    is_total = call_kernel("equal", kind_cells, pa.scalar(_TOTAL_KIND, kind_cells.type))
-    totals = _text(table.column(whole).filter(is_total))
-    wholes = set(array_kernel("unique", totals).to_pylist())
-    if present == {_TOTAL_KIND}:
-        return wholes != {WHOLE_CELL}
-    return WHOLE_CELL in wholes
-
-
-def _text[A: (pa.Array, pa.ChunkedArray)](cells: A) -> A:
-    """`cells` as text: a dictionary's values, and any other type cast to `string`."""
-    if pa.types.is_dictionary(cells.type):
-        cells = cells.cast(cells.type.value_type)
-    if pa.types.is_string(cells.type) or pa.types.is_large_string(cells.type):
-        return cells
-    return cells.cast(pa.string())
-
-
-_CALENDAR_YEAR = f"^{CALENDAR_YEAR.pattern}$"
-
-
-def _calendar_years(table: pa.Table) -> bool:
-    """Whether every `time_period` cell of `table` is a calendar year, such as `2024`."""
-    if TIME_PERIOD_COLUMN not in table.schema.names:
-        return False
-    periods = table.column(TIME_PERIOD_COLUMN)
-    if periods.null_count:
-        return False
-    distinct = _text(array_kernel("unique", periods))
-    matched = array_kernel("match_substring_regex", distinct, pattern=_CALENDAR_YEAR)
-    return bool(len(distinct)) and matched.false_count == 0
-
-
-def _period_count(table: pa.Table) -> int | None:
-    """How many distinct `time_period` cells `table` holds, or `None` when it has no
-    such column or a cell is null."""
-    if TIME_PERIOD_COLUMN not in table.schema.names:
-        return None
-    periods = table.column(TIME_PERIOD_COLUMN)
-    if periods.null_count:
-        return None
-    return len(array_kernel("unique", periods))
-
-
-# Joins an entity's role cells into one key; no role cell holds it.
-_KEY_SEPARATOR = "\x1f"
-
-
-def _growth_ends(table: pa.Table) -> tuple[str, frozenset[str]] | None:
-    """The first `time_period` cell of `table`, the least as text, and the cells in
-    which some entity holding rows in the first also holds rows. An entity is one value
-    of every role column (`common.place_type.role_columns`); a frame of none is one
-    entity. `None` without a `time_period` column or with a null cell in it."""
-    if TIME_PERIOD_COLUMN not in table.schema.names:
-        return None
-    periods = _text(table.column(TIME_PERIOD_COLUMN)).combine_chunks()
-    if periods.null_count or not len(periods):
-        return None
-    first = cast("pa.Scalar", call_kernel("min", periods)).as_py()
-    roles = role_columns([c for c in table.schema.names if c not in _RESERVED_COLUMNS])
-    if roles:
-        cells = [_text(table.column(role)).combine_chunks() for role in roles]
-        keys = array_kernel(
-            "binary_join_element_wise",
-            *cells,
-            _KEY_SEPARATOR,
-            null_handling="replace",
-            null_replacement="",
-        )
-        at_first = array_kernel("equal", periods, first)
-        starting = array_kernel("unique", array_kernel("filter", keys, at_first))
-        periods = array_kernel("filter", periods, array_kernel("is_in", keys, value_set=starting))
-    return first, frozenset(array_kernel("unique", periods).to_pylist())
-
-
-def _facets_uniform(table: pa.Table) -> bool | None:
-    """Whether the rows declare at most one provenance and one measurementMethod, or
-    `None` when a facet column is missing. A null cell declares none, as the engine's
-    `_resolve_facets` reads it: one declared value beside nulls passes there."""
-    names = table.schema.names
-    if not all(column in names for column in FACET_IDENTITY_COLUMNS):
-        return None
-    return all(
-        len(array_kernel("drop_null", _text(array_kernel("unique", table.column(column))))) <= 1
-        for column in FACET_IDENTITY_COLUMNS
-    )
 
 
 def holds_family_ref(frame: Frame, *, spec_id: str) -> bool:

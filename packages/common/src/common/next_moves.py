@@ -4,22 +4,23 @@ One module builds the moves for both services, so the two digests cannot disagre
 about which moves a frame admits or how each one is written.
 
 `valid_moves(facts)` takes what a service knows about the frame it just produced
-(`FrameFacts`) and returns the moves the verb layer would run on it, in the tier-one
-order: the complete calls `rank` and `growth`, then the verbs offered
-by name in catalogue order (`aggregate`, `compare`, `share_of`, `filter`), then
-`write_component` by name. A move is a complete call only when
-the facts fill every argument it needs; the rest carry no arguments and are named
-after `also:`. A move whose validity the facts cannot establish is left out.
+(`FrameFacts`: its reference, its row count and the move facts dfo-apis states over it,
+`common.move_facts.MoveFacts`) and returns the moves the verb layer would run on it, in
+the tier-one order: the complete calls, which are the `rank` and `growth` calls the
+engine checked and states with every argument, then the verbs offered by name in
+catalogue order (`aggregate`, `compare`, `growth`, `rank`, `share_of`, `filter`), then
+`write_component` by name. A move whose validity the facts cannot establish is left out.
 
-`tier_one_line(moves)` renders the line from that order: up to three complete calls,
-then `also:` and every other move by name. `next_line(moves, goal=..., body=...)`
-asks Jev to reorder the moves for the user's `goal` first, within `JEV_TIMEOUT_S` or
-what the call's deadline leaves if less, and falls back to the tier-one line when the
-goal is blank, no key is set (`DFO_JEV_API_KEY`), the deadline leaves under
-`JEV_MIN_WAIT_S`, or Jev errors, answers malformed, or runs out of time. Either
-way the set of moves is the same and only their order differs. The goal text is sent to
-Jev and written nowhere else, logs included. The logs name the two orders tier one
-(the fixed order) and tier two (Jev's order). Jev scores each move as a noul, its
+`tier_one_line(moves)` renders the line in the order given: every move up to the
+`MAX_CALLS`-th complete call in its own form, a call when complete and the bare verb
+otherwise, then `also:` and every other move by name. `next_line(moves, goal=...,
+body=...)` asks Jev to reorder the moves for the user's `goal` first, within
+`JEV_TIMEOUT_S` or what the call's deadline leaves if less, and falls back to the
+tier-one order when the goal is blank, no key is set (`DFO_JEV_API_KEY`), the deadline
+leaves under `JEV_MIN_WAIT_S`, or Jev errors, answers malformed, or runs out of time.
+Either way the set of moves is the same and only their order differs. The goal text is
+sent to Jev and written nowhere else, logs included. The logs name the two orders tier
+one (the fixed order) and tier two (Jev's order). Jev scores each move as a noul, its
 probability that the move answers the goal.
 
 Every call renders as `verb(name=<JSON>, ...)`, each value compact JSON, so a
@@ -48,7 +49,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from common.call_limit import CallDeadline
 from common.logging import JSON_FIELDS
 from common.materialisation import FrameRef
-from common.move_facts import calendar_year
+from common.move_facts import MoveFacts, MoveRole, StatedCall
 
 logger = logging.getLogger(__name__)
 
@@ -146,74 +147,19 @@ def jev_settings() -> JevSettings:
 
 
 @dataclass(frozen=True, kw_only=True)
-class RoleFacts:
-    """One role column of a frame.
-
-    Attributes:
-        column: The column name a verb argument names, such as `financingProvider`.
-        count: How many distinct values the frame holds in the column, from a complete
-            count. `None` when only a capped or partial count is known.
-        mixed_place_levels: Whether the column's places sit at several levels
-            (`place_levels_mixed`). `None` when unknown, which blocks the verbs that
-            refusal guards.
-    """
-
-    column: str
-    count: int | None
-    mixed_place_levels: bool | None
-
-
-@dataclass(frozen=True, kw_only=True)
 class FrameFacts:
     """What a service knows about the frame its call produced.
 
     Attributes:
         frame_ref: The frame's `{spec_id, content_version}` pair.
         rows: The frame's row count. A frame of no rows admits no move.
-        roles: Every role column of the frame, in the frame's column order. The first
-            with more than one value is the one `rank` ranks.
-        first_year: The earliest calendar year the rows hold, as four digits, which a
-            `growth` call starts in. `None` when the rows carry spans, a finer grain, or
-            an unknown period.
-        last_year: The latest calendar year the rows hold that its source has finished
-            reporting and has not projected, which a `rank` or `growth` call ends in.
-            `None` when unknown, under the same rule as `first_year`.
-        growth_end_years: The years in which some entity, one value of every role,
-            holds rows as it does in `first_year`, so a `growth` from `first_year` to
-            one of them has both endpoints for that entity. `None` when unknown.
-        period_count: How many distinct periods the rows hold, complete or not, or a
-            lower bound on it above one. `None` when unknown.
-        unit_count: How many distinct units the values carry.
-        stat_var_count: How many distinct StatVars the rows carry.
-        composed_unit: Whether the values carry a composed unit, as a quotient result
-            does (`composed_unit_sum_unsupported`).
-        ordinal: Whether the values are rank positions, as a per-period rank result's
-            are (`derived_input_ordinal`).
-        dimensionless: Whether the values are shares, as a share result's per-cent
-            values are.
-        additive: Whether the values add up across rows, as a sum's do. A mean's, a
-            minimum's or a maximum's do not.
-        facets_uniform: Whether every row shares one provenance and one
-            measurementMethod (`facet_heterogeneous`).
-
-    Every fact that guards a move has no default: a caller that cannot establish one
-    passes `None`, which blocks the moves it guards.
+        move_facts: The move facts dfo-apis states over the frame, `None` when it states
+            none, which leaves only the moves its rows allow.
     """
 
     frame_ref: FrameRef
     rows: int
-    roles: tuple[RoleFacts, ...] = ()
-    first_year: str | None = None
-    last_year: str | None = None
-    growth_end_years: frozenset[str] | None
-    period_count: int | None
-    unit_count: int | None
-    stat_var_count: int | None
-    composed_unit: bool | None
-    ordinal: bool | None
-    dimensionless: bool | None
-    additive: bool | None
-    facets_uniform: bool | None
+    move_facts: MoveFacts | None
 
 
 @dataclass(frozen=True)
@@ -244,115 +190,118 @@ class Move:
 def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     """The moves the verb layer runs on the frame `facts` describe, in tier-one order.
 
-    Validity: `rank` needs a role with more than one value and a `last_year`,
-    `aggregate` a role with more than one value whose places are known to sit at one
-    level, or more than one period, `growth` a `first_year` before its `last_year`,
-    `compare` a role with more than one value or more than one period; `filter`,
-    `share_of` and `write_component` need only rows. On top of that the verb-layer
-    refusals apply: mixed place levels block `rank` and `share_of`, and an `aggregate`
-    across the role, since the engine refuses one that pools it (`pooled_roles`) and
-    passes one grouped by it; a composed unit
-    blocks the sums (`rank`, `aggregate`) and `share_of`; rank positions block `rank`,
-    `aggregate` and `share_of`, and `growth` runs on them as `change="absolute"`; more
-    than one unit blocks `rank`, `growth`, `aggregate` and `share_of`, and so do more
-    than one StatVar and more than one facet, since each would sum or compare
-    different measures; shares block `aggregate` and `share_of`, since a sum or share
-    of shares means nothing, and `growth` runs on them as `change="absolute"`; values
-    that do not add up, such as means, block `aggregate` and `share_of` for the same
-    reason. A fact
-    left unknown blocks what it guards.
+    A frame of no rows admits no move, and `filter` and `write_component` need only rows.
+    Every other move reads the frame's move facts, so a frame with none admits only
+    those two.
 
-    No complete call sums. `rank` is a complete call only when its ranked role is the
-    only role with more than one value and every role count is known: each entity
-    then holds one row a year, and the rank's `aggregation="sum"` adds nothing.
-    `growth` is a complete call only when `last_year` is among `growth_end_years`, so
-    some entity has rows in both endpoint years, and is otherwise named. `aggregate`
-    is only named, since its sum would add rows across entities or periods.
+    `rank` and `growth` come from the calls the engine states (`MoveFacts.calls`), each
+    checked over the frame with its exact arguments; a call that refuses is left out.
+    No complete call sums: a `rank` is a complete call, with `limit` added, only when
+    its ranked role is the only role holding more than one value and the frame holds one
+    StatVar in one unit with uniform facets, so each entity holds one row in the year it
+    ranks and its `aggregation="sum"` adds nothing. A `rank` that runs on a role of
+    several values otherwise is named. A `growth` that runs is a complete call.
+
+    The other verbs are named from the stated facts. A sum or share of the values means
+    something only when they add up: one StatVar in one unit with uniform facets, no
+    composed unit, no rank positions, no shares, and values stated additive across
+    entities. `aggregate` needs that and something to sum across: more than one period,
+    or an `aggregate` sum the engine says runs (`sum_all`, or a role's `sum_over`) that
+    pools a role holding more than one value. `share_of` needs the values to add up and
+    the sum over every role (`sum_all`) to run. `compare` needs a role holding more than
+    one value or more than one period. A fact left unknown blocks what it guards.
+
+    Unchecked facts (`MoveFacts.checked` false), of a frame past the engine's cap, state
+    no calls and no sum's verdict, so the line holds no complete call, and `aggregate`
+    and `share_of` are named from the stated roles, periods and measure alone: `aggregate`
+    when the values add up and a role holds more than one value or the frame more than
+    one period, `share_of` when they add up.
     """
     if facts.rows <= 0:
         return ()
-    ref = facts.frame_ref.model_dump(mode="json")
-    plural = [role for role in facts.roles if role.count is not None and role.count > 1]
-    counts_known = all(role.count is not None for role in facts.roles)
-    first, last = _year(facts.first_year), _year(facts.last_year)
-    multi_year = first is not None and last is not None and first < last
-    # Periods to aggregate or compare across, whether or not their source finished them.
-    multi_period = facts.period_count is not None and facts.period_count > 1
-    # One measure in one unit: what summing or comparing values across rows needs.
-    one_unit = facts.unit_count == 1 and facts.stat_var_count == 1 and facts.facets_uniform is True
-    # One place alone passes whatever its level, so a role of one value never mixes.
-    mixed = [r for r in facts.roles if r.mixed_place_levels is not False and r.count != 1]
-    ordinal = facts.ordinal is not False
-    summable = one_unit and facts.composed_unit is False and not ordinal
-    shares = facts.dimensionless is not False
-    # A sum or share of the values means something only when they add up.
-    adds_up = summable and not shares and facts.additive is True
+    named = {"filter": Move("filter"), _CHART: Move(_CHART)}
+    stated = facts.move_facts
+    if stated is None:
+        return _in_order((), named)
+    roles = stated.roles
+    plural = [role for role in roles or () if role.count > 1]
+    multi_period = stated.periods.count is not None and stated.periods.count > 1
+    one_measure = stated.units == 1 and stated.stat_vars == 1 and stated.facets_uniform is True
+    adds_up = (
+        one_measure
+        and stated.composed_unit is False
+        and stated.ordinal is False
+        and stated.dimensionless is False
+        and stated.additive_across_entities is True
+    )
 
+    ref = facts.frame_ref.model_dump(mode="json")
     complete: list[Move] = []
-    named: dict[str, Move] = {}
-    # The rank's sum must add nothing: each entity holds one row a year, which holds
-    # when the ranked role is the only one known to vary.
-    rank_sums_nothing = len(plural) == 1 and counts_known
-    if rank_sums_nothing and summable and not mixed and last is not None:
-        complete.append(
-            Move(
-                "rank",
-                {
-                    "frame_ref": ref,
-                    "rank_by": [plural[0].column],
-                    "aggregation": "sum",
-                    "window_start": last,
-                    "window_end": last,
-                    "limit": RANK_LIMIT,
-                },
-            )
-        )
-    elif len(plural) > 1 and summable and not mixed and last is not None:
-        # Valid, but its sum would add rows across the other roles: named only.
+    runs = [call for call in stated.stated_calls if call.code is None]
+    ranks = [call for call in runs if call.verb == "rank" and _ranks_plural(call, roles, plural)]
+    if ranks and len(plural) == 1 and one_measure:
+        complete.append(Move("rank", {"frame_ref": ref, **ranks[0].arguments, "limit": RANK_LIMIT}))
+    elif ranks:
         named["rank"] = Move("rank")
-    # A complete growth needs an entity with rows in both endpoint years; without one
-    # it is offered by name for the caller to pick a window.
-    ends_known = facts.growth_end_years is not None and last in facts.growth_end_years
-    if multi_year and one_unit and counts_known and not ends_known:
-        named["growth"] = Move("growth")
-    if multi_year and one_unit and counts_known and ends_known:
-        arguments: dict[str, object] = {
-            "frame_ref": ref,
-            "window_start": first,
-            "window_end": last,
-        }
-        if plural:
-            arguments["entity_by"] = [role.column for role in plural]
-        if ordinal or shares:
-            arguments["change"] = "absolute"
-        complete.append(Move("growth", arguments))
-    # An aggregate is only named. Its sum would add rows across entities or periods, and
-    # the facts do not say the measure adds up.
-    # An aggregate grouped by every role that may mix sums across the rest, or across
-    # periods, so it needs one of those to sum across.
-    poolable = [role for role in plural if role.mixed_place_levels is False]
-    if (poolable or multi_period) and adds_up:
+    complete.extend(
+        Move("growth", {"frame_ref": ref, **call.arguments})
+        for call in runs
+        if call.verb == "growth"
+    )
+
+    # Unchecked facts give no sum's verdict, so the sums are named from the facts alone.
+    checked = stated.checked is True
+    pools = _pooling_sum_runs(stated, plural) if checked else bool(plural)
+    if adds_up and (multi_period or pools):
         named["aggregate"] = Move("aggregate")
-    named[_CHART] = Move(_CHART)
     if plural or multi_period:
         named["compare"] = Move("compare")
-    if adds_up and not mixed:
+    if adds_up and (stated.sum_all is None or not checked):
         named["share_of"] = Move("share_of")
-    named["filter"] = Move("filter")
+    return _in_order(complete, named)
+
+
+def _ranks_plural(
+    call: StatedCall, roles: tuple[MoveRole, ...] | None, plural: Sequence[MoveRole]
+) -> bool:
+    """Whether the stated `rank` ranks a role holding more than one value, or any role
+    when the role counts are unknown."""
+    if roles is None:
+        return True
+    return call.arguments.get("rank_by") in ([role.column] for role in plural)
+
+
+def _pooling_sum_runs(stated: MoveFacts, plural: Sequence[MoveRole]) -> bool:
+    """Whether an `aggregate` sum the engine says runs pools a role holding more than one
+    value: the sum over every role (`sum_all`) when any role holds several, or the sum
+    grouped by a role (`sum_over`) when another role holds several."""
+    if plural and stated.sum_all is None:
+        return True
+    return any(
+        role.sum_over is None and any(other.column != role.column for other in plural)
+        for role in stated.roles or ()
+    )
+
+
+def _in_order(complete: Sequence[Move], named: Mapping[str, Move]) -> tuple[Move, ...]:
+    """The complete calls in the order given, then the named moves in catalogue order."""
     return (*complete, *(named[verb] for verb in (*_CATALOGUE, _CHART) if verb in named))
 
 
 def tier_one_line(moves: Sequence[Move]) -> str | None:
-    """The `Next:` line over `moves` in their given order: the first `MAX_CALLS`
-    complete calls, then `also:` and every other move by name. `None` when there
-    are no moves."""
+    """The `Next:` line over `moves`, keeping their order, so the move a ranker puts first
+    leads the line. Every move up to and including the `MAX_CALLS`-th complete call, or
+    the last complete call when there are fewer, renders in its own form: a call when
+    complete, the bare verb otherwise. `also:` and every later move by name follow. With
+    no complete call, every move is named. `None` when there are no moves."""
     if not moves:
         return None
-    calls = [move for move in moves if move.complete][:MAX_CALLS]
-    rest = [move.verb for move in moves if move not in calls]
-    parts = [move.render() for move in calls]
+    calls = [index for index, move in enumerate(moves) if move.complete][:MAX_CALLS]
+    head = moves[: calls[-1] + 1] if calls else ()
+    parts = [move.render() if index in calls else move.verb for index, move in enumerate(head)]
+    rest = [move.verb for move in moves[len(head) :]]
     if rest:
-        parts.append(f"also: {', '.join(rest)}" if calls else ", ".join(rest))
+        parts.append(f"also: {', '.join(rest)}" if head else ", ".join(rest))
     return NEXT_LINE_PREFIX + _SEPARATOR.join(parts)
 
 
@@ -714,10 +663,6 @@ async def aclose_jev_client() -> None:
     entry = _clients.pop(asyncio.get_running_loop(), None)
     if entry is not None:
         await entry[1].aclose()
-
-
-def _year(value: str | None) -> str | None:
-    return value if value is not None and calendar_year(value) else None
 
 
 def _json(value: object) -> str:

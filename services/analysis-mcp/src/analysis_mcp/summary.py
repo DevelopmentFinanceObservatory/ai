@@ -33,11 +33,10 @@ A summary past the rule's byte ceiling states its header alone, with
 `exclusion_counts` in place of `exclusions`; `VerbSummary.result` is then `None`, and
 the digest states the header and points to the frame.
 
-`move_facts` keeps the one move fact the `Next:` line reads (`common.move_facts`):
-`periods.complete_through`, the last period no root of the result serves partly
-reported or projected. dfo-apis states it optionally. It and `FilterFacts.units` only
-feed that line, so either one in a shape outside the contract reads as absent
-(`LineOnly`).
+`move_facts` keeps the move facts the `Next:` line reads (`common.move_facts`): the
+calls the engine checked over the result and the facts that name the other verbs.
+dfo-apis states them optionally. They only feed that line, so facts in a shape outside
+the contract read as absent (`LineOnly`).
 
 A `compare` or `sum_of` with `on` gives its result in the paired form
 (`dfo_analysis_engine.engine.paired.PairedResult`), which `PairedFacts` reads in
@@ -672,15 +671,12 @@ class FilterRowSummary(_Facts):
 
 class FilterFacts(_BoundedFacts):
     """`kept_row_summaries` holds the rows a digest shows, beside the count of every
-    kept row's summary. `units` holds the distinct units the kept rows declare, beside
-    their count, and is `None` when the summary states none or states them outside the
-    contract (`LineOnly`)."""
+    kept row's summary."""
 
     total_row_count: int
     kept_row_count: int
     dropped_row_count: int
     kept_row_summaries: Bounded[FilterRowSummary]
-    units: Annotated[Bounded[Unit] | None, LineOnly] = None
 
 
 type ResultFacts = (

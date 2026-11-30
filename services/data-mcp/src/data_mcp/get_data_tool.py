@@ -38,6 +38,7 @@ from common.logging import JSON_FIELDS
 from common.materialisation import FrameRef, MintRecord
 from common.next_moves import (
     GOAL_DESCRIPTION,
+    FrameFacts,
     PendingLine,
     jev_settings,
     start_next_line,
@@ -63,14 +64,12 @@ from data_mcp.definition_store import (
     verify_write,
 )
 from data_mcp.errors import UpstreamAuthUnavailable, UpstreamError, UpstreamTransportError
-from data_mcp.frame_facts import frame_facts
 from data_mcp.frame_materialisation import (
     DEFAULT_ENRICHMENT,
     DEFAULT_MINT_OPTIONS,
     ENRICHMENT,
     KIND_COLUMNS,
     WITHOUT_PARTY_TOTALS,
-    MaterialisationOutcome,
     is_incomplete_rendering,
     materialise_and_register,
     resolved_options,
@@ -79,7 +78,6 @@ from data_mcp.frame_materialisation import (
 from data_mcp.get_data_digest import (
     BreakdownLevel,
     OperationPollNote,
-    SummedFamily,
     labelled_warnings,
     render_dcids,
     render_get_data_digest,
@@ -1022,7 +1020,6 @@ async def _finish_mint_response(
         scope=scope,
         deadline=deadline,
         kinds_asked=asked_for_kinds,
-        read_table_facts=True,
     )
     if outcome.status == "refused":
         assert outcome.refusal is not None
@@ -1077,11 +1074,7 @@ async def _finish_mint_response(
     pending = (
         await _start_next_line(
             manifest=manifest,
-            outcome=outcome,
             frame_ref=frame_ref,
-            summed=summed,
-            series_stats=series_stats,
-            statistics_fetch_failed=statistics_fetch_failed,
             goal=goal,
             body=label_free,
             deadline=deadline,
@@ -1135,43 +1128,24 @@ async def _finish_mint_response(
 async def _start_next_line(
     *,
     manifest: Manifest,
-    outcome: MaterialisationOutcome,
     frame_ref: FrameRef,
-    summed: SummedFamily | None,
-    series_stats: Sequence[SeriesStatisticsModel] | None,
-    statistics_fetch_failed: bool,
     goal: str | None,
     body: str,
     deadline: CallDeadline,
 ) -> PendingLine | None:
-    """The `Next:` line for the registered frame `outcome` read, started now
+    """The `Next:` line for the registered frame held under `frame_ref`, started now
     (`common.next_moves.start_next_line`), with Jev reading `body`, the digest without
-    breakdown labels; `None` for no line. Jev's ranking waits only for what
-    `deadline` leaves.
+    breakdown labels; `None` for no line. The moves come from the manifest's row count
+    and the move facts dfo-apis states over the frame (`Manifest.move_facts`). Jev's
+    ranking waits only for what `deadline` leaves.
 
     The line is advice on a call that already succeeded, so a fault while building the
-    frame's facts or its moves gives no line and one `NEXT_LINE_FAILED`
-    warning, and the call answers as it would without one. An outcome without
-    `TableFacts` gives no line: their read failed and logged
-    `frame_materialisation.NEXT_LINE_FACTS_FAILED`. The caller asks only for a
-    registered outcome: a degraded one's frame is not held, so every verb would refuse
-    `frame_not_held`."""
-    if outcome.table_facts is None:
-        return None
+    frame's moves gives no line and one `NEXT_LINE_FAILED` warning, and the call
+    answers as it would without one. The caller asks only for a registered outcome: a
+    degraded one's frame is not held, so every verb would refuse `frame_not_held`."""
     try:
-        assert outcome.role_keys is not None
-        facts = frame_facts(
-            manifest=manifest,
-            frame_ref=frame_ref,
-            table_facts=outcome.table_facts,
-            role_keys=outcome.role_keys,
-            stat_var_count=(
-                outcome.stat_var_count
-                if outcome.stat_var_count is not None
-                else (1 if summed is not None else None)
-            ),
-            series_stats=series_stats,
-            statistics_fetch_failed=statistics_fetch_failed,
+        facts = FrameFacts(
+            frame_ref=frame_ref, rows=manifest.coverage.rows, move_facts=manifest.move_facts
         )
         moves = valid_moves(facts)
         return await start_next_line(

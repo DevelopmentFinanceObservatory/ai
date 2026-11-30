@@ -51,7 +51,8 @@ from common.call_limit import EXTERNAL_CALL_LIMIT_S
 from common.logging import JSON_FIELDS, configure_logging
 from common.materialisation import FrameRef, MintRecord
 from common.materialisation import get_store as get_frame_store
-from common.next_moves import FrameFacts, RoleFacts, jev_settings, tier_one_line, valid_moves
+from common.move_facts import MoveFacts
+from common.next_moves import FrameFacts, jev_settings, tier_one_line, valid_moves
 from common.refusal import internal_error_message, refusal_meta
 from common.uri_redaction import UriRedactingExporter
 from data_mcp import (
@@ -3999,79 +4000,113 @@ _NEXT_OPS = FrameRef(
     spec_id="ops_0a1b2c3d4e5f60718293a4b5c6d7e8f9",
     content_version="ocv_00112233445566778899aabbccddeeff",
 )
-_NEXT_ROLES = (
-    RoleFacts(column="financingProvider", count=30, mixed_place_levels=False),
-    RoleFacts(column="financingRecipient", count=12, mixed_place_levels=False),
-)
-# One frame per complete-call shape: rank, growth with `entity_by` and without, and
-# growth with and without `change`. No frame offers a complete aggregate.
-_NEXT_FRAMES = {
-    "many-roles-many-years": FrameFacts(
-        frame_ref=_NEXT_SPEC,
-        rows=240,
-        roles=_NEXT_ROLES,
-        first_year="2015",
-        last_year="2022",
-        growth_end_years=frozenset({"2015", "2022"}),
-        period_count=8,
-        unit_count=1,
-        stat_var_count=1,
-        composed_unit=False,
-        ordinal=False,
-        dimensionless=False,
-        additive=True,
-        facets_uniform=True,
-    ),
-    "one-role-no-entity-growth": FrameFacts(
-        frame_ref=_NEXT_SPEC,
-        rows=8,
-        roles=(RoleFacts(column="financingProvider", count=1, mixed_place_levels=False),),
-        first_year="2015",
-        last_year="2022",
-        growth_end_years=frozenset({"2015", "2022"}),
-        period_count=8,
-        unit_count=1,
-        stat_var_count=1,
-        composed_unit=False,
-        ordinal=False,
-        dimensionless=False,
-        additive=True,
-        facets_uniform=True,
-    ),
-    "derived-one-year-rank": FrameFacts(
-        frame_ref=_NEXT_OPS,
-        rows=30,
-        roles=(
-            _NEXT_ROLES[0],
-            RoleFacts(column="financingRecipient", count=1, mixed_place_levels=False),
+
+
+def _next_facts(
+    frame_ref: FrameRef,
+    rows: int,
+    *,
+    roles: dict[str, int],
+    first: str,
+    through: str,
+    calls: list[dict[str, Any]],
+    ordinal: bool = False,
+) -> FrameFacts:
+    """A frame whose move facts state `calls`, each one that runs, as the engine states
+    them (`common.move_facts`)."""
+    return FrameFacts(
+        frame_ref=frame_ref,
+        rows=rows,
+        move_facts=MoveFacts.model_validate(
+            {
+                "version": 2,
+                "periods": {
+                    "count": int(through) - int(first) + 1,
+                    "first": first,
+                    "last": through,
+                    "complete_through": through,
+                },
+                "units": 1,
+                "stat_vars": 1,
+                "facets_uniform": True,
+                "additive_across_entities": not ordinal,
+                "dimensionless": False,
+                "ordinal": ordinal,
+                "composed_unit": False,
+                "sum_all": None,
+                "roles": [
+                    {"column": column, "count": count, "sum_over": None}
+                    for column, count in roles.items()
+                ],
+                "calls": [{**call, "code": None} for call in calls],
+            }
         ),
-        first_year="2022",
-        last_year="2022",
-        growth_end_years=frozenset({"2015", "2022"}),
-        period_count=1,
-        unit_count=1,
-        stat_var_count=1,
-        composed_unit=False,
-        ordinal=False,
-        dimensionless=False,
-        additive=True,
-        facets_uniform=True,
+    )
+
+
+def _next_rank(role: str, year: str) -> dict[str, Any]:
+    return {
+        "verb": "rank",
+        "arguments": {
+            "rank_by": [role],
+            "aggregation": "sum",
+            "window_start": year,
+            "window_end": year,
+        },
+    }
+
+
+def _next_growth(*roles: str, change: str = "relative") -> dict[str, Any]:
+    return {
+        "verb": "growth",
+        "arguments": {
+            "window_start": "2015",
+            "window_end": "2022",
+            "entity_by": list(roles),
+            "change": change,
+        },
+    }
+
+
+# One frame per complete-call shape: rank, growth with `entity_by` and without, and
+# growth of a relative and an absolute change. No frame offers a complete aggregate.
+_NEXT_FRAMES = {
+    "many-roles-many-years": _next_facts(
+        _NEXT_SPEC,
+        240,
+        roles={"financingProvider": 30, "financingRecipient": 12},
+        first="2015",
+        through="2022",
+        calls=[
+            _next_rank("financingProvider", "2022"),
+            _next_rank("financingRecipient", "2022"),
+            _next_growth("financingProvider", "financingRecipient"),
+        ],
     ),
-    "ordinal-growth-with-change": FrameFacts(
-        frame_ref=_NEXT_OPS,
-        rows=60,
-        roles=_NEXT_ROLES,
-        first_year="2015",
-        last_year="2022",
-        growth_end_years=frozenset({"2015", "2022"}),
-        period_count=8,
-        unit_count=1,
-        stat_var_count=1,
-        composed_unit=False,
+    "one-role-no-entity-growth": _next_facts(
+        _NEXT_SPEC,
+        8,
+        roles={"financingProvider": 1},
+        first="2015",
+        through="2022",
+        calls=[_next_rank("financingProvider", "2022"), _next_growth()],
+    ),
+    "derived-one-year-rank": _next_facts(
+        _NEXT_OPS,
+        30,
+        roles={"financingProvider": 30, "financingRecipient": 1},
+        first="2022",
+        through="2022",
+        calls=[_next_rank("financingProvider", "2022"), _next_rank("financingRecipient", "2022")],
+    ),
+    "ordinal-growth-with-change": _next_facts(
+        _NEXT_OPS,
+        60,
+        roles={"financingProvider": 30, "financingRecipient": 12},
+        first="2015",
+        through="2022",
         ordinal=True,
-        dimensionless=False,
-        additive=True,
-        facets_uniform=True,
+        calls=[_next_growth("financingProvider", "financingRecipient", change="absolute")],
     ),
 }
 
@@ -4103,26 +4138,17 @@ _ANALYSIS_REPLIES = (
     / "fixtures"
     / "runner_replies.json"
 )
-# The recorded replies come from a dfo-apis without move facts, whose roots stated no
-# partial period. A `complete_through` after every recorded period states the same of
-# each reply, as a dfo-apis with move facts answers for roots it finished reporting.
-_PAST_EVERY_RECORDED_PERIOD = "2100"
 
 
 def _recorded_summaries() -> list[VerbSummary]:
-    """The summary of every runner reply analysis-mcp's tests replay, each stating
-    `_PAST_EVERY_RECORDED_PERIOD` as its `move_facts.periods.complete_through`."""
+    """The summary of every runner reply analysis-mcp's tests replay, with the move
+    facts dfo-apis' runner recorded for its result."""
     replies = json.loads(_ANALYSIS_REPLIES.read_text())
     # The revisions the replies were recorded at, which analysis-mcp's
     # `runner_replay.recorded_replies` leaves out the same way.
     replies.pop("recorded_with", None)
     return [
-        VerbSummary.parse(
-            {
-                **reply["body"]["summary"],
-                "move_facts": {"periods": {"complete_through": _PAST_EVERY_RECORDED_PERIOD}},
-            }
-        )
+        VerbSummary.parse(reply["body"]["summary"])
         for reply in replies.values()
         if isinstance(reply["body"], dict) and "summary" in reply["body"]
     ]

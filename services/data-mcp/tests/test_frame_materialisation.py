@@ -659,9 +659,7 @@ async def _gcs_store_holding(rows: int, *, record_rows: bool) -> GcsMaterialisat
     return store
 
 
-async def _materialise_held(
-    *, read_table_facts: bool = False, deadline: CallDeadline | None = None
-) -> MaterialisationOutcome:
+async def _materialise_held() -> MaterialisationOutcome:
     """`materialise_and_register` for the manifest's pair under the lowered ceiling and
     budget, failing on any upstream call."""
     set_row_budget(RowBudget(max_rows=2 * _LOWERED_MAX_FRAME_ROWS))
@@ -680,8 +678,6 @@ async def _materialise_held(
             ),
             writer="tester",
             transport=httpx2.MockTransport(unreachable),
-            read_table_facts=read_table_facts,
-            deadline=deadline,
         )
 
 
@@ -693,80 +689,6 @@ async def test_a_cache_hit_with_no_recorded_row_count_resolves_under_a_lowered_c
     assert (outcome.status, outcome.attempts) == ("registered", 0)
     assert row_budget().high_water == _LOWERED_MAX_FRAME_ROWS
     assert row_budget().in_flight == 0
-
-
-async def test_a_cache_hit_reads_the_frame_cells_under_its_row_claim(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The outcome keeps only `TableFacts`, taken while the held frame's rows are
-    claimed, so no frame outlives the claim."""
-    set_frame_store(await _gcs_store_holding(3, record_rows=True))
-    in_flight: list[int] = []
-    taken = frame_materialisation.table_facts
-
-    def recording(table: pa.Table) -> frame_materialisation.TableFacts:
-        in_flight.append(row_budget().in_flight)
-        return taken(table)
-
-    monkeypatch.setattr(frame_materialisation, "table_facts", recording)
-
-    outcome = await _materialise_held(read_table_facts=True)
-
-    assert (outcome.status, outcome.attempts) == ("registered", 0)
-    assert in_flight == [3]
-    assert row_budget().in_flight == 0
-    assert outcome.table_facts is not None
-    held = [*vars(outcome).values(), *vars(outcome.table_facts).values()]
-    assert not any(isinstance(value, (pa.Table, Frame)) for value in held)
-
-
-async def test_a_slow_facts_read_leaves_a_cache_hit_a_hit(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The facts read runs after the store read's deadline, so one slower than what that
-    deadline leaves still answers from the store, with the facts unread."""
-    set_frame_store(await _gcs_store_holding(3, record_rows=True))
-    # The store read may run until 0.15 s before the reserves the fetch keeps.
-    reserved = frame_materialisation._STORE_WRITE_RESERVE_S
-    reserved += frame_materialisation._MIN_FETCH_BUDGET_S
-    monkeypatch.setattr(frame_materialisation, "TABLE_FACTS_BUDGET_S", 0.05)
-    released = threading.Event()
-
-    def slow(table: pa.Table) -> frame_materialisation.TableFacts:
-        released.wait(1.0)
-        return frame_materialisation.TableFacts(
-            pooling_refused={},
-            calendar_years=True,
-            facets_uniform=True,
-            period_count=1,
-            growth_ends=None,
-        )
-
-    monkeypatch.setattr(frame_materialisation, "table_facts", slow)
-    try:
-        outcome = await _materialise_held(
-            read_table_facts=True, deadline=CallDeadline.after(reserved + 0.15)
-        )
-    finally:
-        released.set()
-
-    assert (outcome.status, outcome.attempts) == ("registered", 0)
-    assert outcome.table_facts is frame_materialisation.UNREAD_TABLE_FACTS
-
-
-async def test_a_read_that_renders_no_line_reads_no_table_facts(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    set_frame_store(await _gcs_store_holding(3, record_rows=True))
-
-    def unasked(table: pa.Table) -> frame_materialisation.TableFacts:
-        raise AssertionError("only a caller rendering a Next line reads the facts")
-
-    monkeypatch.setattr(frame_materialisation, "table_facts", unasked)
-
-    outcome = await _materialise_held()
-
-    assert (outcome.status, outcome.table_facts) == ("registered", None)
 
 
 async def test_a_cache_hit_with_no_recorded_row_count_over_the_ceiling_refuses_without_decoding(
@@ -1043,62 +965,6 @@ async def test_the_fetched_artifact_is_the_one_whose_rendering_the_mint_requeste
         stat_var_count=1,
         artifact_digest=digests[requested_at],
     )
-
-
-class _YieldingMintRecordStore(InMemoryMaterialisationStore):
-    """An in-memory store whose mint record write yields to the event loop once before it
-    lands, as a store request does, so a spent bound cancels it."""
-
-    async def put_mint_record(self, record: MintRecord) -> None:
-        await asyncio.sleep(0)
-        await super().put_mint_record(record)
-
-
-async def test_a_fetched_frame_reads_its_facts_only_inside_the_mint_record_reserve(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A fetch that leaves 0.1 s beyond the store write's reserve leaves the facts read
-    no time, since that read must end `_MINT_RECORD_WRITE_RESERVE_S` before the mint
-    record write's bound, and the record is still written. A facts read granted those
-    0.1 s would spend them on the clock and leave the record write none."""
-    clock = _FakeClock()
-    blobs = _bytes_by_digest(2)
-    digests = list(blobs)
-    deadline = CallDeadline.after(30.0, clock=clock)
-    released = threading.Event()
-    read = frame_materialisation.table_facts
-
-    async def fetch_to_the_reserve(*, artifact_digest: str, **_: Any) -> bytes:
-        clock.now = 30.0 - frame_materialisation._AFTER_WRITE_RESERVE_S - 0.1
-        return blobs[artifact_digest]
-
-    def slow(table: pa.Table) -> frame_materialisation.TableFacts:
-        # Spends what the deadline leaves before the store write's reserve.
-        clock.now += 0.1
-        released.wait(0.3)
-        return read(table)
-
-    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fetch_to_the_reserve)
-    set_frame_store(_YieldingMintRecordStore())
-    monkeypatch.setattr(frame_materialisation, "table_facts", slow)
-    try:
-        outcome = await materialise_and_register(
-            options=_TYPED_OPTIONS,
-            manifest=_manifest(
-                renderings=dict(zip(digests, [_OPTIONS, _TYPED_OPTIONS], strict=True))
-            ),
-            settings=_settings(),
-            writer="tester",
-            deadline=deadline,
-            read_table_facts=True,
-        )
-    finally:
-        released.set()
-
-    assert outcome.status == "registered"
-    assert outcome.table_facts is frame_materialisation.UNREAD_TABLE_FACTS
-    assert outcome.frame_ref is not None
-    assert await get_frame_store().get_mint_record(outcome.frame_ref) is not None
 
 
 @pytest.mark.parametrize("deadline_s", [None, 4.0], ids=["no-deadline", "under-the-fetch-floor"])

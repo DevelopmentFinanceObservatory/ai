@@ -9,7 +9,7 @@ import functools
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -43,10 +43,27 @@ from common.materialisation import (
 )
 from common.next_moves import NEXT_LINE_PREFIX, JevSettings, jev_settings
 from common.refusal import SERVICE_FAILURE
+from dfo_analysis_engine.calls import CarriedFacts, admit, build_op_spec, call_verb
 from dfo_client_contract.analysis_summary import BOUNDED_MEMBER, bound_summary
+from dfo_frame_grammar import Frame
 from fastmcp.server.http import set_http_request
-from paired_frames import ON, recorded_summary
+from paired_frames import (
+    AID,
+    GDP,
+    ON,
+    PLACE,
+    PROVIDER,
+    RECIPIENT,
+    UK,
+    US,
+    WIDE,
+    donors,
+    frame,
+    recorded_summary,
+)
 from pydantic import ValidationError
+from runner_record.bounded_summaries import CASES as BOUNDED_CASES
+from runner_record.bounded_summaries import _root_ref
 from runner_replay import recorded_replies
 from starlette.requests import Request
 
@@ -777,8 +794,55 @@ async def test_jev_ranks_a_verbs_line_while_its_cell_labels_are_read(
 _FULL_RANK = json.loads(
     (Path(__file__).resolve().parent / "fixtures" / "bounded_summaries.json").read_text()
 )["rank_per_period"]
-# Move facts stating every year complete and the values additive.
-_MOVE_FACTS = {"additive_across_entities": True, "periods": {"complete_through": "2030"}}
+
+
+def _engine_move_facts(
+    verb: str, frames: Mapping[str, Frame], parameters: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The move facts the pinned engine states over the result of `verb` over `frames`,
+    by slot, with `parameters`: each root additive, not dimensionless and complete
+    through its last period."""
+    refs = {slot: _root_ref(index + 1, frame) for index, (slot, frame) in enumerate(frames.items())}
+    inputs = {
+        slot: admit(
+            frame,
+            content_version=refs[slot]["content_version"],
+            carried=CarriedFacts(
+                additive_across_entities=True,
+                dimensionless=False,
+                complete_through=max(frame.table.column("time_period").to_pylist()),
+            ),
+        )
+        for slot, frame in frames.items()
+    }
+    verb_call = call_verb(build_op_spec({**parameters, **refs, "verb": verb}), inputs)
+    return verb_call.shape.model_dump(mode="json")["move_facts"]
+
+
+def _rank_per_period_facts() -> dict[str, Any]:
+    verb, case = BOUNDED_CASES["rank_per_period"]
+    return _engine_move_facts(verb, *case())
+
+
+def _donor_compare_facts() -> dict[str, Any]:
+    """The facts over the recorded compare of the United States against the United
+    Kingdom, paired by recipient (`paired_frames.donors`)."""
+    return _engine_move_facts(
+        "compare",
+        {"frame_ref": donors()},
+        {
+            "on": {RECIPIENT: RECIPIENT},
+            "left_entity": {PROVIDER: US},
+            "right_entity": {PROVIDER: UK},
+        },
+    )
+
+
+def _wide_compare_facts() -> dict[str, Any]:
+    """The facts over the recorded compare of aid and GDP over 40 members in 12 years
+    (`paired_frames.WIDE`)."""
+    aid, gdp = frame(AID, RECIPIENT, WIDE[0]), frame(GDP, PLACE, WIDE[1])
+    return _engine_move_facts("compare", {"frame_ref": gdp, "right_frame_ref": aid}, {"on": ON})
 
 
 def _rank_call() -> Awaitable[Any]:
@@ -790,31 +854,49 @@ def _paired_call() -> Awaitable[Any]:
 
 
 @pytest.mark.parametrize(
-    ("summary", "call", "opening", "line"),
+    ("summary", "facts", "call", "opening", "line"),
     [
         (
             _FULL_RANK,
+            _rank_per_period_facts,
             _rank_call,
             "rank: reporter by (raw value), window (no window), per_period=True",
-            "Next: compare, filter, write_component",
+            (
+                'Next: growth(frame_ref={ref}, window_start="2019", window_end="2021", '
+                'entity_by=["reporter"], change="absolute") · also: compare, filter, write_component'
+            ),
         ),
         (
             bound_summary(_FULL_RANK),
+            _rank_per_period_facts,
             _rank_call,
             "rank: reporter by (raw value), window (no window), per_period=True",
-            "Next: compare, filter, write_component",
+            (
+                'Next: growth(frame_ref={ref}, window_start="2019", window_end="2021", '
+                'entity_by=["reporter"], change="absolute") · also: compare, filter, write_component'
+            ),
         ),
         (
             recorded_summary("compare", members=2),
+            _donor_compare_facts,
             _paired_call,
             "compare: 2 paired member(s), 4 (member, period) cell(s)",
-            "Next: compare, filter, write_component",
+            (
+                'Next: growth(frame_ref={ref}, window_start="2021", window_end="2022", '
+                'entity_by=["financingRecipient"], change="relative") · '
+                "also: aggregate, compare, filter, write_component"
+            ),
         ),
         (
             recorded_summary("compare", members=40),
+            _wide_compare_facts,
             _paired_call,
             "compare: 40 paired member(s), 480 (member, period) cell(s)",
-            "Next: filter, write_component",
+            (
+                'Next: growth(frame_ref={ref}, window_start="2011", window_end="2022", '
+                'entity_by=["financingRecipient"], change="relative") · '
+                "also: aggregate, compare, filter, write_component"
+            ),
         ),
     ],
     ids=["full", "stamped", "paired", "paired-past-the-cap"],
@@ -822,18 +904,20 @@ def _paired_call() -> Awaitable[Any]:
 async def test_each_summary_shape_renders_its_digest_and_ends_in_its_next_line(
     store: InMemoryMaterialisationStore,
     summary: dict[str, Any],
+    facts: Callable[[], dict[str, Any]],
     call: Callable[[], Awaitable[Any]],
     opening: str,
     line: str,
 ) -> None:
     """A full summary, the same summary bounded and stamped as dfo-apis states it, and
-    a paired one each reach a digest ending in the `Next:` line their facts admit. The
-    full and stamped rank render one reply: its 26 donors a period pass `LIST_CAP`, so
-    neither states every donor, and the line names no `growth`. A paired result of 4
-    cells counts its 2 members; one of 480 shows `LIST_CAP` cells and counts none."""
+    a paired one each reach a digest ending in the `Next:` line of the move facts the
+    pinned engine states over their result. The full and stamped rank render one reply.
+    Its values are rank positions, so the engine refuses the rank and states an absolute
+    growth. A paired result of 4 cells counts its 2 members; one of 480 shows `LIST_CAP`
+    cells and counts none."""
     _install(
         httpx2.Response(
-            200, json={**_recorded_ready(), "summary": {**summary, "move_facts": _MOVE_FACTS}}
+            200, json={**_recorded_ready(), "summary": {**summary, "move_facts": facts()}}
         )
     )
 
@@ -846,7 +930,11 @@ async def test_each_summary_shape_renders_its_digest_and_ends_in_its_next_line(
     assert body.endswith(
         f"execution_identity: {VerbSummary.parse(summary).execution_identity.canonical_string()}"
     )
-    assert rendered == line
+    ref = json.dumps(
+        {"spec_id": summary["spec_id"], "content_version": summary["content_version"]},
+        separators=(",", ":"),
+    )
+    assert rendered == line.format(ref=ref)
 
 
 async def test_a_full_and_a_stamped_summary_give_one_reply(

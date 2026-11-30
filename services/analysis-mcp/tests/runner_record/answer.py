@@ -19,6 +19,14 @@ states no `columns`, such as a Spec root, takes the default enrichment the live
 root source gives the roles its frame holds, the place type for a frame of no flow
 role (`default_enrichment.with_default_enrichment`).
 
+Each root carries the facts dfo-apis stores beside its rendering's file
+(`analysis_roots.carried_facts`) for a version whose judged record serves no partly
+reported or projected year, as no recorded frame states one: complete through the last
+period the frame it reads holds (`calls.CarriedFacts.complete_through`), so a result
+states the calls its engine checked (`MoveFacts.calls`). Whether its values add up
+across entities and are pure numbers comes from dfo-apis' code index, which holds none
+of the recorded StatVars, so both stay unknown.
+
 A call whose recipe or frame the stores refuse (`analysis.AnalysisRecipeInvalid`,
 `analysis.AnalysisStoreDiverges`) answers 500 `internal_error`, as the door does.
 
@@ -77,7 +85,9 @@ from datasets_api.doors.derived import DerivedManifest
 from datasets_api.doors.files import selector_options
 from datasets_api.doors.recipe import _read_recipe, _read_replay
 from datasets_api.refusals import classify_datasets_refusal
-from dfo_frame_grammar import Frame
+from dfo_analysis_engine.calls import CarriedFacts
+from dfo_analysis_engine.engine.move_facts import period_facts
+from dfo_frame_grammar import TIME_PERIOD_COLUMN, Frame
 from dfo_platform.config import PublicSiteSettings
 from materialise.formats import read_canonical_frame
 from tests.datasets_api._analysis_doubles import FakeRootSource, Stores
@@ -128,10 +138,11 @@ class _RenderedRoots(FakeRootSource):
             else None
         )
         dataset = resolved.dataset
+        pair = (dataset.spec_id, dataset.content_version)
         options = resolved.record["options"]
         cut = options.get("without_party_totals") is True
         if not columns and groupby is None and not cut:
-            return resolved
+            return replace(resolved, carried=_complete(self.frames[pair]))
         frame = frame_ref_for(
             spec_id=dataset.spec_id,
             content_version=dataset.content_version,
@@ -141,12 +152,14 @@ class _RenderedRoots(FakeRootSource):
             enrichment_stamp=None,
         )
         record = {**resolved.record, "frame": frame.model_dump()}
+        read = self.rendered.get((dataset.spec_id, dataset.content_version, columns))
         return replace(
             resolved,
             frame=frame,
             record=record,
             rendering=root_rendering(options),
             source=columns,
+            carried=_complete(read if read is not None else self.frames[pair]),
         )
 
     def _roles(self, root: SpecRoot | DatasetRoot, *, latest: bool) -> tuple[str, ...]:
@@ -164,6 +177,13 @@ class _RenderedRoots(FakeRootSource):
                 self.reads += 1
                 return self.rendered[key]
         return super().read(root)
+
+
+def _complete(frame: Frame) -> CarriedFacts:
+    """The facts a root reading `frame` carries: complete through its last period, as a
+    version serving no partly reported or projected year states it."""
+    periods = frame.table.column(TIME_PERIOD_COLUMN).unique().to_pylist()
+    return CarriedFacts(complete_through=period_facts(periods, ()).complete_through)
 
 
 def _rendered_key(recorded: str) -> _Rendered:
