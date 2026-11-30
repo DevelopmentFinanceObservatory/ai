@@ -63,6 +63,7 @@ from harness.graph.state import (
     ORCHESTRATOR_UNAVAILABLE_KEY,
     PendingAsk,
     PendingPlan,
+    PlanStepRef,
     frame_id_for,
     pending_action,
     register_frames,
@@ -184,6 +185,8 @@ class FakeExecutor:
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.landed: list[dict[str, Any]] = []
+        # The plan step each landed card's frame was registered from.
+        self.landed_steps: list[PlanStepRef | None] = []
         # The component every write answers with: a line chart of `NIGERIA`.
         self.written = drawn_cards.write_reply(
             drawn_cards.chart("line_chart", NIGERIA), drawn_cards.stored(NIGERIA)
@@ -230,8 +233,11 @@ class FakeExecutor:
             "resolved_payload": self.written["payload"],
         }
 
-    def land_component(self, component: dict[str, Any]) -> None:
+    def land_component(
+        self, component: dict[str, Any], *, plan_step: PlanStepRef | None = None
+    ) -> None:
         self.landed.append(component)
+        self.landed_steps.append(plan_step)
 
 
 def _resolver(digest: dict[str, Any] | Exception):
@@ -2325,6 +2331,45 @@ async def test_make_charts_draws_several_charts_in_one_call():
     assert all("reply_figures" in chart for chart in drawn["charts"])
 
 
+@pytest.mark.parametrize(
+    ("steps", "named"),
+    [(["life"], PlanStepRef("rev_1", "life")), (["life", "life_again"], None)],
+    ids=["one", "two"],
+)
+async def test_a_card_names_the_plan_step_its_frame_was_last_registered_from(
+    steps: list[str], named: PlanStepRef | None
+):
+    """A frame one plan step gave hands that step to the card drawn on it, and
+    a frame two steps gave hands neither, since the card draws both. The same
+    fetch made again hands the frame out from no step, so a card drawn on it
+    after that names none."""
+    executor = FakeExecutor()
+    tools, ctx = _tools(executor=executor)
+    await tools["fetch"](SPEC_LIFE, ctx)
+    hand_back = HandBack(executor)
+    for step in steps:
+        await hand_back.describe(
+            REF, tool="get_data", store_ref=None, plan_step=PlanStepRef("rev_1", step)
+        )
+    hand_back.listing(ctx.state, None)
+    frame = frame_id_for(REF)
+    select = json.dumps({"observationAbout": "country/NGA"})
+
+    await tools["make_charts"](
+        [{"frame": frame, "type": "line_chart", "title": "Over time", "select_json": select}],
+        ctx,
+    )
+    await tools["fetch"](SPEC_LIFE, ctx)
+    await tools["make_charts"](
+        [{"frame": frame, "type": "stat_card", "title": "Latest", "select_json": select}],
+        ctx,
+    )
+
+    assert executor.landed_steps == [named, None]
+    # The second fetch read nothing again and gave back the frames of the first.
+    assert [tool for tool, _ in executor.calls].count("get_data") == 1
+
+
 def _figures(card: dict[str, Any]) -> list[tuple[Any, ...]]:
     """Each of a drawn card's reply figures as (series, value, period), and its mark."""
     return [
@@ -3693,6 +3738,26 @@ async def _draw_ten(monkeypatch: pytest.MonkeyPatch) -> BarPlatform:
     return executor
 
 
+@pytest.mark.parametrize("cap", [2, 24], ids=["cut", "uncut"])
+async def test_the_state_names_the_cards_make_charts_cut(
+    monkeypatch: pytest.MonkeyPatch, cap: int
+) -> None:
+    """A card cut to its largest members is named as cut, so its years are
+    not offered. A card drawn whole is not named."""
+    for module in (orchestrator_tools, chart_binding):
+        monkeypatch.setattr(module, "MAX_SERIES_PER_COMPONENT", cap)
+    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
+    executor = BarPlatform(TEN_PROVIDERS)
+    tools, ctx = _tools(executor=executor)
+    await tools["fetch"](SPEC_LIFE, ctx)
+    await tools["make_charts"]([_wide_chart(type="bar_chart")], ctx)
+
+    drawn = executor.written["component_id"]
+    assert orchestrator_tools.cut_cards(ctx.state) == (
+        frozenset({drawn}) if cap == 2 else frozenset()
+    )
+
+
 async def test_a_cut_cards_figures_cover_every_bar_it_draws(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -4239,7 +4304,10 @@ class Landing:
         self.cards[component_id] = component
         return written | {"component": component}
 
-    def land_component(self, component: dict[str, Any]) -> None:
+    def land_component(
+        self, component: dict[str, Any], *, plan_step: PlanStepRef | None = None
+    ) -> None:
+        del plan_step
         land_component(self.state, component, intent=_intents(self.executor)[-1])
 
 
@@ -4324,9 +4392,9 @@ async def test_make_charts_reads_the_figures_asked_of_a_card_on_the_canvas(
     assert [args for tool, args in executor.calls if tool == "describe_component"] == [
         {"component_id": "cmp_01"}
     ]
-    # The turn keeps the card's id alone, none of its points.
+    # The turn keeps the card's id and that it was cut, none of its points.
     assert [set(card) for card in ctx.state["orchestrator:drawn_cards"]["drawn"].values()] == [
-        {"component_id", "revision"}
+        {"component_id", "revision", "cut"}
     ]
     assert card["holds"]["series_count"] == 24
     assert _figures(card) == [("Provider donor/19", 81.0, "2023")] + (

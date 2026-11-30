@@ -504,9 +504,9 @@ class SelectedSource(StrictModel):
 class WorkflowStep(StrictModel):
     """One tool call, with its literal arguments and its bindings kept apart.
 
-    `input_schema_hash` is the hash of the tool's argument schema this step
-    was compiled against, so the executor can tell when the tool has changed
-    underneath an approved plan. `output_schema_hash` is the same, for the
+    `input_schema_hash` is the structural hash (`compiler.surface.schema_hash`)
+    of the tool's argument schema this step was compiled against, so the
+    executor can tell when the tool has changed underneath an approved plan. `output_schema_hash` is the same, for the
     tool's declared output schema, when it declares one.
 
     `expected_role_keys` is the compiler's own prediction of this step's
