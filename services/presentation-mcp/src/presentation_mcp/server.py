@@ -235,8 +235,10 @@ def _refusal_result(
     `values`. These are the refusal's detail, display-text fix and mapping fix
     as the assembler gave them, which the harness reads, so a Studio retry merges
     `values` alone and no `pointer` into its arguments. A `resource_exhausted`
-    refusal that names its limit adds `limit_name` there, and not to `values`,
-    which a retry would merge into the call's arguments.
+    refusal that names its limit adds `limit_name` there, and an `over_ceiling`
+    refusal that names its ceiling adds `ceiling`, its `kind` with the `cap` and
+    `count` the refusal states. Neither goes in `values`, which a retry would merge
+    into the call's arguments.
     """
     advice = refusal.fix if isinstance(refusal.fix, str) else None
     values = dict(refusal.fix) if isinstance(refusal.fix, Mapping) else None
@@ -257,6 +259,10 @@ def _refusal_result(
     meta[REFUSAL_META_KEY] |= {"detail": refusal.detail, "advice": advice, "values": values}
     if refusal.limit_name is not None:
         meta[REFUSAL_META_KEY]["limit_name"] = refusal.limit_name
+    if refusal.ceiling is not None:
+        meta[REFUSAL_META_KEY]["ceiling"] = {
+            key: value for key, value in asdict(refusal.ceiling).items() if value is not None
+        }
     return ToolResult(
         content=refusal_text(
             message=message,

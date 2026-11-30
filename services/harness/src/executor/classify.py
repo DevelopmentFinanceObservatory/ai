@@ -94,8 +94,9 @@ against the same index reproduces the identical refusal, and so does a replan
 that rediscovers the same spec by paraphrase search. It stays at
 `over_ceiling`'s `STOP_CODES` default, and the turn says so rather than
 spending its one replan on a rediscovery that cannot change what a retry
-gets. A publish refusal names its ceiling under `fix.publish_ceiling_kind`, which
-this function does not read, so it stops too. A refusal built without a
+gets. presentation-mcp carries a publish ceiling in the refusal's `_meta`, outside
+`fix`, so a publish over its ceiling reaches this function with no `ceiling_kind`
+and stops by the rule below. A refusal built without a
 `ceiling_kind` at all -- an older upstream, or a raw payload assembled by
 hand -- stays `STOP` for the same reason: the executor cannot tell whether
 an unnamed ceiling narrows with scope, and guessing wrong spends a replan

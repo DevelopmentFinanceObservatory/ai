@@ -53,11 +53,12 @@ from common.materialisation import (
     set_store,
 )
 from common.recipe import build_recipe
+from common.refusal import REFUSAL_META_KEY
 from common.row_budget import ROW_BUDGET_RETRY_AFTER_S, RowBudget, row_budget, set_row_budget
 from dfo_frame_grammar import Frame
 from fastmcp.server.http import set_http_request
 from presentation_mcp import client as client_module
-from presentation_mcp import frame_publish
+from presentation_mcp import frame_publish, server
 from presentation_mcp.client import (
     PRINCIPAL_HEADER,
     WRITE_TOKEN_HEADER,
@@ -68,6 +69,7 @@ from presentation_mcp.frame_publish import PublishBody
 from presentation_mcp.platform_contract import (
     FRAME_NOTE_KEY,
     Caller,
+    Ceiling,
     NormalFormConflict,
     Refusal,
     RetryMode,
@@ -1447,11 +1449,8 @@ async def test_publish_body_over_the_ceiling_refuses_before_any_request(
     assert isinstance(reply, Refusal)
     assert reply.error == "over_ceiling"
     assert reply.retry == RetryMode.CORRECT_AND_RETRY
-    assert reply.fix == {
-        "ceiling_kind": "publish_body_bytes",
-        "body_bytes": body_bytes,
-        "ceiling": body_bytes - 1,
-    }
+    assert reply.fix is None
+    assert reply.ceiling == Ceiling(kind="publish_body_bytes", cap=body_bytes - 1, count=body_bytes)
     assert requests == []
 
 
@@ -1486,11 +1485,7 @@ async def test_publish_body_refusal_names_the_real_ceiling_and_this_frames_row_w
         )
 
     assert isinstance(reply, Refusal)
-    assert reply.fix == {
-        "ceiling_kind": "publish_body_bytes",
-        "body_bytes": 40_000_000,
-        "ceiling": 33_554_432,
-    }
+    assert reply.ceiling == Ceiling(kind="publish_body_bytes", cap=33_554_432, count=40_000_000)
     assert "40,000,000 compressed bytes" in reply.detail
     assert "33,554,432" in reply.detail
     assert "200 bytes a row" in reply.detail
@@ -1586,10 +1581,11 @@ async def test_publish_ceiling_bounds_the_compressed_bytes_not_the_json(
         refused = await _publish_stub(handler)
     assert isinstance(refused, Refusal)
     assert refused.error == "over_ceiling"
-    assert refused.fix["ceiling_kind"] == "publish_body_bytes"
-    assert refused.fix["ceiling"] == 32 * 1024 * 1024
-    assert refused.fix["body_bytes"] == len(gzip.compress(noise, 1, mtime=0))
-    assert refused.fix["body_bytes"] > 32 * 1024 * 1024
+    compressed = len(gzip.compress(noise, 1, mtime=0))
+    assert compressed > 32 * 1024 * 1024
+    assert refused.ceiling == Ceiling(
+        kind="publish_body_bytes", cap=32 * 1024 * 1024, count=compressed
+    )
     assert "compressed bytes" in refused.detail
     assert requests == []
 
@@ -1617,23 +1613,23 @@ def _over_ceiling_handler(**members: object) -> Handler:
 async def test_publish_refused_by_apis_for_decoded_size_carries_apis_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Apis owns the decoded-size limit. Its 422 `over_ceiling` yields the publish-size
-    refusal with apis' `cap` and this client's own body size, not apis' `count`, which
-    is only a lower bound."""
+    """Apis owns the decoded-size limit. Its 422 `over_ceiling` yields apis' refusal,
+    retry mode, advice and pointer kept, with apis' `cap` and this client's own body
+    size, not apis' `count`, which is only a lower bound."""
     cap, size = 1_000_000, 2_000_000
-    handler = _over_ceiling_handler(count=1, cap=cap)
+    handler = _over_ceiling_handler(
+        count=1, cap=cap, constraint_id="publish_body", pointer="/data", limit_name="PUBLISH"
+    )
 
     with _stub_published_body(monkeypatch, data=bytes(size), rows=100_000):
         refused = await _publish_stub(handler)
 
     assert isinstance(refused, Refusal)
     assert refused.error == "over_ceiling"
-    assert refused.retry == RetryMode.CORRECT_AND_RETRY
-    assert refused.fix == {
-        "ceiling_kind": "publish_body_decoded_bytes",
-        "body_bytes": size,
-        "ceiling": cap,
-    }
+    assert refused.retry == RetryMode.DO_NOT_RETRY
+    assert refused.fix == "violates constraint 'publish_body'"
+    assert (refused.pointer, refused.limit_name) == ("/data", "PUBLISH")
+    assert refused.ceiling == Ceiling(kind="publish_body_decoded_bytes", cap=cap, count=size)
 
 
 @pytest.mark.parametrize(
@@ -1651,14 +1647,15 @@ async def test_publish_size_refusal_without_a_usable_cap_falls_back_to_the_gener
 
     assert isinstance(refused, Refusal)
     assert refused.error == "over_ceiling"
-    assert refused.fix == {"publish_ceiling_kind": "publish_body_decoded_bytes"} | (
-        {} if cap is None else {"cap": cap}
-    )
+    assert refused.ceiling == Ceiling(kind="publish_body_decoded_bytes", cap=cap)
 
 
-async def test_publish_over_ceiling_of_another_kind_keeps_the_advice_cap_and_count(
+async def test_publish_over_ceiling_result_keeps_the_advice_and_no_retry_merges_the_ceiling(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """apis' advice stays display text in the message and `_meta.advice`; the ceiling's
+    kind, cap and count ride in `_meta.ceiling`, outside the envelope `fix` and the
+    `values` a retry merges into its arguments."""
     handler = _over_ceiling_handler(
         ceiling_kind="rows", count=300_000, cap=250_000, constraint_id="frame_rows"
     )
@@ -1667,15 +1664,16 @@ async def test_publish_over_ceiling_of_another_kind_keeps_the_advice_cap_and_cou
         refused = await _publish_stub(handler)
 
     assert isinstance(refused, Refusal)
-    assert refused.error == "over_ceiling"
-    assert refused.fix == {
-        "advice": "violates constraint 'frame_rows'",
-        "publish_ceiling_kind": "rows",
-        "cap": 250_000,
-        "count": 300_000,
-    }
-    # The harness narrows a request on `fix.ceiling_kind`; a publish ceiling is not one.
-    assert "ceiling_kind" not in refused.fix
+    result = server._refusal_result(refused, tool="describe_frame")
+    assert result.structured_content is not None
+    assert result.meta is not None
+    meta = result.meta[REFUSAL_META_KEY]
+    assert result.structured_content["code"] == "over_ceiling"
+    assert result.structured_content["fix"] == {}
+    assert "'frame_rows'" in result.structured_content["message"]
+    assert meta["advice"] == "violates constraint 'frame_rows'"
+    assert meta["values"] is None
+    assert meta["ceiling"] == {"kind": "rows", "cap": 250_000, "count": 300_000}
 
 
 async def test_ceiling_members_are_read_only_from_an_over_ceiling_problem() -> None:

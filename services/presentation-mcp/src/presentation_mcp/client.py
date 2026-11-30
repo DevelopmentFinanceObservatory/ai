@@ -71,6 +71,7 @@ from presentation_mcp.frame_publish import PublishBody, PublishBodyNotBuildable,
 from presentation_mcp.platform_contract import (
     FRAME_NOTE_KEY,
     Caller,
+    Ceiling,
     NormalFormConflict,
     Refusal,
     RetryMode,
@@ -213,9 +214,10 @@ def _publish_body_refusal(
     `publish_body_bytes` bounds the gzipped bytes on the wire
     (`_PUBLISH_BODY_CEILING_BYTES`). `publish_body_decoded_bytes` bounds the
     uncompressed JSON; its `ceiling` is the `cap` apis reports in its 422
-    (`_publish_size_refusal`). `what` names the measured bytes in the message.
-    The figures come from this frame's own body: its bytes a row, in the same
-    unit as `body_bytes`, and the rows of that shape that fit under `ceiling`.
+    (`_publish_size_refusal`). `what` names the measured bytes in the detail. The
+    figures come from this frame's own body: its bytes a row, in the same unit as
+    `body_bytes`, and the rows of that shape that fit under `ceiling`. The ceiling
+    itself is the refusal's `ceiling`, with `body_bytes` as its `count`.
     """
     bytes_per_row = body_bytes / max(rows, 1)
     fitting_rows = int(ceiling / bytes_per_row)
@@ -228,20 +230,19 @@ def _publish_body_refusal(
             f"At {bytes_per_row:,.0f} bytes a row, about {fitting_rows:,} rows of this shape "
             "fit. Narrow the frame to fewer rows."
         ),
-        fix={
-            "ceiling_kind": ceiling_kind,
-            "body_bytes": body_bytes,
-            "ceiling": ceiling,
-        },
+        ceiling=Ceiling(kind=ceiling_kind, cap=ceiling, count=body_bytes),
     )
 
 
-def _publish_size_refusal(exc: PlatformError, *, body_bytes: int, rows: int) -> Refusal | None:
-    """The refusal for apis' 422 `over_ceiling` on the decoded size of a publish body.
+def _publish_size_refusal(
+    base: Refusal, exc: PlatformError, *, body_bytes: int, rows: int
+) -> Refusal | None:
+    """`base`, the refusal of apis' 422 `over_ceiling` on the decoded size of a publish
+    body, with the detail and ceiling of `_publish_body_refusal` for this frame.
 
     The limit is apis' `cap`. The size is this client's own `body_bytes`, since apis'
     `count` is only a lower bound. `None` for any other answer, or when `cap` is not a
-    positive integer below `body_bytes`, so the caller falls back to the generic refusal.
+    positive integer below `body_bytes`, so the caller keeps the generic refusal.
     """
     if (
         exc.code != "over_ceiling"
@@ -250,33 +251,14 @@ def _publish_size_refusal(exc: PlatformError, *, body_bytes: int, rows: int) -> 
         or not 0 < exc.cap < body_bytes
     ):
         return None
-    return _publish_body_refusal(
+    sized = _publish_body_refusal(
         body_bytes=body_bytes,
         rows=rows,
         ceiling=exc.cap,
         ceiling_kind=exc.ceiling_kind,
         what="uncompressed",
     )
-
-
-def _publish_ceiling_fix(
-    exc: PlatformError, fix: str | Mapping[str, Any] | None
-) -> str | Mapping[str, Any] | None:
-    """`fix` with apis' publish ceiling added, for an `over_ceiling` refusal that names one.
-
-    The kind goes under `publish_ceiling_kind`, not `ceiling_kind`: the harness narrows a
-    request on `fix.ceiling_kind`, and a publish ceiling is the size of a frame already
-    built, which a retry of the same call does not change. Rendered advice, a string,
-    moves under `advice`.
-    """
-    if exc.code != "over_ceiling" or not exc.ceiling_kind:
-        return fix
-    merged: dict[str, Any] = {"advice": fix} if isinstance(fix, str) else dict(fix or {})
-    merged["publish_ceiling_kind"] = exc.ceiling_kind
-    for name in ("cap", "count"):
-        if (value := getattr(exc, name)) is not None:
-            merged[name] = value
-    return merged
+    return replace(base, detail=sized.detail, ceiling=sized.ceiling)
 
 
 async def _gzipped_publish_body(published: PublishBody) -> bytes | Refusal:
@@ -1305,6 +1287,9 @@ class PlatformAssembler:
             fix=fix,
             pointer=exc.pointer,
             limit_name=exc.limit_name,
+            ceiling=Ceiling(kind=exc.ceiling_kind, cap=exc.cap, count=exc.count)
+            if exc.ceiling_kind
+            else None,
         )
 
     def _occurrence_retry_mode(self, exc: PlatformError) -> RetryMode:
@@ -1559,17 +1544,12 @@ class PlatformAssembler:
                     # the apis service's publish door and its ordinary presentation surface
                     # already share one code vocabulary (`request_invalid`,
                     # `service_unavailable`, ...), just the detail text is reworded.
-                    refusal = _publish_size_refusal(
-                        exc, body_bytes=len(published.data), rows=published.rows
+                    base = self._refusal(exc)
+                    return _publish_size_refusal(
+                        base, exc, body_bytes=len(published.data), rows=published.rows
+                    ) or replace(
+                        base, detail=f"Publishing this frame to the platform failed: {base.detail}"
                     )
-                    if refusal is None:
-                        base = self._refusal(exc)
-                        refusal = replace(
-                            base,
-                            detail=f"Publishing this frame to the platform failed: {base.detail}",
-                            fix=_publish_ceiling_fix(exc, base.fix),
-                        )
-                    return refusal
                 logger.warning(
                     "published %s/%s, and dfo-apis kept another recipe: %s",
                     spec_id,

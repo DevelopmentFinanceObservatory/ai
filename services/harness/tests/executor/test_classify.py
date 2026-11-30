@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import random
-from typing import cast, get_args
+from typing import Any, cast, get_args
 
 import pytest
 from analysis_mcp.runner_client import RUNNER_CODES
@@ -33,6 +33,9 @@ from executor.classify import (
     parse_tool_failure,
     retry_delay,
 )
+from harness.mcp_client import _presentation_refusal_outcome
+from presentation_mcp.platform_contract import Ceiling, Refusal, RetryMode
+from presentation_mcp.server import _refusal_result
 
 from .conftest import runner_refused
 
@@ -279,16 +282,6 @@ def test_every_placed_code_round_trips_through_tool_failure(code: str) -> None:
             },
             Disposition.STOP,
         ),
-        # A publish ceiling is the size of a frame already built, named under
-        # `publish_ceiling_kind`, so it stops even where the kind is `rows`.
-        (
-            {
-                "code": "over_ceiling",
-                "retry_mode": "correct_and_retry",
-                "fix": {"publish_ceiling_kind": "rows", "cap": 250000, "count": 300000},
-            },
-            Disposition.STOP,
-        ),
         # No `ceiling_kind` at all -- an older upstream, or a hand-built
         # payload -- stops: the executor cannot guess whether an unnamed
         # ceiling narrows with scope or names a different spec entirely, and
@@ -331,7 +324,6 @@ def test_every_placed_code_round_trips_through_tool_failure(code: str) -> None:
         "over-ceiling-requests-choice",
         "over-ceiling-candidate-window-stop",
         "over-ceiling-member-cardinality-stop",
-        "over-ceiling-publish-ceiling-stop",
         "over-ceiling-unrecognised-kind-stop",
         "over-ceiling-no-fix-stop",
         "empty",
@@ -346,6 +338,40 @@ def test_a_refusal_is_retried_referred_or_stopped_on_by_its_mode_and_code(
     # approved spec_id is gone from the store; only a new discovery fixes it.
     # `classify_refusal` reads the typed model, never the raw payload.
     assert classify_refusal(parse_tool_failure(payload)) is expected
+
+
+@pytest.mark.parametrize(
+    ("fix", "ceiling", "expected"),
+    [
+        ("violates constraint 'frame_rows'", Ceiling(kind="rows", cap=250000, count=300000), None),
+        ({"ceiling_kind": "rows"}, None, {"ceiling_kind": "rows"}),
+    ],
+    ids=["publish-ceiling-in-meta", "ceiling-kind-in-fix"],
+)
+def test_a_presentation_over_ceiling_is_classified_on_its_fix_alone(
+    fix: object, ceiling: Ceiling | None, expected: dict[str, object] | None
+) -> None:
+    """presentation-mcp carries a publish ceiling in `_meta`, so neither the envelope
+    the executor classifies nor the values a retry merges name a `ceiling_kind`, and
+    the refusal stops even where the kind is one a request narrows on."""
+    refusal = Refusal(
+        error="over_ceiling",
+        retry=RetryMode.CORRECT_AND_RETRY,
+        detail="This frame is too large to publish.",
+        fix=cast(Any, fix),
+        ceiling=ceiling,
+    )
+    result = _refusal_result(refusal, tool="describe_frame")
+    outcome = _presentation_refusal_outcome(
+        result.structured_content, result.meta, fallback_text=""
+    )["refusal"]
+    disposition = Disposition.STOP if expected is None else Disposition.METHOD_CHOICE
+
+    assert outcome["fix"] == expected
+    assert classify_refusal(parse_tool_failure(cast(Any, result.structured_content))) is (
+        disposition
+    )
+    assert classify_refusal(parse_tool_failure(outcome)) is disposition
 
 
 # One row ceiling as apis reports it: refused inline by the mint door, and as a
