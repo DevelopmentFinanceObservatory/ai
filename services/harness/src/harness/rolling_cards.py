@@ -894,9 +894,9 @@ class RollingCards:
         A root is read from the store under the pair the recipe names it by. The
         recipe names it under the pair dfo-apis' analysis runner gave it, and
         data-mcp registers a frame under a pair of its own, which agrees with the
-        runner's for the default rendering alone. A root the store holds no frame
-        for under that pair, such as a summed root or one with columns, is minted
-        again from its record (`data_mcp.get_data_tool.mint_recorded_root`) and
+        runner's for the default rendering alone. A root the store holds no live
+        frame for under that pair, such as a summed root, one with columns, or one
+        past the store's retention, is minted again from its record (`data_mcp.get_data_tool.mint_recorded_root`) and
         read under the pair the mint names. Roots are minted one after another,
         since data-mcp admits one mint at a time (`data_mcp.mint_ledger`).
 
@@ -1030,11 +1030,11 @@ async def _joined[K, T](
 
 async def _held_columns(root: FrameRef) -> frozenset[str] | None:
     """The column names of the frame the store holds under `root`, or `None` when
-    it holds none.
+    it holds none, or held one that has expired: a mint registers it again.
 
     Raises:
-        CardWithheld: The frame states no row count, expired, fails its integrity
-            check, is too large, or its rows do not fit the row budget now.
+        CardWithheld: The frame states no row count, fails its integrity check, is
+            too large, or its rows do not fit the row budget now.
     """
     try:
         held = await get_store().open(root)
@@ -1048,8 +1048,10 @@ async def _held_columns(root: FrameRef) -> frozenset[str] | None:
             )
         with row_budget().claim(held.num_rows):
             read, _ = await held.read(max_rows=held.num_rows)
+    except FrameExpired:
+        return None
     except RowBudgetExhausted as exc:
         raise _withheld(HarnessCode.ROLLING_REPLAY_PENDING, _PENDING_MESSAGE, exc) from exc
-    except (FrameExpired, FrameIntegrityError, FrameTooLarge) as exc:
+    except (FrameIntegrityError, FrameTooLarge) as exc:
         raise _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc) from exc
     return frozenset(read.table.column_names)

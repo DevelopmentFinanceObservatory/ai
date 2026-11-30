@@ -15,6 +15,7 @@ import copy
 import dataclasses
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -30,6 +31,7 @@ from common.caller import (
     set_supplied_turn,
 )
 from common.materialisation import (
+    FrameExpired,
     FrameRef,
     InMemoryMaterialisationStore,
     MintRecord,
@@ -586,6 +588,39 @@ async def test_a_root_evicted_between_its_mint_and_its_read_is_pending(
             await _admit(cards, card)
         assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
     assert len(scene.dataset.minted) == 2
+
+
+async def test_a_root_past_the_stores_retention_is_minted_again_for_its_columns(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A root frame aged out of the store is missing as one never held is, and the
+    mint registers it again."""
+    ref, stored = await scene.rolling()
+
+    async def stored_recipe(frame: FrameRef) -> dict[str, Any]:
+        if frame != ref:
+            raise DerivedUnread(code="snapshot_not_found", retryable=False, detail="unserved")
+        return copy.deepcopy(stored)
+
+    monkeypatch.setattr(rolling_cards, "_recipe_of", stored_recipe)
+    later = datetime.now(UTC) + timedelta(days=31)
+    monkeypatch.setattr(scene.store, "_now", lambda: later)
+    (root,) = stored["roots"]
+    # Control: the store reports the root frame expired.
+    with pytest.raises(FrameExpired):
+        await scene.store.open(FrameRef.model_validate(root["frame"]))
+    replays = _ReplayedOnce()
+
+    moved = await _admit(
+        RollingCards(replay=replays, mint_root=scene.dataset),
+        _card(ref.model_dump(), select={"reporter": [FRANCE]}),
+    )
+
+    assert moved["frame_ref"] == _REPLAYED.model_dump()
+    assert len(scene.dataset.minted) == 1
+    ((given,),) = replays.minted
+    assert given is not None
+    assert given.frame.model_dump() == root["frame"]
 
 
 async def test_a_replay_a_conversation_starts_names_neither_its_caller_nor_its_turn(
