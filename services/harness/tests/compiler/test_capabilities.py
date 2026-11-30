@@ -43,10 +43,10 @@ async def _live_schemas() -> dict[str, ToolSchema]:
 
 
 async def test_every_pinned_hash_matches_the_live_schema() -> None:
-    # Failing here means a server changed a tool's arguments or its declared
-    # output. Re-read the schema, check the row's inputs still name the right
-    # arguments, and re-pin. A row pinning no output hash is compared on its
-    # input alone.
+    # Failing here means a server changed the structure of a tool's arguments
+    # or its declared output; a reworded description moves no hash
+    # (`compiler.surface.structural_schema`). A row pinning no output hash is
+    # compared on its input alone.
     live = await _live_schemas()
 
     stale = [
@@ -59,7 +59,13 @@ async def test_every_pinned_hash_matches_the_live_schema() -> None:
         if pinned is not None and pinned != served
     ]
 
-    assert stale == []
+    assert stale == [], (
+        "Re-read each tool's schema, check its row's inputs still name the right "
+        "arguments, and paste the served hash into `compiler/capabilities.py` (the "
+        "nine verbs share `_VERB_RESULT_HASH`). Then re-record the stored planner "
+        "runs that pin it: `PLANNER_EXPECTATIONS=write` on the failing "
+        "`tests/fixtures/planner_runs/` test files only."
+    )
 
 
 async def test_every_capability_names_a_tool_its_server_serves() -> None:

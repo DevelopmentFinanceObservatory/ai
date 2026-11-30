@@ -9,7 +9,8 @@ back to discovery when only a fresh discovery can change what a retry would
 get (a bare retry would just reproduce the same refusal), and stopped on
 otherwise.
 
-The mode decides the transient and refresh cases; the code decides the rest.
+The mode decides the transient and refresh cases; the code decides the rest,
+except for `OPERATOR_GATED_CODES`, which stop whatever mode they carry.
 Every code either server can answer with sits in exactly one of the five sets
 below, and `tests/executor/test_classify.py` reads both servers' enums, and
 every code the code registry (`dfo_spec_kit.registry`) maps to dfo-apis'
@@ -81,6 +82,13 @@ stop bucket by omission:
   read off the plan, but a side's unit and its trace are the frame's own, so
   the code is not compiler-provable. `over_ceiling` sits here as its default, but it is not
   uniform: see the `fix.ceiling_kind` carve-outs below.
+
+`OPERATOR_GATED_CODES` are `STOP_CODES` that only an operator's step clears.
+dfo-apis answers `recipe_not_migrated` as `retry_after_delay` with an hour's
+Retry-After, and only its `normalise-recipes` run settles the recipe, so no
+wait the executor may make gets past it. `classify_refusal` stops one before
+reading its mode. The same plan runs once the step is taken, so
+`executor.outcomes.stop_cause` calls the stop transient.
 
 `over_ceiling`'s own disposition depends on `fix.ceiling_kind`, which
 `classify_refusal` reads directly rather than through the code-only tables
@@ -293,8 +301,18 @@ STOP_CODES = frozenset(
         "rate_coverage_gap",
         "recipe_not_declared",
         "role_signature_incompatible",
+        # A derived root's stored recipe that dfo-apis' recipe migration has not
+        # settled. `recipe_frozen` is one its owner accepted as unsettleable, which
+        # no retry clears. `recipe_not_migrated` arrives as `retry_after_delay`, and
+        # `OPERATOR_GATED_CODES` stops it whatever that mode says.
+        "recipe_frozen",
+        "recipe_not_migrated",
     }
 )
+
+# The `STOP_CODES` only an operator's step clears, which `classify_refusal`
+# stops before it reads the refusal's mode.
+OPERATOR_GATED_CODES = frozenset({"recipe_not_migrated"})
 
 # How many times one call is attempted before its failure is final: a plan
 # step's in `executor.run`, and one call of `harness.mcp_client.McpExecutor`.
@@ -469,7 +487,10 @@ def parse_tool_failure(payload: Mapping[str, object]) -> ToolFailure:
 
 
 def classify_refusal(failure: ToolFailure) -> Disposition:
-    """Decide what a refusal's `retry_mode` and `code` call for."""
+    """Decide what a refusal's `retry_mode` and `code` call for. A code in
+    `OPERATOR_GATED_CODES` stops whatever its mode says."""
+    if failure.code in OPERATOR_GATED_CODES:
+        return Disposition.STOP
     if failure.retry_mode == "retry_after_delay":
         return Disposition.RETRY_LATER
     if failure.retry_mode == "refresh_then_retry":

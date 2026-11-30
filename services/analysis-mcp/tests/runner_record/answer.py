@@ -19,6 +19,9 @@ states no `columns`, such as a Spec root, takes the default enrichment the live
 root source gives the roles its frame holds, the place type for a frame of no flow
 role (`default_enrichment.with_default_enrichment`).
 
+A call whose recipe or frame the stores refuse (`analysis.AnalysisRecipeInvalid`,
+`analysis.AnalysisStoreDiverges`) answers 500 `internal_error`, as the door does.
+
 A GET reads what the calls stored, after every call is answered, as the door
 serving its path answers it: a derived frame's manifest and its Parquet file (`doors.derived`),
 a frame's recipe and the frame a replay key names (`doors.recipe`). A refusal
@@ -41,12 +44,13 @@ from urllib.parse import parse_qsl
 
 from datasets_api.analysis import (
     AnalysisPending,
+    AnalysisRecipeInvalid,
     AnalysisRequest,
+    AnalysisStoreDiverges,
     AnchorRequest,
     DatasetRoot,
     ResolvedRoot,
     SpecRoot,
-    recorded_dataset_root,
     run_analysis,
     run_anchor,
 )
@@ -79,7 +83,9 @@ from materialise.formats import read_canonical_frame
 from tests.datasets_api._analysis_doubles import FakeRootSource, Stores
 from tests.datasets_api._render_inputs import ENRICHMENT
 
-_DERIVED = re.compile(r"/api/datasets/derived/(ops_\w+)/(ocv_\w+)(/file)?")
+# The derived door's content version is a bare path segment, so it answers any
+# version, `ocv_` or not (`doors.derived.MANIFEST_PATH`).
+_DERIVED = re.compile(r"/api/datasets/derived/(ops_\w+)/(\w+)(/file)?")
 _RECIPE = re.compile(r"/api/datasets/frames/(ops_\w+)/(ocv_\w+)/recipe")
 _REPLAY = re.compile(r"/api/datasets/recipes/replays/(rpk_\w+)")
 _SITE = PublicSiteSettings(public_site_url="https://dfo.test")
@@ -151,11 +157,6 @@ class _RenderedRoots(FakeRootSource):
         frame = self.frames.get((root.spec_id, version)) if version is not None else None
         return () if frame is None else tuple(frame.table.column_names)
 
-    def dataset_root(self, record: Mapping[str, Any]) -> DatasetRoot:
-        """The dataset root a stored recipe's root `record` names, read with the
-        rendering its options state, as the live source reads it."""
-        return recorded_dataset_root(record)
-
     def read(self, root: ResolvedRoot) -> Frame:
         if isinstance(root.source, tuple):
             key = (root.dataset.spec_id, root.dataset.content_version, root.source)
@@ -221,16 +222,18 @@ def _read(entry: dict[str, Any], *, stores: Stores) -> dict[str, Any]:
         else:
             raise SystemExit(f"no door answers GET {path}")
     except Exception as exc:
-        spec = classify_datasets_refusal(exc)
-        if spec is None:
-            raise
-        problem = {
-            "code": spec.code,
-            "retryable": spec.retryable,
-            "detail": spec.detail or str(exc),
-        }
-        return {"status": spec.status, "body": problem, "retry_after": None}
+        return _problem(exc)
     return {"status": 200, "body": body, "retry_after": None}
+
+
+def _problem(exc: Exception) -> dict[str, Any]:
+    """The problem document a door answers `exc` with, at the status the code registry
+    maps; `exc` is raised again when no code maps it."""
+    spec = classify_datasets_refusal(exc)
+    if spec is None:
+        raise exc
+    problem = {"code": spec.code, "retryable": spec.retryable, "detail": spec.detail or str(exc)}
+    return {"status": spec.status, "body": problem, "retry_after": None}
 
 
 def _answer(entry: dict[str, Any], *, source: FakeRootSource, stores: Stores) -> dict[str, Any]:
@@ -257,6 +260,9 @@ def _answer(entry: dict[str, Any], *, source: FakeRootSource, stores: Stores) ->
         return _door_answer(_pending(pending))
     except _REFUSED as refused:
         return _door_answer(_refused(refused))
+    except (AnalysisRecipeInvalid, AnalysisStoreDiverges) as faulted:
+        # The door answers 500 `internal_error` when the store refuses what the run built.
+        return _problem(faulted)
     return {"status": 200, "body": answer, "retry_after": None}
 
 
