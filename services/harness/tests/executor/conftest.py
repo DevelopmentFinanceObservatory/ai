@@ -22,6 +22,7 @@ quotient_of -- for tests of a terminal frame that rests on more than one retriev
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -29,6 +30,7 @@ from typing import Any
 
 import httpx2
 import pytest
+import rfc8785
 from analysis_mcp.runner_client import refusal_for
 from analysis_mcp.server import mcp as analysis_mcp
 from analysis_mcp.tool_errors import to_tool_result
@@ -72,6 +74,7 @@ from planner.plan import (
     QuotientRequirement,
     RequirementSide,
     ShareOfRequirement,
+    plan_revision,
 )
 from planner.workflow import ResolvedEntity, SelectedSource, ToolId
 
@@ -271,6 +274,34 @@ async def real_schemas() -> list[ToolSchema]:
     return await McpSurface(
         sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
     ).list_tools()
+
+
+def with_raw_schema_pins(plan: Plan, schemas: Sequence[ToolSchema]) -> Plan:
+    """`plan` approved with each step pinning the SHA-256 of its tool's whole
+    schema as canonical JSON, prose included: the hash a plan compiled before
+    pins went structural carries."""
+
+    def raw(schema: Mapping[str, object]) -> str:
+        return hashlib.sha256(rfc8785.dumps(dict(schema))).hexdigest()
+
+    by_name = {schema.name: schema for schema in schemas}
+    assert plan.workflow is not None
+    steps = tuple(
+        step.model_copy(
+            update={
+                "input_schema_hash": raw(by_name[step.tool.name].parameters),
+                "output_schema_hash": (
+                    None
+                    if (output := by_name[step.tool.name].output_schema) is None
+                    else raw(output)
+                ),
+            }
+        )
+        for step in plan.workflow.steps
+    )
+    workflow = plan.workflow.model_copy(update={"steps": steps})
+    legacy = plan.model_copy(update={"workflow": workflow})
+    return legacy.model_copy(update={"approved_revision": plan_revision(legacy)})
 
 
 def with_frame_ref(result: dict[str, Any]) -> dict[str, Any]:
