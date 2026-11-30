@@ -26,7 +26,7 @@ whether a sum refuses. Every model ignores fields it does not read.
 from __future__ import annotations
 
 import logging
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from pydantic import (
     BaseModel,
@@ -36,6 +36,7 @@ from pydantic import (
     ValidationInfo,
     ValidatorFunctionWrapHandler,
     WrapValidator,
+    model_validator,
 )
 
 logger = logging.getLogger(__name__)
@@ -111,6 +112,18 @@ class StatedCall(BaseModel):
     verb: Literal["rank", "growth"]
     arguments: dict[str, JsonValue]
     code: str | None
+
+    @model_validator(mode="after")
+    def _rank_by_is_columns(self) -> Self:
+        """A stated `rank` names its columns, one string or a list of strings, whatever
+        the frame's roles say."""
+        rank_by = self.arguments.get("rank_by")
+        columns = [rank_by] if isinstance(rank_by, str) else rank_by
+        if self.verb == "rank" and not (
+            isinstance(columns, list) and all(isinstance(c, str) for c in columns)
+        ):
+            raise ValueError("rank_by is neither a string nor a list of strings")
+        return self
 
 
 def _each_call(

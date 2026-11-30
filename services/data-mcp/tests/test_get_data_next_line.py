@@ -717,6 +717,26 @@ async def test_a_fault_building_the_line_leaves_the_call_answering_without_it(
     assert len(warnings) == 1 and warnings[0].levelno == logging.WARNING
 
 
+async def test_a_fault_reading_the_jev_settings_leaves_the_call_answering_without_a_line(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    manifest = _EVERY_PARTY["kinds"]["manifest"]
+    plain = await _get_data(manifest, goal="top recipients")
+
+    def broken() -> None:
+        raise RuntimeError("settings")
+
+    monkeypatch.setattr(get_data_tool, "jev_settings", broken)
+    with caplog.at_level(logging.WARNING, logger=get_data_tool.logger.name):
+        faulted = await _get_data(manifest, goal="top recipients")
+
+    assert faulted.is_error is False
+    assert "Next:" not in text_of(faulted)
+    assert faulted.structured_content == plain.structured_content
+    warnings = [r for r in caplog.records if r.getMessage() == get_data_tool.NEXT_LINE_FAILED]
+    assert len(warnings) == 1
+
+
 async def test_a_digest_that_cannot_render_starts_no_line_and_logs_no_failure(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

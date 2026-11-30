@@ -433,34 +433,54 @@ def test_each_complete_call_renders_the_stated_arguments() -> None:
 
 
 @pytest.mark.parametrize(
-    ("calls", "copied"),
+    ("changes", "copied"),
     [
-        pytest.param([rank_call(DONORS), growth_call(DONORS)], ["rank", "growth"], id="both-run"),
         pytest.param(
-            [rank_call(DONORS), growth_call(DONORS, code="insufficient_overlap")],
+            {"calls": [rank_call(DONORS), growth_call(DONORS)]}, ["rank", "growth"], id="both-run"
+        ),
+        pytest.param(
+            {"calls": [rank_call(DONORS), growth_call(DONORS, code="insufficient_overlap")]},
             ["rank"],
             id="a-refused-growth-is-left-out",
         ),
         pytest.param(
-            [{"verb": "rank", "arguments": {"rank_by": 3}, "code": None}, growth_call(DONORS)],
+            {
+                "calls": [
+                    {"verb": "rank", "arguments": {"rank_by": 3}, "code": None},
+                    growth_call(DONORS),
+                ]
+            },
             ["growth"],
             id="an-entry-outside-the-contract-is-dropped",
         ),
         pytest.param(
-            [{"verb": "join", "arguments": {}, "code": None}, rank_call(DONORS)],
+            {
+                "roles": "outside-the-contract",
+                "calls": [
+                    {"verb": "rank", "arguments": {"rank_by": 3}, "code": None},
+                    growth_call(DONORS),
+                ],
+            },
+            ["growth"],
+            id="an-entry-outside-the-contract-is-dropped-whatever-the-roles-say",
+        ),
+        pytest.param(
+            {"calls": [{"verb": "join", "arguments": {}, "code": None}, rank_call(DONORS)]},
             ["rank"],
             id="an-unknown-verb-is-dropped",
         ),
-        pytest.param("not-a-list", [], id="calls-outside-the-contract"),
+        pytest.param({"calls": "not-a-list"}, [], id="calls-outside-the-contract"),
     ],
 )
 def test_only_stated_calls_that_run_are_copied(
-    calls: object, copied: list[str], caplog: pytest.LogCaptureFixture
+    changes: dict[str, object], copied: list[str], caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level(logging.WARNING, logger="common.move_facts"):
-        moves = valid_moves(flow(calls=calls))
+        moves = valid_moves(flow(**changes))
 
     assert [m.verb for m in moves if m.complete] == copied
+    # A dropped rank is not named either, so `rank` appears only as a complete call.
+    assert all(m.complete for m in moves if m.verb == "rank")
 
 
 def test_a_stated_rank_reads_json_scalar_arguments_and_prints_them_as_json() -> None:

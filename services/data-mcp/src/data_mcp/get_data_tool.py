@@ -1071,9 +1071,16 @@ async def _finish_mint_response(
     # starts no line; the render below refuses the call.
     line_follows = outcome.status == "registered"
     label_free: str | None = None
-    if line_follows and _asks_jev(goal):
-        with contextlib.suppress(ValueError):
-            label_free = render()
+    if line_follows:
+        try:
+            asks_jev = _asks_jev(goal)
+        except Exception as exc:
+            # Settings that cannot be read give no line, as `_start_next_line` would.
+            _log_next_line_failed(frame_ref, exc)
+            line_follows = asks_jev = False
+        if asks_jev:
+            with contextlib.suppress(ValueError):
+                label_free = render()
     start_line = functools.partial(
         _start_next_line, manifest=manifest, frame_ref=frame_ref, goal=goal, deadline=deadline
     )

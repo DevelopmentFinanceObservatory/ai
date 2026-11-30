@@ -789,16 +789,21 @@ async def test_jev_ranks_a_verbs_line_while_its_cell_labels_are_read(
     assert getattr(record, JSON_FIELDS)["tier"] == 2
 
 
-async def test_a_render_that_raises_cancels_the_pending_line_and_logs_it(
+@pytest.mark.parametrize("ends", ["render-raises", "cancelled-during-the-jev-wait"])
+async def test_a_call_that_ends_early_cancels_the_pending_line_and_logs_it(
+    ends: str,
     store: InMemoryMaterialisationStore,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The exchange starts before the label read and the render, so a render that
-    raises leaves a Jev exchange holding an in-flight slot unless the line ends."""
+    raises, or a cancellation while the line waits for Jev, leaves a Jev exchange
+    holding an in-flight slot unless the line ends."""
     _install(httpx2.Response(200, json=_recorded_ready()))
+    asked = asyncio.Event()
 
     async def jev(request: httpx2.Request) -> httpx2.Response:
+        asked.set()
         await asyncio.sleep(30)
         raise AssertionError("the exchange is cancelled before it answers")
 
@@ -808,7 +813,9 @@ async def test_a_render_that_raises_cancels_the_pending_line_and_logs_it(
         return jev_client
 
     async def labels(*args: Any, **kwargs: Any) -> Any:
-        return CellLabels({("stat_var_sector", "sector/x"): "Sector"})
+        if ends == "render-raises":
+            return CellLabels({("stat_var_sector", "sector/x"): "Sector"})
+        return NO_LABELS
 
     def unrenderable(*args: Any, **kwargs: Any) -> str:
         raise ValueError("render")
@@ -816,10 +823,21 @@ async def test_a_render_that_raises_cancels_the_pending_line_and_logs_it(
     monkeypatch.setattr(next_moves, "_shared_client", shared)
     monkeypatch.setattr(next_moves, "jev_settings", lambda: JevSettings(dfo_jev_api_key="k"))
     monkeypatch.setattr(tool_pipeline, "label_cells", labels)
-    monkeypatch.setattr(tool_pipeline, "render_summary_digest", unrenderable)
+    if ends == "render-raises":
+        monkeypatch.setattr(tool_pipeline, "render_summary_digest", unrenderable)
     with caplog.at_level(logging.INFO, logger=next_moves.logger.name):
-        with pytest.raises(ValueError, match="render"):
-            await verbs.aggregate(frame_ref=_FRAME, aggregation="sum", goal="total aid")
+        call = asyncio.ensure_future(
+            verbs.aggregate(frame_ref=_FRAME, aggregation="sum", goal="total aid")
+        )
+        if ends == "render-raises":
+            with pytest.raises(ValueError, match="render"):
+                await call
+        else:
+            await asyncio.wait_for(asked.wait(), timeout=5)
+            await asyncio.sleep(0.05)
+            call.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await call
         await asyncio.sleep(0.01)
 
     [record] = [r for r in caplog.records if r.getMessage() == next_moves.NEXT_LINE_LOG]

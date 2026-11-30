@@ -8,8 +8,10 @@ about which moves a frame admits or how each one is written.
 `common.move_facts.MoveFacts`) and returns the moves the verb layer would run on it, in
 the tier-one order: the complete calls, which are the `rank` and `growth` calls the
 engine checked and states with every argument, then the verbs offered by name in
-catalogue order (`aggregate`, `compare`, `growth`, `rank`, `share_of`, `filter`), then
-`write_component` by name. A move whose validity the facts cannot establish is left out.
+catalogue order (`aggregate`, `compare`, `share_of`, `filter`, with `rank` named only
+when a stated rank runs but cannot be completed), then `write_component` by name.
+`growth` appears only as complete calls. A move whose validity the facts cannot
+establish is left out.
 
 `tier_one_line(moves)` renders the line in the order given: every move up to the
 `MAX_CALLS`-th complete call in its own form, a call when complete and the bare verb
@@ -267,7 +269,8 @@ def _ranks_plural(
     call: StatedCall, roles: tuple[MoveRole, ...] | None, plural: Sequence[MoveRole]
 ) -> bool:
     """Whether the stated `rank` ranks a role holding more than one value, or any role
-    when the role counts are unknown. `rank_by` is one column or a list of them."""
+    when the role counts are unknown. `rank_by` is one column or a list of them
+    (`StatedCall` drops a rank whose `rank_by` is neither)."""
     if roles is None:
         return True
     rank_by = call.arguments.get("rank_by")
@@ -518,8 +521,9 @@ class PendingLine:
 
 
 def jev_request(moves: Sequence[Move], *, question: str, body: str) -> dict[str, object]:
-    """The Jev body: one noul question per move, the user's question and the digest
-    as state."""
+    """The Jev body: one noul question per verb, the user's question and the digest
+    as state. Several complete calls of one verb share one question and so one score,
+    and keep their tier-one order among themselves."""
     return {
         "model": JEV_MODEL,
         "state": {"user_question": question, "frame_digest": body},
