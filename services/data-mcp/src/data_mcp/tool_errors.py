@@ -966,8 +966,9 @@ class ToolRefusal:
         # that budget becomes an operation a repeat submit rejoins
         # (`datasets_api.operations.submit.submit_over_budget`). A repeat call is
         # therefore safe but may run the request again. `waits_out_sync_mint` is
-        # `CallBudget.waits_out_sync_mint`: when the call's mint cap is shorter than apis' own synchronous mint timeout, the mint
-        # ledger holds the mint until that timeout and `retry_after_s` is the time left.
+        # `CallBudget.waits_out_sync_mint`: when the call's mint cap is shorter than
+        # apis' own synchronous mint timeout, the mint ledger holds the mint until that
+        # timeout and `retry_after_s` is the time left.
         # apis' mint route materialises a repeat from the start, so a slow inline
         # mint runs out of time on every repeat, and the message names a narrower scope
         # as the way through.

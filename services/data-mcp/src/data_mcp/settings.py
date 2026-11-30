@@ -141,7 +141,8 @@ class Settings(FrameServiceSettings):
     otherwise refuses `service_unavailable`. The cap is per process, so a deployment of
     N harness instances holds at most N times the default of 2 outside mints. A
     deployment changes the cap with `EXTERNAL_MINT_CONCURRENCY`; 1 gives one mint per
-    process and refuses a second at once. Calls through the harness's own mount are
+    process: a second waits up to that same wait while the held POST is open, and
+    refuses once it is not. Calls through the harness's own mount are
     not counted.
 
     `search_sends_conversation_context` gates the parsed input's `user_message`

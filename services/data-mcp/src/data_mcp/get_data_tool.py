@@ -1169,7 +1169,7 @@ async def _post_mint(
     An outside call takes its slot in `_mint_ledger` first (`_admit_external_mint`),
     waiting for one when every slot is held, and registers its POST only once admitted,
     so no other call joins a POST that may never be sent. A POST of the same request
-    that opened during the wait is joined, and the slot given back.
+    that opens during the wait ends the wait, and the call joins it.
 
     Every POST is held open per process, in `_open_mint_posts`, from before it is
     sent until it ends, answered, failed or cancelled, and only that POST removes
@@ -1202,7 +1202,8 @@ async def _post_mint(
         return to_tool_result(held)
     ended: asyncio.Future[_MintOutcome | None] = asyncio.get_running_loop().create_future()
     _open_mint_posts[request_key] = ended
-    written = _WrittenOut(on_sent=on_sent)
+    _mint_ledger.wake_waiters()
+    written = _WrittenOut(on_sent=on_sent, held=held, clock=deadline.clock)
     outcome: _MintOutcome | None = None
     try:
         sent = await _send_mint(
@@ -1265,14 +1266,25 @@ async def _joined_outcome(
 class _WrittenOut:
     """Whether a mint POST's body has been written out to apis, the one fact that
     decides what an unanswered POST leaves behind (`_send_mint`). `mark` is the POST's
-    `on_sent`, and passes the event on to the caller's own `on_sent`."""
+    `on_sent`: it restamps the POST's ledger slot `held` to the moment apis got the
+    body (`MintLedger.written`) and passes the event on to the caller's own `on_sent`."""
 
-    def __init__(self, *, on_sent: Callable[[], None] | None) -> None:
+    def __init__(
+        self,
+        *,
+        on_sent: Callable[[], None] | None,
+        held: HeldMint | None,
+        clock: Callable[[], float],
+    ) -> None:
         self.sent = False
         self._on_sent = on_sent
+        self._held = held
+        self._clock = clock
 
     def mark(self) -> None:
         self.sent = True
+        if self._held is not None:
+            _mint_ledger.written(self._held, now=self._clock())
         if self._on_sent is not None:
             self._on_sent()
 
@@ -1314,6 +1326,7 @@ async def _admit_external_mint(
         limit=settings.external_mint_concurrency,
         wait_s=min(_MINT_SLOT_WAIT_S, timeout_s - budget.min_mint_timeout_s),
         clock=deadline.clock,
+        join_open=lambda: request_key in _open_mint_posts,
     )
 
 

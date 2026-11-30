@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import time
 
 import pytest
@@ -9,7 +10,7 @@ from data_mcp.tool_errors import ToolErrorCode, ToolRefusal
 
 async def _admit(
     ledger: MintLedger, key: str, *, now: float, limit: int = 1
-) -> HeldMint | ToolRefusal:
+) -> HeldMint | ToolRefusal | None:
     """`admit_within` at `now` with no wait: a slot if one is free, else the refusal."""
     return await ledger.admit_within(
         request_key=key,
@@ -60,7 +61,7 @@ async def test_an_unanswered_mint_holds_its_slot_past_dfo_apis_own_timeout() -> 
 
 async def _admit_within(
     ledger: MintLedger, key: str, *, now: float, wait_s: float
-) -> HeldMint | ToolRefusal:
+) -> HeldMint | ToolRefusal | None:
     async with asyncio.timeout(5.0):
         return await ledger.admit_within(
             request_key=key,
@@ -196,7 +197,7 @@ async def _monotonic_admit(
 
 def _monotonic_admit_within(
     ledger: MintLedger, key: str, *, limit: int, wait_s: float
-) -> asyncio.Task[HeldMint | ToolRefusal]:
+) -> asyncio.Task[HeldMint | ToolRefusal | None]:
     return asyncio.create_task(
         ledger.admit_within(
             request_key=key,
@@ -257,3 +258,48 @@ async def test_a_mint_queued_behind_another_waits_out_its_wait() -> None:
     assert refused.code is ToolErrorCode.SERVICE_UNAVAILABLE
     assert refused.fix == {"service": "dfo-apis", "limit": 1, "waiting_ahead": 1}
     ahead.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await ahead
+
+
+async def test_a_mint_holds_its_slot_for_the_window_from_the_moment_its_body_is_written() -> None:
+    """apis starts its mint timer when the body arrives, so a POST that waited 20 s
+    before its body went out keeps its slot until 20 s plus the window."""
+    ledger = MintLedger()
+    window_s = UPSTREAM_SYNC_MINT_TIMEOUT_S + MINT_LEDGER_MARGIN_S
+    held = await _admit(ledger, "a", now=0.0)
+    assert isinstance(held, HeldMint)
+    ledger.written(held, now=20.0)
+    ledger.post_ended(held)
+
+    still_held = await _admit(ledger, "b", now=window_s + 10.0)
+    freed = await _admit(ledger, "b", now=window_s + 20.0)
+
+    assert isinstance(still_held, ToolRefusal)
+    assert isinstance(freed, HeldMint)
+
+
+async def test_a_waiting_mint_stops_waiting_once_a_post_of_its_request_is_open() -> None:
+    """A call waiting for a slot ends its wait when a POST of the same request opens
+    and `wake_waiters` is called, returning `None` so its caller joins that POST."""
+    ledger = MintLedger()
+    assert isinstance(await _admit(ledger, "a", now=0.0), HeldMint)
+    open_posts: set[str] = set()
+
+    waiting = asyncio.create_task(
+        ledger.admit_within(
+            request_key="b",
+            spec_id="spec_" + "a" * 32,
+            answer_by=35.0,
+            limit=1,
+            wait_s=10.0,
+            clock=lambda: 1.0,
+            join_open=lambda: "b" in open_posts,
+        )
+    )
+    await asyncio.sleep(0.01)
+    open_posts.add("b")
+    ledger.wake_waiters()
+
+    async with asyncio.timeout(1.0):
+        assert await waiting is None

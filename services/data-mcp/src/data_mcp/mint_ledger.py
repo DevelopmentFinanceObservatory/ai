@@ -1,13 +1,15 @@
-"""The upstream mints this process holds an apis service mint slot for on behalf of outside callers.
+"""The upstream mints that run in apis on behalf of outside callers, and the slots they take.
 
 A `get_data` call under `EXTERNAL_CALL_BUDGET` gives its mint POST at most 32 s. apis
-runs a synchronous mint for up to `UPSTREAM_SYNC_MINT_TIMEOUT_S` whether or not its client
-is still waiting, and keeps working on it until the mint ends. A call can therefore give up on a mint that holds its slot for about 90 s more,
-and a caller that repeats the call every few seconds starts a new mint each time.
+runs a synchronous mint for up to `UPSTREAM_SYNC_MINT_TIMEOUT_S` whether or not its
+client is still waiting, and keeps working on it until the mint ends. A call can
+therefore give up on a mint that apis keeps running for about 90 s more, and a caller
+that repeats the call every few seconds starts a new mint each time.
 
 `MintLedger` holds one `HeldMint` per mint POST, from the call's admission until apis
 answers it, or until `UPSTREAM_SYNC_MINT_TIMEOUT_S` plus `MINT_LEDGER_MARGIN_S` after
-admission when the POST was sent and no answer came. The margin covers the rendering and
+the POST's body was written out (`written`) when no answer came. apis starts that timer
+on the body, so a POST written late holds its slot late. The margin covers the rendering and
 store writes apis does after the fetch its own timeout bounds, which can run a few seconds
 past it. A POST that failed before its body was written out reached nothing upstream, so
 its slot is released at once (`release`). It refuses a mint whose request matches one it
@@ -53,7 +55,9 @@ class HeldMint:
     """One mint POST the ledger holds a slot for, in seconds on the call deadline's clock.
 
     `answer_by` is the latest the POST can still be waiting for its answer, the end of
-    the deadline it was sent under. `expires_at` is when apis has stopped running it.
+    the deadline it was sent under. `expires_at` is when apis has stopped running it:
+    its window from admission until the body is written out, then from that moment
+    (`MintLedger.written`), which is when apis' timer starts.
     `post_ended` is set when the POST ended without an answer (`MintLedger.post_ended`).
     """
 
@@ -102,6 +106,20 @@ class MintLedger:
             self._held.remove(mint)
         self._wake_all()
 
+    def written(self, mint: HeldMint, *, now: float) -> None:
+        """Restamp `mint` to `now`, when its POST's body was written out: apis' timer for
+        the mint starts there, not at admission. A mint already freed is left alone."""
+        if mint not in self._held:
+            return
+        mint.started_at = now
+        mint.expires_at = now + UPSTREAM_SYNC_MINT_TIMEOUT_S + MINT_LEDGER_MARGIN_S
+        self._wake_all()
+
+    def wake_waiters(self) -> None:
+        """Wake every call waiting in `admit_within` to look again, after the caller
+        changed what its `join_open` predicate reads."""
+        self._wake_all()
+
     def post_ended(self, mint: HeldMint) -> None:
         """Mark that `mint`'s POST was sent and ended without apis' answer: a read
         timeout, a broken connection or a call cancelled while it waited. apis may still
@@ -122,7 +140,8 @@ class MintLedger:
         limit: int,
         wait_s: float,
         clock: Callable[[], float],
-    ) -> HeldMint | ToolRefusal:
+        join_open: Callable[[], bool] = lambda: False,
+    ) -> HeldMint | ToolRefusal | None:
         """Hold a slot for a mint POST about to be sent, waiting up to `wait_s` for one
         when `limit` mints are held.
 
@@ -133,6 +152,10 @@ class MintLedger:
         ahead of it, so freed slots go to waiting calls in the order they came. Otherwise
         it sleeps until its own wait ends, the soonest held window ends, or a slot is
         released, a POST ends unanswered or a call leaves the queue, and looks again.
+
+        `join_open` says whether a POST of the same request is now open elsewhere. A
+        waiting call that finds it true stops waiting and returns `None`, leaving the
+        caller to join that POST; `wake_waiters` ends the sleep of the calls waiting.
 
         The call refuses `mint_slots_full` when its wait has ended, or at once when
         every slot is held and none can free before the wait ends: no held POST is open
@@ -148,6 +171,8 @@ class MintLedger:
         self._queue.append(woken)
         try:
             while True:
+                if join_open():
+                    return None
                 now = clock()
                 self._prune(now)
                 refused = self._still_running(request_key, spec_id=spec_id, now=now)

@@ -3705,8 +3705,8 @@ async def test_an_external_mint_post_gets_the_32s_before_the_reserve_and_promise
     async def handler(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/api/datasets"
         mint_read_timeouts.append(request.extensions["timeout"]["read"])
-        clock.now += 32.0
         await _body_written(request)
+        clock.now += 32.0
         raise httpx2.ReadTimeout("no answer", request=request)
 
     with use_call_budget(EXTERNAL_CALL_BUDGET):
@@ -3731,8 +3731,8 @@ def _mint_never_answers(clock: _FakeClock, posted: list[str]) -> Handler:
     async def handler(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/api/datasets"
         posted.append(json.loads(request.content)["input"]["spec_id"])
-        clock.now += 35.0
         await _body_written(request)
+        clock.now += 35.0
         raise httpx2.ReadTimeout("no answer", request=request)
 
     return handler
@@ -3820,8 +3820,8 @@ async def test_a_direct_call_is_neither_limited_nor_counted_by_the_mint_ledger(
         spec_id = json.loads(request.content)["input"]["spec_id"]
         posted.append(spec_id)
         if next(answers) == "none":
-            clock.now += 35.0
             await _body_written(request)
+            clock.now += 35.0
             raise httpx2.ReadTimeout("no answer", request=request)
         return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
 
@@ -4041,6 +4041,63 @@ async def test_a_mint_post_cancelled_frees_its_slot_only_when_nothing_was_sent(
 
     held = get_data_tool._mint_ledger._held
     assert [mint.post_ended for mint in held] == ([True] if sent else [])
+
+
+async def test_a_call_waiting_for_a_slot_joins_a_post_of_its_request_that_opens_meanwhile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An outside call waits for a slot behind a held mint while a direct call, which
+    takes no slot, opens a POST of the same request. The waiting call joins it at once
+    and takes its answer, well inside its wait, and apis gets one POST of the request."""
+    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
+    holder_body = {"input": {"kind": "spec_id", "spec_id": "spec_" + "a" * 32}}
+    wanted_body = {"input": {"kind": "spec_id", "spec_id": "spec_" + "b" * 32}}
+    holder_posted, wanted_posted = asyncio.Event(), asyncio.Event()
+    release_holder, answer_wanted = asyncio.Event(), asyncio.Event()
+    posted: list[str] = []
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        await _body_written(request)
+        spec_id = json.loads(request.content)["input"]["spec_id"]
+        posted.append(spec_id)
+        if spec_id == holder_body["input"]["spec_id"]:
+            holder_posted.set()
+            await release_holder.wait()
+        else:
+            wanted_posted.set()
+            await answer_wanted.wait()
+        return httpx2.Response(200, json={})
+
+    def post(upstream: UpstreamClient, body: dict[str, Any]) -> asyncio.Task[Any]:
+        return asyncio.create_task(
+            get_data_tool._post_mint(
+                upstream,
+                body,
+                spec_id=body["input"]["spec_id"],
+                settings=Settings(),
+                deadline=CallDeadline.after(120.0),
+            )
+        )
+
+    async with _client(handler) as upstream:
+        async with asyncio.timeout(4.0):
+            with use_call_budget(EXTERNAL_CALL_BUDGET):
+                holding = post(upstream, holder_body)
+                await holder_posted.wait()
+                waiting = post(upstream, wanted_body)
+                await asyncio.sleep(0.05)
+            direct = post(upstream, wanted_body)
+            await wanted_posted.wait()
+            await asyncio.sleep(0.05)
+            answer_wanted.set()
+            joined = await asyncio.wait_for(waiting, timeout=1.0)
+            release_holder.set()
+            results = await asyncio.gather(holding, direct)
+
+    assert isinstance(joined, httpx2.Response)
+    assert all(isinstance(result, httpx2.Response) for result in results)
+    assert posted == [holder_body["input"]["spec_id"], wanted_body["input"]["spec_id"]]
+    assert get_data_tool._mint_ledger._held == []
 
 
 async def test_a_slot_won_too_late_to_mint_is_given_back(
