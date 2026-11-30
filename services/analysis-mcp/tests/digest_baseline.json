@@ -149,6 +149,178 @@
       "digest_chars": 600
     },
     {
+      "id": "vector_aggregate_by_reporter",
+      "digest_chars": 1220
+    },
+    {
+      "id": "vector_aggregate_by_year",
+      "digest_chars": 1241
+    },
+    {
+      "id": "vector_aggregate_daily",
+      "digest_chars": 563
+    },
+    {
+      "id": "vector_aggregate_over_budget",
+      "digest_chars": 289
+    },
+    {
+      "id": "vector_aggregate_ties",
+      "digest_chars": 1189
+    },
+    {
+      "id": "vector_compare",
+      "digest_chars": 1376
+    },
+    {
+      "id": "vector_compare_daily",
+      "digest_chars": 1423
+    },
+    {
+      "id": "vector_compare_stat_var_changes",
+      "digest_chars": 1111
+    },
+    {
+      "id": "vector_filter",
+      "digest_chars": 2933
+    },
+    {
+      "id": "vector_growth",
+      "digest_chars": 1622
+    },
+    {
+      "id": "vector_growth_annual",
+      "digest_chars": 610
+    },
+    {
+      "id": "vector_join",
+      "digest_chars": 1703
+    },
+    {
+      "id": "vector_join_ties",
+      "digest_chars": 1697
+    },
+    {
+      "id": "vector_paired_compare_crossed_stat_vars",
+      "digest_chars": 912
+    },
+    {
+      "id": "vector_paired_compare_same_stat_vars",
+      "digest_chars": 1517
+    },
+    {
+      "id": "vector_paired_compare_unmatched",
+      "digest_chars": 2067
+    },
+    {
+      "id": "vector_paired_compare_wide",
+      "digest_chars": 1389
+    },
+    {
+      "id": "vector_paired_sum_of_some_stat_vars",
+      "digest_chars": 925
+    },
+    {
+      "id": "vector_paired_sum_of_unmatched",
+      "digest_chars": 2100
+    },
+    {
+      "id": "vector_quotient_of_keyed",
+      "digest_chars": 2670
+    },
+    {
+      "id": "vector_quotient_of_keyed_daily",
+      "digest_chars": 1857
+    },
+    {
+      "id": "vector_quotient_of_unkeyed",
+      "digest_chars": 1208
+    },
+    {
+      "id": "vector_rank",
+      "digest_chars": 1451
+    },
+    {
+      "id": "vector_rank_daily_window",
+      "digest_chars": 581
+    },
+    {
+      "id": "vector_rank_limit",
+      "digest_chars": 1770
+    },
+    {
+      "id": "vector_rank_partitioned_deep",
+      "digest_chars": 1740
+    },
+    {
+      "id": "vector_rank_partitioned_many",
+      "digest_chars": 2938
+    },
+    {
+      "id": "vector_rank_partitioned_per_period",
+      "digest_chars": 2930
+    },
+    {
+      "id": "vector_rank_partitioned_per_period_monthly",
+      "digest_chars": 2020
+    },
+    {
+      "id": "vector_rank_party_totals",
+      "digest_chars": 736
+    },
+    {
+      "id": "vector_rank_party_totals_long_keys",
+      "digest_chars": 412
+    },
+    {
+      "id": "vector_rank_per_period",
+      "digest_chars": 1965
+    },
+    {
+      "id": "vector_rank_per_period_daily",
+      "digest_chars": 1566
+    },
+    {
+      "id": "vector_rank_private",
+      "digest_chars": 1786
+    },
+    {
+      "id": "vector_rank_private_partitioned",
+      "digest_chars": 3635
+    },
+    {
+      "id": "vector_share_of_keyed",
+      "digest_chars": 3579
+    },
+    {
+      "id": "vector_share_of_keyed_monthly",
+      "digest_chars": 1215
+    },
+    {
+      "id": "vector_share_of_keyed_review",
+      "digest_chars": 3220
+    },
+    {
+      "id": "vector_share_of_keyed_ties",
+      "digest_chars": 2863
+    },
+    {
+      "id": "vector_share_of_unkeyed",
+      "digest_chars": 1366
+    },
+    {
+      "id": "vector_sum_of",
+      "digest_chars": 3827
+    },
+    {
+      "id": "vector_sum_of_monthly",
+      "digest_chars": 3912
+    },
+    {
+      "id": "vector_sum_of_two_donors",
+      "digest_chars": 774
+    },
+    {
       "id": "wide_band_100000_groups",
       "digest_chars": 1217
     },

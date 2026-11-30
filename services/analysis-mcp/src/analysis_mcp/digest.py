@@ -28,11 +28,15 @@ grain), which says nothing about what the caller wants, so those show the
 entries of largest magnitude, as the shared rule picks them.
 Each renderer's `_truncation_note` call names which rule it used. A list with
 one entry per period shows its first and its latest periods, and a digest
-names the periods it leaves out by their count.
+names the periods it leaves out by their count. A list of lists (a keyed
+`share_of`, a `rank` per period) shows one heading per outer entry with its
+count and endpoints, and its inner lines share one allowance of `LIST_CAP`
+lines. A digest still past `DIGEST_MAX_CHARS` renders as its header.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextvars import ContextVar
 from typing import Any, Literal
@@ -92,6 +96,19 @@ from analysis_mcp.units import unit_name
 FRAME_REFERENCE_PREFIX = "frame reference: spec_id="
 EXECUTION_IDENTITY_PREFIX = "execution_identity: "
 
+logger = logging.getLogger(__name__)
+
+# The most characters a verb digest renders before it falls back to its header
+# (`_render_summary_digest`), counted before the preface sentences and the `Next:` line
+# a caller adds. Rendered with every breakdown cell labelled at `MAX_LABEL_CHARS` (200),
+# the largest digest of every spec-kit `analysis-summary` vector, every recorded bounded
+# summary and every recorded runner reply in analysis-mcp's and the harness's
+# `runner_replies.json`, in its normal, omitted and minimal forms, is 48,196 characters:
+# a recorded `filter` reply of 20 rows whose many key cells each carry a label. Rounded
+# up, 50,000. The two-level lists stay far below it: the largest keyed `share_of` is
+# 11,819 and the largest per-period `rank` 11,994 characters.
+DIGEST_MAX_CHARS = 50_000
+
 
 def _format_number(value: float) -> str:
     """Exact, minimal, reproducible: `repr`'s own round-trip string, with a
@@ -131,6 +148,10 @@ def _unit_text(unit: UnitCell | None) -> str:
 _cell_label: ContextVar[Callable[[str, str], str | None]] = ContextVar(
     "cell_label", default=NO_LABELS.label
 )
+
+# The cells `digest_cells` has seen the digest name while it renders, emptied when the
+# digest falls back to its header (`_render_summary_digest`).
+_named_cells: ContextVar[list[Cell] | None] = ContextVar("named_cells", default=None)
 
 _TRUNCATED = "...(truncated)"
 
@@ -360,13 +381,25 @@ def _exclusion_entities_text(group: Sequence[Exclusion]) -> str | None:
     )
 
 
-def _exclusions_block(exclusions: Sequence[Exclusion]) -> str | None:
+def _exclusions_block(
+    exclusions: Sequence[Exclusion] | None,
+    exclusion_counts: Sequence[ExclusionCount] | None = None,
+) -> str | None:
     """One line per (reason, side) pair: the total row count dropped for
     that reason on that side, summed across every narrowing step that
     raised it, plus up to `_EXCLUSION_ENTITY_NAME_CAP` of the entities
-    affected, keyed by role column. `None` when `exclusions` is empty, or
-    when every exclusion's own reason is in `_DIGEST_HIDDEN_EXCLUSION_REASONS`.
+    affected, keyed by role column. When `exclusions` is `None`, as a minimal
+    header states them, the lines are `exclusion_counts`' rows per reason and
+    side, naming no entity. `None` when there is no line to show: no exclusion,
+    or every one's reason in `_DIGEST_HIDDEN_EXCLUSION_REASONS`.
     """
+    if exclusions is None:
+        lines = [
+            f"  {_exclusion_group_label(entry.reason, entry.side)}: {entry.rows} row(s)"
+            for entry in exclusion_counts or ()
+            if entry.reason not in _DIGEST_HIDDEN_EXCLUSION_REASONS
+        ]
+        return "\n".join(["exclusions:", *lines]) if lines else None
     shown = [
         exclusion
         for exclusion in exclusions
@@ -464,13 +497,19 @@ def _rank_time_line(
     return text + _absent_clause(time)
 
 
-def _artifact_sections(*, exclusions: Sequence[Exclusion], time_line: str | None) -> list[str]:
+def _artifact_sections(
+    *,
+    exclusions: Sequence[Exclusion] | None,
+    exclusion_counts: Sequence[ExclusionCount] | None = None,
+    time_line: str | None,
+) -> list[str]:
     """The `exclusions:`/`time:` sections every renderer appends after its
-    own `warnings:` block and before `_derived_note`, in that order.
-    `time_line` is pre-rendered by the caller: `_time_line`, or
-    `_rank_time_line` for rank."""
+    own `warnings:` block and before `_derived_note`, in that order. The
+    exclusions are `exclusion_counts` when `exclusions` is `None`
+    (`_exclusions_block`). `time_line` is pre-rendered by the caller:
+    `_time_line`, or `_rank_time_line` for rank."""
     sections: list[str] = []
-    exclusions_block = _exclusions_block(exclusions)
+    exclusions_block = _exclusions_block(exclusions, exclusion_counts)
     if exclusions_block is not None:
         sections.append(exclusions_block)
     if time_line is not None:
@@ -1142,7 +1181,9 @@ def _rank_blocks(
     """Every shown block of `result`, each beside its shown ranks
     (`summary.ranks_by_block`): one ranking, or one per period, each capped and
     truncation-noted alike, under its period's heading. Ranked per period over more
-    periods than the summary shows, a last line counts the periods left out."""
+    periods than the summary shows, a last line counts the periods left out. Ranks per
+    period of more than `LIST_CAP` shown lines show the latest period's alone, the
+    others by their headings (`_latest_rank_block`)."""
     if not result.per_period:
         block, ranks = blocks[0]
         return _rank_block(ranks, block, private=private, partition_by=partition_by)
@@ -1150,11 +1191,15 @@ def _rank_blocks(
         # A limit that keeps no rank leaves no period to head: the count line a
         # ranking overall of no ranks renders.
         return "0 ranked entit(y/ies):"
+    shown_blocks = result.rank_blocks
+    if len(result.entity_ranks.shown) > LIST_CAP:
+        return _latest_rank_block(
+            blocks, shown_blocks.count, private=private, partition_by=partition_by
+        )
     texts = []
     for block, ranks in blocks:
         text = _rank_block(ranks, block, private=private, partition_by=partition_by)
         texts.append(f"{block.time_period}:\n  " + text.replace("\n", "\n  "))
-    shown_blocks = result.rank_blocks
     if not shown_blocks.complete:
         texts.append(
             f"... {shown_blocks.count - len(shown_blocks.shown):,} more periods not shown "
@@ -1162,6 +1207,40 @@ def _rank_blocks(
             "period's ranks"
         )
     return "\n".join(texts)
+
+
+def _rank_block_heading(block: RankBlock) -> str:
+    """A per-period block's headings with no rank lines under them: its period, and
+    its count line as a block shown in full opens with it."""
+    partitions = f" in {block.partition_count} partition(s)" if block.partitions else ""
+    return f"{block.time_period}:\n  {block.count} ranked entit(y/ies){partitions}:"
+
+
+def _latest_rank_block(
+    blocks: BlockRanks,
+    period_count: int,
+    *,
+    private: frozenset[tuple[str, str]],
+    partition_by: Sequence[str],
+) -> str:
+    """Ranks per period showing more than the `LIST_CAP` lines a digest shows: a heading
+    with its counts for each earlier period, the first and the latest up to `LIST_CAP`
+    periods in all, then the latest period's block in full, and the count of the
+    periods left out of both."""
+    *earlier, (latest, latest_ranks) = blocks
+    if len(earlier) > LIST_CAP - 1:
+        earlier = [earlier[0], *earlier[len(earlier) - (LIST_CAP - 2) :]]
+    lines = [_rank_block_heading(block) for block, _ in earlier]
+    text = _rank_block(latest_ranks, latest, private=private, partition_by=partition_by)
+    lines.append(f"{latest.time_period}:\n  " + text.replace("\n", "\n  "))
+    lines.append("... ranks shown for the latest period only; the frame holds every period's ranks")
+    left_out = period_count - len(earlier) - 1
+    if left_out:
+        lines.append(
+            f"... {left_out:,} more periods not shown (kept the first and the latest "
+            f"{len(earlier)}); the frame holds every period's ranks"
+        )
+    return "\n".join(lines)
 
 
 def render_rank_digest(
@@ -1194,7 +1273,7 @@ def render_rank_digest(
         ValueError: `result`'s blocks do not fit a call ranked within `partition_by`.
     """
     blocks = ranks_by_block(result)
-    check_rank_blocks(blocks, partition_by=partition_by, list_cap=result.caps.list_cap)
+    check_rank_blocks(blocks, partition_by=partition_by)
     reduction_text = result.aggregation if result.aggregation is not None else "(raw value)"
     if result.window_start is None:
         window_text = "(no window)"
@@ -1302,6 +1381,25 @@ def _key_share_block(
     return "\n".join([heading, *lines, note])
 
 
+def _key_share_heading(
+    key: tuple[tuple[str, str], ...], shares: Sequence[PeriodShare], *, count: int
+) -> str:
+    """One key's heading with no period lines: its share count and its first, largest
+    and latest share, or its one share. The summary keeps a key's largest share among
+    those it shows, so `max` over them is the key's largest."""
+    key_text = _key_text(key)
+    if count == 1:
+        return f"{key_text} [1 period(s)], {_first_latest_text(shares[0], shares[0], count=1)}"
+    # `max` keeps the earliest of equal shares, as the summary's rule picks it.
+    largest = max(shares, key=lambda share: abs(share.percent))
+    return (
+        f"{key_text} [{count:,} period(s)], "
+        f"first {shares[0].time_period}: {_percent_text(shares[0])}; "
+        f"largest {largest.time_period}: {_percent_text(largest)}; "
+        f"latest {shares[-1].time_period}: {_percent_text(shares[-1])}"
+    )
+
+
 def render_share_of_digest(
     *,
     result: ShareOfFacts,
@@ -1325,7 +1423,10 @@ def render_share_of_digest(
     by period, in the order `run_share_of` built it (sorted keys, sorted
     periods within each), so grouping here needs no re-sort. The keys shown
     are those whose own largest-magnitude share is largest, the same
-    selection rule every other renderer's own grouped list uses.
+    selection rule every other renderer's own grouped list uses. A keyed
+    call of more than `LIST_CAP` (key, period) pairs prints each key's
+    heading alone, with its share count and its first, largest and latest
+    share, and no period lines.
     """
     unit_text = _unit_text(PERCENT_UNIT)
     shares = result.period_shares
@@ -1340,9 +1441,22 @@ def render_share_of_digest(
             f"share_of: {result.key_count} key(s), {shares.count} matched "
             f"(key, period) pair(s), in per cent ({unit_text})"
         )
-        shares_block = "\n\n".join(
-            _key_share_block(key, held, count=counts[key]) for key, held in grouped.items()
-        )
+        if shares.count <= LIST_CAP:
+            shares_block = "\n\n".join(
+                _key_share_block(key, held, count=counts[key]) for key, held in grouped.items()
+            )
+        else:
+            shares_block = "\n".join(
+                [
+                    *(
+                        _key_share_heading(key, held, count=counts[key])
+                        for key, held in grouped.items()
+                    ),
+                    f"  ... no period lines: the {shares.count:,} (key, period) pairs are more "
+                    f"than the {LIST_CAP} lines a digest shows; the frame holds every period's "
+                    "shares",
+                ]
+            )
         shares_block += _truncation_note(
             list(grouped), result.key_count, selection=_MAGNITUDE_SELECTION
         )
@@ -1945,9 +2059,11 @@ def digest_cells(summary: VerbSummary, *, heading: str | None = None) -> tuple[s
         named.append((column, value))
 
     token = _cell_label.set(record)
+    named_token = _named_cells.set(named)
     try:
         return _render_summary_digest(summary, heading=heading), named
     finally:
+        _named_cells.reset(named_token)
         _cell_label.reset(token)
 
 
@@ -1969,19 +2085,20 @@ def render_summary_digest(
         _cell_label.reset(token)
 
 
+def render_full_summary_digest(
+    summary: VerbSummary, *, heading: str | None = None, labels: CellLabels = NO_LABELS
+) -> str:
+    """`render_summary_digest` of `summary` before its `DIGEST_MAX_CHARS` backstop: the
+    text the budget gate (`tests/test_digest_budget.py`) measures."""
+    token = _cell_label.set(labels.label)
+    try:
+        return _render_verb_digest(summary, heading=heading)
+    finally:
+        _cell_label.reset(token)
+
+
 # The line a digest states in place of a result past the summary's byte ceiling.
 DETAIL_OMITTED_LINE = "the result's detail is too large to state; read the frame"
-
-
-def _exclusion_counts_block(exclusion_counts: Sequence[ExclusionCount]) -> str | None:
-    """The rows a minimal header states left out, one line per reason and side, as
-    `_exclusions_block` counts them, or `None` when it states none to show."""
-    lines = [
-        f"  {_exclusion_group_label(entry.reason, entry.side)}: {entry.rows} row(s)"
-        for entry in exclusion_counts
-        if entry.reason not in _DIGEST_HIDDEN_EXCLUSION_REASONS
-    ]
-    return "\n".join(["exclusions:", *lines]) if lines else None
 
 
 def _unstated_line(summary: VerbSummary) -> str | None:
@@ -2030,12 +2147,12 @@ def render_header_digest(summary: VerbSummary) -> str:
         if total > len(shown):
             warnings.append(f"  ... {total} warnings in all")
         sections.append("\n".join(warnings))
-    if summary.exclusions is None and summary.exclusion_counts is not None:
-        exclusions = _exclusion_counts_block(summary.exclusion_counts)
-        if exclusions is not None:
-            sections.append(exclusions)
     sections.extend(
-        _artifact_sections(exclusions=summary.exclusions or (), time_line=_time_line(summary.time))
+        _artifact_sections(
+            exclusions=summary.exclusions,
+            exclusion_counts=summary.exclusion_counts,
+            time_line=_time_line(summary.time),
+        )
     )
     derived_note = _derived_note(summary.derived)
     if derived_note is not None:
@@ -2054,6 +2171,27 @@ def render_header_digest(summary: VerbSummary) -> str:
 
 
 def _render_summary_digest(summary: VerbSummary, *, heading: str | None) -> str:
+    """`summary`'s verb digest, or past `DIGEST_MAX_CHARS` its header digest
+    (`render_header_digest`), which keeps the counts, the line pointing to the frame
+    and the identity, logged as an error. The cells the verb digest named are
+    forgotten (`_named_cells`), since the header digest shows none of them."""
+    digest = _render_verb_digest(summary, heading=heading)
+    if len(digest) <= DIGEST_MAX_CHARS:
+        return digest
+    logger.error(
+        "%s digest of %d characters exceeds DIGEST_MAX_CHARS (%d); rendered its header",
+        summary.verb,
+        len(digest),
+        DIGEST_MAX_CHARS,
+        extra={"spec_id": summary.spec_id, "digest_chars": len(digest)},
+    )
+    named = _named_cells.get()
+    if named is not None:
+        named.clear()
+    return _with_added(summary, render_header_digest(summary))
+
+
+def _render_verb_digest(summary: VerbSummary, *, heading: str | None) -> str:
     parameters = summary.parameters
     result = summary.result
     render: Callable[..., str]

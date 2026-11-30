@@ -7,13 +7,14 @@ digest shapes (one tool per verb, no status discriminator) actually need.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from analysis_mcp.digest import (
     render_aggregate_digest,
     render_compare_digest,
     render_filter_digest,
+    render_full_summary_digest,
     render_growth_digest,
     render_join_digest,
     render_paired_digest,
@@ -44,8 +45,11 @@ from analysis_mcp.summary import (
     SumOfFacts,
     VerbSummary,
 )
+from common.breakdown_labels import CellLabels
+from common.echoed_text import MAX_LABEL_CHARS
 from dfo_analysis_engine.artifact import Exclusion
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
+from dfo_client_contract import rule
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
 from digest_facts import facts
@@ -843,3 +847,38 @@ FRAME_PAIR_CASES: tuple[CorpusCase, ...] = (
 FRAME_PAIRS: tuple[FramePair, ...] = (
     FramePair(lean_id="frame_pair_lean", fat_id="frame_pair_fat"),
 )
+
+
+# spec-kit's analysis-summary vectors -----------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class VectorCorpusCase:
+    """The bounded summary of one vector of spec-kit's `analysis-summary` rule, rendered
+    before the `DIGEST_MAX_CHARS` backstop, so the budget gate measures what the
+    renderers build from the largest summaries the contract allows."""
+
+    id: str
+    bounded: Mapping
+    render: Callable[..., str] = field(default=render_full_summary_digest)
+
+    @property
+    def kwargs(self) -> dict:
+        return {"summary": VerbSummary.parse(self.bounded)}
+
+
+VECTOR_CASES: tuple[VectorCorpusCase, ...] = tuple(
+    VectorCorpusCase(id="vector_" + vector["name"].replace("-", "_"), bounded=vector["bounded"])
+    for vector in rule("analysis-summary")["vectors"]
+)
+
+
+class _LongestLabels(dict):
+    """Every cell's label, `MAX_LABEL_CHARS` characters long."""
+
+    def get(self, key: object, default: object = None) -> str:
+        return "L" * MAX_LABEL_CHARS
+
+
+# Every breakdown cell labelled at the longest a label can be shown.
+LONGEST_LABELS = CellLabels(labels=_LongestLabels())

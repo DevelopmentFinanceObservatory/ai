@@ -1,8 +1,8 @@
 """Every verb's digest, `digest_cells` and `verb_result()` over summaries whose lists
 pass `LIST_CAP`.
 
-`fixtures/bounded_summaries.json` holds full summaries, each a `VerbCall.summary` a
-dfo-apis that stated summaries whole computed (`runner_record/bounded_summaries.py`
+`fixtures/bounded_summaries.json` holds full summaries, each a call's summary as a
+dfo-apis that stated summaries whole computed it (`runner_record/bounded_summaries.py`
 names the cases and records them). The paired cases are full summaries of paired
 `compare` and `sum_of` calls over `paired_frames`' frames, from the engine
 analysis-mcp pins (`paired_frames.paired_bodies`, `paired_frames.donor_bodies`): 40
@@ -44,6 +44,7 @@ from dfo_client_contract.analysis_summary import (
     bound_summary,
 )
 from digest_facts import facts
+from engine_summaries import served_summary
 from paired_frames import MANY, WIDE, donor_bodies, paired_bodies
 from pydantic import ValidationError
 from runner_record.bounded_summaries import CASES, call
@@ -138,7 +139,7 @@ def _request_bodies(name: str) -> tuple[dict[str, Any], dict[str, Any]]:
     if name in _PAIRED_CASES:
         return _paired_bodies(name)
     verb, case = CASES[name]
-    produced = call(verb, *case()).summary
+    produced = served_summary(call(verb, *case()))
     recorded = _RECORDED_FULL[name]
     header = {
         member: value
@@ -264,6 +265,7 @@ def _stamped(name: str, **result: object) -> dict[str, Any]:
         ("paired_sum_of_unmatched", {"member_count": 3}),
         ("paired_sum_of_unmatched", {"left_unmatched_key_count": 2}),
         ("paired_sum_of_unmatched", {"right_unmatched_key_count": None}),
+        ("filter", {"kept_rows": 3}),
     ],
 )
 def test_a_stamped_summary_missing_or_understating_a_count_is_refused(
@@ -312,6 +314,18 @@ def test_rank_blocks_must_fit_the_calls_partitions() -> None:
         {"key": [["reporter", "dcid:R00"]], "count": 1}
     ]
     _refused(plain)
+    # 40 shown partitions, 20 of them showing no rank: past the partition cap.
+    widened = _stamped("rank_partitioned_many")
+    (block,) = widened["bounded"]["rank_blocks"]
+    named = block["omitted_partitions"]
+    unnamed = block["omitted_partition_count"] - len(named)
+    block["partitions"] = [*block["partitions"], *named]
+    block["omitted_partitions"] = [
+        {"key": [["destination", f"dcid:D{index:02d}"]], "count": 3}
+        for index in range(block["partition_count"] - unnamed, block["partition_count"])
+    ]
+    block["omitted_partition_count"] = unnamed
+    _refused(widened)
 
 
 # Of each list a reduction cuts, a field no cut reads.
