@@ -1,7 +1,7 @@
 {
   "recorded_with": {
-    "dfo_apis": "37a6c9f2091fe4a2ab35ff928f6878c88f15e880",
-    "dfo_spec_kit": "c69713f7f2950d70d46f386c4788df70b3b6d816"
+    "dfo_apis": "c08175d4b6768e563d1f6d7e024774757dec4ccf",
+    "dfo_spec_kit": "4881cfb50de9d5b93aaa9d6d6c96a60ba7f38e39"
   },
   "/api/datasets/analysis {\"latest\":false,\"rolling\":\"tree\",\"tree\":{\"arguments\":{\"left_entity\":{},\"right_entity\":{}},\"inputs\":{\"data\":{\"content_version\":\"ocv_3f49d496e6e44db9ca6368d2a882fe00\",\"spec_id\":\"ops_2719a7dd1ebc0c15567f9fb24ff4c75c\"},\"other\":{\"content_version\":\"ocv_db1bb487db164d4cbce3fdbbf36f3c31\",\"spec_id\":\"ops_a5234dfadca6deb24f4d31c07140e0e6\"}},\"verb\":\"compare\"}}": {
     "status": 200,
@@ -91,6 +91,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 1,
           "periods": {
             "count": 1,
@@ -107,7 +108,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "left_entity": {},
@@ -297,6 +299,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 1,
@@ -317,10 +320,10 @@
             {
               "column": "donor",
               "count": 2,
-              "rank": "composed_unit_sum_unsupported",
               "sum_over": "composed_unit_sum_unsupported"
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "aggregation": "mean",
@@ -538,6 +541,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 1,
@@ -558,10 +562,10 @@
             {
               "column": "donor",
               "count": 2,
-              "rank": "composed_unit_sum_unsupported",
               "sum_over": "composed_unit_sum_unsupported"
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "aggregation": "mean",
@@ -773,6 +777,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 1,
@@ -793,10 +798,10 @@
             {
               "column": "donor",
               "count": 2,
-              "rank": "composed_unit_sum_unsupported",
               "sum_over": "composed_unit_sum_unsupported"
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "aggregation": "mean",
@@ -1009,6 +1014,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 1,
@@ -1029,10 +1035,10 @@
             {
               "column": "donor",
               "count": 2,
-              "rank": "composed_unit_sum_unsupported",
               "sum_over": "composed_unit_sum_unsupported"
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "aggregation": "mean",
@@ -1237,6 +1243,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 3,
           "periods": {
             "count": 1,
@@ -1257,16 +1264,15 @@
             {
               "column": "recipient",
               "count": 3,
-              "rank": null,
               "sum_over": null
             },
             {
               "column": "stat_var_crsPurpose",
               "count": 3,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -1517,6 +1523,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 3,
           "periods": {
             "count": 1,
@@ -1537,16 +1544,15 @@
             {
               "column": "recipient",
               "count": 3,
-              "rank": null,
               "sum_over": null
             },
             {
               "column": "stat_var_crsPurpose",
               "count": 3,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -1758,6 +1764,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 1,
@@ -1778,10 +1785,10 @@
             {
               "column": "donor",
               "count": 2,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -1993,6 +2000,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 1,
@@ -2013,10 +2021,10 @@
             {
               "column": "donor",
               "count": 2,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -2151,8 +2159,8 @@
       "status": 422,
       "detail": "rank with aggregation=\"sum\" adds values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2178,8 +2186,8 @@
       "status": 422,
       "detail": "rank with aggregation=\"sum\" adds values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2202,8 +2210,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2254,8 +2262,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2405,6 +2413,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 1,
           "periods": {
             "count": 1,
@@ -2425,10 +2434,10 @@
             {
               "column": "observationAbout",
               "count": 1,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -2641,6 +2650,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 3,
           "periods": {
             "count": 1,
@@ -2661,10 +2671,10 @@
             {
               "column": "observationAbout",
               "count": 3,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -2795,8 +2805,8 @@
       "status": 422,
       "detail": "This frame's places share no level a filter can keep: 'observationAbout_type' holds Country, Place, and no one of AdministrativeArea1, AdministrativeArea2, City, Continent, Country, EurostatNUTS1, EurostatNUTS2, EurostatNUTS3 is among every place's types. A frame that names no place holds the world, regions, World Bank groups, countries and their subdivisions side by side, and ranking or summing them together counts a place beside the places inside it. Filter the frame first with a place_level predicate on 'observationAbout_type' naming one of those levels, such as Country, then retry with that result's frame_ref. A type outside those levels, such as Place or ProvisionalNode, names no level, and no place_level filter keeps the places that carry it alone.",
       "code": "place_levels_mixed",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2878,6 +2888,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 3,
           "periods": {
             "count": 1,
@@ -2898,10 +2909,10 @@
             {
               "column": "observationAbout",
               "count": 3,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -3102,6 +3113,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 1,
@@ -3122,10 +3134,10 @@
             {
               "column": "reporter",
               "count": 2,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -3301,6 +3313,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 5,
           "periods": {
             "count": 1,
@@ -3321,10 +3334,10 @@
             {
               "column": "reporter",
               "count": 5,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -3556,6 +3569,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 1,
@@ -3576,10 +3590,10 @@
             {
               "column": "donor",
               "count": 2,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -3713,8 +3727,8 @@
       "status": 422,
       "detail": "unit='converted to current prices, pounds sterling' is not one of the units this frame declares: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -3842,6 +3856,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 1,
@@ -3862,10 +3877,10 @@
             {
               "column": "donor",
               "count": 2,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -3995,8 +4010,8 @@
       "status": 422,
       "detail": "unit='dcid:USDollar per dcid:SquareKilometer' is not one of the units this frame declares: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4061,8 +4076,8 @@
       "status": 422,
       "detail": "aggregate with aggregation=\"sum\" adds values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4088,8 +4103,8 @@
       "status": 422,
       "detail": "aggregate with aggregation=\"sum\" adds values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4112,8 +4127,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4164,8 +4179,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4282,6 +4297,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 8,
           "periods": {
             "count": 2,
@@ -4302,10 +4318,10 @@
             {
               "column": "observationAbout",
               "count": 4,
-              "rank": "place_levels_mixed",
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -4579,6 +4595,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 8,
           "periods": {
             "count": 2,
@@ -4599,10 +4616,10 @@
             {
               "column": "observationAbout",
               "count": 4,
-              "rank": "place_levels_mixed",
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -4820,8 +4837,8 @@
       "status": 422,
       "detail": "Only 33.3% of the expected grid is present (6 cell(s) missing), below the 50% floor. Narrow group_by to a coarser grain and retry. The grid counts the breakdown column(s) ['stat_var_crsPurpose'], whose empty cells may be no gap: pass allow_sparse_breakdowns=true to count coverage without them.",
       "code": "coverage_insufficient",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4904,6 +4921,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 5,
           "periods": {
             "count": 1,
@@ -4924,10 +4942,10 @@
             {
               "column": "reporter",
               "count": 5,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -5135,6 +5153,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -5151,7 +5170,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -5255,8 +5275,8 @@
       "status": 422,
       "detail": "This frame's places share no level a filter can keep: 'observationAbout_type' holds Country, Place, and no one of AdministrativeArea1, AdministrativeArea2, City, Continent, Country, EurostatNUTS1, EurostatNUTS2, EurostatNUTS3 is among every place's types. A frame that names no place holds the world, regions, World Bank groups, countries and their subdivisions side by side, and ranking or summing them together counts a place beside the places inside it. Filter the frame first with a place_level predicate on 'observationAbout_type' naming one of those levels, such as Country, then retry with that result's frame_ref. A type outside those levels, such as Place or ProvisionalNode, names no level, and no place_level filter keeps the places that carry it alone.",
       "code": "place_levels_mixed",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -5331,6 +5351,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -5347,7 +5368,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -5514,6 +5536,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -5530,7 +5553,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -5702,6 +5726,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 1,
           "periods": {
             "count": 1,
@@ -5718,7 +5743,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -5865,6 +5891,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 1,
           "periods": {
             "count": 1,
@@ -5881,7 +5908,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "aggregation": "sum",
@@ -5975,8 +6003,8 @@
       "status": 422,
       "detail": "rank_by ['reporter'] holds more than one row for an entity in the window, so there is no one value to rank it by. Pass aggregation (how), such as \"sum\", to reduce the rows, or rank by more of ['reporter'].",
       "code": "role_ambiguous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -6072,6 +6100,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 1,
@@ -6092,10 +6121,10 @@
             {
               "column": "donor",
               "count": 2,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "change": "relative",
@@ -6290,6 +6319,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 1,
@@ -6310,10 +6340,10 @@
             {
               "column": "donor",
               "count": 2,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "change": "relative",
@@ -6504,6 +6534,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 1,
@@ -6524,10 +6555,10 @@
             {
               "column": "donor",
               "count": 2,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "change": "relative",
@@ -6728,6 +6759,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 1,
@@ -6748,10 +6780,10 @@
             {
               "column": "donor",
               "count": 2,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "change": "relative",
@@ -6873,8 +6905,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -6925,8 +6957,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -7048,6 +7080,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 4,
           "periods": {
             "count": 1,
@@ -7068,10 +7101,10 @@
             {
               "column": "observationAbout",
               "count": 4,
-              "rank": "place_levels_mixed",
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "change": "relative",
@@ -7195,8 +7228,8 @@
       "status": 404,
       "detail": "the frame spec_6c09c7172ee773753e041cd711e3de27, cv_72ed3e117dc140e357377ee2717c90c6 cannot be read: not held. Run the analysis with latest=True to read its dataset's current version",
       "code": "snapshot_not_found",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -7276,6 +7309,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 4,
           "periods": {
             "count": 1,
@@ -7296,10 +7330,10 @@
             {
               "column": "observationAbout",
               "count": 4,
-              "rank": "place_levels_mixed",
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "change": "relative",
@@ -7487,6 +7521,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 1,
           "periods": {
             "count": 1,
@@ -7503,7 +7538,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "change": "relative",
@@ -7664,6 +7700,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 1,
           "periods": {
             "count": 1,
@@ -7680,7 +7717,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "change": "relative",
@@ -7892,6 +7930,7 @@
           "absent_count": 0
         },
         "move_facts": {
+          "version": 2,
           "rows": 1,
           "periods": {
             "count": 1,
@@ -7908,7 +7947,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "change": "relative",
@@ -8135,6 +8175,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -8151,7 +8192,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "denominator_by": {},
@@ -8473,6 +8515,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -8489,7 +8532,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "denominator_by": {},
@@ -8799,6 +8843,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -8815,7 +8860,8 @@
           "composed_unit": true,
           "summed_read": null,
           "sum_all": "composed_unit_sum_unsupported",
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "denominator_by": {},
@@ -9129,6 +9175,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -9145,7 +9192,8 @@
           "composed_unit": true,
           "summed_read": null,
           "sum_all": "composed_unit_sum_unsupported",
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "denominator_by": {},
@@ -9349,8 +9397,8 @@
       "status": 422,
       "detail": "The numerator resolved to unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient already, and a unit of the form 'X per Y' holds one unit on each side, so it cannot be the numerator part of the result's unit. Retry with a numerator frame_ref that holds a measure in a single unit, such as one of the frames the earlier quotient_of call read.",
       "code": "quotient_of_side_unit_unsupported",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -9377,8 +9425,8 @@
       "status": 422,
       "detail": "The numerator resolved to unit 'dcid:USDollar per Count_Person', a quotient already, and a unit of the form 'X per Y' holds one unit on each side, so it cannot be the numerator part of the result's unit. Retry with a numerator frame_ref that holds a measure in a single unit, such as one of the frames the earlier quotient_of call read.",
       "code": "quotient_of_side_unit_unsupported",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -9402,8 +9450,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -9454,8 +9502,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -9604,6 +9652,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -9620,7 +9669,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "denominator_by": {},
@@ -9908,6 +9958,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -9924,7 +9975,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "denominator_by": {},
@@ -10116,8 +10168,8 @@
       "status": 422,
       "detail": "The denominator side of share_of sums more than one row for a period, with values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Narrow that side to one entity with denominator_entity, or key the share with numerator_by and denominator_by so each key reads one row, or take a mean, max or min of the figures with aggregate first. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -10144,8 +10196,8 @@
       "status": 422,
       "detail": "The denominator side of share_of sums more than one row for a period, with values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Narrow that side to one entity with denominator_entity, or key the share with numerator_by and denominator_by so each key reads one row, or take a mean, max or min of the figures with aggregate first. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -10228,6 +10280,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 4,
           "periods": {
             "count": 2,
@@ -10248,10 +10301,10 @@
             {
               "column": "financingProvider",
               "count": 2,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "denominator_by": {},
@@ -10499,6 +10552,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 6,
           "periods": {
             "count": 2,
@@ -10519,10 +10573,10 @@
             {
               "column": "observationAbout",
               "count": 3,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "denominator_by": {},
@@ -10742,8 +10796,8 @@
       "status": 422,
       "detail": "This frame's places share no level a filter can keep: 'observationAbout_type' holds Country, Place, and no one of AdministrativeArea1, AdministrativeArea2, City, Continent, Country, EurostatNUTS1, EurostatNUTS2, EurostatNUTS3 is among every place's types. A frame that names no place holds the world, regions, World Bank groups, countries and their subdivisions side by side, and ranking or summing them together counts a place beside the places inside it. Filter the frame first with a place_level predicate on 'observationAbout_type' naming one of those levels, such as Country, then retry with that result's frame_ref. A type outside those levels, such as Place or ProvisionalNode, names no level, and no place_level filter keeps the places that carry it alone.",
       "code": "place_levels_mixed",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -10820,6 +10874,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 6,
           "periods": {
             "count": 2,
@@ -10840,10 +10895,10 @@
             {
               "column": "observationAbout",
               "count": 3,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "denominator_by": {},
@@ -11063,8 +11118,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -11115,8 +11170,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -11267,6 +11322,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -11283,7 +11339,8 @@
           "composed_unit": true,
           "summed_read": null,
           "sum_all": "composed_unit_sum_unsupported",
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "denominator_by": {},
@@ -11527,6 +11584,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -11543,7 +11601,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "denominator_by": {},
@@ -11787,6 +11846,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 8,
           "periods": {
             "count": 2,
@@ -11807,10 +11867,10 @@
             {
               "column": "reporter",
               "count": 2,
-              "rank": "stat_var_unresolved",
               "sum_over": "stat_var_unresolved"
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "join_keys": [
@@ -12018,6 +12078,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 8,
           "periods": {
             "count": 2,
@@ -12038,10 +12099,10 @@
             {
               "column": "donor",
               "count": 2,
-              "rank": "stat_var_unresolved",
               "sum_over": "stat_var_unresolved"
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "join_keys": [],
@@ -12292,6 +12353,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 8,
           "periods": {
             "count": 2,
@@ -12312,10 +12374,10 @@
             {
               "column": "donor",
               "count": 2,
-              "rank": "stat_var_unresolved",
               "sum_over": "stat_var_unresolved"
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "join_keys": [],
@@ -12558,6 +12620,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 8,
           "periods": {
             "count": 2,
@@ -12578,10 +12641,10 @@
             {
               "column": "donor",
               "count": 2,
-              "rank": "stat_var_unresolved",
               "sum_over": "stat_var_unresolved"
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "join_keys": [],
@@ -12844,6 +12907,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 8,
           "periods": {
             "count": 2,
@@ -12864,10 +12928,10 @@
             {
               "column": "donor",
               "count": 2,
-              "rank": "stat_var_unresolved",
               "sum_over": "stat_var_unresolved"
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "join_keys": [],
@@ -13029,8 +13093,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `left_unit or right_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -13145,6 +13209,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 12,
           "periods": {
             "count": 2,
@@ -13165,10 +13230,10 @@
             {
               "column": "reporter",
               "count": 3,
-              "rank": "stat_var_unresolved",
               "sum_over": "stat_var_unresolved"
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "join_keys": [],
@@ -13307,8 +13372,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `left_unit or right_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -13467,6 +13532,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -13483,7 +13549,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "left_entity": {
@@ -13756,6 +13823,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -13772,7 +13840,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "left_entity": {
@@ -14043,6 +14112,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -14059,7 +14129,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "left_entity": {
@@ -14324,6 +14395,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -14340,7 +14412,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "left_entity": {
@@ -14605,6 +14678,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -14621,7 +14695,8 @@
           "composed_unit": true,
           "summed_read": null,
           "sum_all": "composed_unit_sum_unsupported",
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "left_entity": {
@@ -14808,8 +14883,8 @@
       "status": 422,
       "detail": "The left side of sum_of holds values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Take a mean, max or min of the figures with aggregate. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -14934,6 +15009,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -14950,7 +15026,8 @@
           "composed_unit": true,
           "summed_read": null,
           "sum_all": "composed_unit_sum_unsupported",
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "left_entity": {
@@ -15125,8 +15202,8 @@
       "status": 422,
       "detail": "The left side of sum_of holds values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Take a mean, max or min of the figures with aggregate. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15150,8 +15227,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `left_unit or right_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15202,8 +15279,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `left_unit or right_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15254,8 +15331,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `left_unit or right_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15316,8 +15393,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `left_unit or right_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "d5a2a767d7034c4f94d0619eaeec1f53",
-      "capability_version": "dset_d71c953dd3b9a51f",
+      "trace_id": "61f6e3c882274af6956f327418a04821",
+      "capability_version": "dset_8c600169d76b3db5",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15464,6 +15541,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 4,
           "periods": {
             "count": 2,
@@ -15484,10 +15562,10 @@
             {
               "column": "financingRecipient",
               "count": 2,
-              "rank": "place_levels_mixed",
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "left_entity": {
@@ -15770,6 +15848,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 4,
           "periods": {
             "count": 2,
@@ -15790,10 +15869,10 @@
             {
               "column": "financingRecipient",
               "count": 2,
-              "rank": "place_levels_mixed",
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "left_entity": {
@@ -16080,6 +16159,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -16096,7 +16176,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "left_entity": {
@@ -16307,6 +16388,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -16323,7 +16405,8 @@
           "composed_unit": false,
           "summed_read": null,
           "sum_all": null,
-          "roles": []
+          "roles": [],
+          "calls": []
         },
         "parameters": {
           "left_entity": {
@@ -16511,6 +16594,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 3,
           "periods": {
             "count": 1,
@@ -16531,10 +16615,10 @@
             {
               "column": "financingProvider",
               "count": 3,
-              "rank": "place_levels_mixed",
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "left_entity": {},
@@ -16744,6 +16828,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 3,
           "periods": {
             "count": 1,
@@ -16764,10 +16849,10 @@
             {
               "column": "financingProvider",
               "count": 3,
-              "rank": "place_levels_mixed",
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "left_entity": {},
@@ -17023,6 +17108,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -17043,10 +17129,10 @@
             {
               "column": "financingRecipient",
               "count": 1,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "left_entity": {},
@@ -17374,6 +17460,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -17394,10 +17481,10 @@
             {
               "column": "financingRecipient",
               "count": 1,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "left_entity": {},
@@ -17679,6 +17766,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 480,
           "periods": {
             "count": 12,
@@ -17699,10 +17787,10 @@
             {
               "column": "financingRecipient",
               "count": 40,
-              "rank": "place_levels_mixed",
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "left_entity": {},
@@ -18149,6 +18237,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 480,
           "periods": {
             "count": 12,
@@ -18169,10 +18258,10 @@
             {
               "column": "financingRecipient",
               "count": 40,
-              "rank": "place_levels_mixed",
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "left_entity": {},
@@ -18654,6 +18743,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 60,
           "periods": {
             "count": 2,
@@ -18674,10 +18764,10 @@
             {
               "column": "financingRecipient",
               "count": 30,
-              "rank": "place_levels_mixed",
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "left_entity": {},
@@ -19226,6 +19316,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 60,
           "periods": {
             "count": 2,
@@ -19246,10 +19337,10 @@
             {
               "column": "financingRecipient",
               "count": 30,
-              "rank": "place_levels_mixed",
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "left_entity": {},
@@ -19770,6 +19861,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 6,
           "periods": {
             "count": 2,
@@ -19790,10 +19882,10 @@
             {
               "column": "observationAbout",
               "count": 3,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "predicates": [
@@ -20076,6 +20168,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 3,
           "periods": {
             "count": 3,
@@ -20096,10 +20189,10 @@
             {
               "column": "observationAbout",
               "count": 1,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "predicates": [
@@ -20324,6 +20417,7 @@
           "kind": "observation"
         },
         "move_facts": {
+          "version": 2,
           "rows": 2,
           "periods": {
             "count": 2,
@@ -20344,10 +20438,10 @@
             {
               "column": "reporter",
               "count": 1,
-              "rank": null,
               "sum_over": null
             }
-          ]
+          ],
+          "calls": []
         },
         "parameters": {
           "predicates": [
