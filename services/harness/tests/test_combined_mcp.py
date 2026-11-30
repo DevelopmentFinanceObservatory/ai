@@ -4113,6 +4113,9 @@ def _recorded_summaries() -> list[VerbSummary]:
     """The summary of every runner reply analysis-mcp's tests replay, each stating
     `_PAST_EVERY_RECORDED_PERIOD` as its `move_facts.periods.complete_through`."""
     replies = json.loads(_ANALYSIS_REPLIES.read_text())
+    # The revisions the replies were recorded at, which analysis-mcp's
+    # `runner_replay.recorded_replies` leaves out the same way.
+    replies.pop("recorded_with", None)
     return [
         VerbSummary.parse(
             {
