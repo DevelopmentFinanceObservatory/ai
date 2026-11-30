@@ -92,7 +92,7 @@ jobs:
 
       # Refuses to move the service from an image that replays recipe versions
       # 1 and 2 onto one that replays version 2 alone until dfo-apis'
-      # list-frame-references exits 0 for this environment. See
+      # reference gate job exits 0 for this environment. See
       # .github/scripts/recipe_gate.sh and deploy/README.md.
       - name: Recipe gate
         timeout-minutes: 75
@@ -103,8 +103,7 @@ jobs:
           REGION: ${{ vars.REGION }}
           PROJECT_ID: ${{ vars.PROJECT_ID }}
           SERVICE_AI: ${{ vars.SERVICE_AI }}
-          JOB_DATASETS_MAINTENANCE: ${{ vars.JOB_DATASETS_MAINTENANCE }}
-          RECIPE_GATE_ACCEPTS: ${{ vars.RECIPE_GATE_ACCEPTS }}
+          JOB_DATASETS_REFERENCE_GATE: ${{ vars.JOB_DATASETS_REFERENCE_GATE }}
         run: .github/scripts/recipe_gate.sh
 
       # Image-only update against the service infra already defined.
