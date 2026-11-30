@@ -9,7 +9,7 @@ from typing import Any
 import httpx2
 import pytest
 from common.apis_auth import ApisAuthError
-from data_mcp import skill_read_log
+from data_mcp import skill_read_log, skills_client
 from data_mcp.server import mcp
 from data_mcp.skills_client import PAGE_CHARS
 from fastmcp.client.client import CallToolResult
@@ -111,6 +111,21 @@ async def test_a_skill_md_fastmcp_cannot_read_still_returns_its_text_without_str
     assert not result.is_error
     assert text_of(result).startswith(content_text.rstrip("\n"))
     assert result.structured_content is None
+
+
+async def test_an_unreadable_entry_warns_once_naming_the_tool_and_that_the_text_is_served(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    skills_client._warned_unreadable_entries.clear()
+    handler = serving_skill(content_text="# ODA concepts\n\nNo front matter.\n")
+
+    with caplog.at_level(logging.WARNING, logger="data_mcp.skills_client"):
+        await _get_skill(handler)
+        await _get_skill(handler)
+
+    [record] = [r for r in caplog.records if r.name == "data_mcp.skills_client"]
+    assert isinstance(record.args, tuple)
+    assert record.args[:3] == (SKILL_ID, "get_skill", "it serves its text without an entry")
 
 
 async def test_a_skill_with_no_other_files_renders_skill_md_alone() -> None:

@@ -6,7 +6,7 @@
 their sizes and the call that reads one, and one `resource_link` block per
 file. Structured content is the skill's SEP-2640 entry: `uri`, `frontmatter`,
 and `resources` as the full manifest of `uri`, `digest` and `size`; a skill whose
-front matter FastMCP cannot parse (`skill_entry` refuses it) returns the same
+entry FastMCP refuses (`skill_entry` raises `UnreadableSkillEntryError`) returns the same
 text and links with no structured content.
 
 With a `path` it reads one file through `read_skill_file`, by the bundle-relative
@@ -39,6 +39,7 @@ from data_mcp.skills_client import (
     Skill,
     SkillFile,
     SkillReadRefused,
+    UnreadableSkillEntryError,
     check_digest,
     continuation_line,
     fetch_skill,
@@ -47,6 +48,7 @@ from data_mcp.skills_client import (
     page_of,
     skill_entry,
     skill_uri,
+    warn_entry_unreadable,
     with_closing_line,
 )
 from data_mcp.tool_errors import ToolErrorCode, ToolRefusal, to_tool_result
@@ -170,9 +172,12 @@ async def get_skill(
         return to_tool_result(refused.refusal)
     try:
         entry = skill_entry(skill)
-    except SkillReadRefused:
-        # The text is the whole surface a model reads; a front matter FastMCP
-        # cannot parse leaves out the structured entry and nothing else.
+    except UnreadableSkillEntryError as unreadable:
+        # The text is the whole surface a model reads; an entry FastMCP refuses
+        # leaves out the structured entry and nothing else.
+        warn_entry_unreadable(
+            "get_skill", skill.id, unreadable, outcome="it serves its text without an entry"
+        )
         entry = None
     log_skill_read(via="tool", kind="load", outcome="ok", skill_id=skill.id, path=SKILL_MAIN_FILE)
     return ToolResult(

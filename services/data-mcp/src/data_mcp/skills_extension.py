@@ -4,8 +4,8 @@
 
 - `skills/list` reads `GET /api/skills` once and returns each skill
   `skills_client.listed_skills` names, as SEP-2640 entries: advertised
-  (`SkillSummary.advertised`) and with a front matter `listed_skill_entry`
-  accepts. `skills_resources.SkillsProvider` lists the same set. A host that
+  (`SkillSummary.advertised`) and with an entry `listed_skill_entry` builds that
+  FastMCP's `MCPSkill` accepts. `skills_resources.SkillsProvider` lists the same set. A host that
   keeps every listed skill in its model's context holds only these. Each
   entry's front matter is the list entry's `frontmatter_text` parsed by
   `listed_skill_entry`, which leaves out a skill FastMCP's `Client.list_skills`
@@ -20,7 +20,7 @@ Every entry's `frontmatter` is `SKILL.md`'s front matter parsed as FastMCP's
 structured result, so `version: 1.10` reads `1.1` on each of them.
 `skills/get` and `get_skill` cut the front matter block from the skill door's
 file (`skill_entry`) and `skills/list` take the list door's (`listed_skill_entry`).
-A skill whose block FastMCP cannot parse, or names another skill, is left out of
+A skill whose entry FastMCP's `MCPSkill` refuses is left out of
 `skills/list` and `resources/list`, and `skills/get` fails for it with `-32603` and
 `upstream_error`; the `get_skill` tool still returns its text, without structured
 content. The `skill://{id}/SKILL.md` resource reads the
@@ -67,10 +67,13 @@ from data_mcp.skill_read_log import log_skill_read
 from data_mcp.skills_client import (
     SKILL_MAIN_FILE,
     SkillReadRefused,
+    UnreadableSkillEntryError,
+    entry_refusal,
     fetch_skill,
     fetch_skill_list,
     listed_skills,
     skill_entry,
+    warn_entry_unreadable,
 )
 from data_mcp.skills_resources import parse_skill_uri, refusal_prose
 from data_mcp.tool_errors import ToolErrorCode
@@ -168,7 +171,9 @@ async def _skills_get(
         _fail(refused, skill_id=skill_id)
     try:
         entry = skill_entry(skill.value)
-    except SkillReadRefused as refused:
+    except UnreadableSkillEntryError as unreadable:
+        warn_entry_unreadable("skills/get", skill_id, unreadable, outcome="it refuses the read")
+        refused = entry_refusal(skill_id, unreadable)
         # The Skills API served the skill, so its id is confirmed.
         log_skill_read(
             via="extension",

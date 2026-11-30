@@ -189,7 +189,7 @@ async def test_every_surface_states_the_parsed_skill_md_front_matter() -> None:
 
 @pytest.fixture
 def _forget_unparsable_skills() -> None:
-    skills_client._warned_unparsable_skills.clear()
+    skills_client._warned_unreadable_entries.clear()
 
 
 _UNREADABLE_SKILL_MDS = {
@@ -225,6 +225,8 @@ async def test_skills_get_warns_once_per_skill_and_reason_with_the_detail(
         "# No front matter\n",
         "# No front matter, other prose\n",
         *_UNREADABLE_SKILL_MDS.values(),
+        # Two schema failures for one skill differ in their message.
+        "---\nname: oda-concepts\ndescription: x\nlicense: 3\n---\n",
     ]
 
     with caplog.at_level(logging.WARNING, logger="data_mcp.skills_client"):
@@ -236,14 +238,19 @@ async def test_skills_get_warns_once_per_skill_and_reason_with_the_detail(
             )
 
     records = [r for r in caplog.records if r.name == "data_mcp.skills_client"]
-    # The two front-matter-less texts share one reason; the name mismatch and the
-    # schema failure each add one.
-    assert len(records) == 3
-    assert {r.args[0] for r in records if isinstance(r.args, tuple)} == {SKILL_ID}
+    # The two front-matter-less texts share one reason; the name mismatch and each
+    # schema failure add one.
+    assert len(records) == 4
+    assert {r.args[:2] for r in records if isinstance(r.args, tuple)} == {(SKILL_ID, "skills/get")}
 
 
 def _with_frontmatter(entry: dict[str, Any], **fields: Any) -> dict[str, Any]:
     return {**entry, "frontmatter": {**entry["frontmatter"], **fields}}
+
+
+def _with_digest(entry: dict[str, Any], digest: str) -> dict[str, Any]:
+    first, *others = entry["resources"][1:]
+    return {**entry, "resources": [entry["resources"][0], {**first, "digest": digest}, *others]}
 
 
 async def test_skills_list_leaves_out_an_advertised_skill_whose_front_matter_fastmcp_refuses(
@@ -260,12 +267,13 @@ async def test_skills_list_leaves_out_an_advertised_skill_whose_front_matter_fas
             **list_entry(skill_id="broken", advertised=True),
             "frontmatter_text": "---\nname: [\n---\n",
         },
+        _with_digest(list_entry(skill_id="shouty", advertised=True), "sha256:" + "A" * 64),
         list_entry(skill_id="oda-concepts", advertised=True),
     ]
     requests: list[httpx2.Request] = []
     handler = serving_skill(catalogue=catalogue, requests=requests)
 
-    skills_client._warned_unlisted_skills.clear()
+    skills_client._warned_unreadable_entries.clear()
     with caplog.at_level(logging.WARNING, logger="data_mcp.skills_client"):
         first = await _request(handler, "skills/list", {})
         second = await _request(handler, "skills/list", {})
@@ -279,8 +287,8 @@ async def test_skills_list_leaves_out_an_advertised_skill_whose_front_matter_fas
     # One warning per skill and reason in the process, its first argument the skill id.
     records = [r for r in caplog.records if r.name == "data_mcp.skills_client"]
     warned = [r.args[0] for r in records if isinstance(r.args, tuple) and r.args]
-    assert sorted(warned) == ["bare", "broken", "renamed", "wordy"]
-    assert len(records) == 4
+    assert sorted(warned) == ["bare", "broken", "renamed", "shouty", "wordy"]
+    assert len(records) == 5
 
 
 async def test_a_skill_md_led_by_a_byte_order_mark_is_read_on_both_methods() -> None:
@@ -294,6 +302,33 @@ async def test_a_skill_md_led_by_a_byte_order_mark_is_read_on_both_methods() -> 
     [listed_entry] = listed["skills"]
     assert listed_entry["frontmatter"] == got["skill"]["frontmatter"]
     assert listed_entry["frontmatter"]["name"] == SKILL_ID
+
+
+@pytest.mark.parametrize(
+    ("text", "block"),
+    [
+        ("---\nname: x\n---\nbody\n", "---\nname: x\n---\n"),
+        ("---\r\nname: x\r\n---\r\nbody", "---\r\nname: x\r\n---\r\n"),
+        ("---\nname: x\n--- \nbody\n", "---\nname: x\n--- \n"),
+        ("--- \nname: x\n---\t\nbody\n", "--- \nname: x\n---\t\n"),
+        ("\ufeff---\nname: x\n---", "---\nname: x\n---"),
+        ("---\n---\nbody", "---\n---\n"),
+        ("---\nname: x\n---not a closing line\n", None),
+        ("body\n---\nname: x\n---\n", None),
+    ],
+    ids=[
+        "lf",
+        "crlf",
+        "closing-trailing-space",
+        "both-trailing",
+        "bom",
+        "empty",
+        "no-close",
+        "late",
+    ],
+)
+def test_the_front_matter_cut_is_the_apis_cut(text: str, block: str | None) -> None:
+    assert skills_client.frontmatter_block(text) == block
 
 
 async def test_skills_get_logs_the_requested_skill_id_when_its_entry_cannot_be_built(

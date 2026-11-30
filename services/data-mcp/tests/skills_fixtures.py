@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from collections.abc import Callable
 from typing import Any
 
@@ -13,6 +12,7 @@ import httpx2
 from common.apis_auth import AuthProvider
 from data_mcp import client_holder
 from data_mcp.server import mcp
+from data_mcp.skills_client import frontmatter_block
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 
@@ -75,14 +75,6 @@ def skill_body(
             *(_manifest_entry(path, text) for path, text in sorted(files.items())),
         ],
     }
-
-
-def frontmatter_block(text: str) -> str | None:
-    """`text`'s front matter block as the list door serves it, from the opening `---`
-    line through the closing one with its newline, or `None` without one. One leading
-    byte order mark is not part of the block."""
-    match = re.match(r"---\r?\n.*?\r?\n---(?:\r?\n|\Z)", text.removeprefix("\ufeff"), re.DOTALL)
-    return match.group(0) if match else None
 
 
 def list_entry(
