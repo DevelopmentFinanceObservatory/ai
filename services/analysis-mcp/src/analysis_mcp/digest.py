@@ -2119,11 +2119,13 @@ def _unstated_line(summary: VerbSummary) -> str | None:
     return f"not stated: {', '.join(unstated)}" if unstated else None
 
 
-def render_header_digest(summary: VerbSummary) -> str:
+def render_header_digest(summary: VerbSummary, *, heading: str | None = None) -> str:
     """The digest of a summary that states its header alone, its result past the byte
-    ceiling (`VerbSummary.detail_omitted`): the verb, its rows and role keys, the line
-    pointing to the frame, the warnings, exclusions and time it states, and the
-    identity. The first `LIST_CAP` warnings are listed with the count of all of them
+    ceiling (`VerbSummary.detail_omitted`) or its digest past `DIGEST_MAX_CHARS`: the
+    `heading`, else the verb, with its rows and role keys, the counts every header
+    states (StatVars, dropped keys, ranks before the limit), the line pointing to the
+    frame, the warnings (the result's where the summary holds one), exclusions and
+    time it states, and the identity. The first `LIST_CAP` warnings are listed with the count of all of them
     where there are more. A minimal header names its role keys by count, and its
     exclusions by rows per reason and side; what it states neither whole nor by count
     is named as not stated (`_unstated_line`)."""
@@ -2139,10 +2141,23 @@ def render_header_digest(summary: VerbSummary) -> str:
         )
     else:
         keys = ""
-    sections = [f"{summary.verb}: {summary.rows} row(s){keys}", f"{DETAIL_OMITTED_LINE}."]
-    if summary.warnings:
-        shown = summary.warnings[:LIST_CAP]
-        total = len(summary.warnings) if summary.warning_count is None else summary.warning_count
+    counts = [f"{summary.stat_var_count} StatVar(s)"]
+    if summary.dropped_key_count:
+        counts.append(f"{summary.dropped_key_count} dropped key(s)")
+    if summary.right_dropped_key_count:
+        counts.append(f"{summary.right_dropped_key_count} right dropped key(s)")
+    if summary.ranked_before_limit is not None:
+        counts.append(f"{summary.ranked_before_limit} ranked before the limit")
+    sections = [
+        f"{heading or summary.verb}: {summary.rows} row(s){keys}, {', '.join(counts)}",
+        f"{DETAIL_OMITTED_LINE}.",
+    ]
+    all_warnings = (
+        summary.warnings if summary.result is None else getattr(summary.result, "warnings", ())
+    )
+    if all_warnings:
+        shown = all_warnings[:LIST_CAP]
+        total = len(all_warnings) if summary.warning_count is None else summary.warning_count
         warnings = ["warnings:", *(f"  - {truncate_value(warning)}" for warning in shown)]
         if total > len(shown):
             warnings.append(f"  ... {total} warnings in all")
@@ -2188,7 +2203,7 @@ def _render_summary_digest(summary: VerbSummary, *, heading: str | None) -> str:
     named = _named_cells.get()
     if named is not None:
         named.clear()
-    return _with_added(summary, render_header_digest(summary))
+    return _with_added(summary, render_header_digest(summary, heading=heading))
 
 
 def _render_verb_digest(summary: VerbSummary, *, heading: str | None) -> str:
@@ -2197,7 +2212,7 @@ def _render_verb_digest(summary: VerbSummary, *, heading: str | None) -> str:
     render: Callable[..., str]
     own: dict[str, Any] = {}
     if result is None:
-        return _with_added(summary, render_header_digest(summary))
+        return _with_added(summary, render_header_digest(summary, heading=heading))
     match result:
         case AggregateFacts():
             render = render_aggregate_digest
