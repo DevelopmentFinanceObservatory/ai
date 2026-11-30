@@ -11,9 +11,12 @@ The result is stated bounded, by the rule spec-kit's client contract states
 (`dfo_client_contract.analysis_summary`): under `bounded`, each field the rule's
 `SUMMARY_TABLE` declares for the call's kind, each list cut by its rule beside the
 count of the whole list, with the three caps stamped beside it (`list_cap`,
-`named_cap`, `period_cap`). A full summary, which states its result whole under
-`result`, is bounded by that rule's own `bound_summary` before any model reads it,
-so a full and a bounded summary give one set of facts.
+`named_cap`, `period_cap`). A summary is read by its envelope (`envelope_kind`): a
+served one, normal, omitted or minimal, passes spec-kit's `check_wire_summary` before
+any model reads it, which checks its stamps, the byte ceiling, and each cut list and
+rank block against the rule; a full one, which states its result whole under `result`,
+is bounded and fitted by the same rule (`bound_result`, `fit_summary`), so a full and a
+served summary give one set of facts.
 
 `VerbSummary.parse` reads a bounded summary into the typed facts `digest` renders
 from. Each `*Facts` model names the result fields its digest reads, under the
@@ -22,13 +25,13 @@ cuts is read into one `Bounded`, its shown entries beside its count and its
 stamped cap, which offers no membership test or iteration, so no reader takes a
 set difference over a list that may be cut: the facts a cut list would hide, such
 as the periods only one side reports, are stated by the rule itself. Each model
-checks that its lists hold what the rule shows of them, `min(count, cap)` entries
-for most, and the facts a digest line reads (`_check_bounded`), and changes
+checks the cross-field facts a digest line reads (`_check_bounded`), and changes
 nothing. A summary's parameters are checked first.
 
 A summary past the rule's byte ceiling states its header alone, with
-`detail_omitted`; `VerbSummary.result` is then `None`, and the digest states the
-header and points to the frame.
+`detail_omitted` (the omitted envelope), or its minimal header, which states
+`exclusion_counts` in place of `exclusions`; `VerbSummary.result` is then `None`, and
+the digest states the header and points to the frame.
 
 A `compare` or `sum_of` with `on` gives its result in the paired form
 (`dfo_analysis_engine.engine.paired.PairedResult`), which `PairedFacts` reads in
@@ -63,8 +66,10 @@ from dfo_client_contract.analysis_summary import (
     SUMMARY_TABLE,
     FieldBound,
     MalformedSummaryError,
-    bound_summary,
-    preview_counts,
+    bound_result,
+    check_wire_summary,
+    envelope_kind,
+    fit_summary,
     summary_kind,
 )
 from dfo_frame_grammar.grammar import ComposedUnit, UnitCell, unit_cell_from_json
@@ -88,7 +93,7 @@ logger = logging.getLogger(__name__)
 
 type KeyPairs = tuple[tuple[str, str], ...]
 
-# The scalar leaves the rule's cuts read (`bound_summary`), each read strictly, as the
+# The scalar leaves the rule's cuts read (`bound_result`), each read strictly, as the
 # cuts read them: a number is a JSON integer or float, a rank or limit a JSON integer,
 # and a period or key part a JSON string, so an entry is read the same way whether a
 # cut reads it or only the model does.
@@ -225,11 +230,7 @@ class _BoundedFacts(_Facts):
         if isinstance(self, RankFacts):
             blocks = ranks_by_block(self)
             _check_ranks(self, blocks)
-            check_rank_blocks(
-                blocks,
-                partition_by=(info.context or {}).get(_PARTITION_BY),
-                list_cap=self.caps.list_cap,
-            )
+            check_rank_blocks(blocks, partition_by=(info.context or {}).get(_PARTITION_BY))
         return self
 
 
@@ -377,7 +378,6 @@ class RankBlock(_Facts):
     @model_validator(mode="after")
     def _bounded(self) -> Self:
         omitted = self.omitted_partitions
-        _check_held("omitted_partitions", omitted)
         if not (self.partitions or omitted.shown):
             return self
         if "partition_count" not in self.model_fields_set:
@@ -701,38 +701,16 @@ FACTS_BY_VERB: Mapping[str, type[ResultFacts]] = {
 
 # The facts model of each kind (`summary_kind`): a verb's, and `PairedFacts`.
 _FACTS_BY_KIND: Mapping[str, type[ResultFacts]] = {**FACTS_BY_VERB, PAIRED: PairedFacts}
-_KIND_BY_FACTS: Mapping[type[_BoundedFacts], str] = {
-    facts: kind for kind, facts in _FACTS_BY_KIND.items()
-}
 
 
-# The bounded shape. Each facts model checks that a result holds it, and changes
-# nothing.
-
-# The rules whose lists show `min(count, cap)` entries: every rule with a count but a
-# keyed share_of's (`key_periods`) and a rank's (`rank_blocks`), whose lists show a
-# number of entries per key or per block.
-_HELD_RULES = frozenset(
-    {"head", "largest", "period_window", "pairs", "unmatched_periods", "stated"}
-)
-
-
-def _check_held(name: str, listed: Bounded[Any]) -> None:
-    if len(listed.shown) != min(listed.count, listed.cap):
-        raise ValueError(
-            f"{name} shows {len(listed.shown)} entries, and a list of {listed.count} cut to "
-            f"{listed.cap} shows {min(listed.count, listed.cap)}"
-        )
+# The bounded shape. Each facts model checks the cross-field facts its digest lines
+# read, and changes nothing; spec-kit's `check_wire_summary` checks each cut list against
+# its rule before any model reads it.
 
 
 def _check_bounded(facts: _BoundedFacts) -> None:
-    """Refuse `facts` unless each list the rule cuts to `min(count, cap)` entries
-    holds that many, and the shares, quotients and ranks hold what their counts
-    imply."""
-    for bound in SUMMARY_TABLE[_KIND_BY_FACTS[type(facts)]]:
-        listed = getattr(facts, bound.name, None)
-        if bound.rule in _HELD_RULES and bound.count is not None and isinstance(listed, Bounded):
-            _check_held(bound.name, listed)
+    """Refuse `facts` unless the shares, quotients, pairs and sums hold what their
+    counts imply."""
     if isinstance(facts, ShareOfFacts):
         _check_shares(facts)
     if isinstance(facts, QuotientOfFacts):
@@ -968,43 +946,23 @@ def _check_heads(block: RankBlock, ranks: Sequence[EntityRank]) -> None:
             )
 
 
-def check_rank_blocks(
-    blocks: BlockRanks, *, partition_by: Sequence[str] | None, list_cap: int
-) -> None:
+def check_rank_blocks(blocks: BlockRanks, *, partition_by: Sequence[str] | None) -> None:
     """Refuse rank blocks, each beside its shown ranks (`ranks_by_block`), that state
-    partitions for a call ranked within none, or none for a call ranked within some,
-    and partitioned blocks whose shown ranks fall in no partition they show, or show
-    other than `preview_counts` of `list_cap` gives each partition from its count.
-    `partition_by` is `None` when unknown.
+    partitions for a call ranked within none, or none for a call ranked within some.
+    `partition_by` is `None` when unknown. Which partitions and ranks a block shows is
+    spec-kit's check (`check_wire_summary`).
 
     Raises:
         ValueError: The blocks do not fit a call ranked within `partition_by`.
     """
     if partition_by is None:
         return
-    within = frozenset(partition_by)
-    for block, ranks in blocks:
+    for block, _ in blocks:
         stated = bool(block.partitions or block.omitted_partitions.shown)
         if partition_by and block.count and not stated:
             raise ValueError("a rank block of a partitioned call states no partitions")
         if not partition_by and stated:
             raise ValueError("a rank block of a call with no partition_by states partitions")
-        if not within:
-            continue
-        counts = {partition.key: partition.count for partition in block.partitions}
-        shown: dict[KeyPairs, int] = {}
-        for rank in ranks:
-            key = tuple(pair for pair in rank.entity_key if pair[0] in within)
-            if key not in counts:
-                raise ValueError(f"a shown rank's partition {key} is not among its block's")
-            shown[key] = shown.get(key, 0) + 1
-        previewed = preview_counts(list(counts.values()), list_cap)
-        for (key, count), expected in zip(counts.items(), previewed, strict=True):
-            if shown.get(key, 0) != expected:
-                raise ValueError(
-                    f"the partition {key} of {count} shows {shown.get(key, 0)} ranks, "
-                    f"not the {expected} a preview of {list_cap} shows"
-                )
 
 
 # Reading a summary: bounded by the shared rule when it is full, then its stamps, and
@@ -1024,39 +982,24 @@ def _refusal(loc: tuple[str | int, ...], message: str, value: object) -> Validat
     )
 
 
-def _bounded_summary(summary: Mapping[str, Any]) -> Mapping[str, Any]:
-    """`summary` in its bounded form (`bound_summary`): a bounded summary as sent, a full
-    one bounded by the shared rule.
+def _wire_summary(summary: Mapping[str, Any]) -> Mapping[str, Any]:
+    """`summary` as served: a bounded summary as sent once spec-kit's checks pass it
+    (`check_wire_summary`), a full one bounded and fitted by the shared rule
+    (`bound_result`, `fit_summary`).
 
     Raises:
-        pydantic.ValidationError: The full summary's result does not fit the rule.
+        pydantic.ValidationError: The summary fits no envelope, a bounded one breaks the
+            rule, or a full one's result does not fit it.
     """
     try:
-        return bound_summary(summary)
+        if envelope_kind(summary) == "full":
+            return fit_summary(bound_result(summary))
+        check_wire_summary(summary)
     except MalformedSummaryError as exc:
         # The error's text is its loc and its message; the refusal places the loc.
         message = str(exc).removeprefix(f"{'/'.join(map(str, exc.loc))}: ")
         raise _refusal(exc.loc, message, None) from None
-
-
-def _caps(summary: Mapping[str, Any]) -> Caps:
-    """The caps a bounded summary is stamped with, each the rule's own (`CAP_STAMPS`),
-    since the digest states what a cut list leaves out by the rule's caps.
-
-    Raises:
-        pydantic.ValidationError: A stamp is missing, is not a cap, or is not the
-            rule's.
-    """
-    if missing := [name for name in CAP_STAMPS if name not in summary]:
-        raise _refusal((missing[0],), "a bounded summary is stamped with each cap", None)
-    caps = Caps.model_validate({name: summary[name] for name in CAP_STAMPS})
-    if other := [name for name, cap in CAP_STAMPS.items() if getattr(caps, name) != cap]:
-        raise _refusal(
-            (other[0],),
-            f"a bounded summary is stamped with the rule's {other[0]}, {CAP_STAMPS[other[0]]}",
-            summary[other[0]],
-        )
-    return caps
+    return summary
 
 
 def _validated_call(
@@ -1188,8 +1131,9 @@ def _read(summary: Mapping[str, Any]) -> tuple[dict[str, Any], ResultFacts | Non
         raise KeyError(verb)
     kind = summary_kind(summary)
     parameters = None if DETAIL_OMITTED_MEMBER in summary else _parameters(summary, kind)
-    bounded = _bounded_summary(summary)
-    caps = _caps(bounded)
+    bounded = _wire_summary(summary)
+    # Served caps are the rule's own (`check_wire_summary`).
+    caps = Caps()
     header = {name: value for name, value in bounded.items() if name != BOUNDED_MEMBER}
     if DETAIL_OMITTED_MEMBER in bounded:
         return header, None

@@ -2,8 +2,8 @@
 
 Runs in a dfo-apis checkout, from its root. Each case builds its frames, admits
 them, and runs one op-spec through `dfo_analysis_engine.calls.call_verb`, the call
-dfo-apis' analysis runner makes; the case's summary is that call's
-`VerbCall.summary`, the `summary` of the analysis door's 200 body. Every case holds
+dfo-apis' analysis runner makes; the case's summary is that call's summary stated whole
+(`full_summary`), the form a dfo-apis from before bounded summaries served. Every case holds
 more than `LIST_CAP` entries in each list its verb's digest caps, so a summary
 holds what a full body states and the digest shows a head of it. The fixture
 records the checkout's revision under `recorded_with`. `test_bounded_summaries.py`
@@ -28,6 +28,8 @@ from dfo_analysis_engine.calls import (
     call_verb,
     derive_frame_content_version,
 )
+from dfo_analysis_engine.summary import facts_json
+from dfo_client_contract.analysis_summary import BOUNDED_MEMBER, CAP_STAMPS, FULL_MEMBER
 from dfo_frame_grammar import Frame
 
 RECORDED_WITH = "recorded_with"
@@ -364,11 +366,23 @@ def call(verb: str, frames: Mapping[str, Frame], parameters: Mapping[str, Any]) 
     return call_verb(op_spec, inputs)
 
 
+def full_summary(verb_call: VerbCall) -> dict[str, Any]:
+    """`verb_call`'s summary stated whole: the header of its normal envelope
+    (`VerbCall.summary`) with the engine result's full JSON under `result` in place of
+    `bounded` and the stamps."""
+    header = {
+        member: value
+        for member, value in verb_call.summary().items()
+        if member != BOUNDED_MEMBER and member not in CAP_STAMPS
+    }
+    return {**header, FULL_MEMBER: facts_json(verb_call.result, top=True)}
+
+
 def main(fixture_path: str, revision: str) -> None:
     summaries: dict[str, object] = {RECORDED_WITH: {"dfo_apis": revision}}
     for name, (verb, case) in CASES.items():
         frames, parameters = case()
-        summaries[name] = call(verb, frames, parameters).summary
+        summaries[name] = full_summary(call(verb, frames, parameters))
     Path(fixture_path).write_text(json.dumps(summaries, indent=2, sort_keys=True) + "\n")
 
 

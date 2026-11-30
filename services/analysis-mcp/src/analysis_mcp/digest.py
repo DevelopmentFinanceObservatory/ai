@@ -360,13 +360,25 @@ def _exclusion_entities_text(group: Sequence[Exclusion]) -> str | None:
     )
 
 
-def _exclusions_block(exclusions: Sequence[Exclusion]) -> str | None:
+def _exclusions_block(
+    exclusions: Sequence[Exclusion] | None,
+    exclusion_counts: Sequence[ExclusionCount] | None = None,
+) -> str | None:
     """One line per (reason, side) pair: the total row count dropped for
     that reason on that side, summed across every narrowing step that
     raised it, plus up to `_EXCLUSION_ENTITY_NAME_CAP` of the entities
-    affected, keyed by role column. `None` when `exclusions` is empty, or
-    when every exclusion's own reason is in `_DIGEST_HIDDEN_EXCLUSION_REASONS`.
+    affected, keyed by role column. When `exclusions` is `None`, as a minimal
+    header states them, the lines are `exclusion_counts`' rows per reason and
+    side, naming no entity. `None` when there is no line to show: no exclusion,
+    or every one's reason in `_DIGEST_HIDDEN_EXCLUSION_REASONS`.
     """
+    if exclusions is None:
+        lines = [
+            f"  {_exclusion_group_label(entry.reason, entry.side)}: {entry.rows} row(s)"
+            for entry in exclusion_counts or ()
+            if entry.reason not in _DIGEST_HIDDEN_EXCLUSION_REASONS
+        ]
+        return "\n".join(["exclusions:", *lines]) if lines else None
     shown = [
         exclusion
         for exclusion in exclusions
@@ -464,13 +476,19 @@ def _rank_time_line(
     return text + _absent_clause(time)
 
 
-def _artifact_sections(*, exclusions: Sequence[Exclusion], time_line: str | None) -> list[str]:
+def _artifact_sections(
+    *,
+    exclusions: Sequence[Exclusion] | None,
+    exclusion_counts: Sequence[ExclusionCount] | None = None,
+    time_line: str | None,
+) -> list[str]:
     """The `exclusions:`/`time:` sections every renderer appends after its
-    own `warnings:` block and before `_derived_note`, in that order.
-    `time_line` is pre-rendered by the caller: `_time_line`, or
-    `_rank_time_line` for rank."""
+    own `warnings:` block and before `_derived_note`, in that order. The
+    exclusions are `exclusion_counts` when `exclusions` is `None`
+    (`_exclusions_block`). `time_line` is pre-rendered by the caller:
+    `_time_line`, or `_rank_time_line` for rank."""
     sections: list[str] = []
-    exclusions_block = _exclusions_block(exclusions)
+    exclusions_block = _exclusions_block(exclusions, exclusion_counts)
     if exclusions_block is not None:
         sections.append(exclusions_block)
     if time_line is not None:
@@ -1194,7 +1212,7 @@ def render_rank_digest(
         ValueError: `result`'s blocks do not fit a call ranked within `partition_by`.
     """
     blocks = ranks_by_block(result)
-    check_rank_blocks(blocks, partition_by=partition_by, list_cap=result.caps.list_cap)
+    check_rank_blocks(blocks, partition_by=partition_by)
     reduction_text = result.aggregation if result.aggregation is not None else "(raw value)"
     if result.window_start is None:
         window_text = "(no window)"
@@ -1973,17 +1991,6 @@ def render_summary_digest(
 DETAIL_OMITTED_LINE = "the result's detail is too large to state; read the frame"
 
 
-def _exclusion_counts_block(exclusion_counts: Sequence[ExclusionCount]) -> str | None:
-    """The rows a minimal header states left out, one line per reason and side, as
-    `_exclusions_block` counts them, or `None` when it states none to show."""
-    lines = [
-        f"  {_exclusion_group_label(entry.reason, entry.side)}: {entry.rows} row(s)"
-        for entry in exclusion_counts
-        if entry.reason not in _DIGEST_HIDDEN_EXCLUSION_REASONS
-    ]
-    return "\n".join(["exclusions:", *lines]) if lines else None
-
-
 def _unstated_line(summary: VerbSummary) -> str | None:
     """`not stated: ...`, naming the frame's role keys, exclusions and time where the
     summary states neither them nor their counts, as a minimal header states no time,
@@ -2030,12 +2037,12 @@ def render_header_digest(summary: VerbSummary) -> str:
         if total > len(shown):
             warnings.append(f"  ... {total} warnings in all")
         sections.append("\n".join(warnings))
-    if summary.exclusions is None and summary.exclusion_counts is not None:
-        exclusions = _exclusion_counts_block(summary.exclusion_counts)
-        if exclusions is not None:
-            sections.append(exclusions)
     sections.extend(
-        _artifact_sections(exclusions=summary.exclusions or (), time_line=_time_line(summary.time))
+        _artifact_sections(
+            exclusions=summary.exclusions,
+            exclusion_counts=summary.exclusion_counts,
+            time_line=_time_line(summary.time),
+        )
     )
     derived_note = _derived_note(summary.derived)
     if derived_note is not None:
