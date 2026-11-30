@@ -144,6 +144,14 @@ class Settings(FrameServiceSettings):
     same wait while the held POST is open, and refuses once it is not. Calls through
     the harness's own mount are not counted.
 
+    `external_mint_waiters` caps the outside calls that wait for a mint slot at once,
+    per process; a call that finds that many waiting refuses `service_unavailable` at
+    once. Each waiting call holds one of the combined server's in-flight slots
+    (`harness.settings.Settings.combined_mcp_max_in_flight`, default 16) for up to the
+    5 s wait, so without a cap one held mint and 15 waiters would refuse every
+    `search`, resource read and skill read for that long. The default of 4 keeps 11 of
+    the 16 slots for other calls while one mint is held.
+
     `search_sends_conversation_context` gates the parsed input's `user_message`
     and `carried_entries`, and is on by default.
 
@@ -176,6 +184,7 @@ class Settings(FrameServiceSettings):
     )
     operation_poll_interval_s: float = Field(default=2.0, ge=0.5, allow_inf_nan=False)
     external_mint_concurrency: int = Field(default=1, ge=1)
+    external_mint_waiters: int = Field(default=4, ge=0)
     search_sends_conversation_context: bool = Field(
         default=True,
         description=(

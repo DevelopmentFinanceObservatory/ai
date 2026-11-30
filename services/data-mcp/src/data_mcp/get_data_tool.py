@@ -241,19 +241,22 @@ _open_mint_posts: dict[tuple[bool, str], asyncio.Future[_MintOutcome | None]] = 
 
 
 def _open_post_for(
-    request_key: str, *, outside: bool
+    request_key: str, *, joins_outside: bool
 ) -> asyncio.Future[_MintOutcome | None] | None:
-    """The open POST of `request_key` a call of its class joins, or `None`.
+    """The open POST of `request_key` a call joins, or `None`.
 
-    `outside` is the caller class, true for a call under a budget that does not wait
-    out apis' synchronous mint (`CallBudget.waits_out_sync_mint`). An outside call joins
-    an outside POST, else a harness POST, which its own deadline bounds its wait on. A
+    `joins_outside` is true for an outside call, one under a budget that does not wait
+    out apis' synchronous mint (`CallBudget.waits_out_sync_mint`), and for a background
+    harness call (`get_data_in_background`). Such a call joins an outside POST, else a
+    harness POST. An outside call's own deadline bounds its wait on either, and a
+    background call answers `joined` at once, since the open POST mints the frame and
+    the foreground call that follows mints it again if that POST failed. A foreground
     harness call joins only a harness POST and otherwise sends its own: an outside POST
     can end in a 503 or 504 under the outside deadline, while within one apis instance
     the harness POST waits on the build the outside POST started and charges it to
     Studio (apis `RebuildFlights.turn`), so the request is still built once there.
     """
-    for post_outside in (True, False) if outside else (False,):
+    for post_outside in (True, False) if joins_outside else (False,):
         open_post = _open_mint_posts.get((post_outside, request_key))
         if open_post is not None:
             return open_post
@@ -1184,7 +1187,7 @@ async def _post_mint(
     Within one apis instance, two identical mints in flight share one build (apis
     `RebuildFlights`), but each still holds an apis work seat while it waits, and two
     instances build it twice, so no call posts while a POST of the same request is
-    open. A harness call is the exception (`_open_post_for`). A background call answers
+    open. A foreground harness call is the exception (`_open_post_for`). A background call answers
     at once with `background_result` outcome `"joined"`, sending nothing: the open
     POST mints the frame. A foreground call joins the open POST (`_joined_outcome`)
     and takes how it ends as its own: apis' response, the POST's refusal, or the
@@ -1210,8 +1213,12 @@ async def _post_mint(
     """
     request_key = json.dumps(request_body, sort_keys=True)
     outside = not current_call_budget().waits_out_sync_mint
+    joins_outside = outside or admission is not None
+    # One slot wait for the whole call, so a re-admission after a joined POST that
+    # was never sent waits only what is left of it.
+    slot_wait_ends = deadline.clock() + _MINT_SLOT_WAIT_S
     while True:
-        while (open_post := _open_post_for(request_key, outside=outside)) is not None:
+        while (open_post := _open_post_for(request_key, joins_outside=joins_outside)) is not None:
             if admission is not None:
                 return background_result(spec_id=spec_id, outcome="joined")
             joined = await _joined_outcome(open_post, spec_id=spec_id, deadline=deadline)
@@ -1220,9 +1227,13 @@ async def _post_mint(
             if joined is not None:
                 return to_tool_result(joined) if isinstance(joined, ToolRefusal) else joined
         held = await _admit_external_mint(
-            request_key=request_key, spec_id=spec_id, settings=settings, deadline=deadline
+            request_key=request_key,
+            spec_id=spec_id,
+            settings=settings,
+            deadline=deadline,
+            slot_wait_ends=slot_wait_ends,
         )
-        if _open_post_for(request_key, outside=outside) is None:
+        if _open_post_for(request_key, joins_outside=joins_outside) is None:
             break
         # A POST of this request opened while the call waited for a slot: join it.
         # `held` is None here. `admit_within` returns a slot or a refusal only from a
@@ -1295,10 +1306,11 @@ async def _joined_outcome(
 
 
 class _WrittenOut:
-    """Whether a mint POST's body has been written out to apis, the one fact that
-    decides what an unanswered POST leaves behind (`_send_mint`). `mark` is the POST's
-    `on_sent`: it restamps the POST's ledger slot `held` to the moment apis got the
-    body (`MintLedger.written`) and passes the event on to the caller's own `on_sent`."""
+    """Whether a mint POST's body may have reached apis, its write begun
+    (`UpstreamClient.request`'s `on_sent`), the one fact that decides what an
+    unanswered POST leaves behind (`_send_mint`). `mark` is the POST's `on_sent`: it
+    restamps the POST's ledger slot `held` to that moment (`MintLedger.written`) and
+    passes the event on to the caller's own `on_sent`."""
 
     def __init__(
         self,
@@ -1332,16 +1344,25 @@ def _too_little_time(timeout_s: float) -> ToolRefusal:
 
 
 async def _admit_external_mint(
-    *, request_key: str, spec_id: str, settings: Settings, deadline: CallDeadline
+    *,
+    request_key: str,
+    spec_id: str,
+    settings: Settings,
+    deadline: CallDeadline,
+    slot_wait_ends: float,
 ) -> HeldMint | ToolRefusal | None:
     """A slot in `_mint_ledger` for a mint POST of `request_key`, the ledger's refusal,
     or `None` under a budget that waits out apis' synchronous mint, which the ledger
     does not count.
 
-    With every slot held the call waits for one (`MintLedger.admit_within`) up to
+    With every slot held the call waits for one (`MintLedger.admit_within`) until
+    `slot_wait_ends` on `deadline`'s clock, the end of the call's one
     `_MINT_SLOT_WAIT_S`, and never so long that the POST would get less than
-    `min_mint_timeout_s` plus `_MINT_WAIT_MARGIN_S`. A call whose deadline already leaves the POST less refuses
-    without waiting.
+    `min_mint_timeout_s` plus `_MINT_WAIT_MARGIN_S`. A call whose deadline already
+    leaves the POST less refuses without waiting. At most
+    `settings.external_mint_waiters` calls wait at once, and a call behind them refuses
+    at once: each waiting call holds one of the combined server's in-flight slots
+    (`harness.settings.Settings.combined_mcp_max_in_flight`), which other tools need.
     """
     budget = current_call_budget()
     if budget.waits_out_sync_mint:
@@ -1355,15 +1376,16 @@ async def _admit_external_mint(
         spec_id=spec_id,
         answer_by=mint_deadline.expires_at,
         limit=settings.external_mint_concurrency,
+        max_waiting=settings.external_mint_waiters,
         wait_s=max(
             0.0,
             min(
-                _MINT_SLOT_WAIT_S,
+                slot_wait_ends - deadline.clock(),
                 timeout_s - budget.min_mint_timeout_s - _MINT_WAIT_MARGIN_S,
             ),
         ),
         clock=deadline.clock,
-        join_open=lambda: _open_post_for(request_key, outside=True) is not None,
+        join_open=lambda: _open_post_for(request_key, joins_outside=True) is not None,
     )
 
 
@@ -1392,11 +1414,13 @@ async def _send_mint(
 
     Whether the body was written out decides the rest:
 
-    - Not written out (a refused or timed-out connection, a pool timeout, or a call
-      cancelled first): apis received nothing, so `held` is freed at once, and an
-      `UpstreamTransportError` refuses `mint_not_sent` with `DEADLINE_RETRY_AFTER_S`.
-    - Written out with no answer (a read timeout, whether `mint_timeout_s` or the
-      deadline ended it, or a connection that broke before the answer, or a call
+    - Not written out, the body's write never begun (a refused or timed-out connection,
+      a pool timeout, or a call cancelled first): apis received nothing, so `held` is
+      freed at once, and an `UpstreamTransportError` refuses `mint_not_sent` with
+      `DEADLINE_RETRY_AFTER_S`.
+    - Written out with no answer, the body's write begun (a write cancelled or timed
+      out before it reported complete, a read timeout, whether `mint_timeout_s` or the
+      deadline ended it, a connection that broke before the answer, or a call
       cancelled while it waited): apis does not cancel a mint whose client went away,
       so `held` is marked ended (`MintLedger.post_ended`) and stays held until apis
       would have stopped running the mint, and an `UpstreamTransportError` refuses

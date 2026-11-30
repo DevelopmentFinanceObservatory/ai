@@ -17,6 +17,7 @@ async def _admit(
         spec_id="spec_" + "a" * 32,
         answer_by=now + 35.0,
         limit=limit,
+        max_waiting=9,
         wait_s=0.0,
         clock=lambda: now,
     )
@@ -60,7 +61,7 @@ async def test_an_unanswered_mint_holds_its_slot_past_dfo_apis_own_timeout() -> 
 
 
 async def _admit_within(
-    ledger: MintLedger, key: str, *, now: float, wait_s: float
+    ledger: MintLedger, key: str, *, now: float, wait_s: float, max_waiting: int = 9
 ) -> HeldMint | ToolRefusal | None:
     async with asyncio.timeout(5.0):
         return await ledger.admit_within(
@@ -68,6 +69,7 @@ async def _admit_within(
             spec_id="spec_" + "a" * 32,
             answer_by=now + 35.0,
             limit=1,
+            max_waiting=max_waiting,
             wait_s=wait_s,
             clock=lambda: now,
         )
@@ -117,6 +119,33 @@ async def test_admit_within_refuses_once_its_wait_ends() -> None:
     assert not ledger._queue
 
 
+async def test_a_call_behind_the_most_calls_that_may_wait_refuses_at_once() -> None:
+    """With the one slot held by an open POST and two calls already waiting, a third
+    refuses at once, naming the two ahead, and the two keep waiting."""
+    ledger = MintLedger()
+    assert isinstance(await _admit(ledger, "a", now=0.0), HeldMint)
+    waiting = [
+        asyncio.create_task(_admit_within(ledger, key, now=1.0, wait_s=10.0, max_waiting=2))
+        for key in ("b", "c")
+    ]
+    await asyncio.sleep(0.01)
+
+    async with asyncio.timeout(0.5):
+        refused = await _admit_within(ledger, "d", now=1.0, wait_s=10.0, max_waiting=2)
+
+    assert isinstance(refused, ToolRefusal)
+    assert refused.fix == {
+        "service": "dfo-apis",
+        "limit": 1,
+        "post_open": True,
+        "waiting_ahead": 2,
+    }
+    assert len(ledger._queue) == 2
+    for task in waiting:
+        task.cancel()
+    await asyncio.gather(*waiting, return_exceptions=True)
+
+
 async def test_a_post_that_ends_unanswered_stops_the_wait_on_it() -> None:
     """Once the one open POST has ended with no answer, nothing frees its slot before
     its window ends, so the waiting call refuses at once."""
@@ -151,6 +180,7 @@ async def test_a_waiting_mint_takes_the_slot_an_abandoned_mint_frees_as_its_wind
             spec_id="spec_" + "a" * 32,
             answer_by=clock() + 35.0,
             limit=1,
+            max_waiting=9,
             wait_s=5.0,
             clock=clock,
         )
@@ -186,6 +216,7 @@ async def _monotonic_admit(
         spec_id="spec_" + "a" * 32,
         answer_by=now + 30.0,
         limit=9,
+        max_waiting=9,
         wait_s=0.0,
         clock=lambda: started_at,
     )
@@ -204,6 +235,7 @@ def _monotonic_admit_within(
             spec_id="spec_" + "a" * 32,
             answer_by=time.monotonic() + 30.0,
             limit=limit,
+            max_waiting=9,
             wait_s=wait_s,
             clock=time.monotonic,
         )
@@ -319,6 +351,7 @@ async def test_a_waiting_mint_stops_waiting_once_a_post_of_its_request_is_open()
             spec_id="spec_" + "a" * 32,
             answer_by=35.0,
             limit=1,
+            max_waiting=9,
             wait_s=10.0,
             clock=lambda: 1.0,
             join_open=lambda: "b" in open_posts,

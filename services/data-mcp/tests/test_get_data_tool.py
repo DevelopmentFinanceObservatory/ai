@@ -67,6 +67,7 @@ from data_mcp.mint_admission import (
     BACKGROUND_OUTCOME_KEY,
     MINT_ADMISSION_HEADER,
     MINT_ADMISSION_META_KEY,
+    Admission,
     background_outcome,
 )
 from data_mcp.mint_ledger import HeldMint
@@ -1037,7 +1038,11 @@ async def test_a_mint_admitted_at_the_last_instant_of_its_wait_is_sent(
     async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
         with use_call_budget(budget):
             admitted = await get_data_tool._admit_external_mint(
-                request_key="k", spec_id="spec", settings=_settings(), deadline=deadline
+                request_key="k",
+                spec_id="spec",
+                settings=_settings(),
+                deadline=deadline,
+                slot_wait_ends=clock.now + get_data_tool._MINT_SLOT_WAIT_S,
             )
             assert admitted is held
             sent = await get_data_tool._send_mint(
@@ -1193,10 +1198,11 @@ async def test_a_foreground_mint_joined_to_a_declined_background_post_posts_its_
 
 
 def _post_mint_as(
-    upstream: UpstreamClient, *, outside: bool
+    upstream: UpstreamClient, *, outside: bool, admission: Admission = None
 ) -> asyncio.Task[httpx2.Response | ToolResult]:
     """A `_post_mint` of `_REQUEST_BODY` from an outside caller, under
-    `EXTERNAL_CALL_BUDGET`, or from the harness, under the default budget."""
+    `EXTERNAL_CALL_BUDGET`, or from the harness, under the default budget, in the
+    foreground or with `admission`."""
     budget = EXTERNAL_CALL_BUDGET if outside else DIRECT_CALL_BUDGET
     with use_call_budget(budget):
         return asyncio.create_task(
@@ -1206,26 +1212,37 @@ def _post_mint_as(
                 spec_id="spec",
                 settings=_settings(),
                 deadline=CallDeadline.after(budget.deadline_s or _DIRECT_DEADLINE_S),
+                admission=admission,
             )
         )
 
 
 @pytest.mark.parametrize(
-    ("open_outside", "joiner_outside", "joins"),
-    [(True, False, False), (True, True, True), (False, False, True), (False, True, True)],
+    ("open_outside", "joiner", "joins"),
+    [
+        (True, "harness", False),
+        (True, "background", True),
+        (True, "outside", True),
+        (False, "harness", True),
+        (False, "background", True),
+        (False, "outside", True),
+    ],
     ids=[
         "harness_beside_outside",
+        "background_beside_outside",
         "outside_beside_outside",
         "harness_beside_harness",
+        "background_beside_harness",
         "outside_beside_harness",
     ],
 )
 async def test_a_mint_joins_an_open_post_of_its_request_unless_a_harness_call_meets_an_outside_post(
-    open_outside: bool, joiner_outside: bool, joins: bool
+    open_outside: bool, joiner: str, joins: bool
 ) -> None:
-    """A harness call for the request an outside POST is minting sends its own POST, so
-    it never takes the 503 the outside POST ends in. Two calls of one class share one
-    POST, and an outside call joins a harness POST."""
+    """A foreground harness call for the request an outside POST is minting sends its
+    own POST, so it never takes the 503 the outside POST ends in. Two calls of one class
+    share one POST, an outside call joins a harness POST, and a background harness call
+    joins either and answers `joined`."""
     apis = _ApisFirstPostOpen(
         httpx2.Response(503, content=_problem_body(code="service_unavailable", retryable=True))
     )
@@ -1235,16 +1252,23 @@ async def test_a_mint_joins_an_open_post_of_its_request_unless_a_harness_call_me
             open_post = _post_mint_as(upstream, outside=open_outside)
             while apis.posts == 0:
                 await asyncio.sleep(0.01)
-            joiner = _post_mint_as(upstream, outside=joiner_outside)
+            joining = _post_mint_as(
+                upstream,
+                outside=joiner == "outside",
+                admission="background" if joiner == "background" else None,
+            )
             await asyncio.sleep(0.05)
             posts_while_open = apis.posts
             apis.answer.set()
-            ended = await asyncio.gather(open_post, joiner, return_exceptions=True)
+            ended = await asyncio.gather(open_post, joining, return_exceptions=True)
 
     assert isinstance(ended[0], UpstreamError)
     assert ended[0].status == 503
     assert posts_while_open == (1 if joins else 2)
-    if joins:
+    if joiner == "background":
+        assert isinstance(ended[1], ToolResult)
+        assert (ended[1].structured_content or {})[BACKGROUND_OUTCOME_KEY] == "joined"
+    elif joins:
         assert isinstance(ended[1], UpstreamError)
         assert ended[1].status == 503
     else:
@@ -1608,9 +1632,16 @@ async def test_registry_fallback_reports_no_dropped_roles() -> None:
 async def _body_written(request: httpx2.Request) -> None:
     """Report `request`'s body written out to its trace extension, as httpcore does
     before a read can time out or break."""
+    await _body_write_events(request, "started", "complete")
+
+
+async def _body_write_events(request: httpx2.Request, *stages: str) -> None:
+    """Report each of `stages` of `request`'s body write (`started`, `complete`) to its
+    trace extension, as httpcore does."""
     trace = request.extensions.get("trace")
     if trace is not None:
-        await trace("http11.send_request_body.complete", {"request": request})
+        for stage in stages:
+            await trace(f"http11.send_request_body.{stage}", {"request": request})
 
 
 async def test_mint_transport_failure_becomes_a_refusal() -> None:
@@ -4159,17 +4190,21 @@ async def test_a_post_refused_before_it_was_sent_frees_its_slot_and_retries_soon
     assert posted == [failed.spec_id, other.spec_id]
 
 
-@pytest.mark.parametrize("sent", [False, True], ids=["before_send", "after_send"])
+@pytest.mark.parametrize(
+    ("stages", "sent"),
+    [((), False), (("started",), True), (("started", "complete"), True)],
+    ids=["before_send", "write_started", "after_send"],
+)
 async def test_a_mint_post_cancelled_frees_its_slot_only_when_nothing_was_sent(
-    mint_slots: int, sent: bool
+    mint_slots: int, stages: tuple[str, ...], sent: bool
 ) -> None:
-    """A call cancelled while its POST waits frees the slot when the body never went
-    out, and keeps it, marked ended, once apis may have started the mint."""
+    """A call cancelled while its POST waits frees the slot when the body's write never
+    began, and keeps it, marked ended, once apis may have started the mint, which it
+    may have from the moment the write began, before it reports complete."""
     entered, never = asyncio.Event(), asyncio.Event()
 
     async def handler(request: httpx2.Request) -> httpx2.Response:
-        if sent:
-            await _body_written(request)
+        await _body_write_events(request, *stages)
         entered.set()
         await never.wait()
         raise AssertionError("the POST is cancelled first")
@@ -4192,6 +4227,49 @@ async def test_a_mint_post_cancelled_frees_its_slot_only_when_nothing_was_sent(
 
     held = _real_holds()
     assert [mint.post_ended for mint in held] == ([True] if sent else [])
+
+
+@pytest.mark.parametrize(
+    ("stages", "failure", "sent"),
+    [
+        ((), httpx2.ConnectError, False),
+        (("started",), httpx2.WriteTimeout, True),
+    ],
+    ids=["connect_failed", "write_timed_out"],
+)
+async def test_a_mint_post_that_fails_frees_its_slot_only_when_its_write_never_began(
+    mint_slots: int, stages: tuple[str, ...], failure: type[httpx2.TransportError], sent: bool
+) -> None:
+    """A connection that fails before the body's write begins reached nothing in apis,
+    so the slot frees and the call refuses `mint_not_sent` with the short wait. A write
+    that times out once begun may have handed apis the whole body, so the slot stays
+    held for the window and the call refuses `mint_unanswered` with what is left of it."""
+    spec_id = "spec_" + "a" * 32
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        await _body_write_events(request, *stages)
+        raise failure("failed", request=request)
+
+    with use_call_budget(EXTERNAL_CALL_BUDGET):
+        async with _client(handler) as upstream:
+            refused = await get_data_tool._post_mint(
+                upstream,
+                {"input": {"kind": "spec_id", "spec_id": spec_id}},
+                spec_id=spec_id,
+                settings=Settings(),
+                deadline=CallDeadline.after(EXTERNAL_CALL_BUDGET.deadline_s or 42.0),
+            )
+
+    assert isinstance(refused, ToolResult)
+    refusal = refused.structured_content or {}
+    assert refusal["code"] == "service_unavailable"
+    assert [mint.post_ended for mint in _real_holds()] == ([True] if sent else [])
+    if sent:
+        assert refusal["retry_after_s"] > 60.0
+        assert set(refusal["fix"]) == {"service", "spec_id", "elapsed_s"}
+    else:
+        assert refusal["retry_after_s"] == DEADLINE_RETRY_AFTER_S
+        assert refusal["fix"] == {"service": "dfo-apis", "spec_id": spec_id}
 
 
 async def test_a_call_waiting_for_a_slot_joins_a_post_of_its_request_that_opens_meanwhile(
@@ -4249,6 +4327,59 @@ async def test_a_call_waiting_for_a_slot_joins_a_post_of_its_request_that_opens_
     assert all(isinstance(result, httpx2.Response) for result in results)
     assert posted == [holder_body["input"]["spec_id"], wanted_body["input"]["spec_id"]]
     assert _real_holds() == []
+
+
+async def test_a_call_that_joined_a_post_never_sent_waits_only_what_is_left_of_its_slot_wait(
+    mint_slots: int,
+) -> None:
+    """An outside call waits for a slot behind an open POST, joins a direct POST of its
+    request that opens meanwhile, and that POST fails 4.8 s in on the call's clock
+    before its body's write began. The call waits for a slot again only for the 0.2 s
+    left of its one 5 s wait, and refuses once that has run out."""
+    clock = _FakeClock()
+    wanted_body = {"input": {"kind": "spec_id", "spec_id": "spec_" + "b" * 32}}
+    get_data_tool._mint_ledger._held.append(
+        HeldMint(request_key="holder", started_at=0.0, answer_by=1e12, expires_at=1e12)
+    )
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        await asyncio.sleep(0.05)
+        clock.now += 4.8
+        raise httpx2.ConnectError("refused", request=request)
+
+    async with _client(handler) as upstream:
+        with use_call_budget(EXTERNAL_CALL_BUDGET):
+            waiting = asyncio.create_task(
+                get_data_tool._post_mint(
+                    upstream,
+                    wanted_body,
+                    spec_id=wanted_body["input"]["spec_id"],
+                    settings=Settings(),
+                    deadline=CallDeadline(
+                        expires_at=EXTERNAL_CALL_BUDGET.deadline_s or 42.0, clock=clock
+                    ),
+                )
+            )
+        await asyncio.sleep(0.05)
+        direct = await get_data_tool._post_mint(
+            upstream,
+            wanted_body,
+            spec_id=wanted_body["input"]["spec_id"],
+            settings=Settings(),
+            deadline=CallDeadline.after(_DIRECT_DEADLINE_S),
+        )
+        started = asyncio.get_running_loop().time()
+        async with asyncio.timeout(2.0):
+            refused = await waiting
+        waited_again_s = asyncio.get_running_loop().time() - started
+
+    assert isinstance(direct, ToolResult)
+    assert (direct.structured_content or {})["fix"]["spec_id"] == wanted_body["input"]["spec_id"]
+    assert isinstance(refused, ToolResult)
+    refusal = refused.structured_content or {}
+    assert refusal["code"] == "service_unavailable"
+    assert refusal["fix"]["post_open"] is True
+    assert 0.15 <= waited_again_s < 1.0
 
 
 async def test_a_slot_won_too_late_to_mint_is_given_back(

@@ -38,10 +38,13 @@ logger = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)
 
 # Suffixes of the `httpcore` trace events, over HTTP/1.1 (`http11.`) or HTTP/2
-# (`http2.`), that mark a request body written out and the response headers read. A
-# connection the attempt opens itself reports `connection.` events first (`connect_tcp`,
-# `start_tls`); a pooled connection it reuses reports none.
-_REQUEST_SENT_EVENT = "send_request_body.complete"
+# (`http2.`), that mark a request body's write begun and ended and the response headers
+# read. Once the write has begun, bytes of the body may be in the socket and apis may
+# receive all of it, whether or not the write then reports `.complete`: a cancellation
+# or timeout in between leaves that unknown. A connection the attempt opens itself
+# reports `connection.` events first (`connect_tcp`, `start_tls`); a pooled connection
+# it reuses reports none.
+_BODY_WRITE_EVENTS = ("send_request_body.started", "send_request_body.complete")
 _RESPONSE_HEADERS_EVENT = "receive_response_headers.complete"
 _CONNECTION_EVENT_PREFIX = "connection."
 
@@ -49,15 +52,15 @@ _CONNECTION_EVENT_PREFIX = "connection."
 # keep-alive connection does when apis closed it while it sat idle.
 _CONNECTION_DROPPED_ERRORS = (httpx2.ReadError, httpx2.RemoteProtocolError)
 
-# The log line of a request whose body was written out and whose connection then
-# dropped before any response header (`_AttemptTrace`).
+# The log line of a request whose body write began and whose connection then dropped
+# before any response header (`_AttemptTrace`).
 BODY_UNANSWERED_EVENT = "upstream.body_unanswered"
 
 
 class _AttemptTrace:
-    """The `httpcore` trace extension of one attempt: calls `on_sent` once the request
-    body is written out, and records whether the attempt reused a pooled connection
-    and whether response headers arrived."""
+    """The `httpcore` trace extension of one attempt: calls `on_sent` once, when the
+    request body's write begins, and records whether the attempt reused a pooled
+    connection and whether response headers arrived."""
 
     def __init__(self, on_sent: Callable[[], None] | None) -> None:
         self._on_sent = on_sent
@@ -68,10 +71,11 @@ class _AttemptTrace:
     async def __call__(self, event: str, _info: dict[str, Any]) -> None:
         if event.startswith(_CONNECTION_EVENT_PREFIX):
             self.reused_connection = False
-        elif event.endswith(_REQUEST_SENT_EVENT):
-            self.body_sent = True
-            if self._on_sent is not None:
-                self._on_sent()
+        elif event.endswith(_BODY_WRITE_EVENTS):
+            if not self.body_sent:
+                self.body_sent = True
+                if self._on_sent is not None:
+                    self._on_sent()
         elif event.endswith(_RESPONSE_HEADERS_EVENT):
             self.headers_received = True
 
@@ -433,11 +437,13 @@ class UpstreamClient:
                 alone.
             headers: Headers sent on every attempt beside `caller_headers` and
                 the auth provider's, which win over a header of the same name.
-            on_sent: Called each time an attempt's request body has been
-                written to the connection (`httpcore`'s `send_request_body`
-                trace event), before any response is read. An attempt whose
-                body was written and whose connection then dropped before any
-                response header logs `upstream.body_unanswered`.
+            on_sent: Called once per attempt when the request body's write to
+                the connection begins (`httpcore`'s `send_request_body.started`
+                trace event), since apis may receive the whole body from then
+                on, even when a cancellation or timeout ends the write before
+                it reports complete. An attempt whose body write began and whose
+                connection then dropped before any response header logs
+                `upstream.body_unanswered`.
             caller_required: The door names the caller an allowance counts
                 against, as the exports prepare does (`caller_headers`).
 

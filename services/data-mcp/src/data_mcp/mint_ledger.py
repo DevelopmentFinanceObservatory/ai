@@ -20,7 +20,8 @@ the wait: a held POST still open, which apis may answer at any moment, or a held
 ending before the wait does. `post_ended` marks a POST that ended without an answer, so
 no call waits on it. Waiting calls take freed slots in the order they arrived. A call
 admits when more slots are free than calls wait ahead of it, and every freed slot, ended
-POST or departing call wakes the waiting calls to look again.
+POST or departing call wakes the waiting calls to look again. At most `max_waiting`
+calls wait at once; a call that finds that many ahead of it refuses at once.
 
 `get_data` counts only mints made under a budget that does not wait out apis'
 synchronous mint (`CallBudget.waits_out_sync_mint`), which is `EXTERNAL_CALL_BUDGET`. A
@@ -138,6 +139,7 @@ class MintLedger:
         spec_id: str,
         answer_by: float,
         limit: int,
+        max_waiting: int,
         wait_s: float,
         clock: Callable[[], float],
         join_open: Callable[[], bool] = lambda: False,
@@ -151,7 +153,9 @@ class MintLedger:
         window has ended and takes a slot when more slots are free than calls wait
         ahead of it, so freed slots go to waiting calls in the order they came. Otherwise
         it sleeps until its own wait ends, the soonest held window ends, or a slot is
-        released, a POST ends unanswered or a call leaves the queue, and looks again.
+        released, a POST ends unanswered or a call leaves the queue, and looks again. A
+        call that finds `max_waiting` calls waiting ahead of it refuses at once, naming
+        them.
 
         `join_open` says whether a POST of the same request is now open elsewhere. A
         waiting call that finds it true stops waiting and returns `None`, leaving the
@@ -182,6 +186,8 @@ class MintLedger:
                 ahead = self._queue.index(woken)
                 if ahead < limit - len(self._held):
                     return self._hold(request_key, now=now, answer_by=answer_by)
+                if ahead >= max_waiting:
+                    return self._slots_full(now, limit=limit, ahead=ahead)
                 left_s = wait_ends - loop.time()
                 if not self._can_free_within(now, left_s=left_s, limit=limit):
                     # Every slot is held by a mint that keeps it past the wait.
