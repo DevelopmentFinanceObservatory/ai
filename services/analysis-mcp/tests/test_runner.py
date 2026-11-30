@@ -803,9 +803,9 @@ def _count_renders(monkeypatch: pytest.MonkeyPatch) -> list[None]:
     renders: list[None] = []
     render = digest._render_summary_digest
 
-    def counted(summary: VerbSummary, *, heading: str | None) -> str:
+    def counted(summary: VerbSummary, *, heading: str | None, **rest: bool) -> str:
         renders.append(None)
-        return render(summary, heading=heading)
+        return render(summary, heading=heading, **rest)
 
     monkeypatch.setattr(digest, "_render_summary_digest", counted)
     return renders

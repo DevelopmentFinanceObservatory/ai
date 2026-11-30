@@ -969,12 +969,16 @@ def check_rank_blocks(blocks: BlockRanks, *, partition_by: Sequence[str] | None)
 # its result folded into the facts model of its kind.
 
 
-def _refusal(loc: tuple[str | int, ...], message: str, value: object) -> ValidationError:
+def _refusal(
+    loc: tuple[str | int, ...], message: str, value: object, *, code: str | None = None
+) -> ValidationError:
+    """The refusal of `message` at `loc`; `code`, spec-kit's reason, rides in its context."""
+    context = {"message": message} if code is None else {"message": message, "code": code}
     return ValidationError.from_exception_data(
         "VerbSummary",
         [
             InitErrorDetails(
-                type=PydanticCustomError("malformed_summary", "{message}", {"message": message}),
+                type=PydanticCustomError("malformed_summary", "{message}", context),
                 loc=loc,
                 input=value,
             )
@@ -998,7 +1002,7 @@ def _wire_summary(summary: Mapping[str, Any]) -> Mapping[str, Any]:
     except MalformedSummaryError as exc:
         # The error's text is its loc and its message; the refusal places the loc.
         message = str(exc).removeprefix(f"{'/'.join(map(str, exc.loc))}: ")
-        raise _refusal(exc.loc, message, None) from None
+        raise _refusal(exc.loc, message, None, code=exc.code) from None
     return summary
 
 

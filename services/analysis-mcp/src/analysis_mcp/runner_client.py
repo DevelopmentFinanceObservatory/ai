@@ -594,7 +594,8 @@ def _unread_summary(exc: ValidationError | KeyError) -> str:
         return f"no facts model reads the verb {exc.args[0]!r}"
     error = exc.errors()[0]
     place = ".".join(str(part) for part in error["loc"]) or "summary"
-    return f"{place}: {error['msg']}"
+    code = (error.get("ctx") or {}).get("code")
+    return f"{place}: {error['msg']}" if code is None else f"{place}: {error['msg']} ({code})"
 
 
 async def run_tree(
@@ -738,7 +739,7 @@ def _ready_summary(
     try:
         summary = VerbSummary.parse(body["summary"])
     except (ValidationError, KeyError) as exc:
-        logger.warning("analysis runner summary unreadable: %s", exc)
+        logger.warning("analysis runner summary unreadable: %s", _unread_summary(exc))
         return _unusable(f"the analysis summary does not fit this service: {_unread_summary(exc)}")
     try:
         summed = _STAT_VARS_SUMMED.validate_python(body.get("stat_vars_summed") or ())
