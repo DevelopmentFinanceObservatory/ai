@@ -35,7 +35,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, Literal
 
 from common.breakdown_labels import NO_LABELS, Cell, CellLabels
 from common.echoed_text import MAX_LABEL_CHARS, escape_control_chars, truncate_value
@@ -762,21 +762,24 @@ def _difference_label(result: CompareFacts | PairedFacts) -> str:
 
 
 def _sum_label(result: SumOfFacts | PairedFacts) -> str:
-    """What a `sum_of` result's StatVar measures, left and right (`_sides_label`)."""
+    """What a `sum_of` result's StatVar measures, left plus right (`_sides_label`)."""
     return _sides_label(result, summed=True)
 
 
 def _sides_label(result: SidedFacts, *, summed: bool) -> str:
     """What `result`'s StatVar measures, from two facts read apart: the entity columns
-    whose values differ between the sides (`_differing_entities`), named whenever any
-    does, and whether each cell pairs one StatVar with itself (`stat_var_pairing`).
+    on which the sides differ (`_differing_entities`), named whenever any does, and
+    whether each cell pairs one StatVar with itself (`stat_var_pairing`).
 
     When every cell does, the label names the StatVars once: "difference in X,
-    donor=FRA minus donor=GBR", or "difference in each of 3 StatVars (...)". Otherwise
-    each side is named with its own StatVars and entities, "Y (donor=FRA) minus X
-    (donor=GBR)", and when some cells do, how many. A result that does not state the
-    count reads per side, which claims nothing it does not state. A sum reads "sum of"
-    and joins left and right with "and"."""
+    donor=FRA minus donor=GBR", or "difference in each of 3 StatVars (...)", and a sum
+    reads "sum of" with the sides joined by "plus". Otherwise each side is named by
+    its StatVars and entities and the verb's operation joins them, "Y (donor=FRA)
+    minus X (donor=GBR)". When a side measures more than one StatVar, or some cells
+    pair one StatVar with itself, the label adds that each value pairs one StatVar
+    from each side, and how often it is the same one (`_pairing_clause`). A result
+    that does not state the count reads per side, which claims nothing it does not
+    state."""
     named_cap = result.caps.named_cap
     columns = _differing_entities(result.left_entities, result.right_entities)
     sides = [
@@ -785,7 +788,7 @@ def _sides_label(result: SidedFacts, *, summed: bool) -> str:
     ]
     if not summed:
         sides.reverse()
-    joiner = " and " if summed else " minus "
+    joiner = " plus " if summed else " minus "
     pairing = stat_var_pairing(result)
     if pairing == "all":
         measured = _stat_vars_text(result.left_stat_vars, named_cap=named_cap)
@@ -794,7 +797,8 @@ def _sides_label(result: SidedFacts, *, summed: bool) -> str:
         if not columns:
             return label
         texts = [_entities_text(entities, columns) for _, entities in sides]
-        if len(columns) > 1:
+        # One column both sides hold reads bare; anything more is grouped per side.
+        if len(columns) > 1 or not all(columns[0] in entities for _, entities in sides):
             texts = [f"({text})" for text in texts]
         return f"{label}, {joiner.join(texts)}"
     label = joiner.join(
@@ -802,31 +806,47 @@ def _sides_label(result: SidedFacts, *, summed: bool) -> str:
         + (f" ({_entities_text(entities, columns)})" if columns else "")
         for stat_vars, entities in sides
     )
-    if summed:
-        label = f"sum of {label}"
+    return label + _pairing_clause(result, pairing)
+
+
+def _pairing_clause(result: SidedFacts, pairing: Literal["none", "some"] | None) -> str:
+    """What a per-side label adds of how each value pairs StatVars: nothing for sides
+    of one StatVar each that never pair one with itself or do not say, else that each
+    value pairs one StatVar from each side, never the same one or the same one in
+    `k of n` cells as the result states."""
+    several = max(result.left_stat_vars.count, result.right_stat_vars.count) > 1
     if pairing == "some":
-        label += (
-            f"; {result.same_stat_var_cell_count} of {cell_count(result)} cells pair one "
-            "StatVar with itself"
-        )
-    return label
+        same = f", the same one in {result.same_stat_var_cell_count} of {cell_count(result)} cells"
+    elif pairing == "none" and several:
+        same = ", never the same one"
+    elif several:
+        same = ""
+    else:
+        return ""
+    return f"; each value pairs one StatVar from each side{same}"
 
 
 def _differing_entities(
     left_entities: Mapping[str, str], right_entities: Mapping[str, str]
 ) -> list[str]:
-    """The entity columns both sides hold with a different value on each, in the left
-    side's order."""
-    return [
-        column
-        for column, value in left_entities.items()
-        if right_entities.get(column, value) != value
+    """The entity columns on which the sides differ, the left side's first: a column
+    both hold with a different value on each, or one side alone holds."""
+    columns = [
+        *left_entities,
+        *(column for column in right_entities if column not in left_entities),
     ]
+    return [column for column in columns if left_entities.get(column) != right_entities.get(column)]
 
 
 def _entities_text(entities: Mapping[str, str], columns: Sequence[str]) -> str:
-    """`column=value` for each of `columns` a side holds, each cell named by `_cell`."""
-    return ", ".join(f"{column}={_cell(column, entities[column])}" for column in columns)
+    """Each of `columns` as a side holds it, `column=value` with the cell named by
+    `_cell`, or `no single column` for one the side does not hold to one value."""
+    return ", ".join(
+        f"{column}={_cell(column, entities[column])}"
+        if column in entities
+        else f"no single {column}"
+        for column in columns
+    )
 
 
 def _stat_vars_text(refs: Bounded[str], *, named_cap: int) -> str:

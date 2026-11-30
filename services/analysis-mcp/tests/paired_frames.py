@@ -154,6 +154,21 @@ def paired_bodies(verb: str, rows: tuple[Rows, Rows]) -> tuple[dict[str, Any], d
     return bodies(verb, dict(zip(("frame_ref", "right_frame_ref"), sides, strict=True)), {"on": ON})
 
 
+def donor_bodies(verb: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The full and the bounded summary the pinned engine states for the paired `verb`
+    over `DONORS`, the United States on the left and the United Kingdom on the right,
+    paired by recipient: one StatVar on both sides of every cell."""
+    return bodies(
+        verb,
+        {"frame_ref": donors()},
+        {
+            "on": {RECIPIENT: RECIPIENT},
+            "left_entity": {PROVIDER: US},
+            "right_entity": {PROVIDER: UK},
+        },
+    )
+
+
 def _members_with_cells(summary: Mapping[str, Any]) -> int:
     """The members a bounded paired summary pairs in at least one shared period: every
     paired member less those sharing none."""

@@ -176,6 +176,7 @@ _ODA = "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
 _GNI = "dcid:Amount_EconomicActivity_GrossNationalIncome"
 _FRA = "financingProvider=country/FRA"
 _GBR = "financingProvider=country/GBR"
+_EACH = "each value pairs one StatVar from each side"
 
 
 @pytest.mark.parametrize(
@@ -189,19 +190,20 @@ _GBR = "financingProvider=country/GBR"
         (
             "paired-compare-crossed-stat-vars",
             f"2 StatVars (dcid:SvA and dcid:SvB) ({_FRA}) minus "
-            f"2 StatVars (dcid:SvA and dcid:SvB) ({_GBR}), member by member",
+            f"2 StatVars (dcid:SvA and dcid:SvB) ({_GBR}); {_EACH}, never the same one, "
+            "member by member",
         ),
         (
             "paired-sum-of-some-stat-vars",
-            f"sum of dcid:SvA ({_GBR}) and 2 StatVars (dcid:SvA and dcid:SvB) ({_FRA}); "
-            "4 of 6 cells pair one StatVar with itself, member by member",
+            f"dcid:SvA ({_GBR}) plus 2 StatVars (dcid:SvA and dcid:SvB) ({_FRA}); "
+            f"{_EACH}, the same one in 4 of 6 cells, member by member",
         ),
         (
             "compare-stat-var-changes",
             f"2 StatVars ({_GNI} and {_ODA}) (reporter=dcid:R01) minus {_ODA} "
-            "(reporter=dcid:R00); 5 of 10 cells pair one StatVar with itself",
+            f"(reporter=dcid:R00); {_EACH}, the same one in 5 of 10 cells",
         ),
-        ("sum-of-two-donors", f"sum of {_ODA}, {_GBR} and {_FRA}"),
+        ("sum-of-two-donors", f"sum of {_ODA}, {_GBR} plus {_FRA}"),
     ],
     ids=["all", "crossed", "some", "un-keyed some", "un-keyed sum of two donors"],
 )
@@ -209,7 +211,8 @@ def test_a_two_sided_label_reads_the_engines_same_stat_var_cell_count(
     name: str, label: str
 ) -> None:
     """A `compare` or `sum_of` label names the StatVars once when every cell pairs one
-    StatVar with itself, else each side's with its entities and, when some cells do,
-    how many, as the engine's `same_stat_var_cell_count` states."""
+    StatVar with itself, else each side's with its entities, joined by the verb's
+    operation, and how often each value pairs the same StatVar, as the engine's
+    `same_stat_var_cell_count` states."""
     digest = render_summary_digest(VerbSummary.parse(_BY_NAME[name]["bounded"]))
     assert f": {label}\n" in digest

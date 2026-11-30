@@ -5,8 +5,9 @@ pass `LIST_CAP`.
 dfo-apis that stated summaries whole computed (`runner_record/bounded_summaries.py`
 names the cases and records them). The paired cases are full summaries of paired
 `compare` and `sum_of` calls over `paired_frames`' frames, from the engine
-analysis-mcp pins (`paired_frames.paired_bodies`): 40 members over 12 years, and 30
-members with 7 of each side left without a partner.
+analysis-mcp pins (`paired_frames.paired_bodies`, `paired_frames.donor_bodies`): 40
+members over 12 years, 30 members with 7 of each side left without a partner, and
+two donors of one frame paired by recipient.
 
 A full summary, bounded on analysis-mcp's side by spec-kit's shared rule
 (`bound_summary`), renders as the bounded summary the pinned engine states for the
@@ -43,7 +44,7 @@ from dfo_client_contract.analysis_summary import (
     bound_summary,
 )
 from digest_facts import facts
-from paired_frames import MANY, WIDE, Rows, paired_bodies
+from paired_frames import MANY, WIDE, donor_bodies, paired_bodies
 from pydantic import ValidationError
 from runner_record.bounded_summaries import CASES, call
 from runner_replay import REPLIES_PATH
@@ -56,16 +57,21 @@ _RECORDED_FULL: dict[str, Any] = {
     if name != "recorded_with"
 }
 
-# The paired cases by name: the verb and the frames it pairs (`paired_bodies`).
-_PAIRED_CASES: dict[str, tuple[str, tuple[Rows, Rows]]] = {
-    "paired_compare_wide": ("compare", WIDE),
-    "paired_sum_of_unmatched": ("sum_of", MANY),
+# The paired cases by name, each the full and the bounded summary of one engine call:
+# aid paired by recipient with GDP (`paired_bodies`), no cell pairing one StatVar with
+# itself, and two donors of one frame paired by recipient (`donor_bodies`), every cell
+# pairing one StatVar with itself.
+_PAIRED_CASES: dict[str, Callable[[], tuple[dict[str, Any], dict[str, Any]]]] = {
+    "paired_compare_wide": lambda: paired_bodies("compare", WIDE),
+    "paired_sum_of_unmatched": lambda: paired_bodies("sum_of", MANY),
+    "paired_compare_donors": lambda: donor_bodies("compare"),
+    "paired_sum_of_donors": lambda: donor_bodies("sum_of"),
 }
 
 
 @functools.cache
 def _paired_bodies(name: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    return paired_bodies(*_PAIRED_CASES[name])
+    return _PAIRED_CASES[name]()
 
 
 class _Summaries(Mapping[str, Any]):
@@ -127,8 +133,8 @@ _PREDATED: Mapping[str, Mapping[str, object]] = {
 def _request_bodies(name: str) -> tuple[dict[str, Any], dict[str, Any]]:
     """The full summary of the case `name` and the bounded summary the pinned engine
     states for the same request. A recorded full summary is stated under the pinned
-    engine's header, with the facts its dfo-apis predates (`_PREDATED`); every other
-    header member must be the engine's."""
+    engine's header, with the facts its dfo-apis predates (`_PREDATED`), each as the
+    engine states it; every other header member must be the engine's."""
     if name in _PAIRED_CASES:
         return _paired_bodies(name)
     verb, case = CASES[name]
@@ -145,7 +151,9 @@ def _request_bodies(name: str) -> tuple[dict[str, Any], dict[str, Any]]:
         if header.get(member) != recorded.get(member)
     }
     assert differing <= _IDENTITY, differing
-    full = {**header, FULL_MEMBER: {**recorded[FULL_MEMBER], **_PREDATED.get(name, {})}}
+    predated = _PREDATED.get(name, {})
+    assert {fact: produced[BOUNDED_MEMBER][fact] for fact in predated} == predated
+    full = {**header, FULL_MEMBER: {**recorded[FULL_MEMBER], **predated}}
     return full, produced
 
 
@@ -155,8 +163,11 @@ def test_every_recorded_case_is_a_case_the_engine_runs() -> None:
 
 @pytest.mark.parametrize("name", sorted(_SUMMARIES))
 def test_a_full_summary_renders_as_the_bounded_summary_of_its_request(name: str) -> None:
+    """The full summary, bounded on analysis-mcp's side, reads into the facts the
+    engine's bounded summary of the same request reads into, and renders alike."""
     full, produced = _request_bodies(name)
     assert {stamp: produced[stamp] for stamp in CAP_STAMPS} == CAP_STAMPS
+    assert VerbSummary.parse(full) == VerbSummary.parse(produced)
     assert _rendered(full) == _rendered(produced)
 
 
@@ -568,12 +579,16 @@ def _same_stat_var_cells_past(cells: str) -> Callable[[dict[str, Any]], None]:
     return overcount
 
 
-def _every_cell_matching_across_unequal_sides(result: dict[str, Any]) -> None:
-    """Every compared period pairs one StatVar with itself, and the left side measures
-    a StatVar more than the right."""
-    result["same_stat_var_cell_count"] = result["period_comparison_count"]
-    result["left_stat_vars"] = [*result["left_stat_vars"], "dcid:Other"]
-    result["left_stat_vars_count"] += 1
+def _every_cell_matching_across_unequal_sides(cells: str) -> Callable[[dict[str, Any]], None]:
+    """Every cell pairs one StatVar with itself, and the left side measures a StatVar
+    more than the right."""
+
+    def mismatch(result: dict[str, Any]) -> None:
+        result["same_stat_var_cell_count"] = result[cells]
+        result["left_stat_vars"] = [*result["left_stat_vars"], "dcid:Other"]
+        result["left_stat_vars_count"] += 1
+
+    return mismatch
 
 
 def _swapped_head(result: dict[str, Any]) -> None:
@@ -615,7 +630,9 @@ def _head_past_rank_one(result: dict[str, Any]) -> None:
         ("compare", _same_stat_var_cells_past("period_comparison_count")),
         ("sum_of", _same_stat_var_cells_past("period_sum_count")),
         ("paired_compare_wide", _same_stat_var_cells_past("cell_count")),
-        ("compare", _every_cell_matching_across_unequal_sides),
+        ("compare", _every_cell_matching_across_unequal_sides("period_comparison_count")),
+        ("sum_of", _every_cell_matching_across_unequal_sides("period_sum_count")),
+        ("paired_compare_wide", _every_cell_matching_across_unequal_sides("cell_count")),
         ("rank", _swapped_head),
         ("rank_partitioned_deep", _swapped_head),
         ("rank", _head_past_rank_one),
@@ -646,7 +663,9 @@ def _head_past_rank_one(result: dict[str, Any]) -> None:
         "same-StatVar cells past the compared periods",
         "same-StatVar cells past the summed periods",
         "same-StatVar cells past the paired cells",
-        "every cell matching across sides of unequal StatVar counts",
+        "compared periods all matching across sides of unequal StatVar counts",
+        "summed periods all matching across sides of unequal StatVar counts",
+        "paired cells all matching across sides of unequal StatVar counts",
         "ranks out of order",
         "partition's ranks out of order",
         "head past rank 1",

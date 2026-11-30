@@ -575,7 +575,17 @@ def test_absolute_growth_digest_over_an_ordinal_input_states_no_change_at_zero()
             {"donor": "dcid:GBR"},
             {"recipient": "dcid:KEN"},
             1,
-            "difference in dcid:ODA",
+            "difference in dcid:ODA, (no single donor, recipient=dcid:KEN) minus "
+            "(donor=dcid:GBR, no single recipient)",
+        ),
+        (
+            ("dcid:ODA",),
+            ("dcid:ODA",),
+            {"donor": "dcid:GBR", "recipient": "dcid:KEN"},
+            {"donor": "dcid:FRA"},
+            1,
+            "difference in dcid:ODA, (donor=dcid:FRA, no single recipient) minus "
+            "(donor=dcid:GBR, recipient=dcid:KEN)",
         ),
         (("dcid:ODA",), ("dcid:ODA",), {}, {}, 1, "difference in dcid:ODA"),
         (
@@ -585,7 +595,8 @@ def test_absolute_growth_digest_over_an_ordinal_input_states_no_change_at_zero()
             {},
             0,
             "3 StatVars (dcid:B0, dcid:B1 and dcid:B2) minus "
-            "3 StatVars (dcid:A0, dcid:A1 and dcid:A2)",
+            "3 StatVars (dcid:A0, dcid:A1 and dcid:A2); "
+            "each value pairs one StatVar from each side, never the same one",
         ),
         (
             ("dcid:A0", "dcid:A1", "dcid:A2"),
@@ -603,7 +614,8 @@ def test_absolute_growth_digest_over_an_ordinal_input_states_no_change_at_zero()
             {"donor": "dcid:FRA"},
             0,
             f"{LIST_CAP + 5} StatVars (dcid:A0 and {LIST_CAP + 4} more) (donor=dcid:FRA) minus "
-            f"{LIST_CAP + 5} StatVars (dcid:A0 and {LIST_CAP + 4} more) (donor=dcid:GBR)",
+            f"{LIST_CAP + 5} StatVars (dcid:A0 and {LIST_CAP + 4} more) (donor=dcid:GBR); "
+            "each value pairs one StatVar from each side, never the same one",
         ),
         (
             ("dcid:ODA",),
@@ -618,7 +630,8 @@ def test_absolute_growth_digest_over_an_ordinal_input_states_no_change_at_zero()
         "two-variables",
         "one-variable-two-entities",
         "two-columns-differ",
-        "no-column-on-both-sides",
+        "columns-on-one-side-each",
+        "column-on-one-side",
         "one-variable",
         "several-variables-per-side",
         "several-variables-two-entities",

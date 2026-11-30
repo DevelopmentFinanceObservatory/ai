@@ -150,7 +150,7 @@ async def test_a_paired_compare_sends_on_turned_to_run_from_its_right_side(
         ),
         (
             verbs.sum_of,
-            f"sum of {AID}, {PROVIDER}={US} and {PROVIDER}={UK}, member by member",
+            f"sum of {AID}, {PROVIDER}={US} plus {PROVIDER}={UK}, member by member",
         ),
     ],
     ids=["compare", "sum_of"],
@@ -207,6 +207,8 @@ def _paired(
 
 
 _X3 = "3 StatVars (dcid:X0, dcid:X1 and dcid:X2)"
+_EACH = "each value pairs one StatVar from each side"
+_NEVER = f"{_EACH}, never the same one"
 
 
 @pytest.mark.parametrize(
@@ -221,7 +223,7 @@ _X3 = "3 StatVars (dcid:X0, dcid:X1 and dcid:X2)"
                 right_entities=_FRA,
             ),
             "difference in dcid:X0, donor=dcid:FRA minus donor=dcid:GBR",
-            "sum of dcid:X0, donor=dcid:GBR and donor=dcid:FRA",
+            "sum of dcid:X0, donor=dcid:GBR plus donor=dcid:FRA",
             id="all-1",
         ),
         pytest.param(
@@ -233,7 +235,7 @@ _X3 = "3 StatVars (dcid:X0, dcid:X1 and dcid:X2)"
                 right_entities=_FRA,
             ),
             f"difference in each of {_X3}, donor=dcid:FRA minus donor=dcid:GBR",
-            f"sum of each of {_X3}, donor=dcid:GBR and donor=dcid:FRA",
+            f"sum of each of {_X3}, donor=dcid:GBR plus donor=dcid:FRA",
             id="all-3",
         ),
         pytest.param(
@@ -246,7 +248,7 @@ _X3 = "3 StatVars (dcid:X0, dcid:X1 and dcid:X2)"
             ),
             "difference in each of 250 StatVars (dcid:X0 and 249 more), "
             "donor=dcid:FRA minus donor=dcid:GBR",
-            "sum of each of 250 StatVars (dcid:X0 and 249 more), donor=dcid:GBR and donor=dcid:FRA",
+            "sum of each of 250 StatVars (dcid:X0 and 249 more), donor=dcid:GBR plus donor=dcid:FRA",
             id="all-250",
         ),
         pytest.param(
@@ -259,7 +261,7 @@ _X3 = "3 StatVars (dcid:X0, dcid:X1 and dcid:X2)"
             ),
             "difference in dcid:X0, (donor=dcid:FRA, recipient=dcid:TZA) minus "
             "(donor=dcid:GBR, recipient=dcid:KEN)",
-            "sum of dcid:X0, (donor=dcid:GBR, recipient=dcid:KEN) and "
+            "sum of dcid:X0, (donor=dcid:GBR, recipient=dcid:KEN) plus "
             "(donor=dcid:FRA, recipient=dcid:TZA)",
             id="all-two-columns",
         ),
@@ -283,8 +285,8 @@ _X3 = "3 StatVars (dcid:X0, dcid:X1 and dcid:X2)"
                 left_entities=_GBR,
                 right_entities=_FRA,
             ),
-            f"{_X3} (donor=dcid:FRA) minus {_X3} (donor=dcid:GBR)",
-            f"sum of {_X3} (donor=dcid:GBR) and {_X3} (donor=dcid:FRA)",
+            f"{_X3} (donor=dcid:FRA) minus {_X3} (donor=dcid:GBR); {_NEVER}",
+            f"{_X3} (donor=dcid:GBR) plus {_X3} (donor=dcid:FRA); {_NEVER}",
             id="crossed",
         ),
         pytest.param(
@@ -296,7 +298,7 @@ _X3 = "3 StatVars (dcid:X0, dcid:X1 and dcid:X2)"
                 right_entities=_FRA,
             ),
             "dcid:Y0 (donor=dcid:FRA) minus dcid:X0 (donor=dcid:GBR)",
-            "sum of dcid:X0 (donor=dcid:GBR) and dcid:Y0 (donor=dcid:FRA)",
+            "dcid:X0 (donor=dcid:GBR) plus dcid:Y0 (donor=dcid:FRA)",
             id="none",
         ),
         pytest.param(
@@ -308,7 +310,7 @@ _X3 = "3 StatVars (dcid:X0, dcid:X1 and dcid:X2)"
                 right_entities={},
             ),
             "dcid:Y0 minus dcid:X0",
-            "sum of dcid:X0 and dcid:Y0",
+            "dcid:X0 plus dcid:Y0",
             id="none-no-entity-differing",
         ),
         pytest.param(
@@ -319,10 +321,10 @@ _X3 = "3 StatVars (dcid:X0, dcid:X1 and dcid:X2)"
                 left_entities=_GBR,
                 right_entities=_FRA,
             ),
-            f"{_X3} (donor=dcid:FRA) minus {_X3} (donor=dcid:GBR); "
-            "3 of 8 cells pair one StatVar with itself",
-            f"sum of {_X3} (donor=dcid:GBR) and {_X3} (donor=dcid:FRA); "
-            "3 of 8 cells pair one StatVar with itself",
+            f"{_X3} (donor=dcid:FRA) minus {_X3} (donor=dcid:GBR); {_EACH}, the same one "
+            "in 3 of 8 cells",
+            f"{_X3} (donor=dcid:GBR) plus {_X3} (donor=dcid:FRA); {_EACH}, the same one "
+            "in 3 of 8 cells",
             id="some",
         ),
         pytest.param(
@@ -334,19 +336,61 @@ _X3 = "3 StatVars (dcid:X0, dcid:X1 and dcid:X2)"
                 right_entities=_FRA,
             ),
             "dcid:X0 (donor=dcid:FRA) minus dcid:X0 (donor=dcid:GBR)",
-            "sum of dcid:X0 (donor=dcid:GBR) and dcid:X0 (donor=dcid:FRA)",
+            "dcid:X0 (donor=dcid:GBR) plus dcid:X0 (donor=dcid:FRA)",
             id="unstated",
+        ),
+        pytest.param(
+            _paired(
+                left=_stat_vars(3),
+                right=_stat_vars(3),
+                same=None,
+                left_entities=_GBR,
+                right_entities=_FRA,
+            ),
+            f"{_X3} (donor=dcid:FRA) minus {_X3} (donor=dcid:GBR); {_EACH}",
+            f"{_X3} (donor=dcid:GBR) plus {_X3} (donor=dcid:FRA); {_EACH}",
+            id="unstated-3",
+        ),
+        pytest.param(
+            _paired(
+                left=_stat_vars(1),
+                right=_stat_vars(1),
+                same=8,
+                left_entities=_GBR_KEN,
+                right_entities=_FRA,
+            ),
+            "difference in dcid:X0, (donor=dcid:FRA, no single recipient) minus "
+            "(donor=dcid:GBR, recipient=dcid:KEN)",
+            "sum of dcid:X0, (donor=dcid:GBR, recipient=dcid:KEN) plus "
+            "(donor=dcid:FRA, no single recipient)",
+            id="all-one-sided-column",
+        ),
+        pytest.param(
+            _paired(
+                left=_stat_vars(1),
+                right=_stat_vars(1, "Y"),
+                same=0,
+                left_entities=_GBR_KEN,
+                right_entities=_FRA,
+            ),
+            "dcid:Y0 (donor=dcid:FRA, no single recipient) minus "
+            "dcid:X0 (donor=dcid:GBR, recipient=dcid:KEN)",
+            "dcid:X0 (donor=dcid:GBR, recipient=dcid:KEN) plus "
+            "dcid:Y0 (donor=dcid:FRA, no single recipient)",
+            id="none-one-sided-column",
         ),
     ],
 )
 def test_a_paired_label_names_the_differing_entities_and_the_stat_vars_each_cell_pairs(
     result: PairedFacts, difference: str, summed: str
 ) -> None:
-    """The label names each entity column whose value differs between the sides,
-    whatever the StatVars, and reads StatVar sameness from the engine's
-    `same_stat_var_cell_count` alone: every cell, none (sides of equal StatVar lists
-    paired crosswise included), or some. A result that does not state the count reads
-    per side and never as a difference in one StatVar."""
+    """The label names each entity column on which the sides differ, one side alone
+    holding it included, whatever the StatVars, and reads StatVar sameness from the
+    engine's `same_stat_var_cell_count` alone: every cell, none (sides of equal
+    StatVar lists paired crosswise included), or some. Named per side, the verb's
+    operation joins the sides and no side reads as a sum over its StatVars. A result
+    that does not state the count reads per side and never as a difference in one
+    StatVar."""
     assert (_difference_label(result), _sum_label(result)) == (difference, summed)
 
 
