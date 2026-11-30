@@ -146,3 +146,12 @@ def test_a_compare_written_with_its_operation_is_one_the_tool_accepts(operation:
         )
         == []
     )
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [("compare", {"operation": "difference"}), ("compare", {"operation": "sum"}), ("sum_of", {})],
+    ids=["compare-difference", "compare-sum", "sum_of"],
+)
+def test_a_null_on_means_no_on(tool: str, arguments: dict[str, str]) -> None:
+    assert op_spec_errors(tool=tool, arguments={"frame_ref": _FRAME, "on": None, **arguments}) == []
