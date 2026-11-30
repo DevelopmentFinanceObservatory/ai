@@ -94,7 +94,7 @@ The `get_skill` tool loads one skill a `search` result named, by id, or with `pa
 
 #### Parameters
 
-- `skill_id`: String of lower-case letters and digits in hyphen-separated words, at most 64 characters, as named in a search result or in the server's skill listing.
+- `skill_id`: String of lower-case letters and digits in hyphen-separated words, at most 64 characters, as named in a search result.
 - `path`: Optional. A file's bundle-relative path exactly as listed, such as `references/core-oda.md`, or `SKILL.md`. Left out, the tool loads the skill.
 - `offset`: Where a page of the file at `path` starts, in characters. Defaults to 0. Past 0 without a `path` refuses `request_invalid` at `/path`.
 - `digest`: The file digest a previous page's closing line names. Required when `offset` is past 0.
