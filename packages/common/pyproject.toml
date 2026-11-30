@@ -67,5 +67,5 @@ show_missing = true
 precision = 2
 
 [tool.uv.sources]
-dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "d78b9778dc4b2e9e5d6705b4f5a2d4d70ab52fbd", subdirectory = "python/frame-grammar" }
-dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "6c979bdee88ea9880e09005356fc7db7bbde0041", subdirectory = "packages/dfo-analysis-engine" }
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "5dcc66104509f2b3466e2b382a505bf5c98518cc", subdirectory = "python/frame-grammar" }
+dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "183d7286b9c7ad61856d5dc29464fc48a333f4e9", subdirectory = "packages/dfo-analysis-engine" }

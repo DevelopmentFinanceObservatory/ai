@@ -51,4 +51,4 @@ precision = 2
 
 [tool.uv.sources]
 common = { workspace = true }
-dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "d78b9778dc4b2e9e5d6705b4f5a2d4d70ab52fbd", subdirectory = "python/spec-kit" }
+dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "5dcc66104509f2b3466e2b382a505bf5c98518cc", subdirectory = "python/spec-kit" }
