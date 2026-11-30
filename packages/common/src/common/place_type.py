@@ -132,6 +132,12 @@ WHOLE_CELL = "true"
 _ENRICHMENT_SUFFIXES = ("_type", "_party_kind", "_party_class", "_party_whole")
 
 
+def party_roles_on(axis: str) -> tuple[str, ...]:
+    """The party roles (`PARTY_ROLES`) on flow `axis`, sorted: `financingExtender` and
+    `financingProvider` on the origin, `financingRecipient` on the destination."""
+    return tuple(sorted(role for role in PARTY_ROLES if IDENTITY_KEY_AXES[role] == axis))
+
+
 def type_column(role: str) -> str:
     """The enrichment column naming each `role` place's types: `observationAbout_type`."""
     return f"{role}_type"

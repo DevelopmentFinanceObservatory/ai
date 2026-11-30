@@ -2462,23 +2462,42 @@ def test_a_partys_class_and_whole_cells_pass_through_and_an_empty_class_reads_un
     }
 
 
+# The party type columns a recorded selection can hold: a DAC or IDS table's two sides and
+# an IATI table's origin side, `financingExtender`.
+_PARTY_TYPES = frozenset(
+    {"financingProvider_type", "financingRecipient_type", "financingExtender_type"}
+)
+
+
 @pytest.mark.parametrize(
-    "identity",
+    ("identity", "sides"),
     [
-        {"entities": {"origin": ["country/FRA"]}},
-        {"entities": {"financingExtender": ["country/GBR"]}},
-        {"entities": {"recipient": ["country/KEN"]}},
-        None,
+        (
+            {"entities": {"origin": ["country/FRA"]}},
+            ("financingProvider_type", "financingRecipient_type"),
+        ),
+        (
+            {"entities": {"financingExtender": ["country/GBR"]}},
+            ("financingExtender_type", "financingRecipient_type"),
+        ),
+        ({"entities": {"recipient": ["country/KEN"]}}, None),
+        (None, None),
     ],
     ids=["flow", "iati-extender", "place", "unheld"],
 )
 @pytest.mark.parametrize(
     "recorded",
-    (*frame_materialisation.TYPE_COLUMN_SELECTIONS, ("kind",), ("party_kind",), KIND_COLUMNS),
+    (
+        *frame_materialisation.TYPE_COLUMN_SELECTIONS,
+        ("financingExtender_type",),
+        ("kind",),
+        ("party_kind",),
+        KIND_COLUMNS,
+    ),
     ids="+".join,
 )
 def test_a_replayed_selection_asks_a_flow_root_for_kinds(
-    recorded: tuple[str, ...], identity: dict[str, Any] | None
+    recorded: tuple[str, ...], identity: dict[str, Any] | None, sides: tuple[str, ...] | None
 ) -> None:
     options = {"format": "parquet", "bundle": False, "layout": "frame"}
     if recorded:
@@ -2486,24 +2505,12 @@ def test_a_replayed_selection_asks_a_flow_root_for_kinds(
 
     replayed = frame_materialisation.replayed_mint_options(options, identity=identity)
 
-    flow_root = identity is not None and bool(
-        identity["entities"].keys() & {"origin", "financingExtender"}
-    )
     expected = [column for column in recorded if column not in {"kind", *KIND_COLUMNS}]
-    if flow_root:
-        expected.extend(
-            column
-            for column in frame_materialisation.FLOW_ENRICHMENT_COLUMNS
-            if column not in expected
-        )
+    if sides is not None:
+        expected.extend(column for column in (*sides, *KIND_COLUMNS) if column not in expected)
         assert replayed == options | {"columns": expected}
-    elif recorded:
-        if any(
-            column in {"kind", *frame_materialisation.FLOW_ENRICHMENT_COLUMNS}
-            for column in recorded
-        ):
-            expected.extend(KIND_COLUMNS)
-        assert replayed == options | {"columns": expected}
+    elif any(column in {"kind", *KIND_COLUMNS, *_PARTY_TYPES} for column in recorded):
+        assert replayed == options | {"columns": [*expected, *KIND_COLUMNS]}
     else:
         assert replayed == options
 

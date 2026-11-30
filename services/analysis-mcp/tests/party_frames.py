@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from common.place_type import class_column, kind_column, whole_column
 from dfo_frame_grammar import Frame
 
 ODA = "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
@@ -28,29 +29,33 @@ def provider_frame(
     *,
     years: tuple[str, ...] = ("2021",),
     classes: bool = True,
+    role: str = PROVIDER,
 ) -> Frame:
     """ODA to Ethiopia from `donors`, each a `(cells, value)` pair, in every year of `years`.
-    `classes=False` leaves out the class column, as a frame minted before it."""
-    return provider_frame_by_year(dict.fromkeys(years, donors), classes=classes)
+    `classes=False` leaves out the class column, as a frame minted before it. `role` is the
+    origin party role column: IATI's `financingExtender` in place of `financingProvider`."""
+    return provider_frame_by_year(dict.fromkeys(years, donors), classes=classes, role=role)
 
 
 def provider_frame_by_year(
     donors: Mapping[str, Mapping[str, tuple[tuple[str, str, str], float]]],
     *,
     classes: bool = True,
+    role: str = PROVIDER,
 ) -> Frame:
     """ODA to Ethiopia from each year's `donors`, each a `(cells, value)` pair."""
-    enrichment = [PROVIDER_KINDS, *([PROVIDER_CLASSES] if classes else []), PROVIDER_WHOLE]
+    kinds, party_classes, whole_cells = kind_column(role), class_column(role), whole_column(role)
+    enrichment = [kinds, *([party_classes] if classes else []), whole_cells]
     return Frame.build(
-        role_keys=[PROVIDER, "financingRecipient", *enrichment],
+        role_keys=[role, "financingRecipient", *enrichment],
         rows=[
             {
                 "stat_var": ODA,
-                PROVIDER: donor,
+                role: donor,
                 "financingRecipient": "country/ETH",
-                PROVIDER_KINDS: kind,
-                **({PROVIDER_CLASSES: party_class} if classes else {}),
-                PROVIDER_WHOLE: whole,
+                kinds: kind,
+                **({party_classes: party_class} if classes else {}),
+                whole_cells: whole,
                 "time_period": year,
                 "value": value,
                 "unit": "USD",

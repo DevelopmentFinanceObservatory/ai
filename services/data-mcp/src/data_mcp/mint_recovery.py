@@ -100,7 +100,7 @@ from common.materialisation import (
     MintRecordUnrecoverableError,
     groupby_axes,
 )
-from common.place_type import PARTY_ROLES, type_column
+from common.place_type import party_roles_on, type_column
 from dfo_frame_grammar import Frame
 
 from data_mcp.frame_materialisation import (
@@ -160,15 +160,19 @@ class DatasetVersions(Protocol):
 # age rule, and `replayed_mint_options` upgrades the recovered selection on replay.
 _EARLIER_KIND_SELECTIONS: tuple[tuple[str, ...], ...] = (("party_kind",),)
 
-# The party type columns a flow mint may send beside its kinds, sorted: none, a table's two
-# sides, or the one left after a column refusal drops a role the table does not have. A
-# party role (`PARTY_ROLES`) names each side, so an IATI mint's origin side is
-# `financingExtender_type`.
-_PARTY_TYPE_COLUMNS = tuple(sorted(type_column(role) for role in PARTY_ROLES))
+# The party type columns a flow mint may send beside its kinds: none, a table's two sides in
+# sorted order, or the one left after a column refusal drops a role the table does not have.
+# A table pairs one origin party role with one destination party role (`party_roles_on`):
+# DAC and IDS tables `financingProvider`, IATI `financingExtender`, each with
+# `financingRecipient`. apis sorts the columns it resolves an enrichment to, and a replay
+# sends its sides sorted (`flow_enrichment_columns`).
 _PARTY_TYPE_SELECTIONS: tuple[tuple[str, ...], ...] = tuple(
-    selection
-    for size in range(len(_PARTY_TYPE_COLUMNS) + 1)
-    for selection in combinations(_PARTY_TYPE_COLUMNS, size)
+    dict.fromkeys(
+        selection
+        for sides in product(party_roles_on("origin"), party_roles_on("destination"))
+        for size in range(len(sides) + 1)
+        for selection in combinations(sorted(type_column(role) for role in sides), size)
+    )
 )
 
 # Every `options.columns` a recorded mint may hold: none, some of the type columns, a flow

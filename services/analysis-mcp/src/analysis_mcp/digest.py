@@ -35,6 +35,7 @@ from typing import Any
 
 from common.breakdown_labels import NO_LABELS, Cell, CellLabels
 from common.echoed_text import MAX_LABEL_CHARS, escape_control_chars, truncate_value
+from common.place_type import party_roles_on
 from common.time_grain import span_label
 from common.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.grammar import UnitCell
@@ -161,7 +162,7 @@ def _key_text(
 # A pool of members beside whole totals names the totals `whole total` on every role. The
 # origin-axis roles share their nouns: CRS's `financingProvider` and IATI's
 # `financingExtender`, the agency that extends the funds.
-_ORIGIN_ROLES = ("financingProvider", "financingExtender")
+_ORIGIN_ROLES = party_roles_on("origin")
 _MEMBER_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(_ORIGIN_ROLES, ("provider", "providers"))
 _OTHER_MEMBER_NOUNS = ("party", "parties")
 _PRIVATE_MEMBER_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(

@@ -1629,23 +1629,18 @@ def _identity() -> dict[str, Any]:
     }
 
 
-# IATI's origin-axis role, `financingExtender`, names its parties as CRS's `financingProvider`
-# does. The engine pools an extender frame's parties under its role column, so its facts are a
-# provider frame's with the role renamed.
+# IATI's origin party role, `financingExtender`, names its parties as `financingProvider` does.
 @pytest.mark.parametrize("role", ["financingProvider", "financingExtender"])
 def test_a_sum_over_donors_states_how_many_private_donors_it_holds_and_their_value(
     role: str,
 ) -> None:
     result = computed(
-        "aggregate", provider_frame(_DONORS), group_by=("time_period",), aggregation="sum"
+        "aggregate",
+        provider_frame(_DONORS, role=role),
+        group_by=("time_period",),
+        aggregation="sum",
     )
-    result = result.model_copy(
-        update={
-            "pooled_parties": tuple(
-                pooled.model_copy(update={"role": role}) for pooled in result.pooled_parties
-            )
-        }
-    )
+    assert [pooled.role for pooled in result.pooled_parties] == [role]
 
     digest = render_aggregate_digest(
         group_by=("time_period",), aggregation="sum", result=result, **_identity()
