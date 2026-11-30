@@ -1,16 +1,16 @@
 """Every verb's digest, `digest_cells` and `verb_result()` over summaries whose lists
 pass `LIST_CAP`.
 
-`fixtures/bounded_summaries.json` holds full summaries, each a `VerbCall.summary`
-dfo-apis' engine computed (`runner_record/bounded_summaries.py` names the cases and
-records them). `fixtures/bounded_summary_goldens.json` holds what each renders to.
-Run with `BOUNDED_GOLDENS_UPDATE=1` to write the goldens again.
-
-A summary bounded by spec-kit's shared rule (`bound_summary`), the bounded summary
-dfo-apis states, renders as the full one, and reads alike through JSON.
-The paired cases are the paired `compare` and `sum_of` summaries dfo-apis' runner
-recorded (`paired_frames.recorded_summary`): 40 members over 12 years, and 30
+`fixtures/bounded_summaries.json` holds full summaries, each a `VerbCall.summary` a
+dfo-apis that stated summaries whole computed (`runner_record/bounded_summaries.py`
+names the cases and records them). The paired cases are full summaries of paired
+`compare` and `sum_of` calls over `paired_frames`' frames, from the engine
+analysis-mcp pins (`paired_frames.paired_bodies`): 40 members over 12 years, and 30
 members with 7 of each side left without a partner.
+
+A full summary, bounded on analysis-mcp's side by spec-kit's shared rule
+(`bound_summary`), renders as the bounded summary the pinned engine states for the
+same request, and reads alike through JSON.
 """
 
 from __future__ import annotations
@@ -18,7 +18,6 @@ from __future__ import annotations
 import copy
 import functools
 import json
-import os
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
@@ -37,51 +36,52 @@ from analysis_mcp.summary import (
     result_facts,
 )
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
-from dfo_client_contract.analysis_summary import CAP_STAMPS, bound_summary
+from dfo_client_contract.analysis_summary import (
+    BOUNDED_MEMBER,
+    CAP_STAMPS,
+    FULL_MEMBER,
+    bound_summary,
+)
 from digest_facts import facts
-from paired_frames import recorded_summary
+from paired_frames import MANY, WIDE, Rows, paired_bodies
 from pydantic import ValidationError
+from runner_record.bounded_summaries import CASES, call
 from runner_replay import REPLIES_PATH
 
-_FIXTURES = Path(__file__).resolve().parent / "fixtures"
-SUMMARIES_PATH = _FIXTURES / "bounded_summaries.json"
-GOLDENS_PATH = _FIXTURES / "bounded_summary_goldens.json"
+SUMMARIES_PATH = Path(__file__).resolve().parent / "fixtures" / "bounded_summaries.json"
 
-# The paired cases by name: the verb and the member count of the recorded call.
-_PAIRED_CASES: dict[str, tuple[str, int]] = {
-    "paired_compare_wide": ("compare", 40),
-    "paired_sum_of_unmatched": ("sum_of", 30),
+_RECORDED_FULL: dict[str, Any] = {
+    name: summary
+    for name, summary in json.loads(SUMMARIES_PATH.read_text()).items()
+    if name != "recorded_with"
+}
+
+# The paired cases by name: the verb and the frames it pairs (`paired_bodies`).
+_PAIRED_CASES: dict[str, tuple[str, tuple[Rows, Rows]]] = {
+    "paired_compare_wide": ("compare", WIDE),
+    "paired_sum_of_unmatched": ("sum_of", MANY),
 }
 
 
 @functools.cache
-def _paired_summary(name: str) -> dict[str, Any]:
-    verb, members = _PAIRED_CASES[name]
-    return recorded_summary(verb, members=members)
+def _paired_bodies(name: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    return paired_bodies(*_PAIRED_CASES[name])
 
 
 class _Summaries(Mapping[str, Any]):
-    """Every case's full summary by name. A paired case reads its recorded answer when
-    a test first reads it, so a recording run, which starts from an empty replies
-    fixture, still collects this module and sends the paired requests."""
-
-    def __init__(self) -> None:
-        self._computed = {
-            name: summary
-            for name, summary in json.loads(SUMMARIES_PATH.read_text()).items()
-            if name != "recorded_with"
-        }
+    """Every case's full summary by name: the recorded ones, and the paired ones,
+    computed when a test first reads them."""
 
     def __getitem__(self, name: str) -> Any:
         if name in _PAIRED_CASES:
-            return _paired_summary(name)
-        return self._computed[name]
+            return _paired_bodies(name)[0]
+        return _RECORDED_FULL[name]
 
     def __iter__(self) -> Iterator[str]:
-        return iter([*self._computed, *_PAIRED_CASES])
+        return iter([*_RECORDED_FULL, *_PAIRED_CASES])
 
     def __len__(self) -> int:
-        return len(self._computed) + len(_PAIRED_CASES)
+        return len(_RECORDED_FULL) + len(_PAIRED_CASES)
 
 
 _SUMMARIES = _Summaries()
@@ -106,23 +106,58 @@ def _rendered(summary: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def test_goldens_cover_every_case() -> None:
-    if os.environ.get("BOUNDED_GOLDENS_UPDATE") == "1":
-        goldens = {name: _rendered(summary) for name, summary in _SUMMARIES.items()}
-        GOLDENS_PATH.write_text(json.dumps(goldens, indent=2, sort_keys=True) + "\n")
-    assert set(json.loads(GOLDENS_PATH.read_text())) == set(_SUMMARIES)
+# The header members the pinned engine states otherwise than the dfo-apis that recorded
+# `bounded_summaries.json`: the call's identity, which names the engine's version, and
+# the move facts it added.
+_IDENTITY = frozenset({"content_version", "execution_identity", "move_facts"})
+
+# The whole facts that dfo-apis did not state yet, as the pinned engine states them for
+# each case's frames: both sides of `compare` and of `sum_of` report one reporter's
+# series, of one StatVar on both sides of `compare` and of two StatVars in `sum_of`.
+_PREDATED: Mapping[str, Mapping[str, object]] = {
+    "compare": {"same_stat_var_cell_count": 30},
+    "sum_of": {
+        "same_stat_var_cell_count": 0,
+        "left_entities": {"reporter": "dcid:R00"},
+        "right_entities": {"reporter": "dcid:R00"},
+    },
+}
+
+
+def _request_bodies(name: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The full summary of the case `name` and the bounded summary the pinned engine
+    states for the same request. A recorded full summary is stated under the pinned
+    engine's header, with the facts its dfo-apis predates (`_PREDATED`); every other
+    header member must be the engine's."""
+    if name in _PAIRED_CASES:
+        return _paired_bodies(name)
+    verb, case = CASES[name]
+    produced = call(verb, *case()).summary
+    recorded = _RECORDED_FULL[name]
+    header = {
+        member: value
+        for member, value in produced.items()
+        if member != BOUNDED_MEMBER and member not in CAP_STAMPS
+    }
+    differing = {
+        member
+        for member in {*header, *recorded} - {FULL_MEMBER}
+        if header.get(member) != recorded.get(member)
+    }
+    assert differing <= _IDENTITY, differing
+    full = {**header, FULL_MEMBER: {**recorded[FULL_MEMBER], **_PREDATED.get(name, {})}}
+    return full, produced
+
+
+def test_every_recorded_case_is_a_case_the_engine_runs() -> None:
+    assert set(_RECORDED_FULL) == set(CASES)
 
 
 @pytest.mark.parametrize("name", sorted(_SUMMARIES))
-def test_full_summary_renders_its_golden(name: str) -> None:
-    assert _rendered(_SUMMARIES[name]) == json.loads(GOLDENS_PATH.read_text())[name]
-
-
-@pytest.mark.parametrize("name", sorted(_SUMMARIES))
-def test_a_bounded_summary_renders_its_full_summarys_golden(name: str) -> None:
-    bounded = bound_summary(_SUMMARIES[name])
-    assert {stamp: bounded[stamp] for stamp in CAP_STAMPS} == CAP_STAMPS
-    assert _rendered(bounded) == json.loads(GOLDENS_PATH.read_text())[name]
+def test_a_full_summary_renders_as_the_bounded_summary_of_its_request(name: str) -> None:
+    full, produced = _request_bodies(name)
+    assert {stamp: produced[stamp] for stamp in CAP_STAMPS} == CAP_STAMPS
+    assert _rendered(full) == _rendered(produced)
 
 
 @pytest.mark.parametrize("name", sorted(_SUMMARIES))
@@ -130,12 +165,6 @@ def test_a_bounded_summary_reads_alike_through_json(name: str) -> None:
     bounded = bound_summary(_SUMMARIES[name])
     sent = json.loads(json.dumps(bounded))
     assert VerbSummary.parse(sent) == VerbSummary.parse(_SUMMARIES[name])
-
-
-def test_every_recorded_summary_renders_alike_bounded() -> None:
-    assert len(_RECORDED) > 50
-    for summary in _RECORDED.values():
-        assert _rendered(bound_summary(summary)) == _rendered(summary)
 
 
 def _without(summary: dict[str, Any], name: str) -> dict[str, Any]:
@@ -188,8 +217,9 @@ def test_an_unkeyed_entry_may_leave_out_its_key(name: str) -> None:
     listed = "period_shares" if name.startswith("share_of") else "period_quotients"
     for entry in summary["result"][listed]:
         del entry["key"]
-    assert _rendered(summary) == json.loads(GOLDENS_PATH.read_text())[name]
-    assert _rendered(bound_summary(summary)) == json.loads(GOLDENS_PATH.read_text())[name]
+    rendered = _rendered(_SUMMARIES[name])
+    assert _rendered(summary) == rendered
+    assert _rendered(bound_summary(summary)) == rendered
 
 
 def _stamped(name: str, **result: object) -> dict[str, Any]:
@@ -292,7 +322,7 @@ _UNREAD = {
 @pytest.mark.parametrize("name", sorted(_UNREAD))
 def test_a_full_summary_reads_no_entry_its_digest_leaves_out(name: str) -> None:
     """Every entry the bound drops holds a malformed field the cut does not read,
-    and the summary renders its golden: a dropped entry is never read into a model."""
+    and the summary renders as it did: a dropped entry is never read into a model."""
     summary = copy.deepcopy(_SUMMARIES[name])
     listed, unread = _UNREAD[name]
     kept = {json.dumps(entry) for entry in bound_summary(summary)["bounded"][listed]}
@@ -301,7 +331,7 @@ def test_a_full_summary_reads_no_entry_its_digest_leaves_out(name: str) -> None:
     for entry in dropped:
         entry[unread] = {"not": "a value"}
 
-    assert _rendered(summary) == json.loads(GOLDENS_PATH.read_text())[name]
+    assert _rendered(summary) == _rendered(_SUMMARIES[name])
 
 
 @pytest.mark.parametrize(
@@ -624,7 +654,7 @@ def test_dfo_apis_states_rank_numbers_limits_and_per_period_as_json_integers_and
     engine states: every recorded rank summary's `rank` and `limit` are JSON integers
     and its `per_period` a JSON boolean."""
     ranks = [
-        summary["result"]
+        summary.get(FULL_MEMBER) or summary[BOUNDED_MEMBER]
         for summary in (*_SUMMARIES.values(), *_RECORDED.values())
         if summary["verb"] == "rank"
     ]

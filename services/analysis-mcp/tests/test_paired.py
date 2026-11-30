@@ -44,7 +44,7 @@ from paired_frames import (
     donors,
     flows,
     frame,
-    recorded_summary,
+    paired_bodies,
 )
 from pydantic import ValidationError
 from runner_replay import ReplayedRunner, frame_digest
@@ -316,13 +316,14 @@ async def test_a_stored_pairing_replayed_through_its_tool_sends_the_same_tree(
 
 
 def test_a_paired_summary_reads_only_the_cells_its_digest_shows() -> None:
-    summary = VerbSummary.parse(recorded_summary("compare", members=40))
+    full, _ = paired_bodies("compare", WIDE)
+    summary = VerbSummary.parse(full)
 
     result = summary.result
     assert isinstance(result, PairedFacts)
     assert (len(result.cells.shown), result.cells.count, result.member_count) == (LIST_CAP, 480, 40)
     # The largest cells by magnitude, in the order the runner listed them.
-    every = recorded_summary("compare", members=40)["result"]["cells"]
+    every = full["result"]["cells"]
     largest = sorted(abs(cell["value"]) for cell in every)[-LIST_CAP:]
     assert sorted(abs(cell.value) for cell in result.cells.shown) == largest
     listed = [(repr(cell["key"]), cell["time_period"]) for cell in every]
@@ -369,7 +370,7 @@ def test_a_paired_result_with_no_cells_to_show_does_not_parse(
 ) -> None:
     """dfo-apis refuses a pairing no member shares a period in, so a result
     holding no cell or no shared period is not one it gives."""
-    summary = recorded_summary("compare", members=1)
+    summary, _ = paired_bodies("compare", FEW)
     summary["result"] = change(summary["result"])
 
     with pytest.raises(ValidationError) as raised:

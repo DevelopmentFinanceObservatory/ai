@@ -10,6 +10,7 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable, Iterator
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -679,14 +680,14 @@ def _aggregate_by_purpose() -> dict[str, Any]:
     """A recorded aggregate answer grouped by the two `_CELLS`."""
     body = _recorded_ready("aggregate")
     summary = body["summary"]
-    groups = summary["result"]["group_summaries"]
+    groups = summary["bounded"]["group_summaries"]
     keyed = [
         {**group, "group_key": [[_BREAKDOWN, cell]]}
         for group, cell in zip(groups, _CELLS, strict=True)
     ]
     parameters = {**summary["parameters"], "group_by": [_BREAKDOWN]}
-    result = {**summary["result"], "group_summaries": keyed}
-    return {**body, "summary": {**summary, "parameters": parameters, "result": result}}
+    result = {**summary["bounded"], "group_summaries": keyed}
+    return {**body, "summary": {**summary, "parameters": parameters, "bounded": result}}
 
 
 def _rank_excluding_purposes() -> dict[str, Any]:
@@ -708,16 +709,16 @@ def _compare_of_purposes() -> dict[str, Any]:
         if reply["status"] == 200
         and key.startswith("/api/datasets/analysis {")
         and reply["body"]["summary"]["verb"] == "compare"
-        and reply["body"]["summary"]["result"]["left_entities"].keys() == {"donor"}
-        and reply["body"]["summary"]["result"]["right_entities"].keys() == {"donor"}
+        and reply["body"]["summary"]["bounded"]["left_entities"].keys() == {"donor"}
+        and reply["body"]["summary"]["bounded"]["right_entities"].keys() == {"donor"}
     )
     summary = body["summary"]
     result = {
-        **summary["result"],
+        **summary["bounded"],
         "left_entities": {_BREAKDOWN: _CELLS[1]},
         "right_entities": {_BREAKDOWN: _CELLS[0]},
     }
-    return {**body, "summary": {**summary, "exclusions": [], "result": result}}
+    return {**body, "summary": {**summary, "exclusions": [], "bounded": result}}
 
 
 @pytest.mark.parametrize(
@@ -910,6 +911,10 @@ async def test_a_summary_with_a_malformed_partition_by_refuses_naming_it(
     assert refused.value.errors()[0]["loc"][:2] == ("parameters", "partition_by")
 
 
+# Full summaries of a dfo-apis that stated them whole (`test_bounded_summaries`).
+_FULL_SUMMARIES_PATH = Path(__file__).resolve().parent / "fixtures" / "bounded_summaries.json"
+
+
 @pytest.mark.parametrize(
     ("verb", "entries", "value"),
     [("join", "matched_keys", "left_value"), ("filter", "kept_row_summaries", "value")],
@@ -917,7 +922,7 @@ async def test_a_summary_with_a_malformed_partition_by_refuses_naming_it(
 def test_a_summary_holds_only_the_entries_its_digest_shows(
     verb: str, entries: str, value: str
 ) -> None:
-    summary = _recorded_ready(verb)["summary"]
+    summary = json.loads(_FULL_SUMMARIES_PATH.read_text())[verb]
     entry = summary["result"][entries][0]
     listed = [{**entry, value: float(index)} for index in range(LIST_CAP * 5)]
 

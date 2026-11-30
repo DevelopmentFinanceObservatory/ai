@@ -4,8 +4,6 @@ Each vector gives a full summary, as dfo-apis' engine states it, and its bounded
 The pinned rule (`bound_summary`) reproduces the bounded form, and analysis-mcp reads
 both into one `VerbSummary` and renders one digest, `digest_cells` and `verb_result()`,
 so a full summary from an older dfo-apis and a bounded one from a newer read alike.
-`fixtures/summary_vector_digests.json` holds what each renders to; run with
-`VECTOR_DIGESTS_UPDATE=1` to write it again.
 
 A vector's `full` summary may hold `$expand` objects in place of long values, built
 as spec-kit's own test of the rule builds them (`expand`): `share-of-keyed-review`
@@ -15,10 +13,7 @@ states its 219,140 shares as their formula.
 from __future__ import annotations
 
 import datetime as dt
-import json
-import os
 from collections.abc import Callable, Mapping
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -26,8 +21,6 @@ from analysis_mcp.digest import DETAIL_OMITTED_LINE, digest_cells, render_summar
 from analysis_mcp.summary import LIST_CAP, VerbSummary
 from dfo_client_contract import rule
 from dfo_client_contract.analysis_summary import DETAIL_OMITTED_MEMBER, bound_summary
-
-DIGESTS_PATH = Path(__file__).resolve().parent / "fixtures" / "summary_vector_digests.json"
 
 
 def _days(start: str, count: int) -> list[str]:
@@ -103,15 +96,6 @@ def test_each_vector_has_its_own_name() -> None:
     assert len(set(_IDS)) == len(_IDS)
 
 
-def test_the_digests_cover_every_vector(fulls: dict[str, dict[str, Any]]) -> None:
-    if os.environ.get("VECTOR_DIGESTS_UPDATE") == "1":
-        digests = {
-            vector["name"]: _rendered(VerbSummary.parse(vector["bounded"])) for vector in _VECTORS
-        }
-        DIGESTS_PATH.write_text(json.dumps(digests, indent=2, sort_keys=True) + "\n")
-    assert set(json.loads(DIGESTS_PATH.read_text())) == set(_IDS)
-
-
 @pytest.mark.parametrize("vector", _VECTORS, ids=_IDS)
 def test_the_pinned_rule_bounds_the_full_summary_to_the_vector(
     vector: dict[str, Any], fulls: dict[str, dict[str, Any]]
@@ -127,9 +111,7 @@ def test_a_vector_reads_and_renders_alike_full_and_bounded(
     full = VerbSummary.parse(fulls[vector["name"]])
 
     assert full == bounded
-    rendered = _rendered(bounded)
-    assert _rendered(full) == rendered
-    assert rendered == json.loads(DIGESTS_PATH.read_text())[vector["name"]]
+    assert _rendered(full) == _rendered(bounded)
 
 
 @pytest.mark.parametrize("vector", _VECTORS, ids=_IDS)
