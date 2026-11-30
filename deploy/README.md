@@ -125,10 +125,9 @@ dfo-apis' `list-frame-references` maintenance task reads every frame pair a card
 | `artifact_missing`  | apis serves no artifact for the pair                                                                                                            |
 | `artifact_expired`  | the pair's stored frame aged out of apis' working tier; a refresh of the card restores it from its recipe                                       |
 
-1. Before this image deploys to an environment, run `list-frame-references --accept recipe_unmigrated --accept artifact_expired` there, run `--publish-unserved` on its file with the last image that ships the job, and repeat until the task exits 0 with no reference `recipe_missing`. When that image has never served the environment, deploy it there first.
-1. After dfo-apis' migration sweep, `list-frame-references --accept artifact_expired` exits 0.
+Before this image deploys to an environment, the gate in the last image's `deploy/README.md` exits 0 there. It runs once dfo-apis has swept its recipes and deployed the release that refuses unmigrated ones: run `list-frame-references` with the accepts the owner has settled, run `--publish-unserved` on its file with the last image that ships the job, run dfo-apis' sweep again, since the backfill publishes version 1 recipes, and repeat until the listing exits 0. When that image has never served the environment, deploy it there first. Once this image serves, run dfo-apis' sweep once more, since the release before it wrote version 1 recipes.
 
-Neither step exits 0 while a reference is `recipe_frozen` or `artifact_missing`. Add `--accept recipe_frozen` and `--accept artifact_missing` once the owner of those references has settled them, as dfo-apis' runbook does.
+The gate does not exit 0 while a reference is `recipe_frozen` or `artifact_missing`. Add `--accept recipe_frozen` and `--accept artifact_missing` once the owner of those references has settled them, as dfo-apis' runbook does.
 
 ## GCP prerequisites (infra)
 
