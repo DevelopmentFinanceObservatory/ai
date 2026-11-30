@@ -277,9 +277,34 @@ async def test_skills_list_leaves_out_an_advertised_skill_whose_front_matter_fas
     ]
     assert second == first
     # One warning per skill and reason in the process, its first argument the skill id.
-    warned = [r.args[0] for r in caplog.records if isinstance(r.args, tuple) and r.args]
+    records = [r for r in caplog.records if r.name == "data_mcp.skills_client"]
+    warned = [r.args[0] for r in records if isinstance(r.args, tuple) and r.args]
     assert sorted(warned) == ["bare", "broken", "renamed", "wordy"]
-    assert len(caplog.records) == 4
+    assert len(records) == 4
+
+
+async def test_a_skill_md_led_by_a_byte_order_mark_is_read_on_both_methods() -> None:
+    handler = serving_skill(
+        content_text="\ufeff" + SKILL_MD, catalogue=[list_entry(advertised=True)]
+    )
+
+    listed = await _request(handler, "skills/list", {})
+    got = await _request(handler, "skills/get", {"uri": f"skill://{SKILL_ID}/SKILL.md"})
+
+    [listed_entry] = listed["skills"]
+    assert listed_entry["frontmatter"] == got["skill"]["frontmatter"]
+    assert listed_entry["frontmatter"]["name"] == SKILL_ID
+
+
+async def test_skills_get_logs_the_requested_skill_id_when_its_entry_cannot_be_built(
+    read_lines: Callable[[], list[dict[str, Any]]],
+) -> None:
+    handler = serving_skill(content_text="# ODA concepts\n\nNo front matter.\n")
+
+    await _refused(handler, "skills/get", {"uri": f"skill://{SKILL_ID}/SKILL.md"})
+
+    [line] = read_lines()
+    assert (line["outcome"], line["skill_id"]) == (ToolErrorCode.UPSTREAM_ERROR, SKILL_ID)
 
 
 async def test_skills_list_refuses_as_an_internal_error_when_the_list_door_refuses() -> None:

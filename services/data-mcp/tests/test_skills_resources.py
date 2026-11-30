@@ -87,6 +87,29 @@ async def test_each_advertised_skill_lists_its_skill_md_and_manifest() -> None:
 
 
 @pytest.mark.parametrize(
+    "unlistable",
+    [{"description": "x" * 1025}, {"name": "other"}],
+    ids=["long-description", "other-name"],
+)
+async def test_an_advertised_skill_that_skills_list_leaves_out_is_not_listed(
+    unlistable: dict[str, Any],
+) -> None:
+    entry = list_entry(skill_id="dfo", advertised=True)
+    catalogue = [
+        {**entry, "frontmatter": {**entry["frontmatter"], **unlistable}},
+        list_entry(skill_id="oda-measures", advertised=True),
+    ]
+
+    async with _connected(serving_skill(catalogue=catalogue)) as client:
+        listed = await client.list_resources()
+
+    assert [str(r.uri) for r in listed] == [
+        "skill://oda-measures/SKILL.md",
+        "skill://oda-measures/_manifest",
+    ]
+
+
+@pytest.mark.parametrize(
     "metadata",
     [{"dfo-advertised": "false"}, {"dfo-advertised": "True"}, {"other": "true"}, "true"],
     ids=["false", "capitalised", "other-key", "not-a-map"],

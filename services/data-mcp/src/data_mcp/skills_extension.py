@@ -2,13 +2,15 @@
 
 `SkillsExtension` answers two methods from apis' Skills API:
 
-- `skills/list` reads `GET /api/skills` once and returns each advertised
-  skill (`SkillSummary.advertised`), the ones `skills_resources.SkillsProvider`
-  lists, as SEP-2640 entries. A host that keeps every listed skill in its
-  model's context holds only these. Each entry's front matter is the list
-  entry's `frontmatter_text` parsed by `listed_skill_entry`, which leaves out a
-  skill FastMCP's `Client.list_skills` could not validate, since that client
-  refuses the whole list over one such entry.
+- `skills/list` reads `GET /api/skills` once and returns each skill
+  `skills_client.listed_skills` names, as SEP-2640 entries: advertised
+  (`SkillSummary.advertised`) and with a front matter `listed_skill_entry`
+  accepts. `skills_resources.SkillsProvider` lists the same set. A host that
+  keeps every listed skill in its model's context holds only these. Each
+  entry's front matter is the list entry's `frontmatter_text` parsed by
+  `listed_skill_entry`, which leaves out a skill FastMCP's `Client.list_skills`
+  could not validate, since that client refuses the whole list over one such
+  entry.
 - `skills/get` takes a skill's `skill://{id}/SKILL.md` URI, reads the skill
   door, and returns that skill's entry under `skill`. It serves any skill by
   id.
@@ -19,7 +21,9 @@ structured result, so `version: 1.10` reads `1.1` on each of them.
 `skills/get` and `get_skill` cut the front matter block from the skill door's
 file (`skill_entry`) and `skills/list` take the list door's (`listed_skill_entry`).
 A skill whose block FastMCP cannot parse, or names another skill, is left out of
-`skills/list`, and `skills/get` fails for it with `-32603` and `upstream_error`. The `skill://{id}/SKILL.md` resource reads the
+`skills/list` and `resources/list`, and `skills/get` fails for it with `-32603` and
+`upstream_error`; the `get_skill` tool still returns its text, without structured
+content. The `skill://{id}/SKILL.md` resource reads the
 resources door, which serves the same Skills API index as the list and skill
 doors, so an entry and the file a client reads against it agree when both
 reads meet one index generation. A client that holds an entry for its `ttlMs` can read a newer
@@ -63,10 +67,9 @@ from data_mcp.skill_read_log import log_skill_read
 from data_mcp.skills_client import (
     SKILL_MAIN_FILE,
     SkillReadRefused,
-    advertised_skills,
     fetch_skill,
     fetch_skill_list,
-    listed_skill_entry,
+    listed_skills,
     skill_entry,
 )
 from data_mcp.skills_resources import parse_skill_uri, refusal_prose
@@ -128,8 +131,8 @@ async def _skills_list(
         catalogue = await fetch_skill_list()
     except SkillReadRefused as refused:
         _fail(refused, skill_id="", caller_fault=False)
-    entries = [listed_skill_entry(skill) for skill in advertised_skills(catalogue.value)]
-    return _complete(catalogue.max_age_s, skills=[entry for entry in entries if entry is not None])
+    entries = [entry for _, entry in listed_skills(catalogue.value)]
+    return _complete(catalogue.max_age_s, skills=entries)
 
 
 async def _skills_get(
@@ -154,13 +157,24 @@ async def _skills_get(
     skill_id = parsed[0]
     try:
         skill = await fetch_skill(skill_id)
-        entry = skill_entry(skill.value)
     except SkillReadRefused as refused:
         log_skill_read(
             via="extension",
             kind="load",
             outcome=refused.refusal.code,
             skill_id=None,
+            path=None,
+        )
+        _fail(refused, skill_id=skill_id)
+    try:
+        entry = skill_entry(skill.value)
+    except SkillReadRefused as refused:
+        # The Skills API served the skill, so its id is confirmed.
+        log_skill_read(
+            via="extension",
+            kind="load",
+            outcome=refused.refusal.code,
+            skill_id=skill.value.id,
             path=None,
         )
         _fail(refused, skill_id=skill_id)

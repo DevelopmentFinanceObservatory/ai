@@ -5,7 +5,9 @@
 `SKILL.md` verbatim, front matter included, then the skill's other files with
 their sizes and the call that reads one, and one `resource_link` block per
 file. Structured content is the skill's SEP-2640 entry: `uri`, `frontmatter`,
-and `resources` as the full manifest of `uri`, `digest` and `size`.
+and `resources` as the full manifest of `uri`, `digest` and `size`; a skill whose
+front matter FastMCP cannot parse (`skill_entry` refuses it) returns the same
+text and links with no structured content.
 
 With a `path` it reads one file through `read_skill_file`, by the bundle-relative
 path `SKILL.md` links it under, `SKILL.md` itself included. A file past 32,000
@@ -157,7 +159,6 @@ async def get_skill(
         )
     try:
         skill = (await fetch_skill(skill_id)).value
-        entry = skill_entry(skill)
     except SkillReadRefused as refused:
         log_skill_read(
             via="tool",
@@ -167,6 +168,12 @@ async def get_skill(
             path=None,
         )
         return to_tool_result(refused.refusal)
+    try:
+        entry = skill_entry(skill)
+    except SkillReadRefused:
+        # The text is the whole surface a model reads; a front matter FastMCP
+        # cannot parse leaves out the structured entry and nothing else.
+        entry = None
     log_skill_read(via="tool", kind="load", outcome="ok", skill_id=skill.id, path=SKILL_MAIN_FILE)
     return ToolResult(
         content=[

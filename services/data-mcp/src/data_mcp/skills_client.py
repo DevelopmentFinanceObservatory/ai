@@ -227,6 +227,18 @@ def advertised_skills(catalogue: SkillList) -> list[SkillSummary]:
     return advertised
 
 
+def listed_skills(catalogue: SkillList) -> list[tuple[SkillSummary, dict[str, Any]]]:
+    """The advertised skills of `catalogue` that a listing can name, each with its
+    SEP-2640 entry, in catalogue order: advertised, and with a front matter
+    `listed_skill_entry` accepts.
+
+    `skills/list` and the `SKILL.md` and `_manifest` resources of `resources/list`
+    take this set, so the listings agree on which skills they name.
+    """
+    entries = [(skill, listed_skill_entry(skill)) for skill in advertised_skills(catalogue)]
+    return [(skill, entry) for skill, entry in entries if entry is not None]
+
+
 def skill_uri(skill_id: str, path: str = SKILL_MAIN_FILE) -> str:
     """The `skill://` URI of one file of a skill."""
     return f"skill://{skill_id}/{path}"
@@ -291,9 +303,10 @@ _FRONTMATTER_BLOCK = re.compile(r"---\r?\n.*?\r?\n---(?:\r?\n|\Z)", re.DOTALL)
 def frontmatter_block(text: str) -> str | None:
     """`text`'s front matter block, from the opening `---` line through the closing
     `---` line and its newline, or `None` when `text` has none: the cut the Skills API
-    makes for a list entry's `frontmatter_text`.
+    makes for a list entry's `frontmatter_text`. One leading byte order mark is not
+    part of the block, as FastMCP decodes a `SKILL.md` as `utf-8-sig`.
     """
-    match = _FRONTMATTER_BLOCK.match(text)
+    match = _FRONTMATTER_BLOCK.match(text.removeprefix("\ufeff"))
     return match.group(0) if match else None
 
 
@@ -326,7 +339,7 @@ def listed_skill_entry(skill: SkillSummary) -> dict[str, Any] | None:
     if skill.frontmatter_text is None:
         reason = detail = "the Skills API serves no front matter text for it"
     else:
-        parsed, reason, detail = _parse_skill_md(skill.frontmatter_text)
+        parsed, reason, detail = _parse_skill_md(skill.frontmatter_text.removeprefix("\ufeff"))
         if parsed is not None and parsed.get("name") == skill.id:
             return _entry(skill, deepcopy(parsed))
         if parsed is not None:

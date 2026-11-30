@@ -79,8 +79,9 @@ def skill_body(
 
 def frontmatter_block(text: str) -> str | None:
     """`text`'s front matter block as the list door serves it, from the opening `---`
-    line through the closing one with its newline, or `None` without one."""
-    match = re.match(r"---\r?\n.*?\r?\n---(?:\r?\n|\Z)", text, re.DOTALL)
+    line through the closing one with its newline, or `None` without one. One leading
+    byte order mark is not part of the block."""
+    match = re.match(r"---\r?\n.*?\r?\n---(?:\r?\n|\Z)", text.removeprefix("\ufeff"), re.DOTALL)
     return match.group(0) if match else None
 
 

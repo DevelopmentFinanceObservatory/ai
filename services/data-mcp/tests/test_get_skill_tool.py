@@ -93,12 +93,24 @@ async def test_the_structured_result_is_the_sep_2640_skill_entry() -> None:
     }
 
 
-async def test_a_skill_md_fastmcp_cannot_read_is_refused_as_an_upstream_error() -> None:
-    handler = serving_skill(content_text="# ODA concepts\n\nNo front matter.\n")
+@pytest.mark.parametrize(
+    "content_text",
+    [
+        "# ODA concepts\n\nNo front matter.\n",
+        "---\nname: oda-concepts\ndescription: x\ndate: 2026-11-30\n---\n\n# ODA concepts\n",
+        "---\nname: other\ndescription: x\n---\n\n# ODA concepts\n",
+        "---\nname: oda-concepts\ndescription: " + "x" * 1025 + "\n---\n\n# ODA concepts\n",
+    ],
+    ids=["no-front-matter", "yaml-date", "other-name", "long-description"],
+)
+async def test_a_skill_md_fastmcp_cannot_read_still_returns_its_text_without_structured_content(
+    content_text: str,
+) -> None:
+    result = await _get_skill(serving_skill(content_text=content_text))
 
-    result = await _get_skill(handler)
-
-    assert refusal_of(result)["code"] == "upstream_error"
+    assert not result.is_error
+    assert text_of(result).startswith(content_text.rstrip("\n"))
+    assert result.structured_content is None
 
 
 async def test_a_skill_with_no_other_files_renders_skill_md_alone() -> None:

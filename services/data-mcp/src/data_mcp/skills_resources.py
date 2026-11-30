@@ -12,8 +12,9 @@ through `data_mcp.skills_client`:
   `digest`.
 - `skill://{id}/{path*}`: one file, through a resource template.
 
-`resources/list` names the first two for each advertised skill, one whose
-front matter marks it for every conversation (`SkillSummary.advertised`). A
+`resources/list` names the first two for each skill `skills_client.listed_skills`
+returns: one whose front matter marks it for every conversation
+(`SkillSummary.advertised`) and which `skills/list` can also name. A
 model learns of every other skill when a `search` result names it. A direct
 read, or a read through the template, serves any skill by id. Each read
 fetches its bytes at read time and carries the media type the Skills API
@@ -45,10 +46,10 @@ from data_mcp.skills_client import (
     SKILL_MAIN_FILE,
     SkillReadRefused,
     SkillSummary,
-    advertised_skills,
     fetch_skill,
     fetch_skill_file,
     fetch_skill_list,
+    listed_skills,
     skill_uri,
 )
 from data_mcp.tool_errors import ToolErrorCode
@@ -258,7 +259,7 @@ class SkillsProvider(Provider):
             )
             return []
         return [
-            resource for skill in advertised_skills(catalogue.value) for resource in _listed(skill)
+            resource for skill, _ in listed_skills(catalogue.value) for resource in _listed(skill)
         ]
 
     @override
