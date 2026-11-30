@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any, Self
 
 import httpx2
+from fastmcp import Skill as AuthoredSkill
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from data_mcp.client_holder import get_client
@@ -216,17 +217,46 @@ def skill_uri(skill_id: str, path: str = SKILL_MAIN_FILE) -> str:
     return f"skill://{skill_id}/{path}"
 
 
-def skill_entry(skill: SkillSummary) -> dict[str, Any]:
+def skill_entry(
+    skill: SkillSummary, *, frontmatter: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """`skill` as a SEP-2640 skill entry: `uri`, `frontmatter`, and `resources`
-    as the full manifest of `uri`, `digest` and `size`."""
+    as the full manifest of `uri`, `digest` and `size`.
+
+    `frontmatter` replaces the Skills API's own, whose scalars are all strings;
+    `skills/get` passes `skill_md_frontmatter`'s.
+    """
     return {
         "uri": skill_uri(skill.id),
-        "frontmatter": skill.frontmatter,
+        "frontmatter": skill.frontmatter if frontmatter is None else frontmatter,
         "resources": [
             {"uri": skill_uri(skill.id, file.path), "digest": file.digest, "size": file.size}
             for file in skill.resources
         ],
     }
+
+
+def skill_md_frontmatter(skill: Skill) -> dict[str, Any]:
+    """The front matter of `skill`'s `SKILL.md`, parsed as FastMCP's `Client.read_skill`
+    parses the file it downloads.
+
+    `read_skill` refuses a skill whose `skills/get` front matter differs from its
+    own parse, and the Skills API serves every scalar as a string, so `version: 1.10`
+    arrives as `"1.10"` where the parse gives `1.1`. A `SKILL.md` FastMCP cannot
+    parse keeps the Skills API's front matter, with one warning, since no client
+    can read that skill whole either way.
+    """
+    try:
+        return AuthoredSkill.from_files({SKILL_MAIN_FILE: skill.content_text}).frontmatter.root
+    except ValueError as exc:
+        logger.warning(
+            "skill entry: %s has a %s FastMCP cannot parse, so its entry carries the "
+            "Skills API's front matter: %s",
+            skill.id,
+            SKILL_MAIN_FILE,
+            exc,
+        )
+        return skill.frontmatter
 
 
 def check_skill_id(skill_id: str) -> ToolRefusal | None:

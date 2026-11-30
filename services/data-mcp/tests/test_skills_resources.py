@@ -14,7 +14,6 @@ import pytest
 from data_mcp import client_holder
 from data_mcp.server import mcp
 from fastmcp import Client
-from fastmcp.utilities.skills import download_skill, list_skills
 from mcp import MCPError
 from mcp.types import TextResourceContents
 
@@ -129,12 +128,12 @@ async def test_a_near_miss_on_the_advertised_mark_warns_once_per_listing(
     assert len(records) == len(warned)
 
 
-async def test_fastmcps_list_skills_helper_reads_the_listed_skills() -> None:
+async def test_fastmcps_resource_listing_finds_the_listed_skills() -> None:
     async with _connected(serving_skill(catalogue=[list_entry(advertised=True)])) as client:
-        skills = await list_skills(client)
+        skills = await client.list_skill_resources()
 
-    assert [(skill.name, skill.description) for skill in skills] == [
-        (SKILL_ID, "Core ODA concepts: grant equivalents.")
+    assert [(str(skill.uri), skill.description) for skill in skills] == [
+        (f"skill://{SKILL_ID}/SKILL.md", "Core ODA concepts: grant equivalents.")
     ]
 
 
@@ -214,9 +213,13 @@ async def test_a_read_serves_a_skill_the_list_leaves_out(path: str, text: str) -
     assert content.text == text
 
 
-async def test_fastmcps_download_skill_helper_fetches_every_file(tmp_path: Path) -> None:
+async def test_fastmcps_read_skill_fetches_every_file_against_the_manifest(
+    tmp_path: Path,
+) -> None:
+    skill_dir = tmp_path / SKILL_ID
     async with _connected(serving_skill()) as client:
-        skill_dir = await download_skill(client, SKILL_ID, tmp_path)
+        skill = await client.read_skill(f"skill://{SKILL_ID}/SKILL.md")
+    skill.to_directory(skill_dir)
 
     written = {
         str(path.relative_to(skill_dir)): path.read_text()

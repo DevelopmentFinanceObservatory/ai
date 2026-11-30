@@ -4,11 +4,12 @@
 through `data_mcp.skills_client`:
 
 - `skill://{id}/SKILL.md`: `SKILL.md` verbatim, with the front matter's
-  `description` as the resource's, which FastMCP's `list_skills` client
-  helper reads.
+  `description` as the resource's, which FastMCP's
+  `Client.list_skill_resources` reads.
 - `skill://{id}/_manifest`: `{"skill": id, "files": [{"path", "size",
-  "hash"}]}` as JSON, which FastMCP's `get_skill_manifest` and
-  `download_skill` client helpers read. `hash` is the Skills API's `digest`.
+  "hash"}]}` as JSON, which FastMCP's `Client.read_skill` reads when the
+  client has not negotiated the Skills extension. `hash` is the Skills API's
+  `digest`.
 - `skill://{id}/{path*}`: one file, through a resource template.
 
 `resources/list` names the first two for each advertised skill, one whose

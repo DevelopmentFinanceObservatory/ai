@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -130,12 +131,30 @@ async def test_skills_get_returns_one_skills_entry_by_its_skill_md_uri() -> None
         serving_skill(catalogue=catalogue), "skills/get", {"uri": f"skill://{SKILL_ID}/SKILL.md"}
     )
 
+    # The entry's front matter is SKILL.md's own, parsed as YAML, so the Skills API's
+    # `"1.10"` becomes the number `1.1`.
     assert result == {
         "resultType": "complete",
-        "skill": _entry(),
+        "skill": {**_entry(), "frontmatter": {**_entry()["frontmatter"], "version": 1.1}},
         "ttlMs": MAX_AGE_S * 1000,
         "cacheScope": "public",
     }
+
+
+async def test_skills_get_keeps_the_skills_apis_front_matter_for_an_unparsable_skill_md(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    unparsable = "# ODA concepts\n\nNo front matter.\n"
+
+    with caplog.at_level(logging.WARNING, logger="data_mcp.skills_client"):
+        result = await _request(
+            serving_skill(content_text=unparsable),
+            "skills/get",
+            {"uri": f"skill://{SKILL_ID}/SKILL.md"},
+        )
+
+    assert result["skill"]["frontmatter"] == _entry()["frontmatter"]
+    assert [r.args[0] for r in caplog.records if isinstance(r.args, tuple)] == [SKILL_ID]
 
 
 async def test_an_answer_without_a_max_age_gives_a_ttl_of_zero() -> None:

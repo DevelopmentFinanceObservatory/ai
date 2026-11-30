@@ -8,7 +8,9 @@
   model's context holds only these.
 - `skills/get` takes a skill's `skill://{id}/SKILL.md` URI, reads the skill
   door, and returns that skill's entry under `skill`. It serves any skill by
-  id.
+  id. The entry's `frontmatter` is the skill door's `SKILL.md` parsed as
+  FastMCP's `Client.read_skill` parses it (`skill_md_frontmatter`), so a
+  client that checks the file it reads against the entry finds them equal.
 
 Both results carry `resultType: "complete"`, `ttlMs`, the answering door's
 `Cache-Control: max-age` in milliseconds, and `cacheScope: "public"`, since
@@ -48,6 +50,7 @@ from data_mcp.skills_client import (
     fetch_skill,
     fetch_skill_list,
     skill_entry,
+    skill_md_frontmatter,
 )
 from data_mcp.skills_resources import parse_skill_uri, refusal_prose
 from data_mcp.tool_errors import ToolErrorCode
@@ -148,7 +151,8 @@ async def _skills_get(
     log_skill_read(
         via="extension", kind="load", outcome="ok", skill_id=skill.value.id, path=SKILL_MAIN_FILE
     )
-    return _complete(skill, skill=skill_entry(skill.value))
+    entry = skill_entry(skill.value, frontmatter=skill_md_frontmatter(skill.value))
+    return _complete(skill, skill=entry)
 
 
 def _complete(answer: Cacheable[Any], **result: Any) -> dict[str, Any]:
