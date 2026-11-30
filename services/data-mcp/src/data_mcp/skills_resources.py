@@ -11,10 +11,12 @@ through `data_mcp.skills_client`:
   `download_skill` client helpers read. `hash` is the Skills API's `digest`.
 - `skill://{id}/{path*}`: one file, through a resource template.
 
-`resources/list` names the first two for each skill search can name, one the
-list door marks `attached` and not `excluded`. A direct read serves any skill
-by id. Each read fetches its bytes at read time and carries the media type the
-Skills API reports.
+`resources/list` names the first two for each advertised skill, one whose
+front matter marks it for every conversation (`SkillSummary.advertised`). A
+model learns of every other skill when a `search` result names it. A direct
+read, or a read through the template, serves any skill by id. Each read
+fetches its bytes at read time and carries the media type the Skills API
+reports.
 
 A read that fails raises `ResourceError` with no chained cause, written for
 the caller as `"<code>: <prose>"`, so the combined server passes it through as
@@ -42,6 +44,7 @@ from data_mcp.skills_client import (
     SKILL_MAIN_FILE,
     SkillReadRefused,
     SkillSummary,
+    advertised_skills,
     fetch_skill,
     fetch_skill_file,
     fetch_skill_list,
@@ -254,10 +257,7 @@ class SkillsProvider(Provider):
             )
             return []
         return [
-            resource
-            for skill in catalogue.value.skills
-            if skill.searchable
-            for resource in _listed(skill)
+            resource for skill in advertised_skills(catalogue.value) for resource in _listed(skill)
         ]
 
     @override

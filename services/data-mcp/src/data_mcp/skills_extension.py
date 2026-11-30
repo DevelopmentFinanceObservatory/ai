@@ -2,9 +2,10 @@
 
 `SkillsExtension` answers two methods from apis' Skills API:
 
-- `skills/list` reads `GET /api/skills` once and returns every skill search
-  can name, the ones `skills_resources.SkillsProvider` lists, as SEP-2640
-  entries.
+- `skills/list` reads `GET /api/skills` once and returns each advertised
+  skill (`SkillSummary.advertised`), the ones `skills_resources.SkillsProvider`
+  lists, as SEP-2640 entries. A host that keeps every listed skill in its
+  model's context holds only these.
 - `skills/get` takes a skill's `skill://{id}/SKILL.md` URI, reads the skill
   door, and returns that skill's entry under `skill`. It serves any skill by
   id.
@@ -43,6 +44,7 @@ from data_mcp.skills_client import (
     SKILL_MAIN_FILE,
     Cacheable,
     SkillReadRefused,
+    advertised_skills,
     fetch_skill,
     fetch_skill_list,
     skill_entry,
@@ -108,7 +110,7 @@ async def _skills_list(
         _fail(refused, skill_id="")
     return _complete(
         catalogue,
-        skills=[skill_entry(skill) for skill in catalogue.value.skills if skill.searchable],
+        skills=[skill_entry(skill) for skill in advertised_skills(catalogue.value)],
     )
 
 
@@ -128,7 +130,7 @@ async def _skills_get(
             code=INVALID_PARAMS,
             message=(
                 f"{ToolErrorCode.REQUEST_INVALID}: {params.uri!r} is not a skill URI; "
-                f"skills/get takes skill://{{id}}/{SKILL_MAIN_FILE}, as skills/list names it."
+                f"skills/get takes skill://{{id}}/{SKILL_MAIN_FILE} for any skill id."
             ),
         )
     skill_id = parsed[0]

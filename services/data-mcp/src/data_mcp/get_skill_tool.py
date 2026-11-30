@@ -100,7 +100,7 @@ async def get_skill(
         Field(
             min_length=1,
             max_length=SKILL_ID_MAX_CHARS,
-            description="A skill id named in a search result's skills list.",
+            description="A skill id named in a search result.",
         ),
     ],
     path: Annotated[

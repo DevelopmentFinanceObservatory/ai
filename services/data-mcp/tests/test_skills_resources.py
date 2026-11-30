@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -10,7 +11,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from data_mcp import client_holder
+from data_mcp import client_holder, skills_client
 from data_mcp.server import mcp
 from fastmcp import Client
 from fastmcp.utilities.skills import download_skill, list_skills
@@ -58,24 +59,23 @@ async def _refused(handler: Handler, uri: str) -> str:
 # Listing
 
 
-async def test_each_skill_search_can_name_lists_its_skill_md_and_manifest() -> None:
+async def test_each_advertised_skill_lists_its_skill_md_and_manifest() -> None:
+    # Attachment governs what search names and the advertised mark governs the
+    # listings, so an unattached skill can be listed and an attached one left out.
     catalogue = [
+        list_entry(skill_id="dfo", attached=False, advertised=True),
         list_entry(skill_id="oda-concepts"),
         list_entry(skill_id="dfo-faq", attached=False),
         list_entry(skill_id="oda-channels", excluded=True),
-        list_entry(skill_id="oda-measures"),
+        list_entry(skill_id="oda-measures", advertised=True),
     ]
 
     async with _connected(serving_skill(catalogue=catalogue)) as client:
         listed = await client.list_resources()
 
     assert [(str(r.uri), r.mime_type, r.description) for r in listed] == [
-        (
-            "skill://oda-concepts/SKILL.md",
-            "text/markdown",
-            "Core ODA concepts: grant equivalents.",
-        ),
-        ("skill://oda-concepts/_manifest", "application/json", "File listing for oda-concepts"),
+        ("skill://dfo/SKILL.md", "text/markdown", "Core ODA concepts: grant equivalents."),
+        ("skill://dfo/_manifest", "application/json", "File listing for dfo"),
         (
             "skill://oda-measures/SKILL.md",
             "text/markdown",
@@ -85,8 +85,58 @@ async def test_each_skill_search_can_name_lists_its_skill_md_and_manifest() -> N
     ]
 
 
+@pytest.mark.parametrize(
+    "metadata",
+    [{"dfo-advertised": "false"}, {"dfo-advertised": "True"}, {"other": "true"}, "true"],
+    ids=["false", "capitalised", "other-key", "not-a-map"],
+)
+async def test_a_skill_not_marked_exactly_true_is_not_listed(metadata: object) -> None:
+    catalogue = [list_entry(skill_id="dfo", attached=False, metadata=metadata)]
+
+    async with _connected(serving_skill(catalogue=catalogue)) as client:
+        listed = await client.list_resources()
+
+    assert listed == []
+
+
+@pytest.fixture(autouse=True)
+def _forget_warned_marks() -> None:
+    skills_client._warned_advertised_marks.clear()
+
+
+@pytest.mark.parametrize(
+    ("metadata", "warned"),
+    [
+        ({"dfo-advertised": "yes"}, [("dfo", "yes")]),
+        ({"dfo-advertised": "True"}, [("dfo", "True")]),
+        ({"other": "true"}, []),
+        ("true", []),
+    ],
+    ids=["yes", "capitalised", "other-key", "not-a-map"],
+)
+async def test_a_near_miss_on_the_advertised_mark_warns_once_per_process(
+    metadata: object, warned: list[tuple[str, str]], caplog: pytest.LogCaptureFixture
+) -> None:
+    catalogue = [
+        list_entry(skill_id="dfo", attached=False, metadata=metadata),
+        list_entry(skill_id="oda-concepts"),
+        list_entry(skill_id="oda-measures", advertised=True),
+    ]
+
+    with caplog.at_level(logging.WARNING, logger="data_mcp.skills_client"):
+        async with _connected(serving_skill(catalogue=catalogue)) as client:
+            await client.list_resources()
+            await client.list_resources()
+
+    # Each warning's arguments are the skill id, the key, the value and "true".
+    records = [r for r in caplog.records if r.name == "data_mcp.skills_client"]
+    assert all(r.levelno == logging.WARNING for r in records)
+    assert [(r.args[0], r.args[2]) for r in records if isinstance(r.args, tuple)] == warned
+    assert len(records) == len(warned)
+
+
 async def test_fastmcps_list_skills_helper_reads_the_listed_skills() -> None:
-    async with _connected(serving_skill()) as client:
+    async with _connected(serving_skill(catalogue=[list_entry(advertised=True)])) as client:
         skills = await list_skills(client)
 
     assert [(skill.name, skill.description) for skill in skills] == [
@@ -152,12 +202,22 @@ async def test_a_template_read_carries_the_media_type_the_skills_api_reports() -
     assert (content.text, content.mime_type) == (REFERENCES[path], "text/x-reference")
 
 
-async def test_a_read_serves_a_skill_the_list_leaves_out() -> None:
-    catalogue = [list_entry(attached=False)]
+@pytest.mark.parametrize(
+    ("path", "text"),
+    [
+        ("SKILL.md", SKILL_MD),
+        ("references/donor-groupings.md", REFERENCES["references/donor-groupings.md"]),
+    ],
+    ids=["skill-md", "template"],
+)
+async def test_a_read_serves_a_skill_the_list_leaves_out(path: str, text: str) -> None:
+    async with _connected(serving_skill(catalogue=[list_entry()])) as client:
+        listed = await client.list_resources()
+        [content] = await client.read_resource(f"skill://{SKILL_ID}/{path}")
 
-    content = await _read(serving_skill(catalogue=catalogue), f"skill://{SKILL_ID}/SKILL.md")
-
-    assert content.text == SKILL_MD
+    assert listed == []
+    assert isinstance(content, TextResourceContents)
+    assert content.text == text
 
 
 async def test_fastmcps_download_skill_helper_fetches_every_file(tmp_path: Path) -> None:
