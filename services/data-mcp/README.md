@@ -230,12 +230,14 @@ A failed read raises a resource error written as `<code>: <prose>`, with the cod
 
 `data_mcp.skills_extension.SkillsExtension` implements the Skills over MCP extension (SEP-2640, `io.modelcontextprotocol/skills`) with two methods.
 
-- `skills/list`: returns the advertised skills `resources/list` names, as SEP-2640 entries, from one read of `GET /api/skills`.
+- `skills/list`: returns the advertised skills `resources/list` names, as SEP-2640 entries, from one read of `GET /api/skills` and one read of `GET /api/skills/{skill_id}` per advertised skill, made concurrently.
 - `skills/get`: takes `{"uri": "skill://{skill_id}/SKILL.md"}` and returns that skill's entry under `skill`. It serves any skill by id.
 
-Both results carry `resultType: "complete"`, `ttlMs` (the Skills API's `Cache-Control: max-age`, in milliseconds), and `cacheScope: "public"`. The extension's settings are empty. A host reads a listed file with `resources/read` against the `skill://` resources, so the digests it checks are the Skills API's own.
+Each entry's `frontmatter`, on both methods and in the `get_skill` tool's structured content, is the skill's `SKILL.md` front matter parsed as FastMCP's `Client.read_skill` parses it, so `version: 1.10` reads the number `1.1` and `dfo-advertised: true` the boolean `true`, where the Skills API serves the strings `"1.10"` and `"true"`. `read_skill` refuses a skill whose entry front matter differs from its own parse of the file.
 
-A malformed URI or an unknown skill fails with `-32602`. Every other failure, an unmounted Skills API or an index still building among them, fails with `-32603`. The message reads `<code>: <prose>`, as a resource error does, so `skill_not_found: No skill has the id 'x'.` answers an unknown skill.
+Both results carry `resultType: "complete"`, `ttlMs` (the shortest Skills API `Cache-Control: max-age` among the doors read, in milliseconds), and `cacheScope: "public"`. The extension's settings are empty. A host reads a listed file with `resources/read` against the `skill://` resources, so the digests it checks are the Skills API's own.
+
+On `skills/get` a malformed URI or an unknown skill fails with `-32602`. Every other failure, every `skills/list` failure included, an unmounted Skills API or an index still building among them, fails with `-32603`. The message reads `<code>: <prose>`, as a resource error does, so `skill_not_found: No skill has the id 'x'.` answers an unknown skill.
 
 A mounted server's extensions do not reach the server that mounts it, so the harness registers the extension on the combined server at `/mcp/` (`harness.combined_mcp`). That server wraps each method in its request span, its in-flight cap, and a time limit.
 

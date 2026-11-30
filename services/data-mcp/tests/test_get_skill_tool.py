@@ -77,9 +77,11 @@ async def test_the_structured_result_is_the_sep_2640_skill_entry() -> None:
     result = await _get_skill(serving_skill())
 
     body = skill_body()
+    # The entry's front matter is SKILL.md's own, parsed as YAML, so the Skills API's
+    # `"1.10"` becomes the number `1.1`.
     assert result.structured_content == {
         "uri": "skill://oda-concepts/SKILL.md",
-        "frontmatter": body["frontmatter"],
+        "frontmatter": {**body["frontmatter"], "version": 1.1},
         "resources": [
             {
                 "uri": f"skill://oda-concepts/{entry['path']}",

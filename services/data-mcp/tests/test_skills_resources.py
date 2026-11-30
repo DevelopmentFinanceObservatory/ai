@@ -14,6 +14,8 @@ import pytest
 from data_mcp import client_holder, skills_client
 from data_mcp.server import mcp
 from fastmcp import Client
+from fastmcp.exceptions import FastMCPDeprecationWarning
+from fastmcp.utilities.skills import download_skill, list_skills
 from mcp import MCPError
 from mcp.types import TextResourceContents
 
@@ -227,6 +229,28 @@ async def test_fastmcps_read_skill_fetches_every_file_against_the_manifest(
         skill = await client.read_skill(f"skill://{SKILL_ID}/SKILL.md")
     skill.to_directory(skill_dir)
 
+    written = {
+        str(path.relative_to(skill_dir)): path.read_text()
+        for path in skill_dir.rglob("*")
+        if path.is_file()
+    }
+    assert written == {"SKILL.md": SKILL_MD, **REFERENCES}
+
+
+async def test_fastmcp_4_1s_skill_helpers_list_and_download_through_the_manifest(
+    tmp_path: Path,
+) -> None:
+    # FastMCP 4.1 clients have only these helpers, which find skills through
+    # `resources/list` and fetch files against the `_manifest` resource.
+    async with _connected(serving_skill(catalogue=[list_entry(advertised=True)])) as client:
+        with pytest.warns(FastMCPDeprecationWarning):
+            listed = await list_skills(client)
+        with pytest.warns(FastMCPDeprecationWarning):
+            skill_dir = await download_skill(client, SKILL_ID, tmp_path)
+
+    assert [(skill.name, skill.description) for skill in listed] == [
+        (SKILL_ID, "Core ODA concepts: grant equivalents.")
+    ]
     written = {
         str(path.relative_to(skill_dir)): path.read_text()
         for path in skill_dir.rglob("*")

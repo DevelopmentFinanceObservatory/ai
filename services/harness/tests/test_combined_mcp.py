@@ -79,7 +79,8 @@ from fastmcp import Client, FastMCP
 from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
-from fastmcp.server.providers import FastMCPProvider, LocalProvider
+from fastmcp.server.providers import FastMCPProvider
+from fastmcp.server.server import _SchemaCacheLocalProvider
 from fastmcp.skills import SkillsClientExtension
 from fastmcp.tools.base import ToolResult
 from fastmcp.utilities.lifespan import combine_lifespans
@@ -348,7 +349,8 @@ async def test_the_parent_mounts_the_three_children_and_serves_only_their_tools(
     }
 
     assert mounted == [data_server.mcp, analysis_server.mcp, presentation_server.mcp]
-    assert [issubclass(other, LocalProvider) for other in others] == [True]
+    # FastMCP 4.2 installs its own tools' provider as this LocalProvider subclass.
+    assert others == [_SchemaCacheLocalProvider]
     assert children >= HARNESS_ONLY_TOOLS
     assert served == children - HARNESS_ONLY_TOOLS
 
@@ -3459,6 +3461,11 @@ _SKILL_MD = "---\nname: oda-concepts\ndescription: Core ODA concepts.\n---\n\n# 
 _SKILL_MAX_AGE_S = 300
 
 
+# `dfo`'s SKILL.md, whose quoted mark parses to the Skills API's string.
+_DFO_MD = (
+    "---\nname: dfo\ndescription: Core ODA concepts.\n"
+    'metadata:\n  dfo-advertised: "true"\n---\n\n# DFO\n'
+)
 _SKILL_REFERENCE = "references/flows.md"
 _SKILL_REFERENCE_MD = "# Flows\n\nGrant equivalents count loans.\n"
 _ADVERTISED = {"metadata": {"dfo-advertised": "true"}}
@@ -3502,17 +3509,23 @@ _SKILL_CATALOGUE = [
 
 
 def _skills_api(request: httpx2.Request) -> httpx2.Response:
-    """A Skills API serving `_SKILL_CATALOGUE`, whose `oda-concepts` reads in full."""
+    """A Skills API serving `_SKILL_CATALOGUE`, whose `oda-concepts` reads in full
+    and whose `dfo` answers its skill door."""
     cache = {"cache-control": f"public, max-age={_SKILL_MAX_AGE_S}"}
     path = request.url.path
     if path == "/api/skills":
         return httpx2.Response(
             200, json={"skills": _SKILL_CATALOGUE, "warnings": []}, headers=cache
         )
-    if path == "/api/skills/oda-concepts":
-        return httpx2.Response(
-            200, json={**_skill_entry("oda-concepts"), "content_text": _SKILL_MD}, headers=cache
-        )
+    skill_doors = {
+        "/api/skills/oda-concepts": {**_skill_entry("oda-concepts"), "content_text": _SKILL_MD},
+        "/api/skills/dfo": {
+            **_skill_entry("dfo", attached=False, advertised=True),
+            "content_text": _DFO_MD,
+        },
+    }
+    if path in skill_doors:
+        return httpx2.Response(200, json=skill_doors[path], headers=cache)
     files = dict(zip(("SKILL.md", _SKILL_REFERENCE), (_SKILL_MD, _SKILL_REFERENCE_MD), strict=True))
     for index, (file_path, text) in enumerate(files.items()):
         if path == f"/api/skills/oda-concepts/resources/{file_path}":
@@ -3740,11 +3753,11 @@ async def test_skills_list_and_skills_get_answer_through_the_combined_server(
     assert got == {"resultType": "complete", "skill": entry("oda-concepts"), **cache}
 
 
-# A `SKILL.md` whose front matter holds a number, which the Skills API serves
-# as the string it was written as.
+# A `SKILL.md` whose front matter holds a number and a boolean, which the Skills
+# API serves as the strings they were written as.
 _TYPED_SKILL_MD = (
     "---\nname: oda-concepts\ndescription: Core ODA concepts.\nversion: 1.10\n"
-    'metadata:\n  dfo-advertised: "true"\n---\n\n# ODA concepts\n'
+    "metadata:\n  dfo-advertised: true\n---\n\n# ODA concepts\n"
 )
 
 
@@ -3790,7 +3803,8 @@ async def test_fastmcps_skills_client_reads_a_listed_skill_through_the_combined_
     pg_database_url: str,
 ) -> None:
     # `read_skill` checks the downloaded `SKILL.md`'s parsed front matter against
-    # the `skills/get` entry's, so the entry carries `version` as the parse gives it.
+    # the `skills/get` entry's, so the entries carry `version` and the mark as the
+    # parse gives them.
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     with _skills_upstream(_typed_frontmatter_skills_api):
@@ -3802,12 +3816,14 @@ async def test_fastmcps_skills_client_reads_a_listed_skill_through_the_combined_
                 extensions=[SkillsClientExtension()],
             ) as client,
         ):
-            listed = [entry.uri for entry in await client.list_skills()]
+            [listed] = await client.list_skills()
             skill = await client.read_skill("skill://oda-concepts/SKILL.md")
 
-    assert listed == ["skill://oda-concepts/SKILL.md"]
+    assert listed.uri == "skill://oda-concepts/SKILL.md"
     assert skill.files == {"SKILL.md": _TYPED_SKILL_MD.encode()}
     assert skill.frontmatter.root["version"] == 1.1
+    assert skill.frontmatter.root["metadata"] == {"dfo-advertised": True}
+    assert listed.frontmatter.root == skill.frontmatter.root
 
 
 @pytest.mark.parametrize(

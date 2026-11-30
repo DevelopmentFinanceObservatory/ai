@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from data_mcp import client_holder
+from data_mcp import client_holder, skills_client
 from data_mcp.skills_extension import (
     SKILLS_EXTENSION_ID,
     SkillsExtension,
@@ -30,6 +30,7 @@ from .skills_fixtures import (
     SKILL_ID,
     SKILL_MD,
     Handler,
+    call_tool,
     digest_of,
     list_entry,
     refusal,
@@ -106,7 +107,8 @@ async def test_skills_list_names_only_the_advertised_skills() -> None:
         serving_skill(catalogue=catalogue, requests=requests), "skills/list", {}
     )
 
-    assert [request.url.path for request in requests] == ["/api/skills"]
+    # The list door carries no SKILL.md, so the listing reads the advertised skill's door.
+    assert [request.url.path for request in requests] == ["/api/skills", "/api/skills/dfo"]
     assert result == {
         "resultType": "complete",
         "skills": [
@@ -141,20 +143,90 @@ async def test_skills_get_returns_one_skills_entry_by_its_skill_md_uri() -> None
     }
 
 
+# A SKILL.md whose front matter holds a number and a boolean, which the Skills API
+# serves as the strings they were written as.
+_TYPED_SKILL_MD = (
+    "---\nname: oda-concepts\ndescription: >-\n  Core ODA concepts: grant equivalents.\n"
+    "version: 1.10\nmetadata:\n  dfo-advertised: true\n---\n\n# ODA concepts\n"
+)
+
+
+async def test_every_surface_states_the_parsed_skill_md_front_matter() -> None:
+    handler = serving_skill(content_text=_TYPED_SKILL_MD, catalogue=[list_entry(advertised=True)])
+
+    listed = await _request(handler, "skills/list", {})
+    got = await _request(handler, "skills/get", {"uri": f"skill://{SKILL_ID}/SKILL.md"})
+    tool = await call_tool(handler, "get_skill", {"skill_id": SKILL_ID})
+
+    [listed_entry] = listed["skills"]
+    assert tool.structured_content is not None
+    assert (
+        listed_entry["frontmatter"]
+        == got["skill"]["frontmatter"]
+        == tool.structured_content["frontmatter"]
+        == {
+            "name": SKILL_ID,
+            "description": "Core ODA concepts: grant equivalents.",
+            "version": 1.1,
+            "metadata": {"dfo-advertised": True},
+        }
+    )
+
+
+@pytest.fixture
+def _forget_unparsable_skills() -> None:
+    skills_client._warned_unparsable_skills.clear()
+
+
+@pytest.mark.usefixtures("_forget_unparsable_skills")
 async def test_skills_get_keeps_the_skills_apis_front_matter_for_an_unparsable_skill_md(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     unparsable = "# ODA concepts\n\nNo front matter.\n"
+    handler = serving_skill(content_text=unparsable)
 
     with caplog.at_level(logging.WARNING, logger="data_mcp.skills_client"):
-        result = await _request(
-            serving_skill(content_text=unparsable),
-            "skills/get",
-            {"uri": f"skill://{SKILL_ID}/SKILL.md"},
-        )
+        results = [
+            await _request(handler, "skills/get", {"uri": f"skill://{SKILL_ID}/SKILL.md"})
+            for _ in range(2)
+        ]
 
-    assert result["skill"]["frontmatter"] == _entry()["frontmatter"]
-    assert [r.args[0] for r in caplog.records if isinstance(r.args, tuple)] == [SKILL_ID]
+    assert [result["skill"]["frontmatter"] for result in results] == [_entry()["frontmatter"]] * 2
+    # One warning per skill id per process, its first argument the skill id.
+    records = [r for r in caplog.records if r.name == "data_mcp.skills_client"]
+    assert [r.args[0] for r in records if isinstance(r.args, tuple) and r.args] == [SKILL_ID]
+    assert len(records) == 1
+
+
+async def test_skills_list_refuses_as_an_internal_error_when_an_advertised_skill_is_gone() -> None:
+    catalogue = [list_entry(skill_id="dfo", advertised=True)]
+    served = serving_skill(catalogue=catalogue)
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/skills/dfo":
+            return refusal(404, "skill_not_found")
+        return served(request)
+
+    error = await _refused(handler, "skills/list", {})
+
+    assert (error.code, error.message) == (
+        INTERNAL_ERROR,
+        "skill_not_found: No skill has the id 'dfo'.",
+    )
+
+
+async def test_skills_list_carries_the_shortest_max_age_among_the_doors_read() -> None:
+    served = serving_skill(catalogue=[list_entry(advertised=True)])
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        response = served(request)
+        if request.url.path == f"/api/skills/{SKILL_ID}":
+            response.headers["cache-control"] = "public, max-age=30"
+        return response
+
+    result = await _request(handler, "skills/list", {})
+
+    assert result["ttlMs"] == 30_000
 
 
 async def test_an_answer_without_a_max_age_gives_a_ttl_of_zero() -> None:

@@ -3,7 +3,7 @@
 The module holds the skill id and bundle-relative path grammar, the models of
 the three doors data-mcp reads (`GET /api/skills`, `GET /api/skills/{skill_id}`
 and `GET /api/skills/{skill_id}/resources/{path}`), the SEP-2640 skill entry
-built from a list or skill door entry, the mapping of the Skills API's
+built from a skill door answer, the mapping of the Skills API's
 refusals onto the tool refusal grammar, and the paging both skill tools
 share. Requests go through `get_client()`, whose probe of
 `/api/skills/healthz` tells an unmounted Skills API from an unknown id.
@@ -224,23 +224,25 @@ def skill_uri(skill_id: str, path: str = SKILL_MAIN_FILE) -> str:
     return f"skill://{skill_id}/{path}"
 
 
-def skill_entry(
-    skill: SkillSummary, *, frontmatter: dict[str, Any] | None = None
-) -> dict[str, Any]:
+def skill_entry(skill: Skill) -> dict[str, Any]:
     """`skill` as a SEP-2640 skill entry: `uri`, `frontmatter`, and `resources`
     as the full manifest of `uri`, `digest` and `size`.
 
-    `frontmatter` replaces the Skills API's own, whose scalars are all strings;
-    `skills/get` passes `skill_md_frontmatter`'s.
+    `frontmatter` is `skill_md_frontmatter`'s, so every surface that states a
+    skill's front matter (`skills/list`, `skills/get` and the `get_skill` tool's
+    structured result) states the same values for it.
     """
     return {
         "uri": skill_uri(skill.id),
-        "frontmatter": skill.frontmatter if frontmatter is None else frontmatter,
+        "frontmatter": skill_md_frontmatter(skill),
         "resources": [
             {"uri": skill_uri(skill.id, file.path), "digest": file.digest, "size": file.size}
             for file in skill.resources
         ],
     }
+
+
+_warned_unparsable_skills: set[str] = set()
 
 
 def skill_md_frontmatter(skill: Skill) -> dict[str, Any]:
@@ -249,20 +251,23 @@ def skill_md_frontmatter(skill: Skill) -> dict[str, Any]:
 
     `read_skill` refuses a skill whose `skills/get` front matter differs from its
     own parse, and the Skills API serves every scalar as a string, so `version: 1.10`
-    arrives as `"1.10"` where the parse gives `1.1`. A `SKILL.md` FastMCP cannot
-    parse keeps the Skills API's front matter, with one warning, since no client
-    can read that skill whole either way.
+    arrives as `"1.10"` where the parse gives `1.1`, and `dfo-advertised: true` as
+    `"true"` where the parse gives `True`. A `SKILL.md` FastMCP cannot parse keeps
+    the Skills API's front matter, since no client can read that skill whole either
+    way; the first such read of each skill id in the process warns.
     """
     try:
         return AuthoredSkill.from_files({SKILL_MAIN_FILE: skill.content_text}).frontmatter.root
     except ValueError as exc:
-        logger.warning(
-            "skill entry: %s has a %s FastMCP cannot parse, so its entry carries the "
-            "Skills API's front matter: %s",
-            skill.id,
-            SKILL_MAIN_FILE,
-            exc,
-        )
+        if skill.id not in _warned_unparsable_skills:
+            _warned_unparsable_skills.add(skill.id)
+            logger.warning(
+                "skill entry: %s has a %s FastMCP cannot parse, so its entry carries the "
+                "Skills API's front matter: %s",
+                skill.id,
+                SKILL_MAIN_FILE,
+                exc,
+            )
         return skill.frontmatter
 
 

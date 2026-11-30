@@ -4,6 +4,7 @@ extension tests."""
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -106,6 +107,12 @@ def list_entry(
     }
 
 
+def _skill_md_of(entry: dict[str, Any]) -> str:
+    # A JSON value is a YAML flow scalar or mapping, so each string stays a string.
+    lines = "".join(f"{key}: {json.dumps(value)}\n" for key, value in entry["frontmatter"].items())
+    return f"---\n{lines}---\n\n# {entry['id']}\n"
+
+
 def file_body(path: str, text: str) -> dict[str, Any]:
     """`GET /api/skills/{skill_id}/resources/{path}` as the Skills API serves it."""
     return {"skill_id": SKILL_ID, **_manifest_entry(path, text), "content_text": text}
@@ -120,7 +127,10 @@ def serving_skill(
 ) -> Handler:
     """A Skills API holding one skill, answering the list, skill and resources doors.
 
-    The list door answers `catalogue`, by default the one skill's entry.
+    The list door answers `catalogue`, by default the one skill's entry. The skill
+    door answers for `SKILL_ID` with `content_text`, and for every other catalogue
+    entry with that entry and a `SKILL.md` stating its front matter as quoted
+    strings, so the file parses to the Skills API's front matter.
     """
     files = {"SKILL.md": content_text, **(REFERENCES if references is None else references)}
     prefix = f"/api/skills/{SKILL_ID}"
@@ -129,6 +139,10 @@ def serving_skill(
     bodies = {
         "/api/skills/healthz": {"status": "ok"},
         "/api/skills": {"skills": listed, "warnings": []},
+        **{
+            f"/api/skills/{entry['id']}": {**entry, "content_text": _skill_md_of(entry)}
+            for entry in listed
+        },
         prefix: skill_body(content_text=content_text, references=references),
         **{f"{prefix}/resources/{path}": file_body(path, text) for path, text in files.items()},
     }
