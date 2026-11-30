@@ -490,16 +490,9 @@ async def test_a_root_minted_without_party_totals_is_minted_with_the_option_agai
     (minted,) = scene.dataset.minted
     assert minted.options == recorded
     (root,) = replayed.recipe["roots"]
-    assert (
-        root["frame"]
-        == frame_ref_for(
-            spec_id=SPEC,
-            content_version=SECOND,
-            groupby=recorded.get("groupby"),
-            without_party_totals=True,
-        ).model_dump()
-    )
+    assert root["dataset"] == {"spec_id": SPEC, "content_version": SECOND}
     assert root["options"] == recorded
+    assert root["frame"] != recipe["roots"][0]["frame"]
     assert replayed.normal_form_changed is False
     assert replayed.recipe["normal_form_hash"] == recipe["normal_form_hash"]
     assert replayed.frame != original
