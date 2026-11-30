@@ -668,6 +668,46 @@ async def test_a_card_whose_recipe_awaits_the_migration_is_held_as_a_wait(
     assert (await _admit(cards, card))["frame_ref"] != ref.model_dump()
 
 
+async def test_a_card_reads_the_recipe_the_migration_wrote_behind_the_same_frame(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """dfo-apis' recipe migration rewrites a frame's stored recipe from version 1
+    to 2 under the same pair. A card withheld on the version-1 recipe reads the
+    manifest again once the wait has passed, and replays the version-2 recipe."""
+    ref, _ = await scene.rolling()
+    read_manifest = derived_frames.read_derived_manifest
+    migrated = False
+    replayed_versions: list[object] = []
+
+    async def migrating_manifest(frame: FrameRef) -> Mapping[str, Any]:
+        manifest = await read_manifest(frame)
+        if migrated:
+            return manifest
+        return {**manifest, "recipe": {**manifest["recipe"], "schema_version": 1}}
+
+    class Seen(Replays):
+        async def __call__(
+            self, recipe: Mapping[str, Any], **kwargs: Any
+        ) -> Replayed | Pending | Refused:
+            replayed_versions.append(recipe.get("schema_version"))
+            return await super().__call__(recipe, **kwargs)
+
+    monkeypatch.setattr(derived_frames, "read_derived_manifest", migrating_manifest)
+    replays = Seen(scene)
+    clock = Clock()
+    cards = RollingCards(replay=replays, clock=clock)
+    card = _card(ref.model_dump(), select={"reporter": FRANCE})
+
+    with pytest.raises(CardWithheld) as withheld:
+        await _admit(cards, card)
+    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
+
+    migrated = True
+    clock.now = WITHHELD_FOR_S
+    assert (await _admit(cards, card))["frame_ref"] != ref.model_dump()
+    assert replayed_versions == [1, 2]
+
+
 async def test_a_card_whose_manifest_recipe_is_marked_frozen_is_withheld_for_good(
     scene: Scene, monkeypatch: pytest.MonkeyPatch
 ) -> None:

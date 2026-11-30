@@ -506,8 +506,11 @@ class WorkflowStep(StrictModel):
 
     `input_schema_hash` is the structural hash (`compiler.surface.schema_hash`)
     of the tool's argument schema this step was compiled against, so the
-    executor can tell when the tool has changed underneath an approved plan. `output_schema_hash` is the same, for the
-    tool's declared output schema, when it declares one.
+    executor can tell when the tool has changed underneath an approved plan.
+    `output_schema_hash` is the same, for the tool's declared output schema,
+    when it declares one. A plan compiled before pins went structural holds
+    the hash of the whole schema instead, which the executor still accepts
+    against an unchanged schema (`compiler.surface.schema_matches_pin`).
 
     `expected_role_keys` is the compiler's own prediction of this step's
     output role columns, sorted the way `Frame.build` itself sorts role keys.
