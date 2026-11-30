@@ -181,6 +181,28 @@ def test_a_header_lists_its_first_warnings_and_counts_them_all(name: str) -> Non
     assert f"  ... {len(warnings)} warnings in all" in digest
 
 
+def test_a_header_past_the_total_budget_states_the_results_warnings_and_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A normal summary's warnings sit in its result; the header digest it falls back
+    to states them with their count, the caller's heading, and the counts every
+    header states."""
+    warnings = [f"warning {at}" for at in range(LIST_CAP + 5)]
+    bounded = dict(_BY_NAME["sum-of"]["bounded"])
+    bounded["bounded"] = {**bounded["bounded"], "warnings": warnings}
+    summary = VerbSummary.parse(bounded)
+    monkeypatch.setattr(digest_module, "DIGEST_MAX_CHARS", 1)
+
+    digest = render_summary_digest(summary, heading="sum_of_custom")
+
+    assert [line for line in digest.splitlines() if line.startswith("  - warning")] == [
+        f"  - {warning}" for warning in warnings[:LIST_CAP]
+    ]
+    assert f"  ... {len(warnings)} warnings in all" in digest
+    assert digest.startswith(f"sum_of_custom: {summary.rows} row(s)")
+    assert f"{summary.stat_var_count} StatVar(s)" in digest
+
+
 _ODA = "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
 _GNI = "dcid:Amount_EconomicActivity_GrossNationalIncome"
 _FRA = "financingProvider=country/FRA"

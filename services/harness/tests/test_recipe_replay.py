@@ -487,8 +487,9 @@ async def test_a_root_minted_without_party_totals_is_minted_with_the_option_agai
     replayed = await scene.replay(recipe)
 
     assert isinstance(replayed, Replayed), replayed
-    (minted,) = scene.dataset.minted
-    assert minted.options == recorded
+    # The mint request is the recorded record as it stands: its options, with
+    # `without_party_totals` and the groupby, reach the mint unchanged.
+    assert scene.dataset.minted == [MintRecord.model_validate(recipe["roots"][0])]
     (root,) = replayed.recipe["roots"]
     assert root["dataset"] == {"spec_id": SPEC, "content_version": SECOND}
     assert root["options"] == recorded
