@@ -123,7 +123,7 @@ class Replayer:
         ]
         self.entered = 0
         self.surfaces: list[str] = []
-        self.minted: list[Sequence[RootMint]] = []
+        self.minted: list[Sequence[RootMint | None]] = []
         self.gate: asyncio.Event | None = None
 
     async def __call__(
@@ -131,7 +131,7 @@ class Replayer:
         recipe: Mapping[str, Any],
         *,
         surface: str,
-        minted: Sequence[RootMint] = (),
+        minted: Sequence[RootMint | None] = (),
         **_: Any,
     ) -> Replayed | Pending | Refused:
         self.entered += 1

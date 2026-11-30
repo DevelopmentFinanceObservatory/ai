@@ -127,6 +127,7 @@ __all__ = [
     "Refused",
     "Replayed",
     "ToolAnswer",
+    "minted_root_refusal",
     "refusal_outcome",
     "replay_recipe",
     "runner_execution_identity",
@@ -456,17 +457,8 @@ class _Replay:
             raise _Stopped(Pending(retry_after_s=minted.retry_after_s, reason="mint_queued"))
         if isinstance(minted, ToolResult):
             raise _Stopped(refusal_outcome(minted.structured_content, stage="mint"))
-        if minted.dataset.spec_id != record.dataset.spec_id:
-            raise _Stopped(
-                Refused(
-                    code="root_dataset_changed",
-                    detail=(
-                        f"minting {record.dataset.spec_id} with its recorded scope now "
-                        f"names the dataset {minted.dataset.spec_id}"
-                    ),
-                    stage="mint",
-                )
-            )
+        if (refused := minted_root_refusal(record, minted)) is not None:
+            raise _Stopped(refused)
         if await self._ambiguous(record, minted):
             raise _Stopped(
                 Refused(
@@ -489,7 +481,8 @@ class _Replay:
 
     async def _ambiguous(self, record: MintRecord, minted: RootMint) -> bool:
         """Whether `record` cannot say which rendering its frame was, now that the
-        two differ. See the module docstring, step 2.
+        two differ, by the versions apis holds. See the module docstring, step 2.
+        The case its counts decide alone is `minted_root_refusal`'s.
 
         A record with no `stat_var_count` cannot be tested for the first case and is
         replayed as recorded: refusing it would refuse every older root that has
@@ -505,11 +498,7 @@ class _Replay:
         A record whose frame is held under the pair that names its `groupby`
         (`frame_ref_for`) is unambiguous: no unsummed frame was ever held there.
         """
-        if minted.dataset == record.dataset or _names_its_groupby(record):
-            return False
-        if record.stat_var_count == 1 and minted.stat_var_count > 1:
-            return True
-        if "groupby" not in record.options:
+        if not _rendering_may_differ(record, minted) or "groupby" not in record.options:
             return False
         try:
             versions = await self.apis.list_versions(spec_id=minted.dataset.spec_id)
@@ -992,6 +981,44 @@ async def runner_execution_identity(apis: LiveApisClient) -> ExecutionIdentity |
     except ValidationError:
         logger.warning("dfo-apis names an execution identity of fields %s", sorted(named))
         return None
+
+
+def minted_root_refusal(record: MintRecord, minted: RootMint) -> Refused | None:
+    """The refusal the mint `minted` of the root `record` describes earns by its
+    identity alone, or `None`.
+
+    It is `root_dataset_changed` when the mint names another dataset, and
+    `root_rendering_ambiguous` when the record held one StatVar and the mint,
+    under another version, holds several (`_Replay._ambiguous` for the case that
+    needs apis' versions).
+    """
+    if minted.dataset.spec_id != record.dataset.spec_id:
+        return Refused(
+            code="root_dataset_changed",
+            detail=(
+                f"minting {record.dataset.spec_id} with its recorded scope now "
+                f"names the dataset {minted.dataset.spec_id}"
+            ),
+            stage="mint",
+        )
+    if (
+        _rendering_may_differ(record, minted)
+        and record.stat_var_count == 1
+        and minted.stat_var_count > 1
+    ):
+        return Refused(
+            code="root_rendering_ambiguous",
+            detail=_AMBIGUOUS_DETAIL.format(spec_id=record.dataset.spec_id),
+            stage="mint",
+        )
+    return None
+
+
+def _rendering_may_differ(record: MintRecord, minted: RootMint) -> bool:
+    """Whether the frame `minted` names may be another rendering than the one
+    `record` held: it is of another version, and `record`'s pair does not name
+    its groupby."""
+    return minted.dataset != record.dataset and not _names_its_groupby(record)
 
 
 def _names_its_groupby(record: MintRecord) -> bool:

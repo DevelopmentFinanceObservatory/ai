@@ -1852,7 +1852,7 @@ async def _studio_session(
             deadline: CallDeadline,
             surface: str,
             populations: Sequence[Mapping[str, Any]],
-            minted: Sequence[RootMint],
+            minted: Sequence[RootMint | None],
         ) -> Replayed | Pending | ReplayRefused:
             replays.append(populations)
             if pending:
