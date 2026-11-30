@@ -16,9 +16,10 @@
 Every entry's `frontmatter` is `SKILL.md`'s front matter parsed as FastMCP's
 `Client.read_skill` parses it, on both methods and in the `get_skill` tool's
 structured result, so `version: 1.10` reads `1.1` on each of them.
-`skills/get` and `get_skill` parse the skill door's whole file
-(`skill_md_frontmatter`) and `skills/list` the list door's front matter block
-(`listed_skill_entry`). The `skill://{id}/SKILL.md` resource reads the
+`skills/get` and `get_skill` cut the front matter block from the skill door's
+file (`skill_entry`) and `skills/list` take the list door's (`listed_skill_entry`).
+A skill whose block FastMCP cannot parse, or names another skill, is left out of
+`skills/list`, and `skills/get` fails for it with `-32603` and `upstream_error`. The `skill://{id}/SKILL.md` resource reads the
 resources door, which serves the same Skills API index as the list and skill
 doors, so an entry and the file a client reads against it agree when both
 reads meet one index generation. A client that holds an entry for its `ttlMs` can read a newer
@@ -153,6 +154,7 @@ async def _skills_get(
     skill_id = parsed[0]
     try:
         skill = await fetch_skill(skill_id)
+        entry = skill_entry(skill.value)
     except SkillReadRefused as refused:
         log_skill_read(
             via="extension",
@@ -165,7 +167,7 @@ async def _skills_get(
     log_skill_read(
         via="extension", kind="load", outcome="ok", skill_id=skill.value.id, path=SKILL_MAIN_FILE
     )
-    return _complete(skill.max_age_s, skill=skill_entry(skill.value))
+    return _complete(skill.max_age_s, skill=entry)
 
 
 def _complete(max_age_s: int, **result: Any) -> dict[str, Any]:

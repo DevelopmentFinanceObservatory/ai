@@ -93,6 +93,14 @@ async def test_the_structured_result_is_the_sep_2640_skill_entry() -> None:
     }
 
 
+async def test_a_skill_md_fastmcp_cannot_read_is_refused_as_an_upstream_error() -> None:
+    handler = serving_skill(content_text="# ODA concepts\n\nNo front matter.\n")
+
+    result = await _get_skill(handler)
+
+    assert refusal_of(result)["code"] == "upstream_error"
+
+
 async def test_a_skill_with_no_other_files_renders_skill_md_alone() -> None:
     result = await _get_skill(serving_skill(references={}))
 
@@ -102,7 +110,10 @@ async def test_a_skill_with_no_other_files_renders_skill_md_alone() -> None:
 
 async def test_a_long_skill_md_returns_its_first_page_naming_the_next_call() -> None:
     line = "x" * 99 + "\n"
-    content_text = line * (PAGE_CHARS // len(line) + 50)
+    head = "---\nname: oda-concepts\ndescription: x\n"
+    # A YAML comment pads the front matter to whole 100-character lines.
+    comment = "#" + "x" * (-(len(head) + 6) % 100) + "\n"
+    content_text = head + comment + "---\n" + line * (PAGE_CHARS // len(line) + 50)
 
     result = await _get_skill(serving_skill(content_text=content_text, references={}))
 

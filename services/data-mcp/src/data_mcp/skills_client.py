@@ -236,12 +236,37 @@ def skill_entry(skill: Skill) -> dict[str, Any]:
     """`skill` as a SEP-2640 skill entry: `uri`, `frontmatter`, and `resources`
     as the full manifest of `uri`, `digest` and `size`.
 
-    `frontmatter` is `skill_md_frontmatter`'s, the parse `listed_skill_entry`
-    makes of the same file's front matter block, so every surface that states a
-    skill's front matter (`skills/list`, `skills/get` and the `get_skill` tool's
-    structured result) states the same values for a skill FastMCP can parse.
+    `frontmatter` is the parse of `SKILL.md`'s front matter block that
+    `listed_skill_entry` makes of the list door's copy, so every surface that
+    states a skill's front matter (`skills/list`, `skills/get` and the `get_skill`
+    tool's structured result) states the same values.
+
+    Raises:
+        SkillReadRefused: FastMCP cannot parse the front matter or it names another
+            skill. `skills/list` leaves such a skill out, and `Client.get_skill`
+            would reject an entry for it, so no entry is built.
     """
-    return _entry(skill, skill_md_frontmatter(skill))
+    block = frontmatter_block(skill.content_text)
+    if block is None:
+        parsed, reason, detail = None, "no front matter block", "SKILL.md opens with none"
+    else:
+        parsed, reason, detail = _parse_skill_md(block)
+    if parsed is not None and parsed.get("name") == skill.id:
+        return _entry(skill, deepcopy(parsed))
+    if parsed is not None:
+        reason, detail = "front matter names another skill", f"it names {parsed.get('name')!r}"
+    _warn_once(
+        _warned_unparsable_skills,
+        skill.id,
+        reason,
+        detail,
+        "skill entry: %s is refused, since FastMCP cannot read its entry: %s",
+    )
+    raise SkillReadRefused(
+        ToolRefusal.upstream_response_unusable(
+            detail=f"the front matter of {skill_uri(skill.id)} is not one a client can read: {detail}"
+        )
+    )
 
 
 def _entry(skill: SkillSummary, frontmatter: dict[str, Any]) -> dict[str, Any]:
@@ -260,49 +285,37 @@ _warned_unparsable_skills: set[tuple[str, str]] = set()
 _warned_unlisted_skills: set[tuple[str, str]] = set()
 
 
+_FRONTMATTER_BLOCK = re.compile(r"---\r?\n.*?\r?\n---(?:\r?\n|\Z)", re.DOTALL)
+
+
+def frontmatter_block(text: str) -> str | None:
+    """`text`'s front matter block, from the opening `---` line through the closing
+    `---` line and its newline, or `None` when `text` has none: the cut the Skills API
+    makes for a list entry's `frontmatter_text`.
+    """
+    match = _FRONTMATTER_BLOCK.match(text)
+    return match.group(0) if match else None
+
+
 @lru_cache(maxsize=256)
-def _parse_skill_md(content_text: str) -> tuple[dict[str, Any] | None, str]:
-    """FastMCP's parse of one `SKILL.md`, or of its front matter block alone: the
-    front matter, or `None` and the error.
+def _parse_skill_md(block: str) -> tuple[dict[str, Any] | None, str, str]:
+    """FastMCP's parse of one front matter block: the front matter, or `None`, the
+    error's type name and its message.
 
     FastMCP logs one INFO line per parse when `metadata` holds a non-string value or
-    `allowed-tools` is a list, so the parse is cached by content, which fixes it once
+    `allowed-tools` is a list, so the parse is cached by block, which fixes it once
     per skill version.
     """
     try:
-        return AuthoredSkill.from_files({SKILL_MAIN_FILE: content_text}).frontmatter.root, ""
+        return AuthoredSkill.from_files({SKILL_MAIN_FILE: block}).frontmatter.root, "", ""
     except ValueError as exc:
-        return None, str(exc)
-
-
-def skill_md_frontmatter(skill: Skill) -> dict[str, Any]:
-    """The front matter of `skill`'s `SKILL.md`, parsed as FastMCP's `Client.read_skill`
-    parses the file it downloads.
-
-    `read_skill` refuses a skill whose `skills/get` front matter differs from its
-    own parse, and the Skills API serves every scalar as a string, so `version: 1.10`
-    arrives as `"1.10"` where the parse gives `1.1`, and `dfo-advertised: true` as
-    `"true"` where the parse gives `True`. A `SKILL.md` FastMCP cannot parse keeps
-    the Skills API's front matter, since no client can read that skill whole either
-    way; the first such read of each (skill id, parse error) in the process warns.
-    """
-    parsed, error = _parse_skill_md(skill.content_text)
-    if parsed is not None:
-        return deepcopy(parsed)
-    _warn_once(
-        _warned_unparsable_skills,
-        skill.id,
-        error,
-        "skill entry: %s has a SKILL.md FastMCP cannot parse, so its entry carries the "
-        "Skills API's front matter: %s",
-    )
-    return skill.frontmatter
+        return None, type(exc).__name__, str(exc)
 
 
 def listed_skill_entry(skill: SkillSummary) -> dict[str, Any] | None:
     """`skill` as the SEP-2640 entry `skills/list` names, its front matter parsed from
-    the list entry's `frontmatter_text` as `skill_md_frontmatter` parses the whole
-    file, or `None` for a skill the listing leaves out.
+    the list entry's `frontmatter_text` as `skill_entry` parses the whole
+    file's block, or `None` for a skill the listing leaves out.
 
     FastMCP's `Client.list_skills` refuses the whole list when one entry's front
     matter fails `SkillFrontmatter` or names a skill other than its URI's id, so a
@@ -311,28 +324,34 @@ def listed_skill_entry(skill: SkillSummary) -> dict[str, Any] | None:
     process warns.
     """
     if skill.frontmatter_text is None:
-        reason = "the Skills API serves no front matter text for it"
+        reason = detail = "the Skills API serves no front matter text for it"
     else:
-        parsed, reason = _parse_skill_md(skill.frontmatter_text)
+        parsed, reason, detail = _parse_skill_md(skill.frontmatter_text)
         if parsed is not None and parsed.get("name") == skill.id:
             return _entry(skill, deepcopy(parsed))
         if parsed is not None:
-            reason = f"its front matter names {parsed.get('name')!r}"
+            reason, detail = "front matter names another skill", f"it names {parsed.get('name')!r}"
     _warn_once(
         _warned_unlisted_skills,
         skill.id,
         reason,
+        detail,
         "skill listing: %s is left out, since FastMCP cannot list it: %s",
     )
     return None
 
 
-def _warn_once(warned: set[tuple[str, str]], skill_id: str, reason: str, message: str) -> None:
-    """Log `message` with `skill_id` and `reason` the first time `warned` meets the pair."""
+def _warn_once(
+    warned: set[tuple[str, str]], skill_id: str, reason: str, detail: str, message: str
+) -> None:
+    """Log `message` with `skill_id` and `detail` the first time `warned` meets the
+    (`skill_id`, `reason`) pair. `reason` is short and bounded, so the set stays small
+    while `detail` carries the full error.
+    """
     if (skill_id, reason) in warned:
         return
     warned.add((skill_id, reason))
-    logger.warning(message, skill_id, reason)
+    logger.warning(message, skill_id, detail)
 
 
 def check_skill_id(skill_id: str) -> ToolRefusal | None:

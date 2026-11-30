@@ -16,8 +16,10 @@ from data_mcp.skills_extension import (
     SkillsGetParams,
     SkillsListParams,
 )
+from data_mcp.tool_errors import ToolErrorCode
 from fastmcp import Client, FastMCP
 from fastmcp.server.extensions import ExtensionRequestHandler
+from fastmcp.skills import SkillsClientExtension
 from mcp import MCPError
 from mcp import types as mt
 from mcp_types import INTERNAL_ERROR, INVALID_PARAMS
@@ -190,42 +192,54 @@ def _forget_unparsable_skills() -> None:
     skills_client._warned_unparsable_skills.clear()
 
 
+_UNREADABLE_SKILL_MDS = {
+    "no-front-matter": "# ODA concepts\n\nNo front matter.\n",
+    "no-description": "---\nname: oda-concepts\n---\n",
+    "other-name": "---\nname: other\ndescription: x\n---\n",
+}
+
+
+@pytest.mark.parametrize(
+    "content_text", list(_UNREADABLE_SKILL_MDS.values()), ids=list(_UNREADABLE_SKILL_MDS)
+)
+async def test_skills_get_refuses_a_skill_md_fastmcp_cannot_read_as_an_internal_error(
+    content_text: str,
+) -> None:
+    server = FastMCP(name="skills")
+    server.add_extension(SkillsExtension())
+    async with _client(serving_skill(content_text=content_text)) as upstream:
+        client_holder.set_client(upstream)
+        async with Client(server, mode="auto", extensions=[SkillsClientExtension()]) as client:
+            with pytest.raises(MCPError) as raised:
+                await client.get_skill(f"skill://{SKILL_ID}/SKILL.md")
+
+    assert raised.value.code == INTERNAL_ERROR
+    assert raised.value.message.startswith(f"{ToolErrorCode.UPSTREAM_ERROR}: ")
+
+
 @pytest.mark.usefixtures("_forget_unparsable_skills")
-async def test_skills_get_keeps_the_skills_apis_front_matter_for_an_unparsable_skill_md(
+async def test_skills_get_warns_once_per_skill_and_reason_with_the_detail(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    unparsable = "# ODA concepts\n\nNo front matter.\n"
-    handler = serving_skill(content_text=unparsable)
-
-    with caplog.at_level(logging.WARNING, logger="data_mcp.skills_client"):
-        results = [
-            await _request(handler, "skills/get", {"uri": f"skill://{SKILL_ID}/SKILL.md"})
-            for _ in range(2)
-        ]
-
-    assert [result["skill"]["frontmatter"] for result in results] == [_entry()["frontmatter"]] * 2
-    # One warning per skill id per process, its first argument the skill id.
-    records = [r for r in caplog.records if r.name == "data_mcp.skills_client"]
-    assert [r.args[0] for r in records if isinstance(r.args, tuple) and r.args] == [SKILL_ID]
-    assert len(records) == 1
-
-
-@pytest.mark.usefixtures("_forget_unparsable_skills")
-async def test_skills_get_warns_again_when_an_unparsable_skill_md_fails_another_way(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    unparsable = ["# No front matter\n", "---\nname: oda-concepts\n---\n"]
+    unparsable = [
+        "# No front matter\n",
+        "# No front matter, other prose\n",
+        *_UNREADABLE_SKILL_MDS.values(),
+    ]
 
     with caplog.at_level(logging.WARNING, logger="data_mcp.skills_client"):
         for text in unparsable:
-            await _request(
+            await _refused(
                 serving_skill(content_text=text),
                 "skills/get",
                 {"uri": f"skill://{SKILL_ID}/SKILL.md"},
             )
 
     records = [r for r in caplog.records if r.name == "data_mcp.skills_client"]
-    assert len(records) == 2
+    # The two front-matter-less texts share one reason; the name mismatch and the
+    # schema failure each add one.
+    assert len(records) == 3
+    assert {r.args[0] for r in records if isinstance(r.args, tuple)} == {SKILL_ID}
 
 
 def _with_frontmatter(entry: dict[str, Any], **fields: Any) -> dict[str, Any]:

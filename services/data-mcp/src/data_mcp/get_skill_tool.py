@@ -157,6 +157,7 @@ async def get_skill(
         )
     try:
         skill = (await fetch_skill(skill_id)).value
+        entry = skill_entry(skill)
     except SkillReadRefused as refused:
         log_skill_read(
             via="tool",
@@ -172,7 +173,7 @@ async def get_skill(
             TextContent(type="text", text=_render(skill)),
             *(_resource_link(skill.id, file) for file in skill.other_files),
         ],
-        structured_content=skill_entry(skill),
+        structured_content=entry,
         is_error=False,
     )
 
