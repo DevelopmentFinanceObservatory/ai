@@ -265,7 +265,7 @@ async def test_failed_operation_over_a_ceiling_states_no_ceiling_kind() -> None:
 
     assert refusal["code"] == "over_ceiling"
     assert refusal["retry_mode"] == "correct_and_retry"
-    assert refusal["upstream_code"] is None
+    assert "upstream_code" not in refusal
     assert refusal["fix"] == {"detail": "because"}
 
 
@@ -332,7 +332,7 @@ async def test_failed_operation_refuses_with_its_causes_code_and_retry_mode(
 
     assert refusal["code"] == code
     assert refusal["retry_mode"] == retry_mode
-    assert refusal["upstream_code"] is None
+    assert "upstream_code" not in refusal
 
 
 async def test_failed_operation_caused_by_a_moved_source_revision_is_retried_in_place() -> None:

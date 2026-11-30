@@ -1748,7 +1748,10 @@ def test_every_server_writes_the_same_refusal_text_for_the_same_fields() -> None
         )
     )
     combined = combined_mcp._refusal(
-        code="frame_integrity_failed", retry_mode="do_not_retry", message=message, fix=fix
+        code="frame_integrity_failed",
+        retry_mode=RetryMode.DO_NOT_RETRY,
+        message=message,
+        fix=fix,
     )
 
     texts = [result.content[0].text for result in (data, analysis, combined)]
