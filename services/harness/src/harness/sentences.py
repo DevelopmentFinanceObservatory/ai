@@ -790,6 +790,9 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "timeout",
             "rate_limited",
             "caller_over_share",
+            # A derived root's recipe waits on dfo-apis' recipe migration, as a
+            # rolling card's replay does (`ROLLING_REPLAY_PENDING`).
+            "recipe_not_migrated",
             HarnessCode.TRANSIENT_UNAVAILABLE,
             HarnessCode.DEADLINE_EXCEEDED,
             HarnessCode.ROLLING_REPLAY_PENDING,
@@ -923,6 +926,8 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "snapshot_not_found",
             "snapshot_revoked",
             "recipe_not_found",
+            # A derived root's recipe its owner accepted as one no replay settles.
+            "recipe_frozen",
             "spec_not_found",
             "definition_not_reproducible",
             "not_found",

@@ -293,6 +293,13 @@ STOP_CODES = frozenset(
         "rate_coverage_gap",
         "recipe_not_declared",
         "role_signature_incompatible",
+        # A derived root's stored recipe that dfo-apis' recipe migration has not
+        # settled. `recipe_frozen` is one its owner accepted as unsettleable, which
+        # no retry clears. `recipe_not_migrated` arrives as `retry_after_delay`, which
+        # `classify_refusal` retries by its mode, but only an operator's
+        # `normalise-recipes` run clears it, and its Retry-After is an hour.
+        "recipe_frozen",
+        "recipe_not_migrated",
     }
 )
 
