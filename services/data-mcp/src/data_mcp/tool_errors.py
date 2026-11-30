@@ -957,7 +957,7 @@ class ToolRefusal:
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
-        # Raised by `get_data._send_mint` on an `UpstreamTransportError` after the mint
+        # Raised by `get_data_tool._send_mint` on an `UpstreamTransportError` after the mint
         # POST's body was written out: a timeout, whether its own
         # `CallBudget.mint_timeout_s` cap or the call deadline ended it, or a connection
         # that broke before the answer. A POST that failed before its body was written
@@ -1008,7 +1008,7 @@ class ToolRefusal:
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
-        # Raised by `get_data._send_mint` when the mint POST failed before its body was
+        # Raised by `get_data_tool._send_mint` when the mint POST failed before its body was
         # written out: a refused or timed-out connection, a pool timeout, or a call
         # cancelled first. dfo-apis received nothing, so no build started, the mint
         # ledger frees the call's slot at once, and a repeat after a short wait is safe.
@@ -1097,13 +1097,24 @@ class ToolRefusal:
         limit: int,
         retry_after_s: float,
         waiting_ahead: int = 0,
+        post_open: bool = False,
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
         # Raised by `MintLedger.admit_within` when no slot came free for the call within
-        # its wait. `waiting_ahead` is the calls queued before it when it gave up: with
-        # any, the free slots went to them, which the message and `fix` say.
-        if waiting_ahead:
+        # its wait. `post_open` says a held mint's POST was still open then, so a mint is
+        # in flight and may answer at any moment. Otherwise every held mint got no
+        # answer and keeps its place until dfo-apis finishes it. `waiting_ahead` is the
+        # calls queued before it when it gave up: with any, the free slots went to them,
+        # which the message and `fix` say.
+        fix: dict[str, Any] = {"service": "dfo-apis", "limit": limit, "post_open": post_open}
+        if post_open:
+            message = (
+                f"This server runs at most {limit} dataset mints in dfo-apis at once, and a "
+                "mint is in flight, so no place came free in time. "
+                f"Retry after {retry_after_s:.1f}s."
+            )
+        elif waiting_ahead:
             message = (
                 f"This server runs at most {limit} dataset mints in dfo-apis at once, and "
                 f"{waiting_ahead} earlier "
@@ -1111,18 +1122,14 @@ class ToolRefusal:
                 "free places. "
                 f"Retry after {retry_after_s:.1f}s."
             )
-            fix: dict[str, Any] = {
-                "service": "dfo-apis",
-                "limit": limit,
-                "waiting_ahead": waiting_ahead,
-            }
         else:
             message = (
                 "This server is already running as many dataset mints in dfo-apis as it "
                 f"allows at once ({limit}). A mint that got no answer keeps its place until "
                 f"dfo-apis finishes it. Retry after {retry_after_s:.1f}s."
             )
-            fix = {"service": "dfo-apis", "limit": limit}
+        if waiting_ahead:
+            fix["waiting_ahead"] = waiting_ahead
         return cls(
             code=ToolErrorCode.SERVICE_UNAVAILABLE,
             message=message,

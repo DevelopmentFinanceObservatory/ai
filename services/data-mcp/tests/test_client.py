@@ -1367,6 +1367,31 @@ async def _server_dropping_idle_connections(*, reset: bool) -> AsyncIterator[tup
         server.close()
 
 
+async def test_a_retried_get_on_a_dropped_pooled_connection_logs_no_unanswered_body(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Only a request that reports its body sent (`on_sent`) is counted by the
+    `upstream.body_unanswered` line, which is the mint case. A GET the server dropped
+    is retried on a new connection and logs nothing."""
+    caplog.set_level(logging.WARNING, logger="data_mcp.client")
+    async with (
+        asyncio.timeout(5.0),
+        _server_dropping_idle_connections(reset=False) as (port, requests_read),
+    ):
+        settings = _settings(dfo_apis_url=f"http://127.0.0.1:{port}")
+        async with UpstreamClient(settings=settings) as client:
+            await client.request("GET", "/api/datasets/warm", route="/api/datasets/{id}")
+            response = await client.request("GET", "/api/datasets/next", route="/api/datasets/{id}")
+
+    assert response.status_code == 200
+    assert requests_read[0] == 2
+    assert [
+        record
+        for record in caplog.records
+        if record.name == "data_mcp.client" and hasattr(record, JSON_FIELDS)
+    ] == []
+
+
 @pytest.mark.parametrize(
     ("reset", "error"),
     [(False, "RemoteProtocolError"), (True, "ReadError")],

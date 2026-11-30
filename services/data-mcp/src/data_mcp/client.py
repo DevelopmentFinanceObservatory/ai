@@ -576,7 +576,8 @@ class UpstreamClient:
             )
         except httpx2.TransportError as exc:
             if (
-                isinstance(exc, _CONNECTION_DROPPED_ERRORS)
+                on_sent is not None
+                and isinstance(exc, _CONNECTION_DROPPED_ERRORS)
                 and attempt_trace.body_sent
                 and not attempt_trace.headers_received
             ):

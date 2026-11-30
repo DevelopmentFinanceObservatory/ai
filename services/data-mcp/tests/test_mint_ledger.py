@@ -256,7 +256,12 @@ async def test_a_mint_queued_behind_another_waits_out_its_wait() -> None:
     assert asyncio.get_running_loop().time() - started >= 0.29
     assert isinstance(refused, ToolRefusal)
     assert refused.code is ToolErrorCode.SERVICE_UNAVAILABLE
-    assert refused.fix == {"service": "dfo-apis", "limit": 1, "waiting_ahead": 1}
+    assert refused.fix == {
+        "service": "dfo-apis",
+        "limit": 1,
+        "post_open": True,
+        "waiting_ahead": 1,
+    }
     ahead.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await ahead
@@ -277,7 +282,7 @@ async def test_a_mint_no_slot_can_free_for_refuses_naming_no_calls_ahead() -> No
     assert time.monotonic() - started < 0.5
     assert isinstance(refused, ToolRefusal)
     assert refused.code is ToolErrorCode.SERVICE_UNAVAILABLE
-    assert refused.fix == {"service": "dfo-apis", "limit": 1}
+    assert refused.fix == {"service": "dfo-apis", "limit": 1, "post_open": False}
     assert refused.retry_after_s == pytest.approx(3.0, abs=0.1)
     ahead.cancel()
     with contextlib.suppress(asyncio.CancelledError):
@@ -325,3 +330,24 @@ async def test_a_waiting_mint_stops_waiting_once_a_post_of_its_request_is_open()
 
     async with asyncio.timeout(1.0):
         assert await waiting is None
+
+
+async def test_a_wait_that_runs_out_names_whether_the_holding_post_is_open() -> None:
+    """The refusal's `fix` says a mint is in flight while the held POST is open, and
+    says the held mint got no answer once its POST has ended, with no call ahead in
+    either case."""
+    refusals = {}
+    for post_open in (True, False):
+        ledger = MintLedger()
+        held = await _admit(ledger, "a", now=0.0)
+        assert isinstance(held, HeldMint)
+        if not post_open:
+            ledger.post_ended(held)
+        # The window ends after the wait, so a post-ended mint still refuses on the wait.
+        refusals[post_open] = await _admit_within(ledger, "b", now=1.0, wait_s=0.05)
+
+    for post_open, refused in refusals.items():
+        assert isinstance(refused, ToolRefusal)
+        assert refused.fix["post_open"] is post_open
+    assert "in flight" in refusals[True].message
+    assert "got no answer" in refusals[False].message

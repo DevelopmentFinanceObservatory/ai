@@ -1002,6 +1002,58 @@ async def test_a_foreground_mint_out_of_time_on_an_open_post_refuses_without_pos
     assert not get_data_tool._open_mint_posts
 
 
+class _AnsweringApis(httpx2.AsyncBaseTransport):
+    """apis answering 200 to the one POST it gets."""
+
+    def __init__(self) -> None:
+        self.posts = 0
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        self.posts += 1
+        await _body_written(request)
+        return httpx2.Response(200, json={})
+
+
+async def test_a_mint_admitted_at_the_last_instant_of_its_wait_is_sent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The slot wait is sized to leave the POST its minimum. The slot frees at the
+    wait's last instant and the scheduler overshoots it by 0.3 s, which the sizing's
+    margin absorbs, so `_send_mint` sends the POST instead of refusing it as short."""
+    clock = _FakeClock()
+    budget = EXTERNAL_CALL_BUDGET
+    deadline = CallDeadline(expires_at=budget.deadline_s or 0.0, clock=clock)
+    held = HeldMint(request_key="k", started_at=0.0, answer_by=100.0, expires_at=130.0)
+    # Leave the call with only a little more than the minimum when the wait starts.
+    clock.now = deadline.expires_at - budget.post_mint_reserve_s - budget.min_mint_timeout_s - 2.0
+
+    async def admit_at_the_last_instant(**kwargs: Any) -> HeldMint:
+        clock.now += kwargs["wait_s"] + 0.3
+        return held
+
+    monkeypatch.setattr(get_data_tool._mint_ledger, "admit_within", admit_at_the_last_instant)
+    apis = _AnsweringApis()
+
+    async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
+        with use_call_budget(budget):
+            admitted = await get_data_tool._admit_external_mint(
+                request_key="k", spec_id="spec", settings=_settings(), deadline=deadline
+            )
+            assert admitted is held
+            sent = await get_data_tool._send_mint(
+                upstream,
+                _REQUEST_BODY,
+                held=held,
+                spec_id="spec",
+                deadline=deadline,
+                admission=None,
+                written=get_data_tool._WrittenOut(on_sent=None, held=held, clock=clock),
+            )
+
+    assert isinstance(sent, httpx2.Response)
+    assert apis.posts == 1
+
+
 async def test_a_foreground_mint_joined_to_an_open_post_raises_its_failure() -> None:
     """A failure of the open POST reaches the call that joined it, which posts nothing."""
     apis = _ApisFirstPostOpen(
@@ -3858,7 +3910,11 @@ async def test_an_abandoned_external_mint_holds_its_slot_until_its_window_ends(
     assert abandoned.structured_content["retry_after_s"] == pytest.approx(90.0)
     assert refused.structured_content is not None
     assert refused.structured_content["code"] == "service_unavailable"
-    assert refused.structured_content["fix"] == {"service": "dfo-apis", "limit": mint_slots}
+    assert refused.structured_content["fix"] == {
+        "service": "dfo-apis",
+        "limit": mint_slots,
+        "post_open": False,
+    }
     assert refused.structured_content["retry_after_s"] == pytest.approx(0.5)
     assert admitted.structured_content is not None
     assert admitted.structured_content["fix"]["spec_id"] == second.spec_id
@@ -4067,7 +4123,11 @@ async def test_a_post_sent_that_breaks_unanswered_keeps_its_slot_and_ends_the_wa
     assert unanswered.structured_content["fix"]["spec_id"] == holder.spec_id
     assert unanswered.structured_content["retry_after_s"] > 60.0
     assert refused.structured_content is not None
-    assert refused.structured_content["fix"] == {"service": "dfo-apis", "limit": mint_slots}
+    assert refused.structured_content["fix"] == {
+        "service": "dfo-apis",
+        "limit": mint_slots,
+        "post_open": False,
+    }
     assert refused.structured_content["retry_after_s"] > 60.0
 
 

@@ -1774,7 +1774,12 @@ def test_mint_slots_full_names_the_calls_waiting_ahead() -> None:
 
     assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
     assert refusal.retry_after_s == 1.0
-    assert refusal.fix == {"service": "dfo-apis", "limit": 2, "waiting_ahead": 3}
+    assert refusal.fix == {
+        "service": "dfo-apis",
+        "limit": 2,
+        "post_open": False,
+        "waiting_ahead": 3,
+    }
 
 
 def test_mint_slots_full_names_the_limit_and_the_wait() -> None:
@@ -1783,9 +1788,24 @@ def test_mint_slots_full_names_the_limit_and_the_wait() -> None:
     assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
     assert refusal.retry_mode is RetryMode.RETRY_AFTER_DELAY
     assert refusal.retry_after_s == 0.5
-    assert refusal.fix == {"service": "dfo-apis", "limit": 1}
+    assert refusal.fix == {"service": "dfo-apis", "limit": 1, "post_open": False}
     assert "as it allows at once (1)" in refusal.message
     assert refusal.message.endswith("Retry after 0.5s.")
+
+
+def test_mint_slots_full_with_a_post_open_says_a_mint_is_in_flight() -> None:
+    refusal = ToolRefusal.mint_slots_full(
+        limit=1, retry_after_s=0.5, waiting_ahead=2, post_open=True
+    )
+
+    assert refusal.fix == {
+        "service": "dfo-apis",
+        "limit": 1,
+        "post_open": True,
+        "waiting_ahead": 2,
+    }
+    assert "in flight" in refusal.message
+    assert "got no answer" not in refusal.message
 
 
 def test_operation_still_processing_words_each_last_reported_status() -> None:

@@ -234,8 +234,10 @@ class MintLedger:
         return None
 
     def _slots_full(self, now: float, *, limit: int, ahead: int) -> ToolRefusal:
-        """The refusal of a call that found no slot. `ahead` counts the calls queued
-        before it that the slots freeing within its wait go to, and is 0 when every slot
+        """The refusal of a call that found no slot, which says whether a held POST is
+        still open (`HeldMint.post_open`): a mint is then in flight and its answer may
+        free a slot, where otherwise every held mint got no answer. `ahead` counts the
+        calls queued before it that the slots freeing within its wait go to, and is 0 when every slot
         is held by a mint that keeps it past the wait. Its wait is the soonest a held
         slot may free, which is after `now` for every mint left once the ledger is
         pruned, or `_MIN_RETRY_AFTER_S` when no mint is held and the free slots went to
@@ -246,4 +248,5 @@ class MintLedger:
             limit=limit,
             retry_after_s=min(waits) if waits else _MIN_RETRY_AFTER_S,
             waiting_ahead=ahead,
+            post_open=any(mint.post_open(now) for mint in self._held),
         )

@@ -221,8 +221,13 @@ _mint_ledger = MintLedger()
 # and the POST after it keeps at least 25 s of the external budget's 32 s cap when
 # pre-mint work is quick, enough for all but about 0.1% of mints. A longer wait would
 # cut short mints apis would have answered, and each of those holds its slot for the
-# 125 s window. The wait never leaves the POST less than `min_mint_timeout_s`.
+# 125 s window. The wait is sized so the POST keeps at least `min_mint_timeout_s`
+# plus `_MINT_WAIT_MARGIN_S`, which absorbs the scheduling overshoot of a wait that
+# ends at its last instant, so `_send_mint` does not refuse a POST just admitted.
 _MINT_SLOT_WAIT_S = 5.0
+
+# What the slot wait leaves the POST beyond `min_mint_timeout_s`.
+_MINT_WAIT_MARGIN_S = 0.5
 
 # How a mint POST ended (`_send_mint`): apis' response, this service's refusal, or
 # the `UpstreamError` it raised.
@@ -1335,7 +1340,7 @@ async def _admit_external_mint(
 
     With every slot held the call waits for one (`MintLedger.admit_within`) up to
     `_MINT_SLOT_WAIT_S`, and never so long that the POST would get less than
-    `min_mint_timeout_s`. A call whose deadline already leaves the POST less refuses
+    `min_mint_timeout_s` plus `_MINT_WAIT_MARGIN_S`. A call whose deadline already leaves the POST less refuses
     without waiting.
     """
     budget = current_call_budget()
@@ -1350,7 +1355,13 @@ async def _admit_external_mint(
         spec_id=spec_id,
         answer_by=mint_deadline.expires_at,
         limit=settings.external_mint_concurrency,
-        wait_s=min(_MINT_SLOT_WAIT_S, timeout_s - budget.min_mint_timeout_s),
+        wait_s=max(
+            0.0,
+            min(
+                _MINT_SLOT_WAIT_S,
+                timeout_s - budget.min_mint_timeout_s - _MINT_WAIT_MARGIN_S,
+            ),
+        ),
         clock=deadline.clock,
         join_open=lambda: _open_post_for(request_key, outside=True) is not None,
     )
