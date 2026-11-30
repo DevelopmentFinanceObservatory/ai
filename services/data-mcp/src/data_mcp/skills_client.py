@@ -191,17 +191,24 @@ class Cacheable[T]:
     max_age_s: int
 
 
+_warned_advertised_marks: set[tuple[str, str]] = set()
+
+
 def advertised_skills(catalogue: SkillList) -> list[SkillSummary]:
     """The skills of `catalogue` the skill listings name, in catalogue order.
 
     A skill whose `dfo-advertised` holds any value other than `"true"`, such as
-    `True` or `yes`, is left out, with one warning naming the skill and the value.
+    `"True"` or `"yes"`, is left out. The first listing to meet each (skill id, value)
+    pair in the process warns, naming the skill and the value.
     """
     advertised = []
     for skill in catalogue.skills:
         if skill.advertised:
             advertised.append(skill)
         elif (value := skill.advertised_value) is not None:
+            if (skill.id, repr(value)) in _warned_advertised_marks:
+                continue
+            _warned_advertised_marks.add((skill.id, repr(value)))
             logger.warning(
                 "skill listing: %s sets metadata.%s to %r, not %r, so it is not listed",
                 skill.id,

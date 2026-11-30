@@ -86,8 +86,10 @@ def list_entry(
     """One `GET /api/skills` entry: the skill door's body without `content_text`.
 
     An `advertised` entry's front matter carries `metadata: {dfo-advertised: "true"}`;
-    any other `metadata` given is carried as written.
+    any other `metadata` given is carried as written. Giving both raises `ValueError`.
     """
+    if advertised and metadata is not None:
+        raise ValueError("list_entry takes `advertised` or `metadata`, not both")
     entry = {key: value for key, value in skill_body().items() if key != "content_text"}
     frontmatter = {**entry["frontmatter"], "name": skill_id}
     if advertised:

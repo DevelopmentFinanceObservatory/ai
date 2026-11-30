@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from data_mcp import client_holder
+from data_mcp import client_holder, skills_client
 from data_mcp.server import mcp
 from fastmcp import Client
 from mcp import MCPError
@@ -98,6 +98,11 @@ async def test_a_skill_not_marked_exactly_true_is_not_listed(metadata: object) -
     assert listed == []
 
 
+@pytest.fixture(autouse=True)
+def _forget_warned_marks() -> None:
+    skills_client._warned_advertised_marks.clear()
+
+
 @pytest.mark.parametrize(
     ("metadata", "warned"),
     [
@@ -108,7 +113,7 @@ async def test_a_skill_not_marked_exactly_true_is_not_listed(metadata: object) -
     ],
     ids=["yes", "capitalised", "other-key", "not-a-map"],
 )
-async def test_a_near_miss_on_the_advertised_mark_warns_once_per_listing(
+async def test_a_near_miss_on_the_advertised_mark_warns_once_per_process(
     metadata: object, warned: list[tuple[str, str]], caplog: pytest.LogCaptureFixture
 ) -> None:
     catalogue = [
@@ -119,6 +124,7 @@ async def test_a_near_miss_on_the_advertised_mark_warns_once_per_listing(
 
     with caplog.at_level(logging.WARNING, logger="data_mcp.skills_client"):
         async with _connected(serving_skill(catalogue=catalogue)) as client:
+            await client.list_resources()
             await client.list_resources()
 
     # Each warning's arguments are the skill id, the key, the value and "true".
