@@ -1006,6 +1006,27 @@ async def test_a_full_and_a_stamped_summary_give_one_reply(
     assert full.structured_content == stamped.structured_content
 
 
+async def test_a_stated_call_that_fails_its_public_schema_is_named(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    # The engine's growth over the paired result, stated without its `window_end`.
+    facts = _donor_compare_facts()
+    [growth] = [call for call in facts["calls"] if call["verb"] == "growth"]
+    del growth["arguments"]["window_end"]
+    summary = recorded_summary("compare", members=2)
+    _install(
+        httpx2.Response(
+            200, json={**_recorded_ready(), "summary": {**summary, "move_facts": facts}}
+        )
+    )
+
+    result = await _paired_call()
+
+    assert result.is_error is False, result.content
+    line = result.content[0].text.rpartition("\n\n")[2]
+    assert line == "Next: aggregate, compare, growth, filter, write_component"
+
+
 async def test_the_statvars_a_summed_read_added_up_reach_the_result_and_the_digest(
     store: InMemoryMaterialisationStore,
 ) -> None:

@@ -906,6 +906,27 @@ async def test_move_facts_shaped_as_apis_states_them_give_complete_calls(
     ]
 
 
+async def test_a_stated_call_that_fails_its_public_schema_is_named_with_one_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # A scalar `rank_by` and a `growth` without its `window_end` fail the verbs' public
+    # schemas, so each verb is named in place of its call.
+    rank, growth = copy.deepcopy(MOVE_FACTS["calls"])
+    rank["arguments"]["rank_by"] = "financingProvider"
+    del growth["arguments"]["window_end"]
+    manifest = {
+        **copy.deepcopy(_EVERY_PARTY["kinds"]["manifest"]),
+        "move_facts": {**MOVE_FACTS, "calls": [rank, growth]},
+    }
+
+    with caplog.at_level(logging.WARNING, logger="common.next_moves"):
+        line = await _line_of(monkeypatch, manifest, _KINDS_FRAME)
+
+    assert line == "Next: aggregate, compare, growth, rank, share_of, filter, write_component"
+    warned = [r for r in caplog.records if r.name == "common.next_moves"]
+    assert [r.levelno for r in warned] == [logging.WARNING] * 2
+
+
 # The tool schemas the rendered calls run against. These are analysis-mcp's pinned
 # definitions, which its `test_server` holds equal to what the server registers.
 _ANALYSIS_TOOL_SCHEMAS = json.loads(

@@ -47,7 +47,7 @@ from common.breakdown_labels import NO_LABELS, NODES_READ_TIMEOUT_S, label_cells
 from common.call_limit import current_call_deadline
 from common.materialisation import FrameRef
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
-from common.next_moves import PendingLine, start_next_line, valid_moves
+from common.next_moves import PendingLine, start_next_line, valid_moves, within_schemas
 from common.refusal import REPOST_RECOVERS_CODES
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
@@ -407,9 +407,14 @@ async def _start_next_line(
 
     The line is advice on a call that already succeeded, so a fault while reading the
     summary's facts, building the moves, reading the Jev settings or rendering the line
-    gives no line and one warning, and the call answers as it would without one."""
+    gives no line and one warning, and the call answers as it would without one. Each
+    call is checked against its verb's public schema (`server.public_verb_schemas`)."""
     try:
-        moves = valid_moves(output_shape(answer))
+        from analysis_mcp.server import (  # noqa: PLC0415 -- `server` imports the verbs, which import this module
+            public_verb_schemas,
+        )
+
+        moves = within_schemas(valid_moves(output_shape(answer)), schemas=public_verb_schemas())
         return await start_next_line(
             moves, goal=goal, body=body, tool=tool, deadline=current_call_deadline()
         )

@@ -13,6 +13,10 @@ when a stated rank runs but cannot be completed), then `write_component` by name
 `growth` appears only as complete calls. A move whose validity the facts cannot
 establish is left out.
 
+`within_schemas(moves, schemas=...)` checks each complete call against its tool's input
+schema, as the tool declares it, before the line renders: a call that fails it is
+dropped with one warning and its verb is named in its place, `growth` included.
+
 `tier_one_line(moves)` renders the line in the order given: every move up to the
 `MAX_CALLS`-th complete call in its own form, a call when complete and the bare verb
 otherwise, then `also:` and every other move by name. `next_line(moves, goal=...,
@@ -43,9 +47,10 @@ import weakref
 from collections.abc import AsyncGenerator, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
-from typing import Literal
+from typing import Any, Literal
 
 import httpx2
+from jsonschema import Draft202012Validator
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -203,7 +208,7 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     No complete call sums: a `rank` is a complete call, with `limit` added, only when
     its ranked role is the only role holding more than one value and the frame holds one
     StatVar in one unit with uniform facets, so each entity holds one row in the year it
-    ranks and its `aggregation="sum"` adds nothing. A `rank` that runs on a role of
+    ranks and any `aggregation` it states adds nothing. A `rank` that runs on a role of
     several values otherwise is named. A `growth` that runs is a complete call.
 
     The other verbs are named from the stated facts. A sum or share of the values means
@@ -263,6 +268,37 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     if adds_up and (stated.sum_all is None or not checked):
         named["share_of"] = Move("share_of")
     return _in_order(complete, named)
+
+
+def within_schemas(
+    moves: Sequence[Move], *, schemas: Mapping[str, Mapping[str, Any]]
+) -> tuple[Move, ...]:
+    """`moves` with each complete call checked against `schemas[verb]`, the input schema
+    its tool declares, read as JSON as a caller parses the call back. A call that fails
+    it, or whose verb `schemas` lacks, is dropped with one warning, and its verb is
+    named, in catalogue order after the calls that pass. Named moves are kept."""
+    complete: list[Move] = []
+    named: dict[str, Move] = {}
+    for move in moves:
+        if move.arguments is None:
+            named[move.verb] = move
+            continue
+        schema = schemas.get(move.verb)
+        error = "no input schema" if schema is None else _schema_error(move.arguments, schema)
+        if error is None:
+            complete.append(move)
+        else:
+            logger.warning("a stated %s call fails its tool schema (%s); named", move.verb, error)
+            named.setdefault(move.verb, Move(move.verb))
+    return _in_order(complete, named)
+
+
+def _schema_error(arguments: Mapping[str, object], schema: Mapping[str, Any]) -> str | None:
+    """Where `arguments`, read as JSON, first fail `schema` and the keyword they fail,
+    such as `rank_by: type`; `None` when they pass."""
+    for error in Draft202012Validator(schema).iter_errors(json.loads(_json(arguments))):
+        return f"{'/'.join(map(str, error.absolute_path)) or '/'}: {error.validator}"
+    return None
 
 
 def _ranks_plural(

@@ -31,6 +31,7 @@ from typing import Annotated, Any, Literal
 
 import httpx2
 import pyarrow as pa
+from analysis_mcp.server import public_verb_schemas
 from common.breakdown_labels import NODES_READ_TIMEOUT_S, CellLabels, label_cells
 from common.call_limit import CallDeadline, Clock
 from common.caller import current_writer
@@ -44,6 +45,7 @@ from common.next_moves import (
     normalise_goal,
     start_next_line,
     valid_moves,
+    within_schemas,
 )
 from common.refusal import render_validation_errors_without_input
 from fastmcp import Context
@@ -1158,7 +1160,9 @@ async def _start_next_line(
     apis states the facts of each file it links, and a mint response lists the file of
     the rendering it resolved, so they describe the rendering this call read, which a
     pair derived for `options.columns`, `options.groupby` or `without_party_totals`
-    names. Jev's ranking waits only for what `deadline` leaves.
+    names. Each call is checked against its verb's public schema, as analysis-mcp
+    declares it (`analysis_mcp.server.public_verb_schemas`). Jev's ranking waits only
+    for what `deadline` leaves.
 
     The line is advice on a call that already succeeded, so a fault while building the
     frame's moves gives no line and one `NEXT_LINE_FAILED` warning, and the call
@@ -1168,7 +1172,7 @@ async def _start_next_line(
         facts = FrameFacts(
             frame_ref=frame_ref, rows=manifest.coverage.rows, move_facts=manifest.move_facts
         )
-        moves = valid_moves(facts)
+        moves = within_schemas(valid_moves(facts), schemas=public_verb_schemas())
         return await start_next_line(
             moves,
             goal=goal,

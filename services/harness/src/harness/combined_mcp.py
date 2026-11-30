@@ -1104,29 +1104,9 @@ def public_tool(tool: Tool) -> Tool:
     return tool.model_copy(
         update={
             "description": "\n\n".join((tool.description or "", *shape.paragraphs)),
-            "parameters": _without_properties(tool.parameters, shape.hidden),
+            "parameters": shape.parameters(tool.parameters),
         }
     )
-
-
-def _without_properties(node: Any, hidden: frozenset[str]) -> Any:
-    if isinstance(node, list):
-        return [_without_properties(item, hidden) for item in node]
-    if not isinstance(node, dict):
-        return node
-    kept: dict[str, Any] = {}
-    for key, value in node.items():
-        if key == "properties" and isinstance(value, dict):
-            kept[key] = {
-                name: _without_properties(prop, hidden)
-                for name, prop in value.items()
-                if name not in hidden
-            }
-        elif key == "required" and isinstance(value, list):
-            kept[key] = [name for name in value if name not in hidden]
-        else:
-            kept[key] = _without_properties(value, hidden)
-    return kept
 
 
 def _declares_app_view(tool: Tool | None) -> bool:

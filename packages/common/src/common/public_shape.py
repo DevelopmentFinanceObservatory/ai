@@ -28,3 +28,29 @@ class PublicShape:
     paragraphs: tuple[str, ...] = ()
     hidden: frozenset[str] = frozenset()
     forced: Mapping[str, Any] = field(default_factory=dict)
+
+    def parameters(self, schema: Any) -> Any:
+        """The input schema `schema` as the public form lists it: every property named
+        in `hidden` left out, wherever a `properties` holds one, and from `required`
+        beside it."""
+        return _without_properties(schema, self.hidden)
+
+
+def _without_properties(node: Any, hidden: frozenset[str]) -> Any:
+    if isinstance(node, list):
+        return [_without_properties(item, hidden) for item in node]
+    if not isinstance(node, dict):
+        return node
+    kept: dict[str, Any] = {}
+    for key, value in node.items():
+        if key == "properties" and isinstance(value, dict):
+            kept[key] = {
+                name: _without_properties(prop, hidden)
+                for name, prop in value.items()
+                if name not in hidden
+            }
+        elif key == "required" and isinstance(value, list):
+            kept[key] = [name for name in value if name not in hidden]
+        else:
+            kept[key] = _without_properties(value, hidden)
+    return kept

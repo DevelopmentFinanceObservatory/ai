@@ -107,6 +107,73 @@ def test_the_line_copies_the_calls_the_summary_states_under_its_frame() -> None:
     )
 
 
+# Two donors in 2021 alone, as the engine states them: a `rank` by donor over that year.
+_ONE_YEAR = {
+    **_STATED,
+    "rows": 2,
+    "periods": {"count": 1, "first": "2021", "last": "2021", "complete_through": "2021"},
+    "calls": [_STATED["calls"][0]],
+}
+
+
+def _donor_rows(*values: float) -> list[dict[str, Any]]:
+    """One 2021 row per donor, `donor/A` first, holding `values` in that order."""
+    return [
+        {
+            "row_key": [
+                ["stat_var", "dcid:Amount"],
+                ["donor", f"donor/{chr(ord('A') + index)}"],
+                ["time_period", "2021"],
+            ],
+            "value": value,
+            "unit": "USDollar",
+        }
+        for index, value in enumerate(values)
+    ]
+
+
+def _recorded_rank_wire() -> dict[str, Any]:
+    return next(wire for wire in _recorded_summaries() if wire["verb"] == "rank")
+
+
+@pytest.mark.parametrize(
+    ("wire", "ranks"),
+    [
+        pytest.param(
+            lambda: _recorded_rank_wire() | {"move_facts": _ONE_YEAR}, False, id="a-rank-result"
+        ),
+        pytest.param(
+            lambda: (
+                _wire(move_facts=_ONE_YEAR)
+                | {"result": _kept(2, kept_row_summaries=_donor_rows(30.0, 20.0))}
+            ),
+            False,
+            id="one-year-rows-in-the-ranks-order",
+        ),
+        pytest.param(
+            lambda: (
+                _wire(move_facts=_ONE_YEAR)
+                | {"result": _kept(2, kept_row_summaries=_donor_rows(20.0, 30.0))}
+            ),
+            True,
+            id="one-year-rows-out-of-order",
+        ),
+        pytest.param(
+            lambda: (
+                _wire(rows=4, move_facts=_STATED)
+                | {"result": _kept(4, kept_row_summaries=_donor_rows(40.0, 30.0, 20.0, 10.0))}
+            ),
+            True,
+            id="two-years",
+        ),
+    ],
+)
+def test_a_result_that_already_is_the_stated_ranking_offers_no_rank(wire: Any, ranks: bool) -> None:
+    moves = valid_moves(output_shape(VerbSummary.parse(wire())))
+
+    assert ("rank" in [move.verb for move in moves]) is ranks
+
+
 def test_a_summary_stating_no_move_facts_offers_only_the_moves_its_rows_allow() -> None:
     facts = output_shape(VerbSummary.parse(_wire()))
 

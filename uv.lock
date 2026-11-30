@@ -588,6 +588,7 @@ dependencies = [
     { name = "fastmcp" },
     { name = "google-cloud-storage" },
     { name = "httpx2" },
+    { name = "jsonschema" },
     { name = "langfuse" },
     { name = "pyarrow" },
     { name = "pydantic-settings" },
@@ -601,6 +602,7 @@ requires-dist = [
     { name = "fastmcp", specifier = ">=4.1.2,<5" },
     { name = "google-cloud-storage", specifier = ">=2.18" },
     { name = "httpx2", specifier = ">=2.13.0" },
+    { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "langfuse", specifier = ">=5.2,<6.0" },
     { name = "pyarrow", specifier = ">=18.0" },
     { name = "pydantic-settings", specifier = ">=2.0" },
@@ -731,6 +733,7 @@ name = "data-mcp"
 version = "0.1.0"
 source = { editable = "services/data-mcp" }
 dependencies = [
+    { name = "analysis-mcp" },
     { name = "common" },
     { name = "dfo-analysis-engine" },
     { name = "dfo-spec-kit" },
@@ -746,6 +749,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "analysis-mcp", editable = "services/analysis-mcp" },
     { name = "common", editable = "packages/common" },
     { name = "dfo-analysis-engine", git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=6c979bdee88ea9880e09005356fc7db7bbde0041" },
     { name = "dfo-spec-kit", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=d78b9778dc4b2e9e5d6705b4f5a2d4d70ab52fbd" },
