@@ -40,17 +40,16 @@ and secret _names_ in each environment with per-environment values. The
 workflow YAML doesn't change between environments. Only the environment it
 targets does.
 
-| Name                       | Kind   | Example value                                                                                  | Who provides it                                                   |
-| -------------------------- | ------ | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `WIF_PROVIDER`             | secret | `projects/123456789/locations/global/workloadIdentityPools/github/providers/github-actions`    | the infra repository's handoff (WIF pool/provider)                |
-| `WIF_SA`                   | secret | `dfo-ai-deployer@dev-fin-observatory.iam.gserviceaccount.com`                                  | the infra repository's handoff (deployer service account)         |
-| `REGION`                   | var    | `northamerica-northeast1` (dev), `europe-west1` (production)                                   | the infra repository's handoff                                    |
-| `PROJECT_ID`               | var    | `dev-fin-observatory` (dev); the prod project ID in production                                 | the infra repository's handoff                                    |
-| `AR_REPO`                  | var    | `datacommons`                                                                                  | the infra repository's handoff (Artifact Registry repo)           |
-| `SERVICE_AI`               | var    | `dfo-dev-ai`                                                                                   | the infra repository's handoff, once the Cloud Run service exists |
-| `JOB_LANGFUSE_EXPORT`      | var    | `dfo-prod-langfuse-export` (production only)                                                   | the infra repository's handoff, once the job exists               |
-| `JOB_DATASETS_MAINTENANCE` | var    | `dfo-dev-datasets-maintenance`, dfo-apis' maintenance job, which the recipe gate executes      | the infra repository's handoff                                    |
-| `RECIPE_GATE_ACCEPTS`      | var    | `recipe_frozen artifact_missing`, the dispositions the recipe gate accepts; unset accepts none | the owner of the references, with `gh variable set`               |
+| Name                          | Kind   | Example value                                                                                   | Who provides it                                                   |
+| ----------------------------- | ------ | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `WIF_PROVIDER`                | secret | `projects/123456789/locations/global/workloadIdentityPools/github/providers/github-actions`     | the infra repository's handoff (WIF pool/provider)                |
+| `WIF_SA`                      | secret | `dfo-ai-deployer@dev-fin-observatory.iam.gserviceaccount.com`                                   | the infra repository's handoff (deployer service account)         |
+| `REGION`                      | var    | `northamerica-northeast1` (dev), `europe-west1` (production)                                    | the infra repository's handoff                                    |
+| `PROJECT_ID`                  | var    | `dev-fin-observatory` (dev); the prod project ID in production                                  | the infra repository's handoff                                    |
+| `AR_REPO`                     | var    | `datacommons`                                                                                   | the infra repository's handoff (Artifact Registry repo)           |
+| `SERVICE_AI`                  | var    | `dfo-dev-ai`                                                                                    | the infra repository's handoff, once the Cloud Run service exists |
+| `JOB_LANGFUSE_EXPORT`         | var    | `dfo-prod-langfuse-export` (production only)                                                    | the infra repository's handoff, once the job exists               |
+| `JOB_DATASETS_REFERENCE_GATE` | var    | `dfo-dev-datasets-reference-gate`, dfo-apis' reference gate job, which the recipe gate executes | the infra repository's handoff                                    |
 
 The Cloud Run service itself also needs `STUDIO_API_TOKEN` mounted as a
 secret (infra, in the service definition next to `GOOGLE_API_KEY`). It
@@ -108,8 +107,8 @@ for those builds to stay tokenless.
 The service name value above is a placeholder for illustration. infra
 names the actual service, and whatever they pick goes in this var verbatim.
 
-infra sets every variable and secret in the Environment but `RECIPE_GATE_ACCEPTS`: `SERVICE_AI`,
-`JOB_LANGFUSE_EXPORT` (production), `JOB_DATASETS_MAINTENANCE`, `WIF_PROVIDER`, `WIF_SA`, `REGION`, `PROJECT_ID`, and `AR_REPO`. Run
+infra sets every variable and secret in the Environment: `SERVICE_AI`,
+`JOB_LANGFUSE_EXPORT` (production), `JOB_DATASETS_REFERENCE_GATE`, `WIF_PROVIDER`, `WIF_SA`, `REGION`, `PROJECT_ID`, and `AR_REPO`. Run
 `just ENV=dfo-dev handoff ai` from the infra repo for the `dev`
 Environment, and `just ENV=dfo-prod handoff ai` for `production`. The
 script also sets the deployment branch policy. The values stay reproducible
@@ -123,7 +122,7 @@ A stored recipe replays only at `schema_version` 2. Live refresh of a card on an
 
 A saved card or a live share refreshes from the recipe apis holds for the derived (`ops_`) frame it draws on. This image cannot store a recipe apis lacks. The last image that ships `services/harness/src/harness/recipe_backfill.py` can, with `python -m harness.recipe_backfill --publish-unserved`, and its `deploy/README.md` gives that job's settings, refusals and report. A card whose frame apis serves without a recipe answers 422 `recipe_missing` on every refresh once this image serves, so the gate below runs against each environment's apis and materialisation bucket.
 
-dfo-apis' `list-frame-references` maintenance task reads every frame pair a card's head revision or a live share's latest slot draws on, and writes one JSON line per reference with its `disposition`, then a totals line. It exits 0 once every reference is `served` or in a disposition named by its `--accept`.
+dfo-apis' `list-frame-references` maintenance task reads every frame pair a card's head revision or a live share's latest slot draws on, and writes one JSON line per reference with its `disposition`, then a totals line. It exits 0 once every reference is `served` or its pair is accepted, by an `--accept SPEC_ID@CONTENT_VERSION=DISPOSITION`, in the disposition it takes.
 
 | `disposition`       | Meaning                                                                                                                                         |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -134,11 +133,11 @@ dfo-apis' `list-frame-references` maintenance task reads every frame pair a card
 | `artifact_missing`  | apis serves no artifact for the pair                                                                                                            |
 | `artifact_expired`  | the pair's stored frame aged out of apis' working tier; a refresh of the card restores it from its recipe                                       |
 
-`build-deploy.yml` enforces the gate. `deploy/recipe-reader-version` holds 2: this image replays recipe version 2 alone, and an image built from a commit without the file replays versions 1 and 2, which counts as 1. The build stamps that level on the image as the label `org.developmentfinance.ai.recipe-reader-version`, and the step "Recipe gate" (`.github/scripts/recipe_gate.sh`) runs before the service moves. When the image being deployed states level 1, or every image the service serves already states the new image's level, the step passes without running anything. Otherwise, and whenever it cannot read a serving revision, its image or its label, it executes `JOB_DATASETS_MAINTENANCE` as `list-frame-references` with an `--accept` for each disposition in `RECIPE_GATE_ACCEPTS`, and passes only when the execution succeeds, which it does only when the listing exits 0. Every other outcome refuses the deploy with an `::error::` naming its cause: a missing `JOB_DATASETS_MAINTENANCE`, a permission the deploy identity lacks, an accept other than `recipe_frozen`, `artifact_missing` or `artifact_expired`, or a listing that exits 1 or 2. A rollback to an image of level 1 followed by a roll forward runs the gate again.
+`build-deploy.yml` enforces the gate. `deploy/recipe-reader-version` holds 2: this image replays recipe version 2 alone, and an image built from a commit without the file replays versions 1 and 2, which counts as 1. The build stamps that level on the image as the label `org.developmentfinance.ai.recipe-reader-version`, and the step "Recipe gate" (`.github/scripts/recipe_gate.sh`) runs before the service moves. When the image being deployed states level 1, or every image the service serves already states the new image's level, the step passes without running anything. Otherwise, and whenever it cannot read a serving revision, its image or its label, it executes `JOB_DATASETS_REFERENCE_GATE`, dfo-apis' reference gate job, with `gcloud run jobs execute --wait` and no override, and passes only when the execution succeeds, which it does only when the job's `datasets-maintenance reference-gate` exits 0. That task runs `list-frame-references` with the exceptions the job's own definition holds, and also fails on any recipe row no sweep has settled, so it refuses while the release before this one has written a version 1 recipe since the last sweep. Every other outcome refuses the deploy with an `::error::` naming its cause: a missing `JOB_DATASETS_REFERENCE_GATE`, a permission the deploy identity lacks, or a task that exits 1 or 2. A rollback to an image of level 1 followed by a roll forward runs the gate again.
 
-Make the listing pass before the first deploy of this image to an environment. It runs once dfo-apis has swept its recipes and deployed the release that refuses unmigrated ones: run `list-frame-references` with the accepts the owner has settled, run `--publish-unserved` on its file with the last image that ships the job, run dfo-apis' sweep again, since the backfill publishes version 1 recipes, and repeat until the listing exits 0. When that image has never served the environment, deploy it there first. Once this image serves, run dfo-apis' sweep once more, since the release before it wrote version 1 recipes.
+This image is step 3 of dfo-apis' runbook (`deploy/README.md`, "Recipe migration to schema version 2"), which orders the cutover: readers of both versions on both sides first, then every version 1 writer retired, the backfill and the sweep run and the gate passed, and strict apis reads last. The release before this one writes version 1 recipes and is the last that ships `harness.recipe_backfill`, which stays runnable from a checkout of it. This image removes that writer and, since it holds no replay of a version 1 recipe, refuses one at the same time: a card whose recipe the release before it wrote after the gate passed answers retryable `recipe_not_migrated` until dfo-apis' sweep runs again, which the runbook's next step does once this image serves all traffic.
 
-The listing does not exit 0 while a reference is `recipe_frozen` or `artifact_missing`. Once the owner of those references has settled them, name them in the Environment's `RECIPE_GATE_ACCEPTS`, separated by spaces or commas: `gh variable set RECIPE_GATE_ACCEPTS --env dev --body "recipe_frozen artifact_missing"`. The gate refuses `recipe_missing` and `recipe_unmigrated` as accepts, since this image refuses the cards they name.
+The gate's exceptions are dfo-apis' to set: `SPEC_ID@CONTENT_VERSION=DISPOSITION` entries, one per frame pair the owner has settled, in the reference gate job's `REFERENCE_GATE_ACCEPTS`, which dfo-infra's apis stack sets per environment from `datasets_reference_gate_accepts`. A bare disposition is no exception, and the task exits 2 on one.
 
 To deploy without the gate, run the listing by hand, then dispatch `deploy-dev.yml` or `deploy-prod.yml` with `recipe_gate_override` set to the environment's name (`dev` or `production`). The step then runs nothing and writes a `::warning::` to the run. A push cannot carry the input, so every deploy that skips the gate is a dispatch.
 
@@ -156,10 +155,9 @@ Before the first real deploy, infra needs to set up, per environment:
   - in production, `roles/run.developer` on the Langfuse export job, to
     point it at each new image, and `roles/iam.serviceAccountUser` on the
     job's service account
-  - `roles/run.jobsExecutorWithOverrides` and `roles/run.viewer` on dfo-apis'
-    datasets maintenance job, so the recipe gate can execute it with its own
-    arguments and wait for the execution. Without them the gate refuses on a
-    denied permission.
+  - `roles/run.invoker` and `roles/run.viewer` on dfo-apis' reference gate
+    job, so the recipe gate can execute it, with no override, and wait for
+    the execution. Without them the gate refuses on a denied permission.
 - ONE Cloud Run service for the `ai` image (the harness process that
   mounts data-mcp, analysis-mcp, and presentation-mcp in-process, per
   docs/architecture.md),
