@@ -202,8 +202,9 @@ class Settings(BaseServiceSettings):
     connection. A call over the cap refuses `rate_limited` at
     once rather than queueing, since a queued call would spend its own 45 s
     waiting. The cap is per instance because nothing shares a count across
-    instances, so n instances run up to n times it. The default, 32, sits far
-    below the 160 requests Cloud Run sends an instance. Frame memory is bounded
+    instances, so n instances run up to n times it. The default, 16, sits far
+    below the 160 requests Cloud Run sends an instance. A deployment raises it
+    with `COMBINED_MCP_MAX_IN_FLIGHT`, after a mixed-load test on the 4 GiB service. Frame memory is bounded
     apart from it, by the frame row budget (`frame_rows_in_flight_max`), and most
     calls in flight wait on dfo-apis, so the cap bounds open upstream connections
     and the work queued on the event loop.
@@ -234,8 +235,8 @@ class Settings(BaseServiceSettings):
     `pending` with a wait. The burst of 20 is one live canvas, which holds at
     most 20 data cards and asks for all of them as it opens. The rate is 2 a
     second because the website asks about a card once in 300 s whatever the
-    traffic, so only a `pending` poll repeats sooner. The cap is 8, a quarter of
-    the combined server's 32, since a refresh that replays holds its slot for up
+    traffic, so only a `pending` poll repeats sooner. The cap is 8, half the
+    combined server's default of 16, since a refresh that replays holds its slot for up
     to 53 s against a tool call's 45.
 
     `live_refresh_rows_in_flight_max` sizes a second `common.row_budget.RowBudget`
@@ -364,7 +365,7 @@ class Settings(BaseServiceSettings):
     # The combined server's limits for outside callers; see the class docstring.
     combined_mcp_requests_per_s: float = Field(default=20.0, gt=0, allow_inf_nan=False)
     combined_mcp_burst: int = Field(default=60, ge=1)
-    combined_mcp_max_in_flight: int = Field(default=32, ge=1)
+    combined_mcp_max_in_flight: int = Field(default=16, ge=1)
     # The refresh route's credential, deadline, and limits; see the class docstring.
     live_refresh_principal: str | None = None
     live_refresh_deadline_s: float = Field(

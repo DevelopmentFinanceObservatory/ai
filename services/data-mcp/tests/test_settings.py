@@ -170,12 +170,12 @@ def test_get_data_deadline_must_leave_the_direct_budget_time_to_mint(
     assert Settings().get_data_deadline_s == 168.0
 
 
-def test_external_mint_concurrency_defaults_to_two_and_refuses_zero(
+def test_external_mint_concurrency_defaults_to_one_and_refuses_zero(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Each process holds at most two outside mints at the default."""
+    """Each process holds one outside mint at the default; two is a setting."""
     monkeypatch.delenv("EXTERNAL_MINT_CONCURRENCY", raising=False)
-    assert Settings().external_mint_concurrency == 2
+    assert Settings().external_mint_concurrency == 1
 
     monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "0")
     with pytest.raises(ValidationError):

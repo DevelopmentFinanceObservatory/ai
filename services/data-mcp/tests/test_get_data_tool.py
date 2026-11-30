@@ -68,6 +68,7 @@ from data_mcp.mint_admission import (
     MINT_ADMISSION_META_KEY,
     background_outcome,
 )
+from data_mcp.mint_ledger import HeldMint
 from data_mcp.operations import QueuedOperation, ResolvedOperation
 from data_mcp.series_statistics import SeriesStatisticsSchemaError
 from data_mcp.server import mcp
@@ -3738,14 +3739,46 @@ def _mint_never_answers(clock: _FakeClock, posted: list[str]) -> Handler:
     return handler
 
 
+_SPARE_SLOT_KEY = "spare-slot-"
+
+
+@pytest.fixture(params=[1, 2], ids=["one_slot", "two_slots"])
+def mint_slots(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> int:
+    """Outside mint slots per process. With two, one slot is held for good by a mint
+    that no answer or window end will free, so a test sees the one slot the first
+    call to use it competes for, and the ledger counts both."""
+    slots: int = request.param
+    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", str(slots))
+    get_data_tool._mint_ledger._held.extend(
+        HeldMint(
+            request_key=f"{_SPARE_SLOT_KEY}{index}",
+            started_at=0.0,
+            answer_by=0.0,
+            expires_at=1e12,
+            post_ended=True,
+        )
+        for index in range(slots - 1)
+    )
+    return slots
+
+
+def _real_holds() -> list[HeldMint]:
+    """The ledger's holds, less the `mint_slots` fixture's spare slots."""
+    return [
+        mint
+        for mint in get_data_tool._mint_ledger._held
+        if not mint.request_key.startswith(_SPARE_SLOT_KEY)
+    ]
+
+
 async def test_an_abandoned_external_mint_holds_its_slot_until_its_window_ends(
     monkeypatch: pytest.MonkeyPatch,
+    mint_slots: int,
 ) -> None:
     """apis runs an abandoned synchronous mint for up to 120s after its POST, and the
     ledger holds its slot a further margin past that. Until then a mint for another
     definition finds the one external slot held and refuses without sending, with the
     time left as its wait."""
-    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
     clock = _FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     # The clock moves only when the test moves it, so a slot wait would run out on
@@ -3766,7 +3799,7 @@ async def test_an_abandoned_external_mint_holds_its_slot_until_its_window_ends(
     assert abandoned.structured_content["retry_after_s"] == pytest.approx(90.0)
     assert refused.structured_content is not None
     assert refused.structured_content["code"] == "service_unavailable"
-    assert refused.structured_content["fix"] == {"service": "dfo-apis", "limit": 1}
+    assert refused.structured_content["fix"] == {"service": "dfo-apis", "limit": mint_slots}
     assert refused.structured_content["retry_after_s"] == pytest.approx(0.5)
     assert admitted.structured_content is not None
     assert admitted.structured_content["fix"]["spec_id"] == second.spec_id
@@ -3804,11 +3837,11 @@ async def test_a_repeat_of_an_abandoned_external_mint_refuses_until_its_window_e
 
 async def test_a_direct_call_is_neither_limited_nor_counted_by_the_mint_ledger(
     monkeypatch: pytest.MonkeyPatch,
+    mint_slots: int,
 ) -> None:
     """With the external slot held, direct calls still mint, and a direct mint that got
     no answer holds no slot: an external call for its definition mints once the
     external mint's window has ended."""
-    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
     clock = _FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     held, other = _stored_definition(), _stored_definition(shape_id="OtherShape")
@@ -3855,10 +3888,10 @@ class _StoreById(_StubStore):
 
 async def test_an_external_mint_waits_for_a_slot_a_running_post_frees(
     monkeypatch: pytest.MonkeyPatch,
+    mint_slots: int,
 ) -> None:
     """With the one slot held by a POST still open, a second call waits for it and
     mints once apis answers the first."""
-    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
     first, second = _stored_definition(), _stored_definition(shape_id="OtherShape")
     first_posted, release = asyncio.Event(), asyncio.Event()
     posted: list[str] = []
@@ -3899,10 +3932,10 @@ async def _call_on(client: Client, spec_id: str) -> CallToolResult:
 
 async def test_a_call_waiting_for_a_slot_opens_no_post_for_others_to_join(
     monkeypatch: pytest.MonkeyPatch,
+    mint_slots: int,
 ) -> None:
     """A direct call for the request an outside call waits to mint posts its own, since
     the waiting call has sent nothing it could join."""
-    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
     holder, wanted = _stored_definition(), _stored_definition(shape_id="OtherShape")
     holder_posted, release = asyncio.Event(), asyncio.Event()
     posted: list[str] = []
@@ -3940,11 +3973,11 @@ async def test_a_call_waiting_for_a_slot_opens_no_post_for_others_to_join(
 
 async def test_a_post_sent_that_breaks_unanswered_keeps_its_slot_and_ends_the_wait(
     monkeypatch: pytest.MonkeyPatch,
+    mint_slots: int,
 ) -> None:
     """A POST whose body went out and whose connection then broke may have started the
     mint, so its slot stays held for the window, and the call waiting for that slot
     refuses at once."""
-    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
     holder, wanted = _stored_definition(), _stored_definition(shape_id="OtherShape")
     holder_posted, fail = asyncio.Event(), asyncio.Event()
 
@@ -3975,16 +4008,16 @@ async def test_a_post_sent_that_breaks_unanswered_keeps_its_slot_and_ends_the_wa
     assert unanswered.structured_content["fix"]["spec_id"] == holder.spec_id
     assert unanswered.structured_content["retry_after_s"] > 60.0
     assert refused.structured_content is not None
-    assert refused.structured_content["fix"] == {"service": "dfo-apis", "limit": 1}
+    assert refused.structured_content["fix"] == {"service": "dfo-apis", "limit": mint_slots}
     assert refused.structured_content["retry_after_s"] > 60.0
 
 
 async def test_a_post_refused_before_it_was_sent_frees_its_slot_and_retries_soon(
     monkeypatch: pytest.MonkeyPatch,
+    mint_slots: int,
 ) -> None:
     """A connection refused before the body went out reached nothing in apis: the call
     refuses with the short wait, and the next outside mint takes the one slot at once."""
-    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
     failed, other = _stored_definition(), _stored_definition(shape_id="OtherShape")
     posted: list[str] = []
 
@@ -4009,11 +4042,10 @@ async def test_a_post_refused_before_it_was_sent_frees_its_slot_and_retries_soon
 
 @pytest.mark.parametrize("sent", [False, True], ids=["before_send", "after_send"])
 async def test_a_mint_post_cancelled_frees_its_slot_only_when_nothing_was_sent(
-    monkeypatch: pytest.MonkeyPatch, sent: bool
+    mint_slots: int, sent: bool
 ) -> None:
     """A call cancelled while its POST waits frees the slot when the body never went
     out, and keeps it, marked ended, once apis may have started the mint."""
-    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
     entered, never = asyncio.Event(), asyncio.Event()
 
     async def handler(request: httpx2.Request) -> httpx2.Response:
@@ -4039,17 +4071,17 @@ async def test_a_mint_post_cancelled_frees_its_slot_only_when_nothing_was_sent(
             with pytest.raises(asyncio.CancelledError):
                 await posting
 
-    held = get_data_tool._mint_ledger._held
+    held = _real_holds()
     assert [mint.post_ended for mint in held] == ([True] if sent else [])
 
 
 async def test_a_call_waiting_for_a_slot_joins_a_post_of_its_request_that_opens_meanwhile(
     monkeypatch: pytest.MonkeyPatch,
+    mint_slots: int,
 ) -> None:
     """An outside call waits for a slot behind a held mint while a direct call, which
     takes no slot, opens a POST of the same request. The waiting call joins it at once
     and takes its answer, well inside its wait, and apis gets one POST of the request."""
-    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
     holder_body = {"input": {"kind": "spec_id", "spec_id": "spec_" + "a" * 32}}
     wanted_body = {"input": {"kind": "spec_id", "spec_id": "spec_" + "b" * 32}}
     holder_posted, wanted_posted = asyncio.Event(), asyncio.Event()
@@ -4097,15 +4129,15 @@ async def test_a_call_waiting_for_a_slot_joins_a_post_of_its_request_that_opens_
     assert isinstance(joined, httpx2.Response)
     assert all(isinstance(result, httpx2.Response) for result in results)
     assert posted == [holder_body["input"]["spec_id"], wanted_body["input"]["spec_id"]]
-    assert get_data_tool._mint_ledger._held == []
+    assert _real_holds() == []
 
 
 async def test_a_slot_won_too_late_to_mint_is_given_back(
     monkeypatch: pytest.MonkeyPatch,
+    mint_slots: int,
 ) -> None:
     """A call admitted with less than the shortest mint left refuses without sending,
     and frees the slot it was given."""
-    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
     clock = _FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     holder, wanted = _stored_definition(), _stored_definition(shape_id="OtherShape")
@@ -4141,15 +4173,15 @@ async def test_a_slot_won_too_late_to_mint_is_given_back(
     assert refused.structured_content["fix"]["service"] == "dfo-apis"
     assert set(refused.structured_content["fix"]) == {"service", "detail"}
     assert posted == [holder.spec_id]
-    assert get_data_tool._mint_ledger._held == []
+    assert _real_holds() == []
 
 
 async def test_a_mint_with_no_id_token_refuses_unavailable_and_frees_its_slot(
     monkeypatch: pytest.MonkeyPatch,
+    mint_slots: int,
 ) -> None:
     """A token that cannot be minted means the POST was never sent, so the external
     slot is freed at once and the next external mint is admitted."""
-    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
     failed, other = _stored_definition(), _stored_definition(shape_id="OtherShape")
     posted: list[str] = []
 
