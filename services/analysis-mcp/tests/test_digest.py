@@ -1629,10 +1629,18 @@ def _identity() -> dict[str, Any]:
     }
 
 
-def test_a_sum_over_donors_states_how_many_private_donors_it_holds_and_their_value() -> None:
+# IATI's origin party role, `financingExtender`, names its parties as `financingProvider` does.
+@pytest.mark.parametrize("role", ["financingProvider", "financingExtender"])
+def test_a_sum_over_donors_states_how_many_private_donors_it_holds_and_their_value(
+    role: str,
+) -> None:
     result = computed(
-        "aggregate", provider_frame(_DONORS), group_by=("time_period",), aggregation="sum"
+        "aggregate",
+        provider_frame(_DONORS, role=role),
+        group_by=("time_period",),
+        aggregation="sum",
     )
+    assert [pooled.role for pooled in result.pooled_parties] == [role]
 
     digest = render_aggregate_digest(
         group_by=("time_period",), aggregation="sum", result=result, **_identity()

@@ -10,6 +10,8 @@ from __future__ import annotations
 import pytest
 from common.place_type import (
     PARTY_KINDS,
+    PARTY_ROLES,
+    PLACE_ROLE,
     UNTYPED,
     enrichment_columns,
     enrichment_role,
@@ -72,14 +74,15 @@ def test_a_place_sits_at_each_of_its_other_types() -> None:
         ("financingProvider_party_class", "financingProvider"),
         ("financingProvider_party_whole", "financingProvider"),
         ("financingProvider_type", "financingProvider"),
+        ("financingExtender_party_kind", "financingExtender"),
+        ("financingExtender_type", "financingExtender"),
         ("financingRecipient", None),
         ("flow_kind", None),
         ("financingRecipient_label", None),
     ],
 )
 def test_an_enrichment_column_names_the_role_it_describes(column: str, role: str | None) -> None:
-    roles = ("observationAbout", "financingProvider", "financingRecipient")
-    assert enrichment_role(column, roles=roles) == role
+    assert enrichment_role(column, roles={PLACE_ROLE, *PARTY_ROLES}) == role
     if role is not None:
         assert column in enrichment_columns(role)
 

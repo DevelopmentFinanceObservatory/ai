@@ -723,12 +723,20 @@ async def test_a_retrieval_of_a_named_group_states_how_it_reads_the_group(
     ("role", "role_keys", "column"),
     [
         ("origin", CRS_ROLE_KEYS, "financingProvider"),
+        ("origin", ("financingExtender", "financingExtender_party_kind"), "financingExtender"),
         ("origin", ("financingRecipient",), None),
         ("place", ("observationAbout", "observationAbout_type"), "observationAbout"),
         ("place", ("observationAbout", "sector"), None),
         ("place", None, None),
     ],
-    ids=["flow-side", "flow-side-absent", "lone-place", "two-columns", "unknown"],
+    ids=[
+        "flow-side",
+        "iati-extender-side",
+        "flow-side-absent",
+        "lone-place",
+        "two-columns",
+        "unknown",
+    ],
 )
 def test_a_group_sits_on_its_flow_side_or_the_frames_one_role_column(
     role: str, role_keys: tuple[str, ...] | None, column: str | None
