@@ -3,11 +3,9 @@ states whole."""
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Callable
 from dataclasses import replace
-from pathlib import Path
 from typing import Any, get_args
 
 import pytest
@@ -17,6 +15,7 @@ from common.move_facts import MoveFacts
 from common.next_moves import valid_moves
 from dfo_client_contract.analysis_summary import OVER_BUDGET_CODE
 from paired_frames import recorded_summary
+from runner_replay import recorded_replies
 
 _IDENTITY = {
     "engine_version": "0.1.0",
@@ -799,10 +798,9 @@ def test_a_cut_list_gives_no_distinct_count() -> None:
 
 
 def _recorded_summaries() -> list[VerbSummary]:
-    replies = json.loads((Path(__file__).parent / "fixtures" / "runner_replies.json").read_text())
     return [
         VerbSummary.parse(reply["body"]["summary"])
-        for reply in replies.values()
+        for reply in recorded_replies().values()
         if isinstance(reply["body"], dict) and "summary" in reply["body"]
     ]
 

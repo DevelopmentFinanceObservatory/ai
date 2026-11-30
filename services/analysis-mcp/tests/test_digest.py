@@ -542,13 +542,14 @@ def test_absolute_growth_digest_over_an_ordinal_input_states_no_change_at_zero()
 
 
 @pytest.mark.parametrize(
-    ("left_stat_vars", "right_stat_vars", "left_entities", "right_entities", "label"),
+    ("left_stat_vars", "right_stat_vars", "left_entities", "right_entities", "same", "label"),
     [
         (
             ("dcid:DebtService",),
             ("dcid:Disbursements",),
             {},
             {},
+            0,
             "dcid:Disbursements minus dcid:DebtService",
         ),
         (
@@ -556,54 +557,86 @@ def test_absolute_growth_digest_over_an_ordinal_input_states_no_change_at_zero()
             ("dcid:ODA",),
             {"donor": "dcid:GBR", "recipient": "dcid:KEN"},
             {"donor": "dcid:FRA", "recipient": "dcid:KEN"},
-            "dcid:ODA, dcid:FRA minus dcid:GBR",
+            1,
+            "difference in dcid:ODA, donor=dcid:FRA minus donor=dcid:GBR",
         ),
         (
             ("dcid:ODA",),
             ("dcid:ODA",),
             {"donor": "dcid:GBR", "recipient": "dcid:KEN"},
             {"donor": "dcid:FRA", "recipient": "dcid:UGA"},
-            "difference in dcid:ODA",
+            1,
+            "difference in dcid:ODA, (donor=dcid:FRA, recipient=dcid:UGA) minus "
+            "(donor=dcid:GBR, recipient=dcid:KEN)",
         ),
         (
             ("dcid:ODA",),
             ("dcid:ODA",),
             {"donor": "dcid:GBR"},
             {"recipient": "dcid:KEN"},
-            "difference in dcid:ODA",
+            1,
+            "difference in dcid:ODA, (not narrowed to one donor, recipient=dcid:KEN) minus "
+            "(donor=dcid:GBR, not narrowed to one recipient)",
         ),
-        (("dcid:ODA",), ("dcid:ODA",), {}, {}, "difference in dcid:ODA"),
+        (
+            ("dcid:ODA",),
+            ("dcid:ODA",),
+            {"donor": "dcid:GBR", "recipient": "dcid:KEN"},
+            {"donor": "dcid:FRA"},
+            1,
+            "difference in dcid:ODA, (donor=dcid:FRA, not narrowed to one recipient) minus "
+            "(donor=dcid:GBR, recipient=dcid:KEN)",
+        ),
+        (("dcid:ODA",), ("dcid:ODA",), {}, {}, 1, "difference in dcid:ODA"),
         (
             ("dcid:A0", "dcid:A1", "dcid:A2"),
             ("dcid:B0", "dcid:B1", "dcid:B2"),
             {},
             {},
-            "dcid:B0 and 2 more minus dcid:A0 and 2 more",
+            0,
+            "3 StatVars (dcid:B0, dcid:B1 and dcid:B2) minus "
+            "3 StatVars (dcid:A0, dcid:A1 and dcid:A2); "
+            "each cell pairs one StatVar from each side, never the same one",
         ),
         (
             ("dcid:A0", "dcid:A1", "dcid:A2"),
             ("dcid:A0", "dcid:A1", "dcid:A2"),
             {"donor": "dcid:GBR"},
             {"donor": "dcid:FRA"},
-            "dcid:A0 and 2 more, dcid:FRA minus dcid:GBR",
+            1,
+            "difference in each of 3 StatVars (dcid:A0, dcid:A1 and dcid:A2), "
+            "donor=dcid:FRA minus donor=dcid:GBR",
         ),
         (
             tuple(f"dcid:A{at}" for at in range(LIST_CAP + 5)),
             (*(f"dcid:A{at}" for at in range(LIST_CAP)), *(f"dcid:B{at}" for at in range(5))),
             {"donor": "dcid:GBR"},
             {"donor": "dcid:FRA"},
-            f"dcid:A0 and {LIST_CAP + 4} more minus dcid:A0 and {LIST_CAP + 4} more",
+            0,
+            f"{LIST_CAP + 5} StatVars (dcid:A0 and {LIST_CAP + 4} more) (donor=dcid:FRA) minus "
+            f"{LIST_CAP + 5} StatVars (dcid:A0 and {LIST_CAP + 4} more) (donor=dcid:GBR); "
+            "each cell pairs one StatVar from each side, never the same one",
+        ),
+        (
+            ("dcid:ODA",),
+            ("dcid:ODA",),
+            {"donor": "dcid:GBR"},
+            {"donor": "dcid:FRA"},
+            None,
+            "dcid:ODA (donor=dcid:FRA) minus dcid:ODA (donor=dcid:GBR)",
         ),
     ],
     ids=[
         "two-variables",
         "one-variable-two-entities",
         "two-columns-differ",
-        "no-column-on-both-sides",
+        "columns-on-one-side-each",
+        "column-on-one-side",
         "one-variable",
         "several-variables-per-side",
         "several-variables-two-entities",
         "cut-sides-alike-in-what-they-show",
+        "count-unstated",
     ],
 )
 def test_compare_digest_names_its_difference_and_carries_the_identity_block(
@@ -611,10 +644,12 @@ def test_compare_digest_names_its_difference_and_carries_the_identity_block(
     right_stat_vars: tuple[str, ...],
     left_entities: dict[str, str],
     right_entities: dict[str, str],
+    same: int | None,
     label: str,
 ) -> None:
     """The label line names the result's own StatVar right side minus left,
-    the order `delta` subtracts."""
+    the order `delta` subtracts, as `_sides_label` reads the sides: the StatVars once
+    when every compared period pairs one with itself, else per side."""
     digest = render_compare_digest(
         result=facts(
             CompareFacts,
@@ -624,6 +659,7 @@ def test_compare_digest_names_its_difference_and_carries_the_identity_block(
             right_stat_vars=right_stat_vars,
             left_entities=left_entities,
             right_entities=right_entities,
+            same_stat_var_cell_count=same,
             left_resolved_unit="dcid:USDollar",
             right_resolved_unit="dcid:USDollar",
             left_facet_selections=(),

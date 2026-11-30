@@ -123,7 +123,7 @@ async def refuses_to_describe(*, tool: str, args: dict[str, Any], on_progress: A
     assert tool == "describe_frame", tool
     return {
         "outcome": "refusal",
-        "refusal": {"code": "publish_not_configured", "retry_mode": "do_not_retry"},
+        "refusal": {"code": "capability_unavailable", "retry_mode": "do_not_retry"},
     }
 
 
@@ -853,7 +853,7 @@ async def test_a_plan_whose_frames_cannot_be_described_hands_back_the_reason_not
     assert body["frames_not_chartable"] == [
         {"step": "aggregate", "reason": "this step's data view could not be prepared"}
     ]
-    assert "publish_not_configured" not in after_plan
+    assert "capability_unavailable" not in after_plan
 
 
 def test_an_ask_answered_in_part_hands_back_its_steps_and_the_part_not_computed() -> None:

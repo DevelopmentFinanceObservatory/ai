@@ -6,7 +6,9 @@ kind of value each returns, and the hash of the argument schema the row was
 written against. The MCP server stays the source of truth for the full
 schema; this table says how the compiler uses it.
 
-The pinned hash is a gate. When a server changes a tool's arguments, the live
+The pinned hash is a gate. It covers the schema's structure, as
+`compiler.surface.structural_schema` keeps it, so a wording change to a
+description moves no pin. When a server changes a tool's arguments, the live
 hash no longer matches, the compiler refuses to compile against that tool,
 and `tests/compiler/test_capabilities.py` fails until someone re-reads the
 schema and re-pins the row. That is the intended cost of a change to a tool
@@ -135,6 +137,9 @@ def _analysis(name: str) -> ToolId:
 
 _FRAME_IN = ToolInput(parameter="frame_ref", artifact=ArtifactKind.FRAME_REF)
 _FRAME_OUT = ToolOutput(extract=Extract.FRAME_REF_PAIR, artifact=ArtifactKind.FRAME_REF)
+# The nine analysis verbs declare one output schema (`analysis_mcp.result.VERB_OUTPUT_SCHEMA`),
+# so they share this one pin.
+_VERB_RESULT_HASH = "79762c6601690c61f1fec70adf20daa09ccbb4db0c372395567b825b595b253c"
 
 # The pins of `get_data` and of every verb returning a frame cover its `goal` parameter,
 # which orders the `Next:` line its digest ends with (`common.next_moves.next_line`).
@@ -146,7 +151,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
             ToolOutput(extract=Extract.SPEC_IDS_FROM_ENVELOPE, artifact=ArtifactKind.SPEC_ID),
         ),
         implementation_version="1",
-        input_schema_hash="a99df6575184216d19463a197c2a035b65152d870419884d304f5f03c10fa308",
+        input_schema_hash="4bef673312e37ca899d878ad31eecb71d92e93da6210e1176eb2abf076737707",
         # Above data-mcp's `Settings.upstream_read_timeout_s` (50 s), itself above
         # the apis service's 45 s search deadline, so a slow search returns the apis service's own
         # 503 or 504 as a typed refusal before this call times out.
@@ -156,7 +161,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         tool=_data("describe"),
         phase=Phase.DISCOVERY,
         implementation_version="1",
-        input_schema_hash="181e4b14d6e6af3b18d39786d8a8feeed51d6303473837b97d19d0316b778c1a",
+        input_schema_hash="7fb4385f87f51e1303e61cab922d1658d0f2c876a0cb1f178bd6b09bfe633d7d",
         call_timeout_s=30.0,
     ),
     # The harness's own read: `harness.graph`'s `seed` node resolves each seed's
@@ -168,7 +173,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         tool=_data("resolve_definition"),
         phase=Phase.DISCOVERY,
         implementation_version="1",
-        input_schema_hash="6c782e3000144c3e2e74b79d063016cb765b1d5965f5d7a0fb0964197fcbf389",
+        input_schema_hash="50517f3e3dd2ae19b2ea00cee80cc13de840d21b2dbbb3b27ab67c90404b2b0d",
         # Above data-mcp's resubmit budget
         # (`data_mcp.resolve_definition_tool.RESUBMIT_CALL_BUDGET_S`, 100 s), itself
         # above the apis service's 90 s deadline for a resubmit whose member walk reads a
@@ -184,9 +189,8 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
             ToolOutput(extract=Extract.FRAME_REF_FROM_MANIFEST, artifact=ArtifactKind.FRAME_REF),
         ),
         implementation_version="1",
-        # Pins the `place_types`, `without_party_totals` and `breakdown` parameters, and
-        # `scope.entities` taking a dcid only behind the `dcid:` marker.
-        input_schema_hash="b8d43d7dc3ea3560258f28f00f8395f305cc2e84f28b02c47bf012206deeba52",
+        # Pins the `place_types`, `without_party_totals` and `breakdown` parameters.
+        input_schema_hash="d8b8dd9059baef635de51d8fcf56737a47d7a5ea5e9488edd61ae62a423ca736",
         # A mint is not safely retryable (`data_mcp.get_data_tool._post_mint`).
         # The call timeout sits above data-mcp's `Settings.get_data_deadline_s`,
         # so get_data returns a result or a typed refusal before it fires.
@@ -200,8 +204,8 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         inputs=(_FRAME_IN,),
         outputs=(_FRAME_OUT,),
         implementation_version="1",
-        input_schema_hash="440bdb9f854f95ca06fe26e8affa230964010a524a71f12c84713d9732302494",
-        output_schema_hash="4e8b04a34d203f790f9195eb05fb57e4a30d5e51d9f533e9373a17047e01430f",
+        input_schema_hash="1d4a7d2969f417232b7fbf44f56527ace9c7db330ed8bd270ec58235119d01d0",
+        output_schema_hash=_VERB_RESULT_HASH,
     ),
     ToolCapability(
         tool=_analysis("growth"),
@@ -211,8 +215,8 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         outputs=(_FRAME_OUT,),
         implementation_version="1",
         # Pins the `change`, `rolling` and `anchor_key` parameters.
-        input_schema_hash="d5ab9c296552c2a9c9420585437b04cfcf8cf88d3b33e5daf78fab36610f0d07",
-        output_schema_hash="4e8b04a34d203f790f9195eb05fb57e4a30d5e51d9f533e9373a17047e01430f",
+        input_schema_hash="2983c1cb8f0d045193ea81621b3a2206a1cda0ac305e6ab18793488b18ab6218",
+        output_schema_hash=_VERB_RESULT_HASH,
     ),
     ToolCapability(
         tool=_analysis("compare"),
@@ -221,8 +225,8 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         inputs=(_FRAME_IN, ToolInput(parameter="right_frame_ref", artifact=ArtifactKind.FRAME_REF)),
         outputs=(_FRAME_OUT,),
         implementation_version="1",
-        input_schema_hash="287782d0417ec82d5a308e70484605f1a641254c673e652050a4aa43424f392c",
-        output_schema_hash="4e8b04a34d203f790f9195eb05fb57e4a30d5e51d9f533e9373a17047e01430f",
+        input_schema_hash="5095e5ff524bbfba3f86a7b26e9081aa06667b4568e102b6cd2f52a2c053cbfa",
+        output_schema_hash=_VERB_RESULT_HASH,
     ),
     ToolCapability(
         tool=_analysis("rank"),
@@ -232,8 +236,8 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         outputs=(_FRAME_OUT,),
         implementation_version="1",
         # Pins the `per_period`, `limit`, `rolling` and `anchor_key` parameters.
-        input_schema_hash="ba9c6f162f92fd1adaa8dbf7eeb692642c8e51801e893cfd6026ed9116619b6b",
-        output_schema_hash="4e8b04a34d203f790f9195eb05fb57e4a30d5e51d9f533e9373a17047e01430f",
+        input_schema_hash="cef47a13f50f575a68f2faf2bdcf6ad671f65df74facd6cb465bdc13eede9875",
+        output_schema_hash=_VERB_RESULT_HASH,
     ),
     ToolCapability(
         tool=_analysis("share_of"),
@@ -246,8 +250,8 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         outputs=(_FRAME_OUT,),
         implementation_version="1",
         # Pins the `numerator_by`/`denominator_by` parameters.
-        input_schema_hash="021a350f7aca2e795095952bd927b3e6a11f2fecd9a4747c22e8384379cc6241",
-        output_schema_hash="4e8b04a34d203f790f9195eb05fb57e4a30d5e51d9f533e9373a17047e01430f",
+        input_schema_hash="5b1578287ac82e536371c6007b724e606268cffaf06ec7deba774014089c60b7",
+        output_schema_hash=_VERB_RESULT_HASH,
     ),
     ToolCapability(
         tool=_analysis("quotient_of"),
@@ -259,8 +263,8 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         ),
         outputs=(_FRAME_OUT,),
         implementation_version="1",
-        input_schema_hash="d471c939766013f999aeb89802e753a7ef05929e8ccca7b6b5857ded7d50a014",
-        output_schema_hash="4e8b04a34d203f790f9195eb05fb57e4a30d5e51d9f533e9373a17047e01430f",
+        input_schema_hash="344e7a61ba37d930ff70b8244cdab2bdf37553074fa53836e31c362cb0b0afd8",
+        output_schema_hash=_VERB_RESULT_HASH,
     ),
     ToolCapability(
         tool=_analysis("join"),
@@ -269,8 +273,8 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         inputs=(_FRAME_IN, ToolInput(parameter="right_frame_ref", artifact=ArtifactKind.FRAME_REF)),
         outputs=(_FRAME_OUT,),
         implementation_version="1",
-        input_schema_hash="89d4c99d5eccde6cf7874442489826fcfd4123bd5fe1b82290505e70cc0e7caa",
-        output_schema_hash="4e8b04a34d203f790f9195eb05fb57e4a30d5e51d9f533e9373a17047e01430f",
+        input_schema_hash="cc3d1e88599134302d5e3d68e4ee1f2b870a907a03542a233512034057be66cd",
+        output_schema_hash=_VERB_RESULT_HASH,
     ),
     ToolCapability(
         tool=_analysis("filter"),
@@ -281,8 +285,8 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         implementation_version="1",
         # Pins the `place_level` predicate, the 21-character period operand, a
         # threshold's `rolling`, and the `rolling` and `anchor_key` parameters.
-        input_schema_hash="06bb62221baf22bfad34ca1d3a102b98a526f95a50bce263a2e11c687bc66f5a",
-        output_schema_hash="4e8b04a34d203f790f9195eb05fb57e4a30d5e51d9f533e9373a17047e01430f",
+        input_schema_hash="187361fc3987614b97a03f5e55b2a142401a657370365347f5a5a0371b2b3b80",
+        output_schema_hash=_VERB_RESULT_HASH,
         empty_is_an_answer=True,
     ),
     ToolCapability(
@@ -292,8 +296,8 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         inputs=(_FRAME_IN, ToolInput(parameter="right_frame_ref", artifact=ArtifactKind.FRAME_REF)),
         outputs=(_FRAME_OUT,),
         implementation_version="1",
-        input_schema_hash="8d3eaa29a4d29071ab7d67f404c43f94563946f1b891205e4553104f4c9292a3",
-        output_schema_hash="4e8b04a34d203f790f9195eb05fb57e4a30d5e51d9f533e9373a17047e01430f",
+        input_schema_hash="6a966c4eeaf6587729cf2f0752a05cb891293eb9c58cb3570cf646b233fab5ab",
+        output_schema_hash=_VERB_RESULT_HASH,
     ),
     # Finds the latest period a workflow's rolling steps follow. It implements no
     # operation and returns no frame. It takes every root frame at once, in `roots`,
@@ -302,8 +306,8 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         tool=_analysis("resolve_anchor"),
         phase=Phase.WORKFLOW,
         implementation_version="1",
-        input_schema_hash="c14986c3b4357c6470a693203942d9bd387a905251a5d2a2cb2878a5a4cd4ec5",
-        output_schema_hash="8869a613e4373434d7b1024eede77d1dc6dc57968b2a71690e618ca59794358c",
+        input_schema_hash="b224fd1e21eb002766ab8824e3137838d407b14417dc4183bdb3ed2508bb2339",
+        output_schema_hash="ffdf1f6391fc47ddc06800966ce926284776edee051f9744de1fdbc42578ab18",
     ),
 )
 

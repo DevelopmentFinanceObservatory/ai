@@ -147,14 +147,6 @@ class Bounded[T]:
         """Whether `shown` holds the whole list."""
         return len(self.shown) == self.count
 
-    def same_entries(self, other: Bounded[T]) -> bool:
-        """Whether this list and `other` hold the same entries in the same order. Two
-        lists are the same only when both are whole: the rule states nothing of what
-        a cut list leaves out, so a cut list reads as differing from every other,
-        whatever it shows. `==` compares how two lists are stated, not what they
-        hold."""
-        return self.complete and other.complete and self.shown == other.shown
-
 
 def _none[T]() -> Bounded[T]:
     """The list a result does not state: no entries."""
@@ -444,9 +436,13 @@ class PeriodComparison(_Facts):
 
 
 class CompareFacts(_BoundedFacts):
+    """`same_stat_var_cell_count` is how many compared periods pair one StatVar with
+    itself (`stat_var_pairing`), `None` from a dfo-apis that does not state it."""
+
     stat_var: str
     left_stat_vars: Bounded[str]
     right_stat_vars: Bounded[str]
+    same_stat_var_cell_count: int | None = Field(default=None, ge=0)
     left_entities: dict[str, str]
     right_entities: dict[str, str]
     left_resolved_unit: Unit = None
@@ -474,9 +470,17 @@ class PeriodLeftOut(_Facts):
 
 
 class SumOfFacts(_BoundedFacts):
+    """`same_stat_var_cell_count` is how many summed periods pair one StatVar with
+    itself (`stat_var_pairing`), and `left_entities` and `right_entities` the entity
+    columns each side was narrowed to, as `CompareFacts` states them. A dfo-apis that
+    does not state them gives `None` and no entities."""
+
     stat_var: str
     left_stat_vars: Bounded[str]
     right_stat_vars: Bounded[str]
+    same_stat_var_cell_count: int | None = Field(default=None, ge=0)
+    left_entities: dict[str, str] = Field(default_factory=dict)
+    right_entities: dict[str, str] = Field(default_factory=dict)
     unit: Unit = None
     warnings: tuple[str, ...] = ()
     left_periods: Bounded[str]
@@ -527,7 +531,8 @@ class PairedFacts(_BoundedFacts):
     `member_count` counts every paired member, those sharing no period included. Each
     list of what the result leaves out holds its first `named_cap` entries beside its
     count. `left_entities` and `right_entities` are the entity columns each side was
-    narrowed to, as `CompareFacts` states them.
+    narrowed to, and `same_stat_var_cell_count` how many cells pair one StatVar with
+    itself, as `CompareFacts` states them.
 
     dfo-apis refuses a pairing in which no member shares a period
     (`ComparisonPeriodsDisjointError`), so a result holds at least one cell and
@@ -539,6 +544,7 @@ class PairedFacts(_BoundedFacts):
     data_side: Literal["left", "right"]
     left_stat_vars: Bounded[str]
     right_stat_vars: Bounded[str]
+    same_stat_var_cell_count: int | None = Field(default=None, ge=0)
     left_entities: dict[str, str]
     right_entities: dict[str, str]
     unit: Unit = None
@@ -750,6 +756,51 @@ def _check_bounded(facts: _BoundedFacts) -> None:
         raise ValueError("period_comparison_count is not the count of intersected_periods")
     if isinstance(facts, SumOfFacts):
         _check_sum_of(facts)
+    if isinstance(facts, CompareFacts | SumOfFacts | PairedFacts):
+        _check_stat_var_pairing(facts)
+
+
+type SidedFacts = CompareFacts | SumOfFacts | PairedFacts
+
+
+def cell_count(facts: SidedFacts) -> int:
+    """The cells of a `compare` or `sum_of` result, paired or not: its compared or
+    summed periods, or its (member, period) cells."""
+    if isinstance(facts, CompareFacts):
+        return facts.period_comparisons.count
+    if isinstance(facts, SumOfFacts):
+        return facts.period_sums.count
+    return facts.cells.count
+
+
+def stat_var_pairing(facts: SidedFacts) -> Literal["all", "none", "some"] | None:
+    """Whether every cell of `facts` pairs one StatVar with itself, none does, or some
+    do, read from the engine's `same_stat_var_cell_count` against `cell_count`. `None`
+    when the result does not state the count. A result of no cells pairs none."""
+    same = facts.same_stat_var_cell_count
+    if same is None:
+        return None
+    if same == 0:
+        return "none"
+    return "all" if same == cell_count(facts) else "some"
+
+
+def _check_stat_var_pairing(facts: SidedFacts) -> None:
+    """Refuse a `same_stat_var_cell_count` past the result's cells, and one that pairs
+    every cell with its own StatVar while the sides measure different numbers of
+    StatVars: the cells then hold the same StatVars on both sides."""
+    same, cells = facts.same_stat_var_cell_count, cell_count(facts)
+    if same is None:
+        return
+    if same > cells:
+        raise ValueError(f"same_stat_var_cell_count is {same}, more than the {cells} cell(s)")
+    if stat_var_pairing(facts) == "all" and (
+        facts.left_stat_vars.count != facts.right_stat_vars.count
+    ):
+        raise ValueError(
+            f"every cell pairs one StatVar with itself, and the sides measure "
+            f"{facts.left_stat_vars.count} and {facts.right_stat_vars.count} StatVars"
+        )
 
 
 def _check_sum_of(facts: SumOfFacts) -> None:

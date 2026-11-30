@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import os
 from pathlib import Path
 
 import httpx2
@@ -413,20 +414,31 @@ _IN_PROCESS_TWINS = {
 
 
 # Each registered tool's full definition as a caller lists it. A change to what a
-# caller reads, such as a new argument, updates it on purpose.
+# caller reads, such as a new argument or a reworded description, updates it on
+# purpose: `TOOL_SCHEMAS_UPDATE=1` rewrites it and fails, and the diff is reviewed.
 _TOOL_SCHEMAS = Path(__file__).resolve().parent / "fixtures" / "tool_schemas.json"
 
 
 async def test_registered_tool_definitions_match_the_snapshot() -> None:
     """Every tool the server registers is defined as `fixtures/tool_schemas.json`
     holds it: name, title, description, input and output schemas, annotations,
-    execution and meta. A change to the functions the tools take their signatures
-    from cannot change what a caller reads."""
+    execution and meta.
+
+    This snapshot is the one place a tool's model-facing text is reviewed. The
+    harness's capability pins (`compiler.capabilities`) hash only a schema's
+    structure, so a reworded description, docstring `Args:` line, title or
+    annotation moves no pin and shows here alone. A change to the functions the
+    tools take their signatures from cannot change what a caller reads unseen."""
     tools = await mcp.list_tools(run_middleware=False)
     registered = {
         tool.name: tool.to_mcp_tool().model_dump(mode="json", by_alias=True) for tool in tools
     }
 
+    if os.environ.get("TOOL_SCHEMAS_UPDATE") == "1":
+        written = json.dumps(registered, indent=2, sort_keys=True) + "\n"
+        if written != _TOOL_SCHEMAS.read_text():
+            _TOOL_SCHEMAS.write_text(written)
+            pytest.fail(f"rewrote {_TOOL_SCHEMAS.name}; review its diff and run again")
     assert registered == json.loads(_TOOL_SCHEMAS.read_text())
 
 

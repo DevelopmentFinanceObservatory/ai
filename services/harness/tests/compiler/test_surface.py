@@ -138,6 +138,100 @@ def test_a_schema_hash_sees_content_and_not_key_order() -> None:
     assert schema_hash({"a": 1}) != schema_hash({"a": 2})
 
 
+# Shaped like a schema pydantic derives for a tool: titles everywhere, a
+# description from a docstring `Args:` line, a nullable member as `anyOf`,
+# and a property whose own name is `description`.
+_TOOL_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "title": "rankArguments",
+    "description": "Rank the frame.",
+    "properties": {
+        "frame_ref": {"type": "string", "title": "Frame Ref", "description": "The frame."},
+        "order": {
+            "enum": ["asc", "desc"],
+            "type": "string",
+            "title": "Order",
+            "description": "Which end comes first.",
+            "default": "desc",
+        },
+        "limit": {
+            "anyOf": [
+                {"type": "integer", "minimum": 1, "description": "How many."},
+                {"type": "null"},
+            ],
+            "title": "Limit",
+            "examples": [5],
+        },
+        "keys": {"type": "array", "items": {"type": "string", "title": "Key"}},
+        "description": {"type": "string", "title": "Description"},
+    },
+    "required": ["frame_ref"],
+    "additionalProperties": False,
+    "$comment": "Derived from the op-spec.",
+}
+
+
+def _edit(change: Callable[[dict], object]) -> dict[str, object]:
+    edited = copy.deepcopy(_TOOL_SCHEMA)
+    change(edited)
+    return edited
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda s: s.update(description="Rank the frame by value."),
+        lambda s: s["properties"]["frame_ref"].update(description="The frame to rank."),
+        lambda s: s["properties"]["order"].update(title="Sort order"),
+        lambda s: s["properties"]["limit"]["anyOf"][0].update(description="At most this many."),
+        lambda s: s["properties"]["limit"].update(examples=[10]),
+        lambda s: s["properties"]["keys"]["items"].pop("title"),
+        lambda s: s.pop("$comment"),
+    ],
+    ids=["tool", "property", "title", "union-member", "examples", "items", "comment"],
+)
+def test_a_wording_change_leaves_the_schema_hash_alone(change: Callable[[dict], object]) -> None:
+    assert schema_hash(_edit(change)) == schema_hash(_TOOL_SCHEMA)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda s: s["properties"].update(frame=s["properties"].pop("frame_ref")),
+        lambda s: s["properties"]["description"].update(type="integer"),
+        lambda s: s["properties"]["frame_ref"].update(type="object"),
+        lambda s: s.update(required=["frame_ref", "order"]),
+        lambda s: s["properties"]["order"].update(enum=["asc", "desc", "none"]),
+        lambda s: s["properties"]["order"].update(default="asc"),
+        lambda s: s["properties"]["limit"]["anyOf"][0].update(minimum=0),
+        lambda s: s["properties"]["keys"]["items"].update(type="integer"),
+        lambda s: s.update(additionalProperties=True),
+    ],
+    ids=[
+        "rename",
+        "a-property-named-description",
+        "type",
+        "required",
+        "enum",
+        "default",
+        "union-member-bound",
+        "items-type",
+        "additional-properties",
+    ],
+)
+def test_a_structural_change_moves_the_schema_hash(change: Callable[[dict], object]) -> None:
+    assert schema_hash(_edit(change)) != schema_hash(_TOOL_SCHEMA)
+
+
+def test_input_and_output_hashes_drop_the_same_prose() -> None:
+    reworded = _edit(lambda s: s["properties"]["frame_ref"].update(description="Reworded."))
+    served = ToolSchema(server="s", name="t", parameters=_TOOL_SCHEMA, output_schema=_TOOL_SCHEMA)
+    edited = ToolSchema(server="s", name="t", parameters=reworded, output_schema=reworded)
+
+    assert edited.input_schema_hash == served.input_schema_hash
+    assert edited.output_schema_hash == served.output_schema_hash
+
+
 def test_a_tool_schema_hashes_its_own_parameters() -> None:
     schema = ToolSchema(server="s", name="t", parameters={"type": "object"})
 

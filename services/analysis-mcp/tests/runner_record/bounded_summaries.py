@@ -6,7 +6,9 @@ dfo-apis' analysis runner makes; the case's summary is that call's
 `VerbCall.summary`, the `summary` of the analysis door's 200 body. Every case holds
 more than `LIST_CAP` entries in each list its verb's digest caps, so a summary
 holds what a full body states and the digest shows a head of it. The fixture
-records the checkout's revision under `recorded_with`.
+records the checkout's revision under `recorded_with`. `test_bounded_summaries.py`
+runs each case through the engine analysis-mcp pins as well (`CASES`, `call`), for
+the bounded summary it states today.
 
     uv run python bounded_summaries.py <fixtures/bounded_summaries.json> <revision>
 """
@@ -19,7 +21,13 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from dfo_analysis_engine.calls import admit, build_op_spec, call_verb, derive_frame_content_version
+from dfo_analysis_engine.calls import (
+    VerbCall,
+    admit,
+    build_op_spec,
+    call_verb,
+    derive_frame_content_version,
+)
 from dfo_frame_grammar import Frame
 
 RECORDED_WITH = "recorded_with"
@@ -317,7 +325,7 @@ def _join() -> tuple[dict[str, Frame], dict[str, Any]]:
     return {"frame_ref": left, "right_frame_ref": right}, {"join_keys": ["reporter"]}
 
 
-_CASES: Mapping[str, tuple[str, Callable[[], tuple[dict[str, Frame], dict[str, Any]]]]] = {
+CASES: Mapping[str, tuple[str, Callable[[], tuple[dict[str, Frame], dict[str, Any]]]]] = {
     "aggregate_by_reporter": ("aggregate", _aggregate_by_reporter),
     "aggregate_by_year": ("aggregate", _aggregate_by_year),
     "growth": ("growth", _growth),
@@ -344,22 +352,23 @@ def _root_ref(index: int, frame: Frame) -> dict[str, str]:
     return {"spec_id": f"spec_{index:032x}", "content_version": derive_frame_content_version(frame)}
 
 
-def summary(verb: str, frames: Mapping[str, Frame], parameters: Mapping[str, Any]) -> object:
-    """The summary `call_verb` states for `verb` over `frames`, by slot."""
+def call(verb: str, frames: Mapping[str, Frame], parameters: Mapping[str, Any]) -> VerbCall:
+    """The `call_verb` call of `verb` over `frames`, by slot, each frame admitted as a
+    root of its own."""
     refs = {slot: _root_ref(index + 1, frame) for index, (slot, frame) in enumerate(frames.items())}
     inputs = {
         slot: admit(frame, content_version=refs[slot]["content_version"])
         for slot, frame in frames.items()
     }
     op_spec = build_op_spec({**parameters, **refs, "verb": verb})
-    return call_verb(op_spec, inputs).summary
+    return call_verb(op_spec, inputs)
 
 
 def main(fixture_path: str, revision: str) -> None:
     summaries: dict[str, object] = {RECORDED_WITH: {"dfo_apis": revision}}
-    for name, (verb, case) in _CASES.items():
+    for name, (verb, case) in CASES.items():
         frames, parameters = case()
-        summaries[name] = summary(verb, frames, parameters)
+        summaries[name] = call(verb, frames, parameters).summary
     Path(fixture_path).write_text(json.dumps(summaries, indent=2, sort_keys=True) + "\n")
 
 

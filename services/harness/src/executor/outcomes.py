@@ -22,6 +22,7 @@ from planner.workflow import ToolId
 from pydantic import Field, JsonValue, TypeAdapter
 
 from executor.classify import (
+    OPERATOR_GATED_CODES,
     Disposition,
     ExecutorCode,
     ToolFailure,
@@ -447,7 +448,8 @@ def stop_cause(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> Sto
 
     A method choice and a source to discover again are the data's, which a
     plan settles with the user. A stop carrying a tool's refusal is transient
-    when the tool says waiting helps (`classify_refusal`), the harness's when
+    when the tool says waiting helps (`classify_refusal`) or when only an
+    operator's step clears it (`OPERATOR_GATED_CODES`), the harness's when
     the code says the harness wrote the call wrong or a server failed of
     itself (`is_harness_fault`), and the data's otherwise. A transport stop
     is transient when a later attempt can get past it (`Refused.retryable`)
@@ -461,7 +463,7 @@ def stop_cause(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> Sto
         if permanent_transport_stop(outcome):
             return StopCause.HARNESS
         return STOP_CAUSES[outcome.refusal]
-    if classify_refusal(failure) is Disposition.RETRY_LATER:
+    if failure.code in OPERATOR_GATED_CODES or classify_refusal(failure) is Disposition.RETRY_LATER:
         return StopCause.TRANSIENT
     if is_harness_fault(failure):
         return StopCause.HARNESS
