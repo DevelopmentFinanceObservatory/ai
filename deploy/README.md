@@ -110,6 +110,26 @@ and the Environment has one writer.
 
 A stored recipe replays only at `schema_version` 2. Live refresh of a card on an older recipe answers 503 `recipe_not_migrated`, or 422 `recipe_frozen` when dfo-apis' `normalise-recipes --accept` marked the row `frozen`, and that card keeps its frame. The order of the release, the dfo-apis release that writes version 2, and its sweep is in dfo-apis's `deploy/README.md`.
 
+## Live references apis cannot refresh
+
+A saved card or a live share refreshes from the recipe apis holds for the derived (`ops_`) frame it draws on. This image cannot store a recipe apis lacks. The last image that ships `services/harness/src/harness/recipe_backfill.py` can, with `python -m harness.recipe_backfill --publish-unserved`, and its `deploy/README.md` gives that job's settings, refusals and report. A card whose frame apis serves without a recipe answers 422 `recipe_missing` on every refresh once this image serves, so the gate below runs against each environment's apis and materialisation bucket.
+
+dfo-apis' `list-frame-references` maintenance task reads every frame pair a card's head revision or a live share's latest slot draws on, and writes one JSON line per reference with its `disposition`, then a totals line. It exits 0 once every reference is `served` or in a disposition named by its `--accept`.
+
+| `disposition`       | Meaning                                                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `served`            | apis serves the artifact and holds a recipe a replay accepts                                                                                    |
+| `recipe_missing`    | apis serves the artifact and holds no recipe for the pair                                                                                       |
+| `recipe_unmigrated` | apis holds a recipe its `normalise-recipes` migration has not made replayable                                                                   |
+| `recipe_frozen`     | apis will not replay the recipe: a root is marked `rendering_shared`, or the row's owner accepted it as `frozen`; the card keeps its last frame |
+| `artifact_missing`  | apis serves no artifact for the pair                                                                                                            |
+| `artifact_expired`  | the pair's stored frame aged out of apis' working tier; a refresh of the card restores it from its recipe                                       |
+
+1. Before this image deploys to an environment, run `list-frame-references --accept recipe_unmigrated --accept artifact_expired` there, run `--publish-unserved` on its file with the last image that ships the job, and repeat until the task exits 0 with no reference `recipe_missing`. When that image has never served the environment, deploy it there first.
+1. After dfo-apis' migration sweep, `list-frame-references --accept artifact_expired` exits 0.
+
+Neither step exits 0 while a reference is `recipe_frozen` or `artifact_missing`. Add `--accept recipe_frozen` and `--accept artifact_missing` once the owner of those references has settled them, as dfo-apis' runbook does.
+
 ## GCP prerequisites (infra)
 
 Before the first real deploy, infra needs to set up, per environment:
