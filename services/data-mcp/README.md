@@ -230,7 +230,7 @@ A failed read raises a resource error written as `<code>: <prose>`, with the cod
 
 `data_mcp.skills_extension.SkillsExtension` implements the Skills over MCP extension (SEP-2640, `io.modelcontextprotocol/skills`) with two methods.
 
-- `skills/list`: returns the advertised skills `resources/list` names, as SEP-2640 entries, from one read of `GET /api/skills` and one read of `GET /api/skills/{skill_id}` per advertised skill, made concurrently.
+- `skills/list`: returns the advertised skills `resources/list` names, as SEP-2640 entries, from one read of `GET /api/skills` and one read of `GET /api/skills/{skill_id}` per advertised skill, made eight at a time. A skill whose door refuses is left out of the list and warned of once per skill id and code in the process.
 - `skills/get`: takes `{"uri": "skill://{skill_id}/SKILL.md"}` and returns that skill's entry under `skill`. It serves any skill by id.
 
 Each entry's `frontmatter`, on both methods and in the `get_skill` tool's structured content, is the skill's `SKILL.md` front matter parsed as FastMCP's `Client.read_skill` parses it, so `version: 1.10` reads the number `1.1` and `dfo-advertised: true` the boolean `true`, where the Skills API serves the strings `"1.10"` and `"true"`. `read_skill` refuses a skill whose entry front matter differs from its own parse of the file.

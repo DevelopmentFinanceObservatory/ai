@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import logging
 import re
+from copy import deepcopy
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Self
 
 import httpx2
@@ -245,6 +247,19 @@ def skill_entry(skill: Skill) -> dict[str, Any]:
 _warned_unparsable_skills: set[str] = set()
 
 
+@lru_cache(maxsize=256)
+def _parse_skill_md(content_text: str) -> tuple[dict[str, Any] | None, str]:
+    """FastMCP's parse of one `SKILL.md`: its front matter, or `None` and the error.
+
+    FastMCP logs at INFO for each non-string `metadata` value on every parse, so
+    the parse is cached by file content, which fixes it once per skill version.
+    """
+    try:
+        return AuthoredSkill.from_files({SKILL_MAIN_FILE: content_text}).frontmatter.root, ""
+    except ValueError as exc:
+        return None, str(exc)
+
+
 def skill_md_frontmatter(skill: Skill) -> dict[str, Any]:
     """The front matter of `skill`'s `SKILL.md`, parsed as FastMCP's `Client.read_skill`
     parses the file it downloads.
@@ -256,19 +271,19 @@ def skill_md_frontmatter(skill: Skill) -> dict[str, Any]:
     the Skills API's front matter, since no client can read that skill whole either
     way; the first such read of each skill id in the process warns.
     """
-    try:
-        return AuthoredSkill.from_files({SKILL_MAIN_FILE: skill.content_text}).frontmatter.root
-    except ValueError as exc:
-        if skill.id not in _warned_unparsable_skills:
-            _warned_unparsable_skills.add(skill.id)
-            logger.warning(
-                "skill entry: %s has a %s FastMCP cannot parse, so its entry carries the "
-                "Skills API's front matter: %s",
-                skill.id,
-                SKILL_MAIN_FILE,
-                exc,
-            )
-        return skill.frontmatter
+    parsed, error = _parse_skill_md(skill.content_text)
+    if parsed is not None:
+        return deepcopy(parsed)
+    if skill.id not in _warned_unparsable_skills:
+        _warned_unparsable_skills.add(skill.id)
+        logger.warning(
+            "skill entry: %s has a %s FastMCP cannot parse, so its entry carries the "
+            "Skills API's front matter: %s",
+            skill.id,
+            SKILL_MAIN_FILE,
+            error,
+        )
+    return skill.frontmatter
 
 
 def check_skill_id(skill_id: str) -> ToolRefusal | None:

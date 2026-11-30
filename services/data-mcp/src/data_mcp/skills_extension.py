@@ -46,6 +46,7 @@ handler as that server needs.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable, Sequence
 from typing import Any, NoReturn, override
 
@@ -68,12 +69,20 @@ from data_mcp.skills_client import (
 from data_mcp.skills_resources import parse_skill_uri, refusal_prose
 from data_mcp.tool_errors import ToolErrorCode
 
+logger = logging.getLogger(__name__)
+
 SKILLS_EXTENSION_ID = "io.modelcontextprotocol/skills"
 SKILLS_LIST_METHOD = "skills/list"
 SKILLS_GET_METHOD = "skills/get"
 
 # Refusals the caller caused by what it sent, which SEP-2640 answers `-32602`.
 _INVALID_PARAMS_CODES = frozenset({ToolErrorCode.REQUEST_INVALID, ToolErrorCode.SKILL_NOT_FOUND})
+
+# How many skill doors `skills/list` reads at once.
+_DOOR_READS_AT_ONCE = 8
+
+# The (skill id, refusal code) pairs `skills/list` has warned of in this process.
+_warned_door_refusals: set[tuple[str, str]] = set()
 
 type HandlerGuard = Callable[[str, ExtensionRequestHandler], ExtensionRequestHandler]
 
@@ -123,22 +132,47 @@ async def _skills_list(
     try:
         catalogue = await fetch_skill_list()
     except SkillReadRefused as refused:
-        _fail(refused, skill_id="")
-    listed = await asyncio.gather(
-        *(_listed_skill(skill.id) for skill in advertised_skills(catalogue.value))
+        _fail(refused, skill_id="", caller_fault=False)
+    door_slots = asyncio.Semaphore(_DOOR_READS_AT_ONCE)
+    outcomes = await asyncio.gather(
+        *(_listed_skill(skill.id, door_slots) for skill in advertised_skills(catalogue.value)),
+        return_exceptions=True,
     )
+    # `gather` returns only after every door read has finished, so a failure
+    # that is not a refusal leaves no read running.
+    listed: list[Cacheable[Skill]] = []
+    for outcome in outcomes:
+        if isinstance(outcome, BaseException):
+            raise outcome
+        if outcome is not None:
+            listed.append(outcome)
     return _complete(
         min([catalogue.max_age_s, *(skill.max_age_s for skill in listed)]),
         skills=[skill_entry(skill.value) for skill in listed],
     )
 
 
-async def _listed_skill(skill_id: str) -> Cacheable[Skill]:
-    """An advertised skill's door, whose every refusal is a server fault on `skills/list`."""
-    try:
-        return await fetch_skill(skill_id)
-    except SkillReadRefused as refused:
-        _fail(refused, skill_id=skill_id, caller_fault=False)
+async def _listed_skill(skill_id: str, door_slots: asyncio.Semaphore) -> Cacheable[Skill] | None:
+    """An advertised skill's door, or `None` when it refuses.
+
+    A skill whose door refuses is left out of the listing, so one broken skill
+    does not hide the rest. The first refusal of each (skill id, code) in the
+    process warns.
+    """
+    async with door_slots:
+        try:
+            return await fetch_skill(skill_id)
+        except SkillReadRefused as refused:
+            code = str(refused.refusal.code)
+            if (skill_id, code) not in _warned_door_refusals:
+                _warned_door_refusals.add((skill_id, code))
+                logger.warning(
+                    "skills/list: the door of advertised skill %s refused with %s, "
+                    "so the skill is left out",
+                    skill_id,
+                    code,
+                )
+            return None
 
 
 async def _skills_get(

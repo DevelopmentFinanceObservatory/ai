@@ -113,6 +113,17 @@ def _skill_md_of(entry: dict[str, Any]) -> str:
     return f"---\n{lines}---\n\n# {entry['id']}\n"
 
 
+def _served_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """The skill door's body for a catalogue entry, its manifest built from the `SKILL.md` it serves."""
+    text = _skill_md_of(entry)
+    others = [file for file in entry["resources"] if file["path"] != "SKILL.md"]
+    return {
+        **entry,
+        "content_text": text,
+        "resources": [_manifest_entry("SKILL.md", text), *others],
+    }
+
+
 def file_body(path: str, text: str) -> dict[str, Any]:
     """`GET /api/skills/{skill_id}/resources/{path}` as the Skills API serves it."""
     return {"skill_id": SKILL_ID, **_manifest_entry(path, text), "content_text": text}
@@ -139,10 +150,7 @@ def serving_skill(
     bodies = {
         "/api/skills/healthz": {"status": "ok"},
         "/api/skills": {"skills": listed, "warnings": []},
-        **{
-            f"/api/skills/{entry['id']}": {**entry, "content_text": _skill_md_of(entry)}
-            for entry in listed
-        },
+        **{f"/api/skills/{entry['id']}": _served_entry(entry) for entry in listed},
         prefix: skill_body(content_text=content_text, references=references),
         **{f"{prefix}/resources/{path}": file_body(path, text) for path, text in files.items()},
     }
