@@ -158,20 +158,23 @@ def _key_text(
 
 # How a flow party role's pooled parties are named in a sum's private-party line, one and
 # several: its members, its private members, its whole totals and its private whole totals.
-# A pool of members beside whole totals names the totals `whole total` on every role.
-_MEMBER_NOUNS: dict[str, tuple[str, str]] = {"financingProvider": ("provider", "providers")}
+# A pool of members beside whole totals names the totals `whole total` on every role. The
+# origin-axis roles share their nouns: CRS's `financingProvider` and IATI's
+# `financingExtender`, the agency that extends the funds.
+_ORIGIN_ROLES = ("financingProvider", "financingExtender")
+_MEMBER_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(_ORIGIN_ROLES, ("provider", "providers"))
 _OTHER_MEMBER_NOUNS = ("party", "parties")
-_PRIVATE_MEMBER_NOUNS: dict[str, tuple[str, str]] = {
-    "financingProvider": ("private donor", "private donors")
-}
+_PRIVATE_MEMBER_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(
+    _ORIGIN_ROLES, ("private donor", "private donors")
+)
 _OTHER_PRIVATE_MEMBER_NOUNS = ("private party", "private parties")
-_WHOLE_TOTAL_NOUNS: dict[str, tuple[str, str]] = {
-    "financingProvider": ("whole total of providers", "whole totals of providers")
-}
+_WHOLE_TOTAL_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(
+    _ORIGIN_ROLES, ("whole total of providers", "whole totals of providers")
+)
 _WHOLE_TOTALS = ("whole total", "whole totals")
-_PRIVATE_TOTAL_NOUNS: dict[str, tuple[str, str]] = {
-    "financingProvider": ("total of private donors", "totals of private donors")
-}
+_PRIVATE_TOTAL_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(
+    _ORIGIN_ROLES, ("total of private donors", "totals of private donors")
+)
 _OTHER_PRIVATE_TOTAL_NOUNS = ("private total", "private totals")
 
 

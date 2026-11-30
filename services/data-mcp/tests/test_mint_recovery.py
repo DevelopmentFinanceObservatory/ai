@@ -68,6 +68,8 @@ class _Versions:
 # What `get_data(place_types=True)` sent for a spec naming a flow axis before it asked for
 # kinds.
 _FLOW_TYPES = ("financingProvider_type", "financingRecipient_type")
+# An IATI mint's: its origin side is the extending agency.
+_IATI_TYPES = ("financingExtender_type", "financingRecipient_type")
 
 
 def _typed(content_version: str, columns: tuple[str, ...] = ("observationAbout_type",)) -> FrameRef:
@@ -174,6 +176,11 @@ async def _holding(
             _DEFAULT_OPTIONS | {"columns": [*_FLOW_TYPES, *KIND_COLUMNS]},
         ),
         (
+            _typed(_OLDER, _IATI_TYPES + KIND_COLUMNS),
+            _OLDER,
+            _DEFAULT_OPTIONS | {"columns": [*_IATI_TYPES, *KIND_COLUMNS]},
+        ),
+        (
             _typed(_OLDER, ("financingProvider_type", "party_kind")),
             _OLDER,
             _DEFAULT_OPTIONS | {"columns": ["financingProvider_type", "party_kind"]},
@@ -241,6 +248,7 @@ async def _holding(
         "flow-party-kind-without-class-and-whole",
         "flow-party-kinds-under-the-earlier-token",
         "flow-party-types-and-kinds",
+        "iati-extender-and-recipient-types-and-kinds",
         "the-one-flow-party-type-a-table-serves-and-the-kind-without-class-and-whole",
         "flow-party-kinds-of-a-cut-version-before-its-pair-named-the-cut",
         "flow-party-kinds-of-a-sum-of-a-cut-version-before-its-pair-named-the-cut",

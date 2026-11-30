@@ -179,9 +179,12 @@ TYPE_COLUMN_SELECTIONS: tuple[tuple[str, ...], ...] = tuple(
 # The qualified type tokens are necessary because the door does not expand a bare `type` token. Keep
 # the two kinds of enrichment together so a country filter can distinguish countries from
 # organisations without losing the party-kind proof that excludes published group totals from
-# later sums and ranks.
+# later sums and ranks. The type columns are the DAC and IDS flow tables' sides
+# (`FLOW_ROLE_COLUMNS`), the tables whose roots were recorded with no columns: a root minted
+# since records the columns apis resolved its enrichment to, an IATI root's
+# `financingExtender_type` among them.
 FLOW_ENRICHMENT_COLUMNS: tuple[str, ...] = (
-    *sorted(type_column(role) for role in PARTY_ROLES),
+    *sorted(type_column(role) for role in FLOW_ROLE_COLUMNS.values()),
     *KIND_COLUMNS,
 )
 

@@ -2464,8 +2464,13 @@ def test_a_partys_class_and_whole_cells_pass_through_and_an_empty_class_reads_un
 
 @pytest.mark.parametrize(
     "identity",
-    [{"entities": {"origin": ["country/FRA"]}}, {"entities": {"recipient": ["country/KEN"]}}, None],
-    ids=["flow", "place", "unheld"],
+    [
+        {"entities": {"origin": ["country/FRA"]}},
+        {"entities": {"financingExtender": ["country/GBR"]}},
+        {"entities": {"recipient": ["country/KEN"]}},
+        None,
+    ],
+    ids=["flow", "iati-extender", "place", "unheld"],
 )
 @pytest.mark.parametrize(
     "recorded",
@@ -2481,7 +2486,9 @@ def test_a_replayed_selection_asks_a_flow_root_for_kinds(
 
     replayed = frame_materialisation.replayed_mint_options(options, identity=identity)
 
-    flow_root = identity is not None and "origin" in identity["entities"]
+    flow_root = identity is not None and bool(
+        identity["entities"].keys() & {"origin", "financingExtender"}
+    )
     expected = [column for column in recorded if column not in {"kind", *KIND_COLUMNS}]
     if flow_root:
         expected.extend(
