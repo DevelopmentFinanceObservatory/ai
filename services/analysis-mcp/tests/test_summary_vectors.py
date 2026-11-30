@@ -4,8 +4,6 @@ Each vector gives a full summary, as dfo-apis' engine states it, and its bounded
 The pinned rule (`bound_summary`) reproduces the bounded form, and analysis-mcp reads
 both into one `VerbSummary` and renders one digest, `digest_cells` and `verb_result()`,
 so a full summary from an older dfo-apis and a bounded one from a newer read alike.
-`fixtures/summary_vector_digests.json` holds what each renders to; run with
-`VECTOR_DIGESTS_UPDATE=1` to write it again.
 
 A vector's `full` summary may hold `$expand` objects in place of long values, built
 as spec-kit's own test of the rule builds them (`expand`): `share-of-keyed-review`
@@ -15,10 +13,7 @@ states its 219,140 shares as their formula.
 from __future__ import annotations
 
 import datetime as dt
-import json
-import os
 from collections.abc import Callable, Mapping
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -26,8 +21,6 @@ from analysis_mcp.digest import DETAIL_OMITTED_LINE, digest_cells, render_summar
 from analysis_mcp.summary import LIST_CAP, VerbSummary
 from dfo_client_contract import rule
 from dfo_client_contract.analysis_summary import DETAIL_OMITTED_MEMBER, bound_summary
-
-DIGESTS_PATH = Path(__file__).resolve().parent / "fixtures" / "summary_vector_digests.json"
 
 
 def _days(start: str, count: int) -> list[str]:
@@ -103,15 +96,6 @@ def test_each_vector_has_its_own_name() -> None:
     assert len(set(_IDS)) == len(_IDS)
 
 
-def test_the_digests_cover_every_vector(fulls: dict[str, dict[str, Any]]) -> None:
-    if os.environ.get("VECTOR_DIGESTS_UPDATE") == "1":
-        digests = {
-            vector["name"]: _rendered(VerbSummary.parse(vector["bounded"])) for vector in _VECTORS
-        }
-        DIGESTS_PATH.write_text(json.dumps(digests, indent=2, sort_keys=True) + "\n")
-    assert set(json.loads(DIGESTS_PATH.read_text())) == set(_IDS)
-
-
 @pytest.mark.parametrize("vector", _VECTORS, ids=_IDS)
 def test_the_pinned_rule_bounds_the_full_summary_to_the_vector(
     vector: dict[str, Any], fulls: dict[str, dict[str, Any]]
@@ -127,9 +111,7 @@ def test_a_vector_reads_and_renders_alike_full_and_bounded(
     full = VerbSummary.parse(fulls[vector["name"]])
 
     assert full == bounded
-    rendered = _rendered(bounded)
-    assert _rendered(full) == rendered
-    assert rendered == json.loads(DIGESTS_PATH.read_text())[vector["name"]]
+    assert _rendered(full) == _rendered(bounded)
 
 
 @pytest.mark.parametrize("vector", _VECTORS, ids=_IDS)
@@ -188,3 +170,49 @@ def test_a_header_lists_its_first_warnings_and_counts_them_all(name: str) -> Non
         f"  - {warning}" for warning in warnings[:LIST_CAP]
     ]
     assert f"  ... {len(warnings)} warnings in all" in digest
+
+
+_ODA = "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+_GNI = "dcid:Amount_EconomicActivity_GrossNationalIncome"
+_FRA = "financingProvider=country/FRA"
+_GBR = "financingProvider=country/GBR"
+_EACH = "each cell pairs one StatVar from each side"
+
+
+@pytest.mark.parametrize(
+    ("name", "label"),
+    [
+        (
+            "paired-compare-same-stat-vars",
+            f"difference in each of 25 StatVars (dcid:Sv00 and 24 more), {_FRA} minus {_GBR}, "
+            "member by member",
+        ),
+        (
+            "paired-compare-crossed-stat-vars",
+            f"2 StatVars (dcid:SvA and dcid:SvB) ({_FRA}) minus "
+            f"2 StatVars (dcid:SvA and dcid:SvB) ({_GBR}); {_EACH}, never the same one, "
+            "member by member",
+        ),
+        (
+            "paired-sum-of-some-stat-vars",
+            f"dcid:SvA ({_GBR}) plus 2 StatVars (dcid:SvA and dcid:SvB) ({_FRA}); "
+            f"{_EACH}, the same one in 4 of 6 cells, member by member",
+        ),
+        (
+            "compare-stat-var-changes",
+            f"2 StatVars ({_GNI} and {_ODA}) (reporter=dcid:R01) minus {_ODA} "
+            f"(reporter=dcid:R00); {_EACH}, the same one in 5 of 10 cells",
+        ),
+        ("sum-of-two-donors", f"sum of {_ODA}, {_GBR} plus {_FRA}"),
+    ],
+    ids=["all", "crossed", "some", "un-keyed some", "un-keyed sum of two donors"],
+)
+def test_a_two_sided_label_reads_the_engines_same_stat_var_cell_count(
+    name: str, label: str
+) -> None:
+    """A `compare` or `sum_of` label names the StatVars once when every cell pairs one
+    StatVar with itself, else each side's with its entities, joined by the verb's
+    operation, and how often each cell pairs the same StatVar, as the engine's
+    `same_stat_var_cell_count` states."""
+    digest = render_summary_digest(VerbSummary.parse(_BY_NAME[name]["bounded"]))
+    assert f": {label}\n" in digest

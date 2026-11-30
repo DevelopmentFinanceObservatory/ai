@@ -372,6 +372,18 @@ def test_only_an_unconfirmed_write_advises_looking_at_the_canvas() -> None:
     }
 
 
+def test_a_recipe_no_retry_settles_reads_neither_as_gone_data_nor_a_moments_wait() -> None:
+    """A frozen recipe refuses every replay of the same card, so asking again to
+    fetch the data afresh fails the same way. An unmigrated one waits on an
+    operator's run, which no moment's wait outlasts."""
+    waiting = RetryMode.RETRY_AFTER_DELAY
+
+    assert FAILURE_CLASS["recipe_frozen"] is FailureClass.CANNOT_CALCULATE
+    assert failure_sentence("recipe_not_migrated", waiting) != failure_sentence(
+        "service_unavailable", waiting
+    )
+
+
 def test_the_retry_mode_advises_where_the_text_does_not() -> None:
     unadvised = next(code for code, text in _TEXTS.items() if text.advice is None)
 
