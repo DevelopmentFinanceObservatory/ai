@@ -259,6 +259,26 @@ def _publish_size_refusal(exc: PlatformError, *, body_bytes: int, rows: int) -> 
     )
 
 
+def _publish_ceiling_fix(
+    exc: PlatformError, fix: str | Mapping[str, Any] | None
+) -> str | Mapping[str, Any] | None:
+    """`fix` with apis' publish ceiling added, for an `over_ceiling` refusal that names one.
+
+    The kind goes under `publish_ceiling_kind`, not `ceiling_kind`: the harness narrows a
+    request on `fix.ceiling_kind`, and a publish ceiling is the size of a frame already
+    built, which a retry of the same call does not change. Rendered advice, a string,
+    moves under `advice`.
+    """
+    if exc.code != "over_ceiling" or not exc.ceiling_kind:
+        return fix
+    merged: dict[str, Any] = {"advice": fix} if isinstance(fix, str) else dict(fix or {})
+    merged["publish_ceiling_kind"] = exc.ceiling_kind
+    for name in ("cap", "count"):
+        if (value := getattr(exc, name)) is not None:
+            merged[name] = value
+    return merged
+
+
 async def _gzipped_publish_body(published: PublishBody) -> bytes | Refusal:
     """The gzipped publish body, or the refusal for a body over the compressed ceiling.
 
@@ -1539,15 +1559,17 @@ class PlatformAssembler:
                     # the apis service's publish door and its ordinary presentation surface
                     # already share one code vocabulary (`request_invalid`,
                     # `service_unavailable`, ...), just the detail text is reworded.
-                    base = self._refusal(exc)
-                    if exc.code == "over_ceiling" and exc.ceiling_kind:
-                        # Carry the ceiling kind so the harness can classify the refusal.
-                        base = replace(base, fix={"ceiling_kind": exc.ceiling_kind})
-                    return _publish_size_refusal(
+                    refusal = _publish_size_refusal(
                         exc, body_bytes=len(published.data), rows=published.rows
-                    ) or replace(
-                        base, detail=f"Publishing this frame to the platform failed: {base.detail}"
                     )
+                    if refusal is None:
+                        base = self._refusal(exc)
+                        refusal = replace(
+                            base,
+                            detail=f"Publishing this frame to the platform failed: {base.detail}",
+                            fix=_publish_ceiling_fix(exc, base.fix),
+                        )
+                    return refusal
                 logger.warning(
                     "published %s/%s, and dfo-apis kept another recipe: %s",
                     spec_id,
@@ -1731,6 +1753,7 @@ class PlatformAssembler:
                 code=None,
                 retryable=response.status_code >= 500,
             )
+        over_ceiling = problem.get("code") == "over_ceiling"
         return PlatformError(
             status=response.status_code,
             code=problem.get("code"),
@@ -1744,8 +1767,9 @@ class PlatformAssembler:
             trace_id=problem.get("trace_id"),
             cause_code=_cause_code(problem),
             limit_name=_str_member(problem, "limit_name"),
-            ceiling_kind=_str_member(problem, "ceiling_kind"),
-            cap=_int_member(problem, "cap"),
+            ceiling_kind=_str_member(problem, "ceiling_kind") if over_ceiling else None,
+            cap=_int_member(problem, "cap") if over_ceiling else None,
+            count=_int_member(problem, "count") if over_ceiling else None,
             retry_mode=problem.get("retry_mode")
             if isinstance(problem.get("retry_mode"), str)
             else None,

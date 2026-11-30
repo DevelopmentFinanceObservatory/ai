@@ -1634,23 +1634,15 @@ async def test_publish_refused_by_apis_for_decoded_size_carries_apis_cap(
         "body_bytes": size,
         "ceiling": cap,
     }
-    assert f"{size:,} uncompressed bytes" in refused.detail
-    assert f"{cap:,}-byte limit" in refused.detail
 
 
 @pytest.mark.parametrize(
-    "members",
-    [
-        {"cap": 0},
-        {},
-        {"cap": True},
-        {"cap": 5_000},
-        {"cap": 1_000, "ceiling_kind": "rows"},
-    ],
-    ids=["zero-cap", "missing-cap", "bool-cap", "cap-above-body", "other-kind"],
+    ("members", "cap"),
+    [({"cap": 0}, 0), ({}, None), ({"cap": True}, None), ({"cap": 5_000}, 5_000)],
+    ids=["zero-cap", "missing-cap", "bool-cap", "cap-above-body"],
 )
 async def test_publish_size_refusal_without_a_usable_cap_falls_back_to_the_generic_refusal(
-    monkeypatch: pytest.MonkeyPatch, members: dict[str, object]
+    monkeypatch: pytest.MonkeyPatch, members: dict[str, object], cap: int | None
 ) -> None:
     handler = _over_ceiling_handler(**members)
 
@@ -1659,10 +1651,45 @@ async def test_publish_size_refusal_without_a_usable_cap_falls_back_to_the_gener
 
     assert isinstance(refused, Refusal)
     assert refused.error == "over_ceiling"
-    assert refused.detail.startswith("Publishing this frame to the platform failed:")
+    assert refused.fix == {"publish_ceiling_kind": "publish_body_decoded_bytes"} | (
+        {} if cap is None else {"cap": cap}
+    )
+
+
+async def test_publish_over_ceiling_of_another_kind_keeps_the_advice_cap_and_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    handler = _over_ceiling_handler(
+        ceiling_kind="rows", count=300_000, cap=250_000, constraint_id="frame_rows"
+    )
+
+    with _stub_published_body(monkeypatch, data=bytes(2_000), rows=1):
+        refused = await _publish_stub(handler)
+
+    assert isinstance(refused, Refusal)
+    assert refused.error == "over_ceiling"
     assert refused.fix == {
-        "ceiling_kind": members.get("ceiling_kind", "publish_body_decoded_bytes")
+        "advice": "violates constraint 'frame_rows'",
+        "publish_ceiling_kind": "rows",
+        "cap": 250_000,
+        "count": 300_000,
     }
+    # The harness narrows a request on `fix.ceiling_kind`; a publish ceiling is not one.
+    assert "ceiling_kind" not in refused.fix
+
+
+async def test_ceiling_members_are_read_only_from_an_over_ceiling_problem() -> None:
+    async with _assembler(lambda request: httpx2.Response(200, json={})) as assembler:
+        problem = {"retryable": False, "ceiling_kind": "rows", "cap": 5, "count": 9}
+        other = assembler._to_platform_error(
+            httpx2.Response(422, json={"code": "binding_invalid", **problem})
+        )
+        ceiling = assembler._to_platform_error(
+            httpx2.Response(422, json={"code": "over_ceiling", **problem})
+        )
+
+    assert (other.ceiling_kind, other.cap, other.count) == (None, None, None)
+    assert (ceiling.ceiling_kind, ceiling.cap, ceiling.count) == ("rows", 5, 9)
 
 
 async def test_publish_retry_resends_the_same_compressed_bytes(

@@ -279,6 +279,16 @@ def test_every_placed_code_round_trips_through_tool_failure(code: str) -> None:
             },
             Disposition.STOP,
         ),
+        # A publish ceiling is the size of a frame already built, named under
+        # `publish_ceiling_kind`, so it stops even where the kind is `rows`.
+        (
+            {
+                "code": "over_ceiling",
+                "retry_mode": "correct_and_retry",
+                "fix": {"publish_ceiling_kind": "rows", "cap": 250000, "count": 300000},
+            },
+            Disposition.STOP,
+        ),
         # No `ceiling_kind` at all -- an older upstream, or a hand-built
         # payload -- stops: the executor cannot guess whether an unnamed
         # ceiling narrows with scope or names a different spec entirely, and
@@ -321,6 +331,7 @@ def test_every_placed_code_round_trips_through_tool_failure(code: str) -> None:
         "over-ceiling-requests-choice",
         "over-ceiling-candidate-window-stop",
         "over-ceiling-member-cardinality-stop",
+        "over-ceiling-publish-ceiling-stop",
         "over-ceiling-unrecognised-kind-stop",
         "over-ceiling-no-fix-stop",
         "empty",
