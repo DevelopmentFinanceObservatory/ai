@@ -69,9 +69,13 @@ the next attempt's finished steps from the frames it stored), and for `WITHHELD_
 it was refused, ran past its hard stop, or had no replayer. Each replay has
 `CARD_REPLAY_DEADLINE_S` and is cancelled `_HARD_STOP_GRACE_S` after it.
 
-Whether a frame rolls is read from its recipe alone (`RollingCards.frame`), so it
-is the same answer whenever it is asked. The recipe is the one dfo-apis'
-analysis runner stored with the frame.
+Whether a frame rolls is read from its recipe alone (`RollingCards.frame`). The
+recipe is the one dfo-apis' analysis runner stored with the frame. A recipe at
+`common.recipe.RECIPE_SCHEMA_VERSION` keeps its form under its pair, so what is
+read from it is kept. Any other may be rewritten under the same pair by dfo-apis'
+recipe migration, so it is read again on each write and nothing read from it is
+kept: a card withheld as `recipe_not_migrated` replays the migrated recipe once
+its wait has passed.
 
 A card, created or revised, that states a relative period on a frame that
 does not roll is refused `relative_period_on_closed_window` when the dataset's definition ends at a
@@ -102,6 +106,7 @@ from common.materialisation import (
     FrameTooLarge,
     get_store,
 )
+from common.recipe import recipe_migration
 from common.rolling import read_roots
 from common.row_budget import RowBudgetExhausted, row_budget
 from compiler.surface import ToolSurfaceUnavailableError
@@ -482,6 +487,13 @@ async def _recipe_of(frame: FrameRef) -> dict[str, Any]:
     return recipe
 
 
+def _settled(recipe: Mapping[str, Any]) -> bool:
+    """Whether `recipe` is in the form dfo-apis' recipe migration makes canonical
+    (`common.recipe.recipe_migration`), which no later migration run rewrites. A
+    recipe in any other form, `frozen` included, may be rewritten under its pair."""
+    return recipe_migration(recipe) == "migrated"
+
+
 def _log_no_recipe(frame: FrameRef, exc: Exception) -> None:
     logger.warning(
         "no recipe for %s at %s, so its cards are written as fixed: %s",
@@ -525,10 +537,10 @@ class RollingCards:
     """The rolling-card rules for every write of one process. See the module docstring.
 
     It remembers three things, each bounded. What a frame pair is, rolling or
-    not, for `MAX_FRAMES_KEPT` pairs. The frame a recipe replayed to for given
-    populations when it was last replayed in this process, for
-    `MAX_REPLAYS_KEPT` replays: a hit writes the card on that frame with no
-    call, and a miss replays. And each replay that gave no frame, for the wait
+    not, for `MAX_FRAMES_KEPT` pairs whose recipe is migrated. The frame a
+    recipe replayed to for given populations when it was last replayed in this
+    process, for `MAX_REPLAYS_KEPT` replays: a hit writes the card on that frame
+    with no call, and a miss replays. And each replay that gave no frame, for the wait
     its `CardWithheld` carries.
     """
 
@@ -552,7 +564,8 @@ class RollingCards:
         self._clock = clock
         # What a pair was found to be: its rolling frame, `None` for one that does
         # not roll, or the refusal of a rolling recipe that carries no anchor
-        # (`_Withheld`). A pair names one frame for good, so no answer goes stale.
+        # (`_Withheld`), for a pair whose recipe is migrated (`_settled`), whose
+        # form no later read changes.
         self._frames: OrderedDict[_FrameKey, RollingFrame | _Withheld | None] = OrderedDict()
         self._root_columns: dict[_FrameKey, list[frozenset[str]]] = {}
         self._replayed: OrderedDict[_ReplayKey, FrameRef] = OrderedDict()
@@ -607,7 +620,7 @@ class RollingCards:
                 # A tree with no rolling op-spec carries no population.
                 populations = _rolling_populations(recipe["tree"])
         except CardWithheld as withheld:
-            # Kept like any refusal of the frame: the stored recipe does not change.
+            # Kept like any refusal of the frame, for a migrated recipe (`_settled`).
             found = _Withheld(refusal=withheld.refusal, held_for_s=withheld.held_for_s)
         else:
             if populations and recipe["anchor"] is None:
@@ -620,10 +633,11 @@ class RollingCards:
                 found = _Withheld(refusal=refused.refusal, held_for_s=refused.held_for_s)
             elif populations:
                 found = RollingFrame(ref=frame, recipe=recipe, populations=populations)
-        self._frames[key] = found
-        while len(self._frames) > MAX_FRAMES_KEPT:
-            dropped, _ = self._frames.popitem(last=False)
-            self._root_columns.pop(dropped, None)
+        if _settled(recipe):
+            self._frames[key] = found
+            while len(self._frames) > MAX_FRAMES_KEPT:
+                dropped, _ = self._frames.popitem(last=False)
+                self._root_columns.pop(dropped, None)
         if isinstance(found, _Withheld):
             raise found.raised()
         return found
@@ -824,20 +838,24 @@ class RollingCards:
 
     async def _columns(self, frame: RollingFrame) -> list[frozenset[str]]:
         """The column names of each root frame of `frame`'s recipe, indexed by root
-        as `anchor_populations` reads them, read once for each rolling frame. Only
+        as `anchor_populations` reads them, read once for each rolling frame whose
+        recipe is migrated (`_settled`) and on every call for any other. Only
         the roots the tree reads are opened (`common.rolling.read_roots`): `anchor_populations`
         walks the tree's own paths, so a root only its `anchor_roots` name is never
         read, and its entry is left empty, so an expired one refuses no card."""
         key = (frame.ref.spec_id, frame.ref.content_version)
-        if key not in self._root_columns:
-            read = read_roots(frame.recipe["tree"])
-            self._root_columns[key] = [
-                await self._columns_of(FrameRef.model_validate(root["frame"]))
-                if index in read
-                else frozenset()
-                for index, root in enumerate(frame.recipe["roots"])
-            ]
-        return self._root_columns[key]
+        if (held := self._root_columns.get(key)) is not None:
+            return held
+        read = read_roots(frame.recipe["tree"])
+        columns = [
+            await self._columns_of(FrameRef.model_validate(root["frame"]))
+            if index in read
+            else frozenset()
+            for index, root in enumerate(frame.recipe["roots"])
+        ]
+        if _settled(frame.recipe):
+            self._root_columns[key] = columns
+        return columns
 
     async def _columns_of(self, root: FrameRef) -> frozenset[str]:
         try:
