@@ -19,7 +19,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from dfo_frame_grammar import Frame
-from runner_replay import REPLIES_PATH
+from runner_replay import recorded_replies
 
 AID = "dcid:Amount_FinancialFlow_Received_Test"
 GDP = "dcid:Amount_EconomicActivity_GrossDomesticProduction_Nominal"
@@ -145,7 +145,7 @@ def frame(stat_var: str, column: str, rows: Rows) -> Frame:
 def recorded_summary(verb: str, *, members: int) -> dict[str, Any]:
     """The summary of the paired `verb` call dfo-apis' runner recorded whose result pairs
     `members` members."""
-    replies = json.loads(REPLIES_PATH.read_text())
+    replies = recorded_replies()
     (summary,) = (
         reply["body"]["summary"]
         for key, reply in replies.items()

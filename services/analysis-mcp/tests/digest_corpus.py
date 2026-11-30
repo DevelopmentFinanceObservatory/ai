@@ -392,12 +392,24 @@ def _paired_digest_kwargs(verb: str, *, members: int) -> dict:
     }
 
 
-PAIRED_CASES: tuple[CorpusCase, ...] = tuple(
-    CorpusCase(
-        id=f"{verb}_on_{name}",
-        kwargs=_paired_digest_kwargs(verb, members=members),
-        render=render_paired_digest,
-    )
+@dataclass(frozen=True, kw_only=True)
+class RecordedCorpusCase:
+    """A corpus case over the paired `verb` answer dfo-apis' runner recorded with
+    `members` paired members, read when a test reads `kwargs`: a recording run
+    collects this module before any answer is held (`runner_record/record.py`)."""
+
+    id: str
+    verb: str
+    members: int
+    render: Callable[..., str] = field(default=render_paired_digest)
+
+    @property
+    def kwargs(self) -> dict:
+        return _paired_digest_kwargs(self.verb, members=self.members)
+
+
+PAIRED_CASES: tuple[RecordedCorpusCase, ...] = tuple(
+    RecordedCorpusCase(id=f"{verb}_on_{name}", verb=verb, members=members)
     for verb in ("compare", "sum_of")
     for name, members in (
         ("one_member_three_left_out", 1),
