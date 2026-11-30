@@ -16,6 +16,7 @@ callers.
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from typing import Any, Self
@@ -26,6 +27,8 @@ from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 from data_mcp.client_holder import get_client
 from data_mcp.errors import UpstreamError, UpstreamSurfaceUnavailable
 from data_mcp.tool_errors import ToolRefusal, from_upstream_error
+
+logger = logging.getLogger(__name__)
 
 # The Agent Skills name rule the Skills API reads ids by: kebab-case segments
 # of lower-case letters and digits, at most 64 characters.
@@ -45,6 +48,13 @@ _SEGMENT = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 _PATH_PATTERN = re.compile(rf"{_SEGMENT}(?:/{_SEGMENT})*\.[a-z0-9]+")
 
 _DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
+
+# The front matter `metadata` key that marks a skill for every conversation. The
+# Agent Skills specification leaves `metadata` to each publisher as a map of
+# strings, and the Skills API serves the front matter whole, every scalar a
+# string, so `dfo-advertised: true` arrives as `"true"`. A model learns of any
+# other skill when a `search` result names it.
+ADVERTISED_METADATA_KEY = "dfo-advertised"
 
 _LIST_ROUTE = "/api/skills"
 _SKILL_ROUTE = "/api/skills/{skill_id}"
@@ -94,8 +104,6 @@ class SkillSummary(BaseModel):
 
     id: str
     frontmatter: dict[str, Any]
-    attached: bool
-    excluded: bool
     resources: list[SkillFile]
 
     @model_validator(mode="after")
@@ -115,9 +123,18 @@ class SkillSummary(BaseModel):
         return self.resources[1:]
 
     @property
-    def searchable(self) -> bool:
-        """Whether search can name this skill: attached and not excluded."""
-        return self.attached and not self.excluded
+    def advertised(self) -> bool:
+        """Whether the skill is marked for every conversation, so the skill listings
+        (`resources/list`, `skills/list`) name it: its front matter's `metadata`
+        maps `dfo-advertised` to `"true"`. Every skill, advertised or not, reads by id.
+        """
+        return self.advertised_value == "true"
+
+    @property
+    def advertised_value(self) -> object:
+        """The front matter's `metadata.dfo-advertised` as written, or `None` without one."""
+        metadata = self.frontmatter.get("metadata")
+        return metadata.get(ADVERTISED_METADATA_KEY) if isinstance(metadata, dict) else None
 
     @property
     def description(self) -> str | None:
@@ -171,6 +188,27 @@ class Cacheable[T]:
 
     value: T
     max_age_s: int
+
+
+def advertised_skills(catalogue: SkillList) -> list[SkillSummary]:
+    """The skills of `catalogue` the skill listings name, in catalogue order.
+
+    A skill whose `dfo-advertised` holds any value other than `"true"`, such as
+    `True` or `yes`, is left out, with one warning naming the skill and the value.
+    """
+    advertised = []
+    for skill in catalogue.skills:
+        if skill.advertised:
+            advertised.append(skill)
+        elif (value := skill.advertised_value) is not None:
+            logger.warning(
+                "skill listing: %s sets metadata.%s to %r, not %r, so it is not listed",
+                skill.id,
+                ADVERTISED_METADATA_KEY,
+                value,
+                "true",
+            )
+    return advertised
 
 
 def skill_uri(skill_id: str, path: str = SKILL_MAIN_FILE) -> str:

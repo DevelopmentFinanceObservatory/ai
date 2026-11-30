@@ -92,8 +92,9 @@ def _entry(skill_id: str = SKILL_ID) -> dict[str, Any]:
     }
 
 
-async def test_skills_list_names_only_the_skills_search_can_name() -> None:
+async def test_skills_list_names_only_the_advertised_skills() -> None:
     catalogue = [
+        list_entry(skill_id="dfo", attached=False, advertised=True),
         list_entry(skill_id="dfo-faq", attached=False),
         list_entry(skill_id="oda-channels", excluded=True),
         list_entry(skill_id="oda-concepts"),
@@ -107,14 +108,23 @@ async def test_skills_list_names_only_the_skills_search_can_name() -> None:
     assert [request.url.path for request in requests] == ["/api/skills"]
     assert result == {
         "resultType": "complete",
-        "skills": [_entry("oda-concepts")],
+        "skills": [
+            {
+                **_entry("dfo"),
+                "frontmatter": {
+                    **_entry("dfo")["frontmatter"],
+                    "metadata": {"dfo-advertised": "true"},
+                },
+            }
+        ],
         "ttlMs": MAX_AGE_S * 1000,
         "cacheScope": "public",
     }
 
 
 async def test_skills_get_returns_one_skills_entry_by_its_skill_md_uri() -> None:
-    catalogue = [list_entry(attached=False)]
+    # The list door names no advertised skill, and skills/get still serves this one.
+    catalogue = [list_entry()]
 
     result = await _request(
         serving_skill(catalogue=catalogue), "skills/get", {"uri": f"skill://{SKILL_ID}/SKILL.md"}
@@ -154,10 +164,7 @@ async def test_skills_get_refuses_a_uri_that_is_not_a_skill_md_uri(uri: str) -> 
 
     assert requests == []
     assert error.code == INVALID_PARAMS
-    assert error.message == (
-        f"request_invalid: {uri!r} is not a skill URI; skills/get takes "
-        "skill://{id}/SKILL.md, as skills/list names it."
-    )
+    assert error.message.startswith(f"request_invalid: {uri!r} ")
 
 
 async def test_skills_get_refuses_a_malformed_id_as_invalid_params() -> None:

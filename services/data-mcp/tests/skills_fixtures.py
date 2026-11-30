@@ -76,15 +76,29 @@ def skill_body(
 
 
 def list_entry(
-    *, skill_id: str = SKILL_ID, attached: bool = True, excluded: bool = False
+    *,
+    skill_id: str = SKILL_ID,
+    attached: bool = True,
+    excluded: bool = False,
+    advertised: bool = False,
+    metadata: object = None,
 ) -> dict[str, Any]:
-    """One `GET /api/skills` entry: the skill door's body without `content_text`."""
+    """One `GET /api/skills` entry: the skill door's body without `content_text`.
+
+    An `advertised` entry's front matter carries `metadata: {dfo-advertised: "true"}`;
+    any other `metadata` given is carried as written.
+    """
     entry = {key: value for key, value in skill_body().items() if key != "content_text"}
+    frontmatter = {**entry["frontmatter"], "name": skill_id}
+    if advertised:
+        frontmatter["metadata"] = {"dfo-advertised": "true"}
+    elif metadata is not None:
+        frontmatter["metadata"] = metadata
     return {
         **entry,
         "id": skill_id,
         "name": skill_id,
-        "frontmatter": {**entry["frontmatter"], "name": skill_id},
+        "frontmatter": frontmatter,
         "attached": attached,
         "excluded": excluded,
     }

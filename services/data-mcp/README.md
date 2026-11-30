@@ -94,7 +94,7 @@ The `get_skill` tool loads one skill a `search` result named, by id, or with `pa
 
 #### Parameters
 
-- `skill_id`: String of lower-case letters and digits in hyphen-separated words, at most 64 characters, as named in a search result's skills list.
+- `skill_id`: String of lower-case letters and digits in hyphen-separated words, at most 64 characters, as named in a search result or in the server's skill listing.
 - `path`: Optional. A file's bundle-relative path exactly as listed, such as `references/core-oda.md`, or `SKILL.md`. Left out, the tool loads the skill.
 - `offset`: Where a page of the file at `path` starts, in characters. Defaults to 0. Past 0 without a `path` refuses `request_invalid` at `/path`.
 - `digest`: The file digest a previous page's closing line names. Required when `offset` is past 0.
@@ -222,7 +222,7 @@ Returns a JSON document with the following fields.
 - `skill://{skill_id}/_manifest`: JSON `{"skill": id, "files": [{"path", "size", "hash"}]}`, where `hash` is the Skills API's file digest.
 - `skill://{skill_id}/{path*}`: one file of the skill, a URI template listed by `resources/templates/list`.
 
-`resources/list` names the `SKILL.md` and `_manifest` resources of each skill search can name, the ones the Skills API list marks `attached` and not `excluded`. A direct read serves any skill by id. Each read carries the media type the Skills API reports for the file.
+`resources/list` names the `SKILL.md` and `_manifest` resources of each advertised skill, one whose front matter marks it for every conversation with `metadata: {dfo-advertised: "true"}` (`data_mcp.skills_client.SkillSummary.advertised`). Hosts such as Claude keep every listed skill's name and description in the model's context, so a model learns of any other skill when a `search` result names it. A direct read, or a read through the template, serves any skill by id, advertised or not. Each read carries the media type the Skills API reports for the file.
 
 A failed read raises a resource error written as `<code>: <prose>`, with the codes listed under "Skill refusals". A `resources/list` whose Skills API read fails lists no skills and logs why.
 
@@ -230,7 +230,7 @@ A failed read raises a resource error written as `<code>: <prose>`, with the cod
 
 `data_mcp.skills_extension.SkillsExtension` implements the Skills over MCP extension (SEP-2640, `io.modelcontextprotocol/skills`) with two methods.
 
-- `skills/list`: returns the same skills `resources/list` names, as SEP-2640 entries, from one read of `GET /api/skills`.
+- `skills/list`: returns the advertised skills `resources/list` names, as SEP-2640 entries, from one read of `GET /api/skills`.
 - `skills/get`: takes `{"uri": "skill://{skill_id}/SKILL.md"}` and returns that skill's entry under `skill`. It serves any skill by id.
 
 Both results carry `resultType: "complete"`, `ttlMs` (the Skills API's `Cache-Control: max-age`, in milliseconds), and `cacheScope: "public"`. The extension's settings are empty. A host reads a listed file with `resources/read` against the `skill://` resources, so the digests it checks are the Skills API's own.
