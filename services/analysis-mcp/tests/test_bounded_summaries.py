@@ -304,9 +304,16 @@ def test_a_full_summary_reads_no_entry_its_digest_leaves_out(name: str) -> None:
 def test_a_full_summary_with_a_malformed_field_a_cut_reads_is_refused(
     name: str, listed: str, field: str
 ) -> None:
+    """The refusal places the field at its loc and states the rule's message once,
+    with no loc written into it."""
     summary = copy.deepcopy(_SUMMARIES[name])
     summary["result"][listed][-1][field] = True
-    _refused(summary)
+    with pytest.raises(ValidationError) as caught:
+        VerbSummary.parse(summary)
+
+    (error,) = caught.value.errors()
+    assert error["loc"][:2] == ("result", listed)
+    assert "/".join(map(str, error["loc"])) not in error["msg"]
 
 
 @pytest.mark.parametrize(

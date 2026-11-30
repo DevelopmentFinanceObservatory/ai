@@ -90,7 +90,8 @@ def declared_shape(
     fields), or `None` per field when the content carries none. `get_data`'s
     structured result is a `Manifest`, which declares no `rows`, with the
     frame's `role_keys` and `stat_var_count` beside it whenever data-mcp read
-    the frame; and any of the three can be individually absent from a
+    the frame; a verb result too large to state carries `role_keys: null`,
+    the keys unknown; and any of the three can be individually absent from a
     malformed payload.
 
     Read positionally rather than through pydantic validation: a step whose
