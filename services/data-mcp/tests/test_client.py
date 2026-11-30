@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import json
+import logging
 import socket
 import struct
 import time
@@ -17,6 +18,7 @@ from common.caller import (
     SURFACE_HEADER,
     USER_AGENT_HEADER,
 )
+from common.logging import JSON_FIELDS
 from data_mcp.client import (
     _PROBE_TIMEOUT_S,
     DATASETS_PREFIX,
@@ -1365,14 +1367,19 @@ async def _server_dropping_idle_connections(*, reset: bool) -> AsyncIterator[tup
         server.close()
 
 
-@pytest.mark.parametrize("reset", [False, True], ids=["fin", "reset"])
-async def test_a_post_onto_a_pooled_connection_the_server_dropped_is_sent_again(
-    reset: bool,
+@pytest.mark.parametrize(
+    ("reset", "error"),
+    [(False, "RemoteProtocolError"), (True, "ReadError")],
+    ids=["fin", "reset"],
+)
+async def test_a_post_onto_a_pooled_connection_the_server_dropped_counts_as_sent_and_is_logged(
+    caplog: pytest.LogCaptureFixture, reset: bool, error: str
 ) -> None:
     """A body written onto a reused keep-alive connection the server then closes, with
-    no response byte, reached no handler that answers, so `on_sent` stays silent for it
-    and the POST is sent once more on a new connection, even with `retry` off, and that
-    POST alone is reported sent."""
+    no response byte, may have reached apis, so `on_sent` reports it and the mint keeps
+    its slot. The POST is not sent again, and one `upstream.body_unanswered` line names
+    the reused connection, so the case can be counted."""
+    caplog.set_level(logging.WARNING, logger="data_mcp.client")
     sent: list[str] = []
     async with (
         asyncio.timeout(5.0),
@@ -1384,15 +1391,28 @@ async def test_a_post_onto_a_pooled_connection_the_server_dropped_is_sent_again(
         settings = _settings(dfo_apis_url=f"http://127.0.0.1:{port}")
         async with UpstreamClient(settings=settings) as client:
             await client.request("GET", "/api/datasets/warm", route="/api/datasets/{id}")
-            response = await client.request(
-                "POST",
-                "/api/datasets",
-                route="/api/datasets",
-                json={"input": {"spec_id": "spec_" + "a" * 32}},
-                retry=False,
-                on_sent=lambda: sent.append("sent"),
-            )
+            with pytest.raises(UpstreamTransportError):
+                await client.request(
+                    "POST",
+                    "/api/datasets",
+                    route="/api/datasets",
+                    json={"input": {"spec_id": "spec_" + "a" * 32}},
+                    retry=False,
+                    on_sent=lambda: sent.append("sent"),
+                )
 
-    assert response.status_code == 200
-    assert requests_read == [2, 1]
+    assert requests_read == [2]
     assert sent == ["sent"]
+    assert [
+        getattr(record, JSON_FIELDS)
+        for record in caplog.records
+        if record.name == "data_mcp.client" and hasattr(record, JSON_FIELDS)
+    ] == [
+        {
+            "event": "upstream.body_unanswered",
+            "method": "POST",
+            "route": "/api/datasets",
+            "reused_connection": True,
+            "error": error,
+        }
+    ]

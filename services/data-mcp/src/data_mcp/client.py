@@ -23,6 +23,7 @@ import httpx2
 from common.apis_auth import ApisAuthError, AuthProvider
 from common.call_limit import CallDeadline
 from common.caller import vouched_caller_headers
+from common.logging import JSON_FIELDS
 from opentelemetry import trace
 
 from data_mcp.errors import (
@@ -44,43 +45,61 @@ _REQUEST_SENT_EVENT = "send_request_body.complete"
 _RESPONSE_HEADERS_EVENT = "receive_response_headers.complete"
 _CONNECTION_EVENT_PREFIX = "connection."
 
-# The failures by which a pooled keep-alive connection the far end had already closed
-# ends an attempt before any response header arrives.
-_STALE_CONNECTION_ERRORS = (httpx2.ReadError, httpx2.RemoteProtocolError)
+# The failures by which a connection the far end closed ends an attempt, as a pooled
+# keep-alive connection does when apis closed it while it sat idle.
+_CONNECTION_DROPPED_ERRORS = (httpx2.ReadError, httpx2.RemoteProtocolError)
+
+# The log line of a request whose body was written out and whose connection then
+# dropped before any response header (`_AttemptTrace`).
+BODY_UNANSWERED_EVENT = "upstream.body_unanswered"
 
 
-class _SentTrace:
-    """The `httpcore` trace extension of one attempt, which calls `on_sent` once its
-    request body has been written out to a peer that took it.
-
-    On a connection the attempt opened itself, `on_sent` is called as the body is
-    written. On a pooled connection it reused, the far end may have closed the
-    connection while it sat idle, and the body then went nowhere. `on_sent` is held
-    back (`withheld`) until the response headers arrive, or until the attempt ends any
-    other way than `_STALE_CONNECTION_ERRORS` (`release`).
-    """
+class _AttemptTrace:
+    """The `httpcore` trace extension of one attempt: calls `on_sent` once the request
+    body is written out, and records whether the attempt reused a pooled connection
+    and whether response headers arrived."""
 
     def __init__(self, on_sent: Callable[[], None] | None) -> None:
         self._on_sent = on_sent
-        self._opened_connection = False
-        self.withheld = False
+        self.reused_connection = True
+        self.body_sent = False
+        self.headers_received = False
 
     async def __call__(self, event: str, _info: dict[str, Any]) -> None:
         if event.startswith(_CONNECTION_EVENT_PREFIX):
-            self._opened_connection = True
+            self.reused_connection = False
         elif event.endswith(_REQUEST_SENT_EVENT):
-            self.withheld = True
-            if self._opened_connection:
-                self.release()
-        elif event.endswith(_RESPONSE_HEADERS_EVENT):
-            self.release()
-
-    def release(self) -> None:
-        """Call `on_sent` for a body written out and not yet reported."""
-        if self.withheld:
-            self.withheld = False
+            self.body_sent = True
             if self._on_sent is not None:
                 self._on_sent()
+        elif event.endswith(_RESPONSE_HEADERS_EVENT):
+            self.headers_received = True
+
+
+def _log_body_unanswered(
+    *, method: str, route: str, attempt: _AttemptTrace, error: Exception
+) -> None:
+    """Write the `upstream.body_unanswered` line for a request whose body was written
+    out and whose connection dropped before any response header. On a reused pooled
+    connection apis may have closed it idle and received nothing, yet the caller counts
+    the body as sent (`on_sent`)."""
+    logger.warning(
+        "%s method=%s route=%s reused_connection=%s error=%s",
+        BODY_UNANSWERED_EVENT,
+        method,
+        route,
+        attempt.reused_connection,
+        type(error).__name__,
+        extra={
+            JSON_FIELDS: {
+                "event": BODY_UNANSWERED_EVENT,
+                "method": method,
+                "route": route,
+                "reused_connection": attempt.reused_connection,
+                "error": type(error).__name__,
+            }
+        },
+    )
 
 
 SEARCH_PREFIX = "/api/search"
@@ -416,11 +435,9 @@ class UpstreamClient:
                 the auth provider's, which win over a header of the same name.
             on_sent: Called each time an attempt's request body has been
                 written to the connection (`httpcore`'s `send_request_body`
-                trace event). On a reused pooled connection it waits for the
-                response headers, and a body written onto one the far end had
-                closed, which fails with no response header, is not reported:
-                that attempt is sent once more, outside `retry`
-                (`_SentTrace`).
+                trace event), before any response is read. An attempt whose
+                body was written and whose connection then dropped before any
+                response header logs `upstream.body_unanswered`.
             caller_required: The door names the caller an allowance counts
                 against, as the exports prepare does (`caller_headers`).
 
@@ -473,6 +490,7 @@ class UpstreamClient:
                             attempted = await self._attempt(
                                 method,
                                 path,
+                                route=route,
                                 json=json,
                                 params=params,
                                 headers=sent_headers,
@@ -532,6 +550,7 @@ class UpstreamClient:
         method: str,
         path: str,
         *,
+        route: str,
         json: Any | None,
         params: Mapping[str, Any] | None,
         headers: Mapping[str, str],
@@ -544,38 +563,25 @@ class UpstreamClient:
         responses). Those become the return value, so `request()`'s retry
         loop decides what to do with them.
         """
-        reused_stale = False
-        while True:
-            sent = _SentTrace(on_sent)
-            try:
-                response = await self._client.request(
-                    method,
-                    path,
-                    json=json,
-                    params=params,
-                    headers=headers,
-                    timeout=self._attempt_timeout(timeout),
-                    extensions={"trace": sent},
-                )
-            except _STALE_CONNECTION_ERRORS as exc:
-                if not sent.withheld:
-                    return UpstreamTransportError(detail=str(exc))
-                # The body went out on a pooled connection the far end had closed, and
-                # no answer came back. httpcore has dropped that connection, so the one
-                # resend gets another, usually a new one. A second such failure is
-                # reported as never sent.
-                if reused_stale:
-                    return UpstreamTransportError(detail=str(exc))
-                reused_stale = True
-                continue
-            except httpx2.TransportError as exc:
-                sent.release()
-                return UpstreamTransportError(detail=str(exc))
-            except BaseException:
-                sent.release()
-                raise
-            sent.release()
-            break
+        attempt_trace = _AttemptTrace(on_sent)
+        try:
+            response = await self._client.request(
+                method,
+                path,
+                json=json,
+                params=params,
+                headers=headers,
+                timeout=self._attempt_timeout(timeout),
+                extensions={"trace": attempt_trace},
+            )
+        except httpx2.TransportError as exc:
+            if (
+                isinstance(exc, _CONNECTION_DROPPED_ERRORS)
+                and attempt_trace.body_sent
+                and not attempt_trace.headers_received
+            ):
+                _log_body_unanswered(method=method, route=route, attempt=attempt_trace, error=exc)
+            return UpstreamTransportError(detail=str(exc))
         if response.is_success:
             return response
         return self._to_upstream_error(response)

@@ -243,9 +243,10 @@ def _open_post_for(
     `outside` is the caller class, true for a call under a budget that does not wait
     out apis' synchronous mint (`CallBudget.waits_out_sync_mint`). An outside call joins
     an outside POST, else a harness POST, which its own deadline bounds its wait on. A
-    harness call joins only a harness POST: an outside POST can end in a 503 or 504
-    under the outside deadline, and apis shares one build between the two POSTs and
-    runs it at the harness's priority.
+    harness call joins only a harness POST and otherwise sends its own: an outside POST
+    can end in a 503 or 504 under the outside deadline, while within one apis instance
+    the harness POST waits on the build the outside POST started and charges it to
+    Studio (apis `RebuildFlights.turn`), so the request is still built once there.
     """
     for post_outside in (True, False) if outside else (False,):
         open_post = _open_mint_posts.get((post_outside, request_key))
@@ -1175,8 +1176,10 @@ async def _post_mint(
     this process already holds a POST of the same request open. A refusal comes back
     as its `ToolResult`.
 
-    apis runs two identical synchronous mints in flight at once as two mints, so no
-    call posts while a POST of the same request is open. A background call answers
+    Within one apis instance, two identical mints in flight share one build (apis
+    `RebuildFlights`), but each still holds an apis work seat while it waits, and two
+    instances build it twice, so no call posts while a POST of the same request is
+    open. A harness call is the exception (`_open_post_for`). A background call answers
     at once with `background_result` outcome `"joined"`, sending nothing: the open
     POST mints the frame. A foreground call joins the open POST (`_joined_outcome`)
     and takes how it ends as its own: apis' response, the POST's refusal, or the
@@ -1195,7 +1198,7 @@ async def _post_mint(
     sent until it ends, answered, failed or cancelled, and only that POST removes
     its entry. The dedupe therefore holds where the harness reaches data-mcp
     in-process, as it does over its loopback mount, and two processes can still mint
-    the same request twice. A harness call joins only a harness POST (`_open_post_for`).
+    the same request twice.
 
     Raises:
         UpstreamError: from this call's POST, or from the open POST it joined.
@@ -1378,9 +1381,8 @@ async def _send_mint(
 
     Whether the body was written out decides the rest:
 
-    - Not written out (a refused or timed-out connection, a pool timeout, a call
-      cancelled first, or a body written onto a pooled connection apis had already
-      closed, which `UpstreamClient.request` sends once more): apis received nothing, so `held` is freed at once, and an
+    - Not written out (a refused or timed-out connection, a pool timeout, or a call
+      cancelled first): apis received nothing, so `held` is freed at once, and an
       `UpstreamTransportError` refuses `mint_not_sent` with `DEADLINE_RETRY_AFTER_S`.
     - Written out with no answer (a read timeout, whether `mint_timeout_s` or the
       deadline ended it, or a connection that broke before the answer, or a call

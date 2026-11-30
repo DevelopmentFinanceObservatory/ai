@@ -1554,11 +1554,10 @@ async def test_registry_fallback_reports_no_dropped_roles() -> None:
 
 
 async def _body_written(request: httpx2.Request) -> None:
-    """Report `request`'s body written out to its trace extension on a connection the
-    request opened, as httpcore does before a read can time out or break."""
+    """Report `request`'s body written out to its trace extension, as httpcore does
+    before a read can time out or break."""
     trace = request.extensions.get("trace")
     if trace is not None:
-        await trace("connection.connect_tcp.complete", {"request": request})
         await trace("http11.send_request_body.complete", {"request": request})
 
 
