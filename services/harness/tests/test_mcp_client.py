@@ -72,7 +72,12 @@ from harness.wire import FactSummary, component_fault
 from mcp import MCPError
 from mcp.types import INVALID_PARAMS, REQUEST_TIMEOUT, ErrorData
 from presentation_mcp import server as presentation_server
-from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY, Refusal, RetryMode
+from presentation_mcp.platform_contract import (
+    RESOLVED_PAYLOAD_META_KEY,
+    Ceiling,
+    Refusal,
+    RetryMode,
+)
 
 from .resolved_revision import resolved_revision
 from .test_turn_records import _manifest, _served_identity
@@ -436,6 +441,25 @@ def test_a_platform_refusal_is_stamped_as_a_service_refusal_and_keeps_its_advice
             "message": refusal.detail,
         },
     }
+
+
+def test_a_presentation_refusal_carries_its_ceiling_and_limit_name() -> None:
+    ceiling = {"kind": "publish_body_bytes", "cap": 33_554_432, "count": 40_000_000}
+    refusal = Refusal(
+        error="over_ceiling",
+        retry=RetryMode.CORRECT_AND_RETRY,
+        detail="Narrow the frame.",
+        limit_name="PUBLISH",
+        ceiling=Ceiling(kind="publish_body_bytes", cap=33_554_432, count=40_000_000),
+    )
+    result = _presentation_result(refusal)
+
+    outcome = _presentation_refusal_outcome(
+        result.structured_content, result.meta, fallback_text=""
+    )
+
+    assert outcome["refusal"]["ceiling"] == ceiling
+    assert outcome["refusal"]["limit_name"] == "PUBLISH"
 
 
 def test_a_mapping_fix_stays_a_fix_and_carries_no_advice() -> None:

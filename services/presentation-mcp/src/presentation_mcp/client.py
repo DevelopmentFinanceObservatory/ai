@@ -238,7 +238,9 @@ def _publish_size_refusal(
     base: Refusal, exc: PlatformError, *, body_bytes: int, rows: int
 ) -> Refusal | None:
     """`base`, the refusal of apis' 422 `over_ceiling` on the decoded size of a publish
-    body, with the detail and ceiling of `_publish_body_refusal` for this frame.
+    body, with the retry mode, detail and ceiling of `_publish_body_refusal` for this
+    frame: the caller narrows the frame and retries. apis' advice, pointer and
+    `limit_name` stay.
 
     The limit is apis' `cap`. The size is this client's own `body_bytes`, since apis'
     `count` is only a lower bound. `None` for any other answer, or when `cap` is not a
@@ -258,7 +260,7 @@ def _publish_size_refusal(
         ceiling_kind=exc.ceiling_kind,
         what="uncompressed",
     )
-    return replace(base, detail=sized.detail, ceiling=sized.ceiling)
+    return replace(base, retry=sized.retry, detail=sized.detail, ceiling=sized.ceiling)
 
 
 async def _gzipped_publish_body(published: PublishBody) -> bytes | Refusal:

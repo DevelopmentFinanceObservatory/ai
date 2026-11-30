@@ -1670,7 +1670,8 @@ def _presentation_refusal_outcome(
     and `values`, the mapping fix a retry can use. The refusal's `message` is
     the detail, its `advice` the text and its `fix` the values, or `None`
     when there are none. A refusal that names the limit it crossed, such as
-    `resource_exhausted` with `MAX_TABLE_ROWS`, carries it as `limit_name`.
+    `resource_exhausted` with `MAX_TABLE_ROWS`, carries it as `limit_name`. A
+    refusal with a ceiling (kind, cap and, when known, count) carries it as `ceiling`.
     The envelope in `structured` writes the advice into its message and a
     `request_invalid` fix as the arguments to correct.
     """
@@ -1688,6 +1689,8 @@ def _presentation_refusal_outcome(
     )
     if isinstance(limit_name := parts.get("limit_name"), str):
         outcome["refusal"]["limit_name"] = limit_name
+    if isinstance(ceiling := parts.get("ceiling"), dict):
+        outcome["refusal"]["ceiling"] = ceiling
     return outcome
 
 

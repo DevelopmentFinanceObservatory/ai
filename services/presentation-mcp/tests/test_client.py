@@ -1613,8 +1613,8 @@ def _over_ceiling_handler(**members: object) -> Handler:
 async def test_publish_refused_by_apis_for_decoded_size_carries_apis_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Apis owns the decoded-size limit. Its 422 `over_ceiling` yields apis' refusal,
-    retry mode, advice and pointer kept, with apis' `cap` and this client's own body
+    """Apis owns the decoded-size limit. Its 422 `over_ceiling` yields apis' refusal
+    with its advice and pointer kept and a retry the caller can make after narrowing, with apis' `cap` and this client's own body
     size, not apis' `count`, which is only a lower bound."""
     cap, size = 1_000_000, 2_000_000
     handler = _over_ceiling_handler(
@@ -1626,7 +1626,7 @@ async def test_publish_refused_by_apis_for_decoded_size_carries_apis_cap(
 
     assert isinstance(refused, Refusal)
     assert refused.error == "over_ceiling"
-    assert refused.retry == RetryMode.DO_NOT_RETRY
+    assert refused.retry == RetryMode.CORRECT_AND_RETRY
     assert refused.fix == "violates constraint 'publish_body'"
     assert (refused.pointer, refused.limit_name) == ("/data", "PUBLISH")
     assert refused.ceiling == Ceiling(kind="publish_body_decoded_bytes", cap=cap, count=size)
