@@ -15,6 +15,13 @@ on:
         description: GitHub Environment to read vars and secrets from and deploy to.
         required: true
         type: string
+      recipe_gate_override:
+        description: >-
+          Skips the recipe gate when it equals `environment`. Only a
+          workflow_dispatch run of deploy-dev.yml or deploy-prod.yml sets it.
+        required: false
+        type: string
+        default: ""
 
 jobs:
   deploy:
@@ -46,6 +53,17 @@ jobs:
           done
           [ "$missing" -eq 0 ] || exit 1
           echo "image=$REGION-docker.pkg.dev/$PROJECT_ID/$AR_REPO/dfo-ai:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          # The recipe versions this image replays (.github/scripts/recipe_gate.sh):
+          # deploy/recipe-reader-version, or 1 where the file is absent.
+          level=1
+          if [ -f deploy/recipe-reader-version ]; then
+            level="$(tr -d '[:space:]' < deploy/recipe-reader-version)"
+          fi
+          if ! [[ "$level" =~ ^[0-9]+$ ]]; then
+            echo "::error::deploy/recipe-reader-version holds '$level', not an integer."
+            exit 1
+          fi
+          echo "recipe_level=$level" >> "$GITHUB_OUTPUT"
 
       - id: auth
         uses: google-github-actions/auth@v3
@@ -70,6 +88,24 @@ jobs:
           file: deploy/Dockerfile.ai
           push: true
           tags: ${{ steps.target.outputs.image }}
+          labels: org.developmentfinance.ai.recipe-reader-version=${{ steps.target.outputs.recipe_level }}
+
+      # Refuses to move the service from an image that replays recipe versions
+      # 1 and 2 onto one that replays version 2 alone until dfo-apis'
+      # list-frame-references exits 0 for this environment. See
+      # .github/scripts/recipe_gate.sh and deploy/README.md.
+      - name: Recipe gate
+        timeout-minutes: 75
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          OVERRIDE: ${{ inputs.recipe_gate_override }}
+          TARGET_LEVEL: ${{ steps.target.outputs.recipe_level }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+          SERVICE_AI: ${{ vars.SERVICE_AI }}
+          JOB_DATASETS_MAINTENANCE: ${{ vars.JOB_DATASETS_MAINTENANCE }}
+          RECIPE_GATE_ACCEPTS: ${{ vars.RECIPE_GATE_ACCEPTS }}
+        run: .github/scripts/recipe_gate.sh
 
       # Image-only update against the service infra already defined.
       # Deliberately not `gcloud run services replace` -- that takes a full
