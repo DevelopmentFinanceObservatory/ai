@@ -31,7 +31,8 @@ import json
 import logging
 import ssl
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+import typing
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -88,6 +89,7 @@ from harness.turn.store import TurnStatus, TurnStore
 from harness.turn_records import PlanRecord, RecordedIdentity, SearchReading
 from harness.unit_offer import whole_unit_options, whole_units
 from harness.wire import (
+    STUDIO_FRAME_ADAPTER,
     AddOp,
     ClientFeature,
     ComponentType,
@@ -100,11 +102,14 @@ from harness.wire import (
     MessageComplete,
     MutationOp,
     OptionAnswer,
+    PlanApproved,
+    PlanLink,
     PlanProposed,
     UnitOffer,
 )
 from planner.plan import PlanStatus
 from planner.workflow import SelectedSource
+from pydantic import BaseModel
 from sqlalchemy import ARRAY, Text, bindparam, text
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
@@ -468,7 +473,8 @@ def _entry(
 def test_a_cards_series_ids_are_stored_whole_and_stated_to_no_reader() -> None:
     """A stored entry holds the id of every series its card draws, past the
     twelve the platform's fact summary lists. No canvas view, recall or
-    manifest states them, and a revised card's ids follow its new payload."""
+    manifest states them, nor the card's plan link or readable arguments,
+    and a revised card's ids follow its new payload."""
     codes = [f"country/P{number:02d}" for number in range(24)]
     series = {code: {"2024": 1.0} for code in codes}
     card = drawn_cards.write_reply(
@@ -476,10 +482,14 @@ def test_a_cards_series_ids_are_stored_whole_and_stated_to_no_reader() -> None:
     )
     state = ConversationState(conversation_id=CONVERSATION)
     intent = {"type": "bar_chart", "title": "t", "select": {"observationAbout": codes}}
-    land_component(state, card, intent=intent)
+    plan = PlanLink(plan_version_id="plan_secret", plan_step_id="step_secret")
+    land_component(
+        state, card, intent=intent, plan=plan, unit_card={"spec_id": "spec_secret", "args": {}}
+    )
     card_id = card["component_id"]
 
     ids = [drawn_cards.series_id(code) for code in codes]
+    assert state.components[card_id]["plan_link"] == plan
     assert state.canvas_series_ids() == ids
     assert state.canvas_cards() == [
         {"component_id": card_id, "intent": intent, "revision": card["revision"]}
@@ -496,6 +506,8 @@ def test_a_cards_series_ids_are_stored_whole_and_stated_to_no_reader() -> None:
     )
     assert "series_ids" not in model_facing
     assert "drawn_card" not in model_facing
+    assert "plan_secret" not in model_facing
+    assert "spec_secret" not in model_facing
     assert ids[11] in model_facing
     assert ids[12] not in model_facing
 
@@ -1997,6 +2009,216 @@ def test_a_stored_pending_card_keeps_each_decision_s_unit_beside_the_card_and_fr
     assert (restored.card, restored.frames) == (card, (note, card))
 
 
+def test_a_pending_card_or_frame_this_release_cannot_read_is_dropped_on_load() -> None:
+    """A pending entry a later release stored, its card and one frame holding a
+    member this release does not know, loads with neither, and the frames it
+    can read."""
+    raw = json.loads(
+        (
+            Path(__file__).parent / "wire_fixtures" / "studio" / "event-03-plan-proposed.json"
+        ).read_text()
+    )
+    note = MessageComplete(event="message.complete", seq=8, text="Still there.")
+    pending = _PendingInterrupt(
+        adk_id="adk_1", kind="plan", card=PlanProposed.model_validate(raw), frames=(note,)
+    )
+    entry = json.loads(json.dumps(studio_store._serialize_pending({"int_1": pending})["int_1"]))
+    entry["card"]["later_member"] = True
+    entry["frames"] = [{**entry["card"]}, *entry["frames"]]
+
+    restored = studio_store._deserialize_entry(entry)
+
+    assert (restored.card, restored.frames) == (None, (note,))
+
+
+# The members each model of a stored pause or approved plan has on two releases
+# this one can be rolled back to, each of which refuses any other, with the layers
+# of `studio_store._ADDED_MEMBERS` whose keys that release reads back. The base,
+# `feat/studio-prototype`, reads none; `3b2996ad` reads `added`, and puts back
+# every member stored under its keys. Each set is the model's `model_fields` in
+# `git show <release>:services/harness/src/harness/wire.py`.
+_BASE_MEMBERS: dict[str, frozenset[str]] = {
+    name: frozenset(members.split())
+    for name, members in {
+        "PlanProposed": "actions asks caveats decisions event interrupt_id moved new_plan"
+        " operations plan_version_id requirements revision seq steps summary switch_failed"
+        " title version",
+        "PlanStep": "args description gives_answer id label",
+        "PlanDecision": "active_option_id alternatives choice_id chosen id options question"
+        " reason resolved_by unit",
+        "PlanDecisionOption": "label option_id reason status years",
+        "UnitOffer": "currencies presets start",
+        "UnitCurrency": "base_year_max base_year_min code name prices",
+        "UnitChoice": "base_year currency prices",
+        "PlanRequirement": "decision_ids id kind sentence",
+        "PlanOperation": "id kind requirement_id sentence",
+        "PlanAsk": "answered_by ask declined not_computed",
+        "PlanMoved": "choice_id from_label reason to_label",
+        "PlanSwitchFailed": "choice_id code option_id reason retryable",
+        "PlanApproved": "caveats choices event plan_version_id revision seq steps summary"
+        " title version",
+        "PlanApprovedStep": "gives_answer label",
+        "PlanApprovedChoice": "changed_from choice_id chosen question",
+        "MessageComplete": "event seq text",
+    }.items()
+}
+_ROLLBACK_RELEASES: dict[str, tuple[dict[str, frozenset[str]], tuple[str, ...]]] = {
+    "feat/studio-prototype": (_BASE_MEMBERS, ()),
+    "3b2996ad": (
+        _BASE_MEMBERS
+        | {
+            "PlanDecision": _BASE_MEMBERS["PlanDecision"] | {"step_ids"},
+            "PlanApprovedStep": _BASE_MEMBERS["PlanApprovedStep"] | {"id"},
+            "PlanApprovedChoice": _BASE_MEMBERS["PlanApprovedChoice"] | {"step_ids"},
+        },
+        ("added",),
+    ),
+}
+
+
+def _put_back(frame: dict[str, Any], lists: Any) -> dict[str, Any]:
+    """`frame` with every member `lists` holds, by list and item index, put back,
+    as a release reading that layer does, whatever the members are."""
+    return {
+        **frame,
+        **{
+            name: [
+                {**item, **moved.get(str(i), {})} for i, item in enumerate(frame.get(name) or ())
+            ]
+            for name, moved in (lists or {}).items()
+        },
+    }
+
+
+def _rollback_refusals(
+    release: dict[str, frozenset[str]], model: type[BaseModel], stored: Any, where: str = ""
+) -> list[str]:
+    """Each member of `stored`, a value of `model` as stored, that `model` lacks on
+    `release`, by its path. Nested models are found through this release's field
+    types."""
+    known = release[model.__name__]
+    refused = [f"{where}/{member}" for member in stored if member not in known]
+    for name, value in stored.items():
+        annotation = model.model_fields[name].annotation if name in known else None
+        nested = [
+            kind
+            for kind in _annotation_types(annotation)
+            if isinstance(kind, type) and issubclass(kind, BaseModel)
+        ]
+        if not nested:
+            continue
+        (kind,) = nested
+        for index, item in enumerate(value if isinstance(value, list) else [value]):
+            if isinstance(item, dict):
+                refused += _rollback_refusals(release, kind, item, f"{where}/{name}/{index}")
+    return refused
+
+
+def _annotation_types(annotation: Any) -> list[Any]:
+    """`annotation` and every type its arguments name, at any depth."""
+    found = [annotation]
+    for argument in typing.get_args(annotation):
+        found += _annotation_types(argument)
+    return found
+
+
+@pytest.mark.parametrize("release", list(_ROLLBACK_RELEASES))
+def test_a_pause_and_an_approved_plan_are_stored_as_a_rolled_back_release_reads_them(
+    release: str,
+) -> None:
+    """A plan card's `decisions[].step_ids` and `kind` and a `plan.approved`'s
+    `steps[].id` and `choices[].step_ids` and `kind` are members a rolled-back
+    release refuses, so the pause's card and frames, the turn's approved plans and
+    the turn record holding them are stored without them, the members beside them,
+    and restored on load. Each release reads back only the layers it knows."""
+    members, layers = _ROLLBACK_RELEASES[release]
+    fixtures = Path(__file__).parent / "wire_fixtures" / "studio"
+    raw = json.loads((fixtures / "event-03-plan-proposed.json").read_text())
+    proposed = PlanProposed.model_validate(raw)
+    assert all(d.step_ids for d in proposed.decisions or ())
+    assert any(d.kind for d in proposed.decisions or ())
+    raw_unit = json.loads((fixtures / "event-22-plan-proposed-unit.json").read_text())
+    unit_card = PlanProposed.model_validate(
+        {
+            **raw_unit,
+            "decisions": [{**d, "step_ids": ["s1"], "kind": "unit"} for d in raw_unit["decisions"]],
+        }
+    )
+    raw_approved = json.loads((fixtures / "event-16-plan-approved.json").read_text())
+    approved = PlanApproved.model_validate(
+        {**raw_approved, "choices": [{**c, "kind": "window"} for c in raw_approved["choices"]]}
+    )
+    assert approved.steps[0].id and approved.choices and approved.choices[0].step_ids
+    note = MessageComplete(event="message.complete", seq=8, text="Version 1 is still there.")
+    state = ConversationState(conversation_id=CONVERSATION)
+    state.pending["int_1"] = _PendingInterrupt(
+        adk_id="adk_1", kind="plan", card=unit_card, frames=(note, proposed, unit_card)
+    )
+    state.record_approved(approved)
+    state.turns = [{"user": "q", "approved": list(state.turn_approved)}]
+
+    stored = json.loads(json.dumps(studio_store._serialize_durable(state)))
+    reloaded = ConversationState(conversation_id=CONVERSATION)
+    studio_store._apply_delta(reloaded, stored)
+
+    entry = stored["pending"]["int_1"]
+    record = stored["turn:0"]
+
+    def read(frame: dict[str, Any], beside: Mapping[str, Any], key: str, at: str) -> Any:
+        """`frame` as `release` loads it: each layer it knows put back from
+        `beside[<key>_<layer>][at]`."""
+        for layer in layers:
+            frame = _put_back(frame, (beside.get(f"{key}_{layer}") or {}).get(at))
+        return frame
+
+    card = entry["card"]
+    for layer in layers:
+        card = _put_back(card, entry.get(f"card_{layer}"))
+    kept = [
+        (PlanProposed, card),
+        *(
+            (
+                STUDIO_FRAME_ADAPTER.validate_python(frame).__class__,
+                read(frame, entry, "frames", str(index)),
+            )
+            for index, frame in enumerate(entry["frames"])
+        ),
+        *(
+            (PlanApproved, read(frame, stored, "turn_approved", frame["revision"]))
+            for frame in stored["turn_approved"]
+        ),
+        *(
+            (PlanApproved, read(frame, record, "approved", frame["revision"]))
+            for frame in record["approved"]
+        ),
+    ]
+    refused = [
+        where for model, frame in kept for where in _rollback_refusals(members, model, frame)
+    ]
+    assert refused == []
+    (pause,) = reloaded.pending.values()
+    assert (pause.card, pause.frames) == (unit_card, (note, proposed, unit_card))
+    assert reloaded.turn_approved == state.turn_approved
+    assert reloaded.turns == state.turns
+    # A save that changes only the members kept beside the approved plans carries
+    # those alone, and the load puts them back on the plans it holds.
+    first = state.turn_approved[0]
+    state.turn_approved = [
+        {**first, "steps": [{**step, "id": f"x{n}"} for n, step in enumerate(first["steps"])]}
+    ]
+    changed = studio_store._changed_since(
+        json.loads(json.dumps(studio_store._serialize_durable(state))), stored
+    )
+    studio_store._apply_delta(reloaded, changed)
+    assert reloaded.turn_approved == state.turn_approved
+    # A rolled-back release that approves another plan rewrites the approved
+    # plans and leaves the members kept beside them, which stay off its plan.
+    other = {**stored["turn_approved"][0], "revision": "rev_other"}
+    after_rollback = ConversationState(conversation_id=CONVERSATION)
+    studio_store._apply_delta(after_rollback, {**stored, "turn_approved": [other]})
+    assert after_rollback.turn_approved == [other]
+
+
 def test_a_stored_unit_question_is_kept_in_its_whole_units_form() -> None:
     """A unit question marks the emitted frame with the `unit` input and its offer. An
     instance rolled back to a model without them, or to one that adds `decisions` to
@@ -2218,6 +2440,7 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
         skippable=True,
         step_order=("step_b", "step_a"),
         step_labels={"step_b": "Fetch aid to Kenya", "step_a": "Total aid by year"},
+        card_steps={"step_b": "step_b", "step_b_history": "step_b", "step_a": "step_a"},
         resuming_segment="seg_1",
         answer={"decision": "approve", "option_id": "spec_a"},
     )
@@ -2274,6 +2497,11 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     assert (pending.skippable, pending.legacy) == (True, False)
     assert pending.step_order == ("step_b", "step_a")
     assert pending.step_labels == {"step_b": "Fetch aid to Kenya", "step_a": "Total aid by year"}
+    assert pending.card_steps == {
+        "step_b": "step_b",
+        "step_b_history": "step_b",
+        "step_a": "step_a",
+    }
     assert pending.resuming_segment == "seg_1"
     assert pending.answer == {"decision": "approve", "option_id": "spec_a"}
     assert loaded.awaiting_answer is False  # its only entry is resuming
@@ -4459,7 +4687,7 @@ def test_a_pending_plan_saved_before_step_labels_were_kept_loads_with_none() -> 
     pending = studio_store._deserialize_pending({"int_1": entry})["int_1"]
 
     assert pending.step_order == ("step_a",)
-    assert pending.step_labels == {}
+    assert (pending.step_labels, pending.card_steps) == ({}, {})
     assert (pending.questions, pending.legacy) == ((), False)
 
 

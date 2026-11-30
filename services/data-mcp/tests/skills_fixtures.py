@@ -4,6 +4,7 @@ extension tests."""
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -11,6 +12,7 @@ import httpx2
 from common.apis_auth import AuthProvider
 from data_mcp import client_holder
 from data_mcp.server import mcp
+from data_mcp.skills_client import frontmatter_block
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult
 
@@ -76,17 +78,60 @@ def skill_body(
 
 
 def list_entry(
-    *, skill_id: str = SKILL_ID, attached: bool = True, excluded: bool = False
+    *,
+    skill_id: str = SKILL_ID,
+    attached: bool = True,
+    excluded: bool = False,
+    advertised: bool = False,
+    metadata: object = None,
 ) -> dict[str, Any]:
-    """One `GET /api/skills` entry: the skill door's body without `content_text`."""
+    """One `GET /api/skills` entry: the skill door's body without `content_text`.
+    `serving_skill` adds `frontmatter_text` from the `SKILL.md` its door serves.
+
+    An `advertised` entry's front matter carries `metadata: {dfo-advertised: "true"}`;
+    any other `metadata` given is carried as written. Giving both raises `ValueError`.
+    """
+    if advertised and metadata is not None:
+        raise ValueError("list_entry takes `advertised` or `metadata`, not both")
     entry = {key: value for key, value in skill_body().items() if key != "content_text"}
+    frontmatter = {**entry["frontmatter"], "name": skill_id}
+    if advertised:
+        frontmatter["metadata"] = {"dfo-advertised": "true"}
+    elif metadata is not None:
+        frontmatter["metadata"] = metadata
     return {
         **entry,
         "id": skill_id,
         "name": skill_id,
-        "frontmatter": {**entry["frontmatter"], "name": skill_id},
+        "frontmatter": frontmatter,
         "attached": attached,
         "excluded": excluded,
+    }
+
+
+def _skill_md_of(entry: dict[str, Any]) -> str:
+    # A JSON value is a YAML flow scalar or mapping, so each string stays a string.
+    lines = "".join(f"{key}: {json.dumps(value)}\n" for key, value in entry["frontmatter"].items())
+    return f"---\n{lines}---\n\n# {entry['id']}\n"
+
+
+def _served_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """The skill door's body for a catalogue entry, its manifest built from the `SKILL.md` it serves."""
+    text = _skill_md_of(entry)
+    others = [file for file in entry["resources"] if file["path"] != "SKILL.md"]
+    return {
+        **entry,
+        "content_text": text,
+        "resources": [_manifest_entry("SKILL.md", text), *others],
+    }
+
+
+def _list_door_entry(entry: dict[str, Any], doors: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    door = doors[f"/api/skills/{entry['id']}"]
+    return {
+        "frontmatter_text": frontmatter_block(door["content_text"]),
+        **entry,
+        "resources": [door["resources"][0], *entry["resources"][1:]],
     }
 
 
@@ -104,16 +149,28 @@ def serving_skill(
 ) -> Handler:
     """A Skills API holding one skill, answering the list, skill and resources doors.
 
-    The list door answers `catalogue`, by default the one skill's entry.
+    The list door answers `catalogue`, by default the one skill's entry, each entry's
+    `frontmatter_text` and `SKILL.md` manifest record taken from the `SKILL.md` its
+    skill door serves unless the entry sets `frontmatter_text` itself. The skill
+    door answers for `SKILL_ID` with `content_text`, and for every other catalogue
+    entry with that entry and a `SKILL.md` stating its front matter as quoted
+    strings, so the file parses to the Skills API's front matter.
     """
     files = {"SKILL.md": content_text, **(REFERENCES if references is None else references)}
     prefix = f"/api/skills/{SKILL_ID}"
 
     listed = [list_entry()] if catalogue is None else catalogue
+    doors = {
+        **{f"/api/skills/{entry['id']}": _served_entry(entry) for entry in listed},
+        prefix: skill_body(content_text=content_text, references=references),
+    }
     bodies = {
         "/api/skills/healthz": {"status": "ok"},
-        "/api/skills": {"skills": listed, "warnings": []},
-        prefix: skill_body(content_text=content_text, references=references),
+        "/api/skills": {
+            "skills": [_list_door_entry(entry, doors) for entry in listed],
+            "warnings": [],
+        },
+        **doors,
         **{f"{prefix}/resources/{path}": file_body(path, text) for path, text in files.items()},
     }
 

@@ -234,6 +234,7 @@ from compiler.surface import (
     UnhashableSchemaError,
     deliver_progress,
     note_spec_use,
+    schema_matches_pin,
     step_budget,
     transient,
 )
@@ -2102,8 +2103,8 @@ class _Run:
                 step_id=step_id,
             )
         try:
-            input_hash = schema.input_schema_hash
-            output_hash = schema.output_schema_hash
+            same_input = schema_matches_pin(schema.parameters, input_schema_hash)
+            same_output = schema_matches_pin(schema.output_schema, output_schema_hash)
         except UnhashableSchemaError as exc:
             raise self._refused(
                 RefusalKind.SURFACE_CHANGED,
@@ -2111,14 +2112,14 @@ class _Run:
                 f"one the plan was compiled against: {exc}",
                 step_id=step_id,
             ) from exc
-        if input_hash != input_schema_hash:
+        if not same_input:
             raise self._refused(
                 RefusalKind.SURFACE_CHANGED,
                 f"{tool.name!r} takes different arguments than the plan was compiled "
                 "against; the plan needs compiling and approving again",
                 step_id=step_id,
             )
-        if output_hash != output_schema_hash:
+        if not same_output:
             raise self._refused(
                 RefusalKind.SURFACE_CHANGED,
                 f"{tool.name!r} declares a different output schema than the plan was "

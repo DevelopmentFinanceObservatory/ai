@@ -35,6 +35,7 @@ from common.call_limit import CallDeadline, Clock
 from common.caller import current_writer
 from common.materialisation import FrameRef, MintRecord
 from common.place_type import PARTY_ROLES, type_column
+from common.refusal import render_validation_errors_without_input
 from fastmcp import Context
 from fastmcp.exceptions import ResourceError
 from fastmcp.tools import ToolResult
@@ -83,7 +84,6 @@ from data_mcp.manifest import (
     Manifest,
     SeriesStatisticsModel,
     WarningModel,
-    render_validation_errors,
     strip_manifest,
 )
 from data_mcp.mint_admission import (
@@ -981,7 +981,7 @@ async def _finish_mint_response(
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
                 detail="the mint response did not match the manifest shape this service "
-                f"expects: {render_validation_errors(exc)}"
+                f"expects: {render_validation_errors_without_input(exc, Manifest)}"
             )
         )
     options = resolved_options(options, manifest=manifest)
@@ -1075,6 +1075,10 @@ async def _finish_mint_response(
         structured_content["stat_var_count"] = outcome.stat_var_count
     structured_content["summed_stat_var_count"] = None if summed is None else summed.count
     structured_content["summed_stat_var_label"] = None if summed is None else summed.label
+    # The name of each place this call's scope resolved, by dcid, which the
+    # harness labels a card's places by where its Search block names none
+    # (`harness.card_unit.unit_card`).
+    structured_content["entity_labels"] = dict(entity_labels)
     return ToolResult(
         # The digest text stays first, so `text_of(result)` -- which reads
         # `content[0]` -- keeps working; the resource links follow it.
@@ -1621,7 +1625,7 @@ async def mint_recorded_root(
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
                 detail="the mint response did not match the manifest shape this service "
-                f"expects: {render_validation_errors(exc)}"
+                f"expects: {render_validation_errors_without_input(exc, Manifest)}"
             )
         )
 

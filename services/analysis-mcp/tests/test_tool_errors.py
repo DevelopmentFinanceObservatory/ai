@@ -17,7 +17,7 @@ from analysis_mcp.tool_errors import (
     ToolRefusal,
     to_tool_result,
 )
-from common.refusal import internal_error_message
+from common.refusal import REFUSAL_META_KEY, internal_error_message
 
 
 def test_every_code_has_exactly_one_retry_mode() -> None:
@@ -277,3 +277,34 @@ async def test_a_fix_names_only_arguments_and_values_its_tool_accepts(factory: s
             jsonschema.validate(value, properties[key])
         if key in _NAMING_KEYS:
             assert value in properties, (factory, tool, key, value)
+
+
+def test_to_tool_result_passes_the_refusal_fields_to_the_envelope() -> None:
+    result = to_tool_result(
+        ToolRefusal(
+            code=ToolErrorCode.SERVICE_UNAVAILABLE,
+            message="m é",
+            fix={"k": 1},
+            retry_after_s=2.5,
+            upstream_code="u_1",
+        ),
+        preamble="Resolved two of three.",
+    )
+
+    assert result.is_error is True
+    assert result.content[0].text == (
+        "Resolved two of three.\n\nm é\n\n"
+        '{"code":"service_unavailable","retry_mode":"retry_after_delay",'
+        '"fix":{"k":1},"retry_after_s":2.5}'
+    )
+    assert result.structured_content == {
+        "code": "service_unavailable",
+        "retry_mode": "retry_after_delay",
+        "message": "m é",
+        "fix": {"k": 1},
+        "retry_after_s": 2.5,
+        "upstream_code": "u_1",
+    }
+    assert result.meta == {
+        REFUSAL_META_KEY: {"code": "service_unavailable", "upstream_code": "u_1"}
+    }

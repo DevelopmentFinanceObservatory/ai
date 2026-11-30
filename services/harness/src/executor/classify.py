@@ -259,6 +259,13 @@ STOP_CODES = frozenset(
         "rolling_reanchor_unavailable",
         "derived_input_ordinal",
         "quotient_of_side_unit_unsupported",
+        # A stored recipe the request names that no retry replays: the owner froze
+        # it, or its body cannot be read (`recipe_frozen`), or the migration sweep
+        # has not yet rewritten it to the canonical form (`recipe_not_migrated`),
+        # which a retry within the run does not outwait. A different frame is a
+        # different plan.
+        "recipe_frozen",
+        "recipe_not_migrated",
         # A verb read a frame whose mint options hold one dfo-apis' analysis
         # runner reads no root with: anything past the format, bundle and layout, the enrichment
         # columns, the party-total cut and the groupby of a `breakdown` or a

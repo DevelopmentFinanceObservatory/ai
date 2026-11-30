@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import hashlib
 import importlib.metadata
 import json
 import logging
@@ -25,6 +26,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast, override
 
+import fastmcp
 import httpx2
 import jsonschema
 import langfuse
@@ -78,6 +80,7 @@ from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.server.providers import FastMCPProvider, LocalProvider
+from fastmcp.skills import SkillsClientExtension
 from fastmcp.tools.base import ToolResult
 from fastmcp.utilities.lifespan import combine_lifespans
 from harness import combined_mcp
@@ -345,7 +348,9 @@ async def test_the_parent_mounts_the_three_children_and_serves_only_their_tools(
     }
 
     assert mounted == [data_server.mcp, analysis_server.mcp, presentation_server.mcp]
-    assert others == [LocalProvider]
+    # The one other provider is FastMCP's own, holding tools the parent adds itself.
+    assert len(others) == 1
+    assert issubclass(others[0], LocalProvider)
     assert children >= HARNESS_ONLY_TOOLS
     assert served == children - HARNESS_ONLY_TOOLS
 
@@ -1748,7 +1753,10 @@ def test_every_server_writes_the_same_refusal_text_for_the_same_fields() -> None
         )
     )
     combined = combined_mcp._refusal(
-        code="frame_integrity_failed", retry_mode="do_not_retry", message=message, fix=fix
+        code="frame_integrity_failed",
+        retry_mode=RetryMode.DO_NOT_RETRY,
+        message=message,
+        fix=fix,
     )
 
     texts = [result.content[0].text for result in (data, analysis, combined)]
@@ -2696,9 +2704,12 @@ async def test_each_call_through_the_combined_server_is_logged(
     messages = [
         record.getMessage() for record in caplog.records if record.name == "harness.combined_mcp"
     ]
-    # fastmcp's own client names itself `mcp` and declares no MCP Apps extension.
-    # A 2025-11-25 client says so on initialize alone.
-    host = 'client="mcp" client_version="0.1.0" views=undeclared view_mime_types=None'
+    # fastmcp's own client names itself `fastmcp` at its package version and
+    # declares no MCP Apps extension. A 2025-11-25 client says so on initialize alone.
+    host = (
+        f'client="fastmcp" client_version="{fastmcp.__version__}" '
+        "views=undeclared view_mime_types=None"
+    )
     # Every request carries the user agent, so a 2025-11-25 client's calls, which
     # log no client, still name it by its whole User-Agent.
     user_agent = 'user_agent="claude-user/1.0 (+https://claude.ai)"'
@@ -3453,25 +3464,50 @@ _SKILL_MD = "---\nname: oda-concepts\ndescription: Core ODA concepts.\n---\n\n# 
 _SKILL_MAX_AGE_S = 300
 
 
-def _skill_entry(skill_id: str, *, attached: bool = True, excluded: bool = False) -> dict[str, Any]:
-    """One Skills API list entry, whose manifest holds `SKILL.md` alone."""
+# `dfo`'s SKILL.md, whose quoted mark parses to the Skills API's string.
+_DFO_MD = (
+    "---\nname: dfo\ndescription: Core ODA concepts.\n"
+    'metadata:\n  dfo-advertised: "true"\n---\n\n# DFO\n'
+)
+_SKILL_REFERENCE = "references/flows.md"
+_SKILL_REFERENCE_MD = "# Flows\n\nGrant equivalents count loans.\n"
+_ADVERTISED = {"metadata": {"dfo-advertised": "true"}}
+
+
+def _skill_entry(
+    skill_id: str, *, attached: bool = True, excluded: bool = False, advertised: bool = False
+) -> dict[str, Any]:
+    """One Skills API list entry, whose manifest holds `SKILL.md` and one reference,
+    and whose `frontmatter_text` is the front matter of the `SKILL.md` its door serves."""
+    skill_md = _DFO_MD if skill_id == "dfo" else _SKILL_MD
     return {
         "id": skill_id,
-        "frontmatter": {"name": skill_id, "description": "Core ODA concepts."},
+        "frontmatter_text": skill_md.split("\n\n", 1)[0] + "\n",
+        "frontmatter": {
+            "name": skill_id,
+            "description": "Core ODA concepts.",
+            **(_ADVERTISED if advertised else {}),
+        },
         "attached": attached,
         "excluded": excluded,
         "resources": [
             {
-                "path": "SKILL.md",
-                "size": len(_SKILL_MD.encode()),
-                "digest": "sha256:" + "a" * 64,
+                "path": path,
+                "size": len(text.encode()),
+                "digest": "sha256:" + digit * 64,
                 "media_type": "text/markdown",
             }
+            for path, text, digit in (
+                ("SKILL.md", _SKILL_MD, "a"),
+                (_SKILL_REFERENCE, _SKILL_REFERENCE_MD, "b"),
+            )
         ],
     }
 
 
+# `dfo` alone is advertised. `oda-concepts`, attached and readable, is not.
 _SKILL_CATALOGUE = [
+    _skill_entry("dfo", attached=False, advertised=True),
     _skill_entry("dfo-faq", attached=False),
     _skill_entry("oda-channels", excluded=True),
     _skill_entry("oda-concepts"),
@@ -3479,24 +3515,32 @@ _SKILL_CATALOGUE = [
 
 
 def _skills_api(request: httpx2.Request) -> httpx2.Response:
-    """A Skills API serving `_SKILL_CATALOGUE`, whose `oda-concepts` holds `SKILL.md` alone."""
+    """A Skills API serving `_SKILL_CATALOGUE`, whose `oda-concepts` reads in full
+    and whose `dfo` answers its skill door."""
     cache = {"cache-control": f"public, max-age={_SKILL_MAX_AGE_S}"}
     path = request.url.path
     if path == "/api/skills":
         return httpx2.Response(
             200, json={"skills": _SKILL_CATALOGUE, "warnings": []}, headers=cache
         )
-    if path == "/api/skills/oda-concepts":
-        return httpx2.Response(
-            200, json={**_skill_entry("oda-concepts"), "content_text": _SKILL_MD}, headers=cache
-        )
-    if path == "/api/skills/oda-concepts/resources/SKILL.md":
-        body = {
-            "skill_id": "oda-concepts",
-            **_skill_entry("oda-concepts")["resources"][0],
-            "content_text": _SKILL_MD,
-        }
-        return httpx2.Response(200, json=body, headers=cache)
+    skill_doors = {
+        "/api/skills/oda-concepts": {**_skill_entry("oda-concepts"), "content_text": _SKILL_MD},
+        "/api/skills/dfo": {
+            **_skill_entry("dfo", attached=False, advertised=True),
+            "content_text": _DFO_MD,
+        },
+    }
+    if path in skill_doors:
+        return httpx2.Response(200, json=skill_doors[path], headers=cache)
+    files = dict(zip(("SKILL.md", _SKILL_REFERENCE), (_SKILL_MD, _SKILL_REFERENCE_MD), strict=True))
+    for index, (file_path, text) in enumerate(files.items()):
+        if path == f"/api/skills/oda-concepts/resources/{file_path}":
+            body = {
+                "skill_id": "oda-concepts",
+                **_skill_entry("oda-concepts")["resources"][index],
+                "content_text": text,
+            }
+            return httpx2.Response(200, json=body, headers=cache)
     if path == "/api/skills/healthz":
         return httpx2.Response(200, json={"status": "ok"})
     if path.startswith("/api/skills/oda-concepts/resources/"):
@@ -3551,7 +3595,7 @@ async def _extension_request(client: Client, method: str, **params: Any) -> dict
 
 
 @REVISIONS
-async def test_the_combined_server_lists_the_skills_search_can_name(
+async def test_the_combined_server_lists_only_advertised_skills_and_reads_any(
     mode: str,
     revision: str,
     running_lifespan: Callable[..., Any],
@@ -3568,13 +3612,20 @@ async def test_the_combined_server_lists_the_skills_search_can_name(
             assert client.protocol_version == revision
             listed = [str(r.uri) for r in await client.list_resources()]
             [skill_md] = await client.read_resource("skill://oda-concepts/SKILL.md")
+            [reference] = await client.read_resource(f"skill://oda-concepts/{_SKILL_REFERENCE}")
+            loaded = await client.call_tool("get_skill", {"skill_id": "oda-concepts"})
 
     assert [uri for uri in listed if uri.startswith("skill://")] == [
-        "skill://oda-concepts/SKILL.md",
-        "skill://oda-concepts/_manifest",
+        "skill://dfo/SKILL.md",
+        "skill://dfo/_manifest",
     ]
     assert isinstance(skill_md, mt.TextResourceContents)
     assert (skill_md.text, skill_md.mime_type) == (_SKILL_MD, "text/markdown")
+    assert isinstance(reference, mt.TextResourceContents)
+    assert reference.text == _SKILL_REFERENCE_MD
+    assert loaded.is_error is False
+    assert isinstance(loaded.content[0], mt.TextContent)
+    assert loaded.content[0].text.startswith(_SKILL_MD)
 
 
 @REVISIONS
@@ -3672,17 +3723,25 @@ async def test_skills_list_and_skills_get_answer_through_the_combined_server(
     pg_database_url: str,
 ) -> None:
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-    entry = {
-        "uri": "skill://oda-concepts/SKILL.md",
-        "frontmatter": {"name": "oda-concepts", "description": "Core ODA concepts."},
-        "resources": [
-            {
-                "uri": "skill://oda-concepts/SKILL.md",
-                "digest": "sha256:" + "a" * 64,
-                "size": len(_SKILL_MD.encode()),
-            }
-        ],
-    }
+
+    def entry(skill_id: str, **frontmatter: Any) -> dict[str, Any]:
+        return {
+            "uri": f"skill://{skill_id}/SKILL.md",
+            "frontmatter": {"name": skill_id, "description": "Core ODA concepts.", **frontmatter},
+            "resources": [
+                {
+                    "uri": f"skill://{skill_id}/SKILL.md",
+                    "digest": "sha256:" + "a" * 64,
+                    "size": len(_SKILL_MD.encode()),
+                },
+                {
+                    "uri": f"skill://{skill_id}/{_SKILL_REFERENCE}",
+                    "digest": "sha256:" + "b" * 64,
+                    "size": len(_SKILL_REFERENCE_MD.encode()),
+                },
+            ],
+        }
+
     cache = {"ttlMs": _SKILL_MAX_AGE_S * 1000, "cacheScope": "public"}
 
     with _skills_upstream(_skills_api):
@@ -3695,41 +3754,109 @@ async def test_skills_list_and_skills_get_answer_through_the_combined_server(
                 client, "skills/get", uri="skill://oda-concepts/SKILL.md"
             )
 
-    assert listed == {"resultType": "complete", "skills": [entry], **cache}
-    assert got == {"resultType": "complete", "skill": entry, **cache}
+    # `oda-concepts` is not advertised, so skills/list leaves it out and skills/get serves it.
+    assert listed == {"resultType": "complete", "skills": [entry("dfo", **_ADVERTISED)], **cache}
+    assert got == {"resultType": "complete", "skill": entry("oda-concepts"), **cache}
+
+
+# A `SKILL.md` whose front matter holds a number and a boolean, which the Skills
+# API serves as the strings they were written as.
+_TYPED_SKILL_MD = (
+    "---\nname: oda-concepts\ndescription: Core ODA concepts.\nversion: 1.10\n"
+    "metadata:\n  dfo-advertised: true\n---\n\n# ODA concepts\n"
+)
+
+
+def _typed_frontmatter_skills_api(request: httpx2.Request) -> httpx2.Response:
+    """A Skills API holding one advertised skill, `_TYPED_SKILL_MD` and its real digest."""
+    cache = {"cache-control": f"public, max-age={_SKILL_MAX_AGE_S}"}
+    manifest = {
+        "path": "SKILL.md",
+        "size": len(_TYPED_SKILL_MD.encode()),
+        "digest": "sha256:" + hashlib.sha256(_TYPED_SKILL_MD.encode()).hexdigest(),
+        "media_type": "text/markdown",
+    }
+    entry = {
+        "id": "oda-concepts",
+        "frontmatter": {
+            "name": "oda-concepts",
+            "description": "Core ODA concepts.",
+            "version": "1.10",
+            **_ADVERTISED,
+        },
+        "frontmatter_text": _TYPED_SKILL_MD.split("\n\n", 1)[0] + "\n",
+        "attached": True,
+        "excluded": False,
+        "resources": [manifest],
+    }
+    bodies = {
+        "/api/skills": {"skills": [entry], "warnings": []},
+        "/api/skills/oda-concepts": {**entry, "content_text": _TYPED_SKILL_MD},
+        "/api/skills/oda-concepts/resources/SKILL.md": {
+            "skill_id": "oda-concepts",
+            **manifest,
+            "content_text": _TYPED_SKILL_MD,
+        },
+        "/api/skills/healthz": {"status": "ok"},
+    }
+    if request.url.path in bodies:
+        return httpx2.Response(200, json=bodies[request.url.path], headers=cache)
+    return _skills_refusal(404, "skill_not_found")
+
+
+async def test_fastmcps_skills_client_reads_a_listed_skill_through_the_combined_server(
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    pg_database_url: str,
+) -> None:
+    # `read_skill` checks the downloaded `SKILL.md`'s parsed front matter against
+    # the `skills/get` entry's, so the entries carry `version` and the mark as the
+    # parse gives them.
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
+
+    with _skills_upstream(_typed_frontmatter_skills_api):
+        async with (
+            running_lifespan(app),
+            Client(
+                mounted_mcp_transport(app, COMBINED, token=TOKEN),
+                mode="auto",
+                extensions=[SkillsClientExtension()],
+            ) as client,
+        ):
+            [listed] = await client.list_skills()
+            skill = await client.read_skill("skill://oda-concepts/SKILL.md")
+
+    assert listed.uri == "skill://oda-concepts/SKILL.md"
+    assert skill.files == {"SKILL.md": _TYPED_SKILL_MD.encode()}
+    assert skill.frontmatter.root["version"] == 1.1
+    assert skill.frontmatter.root["metadata"] == {"dfo-advertised": True}
+    assert listed.frontmatter.root == skill.frontmatter.root
 
 
 @pytest.mark.parametrize(
-    ("handler", "method", "uri", "code", "message"),
+    ("handler", "method", "uri", "code", "refusal"),
     [
         (
             _skills_api,
             "skills/get",
             "skill://oda-concepts/_manifest",
             INVALID_PARAMS,
-            "request_invalid: 'skill://oda-concepts/_manifest' is not a skill URI; skills/get takes "
-            "skill://{id}/SKILL.md, as skills/list names it.",
+            "request_invalid",
         ),
         (
             _skills_api,
             "skills/get",
             "skill://no-such-skill/SKILL.md",
             INVALID_PARAMS,
-            "skill_not_found: No skill has the id 'no-such-skill'.",
+            "skill_not_found",
         ),
-        (
-            _skills_unmounted,
-            "skills/list",
-            None,
-            INTERNAL_ERROR,
-            "capability_unavailable: This deployment serves no skills.",
-        ),
+        (_skills_unmounted, "skills/list", None, INTERNAL_ERROR, "capability_unavailable"),
         (
             _skills_building,
             "skills/get",
             "skill://oda-concepts/SKILL.md",
             INTERNAL_ERROR,
-            "service_unavailable: The skill catalogue is still loading; retry shortly.",
+            "service_unavailable",
         ),
     ],
     ids=["malformed-uri", "unknown-skill", "unmounted", "building"],
@@ -3739,7 +3866,7 @@ async def test_the_extension_fails_with_the_json_rpc_code_sep_2640_names(
     method: str,
     uri: str | None,
     code: int,
-    message: str,
+    refusal: str,
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
@@ -3754,7 +3881,9 @@ async def test_the_extension_fails_with_the_json_rpc_code_sep_2640_names(
             with pytest.raises(MCPError) as refused:
                 await _extension_request(client, method, **({"uri": uri} if uri else {}))
 
-    assert (refused.value.code, refused.value.message) == (code, message)
+    # The message leads with the refusal code data-mcp wrote, passed through as written.
+    assert refused.value.code == code
+    assert refused.value.message.startswith(f"{refusal}: ")
 
 
 async def test_an_extension_method_over_the_in_flight_cap_fails_at_once(
