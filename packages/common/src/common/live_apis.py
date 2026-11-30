@@ -80,7 +80,6 @@ _MAX_AGE = re.compile(r"(?:^|,)\s*max-age\s*=\s*(\d+)\s*(?:,|$)", re.IGNORECASE)
 
 # Codes apis registers that a caller branches on.
 RECIPE_NOT_FOUND = "recipe_not_found"
-PUBLISH_CONFLICT = "publish_conflict"
 REFRESH_NOT_PERMITTED = "refresh_not_permitted"
 SPEC_NOT_FOUND = "spec_not_found"
 FRAME_NOT_REFRESHABLE = "frame_not_refreshable"
