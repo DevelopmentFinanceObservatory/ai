@@ -459,6 +459,26 @@
       }
     }
   },
+  "compare-stat-var-changes": {
+    "cells": [],
+    "digest": "compare: 10 intersected period(s) (left offered 10, right offered 10)\n\nstat_var dcid:ops_9da707d987b5d9f1163a04c7001a03d8: dcid:Amount_EconomicActivity_GrossNationalIncome and 1 more minus dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal\n\n10 compared period(s):\n  2000: 100 -> 90 (delta -10)\n  2001: 101 -> 91 (delta -10)\n  2002: 102 -> 92 (delta -10)\n  2003: 103 -> 93 (delta -10)\n  2004: 104 -> 94 (delta -10)\n  2005: 105 -> 95 (delta -10)\n  2006: 106 -> 96 (delta -10)\n  2007: 107 -> 97 (delta -10)\n  2008: 108 -> 98 (delta -10)\n  2009: 109 -> 99 (delta -10)\n\nperiod overlap: left 100.0%, right 100.0% (share of each side's own offered periods that the other side also covers)\n\nleft unit: USD, right unit: USD\n\nframe reference: spec_id=ops_9da707d987b5d9f1163a04c7001a03d8, content_version=ocv_ac566469eb99f476b116b8e21bb34df5 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.3.0|0.3.0",
+    "verb_result": {
+      "content_version": "ocv_ac566469eb99f476b116b8e21bb34df5",
+      "dropped_key_count": 0,
+      "exclusions": [],
+      "frame_content_version": "cv_eb3d32fc2dba6f8ba5424df4fe353a46",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [],
+      "rows": 10,
+      "spec_id": "ops_9da707d987b5d9f1163a04c7001a03d8",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
   "filter": {
     "cells": [
       [
@@ -1024,6 +1044,194 @@
       }
     }
   },
+  "paired-compare-crossed-stat-vars": {
+    "cells": [
+      [
+        "financingProvider",
+        "country/FRA"
+      ],
+      [
+        "financingProvider",
+        "country/GBR"
+      ],
+      [
+        "financingRecipient",
+        "country/KEN"
+      ],
+      [
+        "financingRecipient",
+        "country/TZA"
+      ]
+    ],
+    "digest": "compare: 2 paired member(s), 4 (member, period) cell(s) both sides report\n\nstat_var dcid:ops_9765f8cd8fd49f5fc0c146f357df4f32: dcid:SvA and 1 more, country/FRA minus country/GBR, member by member\n\nfinancingRecipient=country/KEN:\n  2021: 74 -> 73 (delta -1)\n  2022: 84 -> 83 (delta -1)\n\nfinancingRecipient=country/TZA:\n  2021: 74 -> 73 (delta -1)\n  2022: 84 -> 83 (delta -1)\n\nover 2021 to 2022, the periods paired members share (left offered 2021 to 2022, right 2021 to 2022); coverage of (member, period) cells: left 100.0%, right 100.0%\n\nleft unit: USD, right unit: USD\n\nframe reference: spec_id=ops_9765f8cd8fd49f5fc0c146f357df4f32, content_version=ocv_d07cdef6c88b74b259c2c26f99450433 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.3.0|0.3.0",
+    "verb_result": {
+      "content_version": "ocv_d07cdef6c88b74b259c2c26f99450433",
+      "dropped_key_count": 0,
+      "exclusions": [
+        {
+          "entities": {
+            "financingProvider": [
+              "country/FRA"
+            ],
+            "financingRecipient": [
+              "country/KEN",
+              "country/TZA"
+            ]
+          },
+          "entities_truncated": false,
+          "reason": "entity_not_selected",
+          "rows": 4,
+          "side": "left"
+        },
+        {
+          "entities": {
+            "financingProvider": [
+              "country/GBR"
+            ],
+            "financingRecipient": [
+              "country/KEN",
+              "country/TZA"
+            ]
+          },
+          "entities_truncated": false,
+          "reason": "entity_not_selected",
+          "rows": 4,
+          "side": "right"
+        }
+      ],
+      "frame_content_version": "cv_023255b29056978956592e0a2a489315",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [
+        "financingRecipient"
+      ],
+      "rows": 4,
+      "spec_id": "ops_9765f8cd8fd49f5fc0c146f357df4f32",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
+  "paired-compare-same-stat-vars": {
+    "cells": [
+      [
+        "financingRecipient",
+        "country/C00"
+      ],
+      [
+        "financingRecipient",
+        "country/C01"
+      ],
+      [
+        "financingRecipient",
+        "country/C02"
+      ],
+      [
+        "financingRecipient",
+        "country/C03"
+      ],
+      [
+        "financingRecipient",
+        "country/C04"
+      ],
+      [
+        "financingRecipient",
+        "country/C05"
+      ],
+      [
+        "financingRecipient",
+        "country/C06"
+      ]
+    ],
+    "digest": "compare: 25 paired member(s), 75 (member, period) cell(s) both sides report\n\nstat_var dcid:ops_67a5c57ed6072b1a8a995cfe77b23f04: dcid:Sv00 and 24 more minus dcid:Sv00 and 24 more, member by member\n\nfinancingRecipient=country/C00:\n  2020: 74 -> 73 (delta -1)\n  2021: 84 -> 83 (delta -1)\n  2022: 94 -> 93 (delta -1)\n\nfinancingRecipient=country/C01:\n  2020: 74 -> 73 (delta -1)\n  2021: 84 -> 83 (delta -1)\n  2022: 94 -> 93 (delta -1)\n\nfinancingRecipient=country/C02:\n  2020: 74 -> 73 (delta -1)\n  2021: 84 -> 83 (delta -1)\n  2022: 94 -> 93 (delta -1)\n\nfinancingRecipient=country/C03:\n  2020: 74 -> 73 (delta -1)\n  2021: 84 -> 83 (delta -1)\n  2022: 94 -> 93 (delta -1)\n\nfinancingRecipient=country/C04:\n  2020: 74 -> 73 (delta -1)\n  2021: 84 -> 83 (delta -1)\n  2022: 94 -> 93 (delta -1)\n\nfinancingRecipient=country/C05:\n  2020: 74 -> 73 (delta -1)\n  2021: 84 -> 83 (delta -1)\n  2022: 94 -> 93 (delta -1)\n\nfinancingRecipient=country/C06:\n  2020: 74 -> 73 (delta -1)\n  2021: 84 -> 83 (delta -1)\n  ... 55 more cell(s) not shown (kept the largest-magnitude entries)\n\nover 2020 to 2022, the periods paired members share (left offered 2020 to 2022, right 2020 to 2022); coverage of (member, period) cells: left 100.0%, right 100.0%\n\nleft unit: USD, right unit: USD\n\nframe reference: spec_id=ops_67a5c57ed6072b1a8a995cfe77b23f04, content_version=ocv_fbf186bcf6d686afc2fc4071e2100091 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.3.0|0.3.0",
+    "verb_result": {
+      "content_version": "ocv_fbf186bcf6d686afc2fc4071e2100091",
+      "dropped_key_count": 0,
+      "exclusions": [
+        {
+          "entities": {
+            "financingProvider": [
+              "country/FRA"
+            ],
+            "financingRecipient": [
+              "country/C00",
+              "country/C01",
+              "country/C02",
+              "country/C03",
+              "country/C04",
+              "country/C05",
+              "country/C06",
+              "country/C07",
+              "country/C08",
+              "country/C09",
+              "country/C10",
+              "country/C11",
+              "country/C12",
+              "country/C13",
+              "country/C14",
+              "country/C15",
+              "country/C16",
+              "country/C17",
+              "country/C18",
+              "country/C19"
+            ]
+          },
+          "entities_truncated": true,
+          "reason": "entity_not_selected",
+          "rows": 75,
+          "side": "left"
+        },
+        {
+          "entities": {
+            "financingProvider": [
+              "country/GBR"
+            ],
+            "financingRecipient": [
+              "country/C00",
+              "country/C01",
+              "country/C02",
+              "country/C03",
+              "country/C04",
+              "country/C05",
+              "country/C06",
+              "country/C07",
+              "country/C08",
+              "country/C09",
+              "country/C10",
+              "country/C11",
+              "country/C12",
+              "country/C13",
+              "country/C14",
+              "country/C15",
+              "country/C16",
+              "country/C17",
+              "country/C18",
+              "country/C19"
+            ]
+          },
+          "entities_truncated": true,
+          "reason": "entity_not_selected",
+          "rows": 75,
+          "side": "right"
+        }
+      ],
+      "frame_content_version": "cv_8f69b4835cd32e8f8bd641ddca017258",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [
+        "financingRecipient"
+      ],
+      "rows": 75,
+      "spec_id": "ops_67a5c57ed6072b1a8a995cfe77b23f04",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
   "paired-compare-unmatched": {
     "cells": [
       [
@@ -1186,6 +1394,74 @@
       ],
       "rows": 480,
       "spec_id": "ops_af6282d64d993236c67ba582a5ab1e59",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
+  "paired-sum-of-some-stat-vars": {
+    "cells": [
+      [
+        "financingRecipient",
+        "country/KEN"
+      ],
+      [
+        "financingRecipient",
+        "country/TZA"
+      ],
+      [
+        "financingRecipient",
+        "country/UGA"
+      ]
+    ],
+    "digest": "sum_of: 3 paired member(s), 6 (member, period) cell(s) both sides report\n\nstat_var dcid:ops_a078820ac90c77493d82e6495542e1e7: sum of dcid:SvA and dcid:SvA and 1 more, member by member\n\nfinancingRecipient=country/KEN:\n  2021: 74 + 73 = 147\n  2022: 84 + 83 = 167\n\nfinancingRecipient=country/TZA:\n  2021: 74 + 73 = 147\n  2022: 84 + 83 = 167\n\nfinancingRecipient=country/UGA:\n  2021: 74 + 73 = 147\n  2022: 84 + 83 = 167\n\nover 2021 to 2022, the periods paired members share (left offered 2021 to 2022, right 2021 to 2022); coverage of (member, period) cells: left 100.0%, right 100.0%\n\nunit: USD\n\nframe reference: spec_id=ops_a078820ac90c77493d82e6495542e1e7, content_version=ocv_1cc1f5b263f9973b85b593c5e1566585 -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.3.0|0.3.0",
+    "verb_result": {
+      "content_version": "ocv_1cc1f5b263f9973b85b593c5e1566585",
+      "dropped_key_count": 0,
+      "exclusions": [
+        {
+          "entities": {
+            "financingProvider": [
+              "country/FRA"
+            ],
+            "financingRecipient": [
+              "country/KEN",
+              "country/TZA",
+              "country/UGA"
+            ]
+          },
+          "entities_truncated": false,
+          "reason": "entity_not_selected",
+          "rows": 6,
+          "side": "left"
+        },
+        {
+          "entities": {
+            "financingProvider": [
+              "country/GBR"
+            ],
+            "financingRecipient": [
+              "country/KEN",
+              "country/TZA",
+              "country/UGA"
+            ]
+          },
+          "entities_truncated": false,
+          "reason": "entity_not_selected",
+          "rows": 6,
+          "side": "right"
+        }
+      ],
+      "frame_content_version": "cv_49e3e7697abc8bff3a3c7ac126cafc25",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [
+        "financingRecipient"
+      ],
+      "rows": 6,
+      "spec_id": "ops_a078820ac90c77493d82e6495542e1e7",
       "stat_var_count": 1,
       "stat_vars_summed": [],
       "time": {
@@ -6248,6 +6524,55 @@
       "role_keys": [],
       "rows": 94,
       "spec_id": "ops_782da04ab6cd750ba8d317d702f10b1f",
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "time": {
+        "kind": "observation"
+      }
+    }
+  },
+  "sum-of-two-donors": {
+    "cells": [],
+    "digest": "sum_of: 4 period(s) both sides report (left offered 4, right offered 4)\n\nstat_var dcid:ops_1f39e00123439abe0097162e11c4899a: sum of dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal and dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal\n\nleft out of the sum: none; both sides report every period\n\n4 summed period(s):\n  2019: 74 + 73 = 147\n  2020: 84 + 83 = 167\n  2021: 94 + 93 = 187\n  2022: 104 + 103 = 207\n\nsum over 2019 to 2022, the periods both sides report (left offered 2019 to 2022, right 2019 to 2022); coverage left 100.0%, right 100.0%\n\nunit: USD\n\nframe reference: spec_id=ops_1f39e00123439abe0097162e11c4899a, content_version=ocv_58a9da0c1a6adff93aff4861789910ee -- pass both to downstream tools.\nexecution_identity: 0.9.1|1.3.0|0.3.0",
+    "verb_result": {
+      "content_version": "ocv_58a9da0c1a6adff93aff4861789910ee",
+      "dropped_key_count": 0,
+      "exclusions": [
+        {
+          "entities": {
+            "financingProvider": [
+              "country/FRA"
+            ],
+            "financingRecipient": [
+              "country/KEN"
+            ]
+          },
+          "entities_truncated": false,
+          "reason": "entity_not_selected",
+          "rows": 4,
+          "side": "left"
+        },
+        {
+          "entities": {
+            "financingProvider": [
+              "country/GBR"
+            ],
+            "financingRecipient": [
+              "country/KEN"
+            ]
+          },
+          "entities_truncated": false,
+          "reason": "entity_not_selected",
+          "rows": 4,
+          "side": "right"
+        }
+      ],
+      "frame_content_version": "cv_5f517aa5268f147152ac4eec1008e2fc",
+      "ranked_before_limit": null,
+      "right_dropped_key_count": 0,
+      "role_keys": [],
+      "rows": 4,
+      "spec_id": "ops_1f39e00123439abe0097162e11c4899a",
       "stat_var_count": 1,
       "stat_vars_summed": [],
       "time": {
