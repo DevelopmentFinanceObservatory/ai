@@ -3,10 +3,12 @@ analysis-mcp verb.
 
 apis writes a `get_data` Parquet artifact's `unit` column as text
 (`materialise.formats._cell_text` in apis): a unit ref as its own text, a
-converted unit as the JCS text of its `{currency, prices, base_year}` object.
+converted unit as the JCS text of its `{currency, prices, base_year,
+deflation_basis}` object, the basis present exactly when prices are constant.
 `data_mcp.frame_materialisation.frame_from_parquet_bytes` decodes each cell
 into the frame's own unit, so a converted-unit pin on `rank`, `aggregate` or
-`share_of` compares with the cell by currency, prices and base year. The verbs
+`share_of` compares with the cell by currency, prices, base year and deflation
+basis. The verbs
 compute on dfo-apis' analysis runner, replayed from its recorded answers
 (`conftest.runner`), and a result is read back from dfo-apis.
 
@@ -43,12 +45,19 @@ from fastmcp import Client
 from .runner_frames import result_table
 
 EUR_CURRENT = {"currency": "EUR", "prices": "current"}
-USD_CONSTANT_2024 = {"currency": "USD", "prices": "constant", "base_year": 2024}
+USD_CONSTANT_2024 = {
+    "currency": "USD",
+    "prices": "constant",
+    "base_year": 2024,
+    "deflation_basis": "donor",
+}
 
 # The text apis writes for each converted unit: JCS, keys in code-point order.
 _UNIT_TEXT = {
     "EUR_CURRENT": '{"currency":"EUR","prices":"current"}',
-    "USD_CONSTANT_2024": '{"base_year":2024,"currency":"USD","prices":"constant"}',
+    "USD_CONSTANT_2024": (
+        '{"base_year":2024,"currency":"USD","deflation_basis":"donor","prices":"constant"}'
+    ),
 }
 
 _STAT_VAR = "dcid:GrossDisbursements_Converted"
@@ -166,7 +175,9 @@ def test_a_converted_unit_text_cell_decodes_to_its_request() -> None:
     frame = frame_from_parquet_bytes(_artifact(_UNIT_TEXT["USD_CONSTANT_2024"]))
 
     units = {row[frame.columns.index("unit")] for row in frame.rows}
-    assert units == {UnitRequest(currency="USD", prices="constant", base_year=2024)}
+    assert units == {
+        UnitRequest(currency="USD", prices="constant", base_year=2024, deflation_basis="donor")
+    }
 
 
 def test_a_ref_unit_text_cell_decodes_to_the_ref() -> None:
@@ -218,8 +229,8 @@ async def test_a_mismatched_converted_pin_still_refuses_unit_heterogeneous(
     assert refusal["code"] == "unit_heterogeneous"
     assert refusal["fix"]["units"] == [EUR_CURRENT]
     assert (
-        "unit='converted to constant 2024 prices, US dollars' is not one of the units this "
-        "frame declares: ['converted to current prices, euros']"
+        "unit='converted to constant 2024 prices, US dollars, donor prices' is not one of the "
+        "units this frame declares: ['converted to current prices, euros']"
     ) in refusal["message"]
 
 
