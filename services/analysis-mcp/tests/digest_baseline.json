@@ -10,7 +10,7 @@
     },
     {
       "id": "compare_2000_stat_vars_per_side",
-      "digest_chars": 687
+      "digest_chars": 686
     },
     {
       "id": "compare_capped_25_periods",
@@ -126,7 +126,7 @@
     },
     {
       "id": "sum_of_2000_stat_vars_per_side",
-      "digest_chars": 705
+      "digest_chars": 704
     },
     {
       "id": "sum_of_capped_25_periods_25_left_only",

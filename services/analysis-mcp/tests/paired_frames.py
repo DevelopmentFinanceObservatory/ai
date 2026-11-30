@@ -69,13 +69,16 @@ WIDE: tuple[Rows, Rows] = (
 )
 
 
-def donors() -> Frame:
+_DONOR_GIFTS: Mapping[str, Mapping[str, float]] = {
+    US: {"country/ETH": 10.0, "country/KEN": 6.0},
+    UK: {"country/ETH": 4.0, "country/KEN": 3.0},
+}
+
+
+def donors(gifts: Mapping[str, Mapping[str, float]] = _DONOR_GIFTS) -> Frame:
     """`DONORS`: aid from the United States and the United Kingdom to Ethiopia and Kenya
-    in 2021 and 2022, keyed by `PROVIDER` and `RECIPIENT`."""
-    gifts = {
-        US: {"country/ETH": 10.0, "country/KEN": 6.0},
-        UK: {"country/ETH": 4.0, "country/KEN": 3.0},
-    }
+    in 2021 and 2022, keyed by `PROVIDER` and `RECIPIENT`; or aid from each provider of
+    `gifts` to each of its recipients, the 2022 value one more than the 2021 one."""
     return Frame.build(
         role_keys=[PROVIDER, RECIPIENT],
         rows=[
@@ -154,13 +157,16 @@ def paired_bodies(verb: str, rows: tuple[Rows, Rows]) -> tuple[dict[str, Any], d
     return bodies(verb, dict(zip(("frame_ref", "right_frame_ref"), sides, strict=True)), {"on": ON})
 
 
-def donor_bodies(verb: str) -> tuple[dict[str, Any], dict[str, Any]]:
+def donor_bodies(
+    verb: str, gifts: Mapping[str, Mapping[str, float]] = _DONOR_GIFTS
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """The full and the bounded summary the pinned engine states for the paired `verb`
-    over `DONORS`, the United States on the left and the United Kingdom on the right,
-    paired by recipient: one StatVar on both sides of every cell."""
+    over `DONORS`, or `donors(gifts)`, the United States on the left and the United
+    Kingdom on the right, paired by recipient: one StatVar on both sides of every
+    cell."""
     return bodies(
         verb,
-        {"frame_ref": donors()},
+        {"frame_ref": donors(gifts)},
         {
             "on": {RECIPIENT: RECIPIENT},
             "left_entity": {PROVIDER: US},

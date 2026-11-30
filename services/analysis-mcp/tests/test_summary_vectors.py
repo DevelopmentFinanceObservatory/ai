@@ -176,7 +176,7 @@ _ODA = "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
 _GNI = "dcid:Amount_EconomicActivity_GrossNationalIncome"
 _FRA = "financingProvider=country/FRA"
 _GBR = "financingProvider=country/GBR"
-_EACH = "each value pairs one StatVar from each side"
+_EACH = "each cell pairs one StatVar from each side"
 
 
 @pytest.mark.parametrize(
@@ -212,7 +212,7 @@ def test_a_two_sided_label_reads_the_engines_same_stat_var_cell_count(
 ) -> None:
     """A `compare` or `sum_of` label names the StatVars once when every cell pairs one
     StatVar with itself, else each side's with its entities, joined by the verb's
-    operation, and how often each value pairs the same StatVar, as the engine's
+    operation, and how often each cell pairs the same StatVar, as the engine's
     `same_stat_var_cell_count` states."""
     digest = render_summary_digest(VerbSummary.parse(_BY_NAME[name]["bounded"]))
     assert f": {label}\n" in digest

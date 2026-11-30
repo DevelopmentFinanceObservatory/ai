@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from analysis_mcp import verbs
-from analysis_mcp.digest import _difference_label, _sum_label
+from analysis_mcp.digest import _difference_label, _sum_label, render_summary_digest
 from analysis_mcp.op_spec import compare_on, tool_arguments
 from analysis_mcp.summary import LIST_CAP, Bounded, PairedFacts, VerbSummary
 from common.materialisation import (
@@ -41,6 +41,7 @@ from paired_frames import (
     US,
     WIDE,
     Rows,
+    donor_bodies,
     donors,
     flows,
     frame,
@@ -206,8 +207,10 @@ def _paired(
     )
 
 
+_TWO_RECIPIENTS = {"country/ETH": 4.0, "country/KEN": 3.0}
+_KENYA_ALONE: tuple[Rows, Rows] = ({"country/KEN": {"2021": 4.0}}, {"country/KEN": {"2021": 100.0}})
 _X3 = "3 StatVars (dcid:X0, dcid:X1 and dcid:X2)"
-_EACH = "each value pairs one StatVar from each side"
+_EACH = "each cell pairs one StatVar from each side"
 _NEVER = f"{_EACH}, never the same one"
 
 
@@ -359,10 +362,10 @@ _NEVER = f"{_EACH}, never the same one"
                 left_entities=_GBR_KEN,
                 right_entities=_FRA,
             ),
-            "difference in dcid:X0, (donor=dcid:FRA, no single recipient) minus "
+            "difference in dcid:X0, (donor=dcid:FRA, not narrowed to one recipient) minus "
             "(donor=dcid:GBR, recipient=dcid:KEN)",
             "sum of dcid:X0, (donor=dcid:GBR, recipient=dcid:KEN) plus "
-            "(donor=dcid:FRA, no single recipient)",
+            "(donor=dcid:FRA, not narrowed to one recipient)",
             id="all-one-sided-column",
         ),
         pytest.param(
@@ -373,10 +376,10 @@ _NEVER = f"{_EACH}, never the same one"
                 left_entities=_GBR_KEN,
                 right_entities=_FRA,
             ),
-            "dcid:Y0 (donor=dcid:FRA, no single recipient) minus "
+            "dcid:Y0 (donor=dcid:FRA, not narrowed to one recipient) minus "
             "dcid:X0 (donor=dcid:GBR, recipient=dcid:KEN)",
             "dcid:X0 (donor=dcid:GBR, recipient=dcid:KEN) plus "
-            "dcid:Y0 (donor=dcid:FRA, no single recipient)",
+            "dcid:Y0 (donor=dcid:FRA, not narrowed to one recipient)",
             id="none-one-sided-column",
         ),
     ],
@@ -392,6 +395,44 @@ def test_a_paired_label_names_the_differing_entities_and_the_stat_vars_each_cell
     that does not state the count reads per side and never as a difference in one
     StatVar."""
     assert (_difference_label(result), _sum_label(result)) == (difference, summed)
+
+
+@pytest.mark.parametrize(
+    ("bodies", "label"),
+    [
+        pytest.param(
+            lambda: donor_bodies("compare", {US: {"country/KEN": 6.0}, UK: _TWO_RECIPIENTS}),
+            f"difference in {AID}, {PROVIDER}={UK} minus {PROVIDER}={US}",
+            id="compare-one-recipient-on-one-side",
+        ),
+        pytest.param(
+            lambda: donor_bodies("sum_of", {US: {"country/KEN": 6.0}, UK: _TWO_RECIPIENTS}),
+            f"sum of {AID}, {PROVIDER}={US} plus {PROVIDER}={UK}",
+            id="sum_of-one-recipient-on-one-side",
+        ),
+        pytest.param(
+            lambda: paired_bodies("compare", _KENYA_ALONE),
+            f"{AID} minus {GDP}",
+            id="compare-one-member-a-side",
+        ),
+        pytest.param(
+            lambda: paired_bodies("sum_of", _KENYA_ALONE),
+            f"{AID} plus {GDP}",
+            id="sum_of-one-member-a-side",
+        ),
+    ],
+)
+def test_a_paired_label_never_names_a_key_column(
+    bodies: Callable[[], tuple[dict[str, Any], dict[str, Any]]], label: str
+) -> None:
+    """A key column varies from member to member by design, so the label leaves it out
+    however a side's slice holds it: the United States giving to Kenya alone against
+    the United Kingdom giving to Ethiopia and Kenya names the donors, and one member a
+    side names neither key."""
+    _, bounded = bodies()
+    digest = render_summary_digest(VerbSummary.parse(bounded))
+
+    assert f": {label}, member by member\n" in digest
 
 
 @pytest.mark.parametrize("same", [8, 0], ids=["all", "none"])
