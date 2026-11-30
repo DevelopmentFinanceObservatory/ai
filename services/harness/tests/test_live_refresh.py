@@ -8,13 +8,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
 import httpx2
 import pytest
 from analysis_mcp.execution_identity import ExecutionIdentity
 from common.apis_auth import ApisAuthError, IdTokenProvider
+from common.call_limit import CallDeadline
 from common.live_apis import LiveApisClient
 from common.materialisation import FrameRef, MintRecord
 from common.recipe import replay_key, root_identity
@@ -27,6 +28,7 @@ from data_mcp.definition_store import (
 )
 from data_mcp.definition_store import set_store as set_definition_store
 from data_mcp.frame_materialisation import KIND_COLUMNS, frame_ref_for
+from data_mcp.get_data_tool import RootMint
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from harness import server as server_module
@@ -107,7 +109,8 @@ class Replayer:
     `outcomes`, the last one repeating. A `Replayed` stores its own recipe on `apis`
     under its frame, as the real replayer's publish does; one that carries none stores
     `recipe_of(REPLAYED)`, which has the stored recipe's normal form. `gate`, when set,
-    holds every entry until it is released. `surfaces` keeps each entry's surface."""
+    holds every entry until it is released. `surfaces` keeps each entry's surface, and
+    `minted` the root mints it was handed."""
 
     def __init__(self, apis: RecordedApis, *outcomes: Replayed | Pending | Refused | Exception):
         self.apis = apis
@@ -120,13 +123,20 @@ class Replayer:
         ]
         self.entered = 0
         self.surfaces: list[str] = []
+        self.minted: list[Sequence[RootMint]] = []
         self.gate: asyncio.Event | None = None
 
     async def __call__(
-        self, recipe: Mapping[str, Any], *, surface: str, **_: Any
+        self,
+        recipe: Mapping[str, Any],
+        *,
+        surface: str,
+        minted: Sequence[RootMint] = (),
+        **_: Any,
     ) -> Replayed | Pending | Refused:
         self.entered += 1
         self.surfaces.append(surface)
+        self.minted.append(minted)
         if self.gate is not None:
             await self.gate.wait()
         outcome = self.outcomes.pop(0) if len(self.outcomes) > 1 else self.outcomes[0]
@@ -965,6 +975,23 @@ async def test_a_dataset_that_moves_under_a_replay_is_replayed_once_more_then_wa
 
     assert (response.status_code, response.json()["status"]) == (200, expected)
     assert replayer.entered == 2
+
+
+async def test_root_mints_a_caller_hands_in_stand_for_the_first_replays_alone(
+    apis: RecordedApis,
+) -> None:
+    """A dataset that moved under the first replay moved under the caller's mints
+    too, so the second replay mints every root itself."""
+    moved = Refused(code="upstream_version_changed", detail="moved", stage="mint")
+    replayer = Replayer(apis, moved, Pending(retry_after_s=1.0, reason="busy"))
+    root = FrameRef(spec_id=SPEC, content_version=FIRST)
+    minted = [RootMint(frame=root, dataset=root, options={}, stat_var_count=1)]
+
+    await service_over(apis, replayer).replay(
+        {}, deadline=CallDeadline.after(30.0), surface="studio", minted=minted
+    )
+
+    assert replayer.minted == [minted, ()]
 
 
 @pytest.mark.parametrize(

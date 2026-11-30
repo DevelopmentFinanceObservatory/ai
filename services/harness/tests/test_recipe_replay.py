@@ -134,12 +134,16 @@ class Dataset:
     and recorded with `by` in the order the record holds, as data-mcp did before it
     sorted `by`. A mint with `without_party_totals` names the cut in its pair. With an
     `enrichment_stamp`, a mint also names its columns and the stamp in its pair and keeps
-    the stamp in its record, as data-mcp does for a flow root minted with kinds."""
+    the stamp in its record, as data-mcp does for a flow root minted with kinds. With an
+    `artifact_digest`, a mint other than the default rendering also names its columns and
+    the digest in its pair and keeps the digest in its record, as data-mcp does for a
+    mint whose manifest lists the file it reads (`frame_materialisation._ref_or_refusal`)."""
 
     def __init__(self, store: InMemoryMaterialisationStore) -> None:
         self.names_groupby = True
         self.sorts_by = True
         self.enrichment_stamp: str | None = None
+        self.artifact_digest: str | None = None
         self._store = store
         self.content_version = FIRST
         self.frame: Frame = reporter_frame(FIRST_VALUES)
@@ -163,12 +167,13 @@ class Dataset:
             content_version=dataset.content_version,
             columns=(
                 tuple(record.options.get("columns") or ())
-                if self.enrichment_stamp is not None
+                if self.enrichment_stamp is not None or self.artifact_digest is not None
                 else ()
             ),
             groupby=options.get("groupby") if self.names_groupby else None,
             without_party_totals=options.get(WITHOUT_PARTY_TOTALS) is True,
             enrichment_stamp=self.enrichment_stamp,
+            artifact_digest=self.artifact_digest,
             keep_by_order=True,
         )
         trace = MaterialisationTrace(
@@ -192,6 +197,7 @@ class Dataset:
                 scope=record.scope,
                 stat_var_count=count,
                 enrichment_stamp=self.enrichment_stamp,
+                artifact_digest=None if ref == dataset else self.artifact_digest,
             )
         )
         return RootMint(frame=ref, dataset=dataset, options=options, stat_var_count=count)
@@ -267,9 +273,11 @@ class Scene:
             )
         )
 
-    async def rolling(self) -> tuple[FrameRef, dict[str, Any]]:
+    async def rolling(
+        self, options: Mapping[str, Any] = OPTIONS
+    ) -> tuple[FrameRef, dict[str, Any]]:
         """The growth of every reporter over the three years to the latest, published."""
-        root = await self.root()
+        root = await self.root(options)
         populations = [{"spec_id": SPEC, "bindings": {}}]
         anchor = await resolve_anchor(populations=populations, roots=[root.model_dump()])
         assert anchor.structured_content is not None

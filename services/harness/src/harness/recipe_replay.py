@@ -12,6 +12,8 @@ again on the data apis holds now:
    `without_party_totals` sends it to apis as recorded, and comes back as the
    current frame without the group totals of its open party roles. Every root is
    minted, moved or not, because a frame older than the store's retention has left it.
+   A caller that minted a root a moment before for this replay passes that mint
+   (`minted`), which stands for this step's, so no root is minted twice.
    A mint apis queues does not wait: the replay answers `Pending`, and the
    next call sends the same mint, which apis answers from the operation it
    already holds.
@@ -419,8 +421,12 @@ class _Replay:
 
     # Roots
 
-    async def mint_roots(self, mint_root: MintRoot, *, mint_budget: CallBudget) -> None:
+    async def mint_roots(
+        self, mint_root: MintRoot, *, mint_budget: CallBudget, minted: Sequence[RootMint | None]
+    ) -> None:
         """Mint every root and keep its new frame in `root_frames`, in `roots` order.
+        A root the caller already minted for this replay (`minted`) is checked as
+        a mint's answer is, with no mint sent.
 
         The roots are minted one after another: data-mcp admits one mint at a time
         under a budget that does not wait out apis' synchronous mint
@@ -430,19 +436,22 @@ class _Replay:
         """
         frames: list[_Frame] = []
         stops: list[Pending | Refused] = []
+        given = minted or [None] * len(self.roots)
         with use_call_budget(mint_budget):
-            for record in self.roots:
+            for record, root_mint in zip(self.roots, given, strict=True):
                 try:
-                    frames.append(await self._mint(record, mint_root))
+                    frames.append(await self._mint(record, mint_root, given=root_mint))
                 except _Stopped as stopped:
                     stops.append(stopped.outcome)
         if stops:
             raise _worst(stops)
         self.root_frames = frames
 
-    async def _mint(self, record: MintRecord, mint_root: MintRoot) -> _Frame:
+    async def _mint(
+        self, record: MintRecord, mint_root: MintRoot, *, given: RootMint | None
+    ) -> _Frame:
         self.check_deadline()
-        minted = await mint_root(record, deadline=self.deadline)
+        minted = given if given is not None else await mint_root(record, deadline=self.deadline)
         if isinstance(minted, QueuedOperation):
             raise _Stopped(Pending(retry_after_s=minted.retry_after_s, reason="mint_queued"))
         if isinstance(minted, ToolResult):
@@ -842,10 +851,11 @@ async def _replayed(
     populations: Sequence[Mapping[str, Any]] | None,
     mint_root: MintRoot,
     mint_budget: CallBudget,
+    minted: Sequence[RootMint | None],
 ) -> Replayed:
     """`replay_recipe` for a parsed recipe, raising `_Stopped` where it returns
     `Pending` or `Refused`."""
-    await replay.mint_roots(mint_root, mint_budget=mint_budget)
+    await replay.mint_roots(mint_root, mint_budget=mint_budget, minted=minted)
     await replay.resolve_rolling(populations)
     frame = await replay.frame_of(replay.tree)
 
@@ -885,6 +895,7 @@ async def replay_recipe(
     populations: Sequence[Mapping[str, Any]] | None = None,
     mint_root: MintRoot = mint_recorded_root,
     mint_budget: CallBudget = EXTERNAL_CALL_BUDGET,
+    minted: Sequence[RootMint | None] = (),
 ) -> Replayed | Pending | Refused:
     """Compute `recipe` again on current data and publish the frame with its recipe.
     See the module docstring for the steps.
@@ -920,6 +931,9 @@ async def replay_recipe(
         mint_root: Mints one recorded root again.
         mint_budget: Sizes each mint's steps inside `deadline`
             (`data_mcp.deadline.CallBudget`); its own `deadline_s` is not read.
+        minted: One entry for each root, in `roots` order: the root as `mint_root`
+            minted it a moment before, for this replay, so it is not minted
+            twice, or `None` for a root to mint. Empty mints every root.
 
     Returns:
         `Replayed`, `Pending`, or `Refused`. Own refusal codes: `recipe_invalid`,
@@ -931,10 +945,13 @@ async def replay_recipe(
 
     Raises:
         LiveApisNotConfigured: `apis` has no datasets principal.
+        ValueError: `minted` is neither empty nor one entry for each root.
         Exception: Whatever `call_tool` raises when a call does not complete.
     """
     try:
         tree, roots = _parsed(recipe)
+        if minted and len(minted) != len(roots):
+            raise ValueError(f"{len(minted)} root mints were given for {len(roots)} roots")
         replay = _Replay(
             tree=tree,
             roots=roots,
@@ -953,6 +970,7 @@ async def replay_recipe(
             populations=populations,
             mint_root=mint_root,
             mint_budget=mint_budget,
+            minted=minted,
         )
     except _Stopped as stopped:
         return stopped.outcome

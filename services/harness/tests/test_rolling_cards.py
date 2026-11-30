@@ -10,6 +10,9 @@ is 2023.
 
 from __future__ import annotations
 
+import asyncio
+import copy
+import dataclasses
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -26,17 +29,26 @@ from common.caller import (
     set_supplied_caller,
     set_supplied_turn,
 )
-from common.materialisation import FrameRef, InMemoryMaterialisationStore, set_store
+from common.materialisation import (
+    FrameRef,
+    InMemoryMaterialisationStore,
+    MintRecord,
+    set_store,
+)
 from common.recipe import RecipeAnchorError, build_recipe
 from common.telemetry import record_event, turn_segment
 from compiler.caller_clients import CallerTurn
 from compiler.surface import current_spec_uses
+from data_mcp.frame_materialisation import frame_ref_for
+from data_mcp.get_data_tool import RootMint
 from data_mcp.operations import QueuedOperation
 from dfo_frame_grammar import Frame
+from fastmcp.tools import ToolResult
 from harness import rolling_cards
 from harness.conversation import current_caller_turn, current_conversation_id, current_turn_id
 from harness.recipe_replay import RESUME_RETRY_AFTER_S, Pending, Refused, Replayed
 from harness.rolling_cards import (
+    CARD_REPLAY_DEADLINE_S,
     WITHHELD_FOR_S,
     CardWithheld,
     RollingCards,
@@ -51,7 +63,15 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from .replay_support import REPORTERS, SPEC, STAT_VAR, reporter_frame, reporter_rows, yearly
+from .replay_support import (
+    OPTIONS,
+    REPORTERS,
+    SPEC,
+    STAT_VAR,
+    reporter_frame,
+    reporter_rows,
+    yearly,
+)
 from .stored_verbs import growth, resolve_anchor
 from .test_recipe_replay import SHARED_WIRE, Scene, Wire, wire_identity
 
@@ -143,11 +163,12 @@ class Replays:
         deadline: CallDeadline,
         surface: str,
         populations: Sequence[Mapping[str, Any]],
+        minted: Sequence[RootMint],
     ) -> Replayed | Pending | Refused:
         self.populations.append(populations)
         self.surfaces.append(surface)
         return await self._scene.replay(
-            recipe, deadline=deadline, surface=surface, populations=populations
+            recipe, deadline=deadline, surface=surface, populations=populations, minted=minted
         )
 
 
@@ -305,6 +326,266 @@ async def test_cards_drawing_the_same_other_series_share_one_replay(scene: Scene
         moved, select={"reporter": FRANCE}
     )
     assert len(replays.populations) == 1
+    # Its root is read from the store under the pair the recipe names, with no mint.
+    assert len(scene.dataset.minted) == 1
+
+
+_DIGEST = "sha256:" + "d" * 64
+_REPLAYED = FrameRef(spec_id="ops_" + "e" * 32, content_version="ocv_" + "e" * 32)
+
+
+class _ReplayedOnce:
+    """A replay that keeps the populations and root mints it is given and gives
+    `_REPLAYED`."""
+
+    def __init__(self) -> None:
+        self.populations: list[Sequence[Mapping[str, Any]]] = []
+        self.minted: list[Sequence[RootMint]] = []
+
+    async def __call__(
+        self,
+        recipe: Mapping[str, Any],
+        *,
+        deadline: CallDeadline,
+        surface: str,
+        populations: Sequence[Mapping[str, Any]],
+        minted: Sequence[RootMint],
+    ) -> Replayed | Pending | Refused:
+        del recipe, deadline, surface
+        self.populations.append(populations)
+        self.minted.append(minted)
+        return Replayed(frame=_REPLAYED, recipe={}, newly_published=True)
+
+
+def _renamed_roots(value: Any, *, renamed: Mapping[str, Any], to: Mapping[str, Any]) -> Any:
+    """`value` with every root node's `frame` that is `renamed` set to `to`."""
+    if isinstance(value, Mapping):
+        if "root" in value and value.get("frame") == renamed:
+            return {**value, "frame": dict(to)}
+        return {key: _renamed_roots(item, renamed=renamed, to=to) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_renamed_roots(item, renamed=renamed, to=to) for item in value]
+    return value
+
+
+_SUMMED = OPTIONS | {"groupby": {"by": ["reporter"], "op": "sum"}}
+
+
+async def _runner_named(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, options: Mapping[str, Any]
+) -> tuple[FrameRef, dict[str, Any], dict[str, Any]]:
+    """A rolling frame over one root read with `options`, its recipe as dfo-apis'
+    analysis runner stores it: the root under a pair of the runner's own, which
+    names no file digest. data-mcp registers a rendering other than the default
+    under a pair naming the digest of the file it read, so the store holds no
+    frame under the runner's pair. Returns the frame, its root as data-mcp
+    recorded it, and the runner's pair for the root."""
+    scene.dataset.artifact_digest = _DIGEST
+    ref, stored = await scene.rolling()
+    (root,) = stored["roots"]
+    runner_named = frame_ref_for(
+        spec_id=SPEC,
+        content_version=root["dataset"]["content_version"],
+        columns=tuple(options.get("columns") or ()),
+        groupby=options.get("groupby"),
+    ).model_dump()
+    recipe = _renamed_roots(stored, renamed=root["frame"], to=runner_named)
+    recipe["roots"] = [
+        {
+            "schema_version": 1,
+            "frame": runner_named,
+            "dataset": root["dataset"],
+            "options": dict(options),
+            "scope": {},
+        }
+    ]
+
+    async def runner_recipe(frame: FrameRef) -> dict[str, Any]:
+        if frame != ref:
+            raise DerivedUnread(code="snapshot_not_found", retryable=False, detail="unserved")
+        return copy.deepcopy(recipe)
+
+    monkeypatch.setattr(rolling_cards, "_recipe_of", runner_recipe)
+    # Control: the store holds no frame under the runner's pair.
+    assert await scene.store.open(FrameRef.model_validate(runner_named)) is None
+    return ref, root, runner_named
+
+
+@pytest.mark.parametrize(
+    "options", [_SUMMED, OPTIONS | {"columns": ["sector"]}], ids=["summed", "with-columns"]
+)
+async def test_a_root_the_store_holds_under_another_pair_is_read_through_its_record(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, options: dict[str, Any]
+) -> None:
+    """The root's columns are read from the frame its record mints, and the replay
+    is handed that mint."""
+    ref, root, runner_named = await _runner_named(scene, monkeypatch, options)
+    replays = _ReplayedOnce()
+
+    moved = await _admit(
+        RollingCards(replay=replays, mint_root=scene.dataset),
+        _card(ref.model_dump(), select={"reporter": [FRANCE]}),
+    )
+
+    assert moved["frame_ref"] == _REPLAYED.model_dump()
+    assert replays.populations == [[{"spec_id": SPEC, "bindings": {"reporter": [FRANCE]}}]]
+    (minted,) = scene.dataset.minted
+    assert (minted.dataset.model_dump(), minted.options) == (root["dataset"], options)
+    # The replay is handed that mint, under the pair the store holds the root under.
+    ((given,),) = replays.minted
+    assert given is not None
+    assert given.frame.model_dump() != runner_named
+    assert await scene.store.open(given.frame) is not None
+
+
+async def test_cards_written_side_by_side_on_a_new_frame_share_one_root_mint(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """data-mcp refuses a second identical mint while the first runs, so two cards
+    of one executor wave must not each mint the root to read its columns."""
+    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
+    replays = _ReplayedOnce()
+    sent: list[MintRecord] = []
+    gate = asyncio.Event()
+
+    async def gated(record: MintRecord, *, deadline: CallDeadline) -> Any:
+        sent.append(record)
+        await gate.wait()
+        return await scene.dataset(record, deadline=deadline)
+
+    cards = RollingCards(replay=replays, mint_root=gated)
+    select = {"reporter": [FRANCE]}
+    writes = [
+        asyncio.create_task(_admit(cards, _card(ref.model_dump(), type=kind, select=select)))
+        for kind in ("bar_chart", "table")
+    ]
+    # Both writes reach the column read before the mint answers.
+    for _ in range(20):
+        await asyncio.sleep(0)
+    gate.set()
+    moved = await asyncio.gather(*writes)
+
+    assert len(sent) == 1
+    assert [card["frame_ref"] for card in moved] == [_REPLAYED.model_dump()] * 2
+    assert len(replays.populations) == 1
+
+
+async def test_the_root_mints_and_the_replay_share_one_deadline(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A slow mint leaves the replay the rest of the card's deadline, so the card's
+    worst case is one deadline and one hard stop, however many roots it mints."""
+    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
+    clock = Clock()
+    left: list[float] = []
+
+    async def slow(record: MintRecord, *, deadline: CallDeadline) -> Any:
+        left.append(deadline.remaining())
+        clock.now += 30.0
+        return await scene.dataset(record, deadline=deadline)
+
+    class Timed(_ReplayedOnce):
+        async def __call__(self, recipe: Any, *, deadline: CallDeadline, **rest: Any) -> Any:
+            left.append(deadline.remaining())
+            return await super().__call__(recipe, deadline=deadline, **rest)
+
+    cards = RollingCards(replay=Timed(), mint_root=slow, clock=clock)
+
+    await _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
+
+    assert left == [CARD_REPLAY_DEADLINE_S, CARD_REPLAY_DEADLINE_S - 30.0]
+
+
+async def test_a_card_that_stops_waiting_on_a_replay_holds_its_series(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A replay past its hard stop ends at the instant its card stops waiting on it,
+    and the series is held for `WITHHELD_FOR_S` whichever of the two fires first."""
+    monkeypatch.setattr(rolling_cards, "_HARD_STOP_GRACE_S", 0.02)
+    ref, _ = await scene.rolling()
+    entered: list[Sequence[Mapping[str, Any]]] = []
+    ended = asyncio.Event()
+
+    async def hung(recipe: Any, *, populations: Any, **_: Any) -> Any:
+        entered.append(populations)
+        try:
+            await asyncio.Event().wait()
+        finally:
+            ended.set()
+
+    clock = Clock()
+    cards = RollingCards(replay=hung, deadline_s=0.02, clock=clock)
+    card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
+
+    with pytest.raises(CardWithheld) as first:
+        await _admit(cards, card)
+    assert first.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
+    # The replay has ended at its own hard stop, so a new card would start another.
+    await asyncio.wait_for(ended.wait(), timeout=5.0)
+    # Its task finishes, and leaves the map of replays in flight, a few steps later.
+    for _ in range(5):
+        await asyncio.sleep(0)
+    with pytest.raises(CardWithheld):
+        await _admit(cards, card)
+    assert len(entered) == 1
+    clock.now = WITHHELD_FOR_S
+    with pytest.raises(CardWithheld):
+        await _admit(cards, card)
+    assert len(entered) == 2
+
+
+async def test_a_root_mint_refused_for_good_holds_every_card_on_the_frame(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No card on the frame sends the refused mint again until the hold lapses."""
+    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
+    sent: list[MintRecord] = []
+
+    async def refused(record: MintRecord, *, deadline: CallDeadline) -> ToolResult:
+        del deadline
+        sent.append(record)
+        return ToolResult(
+            content="gone",
+            structured_content={
+                "code": "definition_not_held",
+                "retry_mode": "correct_and_retry",
+                "message": "the definition is not held",
+            },
+        )
+
+    clock = Clock()
+    cards = RollingCards(replay=_ReplayedOnce(), mint_root=refused, clock=clock)
+    select = {"reporter": [FRANCE]}
+
+    for kind in ("bar_chart", "table", "line_chart"):
+        if kind == "line_chart":
+            clock.now = WITHHELD_FOR_S
+        with pytest.raises(CardWithheld) as withheld:
+            await _admit(cards, _card(ref.model_dump(), type=kind, select=select))
+        assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+        assert len(sent) == (1 if kind != "line_chart" else 2)
+
+
+async def test_a_root_evicted_between_its_mint_and_its_read_is_pending(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The next card mints the root again, as a replay does after such an eviction."""
+    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
+    evicted = FrameRef(spec_id=SPEC, content_version="cv_" + "0" * 32)
+
+    async def evicting(record: MintRecord, *, deadline: CallDeadline) -> Any:
+        minted = await scene.dataset(record, deadline=deadline)
+        assert isinstance(minted, RootMint)
+        return dataclasses.replace(minted, frame=evicted)
+
+    cards = RollingCards(replay=_ReplayedOnce(), mint_root=evicting)
+    card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
+
+    for _ in range(2):
+        with pytest.raises(CardWithheld) as withheld:
+            await _admit(cards, card)
+        assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
+    assert len(scene.dataset.minted) == 2
 
 
 async def test_a_replay_a_conversation_starts_names_neither_its_caller_nor_its_turn(
@@ -333,7 +614,8 @@ async def test_a_replay_a_conversation_starts_names_neither_its_caller_nor_its_t
     )
 
     await _admit(
-        RollingCards(replay=replays), _card(ref.model_dump(), select={"reporter": [FRANCE]})
+        RollingCards(replay=replays),
+        _card(ref.model_dump(), select={"reporter": [FRANCE]}),
     )
 
     assert len(replays.populations) == 1
@@ -371,7 +653,8 @@ async def test_a_replay_a_conversation_starts_records_nothing_on_its_turns_trace
         record_event("turn.probe", level="DEFAULT")
         assert current_spec_uses.get() is not None
         await _admit(
-            RollingCards(replay=replays), _card(ref.model_dump(), select={"reporter": [FRANCE]})
+            RollingCards(replay=replays),
+            _card(ref.model_dump(), select={"reporter": [FRANCE]}),
         )
 
     current_spec_uses.reset(token)
@@ -635,7 +918,7 @@ async def test_a_replay_cut_at_its_deadline_is_tried_again_from_the_steps_in_the
 
     class CutAfterTheVerb(Replays):
         async def __call__(
-            self, recipe: Any, *, deadline: Any, surface: str, populations: Any
+            self, recipe: Any, *, deadline: Any, surface: str, populations: Any, minted: Any
         ) -> Any:
             del deadline
             return await super().__call__(
@@ -643,6 +926,7 @@ async def test_a_replay_cut_at_its_deadline_is_tried_again_from_the_steps_in_the
                 deadline=CallDeadline(expires_at=50.0, clock=ran_out),
                 surface=surface,
                 populations=populations,
+                minted=minted,
             )
 
     def run_out(name: str) -> None:
