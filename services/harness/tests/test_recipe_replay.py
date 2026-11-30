@@ -40,7 +40,13 @@ from common.materialisation import (
     normal_groupby,
     set_store,
 )
-from common.recipe import build_recipe, replay_key
+from common.recipe import (
+    build_recipe,
+    canonical_root_options,
+    normal_form,
+    normal_form_hash,
+    replay_key,
+)
 from common.row_budget import RowBudget
 from compiler.caller_clients import CallerTurn, caller_transport
 from data_mcp.frame_materialisation import (
@@ -1073,7 +1079,7 @@ async def test_rolling_op_specs_that_carry_different_populations_are_refused(
 @pytest.mark.parametrize(
     "recipe",
     [
-        {"schema_version": 2, "tree": {"op_spec": {}}, "roots": []},
+        {"schema_version": 3, "tree": {"op_spec": {}}, "roots": []},
         {"schema_version": 1, "tree": {"frame": {}, "root": 0}, "roots": []},
         {"schema_version": 1, "tree": {"op_spec": {}}, "roots": [{"frame": "nope"}]},
         {
@@ -1089,7 +1095,7 @@ async def test_rolling_op_specs_that_carry_different_populations_are_refused(
         },
     ],
     ids=[
-        "another-schema-version",
+        "a-schema-version-this-build-does-not-read",
         "a-root-frame",
         "a-root-that-is-no-mint-record",
         "a-root-whose-groupby-names-no-axes",
@@ -1103,6 +1109,53 @@ async def test_a_recipe_this_build_cannot_read_is_refused(
     assert isinstance(refused, Refused)
     assert (refused.code, refused.stage) == ("recipe_invalid", "recipe")
     assert scene.dataset.minted == []
+
+
+def _canonical(recipe: Mapping[str, Any]) -> dict[str, Any]:
+    """`recipe` in the version-2 form dfo-apis writes (`recipe_store.canonical_recipe`
+    and its sweep): anchor roots on the top node, sorted options with the party kind
+    column for the retired `kind`, an empty scope, the base options stated, and the
+    normal form hash of those options."""
+    body = copy.deepcopy(dict(recipe))
+    body["schema_version"] = 2
+    body["tree"]["anchor_roots"] = [
+        {"frame": root["frame"], "root": index} for index, root in enumerate(body["roots"])
+    ]
+    for root in body["roots"]:
+        root["options"] = canonical_root_options(root["options"])
+        root["scope"] = {}
+    body["normal_form_hash"] = normal_form_hash(normal_form(body["tree"], body["roots"]))
+    return body
+
+
+@pytest.mark.parametrize("moved", [True, False], ids=["moved-data", "unmoved-data-stale-record"])
+async def test_a_version_2_recipe_replays_to_the_frame_of_its_version_1_original(
+    scene: Scene, store: InMemoryMaterialisationStore, moved: bool
+) -> None:
+    """On unmoved data the root's pair is the one the store holds, whose mint record
+    keeps the `kind` the version-1 recipe states, where version 2 states `party_kind`."""
+    _, original = await scene.fixed(OPTIONS | {"columns": ["kind"]})
+    canonical = _canonical(original)
+    assert canonical["roots"] != original["roots"]
+    if moved:
+        scene.dataset.move(SECOND_VALUES)
+    expected = await scene.replay(original, mint_root=_minting_kinds(scene.dataset))
+    assert isinstance(expected, Replayed), expected
+
+    # A second world over the same store: apis holds nothing the first replay published.
+    other = Scene(store)
+    if moved:
+        other.dataset.move(SECOND_VALUES)
+    try:
+        replayed = await other.replay(canonical, mint_root=_minting_kinds(other.dataset))
+    finally:
+        await other.assembler.aclose()
+
+    assert isinstance(replayed, Replayed), replayed
+    assert replayed.frame == expected.frame
+    # A replay writes version 1 whatever it read.
+    assert replayed.recipe["schema_version"] == 1
+    assert replayed.recipe["normal_form_hash"] == canonical["normal_form_hash"]
 
 
 def test_the_replayer_imports_no_model_planner_or_session_code() -> None:
