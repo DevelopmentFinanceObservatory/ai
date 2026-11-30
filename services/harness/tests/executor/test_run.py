@@ -11,6 +11,7 @@ that do not care about the finished plan's status.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import random
 import ssl
 from collections import deque
@@ -24,6 +25,7 @@ import executor.run as executor_run
 import httpx2
 import pyarrow as pa
 import pytest
+import rfc8785
 from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
 from common.call_limit import CallDeadline
 from common.materialisation import FrameRef
@@ -258,6 +260,83 @@ async def test_a_tool_whose_schema_changed_since_compiling_stops_the_run_before_
     surface = _surface(narrowed, manifest())
 
     outcome = await _run(approved_plan(), surface=surface, sleep=_Sleeps())
+
+    assert isinstance(outcome, Refused)
+    assert outcome.refusal is RefusalKind.SURFACE_CHANGED
+    assert outcome.step_id == "totals"
+    assert surface.calls == []
+
+
+def _compiled_with_raw_hashes(plan: Plan, schemas: Sequence[ToolSchema]) -> Plan:
+    """`plan` approved with each step pinning the SHA-256 of its tool's whole
+    schema as canonical JSON, prose included: the hash a plan compiled before
+    pins went structural carries."""
+
+    def raw(schema: Mapping[str, object]) -> str:
+        return hashlib.sha256(rfc8785.dumps(dict(schema))).hexdigest()
+
+    by_name = {schema.name: schema for schema in schemas}
+    assert plan.workflow is not None
+    steps = tuple(
+        step.model_copy(
+            update={
+                "input_schema_hash": raw(by_name[step.tool.name].parameters),
+                "output_schema_hash": (
+                    None
+                    if (output := by_name[step.tool.name].output_schema) is None
+                    else raw(output)
+                ),
+            }
+        )
+        for step in plan.workflow.steps
+    )
+    workflow = plan.workflow.model_copy(update={"steps": steps})
+    legacy = plan.model_copy(update={"workflow": workflow})
+    return legacy.model_copy(update={"approved_revision": plan_revision(legacy)})
+
+
+async def test_a_plan_pinning_raw_schema_hashes_runs_against_the_same_schemas(
+    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
+) -> None:
+    plan = approved_plan()
+    legacy = _compiled_with_raw_hashes(plan, real_schemas)
+    assert plan.workflow is not None and legacy.workflow is not None
+    # The served schemas carry prose, so the raw pins differ from the structural ones.
+    assert {s.input_schema_hash for s in legacy.workflow.steps}.isdisjoint(
+        {s.input_schema_hash for s in plan.workflow.steps}
+    )
+    surface = _surface(real_schemas, manifest())
+
+    outcome = await _run(legacy, surface=surface, sleep=_Sleeps())
+
+    assert isinstance(outcome, Accepted), outcome
+    assert [name for name, _ in surface.calls] == ["get_data", "aggregate"]
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        lambda _: {"parameters": {"type": "object"}},
+        lambda _: {"output_schema": {"type": "object", "properties": {"x": {}}}},
+        # A raw pin cannot tell a reworded description from a structural change.
+        lambda schema: {"parameters": {**schema.parameters, "description": "reworded"}},
+    ],
+    ids=["parameters", "output_schema", "parameter_prose"],
+)
+async def test_a_plan_pinning_raw_schema_hashes_refuses_a_changed_schema(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    update: Callable[[ToolSchema], dict[str, Any]],
+) -> None:
+    legacy = _compiled_with_raw_hashes(approved_plan(), real_schemas)
+    drifted = [
+        schema.model_copy(update=update(schema)) if schema.name == "aggregate" else schema
+        for schema in real_schemas
+    ]
+    surface = _surface(drifted, manifest())
+
+    outcome = await _run(legacy, surface=surface, sleep=_Sleeps())
 
     assert isinstance(outcome, Refused)
     assert outcome.refusal is RefusalKind.SURFACE_CHANGED
