@@ -100,16 +100,11 @@ _WRITE_TOKEN_PATTERN = re.compile(r"^cmw_[A-Za-z0-9_-]{1,64}$")
 _SPEC_ID_PATTERN = re.compile(r"^(?:spec|ops)_[a-z0-9]{1,64}$")
 _CONTENT_VERSION_PATTERN = re.compile(r"^(?:cv|ocv)_[a-z0-9]{1,64}$")
 
-# The largest request Cloud Run admits, measured on the wire. apis serves
-# HTTP/1, and Cloud Run rejects an HTTP/1 request over 32 MiB with a bare 413
-# before apis sees it. The publish body is gzipped, so this bounds the
-# compressed bytes; `_publish_pair` refuses a larger one locally, with the figures.
+# The largest request Cloud Run admits. apis serves HTTP/1, and Cloud Run rejects an
+# HTTP/1 request over 32 MiB with a bare 413 before apis sees it. apis owns the
+# decoded-size limit and reports it in its 422. The publish body is gzipped, so this bounds the compressed
+# bytes, and `_gzipped_publish_body` refuses a larger one locally, with the figures.
 _PUBLISH_BODY_CEILING_BYTES = 32 * 1024 * 1024
-
-# The apis service's `MAX_PUBLISH_BODY_BYTES`: the most bytes its publish door decodes
-# from a gzipped body. `_publish_pair` refuses an uncompressed body over it, so
-# the door never refuses for size a body this client sends.
-_PUBLISH_DECODED_BODY_CEILING_BYTES = 129_000_000
 
 # Level 1 compresses a 52 MiB body in about 0.23 s; higher levels cost more
 # time for a small gain on JSON this repetitive.
@@ -216,11 +211,11 @@ def _publish_body_refusal(
     """The refusal for a publish body over one of its two byte ceilings.
 
     `publish_body_bytes` bounds the gzipped bytes on the wire
-    (`_PUBLISH_BODY_CEILING_BYTES`) and `publish_body_decoded_bytes` bounds the
-    uncompressed JSON (`_PUBLISH_DECODED_BODY_CEILING_BYTES`); `what` names the
-    measured bytes in the message. The figures come from this frame's own body:
-    its bytes a row, in the same unit as `body_bytes`, and the rows of that
-    shape that fit under `ceiling`.
+    (`_PUBLISH_BODY_CEILING_BYTES`). `publish_body_decoded_bytes` bounds the
+    uncompressed JSON; its `ceiling` is the `cap` apis reports in its 422
+    (`_publish_size_refusal`). `what` names the measured bytes in the message.
+    The figures come from this frame's own body: its bytes a row, in the same
+    unit as `body_bytes`, and the rows of that shape that fit under `ceiling`.
     """
     bytes_per_row = body_bytes / max(rows, 1)
     fitting_rows = int(ceiling / bytes_per_row)
@@ -241,22 +236,37 @@ def _publish_body_refusal(
     )
 
 
+def _publish_size_refusal(exc: PlatformError, *, body_bytes: int, rows: int) -> Refusal | None:
+    """The refusal for apis' 422 `over_ceiling` on the decoded size of a publish body.
+
+    The limit is apis' `cap`. The size is this client's own `body_bytes`, since apis'
+    `count` is only a lower bound. `None` for any other answer, or when `cap` is not a
+    positive integer below `body_bytes`, so the caller falls back to the generic refusal.
+    """
+    if (
+        exc.code != "over_ceiling"
+        or exc.ceiling_kind != "publish_body_decoded_bytes"
+        or exc.cap is None
+        or not 0 < exc.cap < body_bytes
+    ):
+        return None
+    return _publish_body_refusal(
+        body_bytes=body_bytes,
+        rows=rows,
+        ceiling=exc.cap,
+        ceiling_kind=exc.ceiling_kind,
+        what="uncompressed",
+    )
+
+
 async def _gzipped_publish_body(published: PublishBody) -> bytes | Refusal:
-    """The gzipped publish body, or the refusal for a body over either ceiling.
+    """The gzipped publish body, or the refusal for a body over the compressed ceiling.
 
     Compressed once, so every retry resends the same bytes. Off the event loop:
     compressing a large body takes a fraction of a second and would stall every
     call this instance serves. Run through the body's row claim, so a cancelled
     publish leaves the rows held until the compression thread ends.
     """
-    if len(published.data) > _PUBLISH_DECODED_BODY_CEILING_BYTES:
-        return _publish_body_refusal(
-            body_bytes=len(published.data),
-            rows=published.rows,
-            ceiling=_PUBLISH_DECODED_BODY_CEILING_BYTES,
-            ceiling_kind="publish_body_decoded_bytes",
-            what="uncompressed",
-        )
     body = await published.hold_through(
         asyncio.to_thread(gzip.compress, published.data, _PUBLISH_GZIP_LEVEL, mtime=0)
     )
@@ -574,11 +584,16 @@ def _parse_problem_json(body: bytes) -> dict[str, Any] | None:
     return parsed
 
 
-def _limit_name(problem: Mapping[str, Any]) -> str | None:
-    """The limit a problem names, read from its `limit_name` member, which dfo-apis
-    writes on a `resource_exhausted` refusal. `None` for a body without it."""
-    limit = problem.get("limit_name")
-    return limit if isinstance(limit, str) and limit else None
+def _str_member(problem: Mapping[str, Any], name: str) -> str | None:
+    """The non-empty string member `name` of `problem`, else `None`."""
+    value = problem.get(name)
+    return value if isinstance(value, str) and value else None
+
+
+def _int_member(problem: Mapping[str, Any], name: str) -> int | None:
+    """The integer member `name` of `problem`, else `None`."""
+    value = problem.get(name)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def _cause_code(problem: Mapping[str, Any]) -> str | None:
@@ -1525,7 +1540,12 @@ class PlatformAssembler:
                     # already share one code vocabulary (`request_invalid`,
                     # `service_unavailable`, ...), just the detail text is reworded.
                     base = self._refusal(exc)
-                    return replace(
+                    if exc.code == "over_ceiling" and exc.ceiling_kind:
+                        # Carry the ceiling kind so the harness can classify the refusal.
+                        base = replace(base, fix={"ceiling_kind": exc.ceiling_kind})
+                    return _publish_size_refusal(
+                        exc, body_bytes=len(published.data), rows=published.rows
+                    ) or replace(
                         base, detail=f"Publishing this frame to the platform failed: {base.detail}"
                     )
                 logger.warning(
@@ -1723,7 +1743,9 @@ class PlatformAssembler:
             truncated=bool(problem.get("truncated", False)),
             trace_id=problem.get("trace_id"),
             cause_code=_cause_code(problem),
-            limit_name=_limit_name(problem),
+            limit_name=_str_member(problem, "limit_name"),
+            ceiling_kind=_str_member(problem, "ceiling_kind"),
+            cap=_int_member(problem, "cap"),
             retry_mode=problem.get("retry_mode")
             if isinstance(problem.get("retry_mode"), str)
             else None,

@@ -22,7 +22,9 @@ class PlatformError(Exception):
     `limit_name` is the limit a `resource_exhausted` refusal names, the problem
     body's `limit_name` member. `retry_mode` is the body's `retry_mode` member, what
     the platform says a caller does with this occurrence, `None` from a platform
-    that states none.
+    that states none. `ceiling_kind` and `cap` are the members of an
+    `over_ceiling` problem, naming the unit the limit counts and the limit in that
+    unit. Both are `None` on any other problem.
     """
 
     def __init__(
@@ -41,6 +43,8 @@ class PlatformError(Exception):
         cause_code: str | None = None,
         limit_name: str | None = None,
         retry_mode: str | None = None,
+        ceiling_kind: str | None = None,
+        cap: int | None = None,
     ) -> None:
         self.status = status
         self.code = code
@@ -55,6 +59,8 @@ class PlatformError(Exception):
         self.cause_code = cause_code
         self.limit_name = limit_name
         self.retry_mode = retry_mode
+        self.ceiling_kind = ceiling_kind
+        self.cap = cap
         super().__init__(f"platform call failed: status={status} code={code}")
 
 

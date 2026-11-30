@@ -1594,17 +1594,36 @@ async def test_publish_ceiling_bounds_the_compressed_bytes_not_the_json(
     assert requests == []
 
 
-async def test_publish_decoded_bound_refuses_before_compressing(
+def _over_ceiling_handler(**members: object) -> Handler:
+    """A stub apis answering every publish with its 422 `over_ceiling` on decoded size."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path != "/api/datasets/frames/publish":
+            return httpx2.Response(200, json={})
+        return httpx2.Response(
+            422,
+            json={
+                "code": "over_ceiling",
+                "retryable": False,
+                "detail": "apis wording",
+                "ceiling_kind": "publish_body_decoded_bytes",
+                **members,
+            },
+        )
+
+    return handler
+
+
+async def test_publish_refused_by_apis_for_decoded_size_carries_apis_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def forbidden(*_: Any, **__: Any) -> bytes:
-        raise AssertionError("compressed a body over the decoded bound")
+    """Apis owns the decoded-size limit. Its 422 `over_ceiling` yields the publish-size
+    refusal with apis' `cap` and this client's own body size, not apis' `count`, which
+    is only a lower bound."""
+    cap, size = 1_000_000, 2_000_000
+    handler = _over_ceiling_handler(count=1, cap=cap)
 
-    monkeypatch.setattr(client_module.gzip, "compress", forbidden)
-    requests, handler = _publish_then_frame_handler(httpx2.Response(200, json={}))
-    over = client_module._PUBLISH_DECODED_BODY_CEILING_BYTES + 1
-
-    with _stub_published_body(monkeypatch, data=bytes(over), rows=300_000):
+    with _stub_published_body(monkeypatch, data=bytes(size), rows=100_000):
         refused = await _publish_stub(handler)
 
     assert isinstance(refused, Refusal)
@@ -1612,23 +1631,38 @@ async def test_publish_decoded_bound_refuses_before_compressing(
     assert refused.retry == RetryMode.CORRECT_AND_RETRY
     assert refused.fix == {
         "ceiling_kind": "publish_body_decoded_bytes",
-        "body_bytes": over,
-        "ceiling": 129_000_000,
+        "body_bytes": size,
+        "ceiling": cap,
     }
-    assert "uncompressed bytes" in refused.detail
-    assert requests == []
+    assert f"{size:,} uncompressed bytes" in refused.detail
+    assert f"{cap:,}-byte limit" in refused.detail
 
 
-async def test_publish_decoded_bound_admits_a_body_at_the_bound(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    "members",
+    [
+        {"cap": 0},
+        {},
+        {"cap": True},
+        {"cap": 5_000},
+        {"cap": 1_000, "ceiling_kind": "rows"},
+    ],
+    ids=["zero-cap", "missing-cap", "bool-cap", "cap-above-body", "other-kind"],
+)
+async def test_publish_size_refusal_without_a_usable_cap_falls_back_to_the_generic_refusal(
+    monkeypatch: pytest.MonkeyPatch, members: dict[str, object]
 ) -> None:
-    requests, handler = _publish_then_frame_handler(httpx2.Response(200, json={}))
+    handler = _over_ceiling_handler(**members)
 
-    with _stub_published_body(monkeypatch, data=bytes(129_000_000)):
-        reply = await _publish_stub(handler)
+    with _stub_published_body(monkeypatch, data=bytes(2_000), rows=1):
+        refused = await _publish_stub(handler)
 
-    assert not isinstance(reply, Refusal)
-    assert len(_publish_posts(requests)) == 1
+    assert isinstance(refused, Refusal)
+    assert refused.error == "over_ceiling"
+    assert refused.detail.startswith("Publishing this frame to the platform failed:")
+    assert refused.fix == {
+        "ceiling_kind": members.get("ceiling_kind", "publish_body_decoded_bytes")
+    }
 
 
 async def test_publish_retry_resends_the_same_compressed_bytes(
