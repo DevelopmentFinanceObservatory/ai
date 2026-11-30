@@ -157,8 +157,34 @@ def schema_hash(schema: Mapping[str, object]) -> str:
         UnhashableSchemaError: If `schema` holds a value RFC 8785 cannot
             encode, e.g. an out-of-range integer bound.
     """
+    return _canonical_hash(structural_schema(schema))
+
+
+def schema_matches_pin(schema: Mapping[str, object] | None, pinned: str | None) -> bool:
+    """Whether `schema` is the schema a step or capability `pinned`.
+
+    A pin is `schema_hash(schema)`, or, in a plan compiled before pins went
+    structural, the SHA-256 of the whole schema as canonical JSON, prose
+    included. A pin holds no record of its kind, and needs none: the two
+    hashes of one schema are distinct values, so `pinned` equals at most one
+    of them unless the schema carries no prose, when they are the same hash.
+    A whole-schema match implies a structural match, so accepting either
+    admits no change, and a whole-schema pin refuses a reworded description
+    it cannot tell from a structural change. A tool declaring no schema
+    matches only a missing pin.
+
+    Raises:
+        UnhashableSchemaError: If `schema` holds a value RFC 8785 cannot encode.
+    """
+    if schema is None or pinned is None:
+        return schema is None and pinned is None
+    return pinned in {schema_hash(schema), _canonical_hash(schema)}
+
+
+def _canonical_hash(schema: Mapping[str, object]) -> str:
+    """The SHA-256 of `schema` as canonical JSON (RFC 8785)."""
     try:
-        encoded = rfc8785.dumps(structural_schema(schema))
+        encoded = rfc8785.dumps(dict(schema))
     except ValueError as exc:
         raise UnhashableSchemaError(str(exc)) from exc
     return hashlib.sha256(encoded).hexdigest()

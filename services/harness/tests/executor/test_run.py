@@ -115,6 +115,7 @@ from .conftest import (
     ok,
     refusal,
     runner_refused,
+    with_raw_schema_pins,
 )
 
 PlanFactory = Callable[..., Plan]
@@ -261,6 +262,55 @@ async def test_a_tool_whose_schema_changed_since_compiling_stops_the_run_before_
     surface = _surface(narrowed, manifest())
 
     outcome = await _run(approved_plan(), surface=surface, sleep=_Sleeps())
+
+    assert isinstance(outcome, Refused)
+    assert outcome.refusal is RefusalKind.SURFACE_CHANGED
+    assert outcome.step_id == "totals"
+    assert surface.calls == []
+
+
+async def test_a_plan_pinning_raw_schema_hashes_runs_against_the_same_schemas(
+    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
+) -> None:
+    plan = approved_plan()
+    legacy = with_raw_schema_pins(plan, real_schemas)
+    assert plan.workflow is not None and legacy.workflow is not None
+    # The served schemas carry prose, so the raw pins differ from the structural ones.
+    assert {s.input_schema_hash for s in legacy.workflow.steps}.isdisjoint(
+        {s.input_schema_hash for s in plan.workflow.steps}
+    )
+    surface = _surface(real_schemas, manifest())
+
+    outcome = await _run(legacy, surface=surface, sleep=_Sleeps())
+
+    assert isinstance(outcome, Accepted), outcome
+    assert [name for name, _ in surface.calls] == ["get_data", "aggregate"]
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        lambda _: {"parameters": {"type": "object"}},
+        lambda _: {"output_schema": {"type": "object", "properties": {"x": {}}}},
+        # A raw pin cannot tell a reworded description from a structural change.
+        lambda schema: {"parameters": {**schema.parameters, "description": "reworded"}},
+    ],
+    ids=["parameters", "output_schema", "parameter_prose"],
+)
+async def test_a_plan_pinning_raw_schema_hashes_refuses_a_changed_schema(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    update: Callable[[ToolSchema], dict[str, Any]],
+) -> None:
+    legacy = with_raw_schema_pins(approved_plan(), real_schemas)
+    drifted = [
+        schema.model_copy(update=update(schema)) if schema.name == "aggregate" else schema
+        for schema in real_schemas
+    ]
+    surface = _surface(drifted, manifest())
+
+    outcome = await _run(legacy, surface=surface, sleep=_Sleeps())
 
     assert isinstance(outcome, Refused)
     assert outcome.refusal is RefusalKind.SURFACE_CHANGED

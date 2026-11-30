@@ -339,7 +339,7 @@ def _slice_pair_fields(a: Arguments) -> dict[str, Any]:
         "right_entity": _or_empty(a["right_entity"], {}),
         "left_unit": a["left_unit"],
         "right_unit": a["right_unit"],
-        "on": _or_empty(a["on"], {}),
+        "on": a["on"],
     }
 
 

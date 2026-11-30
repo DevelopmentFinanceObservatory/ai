@@ -666,8 +666,12 @@ def _listed_columns(columns: Sequence[object]) -> dict[str, str]:
 
 
 def _listed_pairing(value: object) -> object:
-    """`on` with a list read as a mapping (`_listed_columns`). Anything else is
-    returned as given, for the field's type and `_one_other_column_each` to check."""
+    """`on` as a mapping where it has one reading: `None` (an `on` left null, as
+    one left out) is no pairing, and a list is read as a mapping (`_listed_columns`).
+    Anything else is returned as given, for the field's type and
+    `_one_other_column_each` to check."""
+    if value is None:
+        return {}
     return _listed_columns(value) if isinstance(value, list | tuple) else value
 
 
