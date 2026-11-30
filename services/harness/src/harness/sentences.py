@@ -779,6 +779,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     FailureClass.TRANSIENT: frozenset(
         {
             "service_unavailable",
+            "recipe_not_migrated",
             "upstream_error",
             "operation_still_processing",
             "transport_failed",
@@ -906,6 +907,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     FailureClass.SOURCE_GONE: frozenset(
         {
             "frame_expired",
+            "recipe_frozen",
             "frame_not_served",
             "frame_not_held",
             "frame_unavailable",
