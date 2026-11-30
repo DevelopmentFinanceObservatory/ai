@@ -991,6 +991,7 @@ class _RecordingSurface:
         carried_frame_refs: Sequence[Mapping[str, str | None]],
         summed_frame_refs: Sequence[Sequence[Mapping[str, str | None]]] = (),
         summed_reads: Sequence[Mapping[str, Any]] = (),
+        warnings: Sequence[Mapping[str, Any]] = (),
     ) -> None:
         """Write `frame_ref`'s lineage from the retrieval frames in `evidence_frame_refs`.
 
@@ -1012,7 +1013,11 @@ class _RecordingSurface:
         retrieval in `carried_frame_refs`, by its frame pair, that reaches the
         frame only through an analysis call that added up its StatVars, with
         how many it added (`harness.graph.answer._carried_parts`), and counts
-        it as that many. Called once per terminal frame from
+        it as that many. `warnings` are the warnings the terminal step's
+        answer raised, held with the lineage so the frame's card states them
+        whether or not its derived manifest reads back
+        (`harness.mcp_client.McpExecutor._assemble_component`). Called once
+        per terminal frame from
         `harness.graph.answer.link_evidence_to_terminal_frames`.
 
         A no-op when `provenance` was never given. All-or-nothing: when any
@@ -1042,6 +1047,7 @@ class _RecordingSurface:
             summed_reads={
                 (read["spec_id"], read["content_version"]): read["count"] for read in summed_reads
             },
+            warnings=warnings,
         )
         if not linked:
             logger.warning(

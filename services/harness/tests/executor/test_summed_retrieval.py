@@ -24,6 +24,7 @@ from executor.classify import Disposition, ExecutorCode, classify_refusal
 from executor.ledger import InMemoryRunLedger
 from executor.outcomes import Accepted, RefusalKind, Refused
 from executor.run import execute_approved_plan
+from harness.graph.answer import link_evidence_to_terminal_frames
 from planner.plan import Plan
 from planner.workflow import OpenAxis, SelectedSource
 
@@ -230,7 +231,7 @@ async def test_a_run_keeps_the_warnings_an_analysis_answer_raised_where_the_rele
     ledger stores them beside the outcome, by step id, so the released harness
     still reads the stored run and its outcome, and the run driven again hands
     them back. An answer that raised none leaves the step and the record
-    without any."""
+    without any. The terminal frame's link carries them to its card."""
     retrieved = manifest(
         warnings=[{"code": "coverage_gap", "severity": "warn", "message": "provisional"}]
     )
@@ -263,3 +264,12 @@ async def test_a_run_keeps_the_warnings_an_analysis_answer_raised_where_the_rele
     )
     assert isinstance(again, Accepted), again
     assert again.steps == outcome.steps
+    linked: list[dict[str, Any]] = []
+
+    class _Linker:
+        def link_evidence(self, **kwargs: Any) -> None:
+            linked.append(kwargs)
+
+    linker: Any = _Linker()
+    link_evidence_to_terminal_frames(linker, again, workflow=plan.workflow)
+    assert [[warning["code"] for warning in link["warnings"]] for link in linked] == [codes]

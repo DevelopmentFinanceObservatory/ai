@@ -93,5 +93,5 @@ dev = [
 analysis_mcp = { workspace = true }
 common = { workspace = true }
 data_mcp = { workspace = true }
-dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "ae83b4c879a202a9a669c9b3559d665a04e4dd7a", subdirectory = "python/frame-grammar" }
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "1ab66a24959e5ecea3a7b9d1cf3aacf51afccd39", subdirectory = "python/frame-grammar" }
 presentation_mcp = { workspace = true }
