@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from analysis_mcp.digest import DIGEST_MAX_CHARS
 from digest_corpus import (
     CASES,
     CEILING,
@@ -27,11 +28,13 @@ from digest_corpus import (
     FRAME_PAIRS,
     GROWTH_CASES,
     JOIN_CASES,
+    LONGEST_LABELS,
     PAIRED_CASES,
     QUOTIENT_OF_CASES,
     RANK_CASES,
     SHARE_OF_CASES,
     SUM_OF_CASES,
+    VECTOR_CASES,
 )
 
 # The root conftest.py chdirs every test into a tmp_path, so this must be absolute.
@@ -50,6 +53,7 @@ _ALL_CASES = (
     + tuple(QUOTIENT_OF_CASES)
     + tuple(JOIN_CASES)
     + tuple(FILTER_CASES)
+    + tuple(VECTOR_CASES)
 )
 
 
@@ -133,6 +137,14 @@ def test_measurements_match_the_committed_baseline(
         f"({expected['digest_chars']} -> {measured['digest_chars']} chars). "
         f"Regenerate the baseline if this is deliberate: {_REGENERATE}"
     )
+
+
+@pytest.mark.parametrize("case", VECTOR_CASES, ids=[case.id for case in VECTOR_CASES])
+def test_vector_digests_with_the_longest_labels_stay_within_the_total_budget(case) -> None:
+    """Each spec-kit vector's digest, every cell labelled at `MAX_LABEL_CHARS`, fits
+    `DIGEST_MAX_CHARS` before the backstop: no summary the contract allows reaches it."""
+    chars = len(case.render(**case.kwargs, labels=LONGEST_LABELS))
+    assert chars <= DIGEST_MAX_CHARS, (case.id, chars)
 
 
 # Gate 3: the two named regressions ------------------------------------------------

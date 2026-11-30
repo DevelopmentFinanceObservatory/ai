@@ -13,11 +13,20 @@ states its 219,140 shares as their formula.
 from __future__ import annotations
 
 import datetime as dt
+import logging
 from collections.abc import Callable, Mapping
 from typing import Any
 
 import pytest
-from analysis_mcp.digest import DETAIL_OMITTED_LINE, digest_cells, render_summary_digest
+from analysis_mcp import digest as digest_module
+from analysis_mcp.digest import (
+    DETAIL_OMITTED_LINE,
+    FRAME_REFERENCE_PREFIX,
+    digest_cells,
+    render_full_summary_digest,
+    render_header_digest,
+    render_summary_digest,
+)
 from analysis_mcp.summary import LIST_CAP, VerbSummary
 from dfo_client_contract import rule
 from dfo_client_contract.analysis_summary import DETAIL_OMITTED_MEMBER, bound_summary
@@ -216,3 +225,26 @@ def test_a_two_sided_label_reads_the_engines_same_stat_var_cell_count(
     `same_stat_var_cell_count` states."""
     digest = render_summary_digest(VerbSummary.parse(_BY_NAME[name]["bounded"]))
     assert f": {label}\n" in digest
+
+
+def test_a_digest_past_the_total_budget_renders_its_header_and_logs_an_error(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A verb digest longer than `DIGEST_MAX_CHARS` falls back to the header digest:
+    whole lines, the frame reference and identity kept, only the header's own cells
+    named, an error logged."""
+    summary = VerbSummary.parse(_BY_NAME["share-of-keyed"]["bounded"])
+    full = render_full_summary_digest(summary)
+    full_cells = digest_cells(summary)[1]
+    monkeypatch.setattr(digest_module, "DIGEST_MAX_CHARS", len(full) - 1)
+
+    with caplog.at_level(logging.ERROR, logger="analysis_mcp.digest"):
+        text, cells = digest_cells(summary)
+    logged = [(record.levelno, getattr(record, "digest_chars", None)) for record in caplog.records]
+
+    assert logged == [(logging.ERROR, len(full))]
+    assert text == render_header_digest(summary) == render_summary_digest(summary)
+    assert f"{FRAME_REFERENCE_PREFIX}{summary.spec_id}," in text
+    # The header names only the cells of its exclusions, none of the shares.
+    assert len(cells) < len(full_cells)
+    assert all(value in text for _, value in cells)

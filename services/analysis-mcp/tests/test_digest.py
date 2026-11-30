@@ -1260,6 +1260,31 @@ def test_keyed_share_of_digest_renders_a_block_per_key() -> None:
     assert "donor=dcid:GBR [1 period(s)], only 2021: 10.000%:" in digest
 
 
+@pytest.mark.parametrize(("periods", "lines"), [(LIST_CAP, LIST_CAP), (LIST_CAP + 1, 0)])
+def test_a_keyed_share_of_prints_period_lines_only_within_the_list_cap(
+    periods: int, lines: int
+) -> None:
+    """A keyed share of at most `LIST_CAP` (key, period) pairs prints every period
+    line; one more prints the key's heading alone, with its count and its first,
+    largest and latest share."""
+    key = (("donor", "dcid:USA"),)
+    shares = tuple(
+        PeriodShare(
+            time_period=str(2000 + year),
+            numerator_value=float(year + 1),
+            denominator_value=100.0,
+            percent=float(year + 1),
+            key=key,
+        )
+        for year in range(periods)
+    )
+    digest = _share_of_digest(share_of_result(shares))
+
+    assert len(re.findall(r"^  \d{4}: ", digest, flags=re.MULTILINE)) == lines
+    assert f"donor=dcid:USA [{periods} period(s)], first 2000: 1.000%" in digest
+    assert f"latest {1999 + periods}: {periods}.000%" in digest
+
+
 def test_unkeyed_share_of_digest_leads_with_the_first_and_latest_share_in_per_cent() -> None:
     """The flat digest names the per cent unit in its header, states the
     first and latest share on the next line, then names what was divided,
