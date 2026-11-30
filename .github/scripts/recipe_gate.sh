@@ -14,6 +14,8 @@
 # without the label, built before the label existed, reads 1.
 #
 # - TARGET_LEVEL is 1: nothing crosses, and the script passes.
+# - TARGET_LEVEL is above 2: the script fails, since dfo-apis' reference gate
+#   proves the version 2 floor alone and no job proves a newer one yet.
 # - Every serving image reads TARGET_LEVEL or above: the environment has cut
 #   over, and the script passes.
 # - Otherwise, including when a serving revision or its image cannot be read,
@@ -135,6 +137,10 @@ fi
 if [ "$TARGET_LEVEL" -le 1 ]; then
   echo "This image replays recipe versions 1 and 2, so the recipe gate does not apply."
   exit 0
+fi
+if [ "$TARGET_LEVEL" -gt 2 ]; then
+  echo "::error::This image declares recipe reader level $TARGET_LEVEL, and the recipe gate cannot yet prove a recipe floor above 2: dfo-apis' reference gate job checks the version 2 floor alone."
+  exit 1
 fi
 if cut_over "$TARGET_LEVEL"; then
   echo "'$ENVIRONMENT' already serves a recipe level $TARGET_LEVEL image, so the recipe gate does not apply."

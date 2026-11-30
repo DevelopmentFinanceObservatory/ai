@@ -83,7 +83,17 @@ def test_a_missing_job_variable_refuses_before_any_execution(tmp_path: Path):
     assert "::error::" in out
 
 
-def test_an_image_that_replays_both_versions_runs_nothing(tmp_path: Path):
-    returned, calls, _ = _run(tmp_path, TARGET_LEVEL="1")
+@pytest.mark.parametrize(
+    ("level", "code", "executions"),
+    [("1", 0, 0), ("2", 0, 1), ("3", 1, 0)],
+    ids=["replays-both-versions", "replays-version-2-alone", "newer-floor"],
+)
+def test_the_gate_job_runs_for_level_2_alone_and_a_higher_level_refuses(
+    tmp_path: Path, level: str, code: int, executions: int
+):
+    """Level 1 crosses nothing, level 2 waits on the job, and a higher level fails without
+    executing it, since the job proves the version 2 floor alone."""
+    returned, calls, out = _run(tmp_path, TARGET_LEVEL=level)
 
-    assert (returned, calls) == (0, [])
+    assert (returned, len(calls)) == (code, executions)
+    assert ("::error::" in out) == (code == 1)
