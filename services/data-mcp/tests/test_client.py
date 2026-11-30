@@ -1,7 +1,8 @@
 import asyncio
+import contextlib
 import json
 import time
-from collections.abc import Awaitable, Callable, Coroutine, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping
 
 import httpx2
 import pytest
@@ -1221,3 +1222,87 @@ async def test_stream_link_names_the_caller_to_dfo_apis_and_not_to_the_signed_ur
 
     assert seen[-1].url.host == "storage.test"
     assert [_identity(request) for request in seen] == [sent, {}]
+
+
+# `on_sent` over a real socket: httpx's own transport and httpcore, with no stub.
+
+
+@contextlib.asynccontextmanager
+async def _silent_server(*, accept: bool = True) -> AsyncIterator[tuple[int, asyncio.Event]]:
+    """A local HTTP server that reads each whole request and never answers. Yields its
+    port and an event set once a request body has arrived. With `accept` false the
+    port is closed, so a connection to it is refused."""
+    received = asyncio.Event()
+    writers: list[asyncio.StreamWriter] = []
+
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        writers.append(writer)
+        head = await reader.readuntil(b"\r\n\r\n")
+        length = next(
+            int(line.split(b":", 1)[1])
+            for line in head.split(b"\r\n")
+            if line.lower().startswith(b"content-length:")
+        )
+        await reader.readexactly(length)
+        received.set()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    if not accept:
+        server.close()
+        await server.wait_closed()
+    try:
+        yield port, received
+    finally:
+        for writer in writers:
+            writer.close()
+        server.close()
+
+
+async def _post_reporting_sent(port: int, *, timeout: float, sent: list[str]) -> httpx2.Response:
+    settings = _settings(
+        dfo_apis_url=f"http://127.0.0.1:{port}",
+        upstream_connect_timeout_s=0.5,
+        upstream_read_timeout_s=timeout,
+    )
+    async with UpstreamClient(settings=settings) as client:
+        return await client.request(
+            "POST",
+            "/api/datasets",
+            route="/api/datasets",
+            json={"input": {"spec_id": "spec_" + "a" * 32}},
+            retry=False,
+            timeout=timeout,
+            on_sent=lambda: sent.append("sent"),
+        )
+
+
+async def test_on_sent_fires_once_the_body_is_written_and_a_read_times_out() -> None:
+    sent: list[str] = []
+    async with asyncio.timeout(5.0), _silent_server() as (port, received):
+        with pytest.raises(UpstreamTransportError):
+            await _post_reporting_sent(port, timeout=0.3, sent=sent)
+
+    assert received.is_set()
+    assert sent == ["sent"]
+
+
+async def test_on_sent_has_fired_when_a_call_is_cancelled_after_the_body_is_written() -> None:
+    sent: list[str] = []
+    async with asyncio.timeout(5.0), _silent_server() as (port, received):
+        posting = asyncio.create_task(_post_reporting_sent(port, timeout=30.0, sent=sent))
+        await received.wait()
+        posting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await posting
+
+    assert sent == ["sent"]
+
+
+async def test_on_sent_never_fires_when_the_connection_is_refused() -> None:
+    sent: list[str] = []
+    async with asyncio.timeout(5.0), _silent_server(accept=False) as (port, _):
+        with pytest.raises(UpstreamTransportError):
+            await _post_reporting_sent(port, timeout=0.3, sent=sent)
+
+    assert sent == []

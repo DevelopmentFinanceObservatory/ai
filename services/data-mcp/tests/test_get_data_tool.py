@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import copy
 import functools
 import hashlib
@@ -34,7 +35,12 @@ from common.materialisation import set_store as set_frame_store
 from common.place_type import PARTY_KINDS
 from data_mcp import client_holder, get_data_tool, mint_admission
 from data_mcp.client import UpstreamClient
-from data_mcp.deadline import EXTERNAL_CALL_BUDGET, CallBudget, use_call_budget
+from data_mcp.deadline import (
+    DEADLINE_RETRY_AFTER_S,
+    EXTERNAL_CALL_BUDGET,
+    CallBudget,
+    use_call_budget,
+)
 from data_mcp.definition_store import (
     DefinitionStoreUnavailable,
     IdentityMismatch,
@@ -1485,6 +1491,14 @@ async def test_registry_fallback_reports_no_dropped_roles() -> None:
 
 
 # Mint upstream failure
+
+
+async def _body_written(request: httpx2.Request) -> None:
+    """Report `request`'s body written out to its trace extension, as httpcore does
+    before a read can time out or break."""
+    trace = request.extensions.get("trace")
+    if trace is not None:
+        await trace("http11.send_request_body.complete", {"request": request})
 
 
 async def test_mint_transport_failure_becomes_a_refusal() -> None:
@@ -3479,9 +3493,10 @@ async def test_a_mint_post_cut_by_the_deadline_refuses_as_unanswered(
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     stored = _stored_definition()
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
+    async def handler(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/api/datasets"
         clock.now += 140.0
+        await _body_written(request)
         raise httpx2.ReadTimeout("no answer", request=request)
 
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
@@ -3507,8 +3522,9 @@ async def test_a_mint_post_cut_by_its_own_cap_with_deadline_left_refuses_as_unan
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     stored = _stored_definition()
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
+    async def handler(request: httpx2.Request) -> httpx2.Response:
         clock.now += 125.0
+        await _body_written(request)
         raise httpx2.ReadTimeout("no answer", request=request)
 
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
@@ -3686,10 +3702,11 @@ async def test_an_external_mint_post_gets_the_32s_before_the_reserve_and_promise
     stored = _stored_definition()
     mint_read_timeouts: list[float] = []
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
+    async def handler(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/api/datasets"
         mint_read_timeouts.append(request.extensions["timeout"]["read"])
         clock.now += 32.0
+        await _body_written(request)
         raise httpx2.ReadTimeout("no answer", request=request)
 
     with use_call_budget(EXTERNAL_CALL_BUDGET):
@@ -3711,10 +3728,11 @@ def _mint_never_answers(clock: _FakeClock, posted: list[str]) -> Handler:
     """apis running every mint synchronously for longer than the external
     budget's 32s: each POST records its spec_id and gets no answer."""
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
+    async def handler(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/api/datasets"
         posted.append(json.loads(request.content)["input"]["spec_id"])
         clock.now += 35.0
+        await _body_written(request)
         raise httpx2.ReadTimeout("no answer", request=request)
 
     return handler
@@ -3727,8 +3745,12 @@ async def test_an_abandoned_external_mint_holds_its_slot_until_its_window_ends(
     ledger holds its slot a further margin past that. Until then a mint for another
     definition finds the one external slot held and refuses without sending, with the
     time left as its wait."""
+    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
     clock = _FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
+    # The clock moves only when the test moves it, so a slot wait would run out on
+    # real time; this test is about the window alone.
+    monkeypatch.setattr(get_data_tool, "_MINT_SLOT_WAIT_S", 0.0)
     first, second = _stored_definition(), _stored_definition(shape_id="OtherShape")
     posted: list[str] = []
     handler = _mint_never_answers(clock, posted)
@@ -3786,18 +3808,20 @@ async def test_a_direct_call_is_neither_limited_nor_counted_by_the_mint_ledger(
     """With the external slot held, direct calls still mint, and a direct mint that got
     no answer holds no slot: an external call for its definition mints once the
     external mint's window has ended."""
+    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
     clock = _FakeClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
     held, other = _stored_definition(), _stored_definition(shape_id="OtherShape")
     posted: list[str] = []
     answers = iter(["none", "manifest", "none", "manifest"])
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
+    async def handler(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/api/datasets"
         spec_id = json.loads(request.content)["input"]["spec_id"]
         posted.append(spec_id)
         if next(answers) == "none":
             clock.now += 35.0
+            await _body_written(request)
             raise httpx2.ReadTimeout("no answer", request=request)
         return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
 
@@ -3816,9 +3840,259 @@ async def test_a_direct_call_is_neither_limited_nor_counted_by_the_mint_ledger(
     assert posted == [held.spec_id, other.spec_id, other.spec_id, other.spec_id]
 
 
-async def test_a_mint_with_no_id_token_refuses_unavailable_and_frees_its_slot() -> None:
+class _StoreById(_StubStore):
+    """A store that answers each held definition by its own spec_id."""
+
+    def __init__(self, *stored: StoredDefinition) -> None:
+        super().__init__(None)
+        self._by_id = {definition.spec_id: definition for definition in stored}
+
+    @override
+    async def get(self, spec_id: str, *, schema_version: int) -> StoredDefinition | None:
+        self.get_calls.append((spec_id, schema_version))
+        return self._by_id.get(spec_id)
+
+
+async def test_an_external_mint_waits_for_a_slot_a_running_post_frees(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the one slot held by a POST still open, a second call waits for it and
+    mints once apis answers the first."""
+    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
+    first, second = _stored_definition(), _stored_definition(shape_id="OtherShape")
+    first_posted, release = asyncio.Event(), asyncio.Event()
+    posted: list[str] = []
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        spec_id = json.loads(request.content)["input"]["spec_id"]
+        posted.append(spec_id)
+        if spec_id == first.spec_id:
+            first_posted.set()
+            await release.wait()
+        return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
+
+    with use_call_budget(EXTERNAL_CALL_BUDGET):
+        async with _client(handler) as upstream:
+            client_holder.set_client(upstream)
+            async with Client(mcp) as client:
+                set_store(_StoreById(first, second))
+                first_call = asyncio.create_task(
+                    client.call_tool("get_data", {"spec_id": first.spec_id}, raise_on_error=False)
+                )
+                await first_posted.wait()
+                second_call = asyncio.create_task(
+                    client.call_tool("get_data", {"spec_id": second.spec_id}, raise_on_error=False)
+                )
+                await asyncio.sleep(0.2)
+                waited = not second_call.done()
+                release.set()
+                results = await asyncio.gather(first_call, second_call)
+
+    assert waited
+    assert [result.is_error for result in results] == [False, False]
+    assert posted == [first.spec_id, second.spec_id]
+
+
+async def _call_on(client: Client, spec_id: str) -> CallToolResult:
+    return await client.call_tool("get_data", {"spec_id": spec_id}, raise_on_error=False)
+
+
+async def test_a_call_waiting_for_a_slot_opens_no_post_for_others_to_join(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A direct call for the request an outside call waits to mint posts its own, since
+    the waiting call has sent nothing it could join."""
+    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
+    holder, wanted = _stored_definition(), _stored_definition(shape_id="OtherShape")
+    holder_posted, release = asyncio.Event(), asyncio.Event()
+    posted: list[str] = []
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        spec_id = json.loads(request.content)["input"]["spec_id"]
+        posted.append(spec_id)
+        if spec_id == holder.spec_id:
+            holder_posted.set()
+            await release.wait()
+        return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
+
+    async with _client(handler) as upstream:
+        client_holder.set_client(upstream)
+        async with Client(mcp) as direct:
+            direct_context = contextvars.copy_context()
+            with use_call_budget(EXTERNAL_CALL_BUDGET):
+                async with Client(mcp) as outside:
+                    set_store(_StoreById(holder, wanted))
+                    holding = asyncio.create_task(_call_on(outside, holder.spec_id))
+                    await holder_posted.wait()
+                    waiting = asyncio.create_task(_call_on(outside, wanted.spec_id))
+                    await asyncio.sleep(0.1)
+                    async with asyncio.timeout(2.0):
+                        served = await asyncio.create_task(
+                            _call_on(direct, wanted.spec_id), context=direct_context
+                        )
+                    release.set()
+                    results = await asyncio.gather(holding, waiting)
+
+    assert served.is_error is False
+    assert [result.is_error for result in results] == [False, False]
+    assert posted[:2] == [holder.spec_id, wanted.spec_id]
+
+
+async def test_a_post_sent_that_breaks_unanswered_keeps_its_slot_and_ends_the_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A POST whose body went out and whose connection then broke may have started the
+    mint, so its slot stays held for the window, and the call waiting for that slot
+    refuses at once."""
+    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
+    holder, wanted = _stored_definition(), _stored_definition(shape_id="OtherShape")
+    holder_posted, fail = asyncio.Event(), asyncio.Event()
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        spec_id = json.loads(request.content)["input"]["spec_id"]
+        if spec_id == holder.spec_id:
+            await _body_written(request)
+            holder_posted.set()
+            await fail.wait()
+            raise httpx2.ReadError("reset", request=request)
+        return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
+
+    with use_call_budget(EXTERNAL_CALL_BUDGET):
+        async with _client(handler) as upstream:
+            client_holder.set_client(upstream)
+            async with Client(mcp) as client:
+                set_store(_StoreById(holder, wanted))
+                holding = asyncio.create_task(_call_on(client, holder.spec_id))
+                await holder_posted.wait()
+                waiting = asyncio.create_task(_call_on(client, wanted.spec_id))
+                await asyncio.sleep(0.1)
+                fail.set()
+                async with asyncio.timeout(2.0):
+                    refused = await waiting
+                unanswered = await holding
+
+    assert unanswered.structured_content is not None
+    assert unanswered.structured_content["fix"]["spec_id"] == holder.spec_id
+    assert unanswered.structured_content["retry_after_s"] > 60.0
+    assert refused.structured_content is not None
+    assert refused.structured_content["fix"] == {"service": "dfo-apis", "limit": 1}
+    assert refused.structured_content["retry_after_s"] > 60.0
+
+
+async def test_a_post_refused_before_it_was_sent_frees_its_slot_and_retries_soon(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A connection refused before the body went out reached nothing in apis: the call
+    refuses with the short wait, and the next outside mint takes the one slot at once."""
+    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
+    failed, other = _stored_definition(), _stored_definition(shape_id="OtherShape")
+    posted: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        spec_id = json.loads(request.content)["input"]["spec_id"]
+        posted.append(spec_id)
+        if spec_id == failed.spec_id:
+            raise httpx2.ConnectError("refused", request=request)
+        return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
+
+    with use_call_budget(EXTERNAL_CALL_BUDGET):
+        refused = await _call_get_data(handler, _StubStore(failed), {"spec_id": failed.spec_id})
+        admitted = await _call_get_data(handler, _StubStore(other), {"spec_id": other.spec_id})
+
+    assert refused.structured_content is not None
+    assert refused.structured_content["code"] == "service_unavailable"
+    assert refused.structured_content["retry_after_s"] == DEADLINE_RETRY_AFTER_S
+    assert refused.structured_content["fix"] == {"service": "dfo-apis", "spec_id": failed.spec_id}
+    assert admitted.is_error is False
+    assert posted == [failed.spec_id, other.spec_id]
+
+
+@pytest.mark.parametrize("sent", [False, True], ids=["before_send", "after_send"])
+async def test_a_mint_post_cancelled_frees_its_slot_only_when_nothing_was_sent(
+    monkeypatch: pytest.MonkeyPatch, sent: bool
+) -> None:
+    """A call cancelled while its POST waits frees the slot when the body never went
+    out, and keeps it, marked ended, once apis may have started the mint."""
+    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
+    entered, never = asyncio.Event(), asyncio.Event()
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        if sent:
+            await _body_written(request)
+        entered.set()
+        await never.wait()
+        raise AssertionError("the POST is cancelled first")
+
+    with use_call_budget(EXTERNAL_CALL_BUDGET):
+        async with _client(handler) as upstream:
+            posting = asyncio.create_task(
+                get_data_tool._post_mint(
+                    upstream,
+                    {"input": {"kind": "spec_id", "spec_id": "spec_" + "a" * 32}},
+                    spec_id="spec_" + "a" * 32,
+                    settings=Settings(),
+                    deadline=CallDeadline.after(EXTERNAL_CALL_BUDGET.deadline_s or 42.0),
+                )
+            )
+            await entered.wait()
+            posting.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await posting
+
+    held = get_data_tool._mint_ledger._held
+    assert [mint.post_ended for mint in held] == ([True] if sent else [])
+
+
+async def test_a_slot_won_too_late_to_mint_is_given_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A call admitted with less than the shortest mint left refuses without sending,
+    and frees the slot it was given."""
+    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
+    clock = _FakeClock()
+    monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
+    holder, wanted = _stored_definition(), _stored_definition(shape_id="OtherShape")
+    holder_posted, release = asyncio.Event(), asyncio.Event()
+    posted: list[str] = []
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        spec_id = json.loads(request.content)["input"]["spec_id"]
+        posted.append(spec_id)
+        if spec_id == holder.spec_id:
+            holder_posted.set()
+            await release.wait()
+        return httpx2.Response(200, json=_manifest_response(spec_id=spec_id))
+
+    with use_call_budget(EXTERNAL_CALL_BUDGET):
+        async with _client(handler) as upstream:
+            client_holder.set_client(upstream)
+            async with Client(mcp) as client:
+                set_store(_StoreById(holder, wanted))
+                holding = asyncio.create_task(_call_on(client, holder.spec_id))
+                await holder_posted.wait()
+                waiting = asyncio.create_task(_call_on(client, wanted.spec_id))
+                await asyncio.sleep(0.1)
+                clock.now += 20.0
+                release.set()
+                async with asyncio.timeout(2.0):
+                    refused = await waiting
+                await holding
+
+    assert refused.structured_content is not None
+    assert refused.structured_content["code"] == "service_unavailable"
+    assert refused.structured_content["retry_after_s"] == DEADLINE_RETRY_AFTER_S
+    assert refused.structured_content["fix"]["service"] == "dfo-apis"
+    assert set(refused.structured_content["fix"]) == {"service", "detail"}
+    assert posted == [holder.spec_id]
+    assert get_data_tool._mint_ledger._held == []
+
+
+async def test_a_mint_with_no_id_token_refuses_unavailable_and_frees_its_slot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A token that cannot be minted means the POST was never sent, so the external
     slot is freed at once and the next external mint is admitted."""
+    monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "1")
     failed, other = _stored_definition(), _stored_definition(shape_id="OtherShape")
     posted: list[str] = []
 

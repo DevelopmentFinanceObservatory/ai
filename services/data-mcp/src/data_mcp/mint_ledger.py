@@ -2,18 +2,23 @@
 
 A `get_data` call under `EXTERNAL_CALL_BUDGET` gives its mint POST at most 32 s. apis
 runs a synchronous mint for up to `UPSTREAM_SYNC_MINT_TIMEOUT_S` whether or not its client
-is still waiting, and holds one of its mint slots (`mint_max_concurrency`, 4) until the mint
-ends. A call can therefore give up on a mint that holds its slot for about 90 s more, and a
-caller that repeats the call every few seconds starts a new mint each time.
+is still waiting, and keeps working on it until the mint ends. A call can therefore give up on a mint that holds its slot for about 90 s more,
+and a caller that repeats the call every few seconds starts a new mint each time.
 
-`MintLedger` holds one `HeldMint` per mint POST, from the moment it is sent until apis
-answers it, or until `UPSTREAM_SYNC_MINT_TIMEOUT_S` plus `MINT_LEDGER_MARGIN_S` after it was
-sent when no answer comes. The margin covers the rendering and store writes apis does
-after the fetch its own timeout bounds, which can run a few seconds past it. It refuses a
-mint while it holds `limit` others, and refuses a mint whose request matches one it holds,
-which would start the same work twice. A POST whose connection failed started nothing
-upstream, but the client cannot tell that from a timeout, so its mint is held for the whole
-window too.
+`MintLedger` holds one `HeldMint` per mint POST, from the call's admission until apis
+answers it, or until `UPSTREAM_SYNC_MINT_TIMEOUT_S` plus `MINT_LEDGER_MARGIN_S` after
+admission when the POST was sent and no answer came. The margin covers the rendering and
+store writes apis does after the fetch its own timeout bounds, which can run a few seconds
+past it. A POST that failed before its body was written out reached nothing upstream, so
+its slot is released at once (`release`). It refuses a mint whose request matches one it
+holds, which would start the same work twice.
+
+While it holds `limit` others, `admit_within` waits for a slot while one can free inside
+the wait: a held POST still open, which apis may answer at any moment, or a held window
+ending before the wait does. `post_ended` marks a POST that ended without an answer, so
+no call waits on it. Waiting calls take freed slots in the order they arrived. A call
+admits when more slots are free than calls wait ahead of it, and every freed slot, ended
+POST or departing call wakes the waiting calls to look again.
 
 `get_data` counts only mints made under a budget that does not wait out apis'
 synchronous mint (`CallBudget.waits_out_sync_mint`), which is `EXTERNAL_CALL_BUDGET`. A
@@ -24,6 +29,10 @@ process; `Settings.external_mint_concurrency` states what that means across inst
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from data_mcp.deadline import UPSTREAM_SYNC_MINT_TIMEOUT_S
@@ -34,58 +43,146 @@ from data_mcp.tool_errors import ToolRefusal
 # can hold the mint's permit a few seconds longer.
 MINT_LEDGER_MARGIN_S = 5.0
 
+# The wait a `mint_slots_full` refusal names when no mint is held: the free slots went to
+# calls queued ahead, which take them within moments.
+_MIN_RETRY_AFTER_S = 1.0
 
-@dataclass(frozen=True, kw_only=True, eq=False)
+
+@dataclass(kw_only=True, eq=False)
 class HeldMint:
     """One mint POST the ledger holds a slot for, in seconds on the call deadline's clock.
 
     `answer_by` is the latest the POST can still be waiting for its answer, the end of
     the deadline it was sent under. `expires_at` is when apis has stopped running it.
+    `post_ended` is set when the POST ended without an answer (`MintLedger.post_ended`).
     """
 
     request_key: str
     started_at: float
     answer_by: float
     expires_at: float
+    post_ended: bool = False
+
+    def post_open(self, now: float) -> bool:
+        """Whether the POST may still be waiting for apis' answer at `now`."""
+        return not self.post_ended and now < self.answer_by
 
     def wait_s(self, now: float) -> float:
         """Seconds until this mint's slot may be free: until its POST must have ended
         while the POST may still be waiting, and until its window ends after that."""
-        return (self.answer_by if now < self.answer_by else self.expires_at) - now
+        return (self.answer_by if self.post_open(now) else self.expires_at) - now
 
 
 class MintLedger:
     """The mints one process holds apis mint slots for.
 
-    `admit` and `answered` run on the event loop with no await between a check and
-    its update, so concurrent calls see a consistent ledger without a lock.
+    Every check and the update it leads to run on the event loop with no await between
+    them, so concurrent calls see a consistent ledger without a lock.
     """
 
     def __init__(self) -> None:
         self._held: list[HeldMint] = []
+        # The calls waiting in `admit_within`, oldest first, each with the event that
+        # wakes it.
+        self._queue: deque[asyncio.Event] = deque()
 
-    def admit(
-        self, *, request_key: str, spec_id: str, now: float, answer_by: float, limit: int
+    def answered(self, mint: HeldMint) -> None:
+        """Free `mint`'s slot: apis answered its POST, so the mint holds no slot there.
+
+        An answer that arrives after the mint's window has ended finds it already
+        dropped.
+        """
+        self.release(mint)
+
+    def release(self, mint: HeldMint) -> None:
+        """Free `mint`'s slot, which apis holds nothing for: it answered the POST, or
+        the POST was never sent. Every waiting call is woken to look again.
+        """
+        if mint in self._held:
+            self._held.remove(mint)
+        self._wake_all()
+
+    def post_ended(self, mint: HeldMint) -> None:
+        """Mark that `mint`'s POST was sent and ended without apis' answer: a read
+        timeout, a broken connection or a call cancelled while it waited. apis may still
+        run the mint, so its slot stays held until its window ends, and every waiting
+        call is woken to weigh its wait again. A mint already freed is left alone.
+        """
+        if mint not in self._held or mint.post_ended:
+            return
+        mint.post_ended = True
+        self._wake_all()
+
+    async def admit_within(
+        self,
+        *,
+        request_key: str,
+        spec_id: str,
+        answer_by: float,
+        limit: int,
+        wait_s: float,
+        clock: Callable[[], float],
     ) -> HeldMint | ToolRefusal:
-        """Hold a slot for a mint POST about to be sent at `now`, or refuse it.
+        """Hold a slot for a mint POST about to be sent, waiting up to `wait_s` for one
+        when `limit` mints are held.
 
         `request_key` identifies the request body, so a repeat of the same `get_data`
-        call matches it. The refusal's `retry_after_s` is the wait until the slot it
-        waits on may be free (`HeldMint.wait_s`): the matching mint's for a repeat, and
-        the soonest of all held mints' when `limit` are held.
+        call matches a held mint and refuses at once (`mint_still_running`). Otherwise
+        the call joins the back of the queue. On every pass it drops the mints whose
+        window has ended and takes a slot when more slots are free than calls wait
+        ahead of it, so freed slots go to waiting calls in the order they came. Otherwise
+        it sleeps until its own wait ends, the soonest held window ends, or a slot is
+        released, a POST ends unanswered or a call leaves the queue, and looks again.
+
+        The call refuses `mint_slots_full` when its wait has ended, or at once when
+        every slot is held and none can free before the wait ends: no held POST is open
+        and no held window ends in time. The refusal's wait is the soonest a held slot
+        may free (`_slots_full`).
+
+        `clock` gives the ledger's times, the call deadline's clock. The wait is timed on
+        the event loop's clock, so it ends after `wait_s` however `clock` moves.
         """
-        self._held = [mint for mint in self._held if mint.expires_at > now]
-        for mint in self._held:
-            if mint.request_key == request_key:
-                return ToolRefusal.mint_still_running(
-                    spec_id=spec_id,
-                    started_s_ago=now - mint.started_at,
-                    retry_after_s=mint.wait_s(now),
-                )
-        if len(self._held) >= limit:
-            return ToolRefusal.mint_slots_full(
-                limit=limit, retry_after_s=min(mint.wait_s(now) for mint in self._held)
-            )
+        loop = asyncio.get_running_loop()
+        wait_ends = loop.time() + wait_s
+        woken = asyncio.Event()
+        self._queue.append(woken)
+        try:
+            while True:
+                now = clock()
+                self._prune(now)
+                refused = self._still_running(request_key, spec_id=spec_id, now=now)
+                if refused is not None:
+                    return refused
+                ahead = self._queue.index(woken)
+                if ahead < limit - len(self._held):
+                    return self._hold(request_key, now=now, answer_by=answer_by)
+                sleep_s = self._sleep_s(now, left_s=wait_ends - loop.time(), limit=limit)
+                if sleep_s is None:
+                    return self._slots_full(now, limit=limit, ahead=ahead)
+                woken.clear()
+                with contextlib.suppress(TimeoutError):
+                    async with asyncio.timeout(sleep_s):
+                        await woken.wait()
+        finally:
+            self._queue.remove(woken)
+            self._wake_all()
+
+    def _sleep_s(self, now: float, *, left_s: float, limit: int) -> float | None:
+        """How long a waiting call sleeps before it looks again, or `None` when it should
+        refuse: its wait has ended, or every slot is held and none can free in the
+        `left_s` the wait has left, since no held POST is open and no held window ends
+        in time. A call behind others waits out its wait, since the slots the calls
+        ahead take often free again within it."""
+        if left_s <= 0:
+            return None
+        if len(self._held) >= limit and not any(
+            mint.post_open(now) or mint.expires_at - now <= left_s for mint in self._held
+        ):
+            return None
+        soonest_free_s = min((mint.expires_at - now for mint in self._held), default=left_s)
+        return min(left_s, soonest_free_s)
+
+    def _hold(self, request_key: str, *, now: float, answer_by: float) -> HeldMint:
         mint = HeldMint(
             request_key=request_key,
             started_at=now,
@@ -95,11 +192,32 @@ class MintLedger:
         self._held.append(mint)
         return mint
 
-    def answered(self, mint: HeldMint) -> None:
-        """Free `mint`'s slot: apis answered its POST, so the mint holds no slot there.
+    def _wake_all(self) -> None:
+        for woken in self._queue:
+            woken.set()
 
-        An answer that arrives after the mint's window has ended finds it already
-        dropped.
-        """
-        if mint in self._held:
-            self._held.remove(mint)
+    def _prune(self, now: float) -> None:
+        self._held = [mint for mint in self._held if mint.expires_at > now]
+
+    def _still_running(self, request_key: str, *, spec_id: str, now: float) -> ToolRefusal | None:
+        for mint in self._held:
+            if mint.request_key == request_key:
+                return ToolRefusal.mint_still_running(
+                    spec_id=spec_id,
+                    started_s_ago=now - mint.started_at,
+                    retry_after_s=mint.wait_s(now),
+                )
+        return None
+
+    def _slots_full(self, now: float, *, limit: int, ahead: int) -> ToolRefusal:
+        """The refusal of a call that found no slot with `ahead` calls queued before it.
+        Its wait is the soonest a held slot may free, which is after `now` for every
+        mint left once the ledger is pruned, or `_MIN_RETRY_AFTER_S` when no mint is
+        held and the free slots went to the calls ahead."""
+        self._prune(now)
+        waits = [mint.wait_s(now) for mint in self._held]
+        return ToolRefusal.mint_slots_full(
+            limit=limit,
+            retry_after_s=min(waits) if waits else _MIN_RETRY_AFTER_S,
+            waiting_ahead=ahead,
+        )

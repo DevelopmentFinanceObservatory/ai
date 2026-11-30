@@ -215,6 +215,15 @@ _deadline_clock: Clock = time.monotonic
 # on `_deadline_clock`'s time. Tests replace it with an empty one.
 _mint_ledger = MintLedger()
 
+# The longest an outside call waits for a mint slot. apis' mint door answers in 0.65 s at
+# the median and 4.4 s at the 95th percentile, and 15 of 13,090 mint calls ran past 22 s
+# (its `datasets.timings door=mint` lines), so a 5 s wait sees most held mints answer,
+# and the POST after it keeps at least 25 s of the external budget's 32 s cap when
+# pre-mint work is quick, enough for all but about 0.1% of mints. A longer wait would
+# cut short mints apis would have answered, and each of those holds its slot for the
+# 125 s window. The wait never leaves the POST less than `min_mint_timeout_s`.
+_MINT_SLOT_WAIT_S = 5.0
+
 # How a mint POST ended (`_send_mint`): apis' response, this service's refusal, or
 # the `UpstreamError` it raised.
 type _MintOutcome = httpx2.Response | ToolRefusal | UpstreamError
@@ -1157,6 +1166,11 @@ async def _post_mint(
     in the background before the user approves it (`harness.early_mint`), and the run
     then asks for the same frames in the foreground.
 
+    An outside call takes its slot in `_mint_ledger` first (`_admit_external_mint`),
+    waiting for one when every slot is held, and registers its POST only once admitted,
+    so no other call joins a POST that may never be sent. A POST of the same request
+    that opened during the wait is joined, and the slot given back.
+
     Every POST is held open per process, in `_open_mint_posts`, from before it is
     sent until it ends, answered, failed or cancelled, and only that POST removes
     its entry. The dedupe therefore holds where the harness reaches data-mcp
@@ -1167,42 +1181,45 @@ async def _post_mint(
         UpstreamError: from this call's POST, or from the open POST it joined.
     """
     request_key = json.dumps(request_body, sort_keys=True)
-    while (open_post := _open_mint_posts.get(request_key)) is not None:
-        if admission is not None:
-            return background_result(spec_id=spec_id, outcome="joined")
-        joined = await _joined_outcome(open_post, spec_id=spec_id, deadline=deadline)
-        if isinstance(joined, UpstreamError):
-            raise joined
-        if joined is not None:
-            return to_tool_result(joined) if isinstance(joined, ToolRefusal) else joined
+    while True:
+        while (open_post := _open_mint_posts.get(request_key)) is not None:
+            if admission is not None:
+                return background_result(spec_id=spec_id, outcome="joined")
+            joined = await _joined_outcome(open_post, spec_id=spec_id, deadline=deadline)
+            if isinstance(joined, UpstreamError):
+                raise joined
+            if joined is not None:
+                return to_tool_result(joined) if isinstance(joined, ToolRefusal) else joined
+        held = await _admit_external_mint(
+            request_key=request_key, spec_id=spec_id, settings=settings, deadline=deadline
+        )
+        if request_key not in _open_mint_posts:
+            break
+        # A POST of this request opened while the call waited for a slot: join it.
+        if isinstance(held, HeldMint):
+            _mint_ledger.release(held)
+    if isinstance(held, ToolRefusal):
+        return to_tool_result(held)
     ended: asyncio.Future[_MintOutcome | None] = asyncio.get_running_loop().create_future()
     _open_mint_posts[request_key] = ended
-    written_out = False
-
-    def mark_written_out() -> None:
-        nonlocal written_out
-        written_out = True
-        if on_sent is not None:
-            on_sent()
-
+    written = _WrittenOut(on_sent=on_sent)
     outcome: _MintOutcome | None = None
     try:
         sent = await _send_mint(
             client,
             request_body,
-            request_key=request_key,
+            held=held,
             spec_id=spec_id,
-            settings=settings,
             deadline=deadline,
             admission=admission,
-            on_sent=mark_written_out,
+            written=written,
         )
         outcome = sent
     except UpstreamError as exc:
         outcome = exc
         raise
     finally:
-        if not written_out:
+        if not written.sent:
             ended.set_result(None)
         elif outcome is None:
             ended.cancel()
@@ -1217,9 +1234,9 @@ async def _joined_outcome(
 ) -> _MintOutcome | None:
     """How `open_post` ended, for a foreground call that joined it, or `None` when
     apis started nothing for it, which leaves the call to post its own: the POST was
-    never written out (too little of its own deadline, no ID token, a ledger
-    refusal, a connection that failed first), or apis declined it as a background
-    mint.
+    never written out (too little of its own deadline, no ID token, a connection that
+    failed first), or apis declined it as a background mint. A POST is registered only
+    once it holds its ledger slot (`_post_mint`), so no ledger refusal reaches a joiner.
 
     The call waits while `deadline` leaves more than `post_mint_reserve_s`, the most
     its own POST could have waited. A POST still open then, or one that ended
@@ -1245,39 +1262,96 @@ async def _joined_outcome(
     )
 
 
+class _WrittenOut:
+    """Whether a mint POST's body has been written out to apis, the one fact that
+    decides what an unanswered POST leaves behind (`_send_mint`). `mark` is the POST's
+    `on_sent`, and passes the event on to the caller's own `on_sent`."""
+
+    def __init__(self, *, on_sent: Callable[[], None] | None) -> None:
+        self.sent = False
+        self._on_sent = on_sent
+
+    def mark(self) -> None:
+        self.sent = True
+        if self._on_sent is not None:
+            self._on_sent()
+
+
+def _too_little_time(timeout_s: float) -> ToolRefusal:
+    """The refusal of a mint the call's deadline leaves `timeout_s` for, below the
+    budget's `min_mint_timeout_s`."""
+    return ToolRefusal.service_unavailable(
+        service="dfo-apis",
+        detail=f"only {max(timeout_s, 0.0):.0f}s of this call's deadline remained for "
+        "the mint, too little to start it; nothing was sent",
+        retry_after_s=DEADLINE_RETRY_AFTER_S,
+    )
+
+
+async def _admit_external_mint(
+    *, request_key: str, spec_id: str, settings: Settings, deadline: CallDeadline
+) -> HeldMint | ToolRefusal | None:
+    """A slot in `_mint_ledger` for a mint POST of `request_key`, the ledger's refusal,
+    or `None` under a budget that waits out apis' synchronous mint, which the ledger
+    does not count.
+
+    With every slot held the call waits for one (`MintLedger.admit_within`) up to
+    `_MINT_SLOT_WAIT_S`, and never so long that the POST would get less than
+    `min_mint_timeout_s`. A call whose deadline already leaves the POST less refuses
+    without waiting.
+    """
+    budget = current_call_budget()
+    if budget.waits_out_sync_mint:
+        return None
+    mint_deadline = deadline.reserving(budget.post_mint_reserve_s)
+    timeout_s = min(budget.mint_timeout_s, mint_deadline.remaining())
+    if timeout_s < budget.min_mint_timeout_s:
+        return _too_little_time(timeout_s)
+    return await _mint_ledger.admit_within(
+        request_key=request_key,
+        spec_id=spec_id,
+        answer_by=mint_deadline.expires_at,
+        limit=settings.external_mint_concurrency,
+        wait_s=min(_MINT_SLOT_WAIT_S, timeout_s - budget.min_mint_timeout_s),
+        clock=deadline.clock,
+    )
+
+
 async def _send_mint(
     client: UpstreamClient,
     request_body: Mapping[str, Any],
     *,
-    request_key: str,
+    held: HeldMint | None,
     spec_id: str,
-    settings: Settings,
     deadline: CallDeadline,
     admission: Admission,
-    on_sent: Callable[[], None] | None,
+    written: _WrittenOut,
 ) -> httpx2.Response | ToolRefusal:
-    """POST one mint request inside what `deadline` leaves it. `request_key` is
-    `request_body` as the ledger keys it.
+    """POST one mint request inside what `deadline` leaves it. `held` is its slot in
+    `_mint_ledger` (`_admit_external_mint`), or `None` for a mint the ledger does not
+    count. `written` learns when the request body has been written out
+    (`UpstreamClient.request`'s `on_sent`).
 
     A `"background"` `admission` sends `MINT_ADMISSION_HEADER` on the POST
     (`data_mcp.mint_admission`), so apis admits the mint only while it has room.
-    `on_sent` is called once the request has been written out
-    (`UpstreamClient.request`).
 
     The current `CallBudget` sizes it: the POST gets `mint_timeout_s` at most and must
     end with `post_mint_reserve_s` of `deadline` left. With less than
-    `min_mint_timeout_s` to offer it, this refuses without sending, so nothing starts
-    upstream. An apis ID token that cannot be minted refuses `service_unavailable`
-    the same way, with nothing sent. Any POST that gets no response (whether
-    `mint_timeout_s` elapses first, the deadline cuts it, or the connection fails
-    outright, the same `UpstreamTransportError` each way) refuses with
-    `mint_unanswered`: apis does not cancel a mint whose client went away, so it
-    may still be running it.
+    `min_mint_timeout_s` to offer it, this frees `held` and refuses without sending. An
+    apis ID token that cannot be minted refuses `service_unavailable` the same way.
 
-    Under a budget that does not wait out apis' synchronous mint, the POST first
-    takes a slot in `_mint_ledger`, or returns the ledger's refusal without sending.
-    The slot is freed when apis answers, and otherwise held until apis has
-    stopped running the mint, including when the call is cancelled while it waits.
+    Whether the body was written out decides the rest:
+
+    - Not written out (a refused or timed-out connection, a pool timeout, or a call
+      cancelled first): apis received nothing, so `held` is freed at once, and an
+      `UpstreamTransportError` refuses `mint_not_sent` with `DEADLINE_RETRY_AFTER_S`.
+    - Written out with no answer (a read timeout, whether `mint_timeout_s` or the
+      deadline ended it, or a connection that broke before the answer, or a call
+      cancelled while it waited): apis does not cancel a mint whose client went away,
+      so `held` is marked ended (`MintLedger.post_ended`) and stays held until apis
+      would have stopped running the mint, and an `UpstreamTransportError` refuses
+      `mint_unanswered` with the time left in that window.
+    - Answered, by a frame or by an error: `held` is freed.
 
     Not retried: a timed-out mint upstream refuses cancellation, so a second POST
     could start the same work twice.
@@ -1289,25 +1363,10 @@ async def _send_mint(
     mint_deadline = deadline.reserving(budget.post_mint_reserve_s)
     timeout_s = min(budget.mint_timeout_s, mint_deadline.remaining())
     if timeout_s < budget.min_mint_timeout_s:
-        return ToolRefusal.service_unavailable(
-            service="dfo-apis",
-            detail=f"only {max(timeout_s, 0.0):.0f}s of this call's deadline remained for "
-            "the mint, too little to start it; nothing was sent",
-            retry_after_s=DEADLINE_RETRY_AFTER_S,
-        )
+        if held is not None:
+            _mint_ledger.release(held)
+        return _too_little_time(timeout_s)
     started_at = deadline.clock()
-    held: HeldMint | None = None
-    if not budget.waits_out_sync_mint:
-        admitted = _mint_ledger.admit(
-            request_key=request_key,
-            spec_id=spec_id,
-            now=started_at,
-            answer_by=mint_deadline.expires_at,
-            limit=settings.external_mint_concurrency,
-        )
-        if isinstance(admitted, ToolRefusal):
-            return admitted
-        held = admitted
     try:
         response = await client.request(
             "POST",
@@ -1318,17 +1377,17 @@ async def _send_mint(
             timeout=timeout_s,
             deadline=mint_deadline,
             headers=admission_headers(admission),
-            on_sent=on_sent,
+            on_sent=written.mark,
         )
     except UpstreamAuthUnavailable as exc:
-        if held is not None:
-            _mint_ledger.answered(held)
         return ToolRefusal.service_unavailable(
             service="dfo-apis",
             detail=f"{exc.detail}; nothing was sent",
             retry_after_s=DEADLINE_RETRY_AFTER_S,
         )
     except UpstreamTransportError:
+        if not written.sent:
+            return ToolRefusal.mint_not_sent(spec_id=spec_id, retry_after_s=DEADLINE_RETRY_AFTER_S)
         now = deadline.clock()
         return ToolRefusal.mint_unanswered(
             spec_id=spec_id,
@@ -1340,8 +1399,17 @@ async def _send_mint(
         if held is not None:
             _mint_ledger.answered(held)
         raise
-    if held is not None:
-        _mint_ledger.answered(held)
+    else:
+        if held is not None:
+            _mint_ledger.answered(held)
+    finally:
+        # Every path that got no answer ends here with `held` still in the ledger: free
+        # it when apis received nothing, and keep it for its window otherwise.
+        if held is not None:
+            if written.sent:
+                _mint_ledger.post_ended(held)
+            else:
+                _mint_ledger.release(held)
     return response
 
 

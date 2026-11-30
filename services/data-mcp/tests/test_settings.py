@@ -170,13 +170,12 @@ def test_get_data_deadline_must_leave_the_direct_budget_time_to_mint(
     assert Settings().get_data_deadline_s == 168.0
 
 
-def test_external_mint_concurrency_defaults_to_one_and_refuses_zero(
+def test_external_mint_concurrency_defaults_to_two_and_refuses_zero(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Two harness instances at the default hold at most two of apis' four mint
-    slots for outside callers."""
+    """Each process holds at most two outside mints at the default."""
     monkeypatch.delenv("EXTERNAL_MINT_CONCURRENCY", raising=False)
-    assert Settings().external_mint_concurrency == 1
+    assert Settings().external_mint_concurrency == 2
 
     monkeypatch.setenv("EXTERNAL_MINT_CONCURRENCY", "0")
     with pytest.raises(ValidationError):

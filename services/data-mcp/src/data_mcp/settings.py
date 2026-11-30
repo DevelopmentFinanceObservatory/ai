@@ -133,19 +133,16 @@ class Settings(FrameServiceSettings):
 
     `external_mint_concurrency` caps the upstream mints this process holds for
     `get_data` calls under `EXTERNAL_CALL_BUDGET`, the budget the combined server sets
-    for outside callers (`data_mcp.mint_ledger`). A mint is held from its POST until
-    apis answers it, or for apis' 120s synchronous mint timeout when the call
-    stopped waiting first, since apis keeps running the mint, and keeps its slot,
-    after the client leaves. A call past the cap refuses `service_unavailable`. The cap
-    is per process, and the harness runs up to two instances (the infra repository's `ai` service
-    sets `max_instances = 2`), so outside callers can hold up to twice this many of the
-    four mint slots an apis instance has (`mint_max_concurrency`), all of them on one
-    instance at worst. The default of 1 leaves the harness's own calls two slots at that
-    worst case. Each of those mints also takes
-    one of apis' two materialisation slots (`materialise_max_concurrency`) while it
-    rebuilds, so at the worst case one of the harness's own mints waits up to 30s for
-    one (`materialise_wait_seconds`) and is then refused. Calls through the harness's
-    own mount are not counted.
+    for outside callers (`data_mcp.mint_ledger`). A mint is held from its admission
+    until apis answers it, or for apis' 120s synchronous mint timeout when the POST was
+    sent and the call stopped waiting first, since apis keeps running the mint after
+    the client leaves. A call that finds every slot held waits up to 5 s for one
+    (`get_data_tool._MINT_SLOT_WAIT_S`), taking freed slots in arrival order, and
+    otherwise refuses `service_unavailable`. The cap is per process, so a deployment of
+    N harness instances holds at most N times the default of 2 outside mints. A
+    deployment changes the cap with `EXTERNAL_MINT_CONCURRENCY`; 1 gives one mint per
+    process and refuses a second at once. Calls through the harness's own mount are
+    not counted.
 
     `search_sends_conversation_context` gates the parsed input's `user_message`
     and `carried_entries`, and is on by default.
@@ -178,7 +175,7 @@ class Settings(FrameServiceSettings):
         allow_inf_nan=False,
     )
     operation_poll_interval_s: float = Field(default=2.0, ge=0.5, allow_inf_nan=False)
-    external_mint_concurrency: int = Field(default=1, ge=1)
+    external_mint_concurrency: int = Field(default=2, ge=1)
     search_sends_conversation_context: bool = Field(
         default=True,
         description=(

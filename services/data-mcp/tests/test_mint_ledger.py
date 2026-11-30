@@ -1,46 +1,259 @@
+import asyncio
+import time
+
+import pytest
 from data_mcp.deadline import UPSTREAM_SYNC_MINT_TIMEOUT_S
 from data_mcp.mint_ledger import MINT_LEDGER_MARGIN_S, HeldMint, MintLedger
-from data_mcp.tool_errors import ToolRefusal
+from data_mcp.tool_errors import ToolErrorCode, ToolRefusal
 
 
-def _admit(ledger: MintLedger, key: str, *, now: float) -> HeldMint | ToolRefusal:
-    return ledger.admit(
-        request_key=key, spec_id="spec_" + "a" * 32, now=now, answer_by=now + 35.0, limit=1
+async def _admit(
+    ledger: MintLedger, key: str, *, now: float, limit: int = 1
+) -> HeldMint | ToolRefusal:
+    """`admit_within` at `now` with no wait: a slot if one is free, else the refusal."""
+    return await ledger.admit_within(
+        request_key=key,
+        spec_id="spec_" + "a" * 32,
+        answer_by=now + 35.0,
+        limit=limit,
+        wait_s=0.0,
+        clock=lambda: now,
     )
 
 
-def test_a_full_ledger_waits_for_a_running_post_until_it_must_have_ended() -> None:
+async def test_a_full_ledger_waits_for_a_running_post_until_it_must_have_ended() -> None:
     """While the held mint's POST may still be waiting, its slot may free as soon as
     apis answers, so the wait runs to the end of that POST's deadline."""
     ledger = MintLedger()
-    assert isinstance(_admit(ledger, "a", now=0.0), HeldMint)
+    assert isinstance(await _admit(ledger, "a", now=0.0), HeldMint)
 
-    refused = _admit(ledger, "b", now=10.0)
+    refused = await _admit(ledger, "b", now=10.0)
 
     assert isinstance(refused, ToolRefusal)
     assert refused.retry_after_s == 25.0
 
 
-def test_an_answered_mint_frees_its_slot_at_once() -> None:
+async def test_an_answered_mint_frees_its_slot_at_once() -> None:
     ledger = MintLedger()
-    held = _admit(ledger, "a", now=0.0)
+    held = await _admit(ledger, "a", now=0.0)
     assert isinstance(held, HeldMint)
 
     ledger.answered(held)
 
-    assert isinstance(_admit(ledger, "a", now=1.0), HeldMint)
+    assert isinstance(await _admit(ledger, "a", now=1.0), HeldMint)
 
 
-def test_an_unanswered_mint_holds_its_slot_past_dfo_apis_own_timeout() -> None:
+async def test_an_unanswered_mint_holds_its_slot_past_dfo_apis_own_timeout() -> None:
     """apis' rendering and store writes after the fetch its timeout bounds can run a
     few seconds past it, so the slot stays held for that margin too."""
     ledger = MintLedger()
-    _admit(ledger, "a", now=0.0)
+    await _admit(ledger, "a", now=0.0)
 
-    still_held = _admit(ledger, "a", now=UPSTREAM_SYNC_MINT_TIMEOUT_S)
+    still_held = await _admit(ledger, "a", now=UPSTREAM_SYNC_MINT_TIMEOUT_S)
 
     assert isinstance(still_held, ToolRefusal)
 
-    freed = _admit(ledger, "a", now=UPSTREAM_SYNC_MINT_TIMEOUT_S + MINT_LEDGER_MARGIN_S)
+    freed = await _admit(ledger, "a", now=UPSTREAM_SYNC_MINT_TIMEOUT_S + MINT_LEDGER_MARGIN_S)
 
     assert isinstance(freed, HeldMint)
+
+
+async def _admit_within(
+    ledger: MintLedger, key: str, *, now: float, wait_s: float
+) -> HeldMint | ToolRefusal:
+    async with asyncio.timeout(5.0):
+        return await ledger.admit_within(
+            request_key=key,
+            spec_id="spec_" + "a" * 32,
+            answer_by=now + 35.0,
+            limit=1,
+            wait_s=wait_s,
+            clock=lambda: now,
+        )
+
+
+async def test_a_full_ledger_admits_a_waiting_mint_once_a_running_post_is_answered() -> None:
+    ledger = MintLedger()
+    held = await _admit(ledger, "a", now=0.0)
+    assert isinstance(held, HeldMint)
+
+    waiting = asyncio.create_task(_admit_within(ledger, "b", now=1.0, wait_s=10.0))
+    await asyncio.sleep(0.05)
+    assert not waiting.done()
+    ledger.answered(held)
+
+    assert isinstance(await waiting, HeldMint)
+
+
+@pytest.mark.parametrize(
+    ("key", "now"),
+    [
+        pytest.param("b", 40.0, id="every_held_post_has_ended"),
+        pytest.param("a", 1.0, id="repeat_of_a_held_request"),
+    ],
+)
+async def test_admit_within_refuses_at_once_when_no_answer_can_free_the_slot(
+    key: str, now: float
+) -> None:
+    """A slot whose POST ended frees only when its window ends, and a repeat would
+    start the same work twice, so neither waits."""
+    ledger = MintLedger()
+    await _admit(ledger, "a", now=0.0)
+
+    async with asyncio.timeout(0.5):
+        refused = await _admit_within(ledger, key, now=now, wait_s=10.0)
+
+    assert isinstance(refused, ToolRefusal)
+
+
+async def test_admit_within_refuses_once_its_wait_ends() -> None:
+    ledger = MintLedger()
+    await _admit(ledger, "a", now=0.0)
+
+    refused = await _admit_within(ledger, "b", now=1.0, wait_s=0.05)
+
+    assert isinstance(refused, ToolRefusal)
+    assert not ledger._queue
+
+
+async def test_a_post_that_ends_unanswered_stops_the_wait_on_it() -> None:
+    """Once the one open POST has ended with no answer, nothing frees its slot before
+    its window ends, so the waiting call refuses at once."""
+    ledger = MintLedger()
+    held = await _admit(ledger, "a", now=0.0)
+    assert isinstance(held, HeldMint)
+
+    waiting = asyncio.create_task(_admit_within(ledger, "b", now=1.0, wait_s=10.0))
+    await asyncio.sleep(0.05)
+    ledger.post_ended(held)
+
+    async with asyncio.timeout(1.0):
+        refused = await waiting
+    assert isinstance(refused, ToolRefusal)
+    assert refused.retry_after_s == pytest.approx(124.0)
+
+
+async def test_a_waiting_mint_takes_the_slot_an_abandoned_mint_frees_as_its_window_ends() -> None:
+    ledger = MintLedger()
+    abandoned = await _admit(ledger, "a", now=0.0)
+    assert isinstance(abandoned, HeldMint)
+    ledger.post_ended(abandoned)
+    expires_at = UPSTREAM_SYNC_MINT_TIMEOUT_S + MINT_LEDGER_MARGIN_S
+    started = asyncio.get_running_loop().time()
+
+    def clock() -> float:
+        return expires_at - 0.05 + (asyncio.get_running_loop().time() - started)
+
+    async with asyncio.timeout(1.0):
+        admitted = await ledger.admit_within(
+            request_key="b",
+            spec_id="spec_" + "a" * 32,
+            answer_by=clock() + 35.0,
+            limit=1,
+            wait_s=5.0,
+            clock=clock,
+        )
+
+    assert isinstance(admitted, HeldMint)
+
+
+async def test_a_freed_slot_goes_to_the_oldest_waiting_mint() -> None:
+    """A call that arrives as the slot frees queues behind the one already waiting."""
+    ledger = MintLedger()
+    held = await _admit(ledger, "a", now=0.0)
+    assert isinstance(held, HeldMint)
+    oldest = asyncio.create_task(_admit_within(ledger, "b", now=1.0, wait_s=10.0))
+    await asyncio.sleep(0.05)
+
+    ledger.answered(held)
+    newest = await _admit_within(ledger, "c", now=1.0, wait_s=0.1)
+
+    assert isinstance(newest, ToolRefusal)
+    assert isinstance(await oldest, HeldMint)
+
+
+async def _monotonic_admit(
+    ledger: MintLedger, key: str, *, window_left_s: float, post_open: bool
+) -> HeldMint:
+    """A mint held on `time.monotonic`'s clock whose window ends `window_left_s` from
+    now, with its POST open or ended."""
+    now = time.monotonic()
+    window_s = UPSTREAM_SYNC_MINT_TIMEOUT_S + MINT_LEDGER_MARGIN_S
+    started_at = now - window_s + window_left_s
+    held = await ledger.admit_within(
+        request_key=key,
+        spec_id="spec_" + "a" * 32,
+        answer_by=now + 30.0,
+        limit=9,
+        wait_s=0.0,
+        clock=lambda: started_at,
+    )
+    assert isinstance(held, HeldMint)
+    if not post_open:
+        ledger.post_ended(held)
+    return held
+
+
+def _monotonic_admit_within(
+    ledger: MintLedger, key: str, *, limit: int, wait_s: float
+) -> asyncio.Task[HeldMint | ToolRefusal]:
+    return asyncio.create_task(
+        ledger.admit_within(
+            request_key=key,
+            spec_id="spec_" + "a" * 32,
+            answer_by=time.monotonic() + 30.0,
+            limit=limit,
+            wait_s=wait_s,
+            clock=time.monotonic,
+        )
+    )
+
+
+async def test_a_waiting_mint_takes_a_slot_whose_window_ends_while_another_post_is_open() -> None:
+    """The call takes the slot an abandoned mint frees as its window ends, 0.3 s in,
+    while another held POST stays open."""
+    ledger = MintLedger()
+    await _monotonic_admit(ledger, "a", window_left_s=0.3, post_open=False)
+    await _monotonic_admit(ledger, "b", window_left_s=125.0, post_open=True)
+
+    waiting = _monotonic_admit_within(ledger, "c", limit=2, wait_s=2.0)
+
+    async with asyncio.timeout(1.0):
+        assert isinstance(await waiting, HeldMint)
+
+
+async def test_a_mint_behind_the_head_takes_a_slot_left_over_once_the_head_has_one() -> None:
+    """Two windows end at once with two calls waiting, so each takes one, the second
+    within its own 0.6 s wait."""
+    ledger = MintLedger()
+    await _monotonic_admit(ledger, "a", window_left_s=125.0, post_open=True)
+    await _monotonic_admit(ledger, "b", window_left_s=0.3, post_open=False)
+    await _monotonic_admit(ledger, "c", window_left_s=0.3, post_open=False)
+
+    head = _monotonic_admit_within(ledger, "d", limit=3, wait_s=2.0)
+    await asyncio.sleep(0.01)
+    behind = _monotonic_admit_within(ledger, "e", limit=3, wait_s=0.6)
+
+    async with asyncio.timeout(1.0):
+        results = await asyncio.gather(head, behind)
+    assert all(isinstance(result, HeldMint) for result in results)
+
+
+async def test_a_mint_queued_behind_another_waits_out_its_wait() -> None:
+    """The one slot that can free goes to the call ahead, but a slot taken that way
+    often frees again, so the call behind it waits its whole wait before it refuses,
+    naming the call ahead."""
+    ledger = MintLedger()
+    held = await _admit(ledger, "a", now=0.0)
+    assert isinstance(held, HeldMint)
+    ahead = asyncio.create_task(_admit_within(ledger, "b", now=1.0, wait_s=10.0))
+    await asyncio.sleep(0.01)
+    started = asyncio.get_running_loop().time()
+
+    refused = await _admit_within(ledger, "c", now=1.0, wait_s=0.3)
+
+    assert asyncio.get_running_loop().time() - started >= 0.29
+    assert isinstance(refused, ToolRefusal)
+    assert refused.code is ToolErrorCode.SERVICE_UNAVAILABLE
+    assert refused.fix == {"service": "dfo-apis", "limit": 1, "waiting_ahead": 1}
+    ahead.cancel()

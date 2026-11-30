@@ -1760,6 +1760,23 @@ def test_mint_still_running_names_the_mint_and_the_wait() -> None:
     assert refusal.message.endswith("Retry after 80.0s.")
 
 
+def test_mint_not_sent_is_a_short_retry_for_a_mint_that_never_started() -> None:
+    refusal = ToolRefusal.mint_not_sent(spec_id="spec_" + "a" * 32, retry_after_s=5.0)
+
+    assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
+    assert refusal.retry_mode is RetryMode.RETRY_AFTER_DELAY
+    assert refusal.retry_after_s == 5.0
+    assert refusal.fix == {"service": "dfo-apis", "spec_id": "spec_" + "a" * 32}
+
+
+def test_mint_slots_full_names_the_calls_waiting_ahead() -> None:
+    refusal = ToolRefusal.mint_slots_full(limit=2, retry_after_s=1.0, waiting_ahead=3)
+
+    assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
+    assert refusal.retry_after_s == 1.0
+    assert refusal.fix == {"service": "dfo-apis", "limit": 2, "waiting_ahead": 3}
+
+
 def test_mint_slots_full_names_the_limit_and_the_wait() -> None:
     refusal = ToolRefusal.mint_slots_full(limit=1, retry_after_s=0.5)
 
@@ -1952,6 +1969,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
         "get_data",
         {"spec_id": _SPEC, "elapsed_s": 1.0, "retry_after_s": 1.0, "waits_out_sync_mint": True},
     ),
+    "mint_not_sent": ("get_data", {"spec_id": _SPEC, "retry_after_s": 5.0}),
     "mint_joined_unanswered": (
         "get_data",
         {"spec_id": _SPEC, "waited_s": 1.0, "retry_after_s": 1.0},

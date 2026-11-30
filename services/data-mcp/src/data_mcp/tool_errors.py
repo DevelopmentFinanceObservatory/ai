@@ -21,9 +21,10 @@ this code has no
 `_UPSTREAM_CODE_MAP` entry -- it is unreachable there. `operation_still_processing`
 is never reached through `from_upstream_error` either: its one source is
 `data_mcp.operations.resolve_operation_response`, when the call deadline ends its
-wait on a 202 operation without a manifest. `service_unavailable` has six
-sources: `from_upstream_error` (apis' own `service_unavailable` code, or a
-transport error), `mint_unanswered` (a mint POST that got no response) and
+wait on a 202 operation without a manifest. `service_unavailable` comes from
+`from_upstream_error` (apis' own `service_unavailable` code, or a
+transport error), `mint_unanswered` (a mint POST sent that got no response),
+`mint_not_sent` (a mint POST that failed before it was sent) and
 `mint_joined_unanswered` (a joined mint POST that got none), an
 unreachable definition store (`search` and `get_data`), `get_data`'s refusals
 for work the call deadline left no time for, or for a mint the mint ledger
@@ -956,15 +957,16 @@ class ToolRefusal:
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
-        # Raised by `get_data._post_mint` on any `UpstreamTransportError` from the mint
-        # POST: a timeout, whether its own `CallBudget.mint_timeout_s` cap or the call
-        # deadline ended it, or a connection failure. A mint within apis' sync budget
-        # runs inline and keeps running after its client leaves, with no operation
-        # record; only a mint over that budget becomes an operation a repeat submit
-        # rejoins (`datasets_api.operations.submit.submit_over_budget`). A repeat call is
-        # therefore safe but may run the request again, and a connection failure started
-        # nothing. `waits_out_sync_mint` is `CallBudget.waits_out_sync_mint`: when the
-        # call's mint cap is shorter than apis' own synchronous mint timeout, the mint
+        # Raised by `get_data._send_mint` on an `UpstreamTransportError` after the mint
+        # POST's body was written out: a timeout, whether its own
+        # `CallBudget.mint_timeout_s` cap or the call deadline ended it, or a connection
+        # that broke before the answer. A POST that failed before its body was written
+        # refuses `mint_not_sent`. A mint within apis' sync budget runs inline and keeps
+        # running after its client leaves, with no operation record. Only a mint over
+        # that budget becomes an operation a repeat submit rejoins
+        # (`datasets_api.operations.submit.submit_over_budget`). A repeat call is
+        # therefore safe but may run the request again. `waits_out_sync_mint` is
+        # `CallBudget.waits_out_sync_mint`: when the call's mint cap is shorter than apis' own synchronous mint timeout, the mint
         # ledger holds the mint until that timeout and `retry_after_s` is the time left.
         # apis' mint route materialises a repeat from the start, so a slow inline
         # mint runs out of time on every repeat, and the message names a narrower scope
@@ -991,6 +993,32 @@ class ToolRefusal:
             code=ToolErrorCode.SERVICE_UNAVAILABLE,
             message=message,
             fix={"service": "dfo-apis", "spec_id": spec_id, "elapsed_s": round(elapsed_s, 1)},
+            retry_after_s=retry_after_s,
+            trace_id=trace_id,
+            capability_version=capability_version,
+        )
+
+    @classmethod
+    def mint_not_sent(
+        cls,
+        *,
+        spec_id: str,
+        retry_after_s: float,
+        trace_id: str | None = None,
+        capability_version: str | None = None,
+    ) -> Self:
+        # Raised by `get_data._send_mint` when the mint POST failed before its body was
+        # written out: a refused or timed-out connection, a pool timeout, or a call
+        # cancelled first. dfo-apis received nothing, so no build started, the mint
+        # ledger frees the call's slot at once, and a repeat after a short wait is safe.
+        return cls(
+            code=ToolErrorCode.SERVICE_UNAVAILABLE,
+            message=(
+                f"The mint for {spec_id!r} did not reach dfo-apis, so no build "
+                "started. Calling get_data again with the same spec_id and scope is safe. "
+                f"Retry after {retry_after_s:.1f}s."
+            ),
+            fix={"service": "dfo-apis", "spec_id": spec_id},
             retry_after_s=retry_after_s,
             trace_id=trace_id,
             capability_version=capability_version,
@@ -1038,8 +1066,8 @@ class ToolRefusal:
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
-        # Raised by `MintLedger.admit` for a mint whose request matches one it holds: a
-        # repeat call would start the same work in apis a second time.
+        # Raised by `MintLedger.admit_within` for a mint whose request matches one the
+        # ledger holds: a repeat call would start the same work in apis a second time.
         return cls(
             code=ToolErrorCode.SERVICE_UNAVAILABLE,
             message=(
@@ -1067,18 +1095,37 @@ class ToolRefusal:
         *,
         limit: int,
         retry_after_s: float,
+        waiting_ahead: int = 0,
         trace_id: str | None = None,
         capability_version: str | None = None,
     ) -> Self:
-        # Raised by `MintLedger.admit` when it already holds `limit` mints.
-        return cls(
-            code=ToolErrorCode.SERVICE_UNAVAILABLE,
-            message=(
+        # Raised by `MintLedger.admit_within` when no slot came free for the call within
+        # its wait. `waiting_ahead` is the calls queued before it when it gave up: with
+        # any, the free slots went to them, which the message and `fix` say.
+        if waiting_ahead:
+            message = (
+                f"This server runs at most {limit} dataset mints in dfo-apis at once, and "
+                f"{waiting_ahead} earlier "
+                f"{'call is' if waiting_ahead == 1 else 'calls are'} waiting for the next "
+                "free places. "
+                f"Retry after {retry_after_s:.1f}s."
+            )
+            fix: dict[str, Any] = {
+                "service": "dfo-apis",
+                "limit": limit,
+                "waiting_ahead": waiting_ahead,
+            }
+        else:
+            message = (
                 "This server is already running as many dataset mints in dfo-apis as it "
                 f"allows at once ({limit}). A mint that got no answer keeps its place until "
                 f"dfo-apis finishes it. Retry after {retry_after_s:.1f}s."
-            ),
-            fix={"service": "dfo-apis", "limit": limit},
+            )
+            fix = {"service": "dfo-apis", "limit": limit}
+        return cls(
+            code=ToolErrorCode.SERVICE_UNAVAILABLE,
+            message=message,
+            fix=fix,
             retry_after_s=retry_after_s,
             trace_id=trace_id,
             capability_version=capability_version,
