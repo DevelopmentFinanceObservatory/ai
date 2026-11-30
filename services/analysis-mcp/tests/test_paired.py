@@ -244,6 +244,28 @@ def _crossed_bodies(verb: str, *, on: dict[str, str]) -> tuple[dict[str, Any], d
     )
 
 
+# The United States' aid to two members, and one of them's aid to Kenya: a member
+# of each side once in each year.
+_CHAINED_FLOWS = (
+    (US, "country/DEU", 1.0),
+    (US, "country/FRA", 2.0),
+    ("country/DEU", "country/KEN", 3.0),
+)
+
+
+def _one_side_narrowed_bodies(
+    verb: str, *, on: dict[str, str]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The pinned engine's summaries of `verb` over `_CHAINED_FLOWS`, the side keyed by
+    provider narrowed to Kenya as recipient and the side keyed by recipient not
+    narrowed at all."""
+    return engine_bodies(
+        verb,
+        {"frame_ref": flows(_CHAINED_FLOWS)},
+        {"on": on, "left_entity": {RECIPIENT: "country/KEN"}},
+    )
+
+
 _KENYA_ALONE: tuple[Rows, Rows] = ({"country/KEN": {"2021": 4.0}}, {"country/KEN": {"2021": 100.0}})
 _X3 = "3 StatVars (dcid:X0, dcid:X1 and dcid:X2)"
 _EACH = "each cell pairs one StatVar from each side"
@@ -466,6 +488,16 @@ def test_a_paired_label_names_the_differing_entities_and_the_stat_vars_each_cell
             f"sum of {AID}, ({RECIPIENT}=country/KEN) plus ({PROVIDER}={US})",
             id="sum_of-crossed",
         ),
+        pytest.param(
+            lambda: _one_side_narrowed_bodies("compare", on={RECIPIENT: PROVIDER}),
+            f"difference in {AID}, ({RECIPIENT}=each member) minus ({RECIPIENT}=country/KEN)",
+            id="compare-key-alone",
+        ),
+        pytest.param(
+            lambda: _one_side_narrowed_bodies("sum_of", on={PROVIDER: RECIPIENT}),
+            f"sum of {AID}, ({RECIPIENT}=country/KEN) plus ({RECIPIENT}=each member)",
+            id="sum_of-key-alone",
+        ),
     ],
 )
 def test_a_paired_label_never_names_a_key_column(
@@ -476,27 +508,12 @@ def test_a_paired_label_never_names_a_key_column(
     alone against the United Kingdom giving to Ethiopia and Kenya names the donors, and
     one member a side names neither key. A pairing that crosses the columns keeps each
     side's narrowing of the other side's key: each member's aid to Kenya against the
-    United States' aid to that member names both Kenya and the United States."""
+    United States' aid to that member names both Kenya and the United States. A side
+    left with only its own key to name states that column as each member."""
     _, bounded = bodies()
     digest = render_summary_digest(VerbSummary.parse(bounded))
 
     assert f": {label}, member by member\n" in digest
-
-
-def test_a_side_naming_only_its_own_key_reads_as_each_member() -> None:
-    """The right side keys on recipient and holds no other entity; the left is
-    narrowed to Kenya as recipient. The right side states nothing of its own key."""
-    result = _paired(
-        left=_stat_vars(1),
-        right=_stat_vars(1),
-        same=8,
-        left_entities={"recipient": "dcid:KEN"},
-        right_entities={},
-    )
-
-    assert _paired_label(result, summed=False, on={"recipient": "provider"}) == (
-        "difference in dcid:X0, (each member) minus (recipient=dcid:KEN)"
-    )
 
 
 @pytest.mark.parametrize("same", [8, 0], ids=["all", "none"])

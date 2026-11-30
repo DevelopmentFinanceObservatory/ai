@@ -797,9 +797,9 @@ def _sides_label(result: SidedFacts, *, summed: bool, keys: _SideKeys) -> str:
 
     `keys` are the left and the right side's key columns, empty for an un-keyed call.
     A side's key varies from member to member by design and each cell names its
-    member, so a side states nothing of its own key columns, whatever its slice holds
+    member, so a side states no value of its own key columns, whatever its slice holds
     of them; the other side's narrowing to one value of a column of that name is
-    still named."""
+    still named. A side left with nothing else to name reads `column=each member`."""
     named_cap = result.caps.named_cap
     left_keys, right_keys = keys
     left = {
@@ -872,7 +872,8 @@ def _entities_text(
     """Each of `columns` as a side holds it: `column=value` with the cell named by
     `_cell`; nothing for one of the side's own key columns `keys`; else `not narrowed
     to one column`, for one the side holds several values of or does not hold at all.
-    A side naming none of `columns`, all of them its keys, reads `each member`."""
+    A side naming none of `columns`, all of them its keys, names each as
+    `column=each member`."""
     named = [
         f"{column}={_cell(column, entities[column])}"
         if column in entities
@@ -880,7 +881,7 @@ def _entities_text(
         for column in columns
         if column in entities or column not in keys
     ]
-    return ", ".join(named) or "each member"
+    return ", ".join(named) or ", ".join(f"{column}=each member" for column in columns)
 
 
 def _stat_vars_text(refs: Bounded[str], *, named_cap: int) -> str:
