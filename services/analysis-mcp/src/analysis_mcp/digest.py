@@ -755,20 +755,32 @@ def _comparison_line(comparison: PeriodComparison) -> str:
     )
 
 
-def _difference_label(
-    result: CompareFacts | PairedFacts, *, keys: Collection[str] = frozenset()
-) -> str:
-    """What `result`'s StatVar measures, in the order `delta` subtracts: right minus
-    left (`_sides_label`)."""
-    return _sides_label(result, summed=False, keys=keys)
+def _difference_label(result: CompareFacts) -> str:
+    """What an un-keyed `compare` result's StatVar measures, in the order `delta`
+    subtracts: right minus left (`_sides_label`)."""
+    return _sides_label(result, summed=False, keys=(frozenset(), frozenset()))
 
 
-def _sum_label(result: SumOfFacts | PairedFacts, *, keys: Collection[str] = frozenset()) -> str:
-    """What a `sum_of` result's StatVar measures, left plus right (`_sides_label`)."""
-    return _sides_label(result, summed=True, keys=keys)
+def _sum_label(result: SumOfFacts) -> str:
+    """What an un-keyed `sum_of` result's StatVar measures, left plus right
+    (`_sides_label`)."""
+    return _sides_label(result, summed=True, keys=(frozenset(), frozenset()))
 
 
-def _sides_label(result: SidedFacts, *, summed: bool, keys: Collection[str]) -> str:
+def _paired_label(result: PairedFacts, *, summed: bool, on: Mapping[str, str]) -> str:
+    """What a paired result's StatVar measures (`_sides_label`), each side's own key
+    columns left out of its entities. `on` is the call's canonical pairing, each
+    `data`-side column to the other side's, so the data side keys on `on`'s columns
+    and the other side on its values, as dfo-apis reads each side's members."""
+    data, other = frozenset(on), frozenset(on.values())
+    keys = (data, other) if result.data_side == "left" else (other, data)
+    return _sides_label(result, summed=summed, keys=keys)
+
+
+type _SideKeys = tuple[frozenset[str], frozenset[str]]
+
+
+def _sides_label(result: SidedFacts, *, summed: bool, keys: _SideKeys) -> str:
     """What `result`'s StatVar measures, from two facts read apart: the entity columns
     on which the sides differ (`_differing_entities`), named whenever any does, and
     whether each cell pairs one StatVar with itself (`stat_var_pairing`).
@@ -783,21 +795,28 @@ def _sides_label(result: SidedFacts, *, summed: bool, keys: Collection[str]) -> 
     that does not state the count reads per side, which claims nothing it does not
     state.
 
-    `keys` are a paired call's key columns, both sides' names of them: they vary from
-    member to member by design and each cell names its member, so they are never part
-    of the entity clause, whatever a side's slice holds of them."""
+    `keys` are the left and the right side's key columns, empty for an un-keyed call.
+    A side's key varies from member to member by design and each cell names its
+    member, so a side states nothing of its own key columns, whatever its slice holds
+    of them; the other side's narrowing to one value of a column of that name is
+    still named."""
     named_cap = result.caps.named_cap
-    columns = [
-        column
-        for column in _differing_entities(result.left_entities, result.right_entities)
-        if column not in keys
-    ]
-    sides = [
-        (result.left_stat_vars, result.left_entities),
-        (result.right_stat_vars, result.right_entities),
-    ]
+    left_keys, right_keys = keys
+    left = {
+        column: value for column, value in result.left_entities.items() if column not in left_keys
+    }
+    right = {
+        column: value for column, value in result.right_entities.items() if column not in right_keys
+    }
+    columns = _differing_entities(left, right)
+    held = [(result.left_stat_vars, left, left_keys), (result.right_stat_vars, right, right_keys)]
     if not summed:
-        sides.reverse()
+        held.reverse()
+    # Each side's text in label order, so its cells are read in the order shown.
+    sides = [
+        (stat_vars, _entities_text(entities, columns, keys=own))
+        for stat_vars, entities, own in held
+    ]
     joiner = " plus " if summed else " minus "
     pairing = stat_var_pairing(result)
     if pairing == "all":
@@ -806,15 +825,14 @@ def _sides_label(result: SidedFacts, *, summed: bool, keys: Collection[str]) -> 
         label = f"{'sum of' if summed else 'difference in'} {each}{measured}"
         if not columns:
             return label
-        texts = [_entities_text(entities, columns) for _, entities in sides]
+        texts = [text for _, text in sides]
         # One column both sides hold reads bare; anything more is grouped per side.
-        if len(columns) > 1 or not all(columns[0] in entities for _, entities in sides):
+        if len(columns) > 1 or not (columns[0] in left and columns[0] in right):
             texts = [f"({text})" for text in texts]
         return f"{label}, {joiner.join(texts)}"
     label = joiner.join(
-        _stat_vars_text(stat_vars, named_cap=named_cap)
-        + (f" ({_entities_text(entities, columns)})" if columns else "")
-        for stat_vars, entities in sides
+        _stat_vars_text(stat_vars, named_cap=named_cap) + (f" ({text})" if columns else "")
+        for stat_vars, text in sides
     )
     return label + _pairing_clause(result, pairing)
 
@@ -848,16 +866,21 @@ def _differing_entities(
     return [column for column in columns if left_entities.get(column) != right_entities.get(column)]
 
 
-def _entities_text(entities: Mapping[str, str], columns: Sequence[str]) -> str:
-    """Each of `columns` as a side holds it, `column=value` with the cell named by
-    `_cell`, or `not narrowed to one column` for one the side holds several values of
-    or does not hold at all."""
-    return ", ".join(
+def _entities_text(
+    entities: Mapping[str, str], columns: Sequence[str], *, keys: Collection[str]
+) -> str:
+    """Each of `columns` as a side holds it: `column=value` with the cell named by
+    `_cell`; nothing for one of the side's own key columns `keys`; else `not narrowed
+    to one column`, for one the side holds several values of or does not hold at all.
+    A side naming none of `columns`, all of them its keys, reads `each member`."""
+    named = [
         f"{column}={_cell(column, entities[column])}"
         if column in entities
         else f"not narrowed to one {column}"
         for column in columns
-    )
+        if column in entities or column not in keys
+    ]
+    return ", ".join(named) or "each member"
 
 
 def _stat_vars_text(refs: Bounded[str], *, named_cap: int) -> str:
@@ -1596,7 +1619,6 @@ def render_paired_digest(
     the shown cells are bounded however many members and periods pair.
     """
     compare = verb == "compare"
-    keys = {*on, *on.values()}
     shown = result.cells.shown
     grouped: dict[KeyPairs, list[PairedCell]] = {}
     for cell in shown:
@@ -1607,8 +1629,7 @@ def render_paired_digest(
     )
     label_line = (
         f"stat_var {result.stat_var}: "
-        f"{_difference_label(result, keys=keys) if compare else _sum_label(result, keys=keys)}"
-        ", member by member"
+        f"{_paired_label(result, summed=not compare, on=on)}, member by member"
     )
     cells_block = "\n\n".join(
         "\n".join([f"{_key_text(key)}:", *(_paired_line(cell, compare=compare) for cell in cells)])

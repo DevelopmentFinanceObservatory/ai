@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from analysis_mcp import verbs
-from analysis_mcp.digest import _difference_label, _sum_label, render_summary_digest
+from analysis_mcp.digest import _paired_label, render_summary_digest
 from analysis_mcp.op_spec import compare_on, tool_arguments
 from analysis_mcp.summary import LIST_CAP, Bounded, PairedFacts, VerbSummary
 from common.materialisation import (
@@ -25,6 +25,7 @@ from common.materialisation import (
 )
 from dfo_frame_grammar import Frame
 from digest_corpus import CEILING
+from engine_summaries import bodies as engine_bodies
 from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 from paired_frames import (
@@ -182,6 +183,17 @@ _GBR_KEN = {"donor": "dcid:GBR", "recipient": "dcid:KEN"}
 _FRA_TZA = {"donor": "dcid:FRA", "recipient": "dcid:TZA"}
 
 
+_MEMBER = {"member": "member"}
+
+
+def _labels(result: PairedFacts) -> tuple[str, str]:
+    """`result`'s compare and sum_of labels, paired by `_MEMBER`."""
+    return (
+        _paired_label(result, summed=False, on=_MEMBER),
+        _paired_label(result, summed=True, on=_MEMBER),
+    )
+
+
 def _stat_vars(count: int, prefix: str = "X") -> Bounded[str]:
     """A side measuring `count` StatVars, the first `LIST_CAP` shown."""
     names = tuple(f"dcid:{prefix}{at}" for at in range(min(count, LIST_CAP)))
@@ -196,8 +208,10 @@ def _paired(
     left_entities: dict[str, str],
     right_entities: dict[str, str],
 ) -> PairedFacts:
-    """A paired result of 8 cells, `same` of which pair one StatVar with itself."""
+    """A paired result of 8 cells, `same` of which pair one StatVar with itself, keyed
+    by `_MEMBER` on both sides."""
     return PairedFacts.model_construct(
+        data_side="right",
         left_stat_vars=left,
         right_stat_vars=right,
         same_stat_var_cell_count=same,
@@ -208,6 +222,28 @@ def _paired(
 
 
 _TWO_RECIPIENTS = {"country/ETH": 4.0, "country/KEN": 3.0}
+
+# The United States' aid to two members, and each member's aid to Kenya.
+_CROSSED_FLOWS = (
+    (US, "country/DEU", 1.0),
+    (US, "country/FRA", 2.0),
+    ("country/DEU", "country/KEN", 3.0),
+    ("country/FRA", "country/KEN", 4.0),
+)
+
+
+def _crossed_bodies(verb: str, *, on: dict[str, str]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The pinned engine's summaries of `verb` over `_CROSSED_FLOWS`, the side keyed by
+    recipient narrowed to the United States as provider and the side keyed by provider
+    to Kenya as recipient. `on` is the op-spec's, the data side's column first: the
+    right side's for a `compare`, the left side's for a `sum_of`."""
+    return engine_bodies(
+        verb,
+        {"frame_ref": flows(_CROSSED_FLOWS)},
+        {"on": on, "left_entity": {RECIPIENT: "country/KEN"}, "right_entity": {PROVIDER: US}},
+    )
+
+
 _KENYA_ALONE: tuple[Rows, Rows] = ({"country/KEN": {"2021": 4.0}}, {"country/KEN": {"2021": 100.0}})
 _X3 = "3 StatVars (dcid:X0, dcid:X1 and dcid:X2)"
 _EACH = "each cell pairs one StatVar from each side"
@@ -394,7 +430,7 @@ def test_a_paired_label_names_the_differing_entities_and_the_stat_vars_each_cell
     operation joins the sides and no side reads as a sum over its StatVars. A result
     that does not state the count reads per side and never as a difference in one
     StatVar."""
-    assert (_difference_label(result), _sum_label(result)) == (difference, summed)
+    assert _labels(result) == (difference, summed)
 
 
 @pytest.mark.parametrize(
@@ -420,19 +456,47 @@ def test_a_paired_label_names_the_differing_entities_and_the_stat_vars_each_cell
             f"{AID} plus {GDP}",
             id="sum_of-one-member-a-side",
         ),
+        pytest.param(
+            lambda: _crossed_bodies("compare", on={RECIPIENT: PROVIDER}),
+            f"difference in {AID}, ({PROVIDER}={US}) minus ({RECIPIENT}=country/KEN)",
+            id="compare-crossed",
+        ),
+        pytest.param(
+            lambda: _crossed_bodies("sum_of", on={PROVIDER: RECIPIENT}),
+            f"sum of {AID}, ({RECIPIENT}=country/KEN) plus ({PROVIDER}={US})",
+            id="sum_of-crossed",
+        ),
     ],
 )
 def test_a_paired_label_never_names_a_key_column(
     bodies: Callable[[], tuple[dict[str, Any], dict[str, Any]]], label: str
 ) -> None:
-    """A key column varies from member to member by design, so the label leaves it out
-    however a side's slice holds it: the United States giving to Kenya alone against
-    the United Kingdom giving to Ethiopia and Kenya names the donors, and one member a
-    side names neither key."""
+    """A side's key column varies from member to member by design, so the label leaves
+    it out of that side however its slice holds it: the United States giving to Kenya
+    alone against the United Kingdom giving to Ethiopia and Kenya names the donors, and
+    one member a side names neither key. A pairing that crosses the columns keeps each
+    side's narrowing of the other side's key: each member's aid to Kenya against the
+    United States' aid to that member names both Kenya and the United States."""
     _, bounded = bodies()
     digest = render_summary_digest(VerbSummary.parse(bounded))
 
     assert f": {label}, member by member\n" in digest
+
+
+def test_a_side_naming_only_its_own_key_reads_as_each_member() -> None:
+    """The right side keys on recipient and holds no other entity; the left is
+    narrowed to Kenya as recipient. The right side states nothing of its own key."""
+    result = _paired(
+        left=_stat_vars(1),
+        right=_stat_vars(1),
+        same=8,
+        left_entities={"recipient": "dcid:KEN"},
+        right_entities={},
+    )
+
+    assert _paired_label(result, summed=False, on={"recipient": "provider"}) == (
+        "difference in dcid:X0, (each member) minus (recipient=dcid:KEN)"
+    )
 
 
 @pytest.mark.parametrize("same", [8, 0], ids=["all", "none"])
@@ -440,7 +504,7 @@ def test_a_paired_label_names_both_donors_and_grows_by_digits_alone_past_five_st
     same: int,
 ) -> None:
     def label(count: int) -> str:
-        return _difference_label(
+        return _labels(
             _paired(
                 left=_stat_vars(count),
                 right=_stat_vars(count),
@@ -448,7 +512,7 @@ def test_a_paired_label_names_both_donors_and_grows_by_digits_alone_past_five_st
                 left_entities=_GBR,
                 right_entities=_FRA,
             )
-        )
+        )[0]
 
     labels = {count: label(count) for count in (1, 3, 25, 250)}
     assert all("donor=dcid:FRA" in text and "donor=dcid:GBR" in text for text in labels.values())
