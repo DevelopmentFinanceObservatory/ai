@@ -6,7 +6,7 @@ one `skills/list` reads (`data_mcp.skills_client.fetch_skill_list`). When the Sk
 cannot answer it, the read is served the skill without its source-skill index and logs
 one `SOURCE_SKILLS_UNAVAILABLE` warning, and the next read tries the listing again.
 Every way a client reads a skill answers the `dfo` id here
-and passes any other id to data-mcp, which reads apis' Skills API as before:
+and passes any other id to data-mcp, which reads apis' Skills API:
 
 - `get_skill` (`DfoGetSkill`, a parent middleware): `get_skill(skill_id="dfo")` loads
   `SKILL.md` and lists its other files; with `path`, one file, paged as data-mcp pages.

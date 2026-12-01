@@ -3969,6 +3969,52 @@ async def test_the_guard_stops_a_handler_at_its_deadline(monkeypatch: pytest.Mon
     assert in_flight.count == 0
 
 
+_SURFACE_ROWS = [
+    pytest.param(public_parent.MCP_SURFACE, "", id="mcp"),
+    pytest.param("v2", " surface=v2", id="v2"),
+]
+
+
+@pytest.mark.parametrize(("surface", "field"), _SURFACE_ROWS)
+async def test_the_tool_stop_line_ends_with_the_parents_surface_field(
+    caplog: pytest.LogCaptureFixture, surface: str, field: str
+) -> None:
+    async def never(context: Any) -> Any:
+        del context
+        await asyncio.Event().wait()
+
+    context: Any = SimpleNamespace(message=SimpleNamespace(name="search"))
+    limit = public_parent._CallLimit(limit_s=0.05, surface=surface)
+    with caplog.at_level(logging.WARNING, logger="harness.combined_mcp"):
+        await limit.on_call_tool(context, never)
+
+    [record] = [r for r in caplog.records if r.name == "harness.combined_mcp"]
+    assert (
+        record.getMessage() == f"combined mcp: tool search stopped at the 0.05s call limit{field}"
+    )
+
+
+@pytest.mark.parametrize(("surface", "field"), _SURFACE_ROWS)
+async def test_the_unexpected_error_subject_ends_with_the_parents_surface_field(
+    caplog: pytest.LogCaptureFixture, surface: str, field: str
+) -> None:
+    async def explodes(context: Any) -> Any:
+        del context
+        raise RuntimeError(_SECRET_FAILURE)
+
+    context: Any = SimpleNamespace(message=SimpleNamespace(name="explode"))
+    middleware = public_parent._RefuseRaisedErrors(
+        server=FastMCP(name="probe"), merged_names={}, surface=surface
+    )
+    with caplog.at_level(logging.ERROR, logger="harness.combined_mcp"):
+        await middleware.on_call_tool(context, explodes)
+
+    [record] = [r for r in caplog.records if r.name == "harness.combined_mcp"]
+    assert record.getMessage().startswith(
+        f"combined mcp: tool explode{field} raised an unexpected error trace_id="
+    )
+
+
 def test_the_skills_read_deadline_is_ten_seconds() -> None:
     assert public_parent._SKILLS_READ_LIMIT_S == 10.0
 
