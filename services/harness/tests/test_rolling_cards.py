@@ -15,6 +15,7 @@ import asyncio
 import copy
 import dataclasses
 import gc
+import hashlib
 import json
 import logging
 import weakref
@@ -41,6 +42,7 @@ from common.materialisation import (
     FrameRef,
     InMemoryMaterialisationStore,
     MintRecord,
+    read_mint_record,
     set_store,
 )
 from common.telemetry import record_event, turn_segment
@@ -68,6 +70,7 @@ from harness.recipe_replay import (
 )
 from harness.rolling_cards import (
     CARD_REPLAY_DEADLINE_S,
+    KEPT_FOR_S,
     WITHHELD_FOR_S,
     CardWithheld,
     RollingCards,
@@ -902,6 +905,97 @@ async def test_a_card_whose_root_mints_another_version_is_not_served_an_earlier_
     assert len(set(replays.versions)) == 2
     assert written[0] != written[1]
     assert written[1]["content_version"].endswith(replays.versions[1][-32:])
+
+
+class _MintingReplay:
+    """A replay that mints the recipe's one root at the dataset's version, unless the
+    card minted it for its columns, and gives a frame of its own for each populations
+    and version, naming the version it read as dfo-apis' replay does
+    (`Replayed.roots`)."""
+
+    def __init__(self, scene: Scene) -> None:
+        self._scene = scene
+        self.versions: list[str] = []
+
+    async def __call__(
+        self,
+        recipe: Mapping[str, Any],
+        *,
+        deadline: CallDeadline,
+        surface: str,
+        populations: Sequence[Mapping[str, Any]],
+        minted: Sequence[RootMint | None],
+    ) -> Replayed | Pending | Refused:
+        del surface
+        (given,) = minted or [None]
+        root = given or await self._scene.dataset(
+            read_mint_record(recipe["roots"][0]), deadline=deadline
+        )
+        assert isinstance(root, RootMint)
+        self.versions.append(root.dataset.content_version)
+        series = hashlib.md5(json.dumps(populations, sort_keys=True).encode()).hexdigest()
+        frame = FrameRef(
+            spec_id="ops_" + series, content_version="ocv_" + root.dataset.content_version[-32:]
+        )
+        return Replayed(frame=frame, recipe={}, roots=(root.dataset,))
+
+
+def _read_at(frame_ref: Mapping[str, Any], version: str) -> bool:
+    """Whether `_MintingReplay` gave `frame_ref` over the dataset version `version`."""
+    return frame_ref["content_version"] == "ocv_" + version[-32:]
+
+
+async def test_a_card_is_drawn_on_a_moved_dataset_once_its_kept_replay_lapses(
+    scene: Scene,
+) -> None:
+    """A card's replay at the dataset's first version serves the cards of its series
+    for `KEPT_FOR_S`, though the dataset moves meanwhile, and the first card after
+    it replays over the new version, which then serves the next card."""
+    ref, _ = await scene.rolling()
+    replays = _MintingReplay(scene)
+    clock = Clock()
+    cards = RollingCards(replay=replays, clock=clock)
+    card = _card(ref.model_dump(), select={"reporter": FRANCE})
+    first_version = scene.dataset.content_version
+    first = (await _admit(cards, card))["frame_ref"]
+    scene.dataset.move(_values_from(150.0))
+
+    clock.now = KEPT_FOR_S - 1
+    assert (await _admit(cards, card))["frame_ref"] == first
+    clock.now = KEPT_FOR_S
+    moved = (await _admit(cards, card))["frame_ref"]
+    assert (await _admit(cards, card))["frame_ref"] == moved
+
+    assert replays.versions == [first_version, scene.dataset.content_version]
+    assert _read_at(first, first_version)
+    assert _read_at(moved, scene.dataset.content_version)
+
+
+async def test_a_replay_over_a_moved_dataset_is_kept_under_the_version_it_read(
+    scene: Scene,
+) -> None:
+    """Once any replay of the frame reads the dataset's new version, a card whose
+    series were replayed at the first version is replayed again over the new one,
+    so a frame of the new version is never served as one of the first, nor one of
+    the first once the new version is known."""
+    ref, _ = await scene.rolling()
+    replays = _MintingReplay(scene)
+    clock = Clock()
+    cards = RollingCards(replay=replays, clock=clock)
+    france = _card(ref.model_dump(), select={"reporter": FRANCE})
+    first_version = scene.dataset.content_version
+    first = (await _admit(cards, france))["frame_ref"]
+    scene.dataset.move(_values_from(150.0))
+
+    clock.now = 1.0
+    britain = await _admit(cards, _card(ref.model_dump(), select={"reporter": BRITAIN}))
+    moved = (await _admit(cards, france))["frame_ref"]
+
+    version = scene.dataset.content_version
+    assert replays.versions == [first_version, version, version]
+    assert _read_at(first, first_version)
+    assert _read_at(britain["frame_ref"], version)
+    assert _read_at(moved, version)
 
 
 def _upstream_changed() -> ToolResult:

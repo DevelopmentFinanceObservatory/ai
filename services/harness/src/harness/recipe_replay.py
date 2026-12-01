@@ -189,12 +189,15 @@ class Replayed:
     `frame` is the new derived pair and `recipe` its recipe, both as dfo-apis'
     analysis runner stored them. `normal_form_changed` is true only for a replay
     given replacement populations, whose recipe then has another `normal_form_hash`
-    than the stored one.
+    than the stored one. `roots` is the dataset version each root the replay read
+    was minted at, by its index in the recipe's `roots`, `None` for a root it did
+    not read.
     """
 
     frame: FrameRef
     recipe: dict[str, Any]
     normal_form_changed: bool = False
+    roots: tuple[FrameRef | None, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -221,9 +224,11 @@ class Refused:
 
 @dataclass(frozen=True, kw_only=True)
 class _Frame:
-    """A frame of the replayed tree: its new pair."""
+    """A frame of the replayed tree: its new pair, and for a root the dataset version
+    it was minted at."""
 
     ref: FrameRef
+    dataset: FrameRef | None = None
 
 
 def _pair(ref: FrameRef) -> dict[str, str]:
@@ -495,7 +500,7 @@ class _Replay:
             # The mint confirmed the frame a moment ago, so the store has evicted
             # it since, and the next call mints it again.
             raise _Stopped(Pending(retry_after_s=RESUME_RETRY_AFTER_S, reason="busy"))
-        return _Frame(ref=minted.frame)
+        return _Frame(ref=minted.frame, dataset=minted.dataset)
 
     async def _holds(self, ref: FrameRef) -> bool:
         """Whether the store holds a frame under `ref`."""
@@ -817,7 +822,11 @@ async def _replayed(
                 stage="recipe",
             )
         )
-    return Replayed(frame=frame.ref, recipe=replayed, normal_form_changed=changed)
+    roots = tuple(
+        held.dataset if (held := replay.root_frames.get(index)) is not None else None
+        for index in range(len(replay.roots))
+    )
+    return Replayed(frame=frame.ref, recipe=replayed, normal_form_changed=changed, roots=roots)
 
 
 async def replay_recipe(

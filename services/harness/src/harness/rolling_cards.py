@@ -74,8 +74,14 @@ call, one call of each rolling verb and of every verb above it (a population is
 part of an op-spec's identity, so each mints a new frame) on dfo-apis'
 analysis runner, and one read of the final frame's recipe. The frame a replay
 gave is kept, for the `MAX_REPLAYS_KEPT` most recently used, under the frame it
-was replayed from and the populations, so a later card of the same series on
-that frame is written on it with no call.
+was replayed from, the populations, and the dataset version the replay read each
+root at (`harness.recipe_replay.Replayed.roots`), so a later card of the same
+series on that frame is written on it with no call. A card looks a replay up under
+the versions the frame's last replay read, or those of the roots it minted itself
+for their columns. Kept column names and kept replays serve cards for
+`KEPT_FOR_S`, so a dataset that moves is seen by the first card written that long
+after the read that last saw it, and a replay over the new version is kept under
+that version, never under the one it replaced.
 A replay that gave no frame is kept, so the cards drawn beside it on the same
 series are withheld without another attempt: for the wait the replay itself
 named when it ended `Pending` (a second or two, after which the runner answers
@@ -167,6 +173,7 @@ from harness.tool_contracts import HarnessCode, harness_refusal
 
 __all__ = [
     "CARD_REPLAY_DEADLINE_S",
+    "KEPT_FOR_S",
     "MAX_FRAMES_KEPT",
     "MAX_REPLAYS_KEPT",
     "WITHHELD_FOR_S",
@@ -229,6 +236,11 @@ _HARD_STOP_GRACE_S: Final = 8.0
 # one replay, so cards drawn beside it share it. A replay that ended `Pending` is
 # kept for its own `retry_after_s` instead.
 WITHHELD_FOR_S: Final = 90.0
+# Seconds a frame's kept root column names, and a kept replay, serve cards. A
+# replay mints its roots at their dataset's version then, so a dataset that moves
+# is seen by the first card written this long after the read that last saw it,
+# with no version call per card. Cards written in one turn fall well inside it.
+KEPT_FOR_S: Final = 300.0
 # Frame answers kept, least recently used out first. A rolling frame's entry
 # holds its whole recipe, which presentation-mcp caps at 1,000,000 encoded bytes
 # and which is a few thousand for a plan of a handful of steps.
@@ -517,29 +529,25 @@ ReadWindow = Callable[[Mapping[str, Any]], Mapping[str, Any] | None]
 
 _FrameKey = tuple[str, str]
 _ReplayKey = tuple[str, str, bytes]
+# The dataset version each root of a recipe was read at, by its index in the
+# recipe's `roots`, `None` for a root not read (`harness.recipe_replay.Replayed.roots`).
+_RootVersions = tuple[FrameRef | None, ...]
 
 
 def _replay_key(
-    frame: RollingFrame, populations: list[dict[str, Any]], *, minted: list[RootMint | None]
+    frame: RollingFrame, populations: list[dict[str, Any]], *, roots: _RootVersions | None
 ) -> _ReplayKey:
     """What a replay of `frame`'s recipe over `populations` is kept under: the
-    frame's pair, the populations, and the dataset version of each root minted
-    for the replay under another version than its record names, by the root's
-    index. A root read from the store, or minted under its recorded version,
-    holds the data the recipe names, which the frame's pair stands for, so a
-    card that reads its columns kept (`_columns`) shares the replay of one that
-    minted it. A root minted under another version holds other data, so its
-    replay is another replay."""
-    roots = frame.recipe["roots"]
-    moved = {
-        str(index): root.dataset.model_dump()
-        for index, root in enumerate(minted)
-        if root is not None and root.dataset != FrameRef.model_validate(roots[index]["dataset"])
-    }
+    frame's pair, the populations, and `roots`, the dataset version of each root
+    the replay read. Replays over other data are other replays. `roots` is `None`
+    for the key a replay runs under before any replay of the frame has said which
+    versions its roots are at; such a key keeps no frame, only the replay in flight
+    and a refusal's hold."""
+    versions = None if roots is None else [None if r is None else r.model_dump() for r in roots]
     return (
         frame.ref.spec_id,
         frame.ref.content_version,
-        rfc8785.dumps({"populations": populations, "moved_roots": moved}),
+        rfc8785.dumps({"populations": populations, "roots": versions}),
     )
 
 
@@ -610,12 +618,15 @@ def _refuse_closed_window(card: Mapping[str, Any], read_window: ReadWindow) -> N
 class RollingCards:
     """The rolling-card rules for every write of one process. See the module docstring.
 
-    It remembers three things, each bounded. What a frame pair is, rolling or
-    not, for `MAX_FRAMES_KEPT` pairs whose recipe is migrated. The frame a
-    recipe replayed to for given populations and root versions (`_replay_key`)
-    when it was last replayed in this process, for `MAX_REPLAYS_KEPT` replays: a
-    hit writes the card on that frame with no call, and a miss replays. And each
-    replay that gave no frame, for the wait its `CardWithheld` carries.
+    It remembers four things, each bounded. What a frame pair is, rolling or
+    not, for `MAX_FRAMES_KEPT` pairs whose recipe is migrated. The column names
+    of each such frame's roots, and the dataset versions the last replay of the
+    frame read its roots at, for `KEPT_FOR_S` and `MAX_FRAMES_KEPT` frames. The
+    frame a recipe replayed to for given populations and root versions
+    (`_replay_key`), for `KEPT_FOR_S` and `MAX_REPLAYS_KEPT` replays: a card
+    whose populations and frame's root versions match is written on that frame
+    with no call, and any other replays. And each replay that gave no frame, for
+    the wait its `CardWithheld` carries.
     """
 
     def __init__(
@@ -646,7 +657,10 @@ class RollingCards:
         # (`_Withheld`), for a pair whose recipe is migrated (`_settled`), whose
         # form no later read changes.
         self._frames: OrderedDict[_FrameKey, RollingFrame | _Withheld | None] = OrderedDict()
-        self._root_columns: dict[_FrameKey, list[frozenset[str]]] = {}
+        # Each frame's root column names, with when they stop serving cards.
+        self._root_columns: dict[_FrameKey, tuple[float, list[frozenset[str]]]] = {}
+        # The dataset versions the last replay of each frame read its roots at.
+        self._root_versions: OrderedDict[_FrameKey, _RootVersions] = OrderedDict()
         # Each frame whose column read was refused, with its refusal and when it
         # may be tried again.
         self._unread: dict[_FrameKey, tuple[float, dict[str, Any]]] = {}
@@ -654,7 +668,8 @@ class RollingCards:
         self._reading: dict[
             _FrameKey, asyncio.Task[tuple[list[frozenset[str]], list[RootMint | None]]]
         ] = {}
-        self._replayed: OrderedDict[_ReplayKey, FrameRef] = OrderedDict()
+        # Each replay's frame, with when it stops serving cards.
+        self._replayed: OrderedDict[_ReplayKey, tuple[float, FrameRef]] = OrderedDict()
         # Each replay that gave no frame, with its refusal and when it may be tried again.
         self._withheld: dict[_ReplayKey, tuple[float, dict[str, Any]]] = {}
         # Replays in flight, so cards written side by side share one.
@@ -868,15 +883,18 @@ class RollingCards:
             # The card draws the series the frame's recipe describes.
             return frame.ref
         deadline = CallDeadline.after(self._deadline_s, clock=self._clock)
-        # The replay key, once the card reaches the replay.
-        reached: list[_ReplayKey] = []
+        # The key the replay runs under, its populations and the card's root mints,
+        # once the card reaches the replay.
+        reached: list[tuple[_ReplayKey, list[dict[str, Any]], list[RootMint | None]]] = []
         try:
             async with asyncio.timeout(deadline.remaining() + _HARD_STOP_GRACE_S):
                 return await self._frame_within(
                     frame, selection=selection, deadline=deadline, reached=reached
                 )
         except TimeoutError as exc:
-            if reached and (replayed := self._replayed.get(reached[0])) is not None:
+            if reached and (
+                replayed := self._kept_replay(frame, reached[0][1], minted=reached[0][2])
+            ):
                 # The replay kept its frame as the card stopped waiting on it.
                 return replayed
             withheld = _withheld(
@@ -888,8 +906,8 @@ class RollingCards:
             # does not wait on which of the two timers fires first. A replay that
             # was refused at that instant keeps its own hold.
             if reached:
-                self._check_hold(self._withheld, reached[0])
-                self._hold(self._withheld, reached[0], withheld)
+                self._check_hold(self._withheld, reached[0][0])
+                self._hold(self._withheld, reached[0][0], withheld)
             else:
                 self._hold(self._unread, (frame.ref.spec_id, frame.ref.content_version), withheld)
             raise withheld from exc
@@ -900,20 +918,20 @@ class RollingCards:
         *,
         selection: Mapping[str, list[str]],
         deadline: CallDeadline,
-        reached: list[_ReplayKey],
+        reached: list[tuple[_ReplayKey, list[dict[str, Any]], list[RootMint | None]]],
     ) -> FrameRef:
         """`_frame_for` once the card's selection counts, inside `deadline`. The
-        replay key is put in `reached` before the replay is awaited."""
+        replay's key, populations and root mints are put in `reached` before the
+        replay is awaited."""
         root_columns, minted = await self._columns(frame, deadline=deadline)
         populations = self._populations(frame, selection=selection, root_columns=root_columns)
         if populations == frame.populations:
             return frame.ref
-        key = _replay_key(frame, populations, minted=minted)
-        if key in self._replayed:
-            self._replayed.move_to_end(key)
-            return self._replayed[key]
+        if (kept := self._kept_replay(frame, populations, minted=minted)) is not None:
+            return kept
+        key = _replay_key(frame, populations, roots=self._known_roots(frame, minted=minted))
         self._check_hold(self._withheld, key)
-        reached.append(key)
+        reached.append((key, populations, minted))
         return await _joined(
             self._running,
             key,
@@ -921,6 +939,48 @@ class RollingCards:
                 frame, populations, key=key, minted=minted, deadline=deadline
             ),
         )
+
+    def _known_roots(
+        self, frame: RollingFrame, *, minted: Sequence[RootMint | None]
+    ) -> _RootVersions | None:
+        """The dataset versions a replay of `frame` would read its roots at, as far as
+        this process knows: those the last replay of the frame read
+        (`_root_versions`), with each root the card minted for its columns at the
+        version that mint gave, which the replay takes in place of its own. `None`
+        while no replay of the frame has read them and the card minted no root."""
+        held = self._root_versions.get((frame.ref.spec_id, frame.ref.content_version))
+        given = {index: root.dataset for index, root in enumerate(minted) if root is not None}
+        if not given:
+            return held
+        count = len(frame.recipe["roots"])
+        if held is None or len(held) != count:
+            if set(given) != set(read_roots(frame.recipe["tree"])):
+                return None
+            held = (None,) * count
+        return tuple(given.get(index, version) for index, version in enumerate(held))
+
+    def _kept_replay(
+        self,
+        frame: RollingFrame,
+        populations: list[dict[str, Any]],
+        *,
+        minted: Sequence[RootMint | None],
+    ) -> FrameRef | None:
+        """The frame a replay of `frame` over `populations` gave, kept under the root
+        versions a replay would read now (`_known_roots`) and for no longer than
+        `KEPT_FOR_S`; `None` when none is kept."""
+        roots = self._known_roots(frame, minted=minted)
+        if roots is None:
+            return None
+        key = _replay_key(frame, populations, roots=roots)
+        if (kept := self._replayed.get(key)) is None:
+            return None
+        until, replayed = kept
+        if self._clock() >= until:
+            del self._replayed[key]
+            return None
+        self._replayed.move_to_end(key)
+        return replayed
 
     def _check_hold[K](self, holds: dict[K, tuple[float, dict[str, Any]]], key: K) -> None:
         """Raise the refusal `holds` keeps under `key` while its hold lasts.
@@ -982,7 +1042,10 @@ class RollingCards:
         by side on the frame share one read."""
         key = (frame.ref.spec_id, frame.ref.content_version)
         if (held := self._root_columns.get(key)) is not None:
-            return held, []
+            until, columns = held
+            if self._clock() < until:
+                return columns, []
+            del self._root_columns[key]
         self._check_hold(self._unread, key)
         return await _joined(
             self._reading, key, lambda: self._read_columns(frame, deadline=deadline)
@@ -1029,7 +1092,7 @@ class RollingCards:
             self._hold(self._unread, key, withheld)
             raise withheld from exc
         if current and _settled(frame.recipe):
-            self._root_columns[key] = columns
+            self._root_columns[key] = (self._clock() + KEPT_FOR_S, columns)
         return columns, minted
 
     async def _read_roots(
@@ -1184,9 +1247,11 @@ class RollingCards:
         minted: list[RootMint | None],
         deadline: CallDeadline,
     ) -> FrameRef:
-        """`_replay_once`, with its frame kept under `key`, or its refusal held
-        there. The replay keeps its own outcome, so a frame it gives after every
-        card stopped waiting on it serves the next card of its series.
+        """`_replay_once`, with its frame kept under the root versions the replay
+        read, for `KEPT_FOR_S`, and those versions kept as the frame's
+        (`_root_versions`), or its refusal held under `key`, the key it ran under.
+        The replay keeps its own outcome, so a frame it gives after every card
+        stopped waiting on it serves the next card of its series.
 
         Raises:
             CardWithheld: As `_replay_once`.
@@ -1196,10 +1261,17 @@ class RollingCards:
         except CardWithheld as withheld:
             self._hold(self._withheld, key, withheld)
             raise
-        self._replayed[key] = replayed
+        pair = (frame.ref.spec_id, frame.ref.content_version)
+        self._root_versions[pair] = replayed.roots
+        self._root_versions.move_to_end(pair)
+        while len(self._root_versions) > MAX_FRAMES_KEPT:
+            self._root_versions.popitem(last=False)
+        kept = _replay_key(frame, populations, roots=replayed.roots)
+        self._replayed[kept] = (self._clock() + KEPT_FOR_S, replayed.frame)
+        self._replayed.move_to_end(kept)
         while len(self._replayed) > MAX_REPLAYS_KEPT:
             self._replayed.popitem(last=False)
-        return replayed
+        return replayed.frame
 
     async def _replay_once(
         self,
@@ -1208,9 +1280,9 @@ class RollingCards:
         *,
         minted: list[RootMint | None],
         deadline: CallDeadline,
-    ) -> FrameRef:
-        """The pair of `frame`'s recipe replayed over `populations` inside
-        `deadline`, a root in `minted` standing for the replay's own mint of it.
+    ) -> Replayed:
+        """`frame`'s recipe replayed over `populations` inside `deadline`, a root in
+        `minted` standing for the replay's own mint of it.
 
         Raises:
             CardWithheld: No replayer is configured, or the replay ended
@@ -1252,7 +1324,7 @@ class RollingCards:
             )
         if isinstance(outcome, Refused):
             raise _replay_withheld(frame, outcome)
-        return outcome.frame
+        return outcome
 
 
 def _replay_withheld(frame: RollingFrame, outcome: Refused) -> CardWithheld:
