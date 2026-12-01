@@ -9,9 +9,9 @@ compiles one `write_component` intent (`compile_intent`) and writes it.
 Each recipe draws at most `CAPS[recipe]` series or bars. When the compare dimension
 holds more values than that and the call names none to draw, the chart draws the
 largest at the window's end, read through one `rank` call limited to the cap. That
-call states `aggregation` only when the frame's move facts state a `rank` over the
-same column that runs with one (`rank_aggregation`); with no stated sum it states
-none, so a chart never sums values the facts do not say add up.
+call states `aggregation` only when the stated `rank` over the same column that
+`harness.mcp_v2.stated.pick_stated` picks states one (`rank_aggregation`); with no
+stated sum it states none, so a chart never sums values the facts do not say add up.
 
 The `/mcp/v2/` parent keeps no chart state, so any instance can serve a revise. A revise reads
 the stored component through `describe_component` and works from its stored intent:
@@ -56,6 +56,7 @@ from pydantic import PrivateAttr
 from harness.mcp_v2.catalogue import CHART, CHART_DESCRIPTION, ChartArgs, plain_schema
 from harness.mcp_v2.ops import OpExecutor, OpHandler, OpResult, refused_op
 from harness.mcp_v2.roles import ROLE_WORDS
+from harness.mcp_v2.stated import PickRefusal, pick_stated
 from harness.mcp_v2.steps import FactsOf, schema_problems
 
 # Each recipe's presentation-mcp member type, one to one.
@@ -335,15 +336,14 @@ def select_patch(stored: Mapping[str, Any], new: Mapping[str, Any]) -> dict[str,
 
 
 def rank_aggregation(facts: MoveFacts | None, column: str) -> str | None:
-    """The `aggregation` the frame's facts state for a `rank` over `column` alone that
-    runs, `None` when they state none."""
-    for call in () if facts is None else facts.stated_calls:
-        rank_by = call.arguments.get("rank_by")
-        columns = [rank_by] if isinstance(rank_by, str) else rank_by
-        if call.verb == "rank" and call.code is None and columns == [column]:
-            aggregation = call.arguments.get("aggregation")
-            return aggregation if isinstance(aggregation, str) else None
-    return None
+    """The `aggregation` of the stated `rank` over `column` that runs, as
+    `harness.mcp_v2.stated.pick_stated` picks it, `None` when it picks none or that rank
+    states none."""
+    picked = pick_stated(facts, verb="rank", sides=[column])
+    if isinstance(picked, PickRefusal):
+        return None
+    aggregation = picked.arguments.get("aggregation")
+    return aggregation if isinstance(aggregation, str) else None
 
 
 # ----------------------------------------------------------------------------

@@ -18,9 +18,9 @@ divides.
   the growth (its summed read), so the macro sends no sum of its own.
 - `total_by` runs the `aggregate` sum the facts state runs, grouped by at most one side
   and the period, with `place_level` when named.
-- `share_of_total` runs one `share_of` of the part over its side's whole, keyed by the
-  frame's other role when it has one. An explicit `whole_frame_ref` is the whole, and
-  its own facts state whether its sum runs. Otherwise the macro reads the frame's
+- `share_of_total` runs one `share_of` of the part over its side's whole, one share per
+  period, which sums each side across every role as `sum_all` states. An explicit
+  `whole_frame_ref` is the whole, and its own facts state whether its sum runs. Otherwise the macro reads the frame's
   dimensions (`describe_frame`): when its side marks a whole total (`{side}_party_kind`
   `total` and `{side}_party_whole` `true`), a `filter` keeps those rows; one whole total
   is the denominator frame, its facts the ones read, and several refuse
@@ -346,7 +346,7 @@ async def share_of_total(args: Mapping[str, Any], exp: _Expansion, facts_of: Fac
     whole = args.get("whole_frame_ref")
     if whole is not None:
         whole_facts = await facts_of(dict(whole))
-        keys = _picked(pick_stated(whole_facts, verb="share_of", sides=[side]), exp)
+        keys = _picked(pick_stated(whole_facts, verb="share_of"), exp)
         result = await exp.run("share_of", {**share, **keys, "denominator_frame_ref": dict(whole)})
         return exp.done(result, divisor=f"the frame given as whole_frame_ref, {whole['spec_id']}.")
     wholes, kept = await _whole_totals(frame, side, exp)
@@ -361,10 +361,10 @@ async def share_of_total(args: Mapping[str, Any], exp: _Expansion, facts_of: Fac
     if wholes and kept is not None and kept.frame_ref is not None:
         whole_frame = dict(kept.frame_ref)
         whole_facts = kept.facts if kept.facts is not None else await facts_of(whole_frame)
-        keys = _picked(pick_stated(whole_facts, verb="share_of", sides=[side]), exp)
+        keys = _picked(pick_stated(whole_facts, verb="share_of"), exp)
         result = await exp.run("share_of", {**share, **keys, "denominator_frame_ref": whole_frame})
         return exp.done(result, divisor=f"{wholes[0]}, the whole total of {side}.")
-    keys = _picked(pick_stated(facts, verb="share_of", sides=[side]), exp)
+    keys = _picked(pick_stated(facts, verb="share_of"), exp)
     result = await exp.run("share_of", {**share, **keys})
     return exp.done(
         result,

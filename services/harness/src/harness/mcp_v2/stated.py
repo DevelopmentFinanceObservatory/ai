@@ -18,11 +18,10 @@ line's move states.
   than one value.
 - `aggregate`: a sum grouped by at most one side and the period, which `sum_all` states
   with no side and the side's `sum_over` with one.
-- `share_of`: the sum of the side grouped by every other role of the frame and the
-  period, which `sum_all` states when the frame holds no other role and the other
-  role's `sum_over` when it holds one. The call keys both sides by that role
-  (`numerator_by`, `denominator_by`), since a `share_of` with no key sums each side into
-  one total per period. The facts read are those of the frame whose sum divides.
+- `share_of`: a `share_of` with no key (`numerator_by`) sums each side into one total
+  per period, pooling every role, which is the sum `sum_all` states. The facts state no
+  `share_of` call of their own (`StatedCall.verb`), so `sum_all` is the fact read, over
+  the frame whose sum divides.
 
 `aggregate` and `share_of` sum across entities, so they also need facts stating the
 values add up (`additive_across_entities`) and checked (`checked`).
@@ -35,11 +34,12 @@ do not describe the call that runs: with it, a stated `place_levels_mixed`, the 
 that level settles, is left to the engine (`PickedCall.left_to_engine`) and the call
 runs with `place_level` added. Any other stated refusal stands.
 
-The refusals: `facts_unavailable` with no facts; `sum_unstated` for unchecked facts,
-additivity left unstated, or no stated call or sum matching the choices;
-`sum_not_additive` for values stated not to add up; and a matching call's or sum's own
-stated code. `facts_unavailable` and `sum_unstated` name the verb to call directly
-(`fix.op`).
+The refusals: `facts_unavailable` with no facts; `move_unstated` for no stated `rank` or
+`growth` matching the choices, a caller window outside the stated one included;
+`sum_unstated` for a sum over unchecked facts, additivity left unstated, or a grouping
+no fact states; `sum_not_additive` for values stated not to add up; and a matching
+call's or sum's own stated code. `facts_unavailable`, `move_unstated` and `sum_unstated`
+name the verb to call directly (`fix.op`).
 """
 
 from __future__ import annotations
@@ -53,6 +53,8 @@ from common.move_facts import UNREAD_CODE, MoveFacts, StatedCall
 
 type Verb = Literal["rank", "growth", "aggregate", "share_of"]
 
+# The refusal of a `rank` or `growth` no stated call matches.
+MOVE_UNSTATED = "move_unstated"
 # The refusal a `place_level` filter can settle.
 PLACE_LEVELS_MIXED = "place_levels_mixed"
 # The aggregation the facts' sum codes are stated for.
@@ -105,8 +107,8 @@ def pick_stated(
         facts: The move facts over the frame; for `share_of`, the frame whose sum
             divides. `None` when none can be read.
         verb: `rank`, `growth`, `aggregate` or `share_of`.
-        sides: The role columns the call is over: one for `rank` and `share_of`, none
-            or one for `growth` and `aggregate`.
+        sides: The role columns the call is over: one for `rank`, none or one for
+            `growth` and `aggregate`. `share_of` pools every role and reads none.
         window_start: A calendar year narrowing the stated window's start.
         window_end: A calendar year narrowing the stated window's end.
         change: The `growth` change the caller asks for.
@@ -135,12 +137,7 @@ def pick_stated(
         grouping = [*sides, TIME_PERIOD]
         arguments: dict[str, Any] = {"aggregation": STATED_SUM, "group_by": grouping}
     else:
-        others = [role.column for role in facts.roles or () if role.column not in sides]
-        code = UNREAD_CODE if facts.roles is None else _sum_code(facts, others)
-        arguments = {}
-        if len(others) == 1:
-            arguments = {"numerator_by": others, "denominator_by": {others[0]: others[0]}}
-        grouping = [*others, TIME_PERIOD]
+        code, arguments, grouping = facts.sum_all, {}, [TIME_PERIOD]
     return _pick_sum(code, arguments, verb=verb, grouping=grouping, place_level=place_level)
 
 
@@ -198,16 +195,17 @@ def _pick_call(
         bounds = {key: stated[key] for key in WINDOW if key in stated}
         span = f"{bounds['window_start']} to {bounds['window_end']}" if bounds else "no window"
         return PickRefusal(
-            code="sum_unstated",
+            code=MOVE_UNSTATED,
             message=(
                 f"The {over} the frame's facts state runs over {span}, and the window named "
-                "is not inside it. Name calendar years inside it, or leave the window out."
+                f"is not inside it. Name calendar years inside it, leave the window out, or "
+                f"call {verb} directly."
             ),
             fix={"op": verb, **bounds},
         )
     if calls:
         return _stated_refusal(calls[0].code or UNREAD_CODE, verb=verb, over=over)
-    return _unstated("sum_unstated", verb, f"dfo-apis states no {over} for this frame.")
+    return _unstated(MOVE_UNSTATED, verb, f"dfo-apis states no {over} for this frame.")
 
 
 def _narrowed(stated: Mapping[str, Any], start: Any, end: Any) -> dict[str, Any] | None:

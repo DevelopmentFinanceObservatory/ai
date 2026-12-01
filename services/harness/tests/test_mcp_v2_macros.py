@@ -206,8 +206,8 @@ async def test_every_macro_without_facts_refuses_naming_its_verb_and_sends_nothi
         ({}, ("2023", "2023"), None),
         ({"window_start": "2023", "window_end": "2023"}, ("2023", "2023"), None),
         ({"window_end": 2023}, ("2023", "2023"), None),
-        ({"window_start": "2018", "window_end": "2022"}, None, "sum_unstated"),
-        ({"window_start": {"anchor": "latest", "offset": 0}}, None, "sum_unstated"),
+        ({"window_start": "2018", "window_end": "2022"}, None, "move_unstated"),
+        ({"window_start": {"anchor": "latest", "offset": 0}}, None, "move_unstated"),
     ],
 )
 async def test_top_n_narrows_only_inside_the_stated_window(
@@ -251,7 +251,7 @@ async def test_top_n_narrows_only_inside_the_stated_window(
             "change_over",
             {"frame_ref": ETH, "by": "recipient"},
             _facts(),
-            "sum_unstated",
+            "move_unstated",
             id="change-over-stated-growth-over-another-side",
         ),
     ],
@@ -271,7 +271,7 @@ async def test_a_macro_refuses_a_stated_call_that_refuses_or_is_over_another_sid
 
 @pytest.mark.parametrize(
     ("window", "code"),
-    [({}, None), ({"window_start": "2023", "window_end": "2023"}, "sum_unstated")],
+    [({}, None), ({"window_start": "2023", "window_end": "2023"}, "move_unstated")],
 )
 async def test_top_n_over_a_stated_rank_with_no_window_runs_with_none(
     window: dict[str, Any], code: str | None
@@ -335,16 +335,16 @@ async def test_change_over_single_series_is_the_stated_growth_over_the_named_win
     ("args", "facts", "entity_by", "code"),
     [
         pytest.param({}, _facts(), [PROVIDER], None, id="no-by-the-stated-growth"),
-        pytest.param({"window_end": "2024"}, _facts(), None, "sum_unstated", id="past-the-span"),
-        pytest.param({"change": "absolute"}, _facts(), None, "sum_unstated", id="unstated-change"),
+        pytest.param({"window_end": "2024"}, _facts(), None, "move_unstated", id="past-the-span"),
+        pytest.param({"change": "absolute"}, _facts(), None, "move_unstated", id="unstated-change"),
         pytest.param(
             {"by": "donor"},
             _facts(roles=((PROVIDER, 30), (RECIPIENT, 12))),
             None,
-            "sum_unstated",
+            "move_unstated",
             id="by-one-of-two-plural-roles",
         ),
-        pytest.param({}, _facts(growth=False), None, "sum_unstated", id="no-stated-growth"),
+        pytest.param({}, _facts(growth=False), None, "move_unstated", id="no-stated-growth"),
     ],
 )
 async def test_change_over_runs_only_the_stated_growth(
@@ -359,6 +359,8 @@ async def test_change_over_runs_only_the_stated_growth(
     assert [growth["entity_by"] for growth in executor.sent("growth")] == (
         [] if entity_by is None else [entity_by]
     )
+    if code is not None:
+        assert (result.refusal or {})["fix"]["op"] == "growth"
 
 
 async def test_change_over_of_several_stat_vars_sends_one_growth_and_no_sum() -> None:
@@ -519,9 +521,6 @@ def _share_executor(wholes: list[str] | None) -> _Recorded:
 
 
 SHARE = SHARE_ARGS
-# The keys a share over the provider side takes on a frame whose other role is the
-# recipient.
-BY_RECIPIENT = {"numerator_by": [RECIPIENT], "denominator_by": {RECIPIENT: RECIPIENT}}
 
 
 async def test_share_of_total_divides_by_the_one_whole_total_filtered_into_its_own_frame() -> None:
@@ -541,7 +540,6 @@ async def test_share_of_total_divides_by_the_one_whole_total_filtered_into_its_o
         {
             "frame_ref": ETH,
             "numerator_entity": {PROVIDER: "country/USA"},
-            **BY_RECIPIENT,
             "denominator_frame_ref": filtered,
         }
     ]
@@ -594,7 +592,7 @@ async def test_share_of_total_without_a_whole_total_divides_by_parties_and_resid
 
     assert result.expansion == ("describe_frame", "share_of")
     assert executor.sent("share_of") == [
-        {"frame_ref": ETH, "numerator_entity": {PROVIDER: "country/USA"}, **BY_RECIPIENT}
+        {"frame_ref": ETH, "numerator_entity": {PROVIDER: "country/USA"}}
     ]
     assert "Divisor: the sum of the frame's financingProvider parties and residuals" in result.text
 
@@ -609,7 +607,6 @@ async def test_share_of_total_takes_an_explicit_whole_over_any_in_the_frame() ->
         {
             "frame_ref": ETH,
             "numerator_entity": {PROVIDER: "country/USA"},
-            **BY_RECIPIENT,
             "denominator_frame_ref": WHOLE,
         }
     ]
@@ -617,37 +614,27 @@ async def test_share_of_total_takes_an_explicit_whole_over_any_in_the_frame() ->
 
 
 @pytest.mark.parametrize(
-    ("facts", "code", "keys"),
+    ("facts", "code"),
     [
-        (_facts(additive=False), "sum_not_additive", None),
-        (_facts(checked=False), "sum_unstated", None),
-        (_facts(sum_over="unit_heterogeneous"), "unit_heterogeneous", None),
-        (_facts(sum_all="unit_heterogeneous"), None, BY_RECIPIENT),
-        (_facts(roles=((PROVIDER, 30),), sum_all="unit_heterogeneous"), "unit_heterogeneous", None),
-        (_facts(roles=((PROVIDER, 30),)), None, {}),
-        (
-            _facts(roles=((PROVIDER, 30), (RECIPIENT, 12), ("sector", 4))),
-            "sum_unstated",
-            None,
-        ),
+        (_facts(additive=False), "sum_not_additive"),
+        (_facts(sum_all="unit_heterogeneous"), "unit_heterogeneous"),
+        (_facts(sum_all="place_levels_mixed"), "place_levels_mixed"),
+        (_facts(checked=False), "sum_unstated"),
     ],
 )
-async def test_share_of_total_is_guarded_by_the_sum_over_its_other_roles(
-    facts: MoveFacts, code: str | None, keys: dict[str, Any] | None
+async def test_share_of_total_is_guarded_by_sum_all_and_additivity(
+    facts: MoveFacts, code: str
 ) -> None:
-    """`share_of` sums the side grouped by the frame's other role and the period: that
-    role's `sum_over` states it, `sum_all` only when the side is the frame's one role,
-    and nothing when two other roles remain."""
+    """`share_of` with no key pools every role into one total per period, the sum
+    `sum_all` states; a frame mixing places with their regional totals refuses, since
+    that sum counts a place twice. The frame's dimensions are read first, to find the
+    frame that divides."""
     executor = _share_executor(None)
     result = await _run("share_of_total", SHARE, facts, executor)
 
     assert result.code == code
-    if keys is None:
-        assert executor.sent("share_of") == []
-    else:
-        assert executor.sent("share_of") == [
-            {"frame_ref": ETH, "numerator_entity": {PROVIDER: "country/USA"}, **keys}
-        ]
+    assert result.expansion == ("describe_frame",)
+    assert executor.sent("share_of") == []
 
 
 async def test_share_of_total_reads_an_explicit_wholes_own_facts() -> None:
@@ -657,7 +644,7 @@ async def test_share_of_total_reads_an_explicit_wholes_own_facts() -> None:
 
     async def facts_of(frame: Mapping[str, str]) -> MoveFacts:
         read.append(dict(frame))
-        return _facts(sum_over="place_levels_mixed") if frame == WHOLE else _facts()
+        return _facts(sum_all="place_levels_mixed") if frame == WHOLE else _facts()
 
     executor = _Recorded()
     handler = macro_handlers(facts_of=facts_of)["share_of_total"]

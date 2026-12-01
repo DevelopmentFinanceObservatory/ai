@@ -272,7 +272,7 @@ class TopN(BaseModel):
 
 
 class ShareOfTotal(BaseModel):
-    """A part's share of the whole of one side, per period and value of the other role."""
+    """A part's share of the whole of one side, per period."""
 
     model_config = ConfigDict(extra="forbid")
 
