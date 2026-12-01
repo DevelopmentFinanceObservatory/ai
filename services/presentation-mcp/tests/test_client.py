@@ -1639,18 +1639,25 @@ async def test_publish_refused_by_apis_for_decoded_size_carries_apis_cap(
         ({}, "publish_body_decoded_bytes", None),
         ({"cap": True}, "publish_body_decoded_bytes", None),
         ({"cap": 5_000}, "publish_body_decoded_bytes", 5_000),
-        ({"ceiling_kind": "publish_members_chars", "cap": 1_000}, "publish_members_chars", 1_000),
+        ({"ceiling_kind": "publish_other_chars", "cap": 1_000}, "publish_other_chars", 1_000),
         ({"ceiling_kind": "publish_row_chars", "cap": 1_000}, "publish_row_chars", 1_000),
     ],
-    ids=["zero-cap", "missing-cap", "bool-cap", "cap-above-body", "members-cap", "row-cap"],
+    ids=[
+        "zero-cap",
+        "missing-cap",
+        "bool-cap",
+        "cap-above-body",
+        "unknown-kind",
+        "row-without-count",
+    ],
 )
 async def test_publish_size_refusal_without_a_usable_cap_falls_back_to_the_generic_refusal(
     monkeypatch: pytest.MonkeyPatch, members: dict[str, object], kind: str, cap: int | None
 ) -> None:
-    """Only `publish_body_decoded_bytes` with a cap below this body's size is apis'
-    whole-body limit, whose remedy is fewer rows. apis' limits on the characters of the
-    members other than rows and of one row have kinds of their own, and keep apis'
-    retry mode: dropping rows shortens neither."""
+    """A refusal is rewritten only for an exact known kind with usable figures: the
+    whole-body kind with a cap below this body's size, or a character kind with a cap
+    and a count. An unknown kind, or a known one lacking figures, keeps apis' retry
+    mode."""
     handler = _over_ceiling_handler(**members)
 
     with _stub_published_body(monkeypatch, data=bytes(2_000), rows=1):
@@ -1660,6 +1667,33 @@ async def test_publish_size_refusal_without_a_usable_cap_falls_back_to_the_gener
     assert refused.error == "over_ceiling"
     assert refused.retry == RetryMode.DO_NOT_RETRY
     assert refused.ceiling == Ceiling(kind=kind, cap=cap)
+
+
+@pytest.mark.parametrize(
+    ("kind", "phrase"),
+    [
+        ("publish_members_chars", "Shorten or reduce the members"),
+        ("publish_row_chars", "Shorten the longest text values"),
+    ],
+)
+async def test_publish_character_ceilings_get_their_own_remedy(
+    monkeypatch: pytest.MonkeyPatch, kind: str, phrase: str
+) -> None:
+    """The members and one-row character limits name a remedy fewer rows cannot give,
+    and state apis' count and cap in characters."""
+    handler = _over_ceiling_handler(ceiling_kind=kind, count=12_000, cap=10_000)
+
+    with _stub_published_body(monkeypatch, data=bytes(2_000), rows=1):
+        refused = await _publish_stub(handler)
+
+    assert isinstance(refused, Refusal)
+    assert refused.error == "over_ceiling"
+    assert refused.retry == RetryMode.CORRECT_AND_RETRY
+    assert refused.ceiling == Ceiling(kind=kind, cap=10_000, count=12_000)
+    assert phrase in refused.detail
+    assert "12,000 characters" in refused.detail
+    assert "10,000-character" in refused.detail
+    assert "fewer rows" not in refused.detail
 
 
 async def test_publish_over_ceiling_result_keeps_the_advice_and_no_retry_merges_the_ceiling(

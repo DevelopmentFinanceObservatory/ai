@@ -234,36 +234,62 @@ def _publish_body_refusal(
     )
 
 
+# What the caller shortens for each of apis' character limits on a publish, by exact
+# `ceiling_kind`. Fewer rows shorten neither.
+_PUBLISH_CHARS_REMEDIES = {
+    "publish_members_chars": (
+        "the members this publish names are too long: {count:,} characters, over the "
+        "{cap:,}-character limit. Shorten or reduce the members the publish names."
+    ),
+    "publish_row_chars": (
+        "one row's values are too long: {count:,} characters, over the {cap:,}-character "
+        "limit. Shorten the longest text values in that row, or split them."
+    ),
+}
+
+
 def _publish_size_refusal(
     base: Refusal, exc: PlatformError, *, body_bytes: int, rows: int
 ) -> Refusal | None:
-    """`base`, the refusal of apis' 422 `over_ceiling` on the decoded size of a publish
-    body, with the retry mode, detail and ceiling of `_publish_body_refusal` for this
-    frame: the caller narrows the frame and retries. apis' advice, pointer and
-    `limit_name` stay.
+    """`base`, the refusal of an apis 422 `over_ceiling` on the size of a publish, with
+    a retry mode, detail and ceiling that name the remedy: the caller shortens the
+    frame and retries. apis' advice, pointer and `limit_name` stay.
 
-    The limit is apis' `cap`. The size is this client's own `body_bytes`, since apis'
-    `count` is only a lower bound. `None` for any other answer, or when `cap` is not a
-    positive integer below `body_bytes`, so the caller keeps the generic refusal. The
-    kind `publish_body_decoded_bytes` names apis' whole-body limit alone; its limits on
-    the characters of the members other than rows and of one row carry kinds of their
-    own, and fewer rows shorten neither, so they keep apis' refusal.
+    The kind `publish_body_decoded_bytes` is apis' whole-body limit. Its limit is apis'
+    `cap`; the size is this client's own `body_bytes`, since apis' `count` is only a
+    lower bound. The remedy is fewer rows, with the figures of `_publish_body_refusal`.
+    The kinds `publish_members_chars` (the JSON length of the members list) and
+    `publish_row_chars` (one row's JSON length) count characters, and fewer rows
+    shorten neither: each gets its own remedy in `_PUBLISH_CHARS_REMEDIES`, stating
+    apis' `count` and `cap` in characters. The kind is matched exactly. `None` for
+    any other kind or code, or when `cap` (and, for the character kinds, `count`) is
+    not a positive integer, or `cap` is not below `body_bytes` for the whole-body
+    kind, so the caller keeps the generic refusal.
     """
-    if (
-        exc.code != "over_ceiling"
-        or exc.ceiling_kind != "publish_body_decoded_bytes"
-        or exc.cap is None
-        or not 0 < exc.cap < body_bytes
-    ):
+    if exc.code != "over_ceiling" or exc.cap is None or exc.cap <= 0:
         return None
-    sized = _publish_body_refusal(
-        body_bytes=body_bytes,
-        rows=rows,
-        ceiling=exc.cap,
-        ceiling_kind=exc.ceiling_kind,
-        what="uncompressed",
+    if exc.ceiling_kind == "publish_body_decoded_bytes":
+        if exc.cap >= body_bytes:
+            return None
+        sized = _publish_body_refusal(
+            body_bytes=body_bytes,
+            rows=rows,
+            ceiling=exc.cap,
+            ceiling_kind=exc.ceiling_kind,
+            what="uncompressed",
+        )
+        return replace(base, retry=sized.retry, detail=sized.detail, ceiling=sized.ceiling)
+    kind = exc.ceiling_kind or ""
+    remedy = _PUBLISH_CHARS_REMEDIES.get(kind)
+    if remedy is None or exc.count is None or exc.count <= 0:
+        return None
+    return replace(
+        base,
+        retry=RetryMode.CORRECT_AND_RETRY,
+        detail="This frame is too large to publish to the platform: "
+        + remedy.format(count=exc.count, cap=exc.cap),
+        ceiling=Ceiling(kind=kind, cap=exc.cap, count=exc.count),
     )
-    return replace(base, retry=sized.retry, detail=sized.detail, ceiling=sized.ceiling)
 
 
 async def _gzipped_publish_body(published: PublishBody) -> bytes | Refusal:
