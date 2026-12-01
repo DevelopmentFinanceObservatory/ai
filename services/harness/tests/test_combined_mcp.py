@@ -1469,6 +1469,47 @@ async def test_a_spec_dfo_apis_will_not_register_refuses_in_the_calling_tools_na
     assert [request.url.path for request in requests] == ["/api/datasets/register"]
 
 
+# A call to each of `/mcp`'s own tools that passes `_SEARCHED_SPEC` alone where the
+# tool's own checks refuse it, with the code each answers.
+_OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str]] = {
+    "chart": ({"frame_ref": {"spec_id": _SEARCHED_SPEC}, "recipe": "trend"}, "frame_invalid"),
+    "describe": (
+        {"ref": "country/KEN", "frame_ref": {"spec_id": _SEARCHED_SPEC}},
+        "request_invalid",
+    ),
+    "run_steps": (
+        {
+            "steps": [{"id": "a", "op": "rank", "args": {"rank_by": ["financingProvider"]}}],
+            "frame_ref": {"spec_id": _SEARCHED_SPEC},
+        },
+        "steps_invalid",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", _OWN_TOOL_BARE_CALLS)
+async def test_mcps_own_tools_check_a_bare_spec_before_any_registration(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`chart`, `describe` and `run_steps` refuse a call their checks refuse in their
+    own name, and register nothing; dfo-apis would refuse this registration."""
+    arguments, code = _OWN_TOOL_BARE_CALLS[name]
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(
+            422, json={"code": "spec_id_mismatch", "detail": "differs", "retryable": False}
+        )
+
+    async with _bare_call_client(handler, monkeypatch) as client:
+        result = await client.call_tool(name, arguments, raise_on_error=False)
+
+    envelope = _envelope(result)
+    assert (envelope["code"], envelope["fix"]["tool"]) == (code, name)
+    assert requests == []
+
+
 @pytest.mark.parametrize(
     "failure",
     [

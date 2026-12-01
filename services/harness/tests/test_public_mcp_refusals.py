@@ -25,6 +25,8 @@ boundary a caller of `/mcp` meets, and checks the two answers are the same bytes
 from __future__ import annotations
 
 import ast
+import inspect
+import itertools
 import json
 import logging
 import re
@@ -38,6 +40,7 @@ import presentation_mcp
 import pytest
 from analysis_mcp.runner_client import RUNNER_CODES, refusal_for
 from analysis_mcp.tool_errors import ToolErrorCode as AnalysisCode
+from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
 from analysis_mcp.tool_errors import to_tool_result as analysis_result
 from common.refusal import REFUSAL_META_KEY, RetryMode
 from common.refusal_result import refusal_result
@@ -185,7 +188,7 @@ _NOT_CARRIED = {
     "composed_unit_sum_unsupported": {"side", "verb"},
     "cross_frame_unit_mismatch": set(),
     "growth_gap_year": set(),
-    "place_levels_mixed": {"place_level"},
+    "place_levels_mixed": set(),
     "quotient_of_side_unit_unsupported": {"reason", "side", "unit"},
     "role_ambiguous": {"parameter"},
     "snapshot_not_found": {"spec_id", "content_version", "latest"},
@@ -218,6 +221,110 @@ async def test_a_verb_carries_its_rows_data_of_each_recorded_runner_refusal() ->
 
     assert len(recorded) >= 10
     assert left_out == _NOT_CARRIED
+
+
+# Values for the constructor arguments whose value picks a branch, each tried.
+_CONSTRUCTOR_VALUES: dict[str, tuple[Any, ...]] = {
+    "column": ("place", "financingProvider_party_kind"),
+    "types": ((), ("Country", "Continent")),
+    "available": ((), ("financingProvider_type",)),
+    "code": (AnalysisCode("compare_no_key_matched"), AnalysisCode("sum_of_no_key_matched")),
+}
+
+
+def _constructor_values(name: str, annotation: str) -> tuple[Any, ...]:
+    """The values tried for a constructor argument: `_CONSTRUCTOR_VALUES`, else one of
+    its annotated type, and `None` too where it is optional. A runner `fix` passed
+    through is empty, since the recordings cover its keys."""
+    if name in _CONSTRUCTOR_VALUES:
+        values = _CONSTRUCTOR_VALUES[name]
+    elif annotation.startswith("bool"):
+        values = (True, False)
+    elif annotation.startswith("Sequence[Mapping"):
+        values = ([{"spec_id": "spec_1", "content_version": "cv_1"}],)
+    elif annotation.startswith("Mapping"):
+        values = ({},)
+    elif annotation.startswith(("Sequence", "list")):
+        values = (["x"],)
+    elif annotation.startswith("float"):
+        values = (1.0,)
+    elif annotation.startswith("int"):
+        values = (2,)
+    else:
+        values = ("x",)
+    return (*values, None) if annotation.endswith("| None") else values
+
+
+def _constructor_fixes() -> dict[str, set[str]]:
+    """The keys of the `fix` each of analysis-mcp's refusal constructors writes, by
+    code, over every combination of `_constructor_values`."""
+    fixes: dict[str, set[str]] = {}
+    for name, member in vars(AnalysisRefusal).items():
+        if not isinstance(member, classmethod):
+            continue
+        build = getattr(AnalysisRefusal, name)
+        parameters = inspect.signature(build).parameters.values()
+        choices = [_constructor_values(p.name, str(p.annotation)) for p in parameters]
+        for values in itertools.product(*choices):
+            refusal = build(**dict(zip((p.name for p in parameters), values, strict=True)))
+            fixes.setdefault(str(refusal.code), set()).update(refusal.fix)
+    return fixes
+
+
+# The keys analysis-mcp's refusal constructors write that no verb's row carries: the
+# caller's own ids and arguments, prose, service names, and counts and examples a
+# message reads. A refusal's `argument` crosses as `ChildRefusal.argument`.
+_CONSTRUCTOR_NOT_CARRIED = {
+    "compare_no_key_matched": {
+        "left_member_count",
+        "left_members",
+        "right_member_count",
+        "right_members",
+    },
+    "derived_input_unrecoverable": {"frame_refs", "root"},
+    "frame_expired": {"spec_id", "content_version", "spec_ids"},
+    "frame_integrity_failed": {"spec_id", "content_version", "reason"},
+    "frame_not_held": {"spec_id", "content_version", "spec_ids"},
+    "frame_ref_incomplete": {"argument", "spec_id"},
+    "internal_error": {"tool"},
+    "op_spec_invalid": {"detail"},
+    "place_levels_mixed": {"whole_class", "member_count", "example_members"},
+    "rendering_not_recorded": {"spec_id", "content_version", "options", "tool"},
+    "role_ambiguous": {"parameter"},
+    "rolling_anchor_unresolved": {"detail"},
+    "rolling_reanchor_unavailable": {"frame_refs", "tool"},
+    "service_unavailable": {"spec_id", "content_version", "service", "operations"},
+    "sum_of_no_key_matched": {
+        "left_member_count",
+        "left_members",
+        "right_member_count",
+        "right_members",
+    },
+    "upstream_error": {"detail", "kind"},
+}
+
+
+def test_a_verb_row_carries_each_key_analysis_mcps_refusal_constructors_write() -> None:
+    """Each key a constructor writes is in the data of some verb's row of its code, or
+    is one `_CONSTRUCTOR_NOT_CARRIED` lists, so a key a constructor gains fails here
+    until it is placed."""
+    fixes = _constructor_fixes()
+    left_out = {
+        code: missing
+        for code, keys in fixes.items()
+        if (
+            missing := keys
+            - {
+                key
+                for verb in VERBS
+                if (row := PUBLIC_REFUSALS.get((verb, code))) is not None
+                for key in row.data
+            }
+        )
+    }
+
+    assert {"place_levels_mixed", "cross_frame_unit_mismatch", "role_ambiguous"} <= set(fixes)
+    assert left_out == _CONSTRUCTOR_NOT_CARRIED
 
 
 def test_the_enumeration_reads_every_source() -> None:
@@ -773,6 +880,11 @@ async def test_a_public_refusal_depends_only_on_the_childs_code_mode_and_row_dat
                     wire = _wire(await serve(executor, catalogue))
                     assert executor.calls[index:] == [tool], (index, executor.calls)
                     _assert_steps_name_ops_alone(wire)
+                    # The upstream service's code reaches `_meta` with the child's own
+                    # code, on a plan too.
+                    stated = wire["_meta"][REFUSAL_META_KEY]
+                    if stated["code"] == code:
+                        assert stated.get("upstream_code") == "upstream_gone", (boundary, code)
                     wires.append(wire)
                     served += 1
                 first, second = wires
@@ -920,19 +1032,32 @@ _DESCRIBE_FAULTS = [
 ]
 
 
+# A call naming an argument its reference's form does not take, and that argument.
+_DESCRIBE_STRAYS: list[tuple[dict[str, Any], str]] = [
+    ({"ref": "country/KEN", "revision": 2}, "revision"),
+    ({"ref": ["country/KEN"], "dimension": "donor"}, "dimension"),
+    ({"ref": "op:rank", "query": "fund"}, "query"),
+    ({"ref": "sources", "revision": 1}, "revision"),
+    ({"ref": "cmp_01M6GWWZ42CJ68FDEDEY0VGK0Z", "dimension": "donor"}, "dimension"),
+    ({"ref": "spec_" + "1" * 32, "revision": 1}, "revision"),
+    ({"ref": _PAIR, "revision": 1}, "revision"),
+]
+
+
 async def test_describe_refuses_a_faulty_call_with_its_own_code_before_any_child_call(
     catalogue: Catalogue,
 ) -> None:
     """A call its schema refuses names no argument; a reference its own checks refuse
-    names `ref`."""
+    names `ref`; an argument the reference's form does not take names that argument."""
 
     async def source() -> Catalogue:
         return catalogue
 
-    valid = {"ref": "country/KEN", "revision": 1}
+    valid = {"ref": "cmp_01M6GWWZ42CJ68FDEDEY0VGK0Z", "revision": 1}
     faults = [
         *((call, "request_invalid", None) for _, call in _mutations(DESCRIBE_SCHEMA, valid)),
         *(({"ref": ref}, code, "ref") for ref, code in _DESCRIBE_FAULTS),
+        *((call, "request_invalid", argument) for call, argument in _DESCRIBE_STRAYS),
     ]
     for call, code, argument in faults:
         executor = _Refusing()

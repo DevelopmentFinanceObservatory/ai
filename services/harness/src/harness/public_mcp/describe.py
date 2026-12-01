@@ -25,7 +25,10 @@ tool that explains it:
   refused, `request_invalid`.
 - A list, and any other string: data-mcp's `describe` on those graph ids.
 
-The call built for the child is checked against that child tool's listed schema
+`dimension` and `query` apply to a frame and `revision` to a component; any of them
+beside another form of reference refuses `request_invalid`, naming it in `fix.argument`
+(`_stray_argument`). The call built for the child is checked against that child tool's
+listed schema
 (`Catalogue.child_schema`) before it is sent, and a problem refuses `request_invalid`,
 each path named by the public argument it came from (`_PUBLIC_ARGUMENT`). Every child
 call runs through an `harness.public_mcp.ops.OpExecutor`. A child's success comes back
@@ -95,6 +98,8 @@ async def describe_ref(
 ) -> OpResult:
     """The answer to `describe` with `arguments`, which `DESCRIBE_SCHEMA` admits."""
     ref = arguments["ref"]
+    if (stray := _stray_argument(ref, arguments)) is not None:
+        return _refused_stray(stray)
     if isinstance(ref, str) and ref.startswith(OP_PREFIX):
         return describe_op(ref.removeprefix(OP_PREFIX), catalogue=catalogue)
     if (refused := _refused_form(ref)) is not None:
@@ -148,6 +153,39 @@ def _refused_form(ref: str | list[str] | Mapping[str, Any]) -> OpResult | None:
     if ref.startswith(SPEC_PREFIX) and not SPEC_ID.fullmatch(ref):
         return _refused_ref(f"{ref!r} is no spec_id: one is the spec_ id a search returned")
     return None
+
+
+# The arguments beside `ref` each form of reference takes; any other form takes none.
+_FRAME_ARGUMENTS = ("dimension", "query")
+_COMPONENT_ARGUMENTS = ("revision",)
+_REF_ARGUMENTS = (*_FRAME_ARGUMENTS, *_COMPONENT_ARGUMENTS)
+
+
+def _stray_argument(ref: object, arguments: Mapping[str, Any]) -> str | None:
+    """The first argument beside `ref` that `ref`'s form does not take, if any."""
+    if isinstance(ref, Mapping) or (isinstance(ref, str) and ref.startswith(FRAME_PREFIXES)):
+        takes = _FRAME_ARGUMENTS
+    elif isinstance(ref, str) and ref.startswith(COMPONENT_PREFIX):
+        takes = _COMPONENT_ARGUMENTS
+    else:
+        takes = ()
+    return next((name for name in _REF_ARGUMENTS if name in arguments and name not in takes), None)
+
+
+def _refused_stray(argument: str) -> OpResult:
+    """`describe`'s refusal of `argument`, which the form of the call's `ref` does not
+    take."""
+    takes = {"dimension": "a frame", "query": "a frame", "revision": "a cmp_ component"}
+    return refused_op(
+        DESCRIBE,
+        code="request_invalid",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+        message=(
+            f"{argument} applies only when ref is {takes[argument]}. "
+            f"Call describe again without {argument}."
+        ),
+        fix={"argument": argument},
+    )
 
 
 def _refused_ref(problem: str) -> OpResult:

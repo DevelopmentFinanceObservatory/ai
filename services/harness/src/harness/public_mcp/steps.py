@@ -66,10 +66,10 @@ from common.call_limit import (
 )
 from common.move_facts import MoveFacts
 from common.refusal import (
-    REFUSAL_META_KEY,
     RetryMode,
     internal_error_message,
     log_unexpected_error,
+    refusal_meta,
 )
 from common.refusal_result import refusal_result
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
@@ -111,7 +111,8 @@ _VALUES_OR_FRAME = frozenset({"show"})
 _STEP_ID = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
 _STEP_KEYS = frozenset({"id", "op", "args", "frame_ref"})
 GOAL = "goal"
-_PLAN_KEYS = frozenset({"steps", "return", GOAL})
+# The keys a plan takes, in the order a `steps_invalid` refusal's `fix.accepted` lists.
+_PLAN_KEYS = ("steps", "return", GOAL)
 # What a resolved frame argument is checked as, so a step reference passes its op's
 # schema.
 _PLACEHOLDER = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
@@ -422,14 +423,15 @@ def steps_invalid(problems: list[dict[str, Any]], catalogue: Catalogue) -> ToolR
             if op not in failing:
                 failing.append(op)
     lines = "\n".join(f"{p['path']}: {p['problem']}" for p in problems)
+    fix = {
+        "problems": problems,
+        "schemas": {op: trim(catalogue.op_schema(op)) for op in failing[:_SCHEMAS_SHOWN]},
+    }
     return refusal_result(
         code="steps_invalid",
         retry_mode=RetryMode.CORRECT_AND_RETRY,
         message=f"The plan was not run: {len(problems)} problem(s).\n{lines}",
-        fix={
-            "problems": problems,
-            "schemas": {op: trim(catalogue.op_schema(op)) for op in failing[:_SCHEMAS_SHOWN]},
-        },
+        fix=stamped({"fix": fix}, kind="tool", name=RUN_STEPS, accepted=_PLAN_KEYS)["fix"],
     )
 
 
@@ -608,7 +610,8 @@ def render_plan(
     failed = not any(r.state == "ok" for r in results)
     meta: dict[str, Any] = {STEPS_META_KEY: [r.account() for r in results]}
     if failed and code is not None:
-        meta[REFUSAL_META_KEY] = {"code": code}
+        upstream = _upstream_code_of(refused[0]) if refused else None
+        meta.update(refusal_meta(code=code, upstream_code=upstream))
     return ToolResult(
         content=[TextContent(type="text", text="\n\n".join(blocks))],
         structured_content=envelope if failed else None,
@@ -677,6 +680,16 @@ def _lead(outcome: OpResult) -> str:
 
 def _code_of(result: StepResult) -> str:
     return (result.result.code if result.result is not None else None) or "internal_error"
+
+
+def _upstream_code_of(result: StepResult) -> str | None:
+    """The upstream service's own code the step's refusal names, if any."""
+    outcome = result.result
+    if outcome is None:
+        return None
+    if outcome.upstream_code is not None:
+        return outcome.upstream_code
+    return outcome.child.upstream_code if outcome.child is not None else None
 
 
 def _summary(result: StepResult, refusal: Mapping[str, Any] | None) -> dict[str, Any]:

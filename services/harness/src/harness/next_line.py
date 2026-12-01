@@ -102,8 +102,7 @@ class NextLine(Middleware):
 
     def __init__(self, *, offer: Offer) -> None:
         self._offer = offer
-        # Whether each tool the parent resolved is served by a mounted child.
-        self._mounted: dict[str, bool] = {}
+        self._child_tools = ChildTools()
 
     @override
     async def on_call_tool(
@@ -114,7 +113,7 @@ class NextLine(Middleware):
         name = context.message.name
         goal = (context.message.arguments or {}).get("goal")
         early: _EarlyLine | None = None
-        if await self._enters_child(context):
+        if await self._child_tools.serves(context):
             early = _EarlyLine(offer=self._offer, goal=goal, tool=name)
         if early is None:
             result = await call_next(context)
@@ -149,9 +148,18 @@ class NextLine(Middleware):
             content[0] = first.model_copy(update={"text": f"{first.text}\n\n{line}"})
         return _with(result, content=content, meta=_without_moves(meta))
 
-    async def _enters_child(self, context: MiddlewareContext[mt.CallToolRequestParams]) -> bool:
-        """Whether the call's tool is one a mounted child serves. A name the parent does
-        not resolve is not kept, so unknown names do not grow the record."""
+
+class ChildTools:
+    """Which of a parent's tools a mounted child serves, resolved once per name."""
+
+    def __init__(self) -> None:
+        # Whether each tool the parent resolved is served by a mounted child.
+        self._mounted: dict[str, bool] = {}
+
+    async def serves(self, context: MiddlewareContext[mt.CallToolRequestParams]) -> bool:
+        """Whether the call's tool is one a mounted child serves, where the parent's own
+        tools, such as `run_steps`, are not. A name the parent does not resolve is not
+        kept, so unknown names do not grow the record."""
         name = context.message.name
         if name not in self._mounted:
             server = None if context.fastmcp_context is None else context.fastmcp_context.fastmcp

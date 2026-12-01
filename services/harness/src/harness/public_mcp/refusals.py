@@ -347,10 +347,13 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     ),
     "place_levels_mixed": Row(
         message=(
-            "{name} would pool places that contain one another, such as a region and its "
-            "countries. Filter the frame to one place level first; fix lists the levels."
+            "{name} would pool places or parties that contain one another, such as a region "
+            "and its countries, or a group total and its members. Filter the frame to one "
+            "place level or one kind of party first, or set place_level where {name} takes "
+            "it; fix lists the levels, and the filters, party kinds or place_level that "
+            "keep one."
         ),
-        data=("column", "types"),
+        data=("column", "types", "filters", "member_kinds", "place_level", "whole_total"),
     ),
     "rolling_anchor_unresolved": (
         "The latest period {name} counts from is not established. Name the window's years."
@@ -450,6 +453,36 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
 }
 
 
+# The verbs that take `place_level`, whose `role_ambiguous` may name it as the argument
+# to leave out (analysis-mcp's `ToolRefusal.place_level_side_unnamed`).
+_PLACE_LEVEL_VERBS = ("rank", "aggregate", "share_of")
+
+# The rows of a code that differ for some verbs, since analysis-mcp writes keys into
+# that verb's refusal alone.
+_VERB_ROWS: dict[tuple[str, str], Row] = {
+    **{
+        (verb, "role_ambiguous"): Row(
+            message=(
+                "A column {name} names is not one the frame groups by. Name one of the "
+                "frame's columns, or leave out the argument retry_without names; fix lists "
+                "them."
+            ),
+            data=("columns", "available", "retry_without"),
+        )
+        for verb in _PLACE_LEVEL_VERBS
+    },
+    # `ToolRefusal.share_units_differ`: a share of two units is a quotient.
+    ("share_of", "cross_frame_unit_mismatch"): Row(
+        message=(
+            "The two frames {name} combines are in different units; fix lists them. Where "
+            "fix names operation quotient, repeat the call with that operation to divide one "
+            "by the other."
+        ),
+        data=("left", "right", "operation", "numerator", "denominator"),
+    ),
+}
+
+
 def _rows(messages: Mapping[str, str | Row]) -> dict[str, Row]:
     return {
         code: entry if isinstance(entry, Row) else Row(message=entry)
@@ -469,6 +502,7 @@ PUBLIC_REFUSALS: Mapping[tuple[str, str], Row] = MappingProxyType(
         for tool in tools
         for code, row in _rows(messages).items()
     }
+    | _VERB_ROWS
 )
 
 

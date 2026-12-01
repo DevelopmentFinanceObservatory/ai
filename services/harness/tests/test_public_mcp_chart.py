@@ -520,12 +520,16 @@ async def test_a_title_revise_in_a_fresh_process_reads_the_stored_chart_and_patc
 
 
 async def test_a_revise_matching_the_stored_chart_writes_nothing() -> None:
+    """The answer carries the stored chart's view and the payload naming its revision,
+    so a view draws it, or reads it again."""
     component = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
+    described = _described(component, DEU_TREND)
+    shell, view_state = {"view": {"type": "Column"}}, {"view_state": {"rows": []}}
     replay = _Replay(
         {
             _key(
                 "describe_component", {"component_id": component, "include_projection": "none"}
-            ): _described(component, DEU_TREND)
+            ): ToolResult(content=described.content, structured_content=shell, meta=view_state)
         }
     )
 
@@ -536,6 +540,9 @@ async def test_a_revise_matching_the_stored_chart_writes_nothing() -> None:
     assert result.ok
     assert replay.sent("write_component") == []
     assert result.expansion == ()
+    assert (result.structured_content, result.meta) == (shell, view_state)
+    payloads = [json.loads(b.text) for b in result.content[1:] if b.text.startswith("{")]
+    assert [(p["component_id"], p["revision"]) for p in payloads] == [(component, 1)]
 
 
 async def test_a_new_frame_ref_creates_a_new_component_from_the_stored_recipe() -> None:

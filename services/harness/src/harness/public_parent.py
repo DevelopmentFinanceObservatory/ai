@@ -43,7 +43,8 @@ adds it outermost first:
   from `tools/list`.
 - `_PublicArguments` lists each tool as `public_tool` declares it and calls it with
   `public_arguments`.
-- `_RegisterBareSpecs` runs `register_bare_specs` before each call.
+- `_RegisterBareSpecs` runs `register_bare_specs` before each call to a tool a mounted
+  child serves.
 - `_RefuseRaisedErrors` answers a call that raised with a refusal: an
   unknown tool name, arguments that fail the tool's input schema, or an
   exception from the tool itself. A resource read that raised an
@@ -150,7 +151,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import BaseRoute
 from starlette.types import Lifespan, StatelessLifespan
 
-from harness.next_line import NextLine
+from harness.next_line import ChildTools, NextLine
 from harness.settings import Settings
 
 # The public parent logs under the logger name `/mcp`'s request lines have always
@@ -1215,8 +1216,13 @@ def _bare_spec_ids(arguments: Mapping[str, Any]) -> list[str]:
 
 
 class _RegisterBareSpecs(Middleware):
-    """Runs `register_bare_specs` before each call. A registration dfo-apis refuses
-    with a 4xx answers the call."""
+    """Runs `register_bare_specs` before each call to a tool a mounted child serves. A
+    registration dfo-apis refuses with a 4xx answers the call. The parent's own tools,
+    `run_steps`, `chart` and `describe`, check their arguments first, and their
+    `harness.public_mcp.ops.ChildExecutor` registers before each child call it sends."""
+
+    def __init__(self) -> None:
+        self._child_tools = ChildTools()
 
     @override
     async def on_call_tool(
@@ -1224,6 +1230,8 @@ class _RegisterBareSpecs(Middleware):
         context: MiddlewareContext[mt.CallToolRequestParams],
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
+        if not await self._child_tools.serves(context):
+            return await call_next(context)
         refused = await register_bare_specs(context.message.name, context.message.arguments or {})
         if refused is not None:
             return refused
