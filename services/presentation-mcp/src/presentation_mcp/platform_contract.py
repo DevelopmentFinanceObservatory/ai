@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Protocol
 
+from common.refusal import RetryMode
+
 # The tool result `_meta` key under which write_component and
 # describe_component carry the platform's resolved revision to clients. MCP
 # hosts keep `_meta` out of the model's context.
@@ -38,15 +40,6 @@ class Caller(StrEnum):
 
     EXTERNAL = "external"
     FIRST_PARTY = "first_party"
-
-
-class RetryMode(StrEnum):
-    """How the calling model should react to a `Refusal`."""
-
-    CORRECT_AND_RETRY = "correct_and_retry"
-    REFRESH_THEN_RETRY = "refresh_then_retry"
-    RETRY_AFTER_DELAY = "retry_after_delay"
-    DO_NOT_RETRY = "do_not_retry"
 
 
 @dataclass(frozen=True, kw_only=True)
