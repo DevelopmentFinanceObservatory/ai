@@ -7,13 +7,14 @@ digest shapes (one tool per verb, no status discriminator) actually need.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from analysis_mcp.digest import (
     render_aggregate_digest,
     render_compare_digest,
     render_filter_digest,
+    render_full_summary_digest,
     render_growth_digest,
     render_join_digest,
     render_paired_digest,
@@ -34,6 +35,7 @@ from analysis_mcp.summary import (
     JoinFacts,
     MatchedKey,
     PeriodComparison,
+    PeriodLeftOut,
     PeriodQuotient,
     PeriodShare,
     PeriodSum,
@@ -42,10 +44,12 @@ from analysis_mcp.summary import (
     ShareOfFacts,
     SumOfFacts,
     VerbSummary,
-    ZeroDenominatorCell,
 )
+from common.breakdown_labels import CellLabels
+from common.echoed_text import MAX_LABEL_CHARS
 from dfo_analysis_engine.artifact import Exclusion
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
+from dfo_client_contract import rule
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
 from digest_facts import facts
@@ -345,8 +349,11 @@ def _sum_of_digest_kwargs(
         PeriodSum(time_period=period, left_value=float(i), right_value=2.0 * i, value=3.0 * i)
         for i, period in enumerate(periods)
     )
+    left_out = tuple(
+        PeriodLeftOut(time_period=period, side="left", value=1.0) for period in left_periods[count:]
+    )
     return {
-        "result": facts(SumOfFacts, period_sums=sums, **fields),
+        "result": facts(SumOfFacts, period_sums=sums, left_out=left_out, **fields),
         "op_spec_hash": "ops_" + "a" * 32,
         "content_version": "ocv_" + "b" * 32,
         "execution_identity": _EI,
@@ -512,16 +519,16 @@ QUOTIENT_OF_CASES: tuple[CorpusCase, ...] = (
                 unmatched_keys=((("recipient", "dcid:GTM"),),),
                 keys_with_zero_denominator=((("recipient", "dcid:TZA"),),),
                 zero_denominator_cells=(
-                    ZeroDenominatorCell(
-                        time_period="2002",
-                        numerator_value=4.0,
-                        key=(("recipient", "dcid:KEN"),),
-                    ),
-                    ZeroDenominatorCell(
-                        time_period="2002",
-                        numerator_value=9.0,
-                        key=(("recipient", "dcid:TZA"),),
-                    ),
+                    {
+                        "time_period": "2002",
+                        "numerator_value": 4.0,
+                        "key": [["recipient", "dcid:KEN"]],
+                    },
+                    {
+                        "time_period": "2002",
+                        "numerator_value": 9.0,
+                        "key": [["recipient", "dcid:TZA"]],
+                    },
                 ),
                 matched_periods=("2000", "2001", "2002"),
             )
@@ -840,3 +847,38 @@ FRAME_PAIR_CASES: tuple[CorpusCase, ...] = (
 FRAME_PAIRS: tuple[FramePair, ...] = (
     FramePair(lean_id="frame_pair_lean", fat_id="frame_pair_fat"),
 )
+
+
+# spec-kit's analysis-summary vectors -----------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class VectorCorpusCase:
+    """The bounded summary of one vector of spec-kit's `analysis-summary` rule, rendered
+    before the `DIGEST_MAX_CHARS` backstop, so the budget gate measures what the
+    renderers build from the largest summaries the contract allows."""
+
+    id: str
+    bounded: Mapping
+    render: Callable[..., str] = field(default=render_full_summary_digest)
+
+    @property
+    def kwargs(self) -> dict:
+        return {"summary": VerbSummary.parse(self.bounded)}
+
+
+VECTOR_CASES: tuple[VectorCorpusCase, ...] = tuple(
+    VectorCorpusCase(id="vector_" + vector["name"].replace("-", "_"), bounded=vector["bounded"])
+    for vector in rule("analysis-summary")["vectors"]
+)
+
+
+class _LongestLabels(dict):
+    """Every cell's label, `MAX_LABEL_CHARS` characters long."""
+
+    def get(self, key: object, default: object = None) -> str:
+        return "L" * MAX_LABEL_CHARS
+
+
+# Every breakdown cell labelled at the longest a label can be shown.
+LONGEST_LABELS = CellLabels(labels=_LongestLabels())

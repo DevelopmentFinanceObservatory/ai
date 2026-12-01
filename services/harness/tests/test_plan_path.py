@@ -18,7 +18,7 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp.digest import render_rank_digest
-from analysis_mcp.summary import EntityRank, RankFacts
+from analysis_mcp.summary import EntityRank, RankFacts, result_facts
 from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
 from compiler.surface import ToolCallResult
 from data_mcp.tool_errors import ToolErrorCode as DataCode
@@ -895,15 +895,17 @@ def _ranking(
         for year in years
         for number in range(entities)
     )
-    result = RankFacts(
-        resolved_unit="dcid:Years",
-        warnings=warnings,
-        periods_in_window=years,
-        overall_coverage_fraction=1.0,
-        entity_ranks=ranks,
-        per_period=per_period,
-        limit=limit,
-    )
+    full = {
+        "resolved_unit": "dcid:Years",
+        "warnings": list(warnings),
+        "periods_in_window": list(years),
+        "overall_coverage_fraction": 1.0,
+        "entity_ranks": [rank.model_dump(mode="json") for rank in ranks],
+        "per_period": per_period,
+        "limit": limit,
+    }
+    result = result_facts({"verb": "rank", "parameters": {}, "result": full})
+    assert isinstance(result, RankFacts)
     digest = render_rank_digest(
         rank_by=("observationAbout",),
         result=result,
@@ -912,7 +914,7 @@ def _ranking(
         execution_identity=ExecutionIdentity(**RUNNER_EXECUTION_IDENTITY),
     )
     ranked = len(ranks) if limit is not None else None
-    return StepSummary(digest, "rank", len(result.kept_ranks), ranked)
+    return StepSummary(digest, "rank", result.kept_rank_count, ranked)
 
 
 def _handed_back(

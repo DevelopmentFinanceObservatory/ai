@@ -10,6 +10,7 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable, Iterator
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -40,6 +41,7 @@ from common.materialisation import (
 )
 from common.refusal import SERVICE_FAILURE
 from fastmcp.server.http import set_http_request
+from pydantic import ValidationError
 from runner_replay import recorded_replies
 from starlette.requests import Request
 
@@ -773,14 +775,14 @@ def _aggregate_by_purpose() -> dict[str, Any]:
     """A recorded aggregate answer grouped by the two `_CELLS`."""
     body = _recorded_ready("aggregate")
     summary = body["summary"]
-    groups = summary["result"]["group_summaries"]
+    groups = summary["bounded"]["group_summaries"]
     keyed = [
         {**group, "group_key": [[_BREAKDOWN, cell]]}
         for group, cell in zip(groups, _CELLS, strict=True)
     ]
     parameters = {**summary["parameters"], "group_by": [_BREAKDOWN]}
-    result = {**summary["result"], "group_summaries": keyed}
-    return {**body, "summary": {**summary, "parameters": parameters, "result": result}}
+    result = {**summary["bounded"], "group_summaries": keyed}
+    return {**body, "summary": {**summary, "parameters": parameters, "bounded": result}}
 
 
 def _rank_excluding_purposes() -> dict[str, Any]:
@@ -802,16 +804,16 @@ def _compare_of_purposes() -> dict[str, Any]:
         if reply["status"] == 200
         and key.startswith("/api/datasets/analysis {")
         and reply["body"]["summary"]["verb"] == "compare"
-        and reply["body"]["summary"]["result"]["left_entities"].keys() == {"donor"}
-        and reply["body"]["summary"]["result"]["right_entities"].keys() == {"donor"}
+        and reply["body"]["summary"]["bounded"]["left_entities"].keys() == {"donor"}
+        and reply["body"]["summary"]["bounded"]["right_entities"].keys() == {"donor"}
     )
     summary = body["summary"]
     result = {
-        **summary["result"],
+        **summary["bounded"],
         "left_entities": {_BREAKDOWN: _CELLS[1]},
         "right_entities": {_BREAKDOWN: _CELLS[0]},
     }
-    return {**body, "summary": {**summary, "exclusions": [], "result": result}}
+    return {**body, "summary": {**summary, "exclusions": [], "bounded": result}}
 
 
 @pytest.mark.parametrize(
@@ -835,7 +837,7 @@ def _compare_of_purposes() -> dict[str, Any]:
         pytest.param(
             _compare_of_purposes,
             lambda: verbs.compare(frame_ref=_FRAME, right_frame_ref=_DERIVED),
-            [f", {_PEACE} (CRSPurposeCode15220) minus agriculture"],
+            [f", {_BREAKDOWN}={_PEACE} (CRSPurposeCode15220) minus {_BREAKDOWN}=agriculture"],
             id="compare difference",
         ),
     ],
@@ -896,9 +898,9 @@ def _count_renders(monkeypatch: pytest.MonkeyPatch) -> list[None]:
     renders: list[None] = []
     render = digest._render_summary_digest
 
-    def counted(summary: VerbSummary, *, heading: str | None) -> str:
+    def counted(summary: VerbSummary, *, heading: str | None, **rest: bool) -> str:
         renders.append(None)
-        return render(summary, heading=heading)
+        return render(summary, heading=heading, **rest)
 
     monkeypatch.setattr(digest, "_render_summary_digest", counted)
     return renders
@@ -982,26 +984,49 @@ async def test_a_summary_without_a_parameter_its_digest_reads_refuses_naming_it(
     assert f"parameters.{field}" in structured["fix"]["detail"]
 
 
+async def test_a_summary_with_a_malformed_partition_by_refuses_naming_it(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    body = _recorded_ready("rank")
+    summary = body["summary"]
+    parameters = {**summary["parameters"], "partition_by": [["destination"]]}
+    stated = {**summary, "parameters": parameters}
+    _install(httpx2.Response(200, json={**body, "summary": stated}))
+
+    result = await verbs.rank(frame_ref=_FRAME, rank_by=["donor"])
+
+    structured = result.structured_content
+    assert structured is not None
+    assert (structured["code"], structured["upstream_code"]) == (
+        "upstream_error",
+        "response_invalid",
+    )
+    with pytest.raises(ValidationError) as refused:
+        VerbSummary.parse(stated)
+    assert refused.value.errors()[0]["loc"][:2] == ("parameters", "partition_by")
+
+
+# Full summaries of a dfo-apis that stated them whole (`test_bounded_summaries`).
+_FULL_SUMMARIES_PATH = Path(__file__).resolve().parent / "fixtures" / "bounded_summaries.json"
+
+
 @pytest.mark.parametrize(
-    ("verb", "entries", "count", "value"),
-    [
-        ("join", "matched_keys", "matched_key_count", "left_value"),
-        ("filter", "kept_row_summaries", "kept_row_summary_count", "value"),
-    ],
+    ("verb", "entries", "value"),
+    [("join", "matched_keys", "left_value"), ("filter", "kept_row_summaries", "value")],
 )
 def test_a_summary_holds_only_the_entries_its_digest_shows(
-    verb: str, entries: str, count: str, value: str
+    verb: str, entries: str, value: str
 ) -> None:
-    summary = _recorded_ready(verb)["summary"]
+    summary = json.loads(_FULL_SUMMARIES_PATH.read_text())[verb]
     entry = summary["result"][entries][0]
     listed = [{**entry, value: float(index)} for index in range(LIST_CAP * 5)]
 
     parsed = VerbSummary.parse({**summary, "result": {**summary["result"], entries: listed}})
 
     held = getattr(parsed.result, entries)
-    assert getattr(parsed.result, count) == LIST_CAP * 5
+    assert held.count == LIST_CAP * 5
     # The largest values, in the order the runner listed them.
-    assert [getattr(item, value) for item in held] == [
+    assert [getattr(item, value) for item in held.shown] == [
         float(index) for index in range(LIST_CAP * 4, LIST_CAP * 5)
     ]
     assert f"{LIST_CAP * 5} " in render_summary_digest(parsed)

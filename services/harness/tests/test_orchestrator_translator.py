@@ -16,6 +16,7 @@ from analysis_mcp.result import VerbResult
 from common.period_note import period_note
 from compiler.surface import ProgressCallback, ToolCallResult, ToolSchema
 from data_mcp.catalogue_counts import COUNTS_UNAVAILABLE
+from dfo_analysis_engine.artifact import Observation
 from executor.run import current_step_id
 from google.genai import types
 from harness.chart_binding import TopMembers
@@ -1742,8 +1743,11 @@ def _verb_result(rows: int, *, ranked_before_limit: int | None = None) -> dict[s
         content_version="v1",
         frame_content_version="cv_1",
         rows=rows,
+        role_keys=(),
         stat_var_count=1,
         ranked_before_limit=ranked_before_limit,
+        exclusions=(),
+        time=Observation(),
     ).model_dump(mode="json")
 
 

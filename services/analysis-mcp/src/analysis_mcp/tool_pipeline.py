@@ -372,7 +372,7 @@ async def run_on_runner(
         what="reading the cell labels",
     )
     if labels.labels:
-        digest = render_summary_digest(answer, heading=heading, labels=labels)
+        digest = render_summary_digest(answer, heading=heading, labels=labels, decided=True)
     return ToolResult(
         content="\n\n".join([" ".join(sentences), digest]) if sentences else digest,
         structured_content=answer.verb_result().model_dump(mode="json"),

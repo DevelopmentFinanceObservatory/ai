@@ -9,16 +9,18 @@ names its entries under. `WIDE` pairs 40 members in each of 12 years, 480 cells.
 `DONORS` is one aid frame keyed by provider and recipient, which the United States
 and the United Kingdom each give to Ethiopia and Kenya in 2021 and 2022. `FLOWS` are
 two aid frames keyed by provider and recipient in which each column holds each
-member once, so `on` pairs the frames in either direction.
+member once, so `on` pairs the frames in either direction. `paired_bodies` gives the
+full and the bounded summary of a pairing of two of these frames, from the pinned
+engine.
 """
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from typing import Any
 
 from dfo_frame_grammar import Frame
+from engine_summaries import bodies
 from runner_replay import recorded_replies
 
 AID = "dcid:Amount_FinancialFlow_Received_Test"
@@ -67,13 +69,16 @@ WIDE: tuple[Rows, Rows] = (
 )
 
 
-def donors() -> Frame:
+_DONOR_GIFTS: Mapping[str, Mapping[str, float]] = {
+    US: {"country/ETH": 10.0, "country/KEN": 6.0},
+    UK: {"country/ETH": 4.0, "country/KEN": 3.0},
+}
+
+
+def donors(gifts: Mapping[str, Mapping[str, float]] = _DONOR_GIFTS) -> Frame:
     """`DONORS`: aid from the United States and the United Kingdom to Ethiopia and Kenya
-    in 2021 and 2022, keyed by `PROVIDER` and `RECIPIENT`."""
-    gifts = {
-        US: {"country/ETH": 10.0, "country/KEN": 6.0},
-        UK: {"country/ETH": 4.0, "country/KEN": 3.0},
-    }
+    in 2021 and 2022, keyed by `PROVIDER` and `RECIPIENT`; or aid from each provider of
+    `gifts` to each of its recipients, the 2022 value one more than the 2021 one."""
     return Frame.build(
         role_keys=[PROVIDER, RECIPIENT],
         rows=[
@@ -142,9 +147,44 @@ def frame(stat_var: str, column: str, rows: Rows) -> Frame:
     )
 
 
+def paired_bodies(verb: str, rows: tuple[Rows, Rows]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The full and the bounded summary the pinned engine states for the paired `verb`
+    over `rows` (`engine_summaries.bodies`): aid keyed by `RECIPIENT` paired by `ON` with
+    GDP keyed by `PLACE`, aid on the right of a `compare` and on the left of a
+    `sum_of`, as the recorded calls send them."""
+    aid, gdp = frame(AID, RECIPIENT, rows[0]), frame(GDP, PLACE, rows[1])
+    sides = (gdp, aid) if verb == "compare" else (aid, gdp)
+    return bodies(verb, dict(zip(("frame_ref", "right_frame_ref"), sides, strict=True)), {"on": ON})
+
+
+def donor_bodies(
+    verb: str, gifts: Mapping[str, Mapping[str, float]] = _DONOR_GIFTS
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The full and the bounded summary the pinned engine states for the paired `verb`
+    over `DONORS`, or `donors(gifts)`, the United States on the left and the United
+    Kingdom on the right, paired by recipient: one StatVar on both sides of every
+    cell."""
+    return bodies(
+        verb,
+        {"frame_ref": donors(gifts)},
+        {
+            "on": {RECIPIENT: RECIPIENT},
+            "left_entity": {PROVIDER: US},
+            "right_entity": {PROVIDER: UK},
+        },
+    )
+
+
+def _members_with_cells(summary: Mapping[str, Any]) -> int:
+    """The members a bounded paired summary pairs in at least one shared period: every
+    paired member less those sharing none."""
+    bounded = summary["bounded"]
+    return bounded["member_count"] - bounded["key_without_shared_period_count"]
+
+
 def recorded_summary(verb: str, *, members: int) -> dict[str, Any]:
-    """The summary of the paired `verb` call dfo-apis' runner recorded whose result pairs
-    `members` members."""
+    """The bounded summary of the paired `verb` call dfo-apis' runner recorded whose
+    result pairs `members` members in at least one shared period."""
     replies = recorded_replies()
     (summary,) = (
         reply["body"]["summary"]
@@ -153,7 +193,6 @@ def recorded_summary(verb: str, *, members: int) -> dict[str, Any]:
         and key.startswith("/api/datasets/analysis {")
         and reply["body"]["summary"]["verb"] == verb
         and reply["body"]["summary"]["parameters"].get("on")
-        and len({json.dumps(cell["key"]) for cell in reply["body"]["summary"]["result"]["cells"]})
-        == members
+        and _members_with_cells(reply["body"]["summary"]) == members
     )
     return summary
