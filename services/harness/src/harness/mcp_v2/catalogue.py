@@ -336,7 +336,8 @@ class ChartArgs(BaseModel):
 CHART_DESCRIPTION = (
     "Draw a frame as a chart, table or headline card from a recipe; the server picks the "
     "series binding. To change a chart, pass its component_id and write_token with only "
-    "the fields that change; a new frame_ref keeps the recipe and rebinds the data."
+    "the fields that change; a new frame_ref or recipe type draws a new component, with a "
+    "new component_id and write_token."
 )
 
 _MACRO_MODELS: dict[str, type[BaseModel]] = {
