@@ -13,7 +13,13 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from analysis_mcp.op_spec import FilterOpSpec, GrowthOpSpec, RankOpSpec, with_anchor_key
+from analysis_mcp.op_spec import (
+    FilterOpSpec,
+    GrowthOpSpec,
+    PairingInvalidError,
+    RankOpSpec,
+    with_anchor_key,
+)
 from analysis_mcp.server import mcp as analysis_mcp
 from compiler import rolling as compiler_rolling
 from compiler.capabilities import CAPABILITIES, schema_drift
@@ -43,7 +49,7 @@ from compiler.surface import McpSurface, ToolSchema
 from data_mcp.server import mcp as data_mcp
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
-from dfo_analysis_engine.rolling import anchor_populations
+from dfo_analysis_engine.rolling import PairingKeysUnstatedError, anchor_populations
 from planner.operations import (
     AggregateOperation,
     CompareOperation,
@@ -1066,6 +1072,47 @@ def test_a_walk_the_engine_refuses_leaves_no_population(
     assert result.workflow is None
 
 
+@pytest.mark.parametrize(
+    ("seam", "error"),
+    [
+        ("anchor_populations", PairingKeysUnstatedError()),
+        ("_op_spec", PairingInvalidError("on names a column twice")),
+    ],
+    ids=["keys-unstated", "pairing-invalid"],
+)
+def test_a_pairing_the_walk_cannot_read_leaves_no_population(
+    build: Compile,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    wide_source: SourceFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    seam: str,
+    error: Exception,
+) -> None:
+    """A pairing the engine cannot key, or an `on` that pairs no columns member by
+    member, is reported on the plan's first rolling step as a population the
+    compiler cannot state, and compiles no workflow."""
+
+    def unreadable(*args: Any, **kwargs: Any) -> Any:
+        del args, kwargs
+        raise error
+
+    monkeypatch.setattr(compiler_rolling, seam, unreadable)
+    newest_req, newest = _newest_year_pair()
+
+    result = build(
+        [requirement(period_end_open=True), newest_req],
+        [_retrieve(), newest],
+        terminal=["newest"],
+        decisions=[decision()],
+        discovered={"annual_debt_service": wide_source()},
+    )
+
+    assert _codes(result) == [CompileIssueCode.ROLLING_STEPS_REFUSED]
+    assert result.issues[0].operation_id == "newest"
+    assert result.workflow is None
+
+
 def test_rolling_steps_carrying_different_populations_are_a_fault(
     build: Compile, decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
@@ -1414,3 +1461,102 @@ def test_a_narrowing_above_a_compare_holds_on_the_side_its_output_takes_its_colu
         {"spec_id": _AID, "bindings": {}},
         {"spec_id": _GNI, "bindings": {"reporter": ["dcid:USA"]}},
     ]
+
+
+_PAIRED = {"recipient": "observationAbout"}
+
+
+@pytest.mark.parametrize(
+    ("tool", "operation", "on", "keys"),
+    [
+        ("compare", None, _PAIRED, _PAIRED),
+        ("compare", "difference", _PAIRED, _PAIRED),
+        ("compare", "sum", _PAIRED, _PAIRED),
+        ("sum_of", None, _PAIRED, _PAIRED),
+        ("compare", None, ["recipient"], {"recipient": "recipient"}),
+        ("sum_of", None, ["recipient"], {"recipient": "recipient"}),
+    ],
+    ids=["compare", "compare-difference", "compare-sum", "sum_of", "compare-list", "sum_of-list"],
+)
+def test_a_rolling_step_over_a_pairing_keys_it_as_the_tool_reads_on(
+    tool: str,
+    operation: str | None,
+    on: dict[str, str] | list[str],
+    keys: dict[str, str],
+) -> None:
+    """Both tools take `on` from the left side's column to the right side's, so a
+    pairing of two differently named columns is keyed the same way under each, as
+    the engine reads the op-spec the tool sends. A list of columns both sides name
+    alike pairs each with itself."""
+    rolling = {"window_end": {"anchor": "latest", "offset": 0, "rule": "half1"}}
+    arguments: dict[str, Any] = {"on": on}
+    if operation is not None:
+        arguments["operation"] = operation
+    written: dict[str, tuple[dict[str, Any], dict[str, Binding]]] = {
+        "aid": ({}, {}),
+        "gni": ({}, {}),
+        "paired": (
+            arguments,
+            {
+                "frame_ref": _FRAME.model_copy(update={"from_step": "aid"}),
+                "right_frame_ref": _FRAME.model_copy(update={"from_step": "gni"}),
+            },
+        ),
+        "grown": (
+            {"rolling": rolling},
+            {"frame_ref": _FRAME.model_copy(update={"from_step": "paired"})},
+        ),
+    }
+    columns = frozenset({"stat_var", "time_period", "value", "unit"})
+    roots = {
+        "aid": Root(spec_id=_AID, columns=columns | {"recipient"}, named={}),
+        "gni": Root(spec_id=_GNI, columns=columns | set(keys.values()), named={}),
+    }
+
+    compiled = step_populations(
+        written,
+        terminal=["grown"],
+        roots=roots,
+        verbs={"paired": tool, "grown": "growth"},
+        frame_slots={"paired": ["frame_ref", "right_frame_ref"], "grown": ["frame_ref"]},
+    )
+
+    assert compiled == {
+        "grown": [
+            {
+                "pair": [
+                    [{"spec_id": _AID, "bindings": {}}],
+                    [{"spec_id": _GNI, "bindings": {}}],
+                ],
+                "keys": keys,
+            }
+        ]
+    }
+
+
+@pytest.mark.parametrize(
+    ("tool", "on"),
+    [
+        ("sum_of", ["recipient", "recipient"]),
+        ("sum_of", [{"a": "b"}]),
+        ("sum_of", {"recipient": "place", "donor": "place"}),
+        ("compare", {"recipient": "place", "donor": "place"}),
+        ("compare", {"recipient": ["place"]}),
+    ],
+    ids=[
+        "repeated",
+        "not-a-column",
+        "sum-of-two-to-one",
+        "compare-two-to-one",
+        "compare-maps-not-a-column",
+    ],
+)
+def test_a_pairing_of_no_columns_member_by_member_is_refused_as_the_tool_refuses_it(
+    tool: str, on: object
+) -> None:
+    """`on` is read by the tool's own rule (`analysis_mcp.op_spec.pairing_mapping`),
+    so a column named twice, a list item or mapping entry that is no column name,
+    or two columns paired with one is refused, not collapsed into a key map or left
+    to fail on an unhashable item."""
+    with pytest.raises(PairingInvalidError):
+        compiler_rolling._op_spec(tool, {"on": on})

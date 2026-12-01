@@ -109,6 +109,22 @@ def _install(
     return runner
 
 
+# The runner's `fix` for a pairing that matched no member, and the fix the tools
+# state for it, whose names are no tool's arguments.
+_UNPAIRED = {
+    "left_keys": [{"donor": "France"}],
+    "right_keys": [{"provider": "Japan"}],
+    "left_key_count": 1,
+    "right_key_count": 1,
+}
+_UNPAIRED_FIX = {
+    "left_members": [{"donor": "France"}],
+    "right_members": [{"provider": "Japan"}],
+    "left_member_count": 1,
+    "right_member_count": 1,
+}
+
+
 def _problem(status: int, code: str, *, fix: object = None, **extra: object) -> httpx2.Response:
     body = {"code": code, "detail": f"{code} detail", "retryable": False, "fix": fix, **extra}
     return httpx2.Response(status, json=body)
@@ -1129,15 +1145,35 @@ async def test_the_caller_is_named_beside_the_principal(
             {"kind": SERVICE_FAILURE},
         ),
         (
+            _problem(422, "compare_no_key_matched", fix=_UNPAIRED, retry_mode="correct_and_retry"),
+            "compare_no_key_matched",
+            "correct_and_retry",
+            _UNPAIRED_FIX,
+        ),
+        (
             _problem(
                 422,
-                "compare_no_key_matched",
+                "quotient_of_no_key_matched",
                 fix={"on": {"donor": "donor"}},
                 retry_mode="correct_and_retry",
             ),
-            "compare_no_key_matched",
+            "quotient_of_no_key_matched",
             "correct_and_retry",
             {"on": {"donor": "donor"}},
+        ),
+        # A pairing that matched no member is one this service defines, so it is
+        # correctable whether or not the runner states a mode.
+        (
+            _problem(422, "compare_no_key_matched", fix=_UNPAIRED),
+            "compare_no_key_matched",
+            "correct_and_retry",
+            _UNPAIRED_FIX,
+        ),
+        (
+            _problem(422, "sum_of_no_key_matched", fix=_UNPAIRED),
+            "sum_of_no_key_matched",
+            "correct_and_retry",
+            _UNPAIRED_FIX,
         ),
         (
             _problem(422, "a_code_no_registry_holds", fix={"x": 1}, retry_mode="correct_and_retry"),
@@ -1200,7 +1236,10 @@ async def test_the_caller_is_named_beside_the_principal(
         "pending",
         "registry-code",
         "retryable-registry-code",
+        "compare-no-key-matched",
         "code-this-service-defines-no-factory-for",
+        "compare-no-key-matched-no-mode",
+        "sum_of-no-key-matched-no-mode",
         "code-no-registry-holds",
         "code-no-registry-holds-5xx",
         "unheld-retry-mode",
@@ -1227,6 +1266,48 @@ async def test_each_runner_answer_maps_to_its_refusal(
     assert (structured["code"], structured["retry_mode"]) == (code, retry_mode)
     if fix is not None:
         assert structured["fix"] == fix
+
+
+@pytest.mark.parametrize(
+    ("call", "code"),
+    [
+        (
+            lambda: verbs.compare(
+                frame_ref=_FRAME, right_frame_ref=_OTHER_FRAME, on={"donor": "provider"}
+            ),
+            "compare_no_key_matched",
+        ),
+        (
+            lambda: verbs.compare(
+                frame_ref=_FRAME,
+                right_frame_ref=_OTHER_FRAME,
+                operation="sum",
+                on={"donor": "provider"},
+            ),
+            "sum_of_no_key_matched",
+        ),
+        (
+            lambda: verbs.sum_of(
+                frame_ref=_FRAME, right_frame_ref=_OTHER_FRAME, on={"donor": "provider"}
+            ),
+            "sum_of_no_key_matched",
+        ),
+    ],
+    ids=["compare", "compare-sum", "sum_of"],
+)
+async def test_a_pairing_that_matched_no_member_states_on_from_the_left_side(
+    store: InMemoryMaterialisationStore, call: Callable[[], Any], code: str
+) -> None:
+    # The runner's message maps `on` from its `data` side, a difference's right
+    # side; both tools take `on` from the left side's columns.
+    _install(_problem(422, code, fix=_UNPAIRED))
+
+    structured = (await call()).structured_content
+
+    assert structured is not None
+    assert (structured["code"], structured["fix"]) == (code, _UNPAIRED_FIX)
+    message = structured["message"]
+    assert message.index("left-side column") < message.index("right-side column")
 
 
 @pytest.mark.parametrize("code", ["snapshot_not_found", "recipe_not_found", "artifact_expired"])

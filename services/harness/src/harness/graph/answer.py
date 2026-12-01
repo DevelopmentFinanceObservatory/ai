@@ -45,13 +45,16 @@ from executor.outcomes import (
 from planner.parties import singular
 from planner.phrasing import pluralize
 from planner.plan import (
+    ComparisonRequirement,
     DatasetRequirement,
     Decision,
     EvidenceRequirement,
     JoinRequirement,
     QuotientRequirement,
+    RequirementSide,
     ResolvedBy,
     ShareOfRequirement,
+    SumOfRequirement,
     authored,
     copy_origins,
     frame_shapes,
@@ -1229,9 +1232,11 @@ def _dropped_key_sentences(
 
     A keyed `quotient_of` or `share_of` drops each numerator key it has
     nothing to divide by, a `join` each entity of either side that matches
-    in no period, and every step reading such a frame, a `rank` among them,
-    works over the keys that remain. So the walk covers every step an
-    answer frame rests on (`_upstream_steps`), in the plan's step order.
+    in no period, a paired `compare` or `sum_of` each member of either side
+    with no partner or no shared period, and every step reading such a
+    frame, a `rank` among them, works over the keys that remain. So the
+    walk covers every step an answer frame rests on (`_upstream_steps`), in
+    the plan's step order.
     Identical sentences are stated once.
     """
     workflow = plan.workflow
@@ -1281,9 +1286,14 @@ def _step_dropped_key_sentences(record: StepRecord, plan: PlannerPlan) -> list[s
     and that operation names its requirement. A join's sentences name its
     keys by their roles (`_join_key_noun`) and each side by its measure,
     with one sentence for the left side's entities and one for the right's.
-    A quotient or
-    share names its keys by its `axis` and what it divides by by its
-    denominator's measure.
+    A `compare` or `sum_of` that pairs its sides member by member (`on`)
+    drops the members of each side with no partner or no shared period, so
+    it too gets one sentence per side, its keys counted as entries and each
+    side named by what tells the two apart (`_paired_side_names`): a
+    comparison's left side is its `subtrahend`, as `translator.mechanical`
+    sends it. A quotient or share
+    names its keys by its `axis` and what it divides by by its denominator's
+    measure.
     """
     operations = plan.translation.operations if plan.translation is not None else ()
     requirement_id = next(
@@ -1304,6 +1314,23 @@ def _step_dropped_key_sentences(record: StepRecord, plan: PlannerPlan) -> list[s
             )
             if count
         ]
+    if isinstance(requirement, ComparisonRequirement | SumOfRequirement):
+        sides = (
+            (requirement.subtrahend, requirement.minuend)
+            if isinstance(requirement, ComparisonRequirement)
+            else (requirement.left, requirement.right)
+        )
+        left, right = _paired_side_names(*sides, requirements=requirements)
+        return [
+            _unmatched_key_sentence(
+                count, noun="entry", held=held, lacking=lacking, other="the other side"
+            )
+            for count, held, lacking in (
+                (record.dropped_key_count, left, right),
+                (record.right_dropped_key_count, right, left),
+            )
+            if count
+        ]
     if not record.dropped_key_count:
         return []
     if isinstance(requirement, QuotientRequirement | ShareOfRequirement):
@@ -1312,6 +1339,31 @@ def _step_dropped_key_sentences(record: StepRecord, plan: PlannerPlan) -> list[s
     else:
         axis = divisor = None
     return [_dropped_key_sentence(record.dropped_key_count, axis, divisor)]
+
+
+def _paired_side_names(
+    left: RequirementSide,
+    right: RequirementSide,
+    *,
+    requirements: Mapping[str, EvidenceRequirement],
+) -> tuple[str | None, str | None]:
+    """What tells the two sides of a paired step apart, for
+    `_unmatched_key_sentence`: each side's measure when the measures differ,
+    else each side's entity before the measure they share when the entities
+    differ ("United States grants"), or each side's entity alone when neither
+    states a measure, else `None` for both, so the sentence names the other
+    side by position. A measure only one side states names no pair of sides
+    alike, so it falls to position too."""
+    measures = [_measure_under(side.input_id, requirements) for side in (left, right)]
+    if measures[0] and measures[1] and measures[0] != measures[1]:
+        return measures[0], measures[1]
+    if measures[0] == measures[1] and left.entity and right.entity and left.entity != right.entity:
+        named = [
+            f"{side.entity} {measure}" if measure else side.entity
+            for side, measure in zip((left, right), measures, strict=True)
+        ]
+        return named[0], named[1]
+    return None, None
 
 
 def _measure_under(
@@ -1365,11 +1417,19 @@ def _join_key_noun(requirement: JoinRequirement, plan: PlannerPlan) -> str:
     return f"{', '.join(words[:-1])} and {words[-1]} {joint}"
 
 
-def _unmatched_key_sentence(count: int, *, noun: str, held: str | None, lacking: str | None) -> str:
-    """The sentence for `count` keys of one side of a join that matched in
-    no period: how many, named by `noun` (`_join_key_noun`), and that the
-    other side holds no figure for any year their side holds one, named by
-    each side's measure (`lacking`, `held`) when the plan states both.
+def _unmatched_key_sentence(
+    count: int,
+    *,
+    noun: str,
+    held: str | None,
+    lacking: str | None,
+    other: str = "the other side of the join",
+) -> str:
+    """The sentence for `count` keys of one side of a join or a paired
+    calculation that matched in no period: how many, named by `noun`
+    (`_join_key_noun` for a join), and that the other side holds no figure
+    for any year their side holds one, named by each side's measure
+    (`lacking`, `held`) when the plan states both, else by `other`.
 
     A key is left out when the other side holds no row for it, holds it
     only in other years, or a filter on the other side removed it, and the
@@ -1382,7 +1442,7 @@ def _unmatched_key_sentence(count: int, *, noun: str, held: str | None, lacking:
     if held and lacking:
         had = f"had no {lacking} figure for the same year as {own} {held}"
     else:
-        had = f"had no figure on the other side of the join for any year {covers}"
+        had = f"had no figure on {other} for any year {covers}"
     return f"{subject} {had} and {verb} left out."
 
 

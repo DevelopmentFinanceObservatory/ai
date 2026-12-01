@@ -21,9 +21,9 @@ thousands, and a digest shows `LIST_CAP` of them. `JoinFacts` and `FilterFacts`
 keep only the entries the digest shows (`capped`), chosen from the summary's
 JSON before any is read into a model, beside the count of every entry.
 
-A result in the paired form a `compare` or `sum_of` with `on` gives
-(`dfo_analysis_engine.engine.paired.PairedResult`) has no facts model here,
-since these tools send no `on`.
+A `compare` or `sum_of` with `on` gives its result in the paired form
+(`dfo_analysis_engine.engine.paired.PairedResult`), which `PairedFacts` reads in
+place of the verb's own facts, chosen by the `on` its parameters state.
 """
 
 from __future__ import annotations
@@ -264,6 +264,82 @@ class SumOfFacts(_Facts):
     left_out: tuple[PeriodLeftOut, ...] = ()
 
 
+class PairedCell(_Facts):
+    """One paired member and period: both sides' values and the result's, `key`
+    naming the member as the call's `data` side names it."""
+
+    key: KeyPairs
+    time_period: str
+    left_value: float
+    right_value: float
+    value: float
+
+
+class PairedFacts(_Facts):
+    """A `compare` or `sum_of` paired member by member with `on`. `value` is right
+    minus left for a `compare` and left plus right for a `sum_of`. Each member a side
+    holds and the other lacks is under that side's own column names; every other
+    key is under the names of the `data_side`.
+
+    `cells` holds the cells a digest shows, the largest by magnitude (`capped`),
+    chosen from the summary's JSON before any is read into a model. `cell_count`
+    counts every cell, and `member_count` every paired member, those sharing no
+    period included. `left_entities` and `right_entities` are the entity columns
+    each side was narrowed to, as `CompareFacts` states them.
+
+    dfo-apis refuses a pairing in which no member shares a period
+    (`ComparisonPeriodsDisjointError`), so a result holds at least one cell and
+    one period on each side and in common. One that holds none, or states
+    `cells` as anything but a list of keyed cells, does not parse.
+    """
+
+    stat_var: str
+    data_side: Literal["left", "right"]
+    left_stat_vars: tuple[str, ...]
+    right_stat_vars: tuple[str, ...]
+    left_entities: dict[str, str]
+    right_entities: dict[str, str]
+    unit: Unit = None
+    left_resolved_unit: Unit = None
+    right_resolved_unit: Unit = None
+    warnings: tuple[str, ...] = ()
+    left_periods: tuple[str, ...] = Field(min_length=1)
+    right_periods: tuple[str, ...] = Field(min_length=1)
+    intersected_periods: tuple[str, ...] = Field(min_length=1)
+    left_coverage_fraction: float
+    right_coverage_fraction: float
+    cells: tuple[PairedCell, ...] = Field(min_length=1)
+    cell_count: int = Field(ge=0)
+    member_count: int = Field(ge=0)
+    left_unmatched_keys: tuple[KeyPairs, ...] = ()
+    right_unmatched_keys: tuple[KeyPairs, ...] = ()
+    keys_without_shared_period: tuple[KeyPairs, ...] = ()
+    left_only_periods: tuple[KeyPeriods, ...] = ()
+    right_only_periods: tuple[KeyPeriods, ...] = ()
+
+    @model_validator(mode="before")
+    @classmethod
+    def _shown_cells(cls, data: object) -> object:
+        if not isinstance(data, Mapping):
+            return data
+        cells = data.get("cells")
+        keys = [
+            repr(cell.get("key"))
+            for cell in (cells if isinstance(cells, list) else ())
+            if isinstance(cell, Mapping) and "key" in cell
+        ]
+        if not isinstance(cells, list) or len(keys) != len(cells):
+            raise ValueError("a paired result states its cells as a list of keyed cells")
+        # Every paired member: those with a cell, and those sharing no period.
+        members = set(keys)
+        unshared = data.get("keys_without_shared_period")
+        unshared_count = len(unshared) if isinstance(unshared, list) else 0
+        data = {**data, "member_count": len(members) + unshared_count}
+        return _shown(
+            data, entries="cells", count="cell_count", magnitude=lambda cell: abs(cell["value"])
+        )
+
+
 class PeriodShare(_Facts):
     time_period: str
     numerator_value: float
@@ -384,6 +460,7 @@ type ResultFacts = (
     | RankFacts
     | CompareFacts
     | SumOfFacts
+    | PairedFacts
     | ShareOfFacts
     | QuotientOfFacts
     | JoinFacts
@@ -453,6 +530,23 @@ _CALL_BY_VERB: Mapping[str, type[_Call]] = {
     )
     for verb, facts in FACTS_BY_VERB.items()
 }
+
+
+class PairedParameters(_Facts):
+    """The canonical `on` of a paired call: each `data`-side column to the other
+    side's column holding the same entities."""
+
+    on: dict[str, str] = Field(min_length=1)
+
+
+# The verbs whose result is `PairedFacts` when their parameters set `on`.
+_PAIRED_VERBS = frozenset({"compare", "sum_of"})
+_PAIRED_CALL = create_model(
+    "PairedFactsCall",
+    __base__=_Call,
+    result=(PairedFacts, ...),
+    parameters=(PairedParameters, ...),
+)
 
 
 class ResolvedPeriod(BaseModel):
@@ -539,8 +633,10 @@ class VerbSummary(BaseModel):
         verb = str(summary.get("verb"))
         if verb not in _CALL_BY_VERB:
             raise KeyError(verb)
-        call = _CALL_BY_VERB[verb].model_validate(
-            {"result": summary.get("result"), "parameters": summary.get("parameters", {})}
+        parameters = summary.get("parameters", {})
+        paired = verb in _PAIRED_VERBS and isinstance(parameters, Mapping) and parameters.get("on")
+        call = (_PAIRED_CALL if paired else _CALL_BY_VERB[verb]).model_validate(
+            {"result": summary.get("result"), "parameters": parameters}
         )
         return cls.model_validate({**summary, "result": call.result})
 

@@ -17,7 +17,9 @@ answer, or the `ToolRefusal` its reply maps to:
 - A problem document keeps the runner's `code`, `detail`, `fix` and
   `retry_mode`, a code this service defines no factory for included, except that
   `place_levels_mixed` is written again from its `fix`
-  (`ToolRefusal.place_levels_mixed`), so its message names this service's calls. Under
+  (`ToolRefusal.place_levels_mixed`), and `compare_no_key_matched` and
+  `sum_of_no_key_matched` from theirs (`ToolRefusal.paired_no_key_matched`), so
+  each message names this service's calls and their `on` direction. Under
   `rolling: "tree"`, a derived input with no stored recipe (`recipe_not_found`)
   is `rolling_reanchor_unavailable`, since it cannot be computed again under the
   tree's latest year. A root the
@@ -182,6 +184,10 @@ _RECIPE_MISSING_CODE = "recipe_not_found"
 # What dfo-apis answers when it cannot serve a Spec root. These refusals carry no `fix`.
 _SPEC_ROOT_CODES = _ROOT_CODES | {"spec_not_found"}
 _OVER_CEILING_CODE = "over_ceiling"
+# The refusals of a paired `compare` or `sum_of`, written again in the tools' terms.
+_PAIRED_NO_KEY_CODES = frozenset(
+    {ToolErrorCode.COMPARE_NO_KEY_MATCHED, ToolErrorCode.SUM_OF_NO_KEY_MATCHED}
+)
 _RESPONSE_INVALID = "response_invalid"
 
 # An answer's `stat_vars_summed`, one entry per dataset version read summed.
@@ -394,6 +400,8 @@ async def refusal_for(
     root: Pair = (str(fix.get("spec_id")), str(fix.get("content_version")))
     if code == ToolErrorCode.PLACE_LEVELS_MIXED and isinstance(fix.get("column"), str):
         refusal = _place_levels_mixed(fix)
+    elif code in _PAIRED_NO_KEY_CODES and response.status_code < 500:
+        refusal = ToolRefusal.paired_no_key_matched(code=ToolErrorCode(code), fix=fix)
     elif (
         tree_rolling
         and code == _RECIPE_MISSING_CODE

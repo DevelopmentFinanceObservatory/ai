@@ -135,8 +135,9 @@ def declared_dropped_key_counts(
     declared it left out of its result
     (`analysis_mcp.result.VerbResult.dropped_key_count` and
     `right_dropped_key_count`): the numerator keys a keyed `quotient_of` or
-    `share_of` found nothing to divide by, and the entities of each side of
-    a `join` that matched in no period.
+    `share_of` found nothing to divide by, the entities of each side of a
+    `join` that matched in no period, and the members of each side of a
+    `compare` or `sum_of` with `on` that found no partner or shared period.
 
     0 for a count the content does not carry, as `get_data`'s manifest
     carries neither, and for a member that is not a count, read the way

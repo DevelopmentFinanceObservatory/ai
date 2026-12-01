@@ -46,9 +46,9 @@ from __future__ import annotations
 
 import math
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from enum import StrEnum
-from typing import Annotated, Literal, NotRequired, Self, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, Self, TypedDict
 
 from common.materialisation import FrameRef
 from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
@@ -75,6 +75,7 @@ from dfo_frame_grammar.grammar import StatVarPart as StatVarPartCell
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Discriminator,
     Field,
@@ -645,6 +646,63 @@ class AggregateOpSpec(_OpSpecBase):
     allow_sparse_breakdowns: Annotated[bool, HASHED_WHEN_SET] = False
 
 
+_Column = Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)]
+
+
+class PairingInvalidError(ValueError):
+    """An `on` that pairs no columns member by member: a list naming a column
+    twice or holding something other than a column name, or a mapping pairing
+    two columns with one or holding something other than column names."""
+
+
+def _listed_columns(columns: Sequence[object]) -> dict[str, str]:
+    """A list `on` as a mapping: it names each column on both sides, so it is the
+    mapping of each column to itself, and both spellings hash alike."""
+    if not all(isinstance(column, str) for column in columns):
+        raise PairingInvalidError(f"on lists something other than a column name: {list(columns)}")
+    if len(set(columns)) != len(columns):
+        raise PairingInvalidError(f"on names a column twice: {list(columns)}")
+    return {column: column for column in columns if isinstance(column, str)}
+
+
+def _listed_pairing(value: object) -> object:
+    """`on` as a mapping where it has one reading: `None` (an `on` left null, as
+    one left out) is no pairing, and a list is read as a mapping (`_listed_columns`).
+    Anything else is returned as given, for the field's type and
+    `_one_other_column_each` to check."""
+    if value is None:
+        return {}
+    return _listed_columns(value) if isinstance(value, list | tuple) else value
+
+
+def _one_partner_each(on: Mapping[Any, Any]) -> dict[str, str]:
+    """`on` as a dict, refused when a key or value is not a column name or two
+    of its columns pair with one column."""
+    if not all(isinstance(column, str) for pair in on.items() for column in pair):
+        raise PairingInvalidError(f"on maps something other than column names: {dict(on)}")
+    partners = list(on.values())
+    if len(set(partners)) != len(partners):
+        raise PairingInvalidError(f"on pairs two columns with one column: {dict(on)}")
+    return dict(on)
+
+
+def pairing_mapping(on: object) -> dict[str, str]:
+    """A tool call's `on` as the mapping its op-spec holds: a list of columns
+    both sides name alike pairs each column with itself, and a mapping is kept
+    as given.
+
+    Raises:
+        PairingInvalidError: A list names a column twice or holds something
+            other than a column name, or a mapping pairs two columns with one
+            or holds something other than column names.
+    """
+    if isinstance(on, Mapping):
+        return _one_partner_each(on)
+    if not isinstance(on, list | tuple):
+        raise PairingInvalidError(f"on is neither a list of columns nor a mapping: {on!r}")
+    return _listed_columns(on)
+
+
 class _SlicePairOpSpec(_OpSpecBase):
     """The two-slice parameters `compare` and `sum_of` share.
 
@@ -660,6 +718,17 @@ class _SlicePairOpSpec(_OpSpecBase):
     `left_unit`/`right_unit` pin each side's unit independently, the same
     disambiguation-retry shape `AggregateOpSpec.unit` uses -- one side's
     heterogeneous unit refusal never blocks resolving the other.
+
+    `on` pairs the two sides member by member, as dfo-apis'
+    `dfo_analysis_engine.engine.paired` computes it. It maps each member column
+    of the call's `data` side to the column of its `other` side holding the
+    same entities, as `{"destination": "observationAbout"}`, or lists columns
+    both sides name alike, which it stores as each column mapped to itself.
+    `data` is `sum_of`'s `frame_ref` and `compare`'s `right_frame_ref` side, so
+    a call gives `data` plus or minus `other`. Two `data` columns paired with
+    one `other` column refuse, named by the left and right sides. An empty `on`
+    leaves each side one series and stays out of the hash preimage
+    (`HASHED_WHEN_SET`), so an empty `on` and no `on` field give the same hash.
     """
 
     right_frame_ref: FrameRef | None = None
@@ -673,6 +742,24 @@ class _SlicePairOpSpec(_OpSpecBase):
     ] = Field(default_factory=dict)
     left_unit: PinnedUnit | None = None
     right_unit: PinnedUnit | None = None
+    on: Annotated[
+        dict[_Column, _Column],
+        BeforeValidator(
+            _listed_pairing, json_schema_input_type=dict[_Column, _Column] | list[_Column]
+        ),
+        HASHED_WHEN_SET,
+    ] = Field(default_factory=dict)
+
+    @field_validator("on")
+    @classmethod
+    def _one_other_column_each(cls, on: dict[str, str]) -> dict[str, str]:
+        """Refuse two columns of `data` paired with one column of `other`, naming
+        each by its side: `data` is a `compare`'s right side and a `sum_of`'s left."""
+        paired = list(on.values())
+        if len(set(paired)) != len(paired):
+            data, other = ("right", "left") if issubclass(cls, CompareOpSpec) else ("left", "right")
+            raise ValueError(f"on pairs two {data}-side columns with one {other}-side column")
+        return on
 
 
 class CompareOpSpec(_SlicePairOpSpec):
@@ -1081,3 +1168,54 @@ OpSpec = Annotated[
 # unrecognised `verb` (outside the closed `Literal` set on every branch) the
 # same way it refuses any other schema violation.
 OpSpecAdapter: TypeAdapter[OpSpec] = TypeAdapter(OpSpec)
+
+
+def compare_on(tool_on: Mapping[str, str]) -> dict[str, str]:
+    """A `compare` tool call's `on`, each left-side column to its right-side partner,
+    as `CompareOpSpec.on` holds it: each right-side (`data`) column to its left-side
+    partner. `compare_tool_on` is its inverse.
+
+    Raises:
+        PairingInvalidError: `tool_on` pairs two left-side columns with one
+            right-side column, which a turned mapping cannot hold.
+    """
+    return {right: left for left, right in _one_partner_each(tool_on).items()}
+
+
+def compare_tool_on(on: Mapping[str, str]) -> dict[str, str]:
+    """`CompareOpSpec.on` as the `compare` tool takes it, left side first: the
+    inverse of `compare_on`.
+
+    Raises:
+        PairingInvalidError: `on` pairs two right-side columns with one
+            left-side column, which a turned mapping cannot hold.
+    """
+    return {left: right for right, left in _one_partner_each(on).items()}
+
+
+def compare_op_spec(arguments: Mapping[str, Any]) -> CompareOpSpec | SumOfOpSpec:
+    """The op-spec a `compare` tool call's `arguments` state: `compare`'s, or
+    `sum_of`'s under `operation="sum"`.
+
+    The tool's `on` runs from the left side to the right under either operation,
+    as `sum_of`'s does, so the sum is validated first and a bad `on` refuses as the
+    tool's sides name it. A difference takes that `on` turned (`compare_on`).
+
+    Raises:
+        pydantic.ValidationError: `arguments` state no valid op-spec.
+    """
+    fields = {name: value for name, value in arguments.items() if name not in ("verb", "operation")}
+    summed = SumOfOpSpec.model_validate(fields)
+    if arguments.get("operation", "difference") == "sum":
+        return summed
+    return CompareOpSpec.model_validate({**fields, "on": compare_on(summed.on)})
+
+
+def tool_arguments(verb: str, parameters: Mapping[str, Any]) -> dict[str, Any]:
+    """A stored op-spec's `parameters` as the arguments `verb`'s tool takes: a
+    `compare`'s `on` turned back to the tool's direction (`compare_tool_on`), every
+    other parameter as stored. A stored `sum_of` came from either tool's sum and
+    replays through the `sum_of` tool, whose `on` is its op-spec's."""
+    if verb == Verb.COMPARE and (on := parameters.get("on")):
+        return {**parameters, "on": compare_tool_on(on)}
+    return dict(parameters)
