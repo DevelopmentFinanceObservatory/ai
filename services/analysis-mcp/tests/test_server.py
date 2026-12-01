@@ -37,7 +37,6 @@ from common import next_moves
 from common import refusal as refusal_module
 from common.declaration import declared_tool
 from common.materialisation import InMemoryMaterialisationStore, get_store, set_store
-from common.next_moves import GOAL_DESCRIPTION
 from fastmcp import Client, FastMCP
 from fastmcp.tools import Tool
 
@@ -457,14 +456,9 @@ async def test_every_registered_tool_keeps_its_in_process_twins_schema_and_descr
     rebuilding = set()
     for name, tool in registered.items():
         schema = copy.deepcopy(tool.input_schema)
-        # Each verb adds the one argument its runner request reads (`verbs._on_runner`),
-        # and the `goal` that orders its `Next:` line.
+        # Each verb adds the one argument its runner request reads (`verbs._on_runner`).
         if name != "resolve_anchor":
             assert schema["properties"].pop(FOLLOWS_TREE)["type"] == "boolean", name
-            goal = schema["properties"].pop("goal")
-            assert goal["description"] == GOAL_DESCRIPTION, name
-            assert "maxLength" not in goal, name
-            assert "goal" not in schema.get("required", ()), name
         if schema["properties"].pop("place_level", None) is not None:
             leveled.add(name)
         if schema["properties"].pop("rebuild_lost_frames", None) is not None:

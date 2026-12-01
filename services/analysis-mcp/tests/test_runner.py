@@ -9,7 +9,7 @@ import functools
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -24,13 +24,10 @@ from analysis_mcp.runner_client import (
     run_tree,
     runner_holder,
 )
-from analysis_mcp.server import PUBLIC_SHAPES, mcp
 from analysis_mcp.summary import LIST_CAP, VerbSummary
 from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
-from common import next_moves
-from common.breakdown_labels import NO_LABELS, NODES_READ_TIMEOUT_S, CellLabels
+from common.breakdown_labels import NODES_READ_TIMEOUT_S
 from common.call_limit import CallDeadline, use_call_deadline
-from common.logging import JSON_FIELDS
 from common.materialisation import (
     DEFAULT_MINT_OPTIONS,
     AnchorRecord,
@@ -42,13 +39,21 @@ from common.materialisation import (
     rendering,
     set_store,
 )
-from common.next_moves import NEXT_LINE_PREFIX, JevSettings, jev_settings
-from common.public_shape import PublicShape, set_public_schemas
+from common.move_facts import MoveFacts
+from common.next_moves import (
+    MOVES_META_KEY,
+    NEXT_LINE_PREFIX,
+    frame_moves,
+    jev_settings,
+    start_next_line,
+)
 from common.refusal import SERVICE_FAILURE
 from dfo_analysis_engine.calls import CarriedFacts, admit, build_op_spec, call_verb
 from dfo_client_contract.analysis_summary import BOUNDED_MEMBER, bound_summary
 from dfo_frame_grammar import Frame
 from fastmcp.server.http import set_http_request
+from fastmcp.tools import ToolResult
+from mcp.types import TextContent
 from paired_frames import (
     AID,
     GDP,
@@ -156,20 +161,25 @@ def _problem(status: int, code: str, *, fix: object = None, **extra: object) -> 
     return httpx2.Response(status, json=body)
 
 
-@pytest.fixture(autouse=True)
-async def _public_schemas() -> AsyncIterator[None]:
-    """Each verb's input schema recorded as the harness records the combined list's
-    (`harness.combined_mcp.lists_public_schemas`): the schema the verb declares, under its
-    `PUBLIC_SHAPES` entry."""
-    tools = await mcp.list_tools(run_middleware=False)
-    set_public_schemas(
-        {
-            tool.name: PUBLIC_SHAPES.get(tool.name, PublicShape()).parameters(tool.parameters)
-            for tool in tools
-        }
+async def _served(result: ToolResult, *, goal: str | None = None) -> ToolResult:
+    """`result` with the `Next:` line of the moves its `_meta` carries appended to its
+    digest, each move under the verb that names it. The `/mcp` parent offers the same
+    moves as `run_steps` operations (`harness.public_mcp.next_projection`)."""
+    [first, *rest] = result.content
+    assert isinstance(first, TextContent)
+    carried = frame_moves(result.meta)
+    if carried is None:
+        return result
+    pending = await start_next_line(carried.offered(), goal=goal, body=first.text, tool="t")
+    line = await pending.line()
+    if line is None:
+        return result
+    return ToolResult(
+        content=[TextContent(type="text", text=f"{first.text}\n\n{line}"), *rest],
+        structured_content=result.structured_content,
+        meta=result.meta,
+        is_error=result.is_error,
     )
-    yield
-    set_public_schemas(None)
 
 
 @pytest.fixture
@@ -670,7 +680,7 @@ async def test_a_ready_answer_replies_with_its_summarys_verb_result_and_digest(
 ) -> None:
     body = _recorded_ready()
     _install(httpx2.Response(200, json=body))
-    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+    result = await _served(await verbs.aggregate(frame_ref=_FRAME, aggregation="sum"))
 
     summary = VerbSummary.parse(body["summary"])
     assert result.is_error is False
@@ -681,45 +691,26 @@ async def test_a_ready_answer_replies_with_its_summarys_verb_result_and_digest(
     assert f"spec_id={summary.spec_id}, content_version={summary.content_version}" in text
 
 
-@pytest.mark.parametrize("goal", ["", "   ", "\n\t "], ids=["empty", "spaces", "whitespace"])
-async def test_a_blank_goal_gives_the_same_reply_as_none(
-    store: InMemoryMaterialisationStore, goal: str
-) -> None:
-    _install(httpx2.Response(200, json=_recorded_ready()))
-    without = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
-    blank = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum", goal=goal)
-
-    assert blank.is_error is False
-    assert blank.content[0].text == without.content[0].text
-    assert blank.structured_content == without.structured_content
-
-
-@pytest.mark.parametrize(
-    ("module", "name"),
-    [(tool_pipeline, "output_shape"), (next_moves, "jev_settings")],
-    ids=["facts", "jev-settings"],
-)
-async def test_a_failure_building_the_next_line_leaves_the_reply_and_logs_one_warning(
+async def test_a_failure_building_the_moves_leaves_the_reply_and_logs_one_warning(
     store: InMemoryMaterialisationStore,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
-    module: object,
-    name: str,
 ) -> None:
     _install(httpx2.Response(200, json=_recorded_ready()))
-    with_line = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+    with_moves = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
 
     def broken(*_: object) -> None:
-        raise ValueError(name)
+        raise ValueError("facts")
 
-    monkeypatch.setattr(module, name, broken)
+    monkeypatch.setattr(tool_pipeline, "output_shape", broken)
     with caplog.at_level(logging.WARNING, logger=tool_pipeline.logger.name):
         result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
 
     assert result.is_error is False
-    assert NEXT_LINE_PREFIX not in result.content[0].text
-    assert with_line.content[0].text.startswith(result.content[0].text)
-    assert result.structured_content == with_line.structured_content
+    assert MOVES_META_KEY in (with_moves.meta or {})
+    assert MOVES_META_KEY not in (result.meta or {})
+    assert result.content == with_moves.content
+    assert result.structured_content == with_moves.structured_content
     assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1
 
 
@@ -745,122 +736,6 @@ async def test_the_runner_clients_reply_carries_the_stated_complete_period(
     [summary] = seen
     assert summary.move_facts is not None
     assert summary.move_facts.periods.complete_through == "2022"
-
-
-async def test_the_next_line_waits_within_the_calls_deadline(
-    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _install(httpx2.Response(200, json=_recorded_ready()))
-    deadline = CallDeadline.after(42.0)
-    seen: list[CallDeadline | None] = []
-    ranked = tool_pipeline.start_next_line
-
-    async def recording(*args: Any, deadline: CallDeadline | None, **kwargs: Any) -> Any:
-        seen.append(deadline)
-        return await ranked(*args, deadline=deadline, **kwargs)
-
-    monkeypatch.setattr(tool_pipeline, "start_next_line", recording)
-    with use_call_deadline(deadline):
-        await verbs.aggregate(frame_ref=_FRAME, aggregation="sum", goal="total aid")
-
-    assert seen == [deadline]
-
-
-async def test_jev_ranks_a_verbs_line_while_its_cell_labels_are_read(
-    store: InMemoryMaterialisationStore,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Jev's answer and the label read each take 0.3 s, longer together than the 0.4 s
-    wait, and the line still takes Jev's order: the exchange starts before the read."""
-    _install(httpx2.Response(200, json=_recorded_ready()))
-    reading = asyncio.Event()
-    asked_while_reading: list[bool] = []
-
-    async def labels(*args: Any, **kwargs: Any) -> Any:
-        reading.set()
-        await asyncio.sleep(0.3)
-        reading.clear()
-        return NO_LABELS
-
-    async def jev(request: httpx2.Request) -> httpx2.Response:
-        await asyncio.sleep(0)
-        asked_while_reading.append(reading.is_set())
-        await asyncio.sleep(0.3)
-        questions = json.loads(request.content)["questions"]
-        return httpx2.Response(200, json={"answers": {v: {"noul": 0.5} for v in questions}})
-
-    jev_client = httpx2.AsyncClient(transport=httpx2.MockTransport(jev))
-
-    async def shared() -> httpx2.AsyncClient:
-        return jev_client
-
-    monkeypatch.setattr(next_moves, "_shared_client", shared)
-    monkeypatch.setattr(next_moves, "jev_settings", lambda: JevSettings(dfo_jev_api_key="k"))
-    monkeypatch.setattr(tool_pipeline, "label_cells", labels)
-    with caplog.at_level(logging.INFO, logger=next_moves.logger.name):
-        result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum", goal="total aid")
-
-    assert result.is_error is False
-    [record] = [r for r in caplog.records if r.getMessage() == next_moves.NEXT_LINE_LOG]
-    assert asked_while_reading == [True]
-    assert getattr(record, JSON_FIELDS)["tier"] == 2
-
-
-@pytest.mark.parametrize("ends", ["render-raises", "cancelled-during-the-jev-wait"])
-async def test_a_call_that_ends_early_cancels_the_pending_line_and_logs_it(
-    ends: str,
-    store: InMemoryMaterialisationStore,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The exchange starts before the label read and the render, so a render that
-    raises, or a cancellation while the line waits for Jev, leaves a Jev exchange
-    holding an in-flight slot unless the line ends."""
-    _install(httpx2.Response(200, json=_recorded_ready()))
-    asked = asyncio.Event()
-
-    async def jev(request: httpx2.Request) -> httpx2.Response:
-        asked.set()
-        await asyncio.sleep(30)
-        raise AssertionError("the exchange is cancelled before it answers")
-
-    jev_client = httpx2.AsyncClient(transport=httpx2.MockTransport(jev))
-
-    async def shared() -> httpx2.AsyncClient:
-        return jev_client
-
-    async def labels(*args: Any, **kwargs: Any) -> Any:
-        if ends == "render-raises":
-            return CellLabels({("stat_var_sector", "sector/x"): "Sector"})
-        return NO_LABELS
-
-    def unrenderable(*args: Any, **kwargs: Any) -> str:
-        raise ValueError("render")
-
-    monkeypatch.setattr(next_moves, "_shared_client", shared)
-    monkeypatch.setattr(next_moves, "jev_settings", lambda: JevSettings(dfo_jev_api_key="k"))
-    monkeypatch.setattr(tool_pipeline, "label_cells", labels)
-    if ends == "render-raises":
-        monkeypatch.setattr(tool_pipeline, "render_summary_digest", unrenderable)
-    with caplog.at_level(logging.INFO, logger=next_moves.logger.name):
-        call = asyncio.ensure_future(
-            verbs.aggregate(frame_ref=_FRAME, aggregation="sum", goal="total aid")
-        )
-        if ends == "render-raises":
-            with pytest.raises(ValueError, match="render"):
-                await call
-        else:
-            await asyncio.wait_for(asked.wait(), timeout=5)
-            await asyncio.sleep(0.05)
-            call.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await call
-        await asyncio.sleep(0.01)
-
-    [record] = [r for r in caplog.records if r.getMessage() == next_moves.NEXT_LINE_LOG]
-    assert getattr(record, JSON_FIELDS)["fallback"] == "abandoned"
-    assert not next_moves._exchanges
 
 
 # A per-period rank dfo-apis computed, 26 donors in each of 2019 to 2021: a full summary
@@ -995,7 +870,7 @@ async def test_each_summary_shape_renders_its_digest_and_ends_in_its_next_line(
         )
     )
 
-    result = await call()
+    result = await _served(await call())
 
     assert result.is_error is False
     text = result.content[0].text
@@ -1024,13 +899,12 @@ async def test_a_full_and_a_stamped_summary_give_one_reply(
     assert full.structured_content == stamped.structured_content
 
 
-async def test_a_stated_call_that_fails_its_public_schema_is_named(
+async def test_the_moves_meta_carries_the_facts_the_summary_states(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    # The engine's growth over the paired result, stated without its `window_end`.
+    """The result's moves carry the move facts the summary states, so a later op in the
+    same process reads them without asking dfo-apis."""
     facts = _donor_compare_facts()
-    [growth] = [call for call in facts["calls"] if call["verb"] == "growth"]
-    del growth["arguments"]["window_end"]
     summary = recorded_summary("compare", members=2)
     _install(
         httpx2.Response(
@@ -1040,9 +914,9 @@ async def test_a_stated_call_that_fails_its_public_schema_is_named(
 
     result = await _paired_call()
 
-    assert result.is_error is False, result.content
-    line = result.content[0].text.rpartition("\n\n")[2]
-    assert line == "Next: aggregate, compare, growth, filter, write_component"
+    carried = frame_moves(result.meta)
+    assert carried is not None
+    assert carried.facts == MoveFacts.model_validate(facts)
 
 
 async def test_the_statvars_a_summed_read_added_up_reach_the_result_and_the_digest(
@@ -1053,7 +927,7 @@ async def test_the_statvars_a_summed_read_added_up_reach_the_result_and_the_dige
         httpx2.Response(200, json={**_recorded_ready("aggregate"), "stat_vars_summed": summed})
     )
 
-    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+    result = await _served(await verbs.aggregate(frame_ref=_FRAME, aggregation="sum"))
 
     assert result.is_error is False, result.content
     assert result.structured_content is not None
@@ -3331,44 +3205,6 @@ async def test_a_merged_form_heads_its_digest_with_the_tool_its_caller_can_see(
 
     assert result.is_error is False, _text(result)
     assert _text(result).startswith(heading)
-
-
-@pytest.mark.parametrize(
-    ("tool", "verb", "logged"),
-    [
-        (functools.partial(verbs.compare, operation="sum"), "sum_of", "compare"),
-        (verbs.sum_of, "sum_of", "sum_of"),
-        (functools.partial(verbs.share_of, operation="quotient"), "quotient_of", "share_of"),
-        (verbs.quotient_of, "quotient_of", "quotient_of"),
-        (verbs.filter_verb, "filter", "filter"),
-    ],
-    ids=["compare-sum", "sum_of", "share_of-quotient", "quotient_of", "filter"],
-)
-async def test_the_next_line_names_the_tool_the_call_was_made_under(
-    store: InMemoryMaterialisationStore,
-    monkeypatch: pytest.MonkeyPatch,
-    tool: Callable[..., Any],
-    verb: str,
-    logged: str,
-) -> None:
-    _install(httpx2.Response(200, json=_recorded_ready(verb)))
-    named: list[str] = []
-    ranked = tool_pipeline.start_next_line
-
-    async def recording(*args: Any, tool: str, **kwargs: Any) -> Any:
-        named.append(tool)
-        return await ranked(*args, tool=tool, **kwargs)
-
-    monkeypatch.setattr(tool_pipeline, "start_next_line", recording)
-    arguments = {
-        "sum_of": {"frame_ref": _FRAME, "right_frame_ref": _DERIVED},
-        "quotient_of": {"frame_ref": _FRAME, "denominator_frame_ref": _DERIVED},
-        "filter": {"frame_ref": _FRAME, "predicates": []},
-    }[verb]
-    result = await tool(**arguments)
-
-    assert result.is_error is False, _text(result)
-    assert named == [logged]
 
 
 _CONVERTED = {"base": "dcid:USDollar", "price_basis": "constant", "base_year": 2022}

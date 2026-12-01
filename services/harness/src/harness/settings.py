@@ -178,10 +178,11 @@ class Settings(BaseServiceSettings):
 
     `combined_mcp_requests_per_s` and `combined_mcp_burst` bound what outside
     clients can ask of the combined server at `/mcp/` (`harness.combined_mcp`).
-    They size one token bucket per instance, refilled at `combined_mcp_requests_per_s`
-    and holding at most `combined_mcp_burst`, that every tool call to `/mcp/`
-    draws on. Initialize, `tools/list`, resource reads and pings do not draw
-    on it. It is one bucket for every caller, a service-wide ceiling on spend.
+    They size one token bucket per instance, refilled at
+    `combined_mcp_requests_per_s` and holding at most `combined_mcp_burst`, that
+    every tool call to `/mcp/` draws its tokens from
+    (`harness.public_parent.AdmissionCost`). Initialize, `tools/list`, resource
+    reads and pings do not draw on it. It is one bucket for every caller, a service-wide ceiling on spend.
     A holder of `MCP_API_TOKEN` can name any caller, so a bucket per caller
     would let one client pass the limit by changing a header. Every caller
     therefore shares, and can exhaust, one limit. A tool call over it refuses `rate_limited`. `search` spends a Gemini

@@ -1,4 +1,4 @@
-"""The move facts dfo-apis states over a frame, as far as the `Next:` line reads them.
+"""The move facts dfo-apis states over a frame, as far as dfo-ai reads them.
 
 dfo-apis states `move_facts` (`dfo_analysis_engine.engine.move_facts.MoveFacts`) on a
 mint manifest and on an analysis verb summary. Version 2 (`MOVE_FACTS_VERSION`) states
@@ -8,12 +8,13 @@ Every stated call's window ends at `periods.complete_through`, and the engine st
 when that is no calendar year. The other facts describe the frame's measure, periods and
 roles, with the refusal code of each `aggregate` sum (`sum_all`, `MoveRole.sum_over`).
 `common.next_moves.valid_moves` copies the stated calls and names the other verbs from
-the rest.
+the rest. On `/mcp`, `harness.public_mcp.stated` reads them for the `run_steps` macros
+(`harness.public_mcp.macros`) and `chart` (`harness.public_mcp.chart`).
 
-The facts only feed that line, so a value outside the contract reads as unknown with one
-warning (`LineOnly`), and the call answers as it would without it. A refusal code outside
-the contract reads as `UNREAD_CODE`, so the sum it guards reads as refused, and a `calls`
-entry outside the contract is dropped on its own. Facts that state no `version` are the
+A value outside the contract reads as unknown with one warning (`LineOnly`), as if
+dfo-apis had not stated it. A refusal code outside the contract reads as `UNREAD_CODE`,
+so the sum it guards reads as refused, and a `calls` entry outside the contract is
+dropped on its own. Facts that state no `version` are the
 earlier form and state no calls.
 
 Facts of a frame past the engine's cell cap, or whose checks passed their time budget,
@@ -64,11 +65,10 @@ def _line_only(absent: object) -> WrapValidator:
     return WrapValidator(read)
 
 
-# A field that only feeds the `Next:` line. The line is advice on a call that already
-# answered, so a malformed value leaves the line without it and the call answers as it
-# did before the field was read.
+# A fact read as unknown when malformed, so the call answers as it would had dfo-apis not
+# stated it.
 LineOnly = _line_only(None)
-# A refusal code that only feeds the line: a malformed one reads as `UNREAD_CODE`.
+# A refusal code read as `UNREAD_CODE` when malformed.
 _LineOnlyCode = _line_only(UNREAD_CODE)
 
 

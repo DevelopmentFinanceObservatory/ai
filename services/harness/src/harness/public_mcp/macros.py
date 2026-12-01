@@ -1,0 +1,409 @@
+"""The four `run_steps` macros, each a handler that runs analysis verbs in order.
+
+A macro is a named way to select one call the engine stated over its frame and that
+runs. It reads the move facts dfo-apis states over the frame
+(`common.move_facts.MoveFacts`) through a `FactsOf` such as `stated_facts`, which takes
+an earlier step's facts from its result and any other frame's from dfo-apis, lists the
+calls they state (`harness.public_mcp.stated.menu`) and selects one with the model's words
+(`harness.public_mcp.stated.choose`). `top_n`, `change_over` and `total_by` are each a pure
+expansion (`expand`), which returns the whole call or the refusal, and a runner, which
+sends that call or raises the refusal before any call. Facts that cannot be read refuse
+`facts_unavailable`, naming the verb to call directly. Only `share_of_total` runs tools
+first, to find the frame that divides.
+
+- `top_n` runs the stated `rank` over its `by` side, with `limit` set to `n`. A window
+  the model names narrows the stated one, and `place_level` keeps one level of place.
+- `change_over` runs the stated `growth` over its `by` side, or the first stated growth
+  when no side is named, of the model's `change` when named. A window the model names
+  narrows the stated one. A root of several StatVars is read summed by dfo-apis before
+  the growth (its summed read), so the macro sends no sum of its own.
+- `total_by` runs the `aggregate` sum the facts state runs, grouped by at most one side
+  and the period, with `place_level` when named. `time_period` among its `by` words
+  names the period, which every sum already groups by.
+- `share_of_total` runs one `share_of` of the part over its side's whole, one share per
+  period, which sums each side across every role as `sum_all` states. The part is
+  pooled over `frame_ref`, so that frame's facts state whether its sum runs. An
+  explicit `whole_frame_ref` is the whole, and its own facts state whether its sum
+  runs too. Otherwise the macro reads the frame's dimensions (`describe_frame`): when
+  its side marks a whole total (`{side}_party_kind` `total` and `{side}_party_whole`
+  `true`), a `filter` keeps those rows; one whole total is the denominator frame,
+  whose facts are read beside the part's, and several refuse `whole_ambiguous`,
+  listing them. With none, the whole is the sum of the side's parties and residuals,
+  group totals left out, as `share_of` sums a side, and the frame's own facts are
+  read. The digest's last line names the divisor.
+
+Each result's `expansion` names the tools the macro ran, in order. A refusal of a call
+in the expansion is the macro's own (`harness.public_mcp.ops.public_refusal`): the
+called tool's code, retry mode and the data its row names, a message naming the macro,
+and `fix.verb`, the verb to call directly for the call the macro states (`share_of` for
+`share_of_total`). The macro's own refusals, before any call, name that verb the same
+way where the facts leave the choice to it (`harness.public_mcp.stated`). Its
+`expansion` keeps every tool run up to and including the one that refused.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+from common.call_limit import current_call_deadline
+from common.materialisation.holder import frame_mint_record
+from common.move_facts import MoveFacts
+from common.refusal import RetryMode
+from data_mcp import client_holder
+from data_mcp.errors import UpstreamError
+from mcp.types import ContentBlock, TextContent
+from pydantic import ValidationError
+
+from harness.public_mcp.catalogue import TopN
+from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, public_refusal, refused_op
+from harness.public_mcp.stated import (
+    PickedCall,
+    PickRefusal,
+    Verb,
+    choose,
+    facts_unavailable,
+    menu,
+    resolve,
+)
+from harness.public_mcp.steps import FactsOf, step_facts
+
+logger = logging.getLogger(__name__)
+
+# dfo-apis' snapshot of one dataset version, which states the move facts of each file
+# it lists and, when they agree, of the version.
+SNAPSHOT_ROUTE = "/api/datasets/{id}/{content_version}"
+# dfo-apis' manifest of one derived frame, which states the move facts the analysis
+# answer that computed it stated, `null` when none did.
+DERIVED_ROUTE = "/api/datasets/derived/{ops_id}/{ocv}"
+
+
+async def stated_facts(frame: Mapping[str, str]) -> MoveFacts | None:
+    """The move facts over the frame `frame` names, from one source per kind of frame:
+
+    - a frame an earlier step of the plan produced: the facts that step's result
+      carried (`harness.public_mcp.steps.step_facts`), `None` when it carried none, with no
+      call;
+    - an `ops_` frame: the `move_facts` of its derived manifest (`DERIVED_ROUTE`), which
+      the newest stored analysis answer naming the pair stated;
+    - a `spec_` frame: the `move_facts` of the snapshot `artifacts[]` entry
+      (`SNAPSHOT_ROUTE`) whose `artifact_digest` is the one its mint record names
+      (`common.materialisation.frame_mint_record`), read at the dataset version the
+      record names. A frame `get_data` fetched is held under a pair dfo-apis never
+      stored, so its record names the version and the file.
+
+    `None` for any other frame, for a `spec_` frame with no mint record or whose record
+    names no file, which reads no snapshot, for a file the snapshot does not list or
+    lists with no facts, and for a manifest that cannot be read or states facts outside
+    the contract. The version's own `move_facts` are never read: they are another
+    file's facts whenever the files disagree. A record naming no file is a canonical
+    frame's, which a public `get_data` does not return, since it always names a
+    rendering."""
+    if (held := step_facts(frame)) is not None:
+        return held.facts
+    spec_id, content_version = frame["spec_id"], frame["content_version"]
+    if spec_id.startswith("ops_"):
+        payload = await _manifest(
+            f"/api/datasets/derived/{spec_id}/{content_version}", route=DERIVED_ROUTE
+        )
+        return _facts(_member(payload, "move_facts"), pair=(spec_id, content_version))
+    if not spec_id.startswith("spec_"):
+        return None
+    record = await frame_mint_record(spec_id, content_version, logger=logger)
+    if record is None or record.artifact_digest is None:
+        return None
+    spec_id, content_version = record.dataset.spec_id, record.dataset.content_version
+    payload = await _manifest(f"/api/datasets/{spec_id}/{content_version}", route=SNAPSHOT_ROUTE)
+    return _facts(_file_facts(payload, record.artifact_digest), pair=(spec_id, content_version))
+
+
+async def _manifest(path: str, *, route: str) -> Mapping[str, Any] | None:
+    """The JSON object dfo-apis answers `path` with, `None` with one warning when it
+    cannot be read."""
+    try:
+        response = await client_holder.get_client().request(
+            "GET", path, route=route, deadline=current_call_deadline()
+        )
+        payload = response.json()
+    except (UpstreamError, ValueError) as exc:
+        logger.warning("move facts at %s unread: %s", path, exc)
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _member(payload: Mapping[str, Any] | None, key: str) -> Any:
+    return None if payload is None else payload.get(key)
+
+
+def _file_facts(payload: Mapping[str, Any] | None, digest: str) -> Any:
+    """The `move_facts` the snapshot's `artifacts[]` entry of the file `digest` names
+    states, `None` when no entry names it or it states none."""
+    for entry in _member(payload, "artifacts") or ():
+        if isinstance(entry, dict) and entry.get("artifact_digest") == digest:
+            return entry.get("move_facts")
+    return None
+
+
+def _facts(stated: Any, *, pair: tuple[str, str]) -> MoveFacts | None:
+    """`stated` as `MoveFacts`, `None` for none or, with one warning, for facts outside
+    the contract."""
+    if stated is None:
+        return None
+    try:
+        return MoveFacts.model_validate(stated)
+    except ValidationError:
+        logger.warning("move facts of %s/%s outside the contract", *pair)
+        return None
+
+
+def macro_handlers(*, facts_of: FactsOf) -> dict[str, OpHandler]:
+    """The handler of each macro, reading each frame's move facts through `facts_of`."""
+
+    def bound(macro: Any) -> OpHandler:
+        op = macro.__name__
+
+        async def handler(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+            try:
+                return await macro(arguments, _Expansion(op, executor), facts_of)
+            except _RefusedError as refused:
+                result = refused.result
+            if result.child is None:
+                return result
+            converted = public_refusal(result, name=op)
+            envelope = converted.refusal or {}
+            fix = {**envelope.get("fix", {}), "verb": _DIRECT[op]}
+            return replace(converted, refusal={**envelope, "fix": fix})
+
+        return handler
+
+    return {
+        macro.__name__: bound(macro) for macro in (top_n, change_over, total_by, share_of_total)
+    }
+
+
+# ----------------------------------------------------------------------------
+# The expansion
+
+
+class _RefusedError(Exception):
+    """A macro stops: `result` is its refusal."""
+
+    def __init__(self, result: OpResult) -> None:
+        self.result = result
+
+
+@dataclass
+class _Expansion:
+    """The verb calls one macro runs, in order, through `executor`."""
+
+    op: str
+    executor: OpExecutor
+    ran: list[str] = field(default_factory=list)
+
+    async def run(self, tool: str, arguments: dict[str, Any]) -> OpResult:
+        """`tool`'s result, or `_RefusedError` with its refusal, unconverted, when it
+        refuses."""
+        self.ran.append(tool)
+        result = await self.executor.call(tool, arguments)
+        if result.ok:
+            return result
+        raise _RefusedError(replace(result, expansion=tuple(self.ran)))
+
+    def refuse(self, code: str, message: str, fix: dict[str, Any]) -> _RefusedError:
+        """The macro's own refusal, before or between its calls."""
+        result = refused_op(
+            self.op,
+            code=code,
+            retry_mode=RetryMode.CORRECT_AND_RETRY,
+            message=f"{self.op}: {message}",
+            fix=fix,
+        )
+        return _RefusedError(replace(result, expansion=tuple(self.ran)))
+
+    def done(self, result: OpResult, *, divisor: str | None = None) -> OpResult:
+        """The macro's result: the last verb's, under the macro's name and expansion,
+        with `divisor` as the digest's last line."""
+        content: Sequence[ContentBlock] = result.content
+        if divisor is not None:
+            content = [*content, TextContent(type="text", text=f"Divisor: {divisor}")]
+        return replace(result, op=self.op, content=content, expansion=tuple(self.ran))
+
+
+def _refused(refusal: PickRefusal, exp: _Expansion) -> _RefusedError:
+    return exp.refuse(refusal.code, refusal.message, refusal.fix)
+
+
+# The analysis verb each expanded macro sends.
+_VERB: dict[str, Verb] = {"top_n": "rank", "change_over": "growth", "total_by": "aggregate"}
+# The verb a caller calls directly for the call each macro states.
+_DIRECT: dict[str, Verb] = {**_VERB, "share_of_total": "share_of"}
+
+
+def expand(op: str, args: Mapping[str, Any], facts: MoveFacts | None) -> PickedCall | PickRefusal:
+    """The call the macro `op`, `top_n`, `change_over` or `total_by`, sends for the
+    model's `args` over the frame `facts` describe, every argument but the frame, or the
+    refusal. `top_n`'s call carries its `limit`.
+
+    Raises:
+        ValueError: For any other `op`.
+    """
+    verb = _VERB.get(op)
+    if verb is None:
+        raise ValueError(f"{op!r} is no macro that expands to one stated call")
+    if facts is None:
+        return facts_unavailable(verb)
+    stated = menu(facts)
+    window = {"window_start": args.get("window_start"), "window_end": args.get("window_end")}
+    if op == "top_n":
+        picked = choose(
+            stated, verb=verb, by=[args["by"]], place_level=args.get("place_level"), **window
+        )
+        if isinstance(picked, PickedCall):
+            limit = int(args.get("n", TopN.model_fields["n"].default))
+            picked = replace(picked, arguments={**picked.arguments, "limit": limit})
+        return picked
+    if op == "change_over":
+        by = [] if args.get("by") is None else [args["by"]]
+        return choose(stated, verb=verb, by=by, change=args.get("change"), **window)
+    return choose(stated, verb=verb, by=args.get("by") or (), place_level=args.get("place_level"))
+
+
+async def _expanded(args: Mapping[str, Any], exp: _Expansion, facts_of: FactsOf) -> OpResult:
+    """Run the one call `expand` returns for the macro `exp` runs, or raise its refusal
+    before any call."""
+    frame = args["frame_ref"]
+    picked = expand(exp.op, args, await facts_of(frame))
+    if isinstance(picked, PickRefusal):
+        raise _refused(picked, exp)
+    return exp.done(await exp.run(picked.verb, {"frame_ref": dict(frame), **picked.arguments}))
+
+
+def _shared(facts: MoveFacts | None, exp: _Expansion) -> None:
+    """Raise the refusal of a `share_of` with no key over the frame `facts` describe,
+    which pools every role into one total per period; nothing when it runs."""
+    picked = (
+        facts_unavailable("share_of") if facts is None else choose(menu(facts), verb="share_of")
+    )
+    if isinstance(picked, PickRefusal):
+        raise _refused(picked, exp)
+
+
+def _role_column(word: str, facts: MoveFacts, exp: _Expansion) -> str:
+    """The role column `word` names among the frame's stated roles (`resolve`), or its
+    refusal raised."""
+    column = resolve(word, [role.column for role in facts.roles or ()])
+    if isinstance(column, PickRefusal):
+        raise _refused(column, exp)
+    return column
+
+
+# ----------------------------------------------------------------------------
+# The macros
+
+
+async def top_n(args: Mapping[str, Any], exp: _Expansion, facts_of: FactsOf) -> OpResult:
+    return await _expanded(args, exp, facts_of)
+
+
+async def change_over(args: Mapping[str, Any], exp: _Expansion, facts_of: FactsOf) -> OpResult:
+    return await _expanded(args, exp, facts_of)
+
+
+async def total_by(args: Mapping[str, Any], exp: _Expansion, facts_of: FactsOf) -> OpResult:
+    return await _expanded(args, exp, facts_of)
+
+
+async def share_of_total(args: Mapping[str, Any], exp: _Expansion, facts_of: FactsOf) -> OpResult:
+    frame = dict(args["frame_ref"])
+    facts = await facts_of(frame)
+    if facts is None:
+        raise _refused(facts_unavailable("share_of"), exp)
+    part = args["part"]
+    if not isinstance(part, Mapping) or len(part) != 1:
+        raise exp.refuse(
+            "part_invalid", "part names one party as {role: id}.", {"part": {"donor": "…"}}
+        )
+    ((role, member),) = part.items()
+    side = _role_column(args["over"], facts, exp)
+    if _role_column(role, facts, exp) != side:
+        raise exp.refuse(
+            "part_outside_side",
+            f"part's role {role!r} names another side than over={args['over']!r} ({side}).",
+            {"over": side},
+        )
+    share = {"frame_ref": frame, "numerator_entity": {side: member}}
+    whole = args.get("whole_frame_ref")
+    if whole is not None:
+        _pooled(facts, await facts_of(dict(whole)), exp)
+        result = await exp.run("share_of", {**share, "denominator_frame_ref": dict(whole)})
+        return exp.done(result, divisor=f"the frame given as whole_frame_ref, {whole['spec_id']}.")
+    wholes, kept = await _whole_totals(frame, side, exp)
+    if len(wholes) > 1:
+        raise exp.refuse(
+            "whole_ambiguous",
+            f"The frame holds {len(wholes)} whole totals of {side}: {', '.join(wholes)}. "
+            "Filter the one that is the whole into its own step and pass it as "
+            "whole_frame_ref.",
+            {"wholes": wholes},
+        )
+    if wholes and kept is not None and kept.frame_ref is not None:
+        whole_frame = dict(kept.frame_ref)
+        whole_facts = kept.facts if kept.facts is not None else await facts_of(whole_frame)
+        _pooled(facts, whole_facts, exp)
+        result = await exp.run("share_of", {**share, "denominator_frame_ref": whole_frame})
+        return exp.done(result, divisor=f"{wholes[0]}, the whole total of {side}.")
+    _shared(facts, exp)
+    result = await exp.run("share_of", share)
+    return exp.done(
+        result,
+        divisor=f"the sum of the frame's {side} parties and residuals, group totals "
+        "left out; it can differ from the total the source publishes.",
+    )
+
+
+def _pooled(part: MoveFacts, whole: MoveFacts | None, exp: _Expansion) -> None:
+    """Raise the refusal of a `share_of` over a denominator frame, which pools the part
+    over the frame being divided and the whole over its own: both sums must run, the
+    part's refusal first."""
+    _shared(part, exp)
+    _shared(whole, exp)
+
+
+async def _whole_totals(
+    frame: Mapping[str, str], side: str, exp: _Expansion
+) -> tuple[list[str], OpResult | None]:
+    """The whole totals `side` holds, `{side}_party_kind` `total` and
+    `{side}_party_whole` `true`, and the `filter` result keeping only their rows; none
+    when the frame marks no whole total on that side."""
+    view = _json(await exp.run("describe_frame", {"frame_ref": dict(frame)}))
+    dimensions = {d.get("name"): d for d in view.get("dimensions") or () if isinstance(d, dict)}
+    marked = dimensions.get(f"{side}_party_whole") or {}
+    if "true" not in (marked.get("values") or ()):
+        return [], None
+    kept = await exp.run(
+        "filter",
+        {
+            "frame_ref": dict(frame),
+            "predicates": [
+                {"kind": "category_match", "column": f"{side}_party_kind", "values": ["total"]},
+                {"kind": "category_match", "column": f"{side}_party_whole", "values": ["true"]},
+            ],
+        },
+    )
+    if kept.frame_ref is None:
+        return [], None
+    listed = _json(
+        await exp.run("describe_frame", {"frame_ref": dict(kept.frame_ref), "dimension": side})
+    )
+    return [str(value) for value in listed.get("values") or ()], kept
+
+
+def _json(result: OpResult) -> dict[str, Any]:
+    try:
+        value = json.loads(result.text)
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}

@@ -2,7 +2,7 @@
 from its per-server mount's.
 
 A child server module exports `PUBLIC_SHAPES`, mapping a tool's name to its
-`PublicShape`, and `harness.combined_mcp` applies every shape the same way:
+`PublicShape`, and `harness.public_parent.public_tool` applies every shape the same way:
 
 - `paragraphs` are appended to the mount's description, so the public text is
   the mount's text plus what holds only for public calls;
@@ -13,22 +13,42 @@ A child server module exports `PUBLIC_SHAPES`, mapping a tool's name to its
 A text about a hidden argument belongs in that argument's own description, so
 hiding the argument takes the text with it.
 
-The process that serves the combined list records each listed tool's input schema
-(`set_public_schemas`), and a `Next:` line checks its calls against them
-(`common.next_moves.within_schemas`). A process that serves no combined list, such as a
-standalone data-mcp or analysis-mcp, records none (`public_schemas` is `None`).
+`on_public_surface` marks the work a public parent does for a request, such as a
+resource read, so a child serving the same resource on its own mount can tell the two
+apart (`is_public_surface`): presentation-mcp's view page names the tool its view
+calls, which the two surfaces list under different names.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
+
+# Whether the request running now came through a public parent.
+_PUBLIC_SURFACE: ContextVar[bool] = ContextVar("public_surface", default=False)
+
+
+@contextmanager
+def on_public_surface() -> Iterator[None]:
+    """Run the block as a request a public parent serves (`is_public_surface`)."""
+    token = _PUBLIC_SURFACE.set(True)
+    try:
+        yield
+    finally:
+        _PUBLIC_SURFACE.reset(token)
+
+
+def is_public_surface() -> bool:
+    """Whether the request running now came through a public parent."""
+    return _PUBLIC_SURFACE.get()
 
 
 @dataclass(frozen=True, kw_only=True)
 class PublicShape:
-    """One tool's public form, as `harness.combined_mcp` lists and calls it."""
+    """One tool's public form, as `harness.public_parent` lists and calls it."""
 
     paragraphs: tuple[str, ...] = ()
     hidden: frozenset[str] = frozenset()
@@ -59,21 +79,3 @@ def _without_properties(node: Any, hidden: frozenset[str]) -> Any:
         else:
             kept[key] = _without_properties(value, hidden)
     return kept
-
-
-# Each tool's input schema as the combined server lists it, by tool name; `None` until
-# a process serving that list records it.
-_public_schemas: Mapping[str, Mapping[str, Any]] | None = None
-
-
-def set_public_schemas(schemas: Mapping[str, Mapping[str, Any]] | None) -> None:
-    """Record `schemas`, each listed tool's input schema by tool name, as the combined
-    server lists them; `None` clears the record."""
-    global _public_schemas  # noqa: PLW0603 -- one record per process, set at startup
-    _public_schemas = schemas
-
-
-def public_schemas() -> Mapping[str, Mapping[str, Any]] | None:
-    """The input schemas `set_public_schemas` last recorded, or `None` when this process
-    lists no combined server."""
-    return _public_schemas

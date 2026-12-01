@@ -47,7 +47,7 @@ from common.breakdown_labels import NO_LABELS, NODES_READ_TIMEOUT_S, label_cells
 from common.call_limit import current_call_deadline
 from common.materialisation import FrameRef
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
-from common.next_moves import PendingLine, start_next_line, valid_moves, within_schemas
+from common.next_moves import moves_meta
 from common.refusal import REPOST_RECOVERS_CODES
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
@@ -251,8 +251,6 @@ async def run_on_runner(
     rebuild_lost_frames: bool = False,
     refine: Callable[[ToolRefusal], ToolRefusal] | None = None,
     heading: str | None = None,
-    goal: str | None = None,
-    tool: str | None = None,
 ) -> ToolResult:
     """The reply every registered verb returns for `op_spec`, computed by the runner.
     A rolling call's `anchor_key` sends the roots of its anchor record beside the
@@ -267,13 +265,12 @@ async def run_on_runner(
     to no evidence and refers a bound one to the planner (`executor.run._repost_recovers`).
     `refine`, when given, rewrites a runner refusal before it is returned. `heading`, when
     given, opens the digest of a `sum_of` or `quotient_of` computed under another tool's
-    name. `goal` is read only to order the `Next:` line that ends the digest
-    (`common.next_moves.next_line`); it changes no digest line and no frame. `tool` is
-    the name the call was made under, which the line's log records; the summary's verb
-    when `None`.
+    name.
 
     `structured_content` is the summary's `VerbResult` fields and `content` the
-    digest rendered from its facts, as the in-process tools built both. A frame
+    digest rendered from its facts, as the in-process tools built both. `_meta` names
+    the moves of the result's frame (`_moves_meta`), which `run_steps` renders as a
+    returned step's `Next:` line. A frame
     the tree cannot name, and every runner refusal, comes back as its refusal
     (`runner_client`).
     """
@@ -349,85 +346,59 @@ async def run_on_runner(
             return to_tool_result(answer.not_rebuilt())
         return to_tool_result(answer if refine is None else refine(answer))
     digest, cells = digest_cells(answer, heading=heading)
-    # Jev ranks the line's moves while the Spec reads are recorded and the cell labels
-    # read, reading the digest as it stands before the labels.
-    pending = await _start_next_line(answer, goal=goal, body=digest, tool=tool or answer.verb)
-    # The line's call can end before it renders, so the pending line ends in every case.
-    rendered = False
-    try:
-        # A Spec read left unrecorded costs its sentence and a later call's record, not the
-        # answer, so the records give way to the label read and the label read to the deadline.
-        read = (
-            await _by_deadline(
-                record_spec_reads(
-                    FrameRef(spec_id=answer.spec_id, content_version=answer.content_version),
-                    sent.node,
-                ),
-                reserve_s=NODES_READ_TIMEOUT_S,
-                missed={},
-                what="recording the Spec reads",
-            )
-            if sent is not None and sent.spec_roots
-            else {}
+    # The moves carry the digest as it stands before the labels and sentences, which Jev
+    # reads.
+    meta = _moves_meta(answer, digest=digest)
+    # A Spec read left unrecorded costs its sentence and a later call's record, not the
+    # answer, so the records give way to the label read and the label read to the deadline.
+    read = (
+        await _by_deadline(
+            record_spec_reads(
+                FrameRef(spec_id=answer.spec_id, content_version=answer.content_version),
+                sent.node,
+            ),
+            reserve_s=NODES_READ_TIMEOUT_S,
+            missed={},
+            what="recording the Spec reads",
         )
-        sentences = [
-            sentence
-            for sentence in (
-                *(_newest_sentence(spec_id, read) for spec_id in newest),
-                *(_rebuilt_sentence(root, read) for root in rebuilt.values()),
-            )
-            if sentence is not None
-        ]
-        labels = await _by_deadline(
-            label_cells(cells, read_nodes=read_graph_nodes),
-            reserve_s=0.0,
-            missed=NO_LABELS,
-            what="reading the cell labels",
+        if sent is not None and sent.spec_roots
+        else {}
+    )
+    sentences = [
+        sentence
+        for sentence in (
+            *(_newest_sentence(spec_id, read) for spec_id in newest),
+            *(_rebuilt_sentence(root, read) for root in rebuilt.values()),
         )
-        if labels.labels:
-            digest = render_summary_digest(answer, heading=heading, labels=labels, decided=True)
-        line = None if pending is None else await _finished_line(pending, answer, tool=tool)
-        rendered = True
-    finally:
-        if pending is not None and not rendered:
-            await pending.abandon()
+        if sentence is not None
+    ]
+    labels = await _by_deadline(
+        label_cells(cells, read_nodes=read_graph_nodes),
+        reserve_s=0.0,
+        missed=NO_LABELS,
+        what="reading the cell labels",
+    )
+    if labels.labels:
+        digest = render_summary_digest(answer, heading=heading, labels=labels, decided=True)
     content = "\n\n".join([" ".join(sentences), digest]) if sentences else digest
     return ToolResult(
-        content=content if line is None else f"{content}\n\n{line}",
+        content=content,
         structured_content=answer.verb_result().model_dump(mode="json"),
         is_error=False,
+        meta=meta,
     )
 
 
-async def _start_next_line(
-    answer: VerbSummary, *, goal: str | None, body: str, tool: str
-) -> PendingLine | None:
-    """The `Next:` line for the frame `answer` describes, started now
-    (`common.next_moves.start_next_line`), or `None`.
+def _moves_meta(answer: VerbSummary, *, digest: str) -> dict[str, Any] | None:
+    """The `_meta` entry naming the moves of the frame `answer` describes
+    (`common.next_moves.moves_meta`), which `run_steps` renders as a returned step's
+    `Next:` line, with `digest`, the digest Jev reads, or `None`.
 
-    The line is advice on a call that already succeeded, so a fault while reading the
-    summary's facts, building the moves, reading the Jev settings or rendering the line
-    gives no line and one warning, and the call answers as it would without one. Each
-    call is checked against its verb's public schema where this process lists the
-    combined server (`common.next_moves.within_schemas`)."""
+    The moves are advice on a call that already succeeded, so a fault while reading the
+    summary's facts or building the moves gives no entry and one warning, and the call
+    answers as it would without one."""
     try:
-        moves = within_schemas(valid_moves(output_shape(answer)))
-        return await start_next_line(
-            moves, goal=goal, body=body, tool=tool, deadline=current_call_deadline()
-        )
+        return moves_meta(output_shape(answer), digest=digest)
     except Exception:
-        logger.warning("%s: no Next line for %s", tool, answer.spec_id, exc_info=True)
-        return None
-
-
-async def _finished_line(
-    pending: PendingLine, answer: VerbSummary, *, tool: str | None
-) -> str | None:
-    """`pending`'s line, or `None` with one warning on a fault."""
-    try:
-        return await pending.line()
-    except Exception:
-        logger.warning(
-            "%s: no Next line for %s", tool or answer.verb, answer.spec_id, exc_info=True
-        )
+        logger.warning("%s: no moves for %s", answer.verb, answer.spec_id, exc_info=True)
         return None

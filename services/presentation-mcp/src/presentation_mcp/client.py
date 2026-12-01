@@ -87,8 +87,8 @@ _RELEASE_ROUTE = "/api/presentation/release"
 # These match apis' presentation path-parameter checks. They deliberately
 # admit well-formed unknown ids so the platform, rather than this client,
 # decides whether a referenced component or frame exists.
-_COMPONENT_ID_PATTERN = re.compile(r"^cmp_[A-Za-z0-9_-]{1,64}$")
-_WRITE_TOKEN_PATTERN = re.compile(r"^cmw_[A-Za-z0-9_-]{1,64}$")
+COMPONENT_ID_PATTERN = re.compile(r"^cmp_[A-Za-z0-9_-]{1,64}$")
+WRITE_TOKEN_PATTERN = re.compile(r"^cmw_[A-Za-z0-9_-]{1,64}$")
 _SPEC_ID_PATTERN = re.compile(r"^(?:spec|ops)_[a-z0-9]{1,64}$")
 _CONTENT_VERSION_PATTERN = re.compile(r"^(?:cv|ocv)_[a-z0-9]{1,64}$")
 
@@ -146,7 +146,7 @@ def _component_id_refusal(component_id: str) -> Refusal | None:
     catches empty ids and strings that would alter the route, so neither call
     ever reaches the platform with an invalid component id.
     """
-    if _COMPONENT_ID_PATTERN.fullmatch(component_id):
+    if COMPONENT_ID_PATTERN.fullmatch(component_id):
         return None
     return Refusal(
         error="request_invalid",
@@ -159,7 +159,7 @@ def _component_id_refusal(component_id: str) -> Refusal | None:
 def _write_token_refusal(write_token: str) -> Refusal | None:
     """A local refusal for a malformed `write_token`, which would otherwise
     reach the wire as a header value."""
-    if _WRITE_TOKEN_PATTERN.fullmatch(write_token):
+    if WRITE_TOKEN_PATTERN.fullmatch(write_token):
         return None
     return Refusal(
         error="request_invalid",

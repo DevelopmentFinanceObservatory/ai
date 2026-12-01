@@ -28,6 +28,12 @@ RESOLVED_PAYLOAD_META_KEY = "org.one.dfo/resolved_payload"
 # page merges them into the view's state (`theme.renderer_html`).
 VIEW_STATE_META_KEY = "org.one.dfo/view_state"
 
+# The tool result `_meta` key under which `/mcp`'s `describe` carries the view shell a
+# component's read returned in `structuredContent`, which `/mcp` drops from a tool
+# that declares no view. The renderer page draws it when a re-read's result has no
+# view of its own (`theme.renderer_html`).
+VIEW_SHELL_META_KEY = "org.one.dfo/view_shell"
+
 # The key under which a describe_frame view or a create's reply names the
 # version its frame_ref asked for and the one built in its place, when the
 # platform no longer holds the one asked for and the call set

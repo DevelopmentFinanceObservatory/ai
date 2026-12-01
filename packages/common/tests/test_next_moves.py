@@ -32,11 +32,14 @@ from common.next_moves import (
     JEV_MODEL,
     JEV_TIMEOUT_S,
     JEV_URL,
+    MOVES_META_KEY,
     NEXT_LINE_LOG,
     NEXT_LINE_PREFIX,
     FrameFacts,
     JevSettings,
     Move,
+    frame_moves,
+    moves_meta,
     next_line,
     normalise_goal,
     start_next_line,
@@ -612,6 +615,51 @@ def test_tier_one_line_of_no_moves_is_none() -> None:
     assert tier_one_line(()) is None
 
 
+def _carried(facts: FrameFacts) -> tuple[Move, ...]:
+    """The moves `moves_meta` puts in a result's `_meta`, read back after a JSON trip."""
+    meta = json.loads(json.dumps(moves_meta(facts)))
+    carried = frame_moves(meta)
+    assert carried is not None
+    return carried.offered()
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        FLOW,
+        flow(facets_uniform=False, calls=[]),
+        FrameFacts(frame_ref=SPEC, rows=3, move_facts=None),
+    ],
+    ids=["calls", "named", "no-facts"],
+)
+def test_moves_carried_in_meta_render_the_line_valid_moves_renders(facts: FrameFacts) -> None:
+    carried = _carried(facts)
+
+    assert carried == valid_moves(facts)
+    assert tier_one_line(carried) == tier_one_line(valid_moves(facts))
+
+
+def test_the_meta_names_the_frame_and_each_operation_with_its_arguments() -> None:
+    [rank, growth, *named] = valid_moves(FLOW)
+    value = moves_meta(FLOW)[MOVES_META_KEY]
+
+    assert value["frame_ref"] == SPEC.model_dump(mode="json")
+    assert value["moves"][:2] == [
+        {"op": "rank", "arguments": dict(rank.arguments or {})},
+        {"op": "growth", "arguments": dict(growth.arguments or {})},
+    ]
+    assert value["moves"][2:] == [{"op": move.verb, "arguments": None} for move in named]
+    carried = frame_moves(json.loads(json.dumps(moves_meta(FLOW))))
+    assert carried is not None
+    assert carried.facts == FLOW.move_facts
+    unstated = FrameFacts(frame_ref=SPEC, rows=3, move_facts=None)
+    assert "facts" not in moves_meta(unstated)[MOVES_META_KEY]
+
+
+def test_a_result_without_moves_carries_none() -> None:
+    assert frame_moves({"other": 1}) is None
+
+
 @pytest.mark.parametrize(
     ("goal", "expected"),
     [
@@ -668,7 +716,12 @@ async def test_jev_order_replaces_tier_one(caplog: pytest.LogCaptureFixture) -> 
 
     with caplog.at_level(logging.INFO, logger="common.next_moves"):
         line = await next_line(
-            MOVES, goal=goal, body=BODY, tool="get_data", client=jev.client(), settings=KEY
+            MOVES,
+            goal=goal,
+            body=BODY,
+            tool="get_data",
+            client=jev.client(),
+            settings=KEY,
         )
 
     assert line is not None
@@ -697,6 +750,7 @@ async def test_jev_order_replaces_tier_one(caplog: pytest.LogCaptureFixture) -> 
     assert fields["goal_chars"] == len(goal.strip())
     assert fields["jev_ms"] is not None
     assert fields["top_score"] == 0.9
+    assert not {"surface", "offered", "scores"} & fields.keys()
     assert fields["connect_ms"] is None
     assert request["model"] == JEV_MODEL
     assert "Kenya" not in json.dumps(fields) + record.getMessage()
@@ -769,6 +823,7 @@ async def test_jev_failure_gives_tier_one(
     assert (fields["tier"], fields["fallback"]) == (1, fallback)
     assert fields.get("status") == status
     assert fields["jev_ms"] is not None
+    assert not {"surface", "offered", "scores"} & fields.keys()
 
 
 def _leaving(seconds: float) -> CallDeadline:
@@ -872,7 +927,12 @@ async def test_no_moves_render_no_line_and_log_none(caplog: pytest.LogCaptureFix
 
     with caplog.at_level(logging.INFO, logger="common.next_moves"):
         line = await next_line(
-            (), goal="top donors", body=BODY, tool="get_data", client=jev.client(), settings=KEY
+            (),
+            goal="top donors",
+            body=BODY,
+            tool="get_data",
+            client=jev.client(),
+            settings=KEY,
         )
 
     assert line is None
@@ -884,7 +944,12 @@ async def test_over_long_goal_reaches_jev_cut() -> None:
     jev = Jev(scored({}))
 
     await next_line(
-        MOVES, goal="y" * 1000, body=BODY, tool="get_data", client=jev.client(), settings=KEY
+        MOVES,
+        goal="y" * 1000,
+        body=BODY,
+        tool="get_data",
+        client=jev.client(),
+        settings=KEY,
     )
 
     [request] = jev.requests
@@ -922,7 +987,12 @@ async def test_the_jev_line_logs_the_time_spent_connecting(
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(connecting))
     with caplog.at_level(logging.INFO, logger="common.next_moves"):
         await next_line(
-            MOVES, goal="top donors", body=BODY, tool="rank", client=client, settings=KEY
+            MOVES,
+            goal="top donors",
+            body=BODY,
+            tool="rank",
+            client=client,
+            settings=KEY,
         )
 
     [record] = [r for r in caplog.records if r.getMessage() == NEXT_LINE_LOG]
@@ -1014,7 +1084,12 @@ async def test_a_burst_keeps_at_most_the_cap_of_exchanges_outstanding(
     with caplog.at_level(logging.INFO, logger="common.next_moves"):
         pending = [
             await start_next_line(
-                MOVES, goal="top donors", body=BODY, tool="rank", client=client, settings=KEY
+                MOVES,
+                goal="top donors",
+                body=BODY,
+                tool="rank",
+                client=client,
+                settings=KEY,
             )
             for _ in range(100)
         ]
@@ -1044,7 +1119,12 @@ async def test_an_abandoned_line_logs_abandoned_whether_or_not_jev_was_asked(
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(_slow_answer))
     with caplog.at_level(logging.INFO, logger="common.next_moves"):
         pending = await start_next_line(
-            MOVES, goal=goal, body=BODY, tool="get_data", client=client, settings=settings
+            MOVES,
+            goal=goal,
+            body=BODY,
+            tool="get_data",
+            client=client,
+            settings=settings,
         )
         await pending.abandon()
         await asyncio.sleep(0.01)
