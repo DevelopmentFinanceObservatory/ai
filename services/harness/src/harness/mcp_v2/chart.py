@@ -1,0 +1,735 @@
+"""`chart`: draw a frame from a recipe, or revise a chart drawn before.
+
+A recipe names one presentation-mcp member type, one to one (`MEMBER`): `trend` is a
+`line_chart`, `ranked_bar` a `bar_chart`, `headline` a `stat_card` and `table` a
+`table`. A create reads the frame's dimensions through `describe_frame`, binds the
+dimension drawn as series (`bind`), picks the values of it to draw (`_members`),
+compiles one `write_component` intent (`compile_intent`) and writes it.
+
+Each recipe draws at most `CAPS[recipe]` series or bars. When the compare dimension
+holds more values than that and the call names none to draw, the chart draws the
+largest at the window's end, read through one `rank` call limited to the cap. That
+call states `aggregation` only when the frame's move facts state a `rank` over the
+same column that runs with one (`rank_aggregation`); with no stated sum it states
+none, so a chart never sums values the facts do not say add up.
+
+The S2 layer keeps no chart state, so any instance can serve a revise. A revise reads
+the stored component through `describe_component` and works from its stored intent:
+
+- A change of title, window, compare or show sends `write_component` a merge patch
+  holding only the fields that changed (`select` diffed key by key).
+- A new `frame_ref`, or a recipe whose type differs from the stored one, cannot be
+  patched: `write_component` takes neither in a revise. The chart creates a new
+  component from the stored recipe, compare, window and title with the changes applied,
+  and the answer names the new component_id and write_token and says the old one is
+  unchanged.
+
+An answer's first line names what was drawn and, after a write, the component_id and
+the write_token, so a `run_steps` step line carries both. The `write_component` reply
+follows it. `OpResult.expansion` names the analysis verbs and writes a chart sent,
+in order: `("write_component",)`, or `("rank", "write_component")` after an over-cap
+rank. The `describe_frame` and `describe_component` reads that bind it are left out.
+
+`chart_handler` runs it as a `run_steps` op, and `ChartTool` as the `chart` tool;
+both run their child calls through an `harness.mcp_v2.ops.OpExecutor`.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, override
+
+from common.move_facts import MoveFacts
+from common.refusal import RetryMode
+from fastmcp.tools.base import Tool, ToolResult
+from mcp.types import ContentBlock, TextContent, ToolAnnotations
+from pydantic import PrivateAttr
+
+from harness.mcp_v2.catalogue import CHART, CHART_DESCRIPTION, ChartArgs, plain_schema
+from harness.mcp_v2.ops import OpExecutor, OpHandler, OpResult, refused_op
+from harness.mcp_v2.steps import FactsOf, schema_problems
+
+# Each recipe's presentation-mcp member type, one to one.
+MEMBER = {
+    "trend": "line_chart",
+    "ranked_bar": "bar_chart",
+    "headline": "stat_card",
+    "table": "table",
+}
+RECIPE_OF = {member: recipe for recipe, member in MEMBER.items()}
+# The most series or bars each recipe draws.
+CAPS = {"trend": 8, "ranked_bar": 30, "table": 30, "headline": 1}
+DEFAULT_RECIPE = "trend"
+LATEST = {"anchor": "latest", "offset": 0}
+# The input schema of the `chart` tool and of a `chart` step.
+CHART_SCHEMA = plain_schema(ChartArgs)
+
+# Words for the period axis, which no column names.
+_TIME_WORDS = frozenset({"time_period", "time", "period", "periods", "year", "years", "date"})
+# Columns the frame derives from a role, and columns that name no series.
+_DERIVED_SUFFIXES = ("_type", "_party_class", "_party_kind", "_party_whole", "_party_total")
+_NON_SERIES = frozenset({"provenance", "measurementMethod"})
+# A role word, as a user or a model says it, to the columns it can name.
+_ROLE_WORDS: dict[str, tuple[str, ...]] = {
+    "donor": ("financingProvider",),
+    "donors": ("financingProvider",),
+    "provider": ("financingProvider",),
+    "creditor": ("financingProvider", "lender", "creditor"),
+    "lender": ("financingProvider", "lender", "creditor"),
+    "recipient": ("financingRecipient",),
+    "recipients": ("financingRecipient",),
+    "debtor": ("financingRecipient", "borrower", "debtor", "observationAbout"),
+    "borrower": ("financingRecipient", "borrower", "debtor", "observationAbout"),
+    "place": ("observationAbout",),
+    "country": ("observationAbout", "financingRecipient"),
+    "countries": ("observationAbout", "financingRecipient"),
+    "sector": ("stat_var_crsPurpose", "crsPurpose"),
+    "indicator": ("stat_var",),
+}
+_COMPONENT = re.compile(r"\bcmp_[A-Za-z0-9_-]{1,64}\b")
+_TOKEN = re.compile(r"\bcmw_[A-Za-z0-9_-]{1,64}\b")
+_WRITE = "write_component"
+# The child calls that bind a chart, which its expansion leaves out.
+_READS = frozenset({"describe_frame", "describe_component"})
+_RECREATED = {
+    "frame": "write_component cannot revise a chart's frame_ref",
+    "type": "write_component cannot revise a chart's type",
+}
+
+
+class ChartRefusalError(Exception):
+    """A refusal the chart issues itself, before or between its child calls."""
+
+    def __init__(self, code: str, message: str, fix: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.fix = fix or {}
+
+
+# ----------------------------------------------------------------------------
+# Frame views
+
+
+@dataclass(frozen=True)
+class Dimension:
+    """One column of a frame as `describe_frame` lists it."""
+
+    name: str
+    values: list[str]
+    total_count: int
+    truncated: bool
+
+
+@dataclass(frozen=True)
+class FrameView:
+    """A frame's dimensions, period coverage and series count, from `describe_frame`."""
+
+    frame: Mapping[str, str]
+    dimensions: dict[str, Dimension]
+    coverage: tuple[str, str] | None
+    series_count: int | None
+
+    @classmethod
+    def parse(cls, frame: Mapping[str, str], text: str) -> FrameView:
+        data = json.loads(text)
+        dimensions = {
+            d["name"]: Dimension(
+                name=d["name"],
+                values=[str(v) for v in d.get("values", [])],
+                total_count=int(d.get("total_count", len(d.get("values", [])))),
+                truncated=bool(d.get("truncated")),
+            )
+            for d in data.get("dimensions", [])
+        }
+        coverage = data.get("coverage")
+        return cls(
+            frame=dict(frame),
+            dimensions=dimensions,
+            coverage=(str(coverage[0]), str(coverage[1])) if coverage else None,
+            series_count=data.get("series_count"),
+        )
+
+    def plural_dims(self) -> list[Dimension]:
+        """The dimensions that name a series and hold more than one value."""
+        return [
+            d
+            for name, d in self.dimensions.items()
+            if d.total_count > 1
+            and not name.endswith(_DERIVED_SUFFIXES)
+            and name not in _NON_SERIES
+        ]
+
+    def determining(self) -> list[str]:
+        """The plural dimensions holding one value per series, so each value names one
+        series and binds every other dimension."""
+        if not self.series_count:
+            return []
+        return [d.name for d in self.plural_dims() if d.total_count == self.series_count]
+
+    @property
+    def multi_period(self) -> bool:
+        return self.coverage is not None and self.coverage[0] != self.coverage[1]
+
+    @property
+    def single_span(self) -> bool:
+        """Every row covers one span period, such as 2015/2022."""
+        return self.coverage is not None and not self.multi_period and "/" in self.coverage[0]
+
+
+async def frame_view(frame: Mapping[str, str], executor: OpExecutor) -> FrameView:
+    """The view `describe_frame` gives of `frame`.
+
+    Raises:
+        ChartRefusalError: `describe_frame` refused, or answered in a shape it cannot read.
+    """
+    read = await executor.call("describe_frame", {"frame_ref": dict(frame)})
+    if read.ok:
+        try:
+            return FrameView.parse(frame, read.text)
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError, IndexError):
+            pass
+    raise ChartRefusalError(
+        "frame_unreadable",
+        f"describe_frame could not read {frame.get('spec_id')}. Pass a frame a get_data or "
+        "analysis result returned.",
+        {"frame_ref": dict(frame), "upstream": dict(read.refusal or {})},
+    )
+
+
+def resolve_role(word: str, view: FrameView) -> str:
+    """`word`, a column of the frame or a role word naming one, as that column."""
+    if word in view.dimensions:
+        return word
+    for column in _ROLE_WORDS.get(word.strip().lower(), ()):
+        if column in view.dimensions:
+            return column
+    columns = [d for d in view.dimensions if not d.endswith(_DERIVED_SUFFIXES)]
+    raise ChartRefusalError(
+        "role_unresolved",
+        f"{word!r} names no column of this frame. Its columns: {', '.join(columns)}.",
+        {"columns": columns},
+    )
+
+
+# ----------------------------------------------------------------------------
+# Binding and compiling
+
+
+def bind(view: FrameView, *, recipe: str, compare: str | None) -> str | None:
+    """The dimension drawn as series: the one named, else the only plural one, else the
+    one that names each series by itself (`stat_var` first).
+
+    A time word names the period axis, which is no column, so it binds nothing.
+
+    Raises:
+        ChartRefusalError: Several dimensions could be the series, or one is left unbound.
+    """
+    plural = view.plural_dims()
+    determining = view.determining()
+    if compare is not None and compare not in view.dimensions and compare.lower() in _TIME_WORDS:
+        compare = None
+    if compare is not None:
+        compare = resolve_role(compare, view)
+    elif recipe != "headline" and len(plural) > 1:
+        if "stat_var" in determining:
+            compare = "stat_var"
+        elif len(determining) == 1:
+            compare = determining[0]
+        else:
+            raise ChartRefusalError(
+                "chart_compare_ambiguous",
+                "Several dimensions hold more than one value: "
+                + ", ".join(f"{d.name} ({d.total_count})" for d in plural)
+                + ". Name one as compare and narrow the others with filter first.",
+                {"compare": [d.name for d in plural]},
+            )
+    elif recipe != "headline":
+        compare = plural[0].name if plural else None
+    unbound = [] if compare in determining else [d for d in plural if d.name != compare]
+    if unbound:
+        raise ChartRefusalError(
+            "chart_dimension_unbound",
+            "A chart draws one dimension as its series; "
+            + ", ".join(f"{d.name} holds {d.total_count} values" for d in unbound)
+            + ". Narrow it with filter, or chart it as compare.",
+            {"dimensions": {d.name: d.values[:10] for d in unbound}},
+        )
+    return compare
+
+
+def select_of(
+    view: FrameView, *, recipe: str, compare: str | None, show: Sequence[str] | None
+) -> dict[str, Any]:
+    """The intent's `select`: the values of `compare` to draw, or, with no compare, the
+    frame's one StatVar."""
+    if compare:
+        values = list(show or [])
+        if recipe != "headline":
+            return {compare: values}
+        if len(values) != 1:
+            raise ChartRefusalError(
+                "headline_needs_one_series",
+                f"A headline draws one series; show one value of {compare}.",
+                {"compare": compare},
+            )
+        return {compare: values[0]}
+    stat_var = view.dimensions.get("stat_var")
+    return {"stat_var": stat_var.values[0]} if stat_var and stat_var.values else {}
+
+
+def compile_intent(
+    view: FrameView,
+    *,
+    recipe: str,
+    compare: str | None,
+    show: Sequence[str] | None,
+    window: Mapping[str, Any] | None = None,
+    title: str | None = None,
+) -> dict[str, Any]:
+    """One `write_component` intent for `recipe` over a bound frame."""
+    intent: dict[str, Any] = {
+        "type": MEMBER[recipe],
+        "frame_ref": dict(view.frame),
+        "select": select_of(view, recipe=recipe, compare=compare, show=show),
+    }
+    if recipe == "ranked_bar" and compare:
+        # Bars per entity at one period. With no compare the bars are the periods
+        # themselves, kept in time order over the whole window.
+        intent["order"] = {"by": "value", "direction": "descending"}
+        if window is None and view.multi_period:
+            window = {"start": LATEST, "end": LATEST}
+    if recipe == "headline":
+        basis = [
+            (window or {}).get("start") or {"anchor": "latest", "offset": -1},
+            (window or {}).get("end") or LATEST,
+        ]
+        if _basis_held(view, basis):
+            intent["change"] = {"basis": basis, "derivation": "percent_change"}
+    if window:
+        intent["window"] = dict(window)
+    if title:
+        intent["title"] = title
+    return intent
+
+
+def _basis_year(period: Any, latest: int) -> int | None:
+    if isinstance(period, dict) and period.get("anchor") == "latest":
+        return latest + int(period.get("offset", 0))
+    if isinstance(period, str) and period[:4].isdigit():
+        return int(period[:4])
+    return None
+
+
+def _basis_held(view: FrameView, basis: Sequence[Any]) -> bool:
+    """Whether both ends of a headline's change fall in the frame's coverage at two
+    different years. A one-period frame has no change to show."""
+    if not view.multi_period or view.coverage is None:
+        return False
+    first, last = view.coverage
+    if not (first[:4].isdigit() and last[:4].isdigit()):
+        return False
+    low, high = int(first[:4]), int(last[:4])
+    years = [_basis_year(p, high) for p in basis]
+    return all(y is not None and low <= y <= high for y in years) and years[0] != years[1]
+
+
+def select_patch(stored: Mapping[str, Any], new: Mapping[str, Any]) -> dict[str, Any]:
+    """The merge patch turning `stored`, a `select`, into `new`: changed keys only,
+    removed keys set to null."""
+    patch: dict[str, Any] = {key: None for key in stored if key not in new}
+    patch.update({key: value for key, value in new.items() if stored.get(key) != value})
+    return patch
+
+
+def rank_aggregation(facts: MoveFacts | None, column: str) -> str | None:
+    """The `aggregation` the frame's facts state for a `rank` over `column` alone that
+    runs, `None` when they state none."""
+    for call in () if facts is None else facts.stated_calls:
+        rank_by = call.arguments.get("rank_by")
+        columns = [rank_by] if isinstance(rank_by, str) else rank_by
+        if call.verb == "rank" and call.code is None and columns == [column]:
+            aggregation = call.arguments.get("aggregation")
+            return aggregation if isinstance(aggregation, str) else None
+    return None
+
+
+# ----------------------------------------------------------------------------
+# Running
+
+
+@dataclass
+class _Run:
+    """The child calls one chart sends, and the facts source its over-cap rank reads."""
+
+    executor: OpExecutor
+    facts_of: FactsOf | None
+    expansion: list[str] = dataclasses.field(default_factory=list)
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        if tool not in _READS:
+            self.expansion.append(tool)
+        return await self.executor.call(tool, arguments)
+
+    def answer(self, lead: str, result: OpResult) -> OpResult:
+        """The chart's answer: `lead`, then `result`'s content, or `result`'s refusal.
+        A write's `_meta` (the resolved revision and view state) stays behind, since
+        `chart` lists no view to draw it."""
+        content: list[ContentBlock] = [TextContent(type="text", text=lead), *result.content]
+        if not result.ok:
+            content = list(result.content)
+        return OpResult(
+            op=CHART,
+            content=content,
+            refusal=result.refusal,
+            meta=None if result.ok else result.meta,
+            expansion=tuple(self.expansion),
+        )
+
+    def refused(self, refusal: ChartRefusalError) -> OpResult:
+        result = refused_op(
+            CHART,
+            code=refusal.code,
+            retry_mode=RetryMode.CORRECT_AND_RETRY,
+            message=refusal.message,
+            fix=refusal.fix,
+        )
+        return dataclasses.replace(result, expansion=tuple(self.expansion))
+
+
+async def run_chart(
+    arguments: Mapping[str, Any], executor: OpExecutor, *, facts_of: FactsOf | None = None
+) -> OpResult:
+    """Create the chart `arguments` describe, or revise `component_id` with them.
+
+    `facts_of` reads the move facts of a frame, for an over-cap rank's aggregation.
+    """
+    run = _Run(executor=executor, facts_of=facts_of)
+    try:
+        if arguments.get("component_id"):
+            return await _revise(arguments, run)
+        frame = _pair(arguments.get("frame_ref"))
+        if frame is None:
+            raise ChartRefusalError(
+                "frame_invalid",
+                "A new chart needs frame_ref: the {spec_id, content_version} pair a "
+                "get_data or analysis result returned.",
+                {"argument": "frame_ref"},
+            )
+        return await _create(arguments, frame, run)
+    except ChartRefusalError as refusal:
+        return run.refused(refusal)
+
+
+async def _create(
+    arguments: Mapping[str, Any],
+    frame: Mapping[str, str],
+    run: _Run,
+    *,
+    carried_show: Sequence[str] | None = None,
+) -> OpResult:
+    """Bind, pick the values to draw, compile and write. `carried_show`, a stored
+    chart's values, is drawn only when the frame holds every one of them."""
+    view = await frame_view(frame, run.executor)
+    if view.series_count == 0:
+        raise ChartRefusalError(
+            "frame_empty",
+            "This frame holds no rows, so there is nothing to draw. An operation that "
+            "matched nothing returns an empty frame. Chart a frame that holds rows.",
+            {"frame_ref": dict(frame), "series_count": 0},
+        )
+    recipe = arguments.get("recipe") or DEFAULT_RECIPE
+    compare = bind(view, recipe=recipe, compare=arguments.get("compare"))
+    window = arguments.get("window")
+    show: list[str] | None = None
+    note = ""
+    if compare:
+        sent = arguments.get("show")
+        if sent is None and carried_show is not None:
+            dim = view.dimensions[compare]
+            if all(value in dim.values for value in carried_show):
+                sent = list(carried_show)
+        show, note = await _members(view, compare, recipe=recipe, show=sent, window=window, run=run)
+    intent = compile_intent(
+        view,
+        recipe=recipe,
+        compare=compare,
+        show=show,
+        window=window,
+        title=arguments.get("title"),
+    )
+    written = await run.call(_WRITE, {"intent": intent})
+    bound = f"compare={compare}" if compare else "one series"
+    lead = f"chart: {recipe} as {MEMBER[recipe]}, {bound}; {_handles(written)}."
+    return run.answer(f"{lead} {note}".strip(), written)
+
+
+async def _members(
+    view: FrameView,
+    compare: str,
+    *,
+    recipe: str,
+    show: Any,
+    window: Mapping[str, Any] | None,
+    run: _Run,
+) -> tuple[list[str], str]:
+    """The values of `compare` to draw, and a note on how they were chosen."""
+    if isinstance(show, list):
+        return [str(v) for v in show], ""
+    if isinstance(show, dict):
+        ranked = await frame_view(_checked_pair(show, argument="show"), run.executor)
+        if compare not in ranked.dimensions:
+            raise ChartRefusalError(
+                "show_frame_lacks_compare",
+                f"The show frame has no {compare} column.",
+                {"columns": list(ranked.dimensions)},
+            )
+        return ranked.dimensions[compare].values, ""
+    if show is not None:
+        raise ChartRefusalError(
+            "show_invalid",
+            "show lists the values of compare to draw, such as the members a ranked result lists.",
+            {"argument": "show"},
+        )
+    dim = view.dimensions[compare]
+    cap = CAPS[recipe]
+    if dim.total_count <= cap and not dim.truncated:
+        return dim.values, ""
+    return await _largest(view, compare, cap=cap, window=window, run=run), (
+        f"Drew the {cap} largest of {dim.total_count} {compare} at the window's end."
+    )
+
+
+async def _largest(
+    view: FrameView, compare: str, *, cap: int, window: Mapping[str, Any] | None, run: _Run
+) -> list[str]:
+    """The `cap` largest values of `compare` at the window's end, through one `rank`
+    stating the aggregation the frame's facts state, or none."""
+    end = (window or {}).get("end")
+    if end is None and view.single_span:
+        bounds: dict[str, Any] = {}
+    else:
+        bounds = {"window_start": end or LATEST, "window_end": end or LATEST}
+    facts = await run.facts_of(view.frame) if run.facts_of is not None else None
+    arguments: dict[str, Any] = {"frame_ref": dict(view.frame), "rank_by": [compare]}
+    if (aggregation := rank_aggregation(facts, compare)) is not None:
+        arguments["aggregation"] = aggregation
+    ranked = await run.call("rank", {**arguments, **bounds, "limit": cap})
+    if not ranked.ok or ranked.frame_ref is None:
+        raise ChartRefusalError(
+            "chart_rank_refused",
+            f"Ranking {compare} to draw the {cap} largest refused; pass show with the "
+            "values to draw.",
+            {"upstream": dict(ranked.refusal or {}), "show": "the values of compare to draw"},
+        )
+    ranked_view = await frame_view(ranked.frame_ref, run.executor)
+    return ranked_view.dimensions[compare].values
+
+
+async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
+    """Read the stored component and patch it, or create a new one when the frame or the
+    type changes."""
+    component_id = str(arguments["component_id"])
+    write_token = arguments.get("write_token")
+    if not write_token:
+        raise ChartRefusalError(
+            "write_token_missing",
+            f"Revising {component_id} needs the write_token its create returned. Without "
+            "it, create a new chart with frame_ref and recipe.",
+            {"argument": "write_token"},
+        )
+    read = await run.call(
+        "describe_component", {"component_id": component_id, "include_projection": "none"}
+    )
+    if not read.ok:
+        return run.answer("", read)
+    stored = _stored_intent(read)
+    stored_recipe = RECIPE_OF.get(str(stored.get("type"))) if stored else None
+    if stored is None or stored_recipe is None or _pair(stored.get("frame_ref")) is None:
+        raise ChartRefusalError(
+            "component_not_a_chart",
+            f"{component_id} holds no chart a recipe drew; create one with frame_ref and recipe.",
+            {"component_id": component_id},
+        )
+    stored_frame = _checked_pair(stored["frame_ref"], argument="frame_ref")
+    stored_compare, stored_show = _stored_series(stored)
+    frame = _pair(arguments.get("frame_ref")) or stored_frame
+    recipe = arguments.get("recipe") or stored_recipe
+    if frame != stored_frame or MEMBER[recipe] != stored["type"]:
+        why = "frame" if frame != stored_frame else "type"
+        merged = {
+            "recipe": recipe,
+            "compare": arguments.get("compare", stored_compare),
+            "show": arguments.get("show"),
+            "window": arguments.get("window", stored.get("window")),
+            "title": arguments.get("title", stored.get("title")),
+        }
+        carried = stored_show if merged["compare"] == stored_compare else None
+        created = await _create(merged, frame, run, carried_show=carried)
+        if not created.ok:
+            return created
+        lead = (
+            f"Created a new component, since {_RECREATED[why]}; {component_id} is unchanged. "
+            "Use the new component_id and write_token from here on."
+        )
+        return dataclasses.replace(
+            created, content=[TextContent(type="text", text=lead), *created.content]
+        )
+    patch: dict[str, Any] = {}
+    for key in ("title", "window"):
+        if key in arguments and arguments[key] != stored.get(key):
+            patch[key] = arguments[key]
+    if "compare" in arguments or "show" in arguments:
+        view = await frame_view(frame, run.executor)
+        compare = bind(view, recipe=recipe, compare=arguments.get("compare", stored_compare))
+        show: list[str] | None = None
+        if compare:
+            sent = arguments.get("show")
+            if sent is None and compare == stored_compare:
+                sent = stored_show
+            show, _ = await _members(
+                view,
+                compare,
+                recipe=recipe,
+                show=sent,
+                window=arguments.get("window", stored.get("window")),
+                run=run,
+            )
+        select = select_of(view, recipe=recipe, compare=compare, show=show)
+        if changed := select_patch(stored.get("select") or {}, select):
+            patch["select"] = changed
+    if not patch:
+        lead = f"chart: no change to {component_id}; the revision matches the stored chart."
+        return OpResult(
+            op=CHART, content=[TextContent(type="text", text=lead)], expansion=tuple(run.expansion)
+        )
+    written = await run.call(
+        _WRITE, {"intent": patch, "component_id": component_id, "write_token": write_token}
+    )
+    lead = f"chart: patched {', '.join(sorted(patch))} of {component_id}."
+    return run.answer(lead, written)
+
+
+def _stored_intent(read: OpResult) -> dict[str, Any] | None:
+    """The stored intent a `describe_component` reply carries in its JSON block."""
+    for block in read.content:
+        if not isinstance(block, TextContent):
+            continue
+        try:
+            body = json.loads(block.text)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(body, dict) and isinstance(body.get("stored_intent"), dict):
+            return body["stored_intent"]
+    return None
+
+
+def _stored_series(stored: Mapping[str, Any]) -> tuple[str | None, list[str] | None]:
+    """The compare dimension and drawn values of a stored chart: the `select` key whose
+    value is a list. A one-series chart selects scalars and has none."""
+    for key, value in (stored.get("select") or {}).items():
+        if isinstance(value, list):
+            return key, [str(v) for v in value]
+    return None, None
+
+
+def _pair(value: Any) -> dict[str, str] | None:
+    """`value` as a `{spec_id, content_version}` pair, `None` when it is no whole pair."""
+    if (
+        isinstance(value, Mapping)
+        and isinstance(value.get("spec_id"), str)
+        and isinstance(value.get("content_version"), str)
+    ):
+        return {"spec_id": value["spec_id"], "content_version": value["content_version"]}
+    return None
+
+
+def _checked_pair(value: Any, *, argument: str) -> dict[str, str]:
+    if (pair := _pair(value)) is None:
+        raise ChartRefusalError(
+            "frame_invalid",
+            f"{argument} is the {{spec_id, content_version}} pair a result returned.",
+            {"argument": argument},
+        )
+    return pair
+
+
+def _handles(written: OpResult) -> str:
+    """The component_id and write_token a `write_component` reply names."""
+    if not written.ok:
+        return "the write refused"
+    parts = []
+    if component := _COMPONENT.search(written.text):
+        parts.append(f"component_id={component.group(0)}")
+    if token := _TOKEN.search(written.text):
+        parts.append(f"write_token={token.group(0)}")
+    return ", ".join(parts) or "written"
+
+
+# ----------------------------------------------------------------------------
+# The op and the tool
+
+
+def chart_handler(*, facts_of: FactsOf | None = None) -> OpHandler:
+    """The handler of a `chart` step."""
+
+    async def handler(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+        return await run_chart(arguments, executor, facts_of=facts_of)
+
+    return handler
+
+
+class ChartTool(Tool):
+    """The `chart` tool: `run_chart` on the arguments a caller sends, checked first
+    against `CHART_SCHEMA`."""
+
+    _executor: OpExecutor = PrivateAttr()
+    _facts_of: FactsOf | None = PrivateAttr(default=None)
+
+    @classmethod
+    def build(cls, *, executor: OpExecutor, facts_of: FactsOf | None = None) -> ChartTool:
+        tool = cls(
+            name=CHART,
+            title="Chart a frame",
+            description=CHART_DESCRIPTION,
+            parameters=CHART_SCHEMA,
+            annotations=ToolAnnotations(
+                title="Chart a frame",
+                readOnlyHint=False,
+                destructiveHint=False,
+                openWorldHint=False,
+            ),
+        )
+        tool._executor = executor
+        tool._facts_of = facts_of
+        return tool
+
+    @override
+    async def run(self, arguments: dict[str, Any]) -> ToolResult:
+        if problems := schema_problems(CHART_SCHEMA, arguments, prefix="chart"):
+            lines = "; ".join(f"{p['path']}: {p['problem']}" for p in problems)
+            result = refused_op(
+                CHART,
+                code="request_invalid",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
+                message=f"The arguments to chart do not match its input schema: {lines}",
+                fix={"problems": problems, "accepted": list(CHART_SCHEMA["properties"])},
+            )
+        else:
+            result = await run_chart(arguments, self._executor, facts_of=self._facts_of)
+        return as_tool_result(result)
+
+
+def as_tool_result(result: OpResult) -> ToolResult:
+    """`result` as the tool's answer: its content, its refusal envelope as structured
+    content, and its `_meta`."""
+    return ToolResult(
+        content=list(result.content),
+        structured_content=dict(result.refusal) if result.refusal is not None else None,
+        meta=dict(result.meta) if result.meta is not None else None,
+        is_error=not result.ok,
+    )

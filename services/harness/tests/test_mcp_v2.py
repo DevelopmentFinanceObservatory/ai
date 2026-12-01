@@ -60,6 +60,8 @@ from .test_combined_mcp import (
 
 COMBINED = "/mcp/"
 V2 = "/mcp/v2/"
+# The tools v2 serves itself, which `/mcp/` lists in another form or not at all.
+_V2_OWN = ("chart", "describe", "run_steps")
 
 # `/mcp/`'s `initialize` instructions and `tools/list`, recorded from the revision
 # before `/mcp/v2/` was added, as a 2025-11-25 client receives them.
@@ -143,18 +145,28 @@ async def test_v2_lists_its_tools_as_mcp_lists_them_and_serves_no_other(
             combined = await _surface(client, mode=mode)
 
     listed = [tool["name"] for tool in v2["tools"]]
-    assert sorted(listed) == ["export_data", "get_data", "get_skill", "run_steps", "search"]
-    # Every tool but `run_steps`, which only v2 serves, is listed as `/mcp/` lists it.
+    assert sorted(listed) == sorted([*_V2_OWN, "export_data", "get_data", "get_skill", "search"])
+    # Every tool but the ones v2 serves itself is listed as `/mcp/` lists it.
     combined_tools = {tool["name"]: tool for tool in combined["tools"]}
-    shared = [name for name in listed if name != "run_steps"]
-    assert [tool for tool in v2["tools"] if tool["name"] != "run_steps"] == [
+    shared = [name for name in listed if name not in _V2_OWN]
+    assert [tool for tool in v2["tools"] if tool["name"] not in _V2_OWN] == [
         combined_tools[name] for name in shared
     ]
     assert set(re.findall(r"`(\w+)`", v2["instructions"])) == set(listed)
     assert _envelope(hidden) == {
         "code": "tool_not_found",
         "retry_mode": "correct_and_retry",
-        "fix": {"tools": ["export_data", "get_data", "get_skill", "run_steps", "search"]},
+        "fix": {
+            "tools": [
+                "chart",
+                "describe",
+                "export_data",
+                "get_data",
+                "get_skill",
+                "run_steps",
+                "search",
+            ]
+        },
     }
 
 
@@ -273,7 +285,9 @@ async def test_v2_offers_a_move_only_as_a_tool_it_lists() -> None:
         assert pending is not None
         line = await pending.line()
 
-    assert sorted(operations) == ["export_data", "get_data", "get_skill", "run_steps", "search"]
+    assert sorted(operations) == sorted(
+        [*_V2_OWN, "export_data", "get_data", "get_skill", "search"]
+    )
     assert line is not None
     assert re.findall(r"(\w+)\(", line) == ["export_data"]
     assert "rank" not in line and "write_component" not in line

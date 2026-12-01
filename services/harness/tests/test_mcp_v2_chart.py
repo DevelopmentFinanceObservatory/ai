@@ -1,0 +1,512 @@
+"""`chart` and `describe` on `/mcp/v2/` (`harness.mcp_v2.chart`, `harness.mcp_v2.describe`).
+
+The chart cases replay recorded dfo replies: `fixtures/mcp_v2_chart_replies.json` holds
+the `describe_frame`, `rank` and `write_component` replies deployed dev's `/mcp/` gave
+to charts of Ethiopia's and Kenya's ODA, keyed by tool and arguments. A call with no recording
+fails the test, so a changed expansion shows as the call it now sends.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+import pytest
+from common.move_facts import MoveFacts
+from common.next_moves import MOVES_META_KEY
+from fastmcp import Client
+from fastmcp.tools.base import ToolResult
+from harness.combined_mcp import build_combined_mcp
+from harness.mcp_v2.catalogue import Catalogue, read_catalogue
+from harness.mcp_v2.chart import chart_handler, run_chart
+from harness.mcp_v2.describe import describe_ref
+from harness.mcp_v2.ops import OpResult, op_result
+from harness.mcp_v2.server import build_mcp_v2
+from harness.mcp_v2.steps import STEPS_META_KEY, run_steps
+from harness.public_parent import PublicLimits, public_tool
+from harness.settings import Settings
+from mcp.types import TextContent
+
+TOKEN = "test-token"
+_FIXTURES = Path(__file__).parent / "fixtures"
+_REPLIES = json.loads((_FIXTURES / "mcp_v2_chart_replies.json").read_text())
+# presentation-mcp's recorded `describe_component` result, whose shape a stored chart's
+# read takes here.
+_DESCRIBED = json.loads(
+    (
+        Path(__file__).resolve().parents[2]
+        / "presentation-mcp/tests/fixtures/describe_component_result.json"
+    ).read_text()
+)
+
+ODA = "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+LATEST = {"anchor": "latest", "offset": 0}
+DEU = {
+    "spec_id": "spec_54d534ba9339c9ba2ccb2caeee849b89",
+    "content_version": "cv_ba37fd68cfe5f18d362d0634e1433f10",
+}
+GBR = {
+    "spec_id": "spec_43a4309be8c530ec96066fb6dd1d179d",
+    "content_version": "cv_5a2c79750e5f02c1a8e79be04353db5a",
+}
+KEN_ALL = {
+    "spec_id": "spec_28638d32538a8783857fafd607ea9249",
+    "content_version": "cv_60bd2ec31d8bad9e41d53ff408e82652",
+}
+# Ethiopia's five largest donors in 2022, a `rank` result.
+TOP_FIVE = {
+    "spec_id": "ops_8d23d7e58c44c75a73d547b32fa7d6b3",
+    "content_version": "ocv_f355d7a9eece3db8384ea0114eb056f4",
+}
+DEU_TREND = {
+    "type": "line_chart",
+    "frame_ref": DEU,
+    "select": {"stat_var": ODA},
+    "title": "Germany's ODA to Kenya",
+}
+_HANDLE = re.compile(r"spec_id=((?:spec|ops)_[0-9a-f]+), content_version=((?:cv|ocv)_[0-9a-f]+)")
+
+
+def _key(tool: str, arguments: Mapping[str, Any]) -> str:
+    return tool + json.dumps(arguments, sort_keys=True)
+
+
+def _described(component_id: str, stored_intent: Mapping[str, Any]) -> ToolResult:
+    """presentation-mcp's recorded `describe_component` result, naming `component_id`
+    and holding `stored_intent`."""
+    content = []
+    for block in _DESCRIBED["content"]:
+        text = block["text"]
+        if text.startswith("{"):
+            body = json.loads(text)
+            text = json.dumps(
+                {**body, "component_id": component_id, "stored_intent": stored_intent}
+            )
+        content.append(TextContent(type="text", text=text))
+    return ToolResult(content=content)
+
+
+def _written(component_id: str, token: str) -> ToolResult:
+    """A create's reply in `write_component`'s shape: projection, payload, token."""
+    return ToolResult(
+        content=[
+            TextContent(type="text", text=f"Bar chart (`{component_id}`, revision 1)."),
+            TextContent(type="text", text=json.dumps({"component_id": component_id})),
+            TextContent(type="text", text=f"write_token: {token}"),
+        ]
+    )
+
+
+class _Replay:
+    """An executor answering each call from the recorded replies, and from `extra`.
+
+    The recordings come from `/mcp/`, whose parent strips the moves `_meta` a child
+    writes and renders the frame into the digest's text, so a recorded success carries
+    its frame in `_meta` again, read from that text, as the child in process writes it.
+    """
+
+    def __init__(self, extra: Mapping[str, ToolResult] | None = None) -> None:
+        self.replies: dict[str, ToolResult] = dict(extra or {})
+        for reply in _REPLIES:
+            text = "\n".join(block["text"] for block in reply["content"])
+            meta = None
+            if not reply["is_error"] and (found := _HANDLE.findall(text)):
+                spec_id, content_version = found[-1]
+                frame = {"spec_id": spec_id, "content_version": content_version}
+                meta = {MOVES_META_KEY: {"frame_ref": frame, "moves": []}}
+            self.replies.setdefault(
+                _key(reply["tool"], reply["arguments"]),
+                ToolResult(
+                    content=[TextContent(type="text", text=b["text"]) for b in reply["content"]],
+                    structured_content=reply["structured"],
+                    meta=meta,
+                    is_error=reply["is_error"],
+                ),
+            )
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    def alias(self, tool: str, arguments: Mapping[str, Any], *, as_: Mapping[str, Any]) -> None:
+        """Answer `arguments` with the reply recorded for `as_`."""
+        self.replies[_key(tool, arguments)] = self.replies[_key(tool, as_)]
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        self.calls.append((tool, dict(arguments)))
+        reply = self.replies.get(_key(tool, arguments))
+        if reply is None:
+            raise AssertionError(f"no recorded reply to {tool} {json.dumps(arguments)}")
+        return op_result(tool, reply)
+
+    def sent(self, tool: str) -> list[dict[str, Any]]:
+        return [arguments for name, arguments in self.calls if name == tool]
+
+
+# ----------------------------------------------------------------------------
+# Creating
+
+
+async def test_a_ranked_bar_draws_every_member_of_a_ranked_result() -> None:
+    replay = _Replay()
+
+    result = await run_chart(
+        {"frame_ref": TOP_FIVE, "recipe": "ranked_bar", "title": "Top five donors to Ethiopia"},
+        replay,
+    )
+
+    assert result.ok, result.text
+    [write] = replay.sent("write_component")
+    assert write["intent"]["type"] == "bar_chart"
+    assert write["intent"]["order"] == {"by": "value", "direction": "descending"}
+    assert sorted(write["intent"]["select"]["financingProvider"]) == [
+        "EuropeanUnionInstitutions",
+        "GlobalFund",
+        "InternationalDevelopmentAssociation",
+        "country/DEU",
+        "country/USA",
+    ]
+    assert result.expansion == ("write_component",)
+
+
+async def test_a_trend_of_one_series_selects_its_stat_var_and_names_its_handles() -> None:
+    replay = _Replay()
+
+    result = await run_chart(
+        {"frame_ref": DEU, "recipe": "trend", "title": "Germany's ODA to Kenya"}, replay
+    )
+
+    assert result.ok, result.text
+    assert replay.sent("write_component") == [{"intent": DEU_TREND}]
+    assert result.text.splitlines()[0] == (
+        "chart: trend as line_chart, one series; component_id=cmp_01M8EA9K7RHSEMB9KP4AMG1RE1, "
+        "write_token=cmw_Su0XPAJuAnbLHSi2OA4haA."
+    )
+    assert result.frame_ref is None
+
+
+def _facts(*calls: dict[str, Any]) -> MoveFacts:
+    return MoveFacts.model_validate({"version": 2, "calls": list(calls)})
+
+
+def _stated_rank(*, aggregation: str | None, code: str | None = None) -> dict[str, Any]:
+    arguments: dict[str, Any] = {
+        "rank_by": ["financingProvider"],
+        "window_start": "2022",
+        "window_end": "2022",
+    }
+    if aggregation is not None:
+        arguments["aggregation"] = aggregation
+    return {"verb": "rank", "arguments": arguments, "code": code}
+
+
+@pytest.mark.parametrize(
+    ("facts", "aggregation"),
+    [
+        pytest.param(_facts(_stated_rank(aggregation="sum")), "sum", id="stated-sum"),
+        pytest.param(None, None, id="no-facts"),
+        pytest.param(_facts(_stated_rank(aggregation=None)), None, id="stated-rank-no-sum"),
+        pytest.param(
+            _facts(_stated_rank(aggregation="sum", code="rank_ties")), None, id="stated-refusal"
+        ),
+    ],
+)
+async def test_a_trend_over_its_cap_draws_the_largest_summed_only_as_the_facts_state(
+    facts: MoveFacts | None, aggregation: str | None
+) -> None:
+    """Kenya's 117 donors over 2015-2022 draw as the 8 largest at the latest year. The
+    rank states `aggregation` only when the frame's facts state a rank over donors that
+    runs with one."""
+    recorded = {
+        "frame_ref": KEN_ALL,
+        "rank_by": ["financingProvider"],
+        "aggregation": "sum",
+        "window_start": LATEST,
+        "window_end": LATEST,
+        "limit": 8,
+    }
+    expected = {k: v for k, v in recorded.items() if k != "aggregation" or aggregation}
+    replay = _Replay()
+    replay.alias("rank", expected, as_=recorded)
+    asked: list[Mapping[str, str]] = []
+
+    async def facts_of(frame: Mapping[str, str]) -> MoveFacts | None:
+        asked.append(frame)
+        return facts
+
+    result = await run_chart(
+        {"frame_ref": KEN_ALL, "recipe": "trend", "compare": "donor"}, replay, facts_of=facts_of
+    )
+
+    assert result.ok, result.text
+    assert asked == [KEN_ALL]
+    assert replay.sent("rank") == [expected]
+    [write] = replay.sent("write_component")
+    assert len(write["intent"]["select"]["financingProvider"]) == 8
+    assert "Drew the 8 largest of 117 financingProvider" in result.text
+    assert result.expansion == ("rank", "write_component")
+
+
+async def test_a_new_chart_without_a_whole_frame_pair_is_refused_before_any_call() -> None:
+    replay = _Replay()
+
+    result = await run_chart({"frame_ref": DEU["spec_id"], "recipe": "trend"}, replay)
+
+    assert result.code == "frame_invalid"
+    assert replay.calls == []
+
+
+# ----------------------------------------------------------------------------
+# Revising, with no chart state held
+
+
+async def test_a_title_revise_in_a_fresh_process_reads_the_stored_chart_and_patches_it() -> None:
+    """Nothing in this process drew the chart: the revise reads the stored intent
+    through `describe_component` and sends only the changed title."""
+    component = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
+    replay = _Replay(
+        {
+            _key(
+                "describe_component", {"component_id": component, "include_projection": "none"}
+            ): _described(component, DEU_TREND)
+        }
+    )
+
+    result = await run_chart(
+        {
+            "component_id": component,
+            "write_token": "cmw_Su0XPAJuAnbLHSi2OA4haA",
+            "title": "German ODA to Kenya",
+        },
+        replay,
+    )
+
+    assert result.ok, result.text
+    assert [tool for tool, _ in replay.calls] == ["describe_component", "write_component"]
+    assert replay.sent("write_component") == [
+        {
+            "intent": {"title": "German ODA to Kenya"},
+            "component_id": component,
+            "write_token": "cmw_Su0XPAJuAnbLHSi2OA4haA",
+        }
+    ]
+    assert result.expansion == ("write_component",)
+
+
+async def test_a_revise_matching_the_stored_chart_writes_nothing() -> None:
+    component = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
+    replay = _Replay(
+        {
+            _key(
+                "describe_component", {"component_id": component, "include_projection": "none"}
+            ): _described(component, DEU_TREND)
+        }
+    )
+
+    result = await run_chart(
+        {"component_id": component, "write_token": "cmw_x", "title": DEU_TREND["title"]}, replay
+    )
+
+    assert result.ok
+    assert replay.sent("write_component") == []
+    assert result.expansion == ()
+
+
+async def test_a_new_frame_ref_creates_a_new_component_from_the_stored_recipe() -> None:
+    old = "cmp_01M8EAB06YRWBS25BP419FR6NW"
+    stored = {**DEU_TREND, "title": "Bilateral ODA to Kenya"}
+    replay = _Replay(
+        {
+            _key(
+                "describe_component", {"component_id": old, "include_projection": "none"}
+            ): _described(old, stored)
+        }
+    )
+
+    result = await run_chart(
+        {"component_id": old, "write_token": "cmw_MDTOf7Fz73I4K55hE928rg", "frame_ref": GBR},
+        replay,
+    )
+
+    assert result.ok, result.text
+    # The model sent only frame_ref; the stored recipe and title reach the new frame.
+    assert replay.sent("write_component") == [{"intent": {**stored, "frame_ref": GBR}}]
+    lead, handles = result.text.splitlines()[:2]
+    assert lead.startswith("Created a new component, since write_component cannot revise")
+    assert f"{old} is unchanged" in lead
+    assert handles.endswith(
+        "component_id=cmp_01M8EAB14Y15ZC8GF1NZSQNVEJ, write_token=cmw_qAdtkaOkqA7Nutu5nrthKA."
+    )
+
+
+async def test_a_new_type_creates_a_new_component_with_the_same_frame_and_title() -> None:
+    """write_component checks a patch against the stored type, so a trend redrawn as a
+    ranked bar is a new component, as a live client recovers after that refusal."""
+    old = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
+    bar = {**DEU_TREND, "type": "bar_chart"}
+    replay = _Replay(
+        {
+            _key(
+                "describe_component", {"component_id": old, "include_projection": "none"}
+            ): _described(old, DEU_TREND),
+            _key("write_component", {"intent": bar}): _written("cmp_01BAR", "cmw_bar"),
+        }
+    )
+
+    result = await run_chart(
+        {"component_id": old, "write_token": "cmw_Su0XPAJuAnbLHSi2OA4haA", "recipe": "ranked_bar"},
+        replay,
+    )
+
+    assert result.ok, result.text
+    assert replay.sent("write_component") == [{"intent": bar}]
+    assert "cannot revise a chart's type" in result.text
+    assert "component_id=cmp_01BAR, write_token=cmw_bar" in result.text
+
+
+async def test_a_revise_without_its_write_token_is_refused_before_any_call() -> None:
+    replay = _Replay()
+
+    result = await run_chart({"component_id": "cmp_1", "title": "x"}, replay)
+
+    assert result.code == "write_token_missing"
+    assert replay.calls == []
+
+
+# ----------------------------------------------------------------------------
+# A chart step
+
+
+@pytest.fixture
+async def catalogue() -> Catalogue:
+    return await read_catalogue(
+        build_combined_mcp(settings=Settings(mcp_api_token=TOKEN)), shape=public_tool
+    )
+
+
+async def test_a_chart_step_reports_its_write_as_its_expansion(catalogue: Catalogue) -> None:
+    plan = {
+        "steps": [
+            {
+                "id": "c",
+                "op": "chart",
+                "args": {"frame_ref": DEU, "recipe": "trend", "title": "Germany's ODA to Kenya"},
+            }
+        ]
+    }
+
+    result = await run_steps(
+        plan,
+        catalogue=catalogue,
+        handlers={"chart": chart_handler()},
+        executor=_Replay(),
+        facts_of=None,
+    )
+
+    assert result.is_error is False
+    assert (result.meta or {})[STEPS_META_KEY] == [
+        {"id": "c", "op": "chart", "state": "ok", "code": None, "expansion": ["write_component"]}
+    ]
+    assert "write_token=cmw_Su0XPAJuAnbLHSi2OA4haA" in result.content[0].text
+
+
+# ----------------------------------------------------------------------------
+# describe
+
+
+class _Recorder:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        self.calls.append((tool, dict(arguments)))
+        return OpResult(op=tool, content=[TextContent(type="text", text=f"{tool} answer")])
+
+
+@pytest.mark.parametrize(
+    ("arguments", "call"),
+    [
+        ({"ref": "country/KEN"}, ("describe", {"ids": ["country/KEN"]})),
+        (
+            {"ref": ["country/KEN", "country/UGA"]},
+            ("describe", {"ids": ["country/KEN", "country/UGA"]}),
+        ),
+        ({"ref": "skill:dfo"}, ("get_skill", {"skill_id": "dfo"})),
+        (
+            {"ref": "skill:dfo/references/core-oda.md"},
+            ("get_skill", {"skill_id": "dfo", "path": "references/core-oda.md"}),
+        ),
+        ({"ref": "sources"}, ("sources", {})),
+        (
+            {"ref": "provenance/ONEDAC2aBilateral"},
+            ("sources", {"ref": "provenance/ONEDAC2aBilateral"}),
+        ),
+        (
+            {"ref": DEU["spec_id"], "dimension": "stat_var"},
+            ("describe_frame", {"frame_ref": {"spec_id": DEU["spec_id"]}, "dimension": "stat_var"}),
+        ),
+        (
+            {"ref": TOP_FIVE["spec_id"], "query": "fund"},
+            ("describe_frame", {"frame_ref": {"spec_id": TOP_FIVE["spec_id"]}, "query": "fund"}),
+        ),
+        (
+            {"ref": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1", "revision": 1},
+            (
+                "describe_component",
+                {"component_id": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1", "revision": 1},
+            ),
+        ),
+    ],
+)
+async def test_describe_sends_each_prefix_to_the_tool_that_explains_it(
+    arguments: dict[str, Any], call: tuple[str, dict[str, Any]], catalogue: Catalogue
+) -> None:
+    recorder = _Recorder()
+
+    result = await describe_ref(arguments, catalogue=catalogue, executor=recorder)
+
+    assert recorder.calls == [call]
+    assert result.text == f"{call[0]} answer"
+
+
+@pytest.mark.parametrize("op", ["top_n", "chart", "rank"])
+async def test_describe_op_gives_the_catalogue_signature_and_schema(
+    op: str, catalogue: Catalogue
+) -> None:
+    recorder = _Recorder()
+
+    result = await describe_ref({"ref": f"op:{op}"}, catalogue=catalogue, executor=recorder)
+
+    assert recorder.calls == []
+    signature, schema = result.text.split(f"\n\nFull input schema for {op}:\n")
+    assert signature == catalogue.signature(op)
+    assert json.loads(schema) == catalogue.op_schema(op)
+
+
+async def test_describe_of_an_unknown_op_names_every_op(catalogue: Catalogue) -> None:
+    result = await describe_ref({"ref": "op:pivot"}, catalogue=catalogue, executor=_Recorder())
+
+    assert result.code == "op_unknown"
+    assert (result.refusal or {})["fix"]["ops"] == list(catalogue.ops)
+
+
+async def test_v2_serves_its_own_describe_and_chart() -> None:
+    """`/mcp/v2/` answers `describe` itself, in place of data-mcp's, and checks a
+    chart's arguments against the recipe schema before any child call."""
+    parent = build_mcp_v2(limits=PublicLimits.from_settings(Settings(mcp_api_token=TOKEN)))
+
+    async with Client(parent) as client:
+        listed: Callable[[str], Any] = {t.name: t for t in await client.list_tools()}.get
+        described = await client.call_tool("describe", {"ref": "op:top_n"}, raise_on_error=False)
+        charted = await client.call_tool("chart", {"recipe": "pie"}, raise_on_error=False)
+
+    assert list(listed("describe").input_schema["properties"]) == [
+        "ref",
+        "dimension",
+        "query",
+        "revision",
+    ]
+    assert described.is_error is False
+    assert described.content[0].text.startswith("top_n(")
+    assert charted.is_error is True
+    assert json.loads(charted.content[0].text.splitlines()[-1])["code"] == "request_invalid"
