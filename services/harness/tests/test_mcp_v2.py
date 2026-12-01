@@ -37,6 +37,7 @@ from harness.next_line import NextLine, listed_catalogue
 from harness.public_parent import (
     AdmissionCost,
     PublicLimits,
+    ToolCost,
     build_public_parent,
     public_http_app,
     public_tool,
@@ -385,7 +386,7 @@ def _costed_parent(
         name="probe",
         instructions="",
         limits=limits,
-        costs={"heavy": lambda _arguments: cost},
+        costs={"heavy": ToolCost(most=cost)},
         merged_names={},
         next_line=_no_catalogue_line,
         call_limit_s=5,
@@ -427,10 +428,10 @@ async def test_a_call_draws_the_tokens_its_cost_names_or_none(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
 ) -> None:
-    """From a bucket of two, a call costing three is refused and draws nothing, so
-    two unit calls still run."""
+    """From a bucket of three, after one unit call, a call costing three is refused and
+    draws nothing, so two more unit calls still run."""
     limits = PublicLimits.from_settings(
-        Settings(mcp_api_token=TOKEN, combined_mcp_requests_per_s=0.001, combined_mcp_burst=2)
+        Settings(mcp_api_token=TOKEN, combined_mcp_requests_per_s=0.001, combined_mcp_burst=3)
     )
     app, started, releases = _costed_parent(limits, AdmissionCost(tokens=3))
     releases["unit"].set()
@@ -442,15 +443,43 @@ async def test_a_call_draws_the_tokens_its_cost_names_or_none(
         answers = [
             await client.call_tool(name, arguments, raise_on_error=False)
             for name, arguments in (
+                ("hold", {"key": "unit"}),
                 ("heavy", {}),
                 ("hold", {"key": "unit"}),
                 ("hold", {"key": "unit"}),
             )
         ]
 
-    assert [answer.is_error for answer in answers] == [True, False, False]
-    assert _envelope(answers[0])["code"] == "rate_limited"
-    assert started == ["unit", "unit"]
+    assert [answer.is_error for answer in answers] == [False, True, False, False]
+    assert _envelope(answers[1])["code"] == "rate_limited"
+    assert started == ["unit", "unit", "unit"]
+
+
+@pytest.mark.parametrize(
+    ("cost", "named"),
+    [
+        (AdmissionCost(slots=3), "combined_mcp_max_in_flight (2)"),
+        (AdmissionCost(tokens=4), "combined_mcp_burst (3)"),
+    ],
+)
+def test_a_cost_that_can_never_fit_refuses_startup_naming_the_tool(
+    cost: AdmissionCost, named: str
+) -> None:
+    limits = PublicLimits.from_settings(
+        Settings(mcp_api_token=TOKEN, combined_mcp_max_in_flight=2, combined_mcp_burst=3)
+    )
+
+    with pytest.raises(ValueError, match="tool 'heavy'") as raised:
+        _costed_parent(limits, cost)
+
+    assert named in str(raised.value)
+
+
+def test_a_call_priced_over_its_tools_most_raises() -> None:
+    cost = ToolCost(most=AdmissionCost(slots=2), of=lambda arguments: AdmissionCost(slots=3))
+
+    with pytest.raises(ValueError, match="over its tool's most"):
+        cost({})
 
 
 def test_an_admission_cost_takes_at_least_one_of_each() -> None:

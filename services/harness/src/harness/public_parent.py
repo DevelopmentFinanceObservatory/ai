@@ -49,7 +49,8 @@ One `PublicLimits` holds the in-flight count and the token bucket. `harness.serv
 builds one per process and hands it to both parents, so the instance keeps one
 ceiling whichever path a call enters by. Each tool declares its admission cost beside
 it (`ToolCost`): the in-flight slots it holds and the tokens it draws. A tool with no
-declared cost holds one slot and draws one token. A call whose cost does not fit is
+declared cost holds one slot and draws one token. A parent refuses to build with a
+cost whose most does not fit `combined_mcp_max_in_flight` and `combined_mcp_burst`. A call whose cost does not fit is
 refused whole before it runs: the in-flight check sits outside the token bucket, so a
 call it refuses spends no token, and a call the bucket refuses gives its slots back as
 it returns.
@@ -193,18 +194,35 @@ class AdmissionCost:
             raise ValueError(f"an admission cost takes at least one of each, not {self}")
 
 
-# A tool's admission cost, read from the arguments its caller sent, before the call
-# is validated against the tool's input schema.
-type ToolCost = Callable[[Mapping[str, Any]], AdmissionCost]
-
 UNIT_COST = AdmissionCost()
 
 
-def unit_cost(arguments: Mapping[str, Any]) -> AdmissionCost:
-    """One slot and one token, whatever the arguments: the cost of a tool that runs
-    one piece of work."""
-    del arguments
-    return UNIT_COST
+@dataclass(frozen=True, slots=True)
+class ToolCost:
+    """A tool's admission cost: `most`, the most one call to it can take, and `of`,
+    which reads a call's cost from the arguments its caller sent, before they are
+    validated against the tool's input schema. Without `of`, every call costs `most`.
+
+    `build_public_parent` refuses a cost whose `most` does not fit the shared limits,
+    since every call to that tool would be refused. A call `of` prices over `most`
+    raises `ValueError`.
+    """
+
+    most: AdmissionCost
+    of: Callable[[Mapping[str, Any]], AdmissionCost] | None = None
+
+    def __call__(self, arguments: Mapping[str, Any]) -> AdmissionCost:
+        if self.of is None:
+            return self.most
+        cost = self.of(arguments)
+        if cost.slots > self.most.slots or cost.tokens > self.most.tokens:
+            raise ValueError(f"a call priced {cost} is over its tool's most, {self.most}")
+        return cost
+
+
+# The cost of a tool that runs one piece of work: one slot and one token, whatever the
+# arguments.
+UNIT_TOOL_COST = ToolCost(most=UNIT_COST)
 
 
 @dataclass(frozen=True, slots=True)
@@ -265,7 +283,9 @@ def build_public_parent(
 
     `limits` is shared with every other public parent in the process, and the Skills
     over MCP extension's methods take their slots from it too. `costs` names each
-    tool's admission cost; a tool it does not name costs `UNIT_COST`.
+    tool's admission cost; a tool it does not name costs `UNIT_TOOL_COST`. A cost whose
+    most does not fit `limits` raises `ValueError` naming the tool, since every call to
+    it would be refused.
     `merged_names` maps each name no tool carries whose work a listed tool does to
     that tool and the `operation` that picks the form, or `None` when the tool takes
     the work through an argument; a call to one refuses `tool_not_found` naming the
@@ -280,6 +300,7 @@ def build_public_parent(
     it started without the platform's tools, which it does only with
     `PRESENTATION_RELEASE_REQUIRED` false; otherwise it fails startup.
     """
+    _check_costs_fit(costs, limits)
     parent = _PublicParent(
         name=name,
         instructions=instructions,
@@ -326,12 +347,29 @@ def build_public_parent(
     return parent
 
 
+def _check_costs_fit(costs: Mapping[str, ToolCost], limits: PublicLimits) -> None:
+    """Raise `ValueError` naming the first tool in `costs` whose most takes more
+    in-flight slots than `limits` holds or more tokens than its bucket holds."""
+    max_in_flight = limits.in_flight.max_in_flight
+    burst = limits.bucket.capacity
+    for tool, cost in costs.items():
+        if cost.most.slots > max_in_flight:
+            raise ValueError(
+                f"tool {tool!r} can take {cost.most.slots} in-flight slots, more than "
+                f"combined_mcp_max_in_flight ({max_in_flight}), so it would always be refused"
+            )
+        if cost.most.tokens > burst:
+            raise ValueError(
+                f"tool {tool!r} can draw {cost.most.tokens} tokens, more than "
+                f"combined_mcp_burst ({burst}), so it would always be refused"
+            )
+
+
 def _cost_of(
     costs: Mapping[str, ToolCost], context: MiddlewareContext[mt.CallToolRequestParams]
 ) -> AdmissionCost:
     """The admission cost of the call `context` carries."""
-    cost = costs.get(context.message.name, unit_cost)
-    return cost(context.message.arguments or {})
+    return costs.get(context.message.name, UNIT_TOOL_COST)(context.message.arguments or {})
 
 
 def _refusal(

@@ -16,11 +16,11 @@ from fastmcp import FastMCP
 
 from harness.next_line import NextLine, listed_catalogue
 from harness.public_parent import (
+    UNIT_TOOL_COST,
     PublicLimits,
     ToolCost,
     build_public_parent,
     public_tool,
-    unit_cost,
 )
 
 MCP_V2_NAME = "dfo"
@@ -38,10 +38,10 @@ MCP_V2_INSTRUCTIONS = (
 
 # Every tool the server lists, with its admission cost.
 V2_TOOLS: dict[str, ToolCost] = {
-    "search": unit_cost,
-    "get_data": unit_cost,
-    "get_skill": unit_cost,
-    "export_data": unit_cost,
+    "search": UNIT_TOOL_COST,
+    "get_data": UNIT_TOOL_COST,
+    "get_skill": UNIT_TOOL_COST,
+    "export_data": UNIT_TOOL_COST,
 }
 
 # Each name no tool carries whose work a listed tool does: `get_skill` reads one

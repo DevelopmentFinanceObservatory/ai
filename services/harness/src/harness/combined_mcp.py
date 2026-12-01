@@ -5,7 +5,7 @@ every data, analysis and presentation tool data-mcp, analysis-mcp and
 presentation-mcp declare, and presentation-mcp's `ui://` renderer resource. The
 tools only the harness calls (`HARNESS_ONLY_TOOLS`) are left out: an outside client
 neither lists nor calls them. Every tool costs one in-flight slot and one token
-(`harness.public_parent.UNIT_COST`). Each tool is listed under its own name, so
+(`harness.public_parent.UNIT_TOOL_COST`). Each tool is listed under its own name, so
 the `Next:` line offers each move as the tool it names (`listed_catalogue`).
 
 `harness.server.create_app` serves the parent at `COMBINED_MCP_MOUNT_PATH` beside the
