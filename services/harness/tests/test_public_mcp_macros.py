@@ -20,6 +20,7 @@ from common.materialisation.memory_store import InMemoryMaterialisationStore
 from common.move_facts import MoveFacts
 from common.next_moves import FrameFacts, moves_meta
 from common.refusal import RetryMode
+from common.refusal_result import refusal_result
 from data_mcp import client_holder
 from data_mcp.client import UpstreamClient
 from data_mcp.settings import Settings as DataMcpSettings
@@ -30,7 +31,7 @@ from harness.combined_mcp import CHILDREN
 from harness.public_mcp import macros
 from harness.public_mcp.catalogue import Catalogue, read_catalogue
 from harness.public_mcp.macros import macro_handlers, stated_facts
-from harness.public_mcp.ops import OpResult, op_result, refused_op, verb_handler
+from harness.public_mcp.ops import OpResult, op_result, verb_handler
 from harness.public_mcp.refusals import public_message
 from harness.public_mcp.steps import STEPS_META_KEY, run_steps
 from harness.public_parent import public_tool
@@ -335,7 +336,7 @@ async def test_every_macro_without_facts_refuses_naming_its_verb_and_sends_nothi
     result = await _run(op, args, None, executor)
 
     assert result.code == "facts_unavailable"
-    assert (result.refusal or {})["fix"]["op"] == verb
+    assert (result.refusal or {})["fix"]["verb"] == verb
     assert executor.calls == []
 
 
@@ -359,10 +360,9 @@ async def test_top_n_narrows_only_inside_the_stated_window(
     if sent is None:
         assert executor.calls == []
         assert (result.refusal or {})["fix"] == {
-            "op": "rank",
+            "verb": "rank",
             "window_start": "2023",
             "window_end": "2023",
-            "accepted": ["frame_ref", "by", "n", "window_start", "window_end", "place_level"],
         }
     else:
         [rank] = executor.sent("rank")
@@ -412,7 +412,7 @@ async def test_a_macro_refuses_a_stated_call_that_refuses_or_is_over_another_sid
 
     assert result.code == code
     assert executor.calls == []
-    assert (result.refusal or {})["path"] == op
+    assert result.op == op
 
 
 def _two_creditor_ranks(lender_code: str | None) -> MoveFacts:
@@ -546,7 +546,7 @@ async def test_change_over_runs_only_the_stated_growth(
         [] if entity_by is None else [entity_by]
     )
     if code is not None:
-        assert (result.refusal or {})["fix"]["op"] == "growth"
+        assert (result.refusal or {})["fix"]["verb"] == "growth"
 
 
 async def test_change_over_of_several_stat_vars_sends_one_growth_and_no_sum() -> None:
@@ -562,13 +562,15 @@ async def test_change_over_of_several_stat_vars_sends_one_growth_and_no_sum() ->
     assert executor.sent("growth")[0]["change"] == "relative"
 
 
-async def test_change_over_refused_inside_its_expansion_keeps_the_path() -> None:
-    refusal = refused_op(
+async def test_change_over_refused_inside_its_expansion_names_the_verb_and_its_data() -> None:
+    refusal = op_result(
         "growth",
-        code="growth_gap_year",
-        retry_mode=RetryMode.CORRECT_AND_RETRY,
-        message="2015 holds no value.",
-        fix={"window_start": "2016"},
+        refusal_result(
+            code="growth_gap_year",
+            retry_mode=RetryMode.CORRECT_AND_RETRY,
+            message="2015 holds no value.",
+            fix={"window_start": "2016", "reason": "2015 holds no value"},
+        ),
     )
     executor = _Recorded({"growth": refusal})
     args = {"frame_ref": ETH, "by": "donor", "window_start": "2015", "window_end": "2022"}
@@ -579,52 +581,48 @@ async def test_change_over_refused_inside_its_expansion_keeps_the_path() -> None
     assert result.expansion == ("growth",)
     envelope = result.refusal or {}
     assert envelope["retry_mode"] == "correct_and_retry"
-    assert envelope["path"] == "change_over.expansion[0]"
-    expanded = envelope["fix"].pop("expanded_call")
-    assert envelope["fix"] == {
-        "op": "change_over",
-        "accepted": ["frame_ref", "window_start", "window_end", "by", "change"],
-    }
-    assert (expanded["op"], expanded["fix"]) == ("growth", {"window_start": "2016"})
-    assert expanded["arguments"]["entity_by"] == [PROVIDER]
+    assert envelope["fix"] == {"window_start": "2016", "verb": "growth"}
     assert envelope["message"] == public_message("growth", "growth_gap_year", name="change_over")
     assert "2015 holds no value." not in result.text
 
 
-async def test_a_rank_top_n_sends_refusing_names_top_n_and_puts_ranks_problems_aside() -> None:
-    """The refused `rank` takes arguments `top_n` does not: the refusal names `top_n` and
-    its arguments, and the rank's problems go under `fix.expanded_call` with its op."""
-    refusal = refused_op(
+async def test_a_rank_top_n_sends_refusing_names_the_rank_and_none_of_its_arguments() -> None:
+    """The refused `rank` takes arguments `top_n` does not: the refusal names the verb
+    to call directly and passes none of the rank's problems or arguments."""
+    refusal = op_result(
         "rank",
-        code="request_invalid",
-        retry_mode=RetryMode.CORRECT_AND_RETRY,
-        message="The arguments to rank do not match: rank_by is no column.",
-        fix={"tool": "rank", "problems": ["rank_by: no such column"], "accepted": ["rank_by"]},
+        refusal_result(
+            code="request_invalid",
+            retry_mode=RetryMode.CORRECT_AND_RETRY,
+            message="The arguments to rank do not match: rank_by is no column.",
+            fix={
+                "tool": "rank",
+                "argument": "rank_by",
+                "problems": ["rank_by: no such column"],
+                "accepted": ["rank_by"],
+            },
+        ),
     )
     executor = _Recorded({"rank": refusal})
 
     result = await _run("top_n", {"frame_ref": ETH, "by": "donor", "n": 5}, _facts(), executor)
 
     envelope = result.refusal or {}
-    expanded = envelope["fix"].pop("expanded_call")
-    assert envelope["fix"] == {
-        "op": "top_n",
-        "accepted": ["frame_ref", "by", "n", "window_start", "window_end", "place_level"],
-    }
-    assert (expanded["op"], expanded["fix"]) == ("rank", {"problems": ["rank_by"]})
-    assert envelope["path"] == "top_n.expansion[0]"
-    assert "rank_by is no column" not in result.text
+    assert envelope["fix"] == {"verb": "rank"}
+    assert envelope["message"] == public_message("rank", "request_invalid", name="top_n")
 
 
 async def test_share_of_total_refused_reading_the_frame_names_no_child_tool() -> None:
     """The read of the frame's dimensions is no op `/mcp` lists, so its refusal names
-    the macro alone, in its message, path and envelope."""
-    refusal = refused_op(
+    the macro alone, in its message and envelope."""
+    refusal = op_result(
         "describe_frame",
-        code="frame_unavailable",
-        retry_mode=RetryMode.REFRESH_THEN_RETRY,
-        message="describe_frame could not load the frame.",
-        fix={"frame_ref": ETH},
+        refusal_result(
+            code="frame_unavailable",
+            retry_mode=RetryMode.REFRESH_THEN_RETRY,
+            message="describe_frame could not load the frame.",
+            fix={"frame_ref": ETH},
+        ),
     )
     executor = _Recorded({"describe_frame": refusal})
 
@@ -632,11 +630,10 @@ async def test_share_of_total_refused_reading_the_frame_names_no_child_tool() ->
 
     envelope = result.refusal or {}
     assert result.code == "frame_unavailable"
-    assert envelope["path"] == "share_of_total.expansion[0]"
-    assert envelope["fix"]["op"] == "share_of_total"
-    assert "op" not in envelope["fix"]["expanded_call"]
-    assert "describe_frame" not in json.dumps(envelope)
-    assert "describe_frame" not in result.text
+    assert envelope["message"] == public_message(
+        "describe_frame", "frame_unavailable", name="share_of_total"
+    )
+    assert envelope["fix"] == {"verb": "share_of"}
 
 
 # ----------------------------------------------------------------------------
@@ -671,7 +668,7 @@ async def test_total_by_sums_only_where_values_add_across_entities(
     else:
         assert executor.calls == []
         assert result.expansion == ()
-        assert (result.refusal or {})["path"] == "total_by"
+        assert result.op == "total_by"
 
 
 @pytest.mark.parametrize(
@@ -695,7 +692,7 @@ async def test_total_by_groups_by_one_side_only_where_its_stated_sum_runs(
         assert executor.sent("aggregate")[0]["group_by"] == [RECIPIENT, "time_period"]
     else:
         assert executor.calls == []
-        assert (result.refusal or {})["path"] == "total_by"
+        assert result.op == "total_by"
 
 
 @pytest.mark.parametrize(
@@ -728,7 +725,7 @@ async def test_total_by_place_level_leaves_a_stated_mixed_levels_refusal_to_the_
     else:
         assert executor.calls == []
         if code == "place_levels_mixed":
-            assert (result.refusal or {})["fix"]["parameter"] == "place_level"
+            assert (result.refusal or {})["fix"]["argument"] == "place_level"
 
 
 # ----------------------------------------------------------------------------
@@ -931,15 +928,17 @@ async def catalogue() -> Catalogue:
     return await read_catalogue(CHILDREN, shape=public_tool)
 
 
-async def test_a_refused_macro_step_keeps_its_expansion_path_in_the_plan(
+async def test_a_refused_macro_step_names_its_op_and_the_verb_in_the_plan(
     catalogue: Catalogue,
 ) -> None:
-    refusal = refused_op(
+    refusal = op_result(
         "growth",
-        code="growth_gap_year",
-        retry_mode=RetryMode.CORRECT_AND_RETRY,
-        message="2015 holds no value.",
-        fix={},
+        refusal_result(
+            code="growth_gap_year",
+            retry_mode=RetryMode.CORRECT_AND_RETRY,
+            message="2015 holds no value.",
+            fix={},
+        ),
     )
     plan = {
         "steps": [
@@ -972,9 +971,16 @@ async def test_a_refused_macro_step_keeps_its_expansion_path_in_the_plan(
     message = public_message("growth", "growth_gap_year", name="change_over")
     assert f"g change_over refused (growth_gap_year) at steps[1]: {message}" in text
     envelope = json.loads(text.rsplit("\n\n", 1)[-1])
-    assert [
-        (s["id"], s.get("path"), s["fix"]["expanded_call"]["op"]) for s in envelope["steps"]
-    ] == [("g", "change_over.expansion[0]", "growth")]
+    assert [(s["id"], s["fix"]) for s in envelope["steps"]] == [
+        (
+            "g",
+            {
+                "op": "change_over",
+                "accepted": ["frame_ref", "window_start", "window_end", "by", "change"],
+                "verb": "growth",
+            },
+        )
+    ]
 
 
 # ----------------------------------------------------------------------------
@@ -1260,7 +1266,7 @@ async def test_total_by_over_a_derived_frame_whose_manifest_states_none_refuses_
     result = await handler({"frame_ref": WHOLE}, executor)
 
     assert result.code == "facts_unavailable"
-    assert (result.refusal or {})["fix"]["op"] == "aggregate"
+    assert (result.refusal or {})["fix"]["verb"] == "aggregate"
     assert executor.calls == []
     assert requested == [_path(WHOLE, derived=True)]
 

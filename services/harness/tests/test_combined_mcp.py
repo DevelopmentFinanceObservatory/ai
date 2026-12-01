@@ -110,7 +110,7 @@ from harness.combined_mcp import (
 )
 from harness.next_line import NextLine
 from harness.public_mcp.catalogue import read_catalogue
-from harness.public_mcp.ops import ChildExecutor
+from harness.public_mcp.ops import ChildExecutor, OpResult, as_tool_result
 from harness.public_mcp.refusals import public_message
 from harness.public_parent import (
     UNIT_TOOL_COST,
@@ -373,7 +373,11 @@ async def test_the_combined_server_refuses_as_the_direct_mounts_do(
 
 
 def _envelope(result: Any) -> dict[str, Any]:
-    """The refusal envelope a model reads: the last line of the result's text."""
+    """The refusal envelope a model reads: the last line of the result's text. A
+    child's refusal `ChildExecutor` answers is read as a public tool of the child's
+    name answers it (`as_tool_result`)."""
+    if isinstance(result, OpResult):
+        result = as_tool_result(result, tool=result.op, accepted=())
     return json.loads(result.content[0].text.splitlines()[-1])
 
 
@@ -1161,13 +1165,12 @@ async def test_a_step_refuses_a_hidden_argument_and_overwrites_a_forced_one(
         assert result.ok
         assert forwarded.arguments == [forwarded_as]
         return
-    assert (result.code, (result.refusal or {})["retry_mode"]) == (
+    assert result.child is not None
+    assert (result.child.code, result.child.retry_mode, result.child.argument) == (
         "request_invalid",
         "correct_and_retry",
+        refused,
     )
-    assert (result.refusal or {})["fix"] == {
-        "problems": [f"{refused}: Unexpected keyword argument"]
-    }
     assert forwarded.arguments == []
 
 

@@ -16,25 +16,23 @@ constructors where it does not:
 - every child tool: the refusals `ChildExecutor` builds itself, and, for a tool taking a
   frame, the refusal of a bare `spec_` id dfo-apis would not register.
 
-Each key a child's refusal `fix` can carry is classed as data or prose
-(`refusals.DATA_KEYS`, `refusals.PROSE_KEYS`). The keys are enumerated from every dict
-the children's sources, and the analysis engine's that dfo-apis' runner refuses with,
-build as a `fix` or as a `context` merged into one, and from every refusal envelope the
-repo's recorded fixtures hold.
+The data a row carries (`Row.data`) is checked against the refusals dfo-apis' runner
+answered in the recorded replies. The non-interference test serves two child refusals
+that agree on what a public refusal may read and differ in everything else through every
+boundary a caller of `/mcp` meets, and checks the two answers are the same bytes.
 """
 
 from __future__ import annotations
 
 import ast
 import json
+import logging
 import re
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-import analysis_mcp
-import data_mcp
-import dfo_analysis_engine
 import httpx2
 import presentation_mcp
 import pytest
@@ -44,36 +42,37 @@ from analysis_mcp.tool_errors import to_tool_result as analysis_result
 from common.refusal import REFUSAL_META_KEY, RetryMode
 from common.refusal_result import refusal_result
 from data_mcp.tool_errors import ToolErrorCode as DataCode
-from data_mcp.tool_errors import ToolRefusal, to_tool_result
+from data_mcp.tool_errors import ToolRefusal
 from dfo_spec_kit.registry import REGISTRY
+from fastmcp import FastMCP
+from fastmcp.tools.base import ToolResult
 from harness import public_mcp
 from harness.combined_mcp import CHILDREN
 from harness.public_mcp.catalogue import (
-    DESCRIBE,
-    DESCRIBE_SCHEMA,
     OPS,
     TOOL_ORDER,
     VERBS,
     Catalogue,
     read_catalogue,
 )
-from harness.public_mcp.chart import CHART_TOOL
-from harness.public_mcp.describe import describe_ref
-from harness.public_mcp.ops import OpResult, op_result, public_refusal, refused_op, verb_handler
+from harness.public_mcp.chart import ChartTool, chart_handler
+from harness.public_mcp.describe import DescribeTool
+from harness.public_mcp.macros import macro_handlers
+from harness.public_mcp.ops import ChildExecutor, OpResult, op_result, public_refusal, verb_handler
 from harness.public_mcp.refusals import (
-    CHILD_ONLY_TOOLS,
-    DATA_KEYS,
     DATA_TOOLS,
-    OWN_KEYS,
     PRESENTATION_TOOLS,
-    PROSE_KEYS,
     PUBLIC_REFUSALS,
+    RESERVED,
     UNMAPPED,
-    public_message,
+    ChildRefusal,
 )
+from harness.public_mcp.steps import STEPS_META_KEY, run_steps
 from harness.public_parent import public_tool
 from mcp.types import TextContent
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
+
+from .test_public_mcp_macros import _facts
 
 # The platform routes presentation-mcp calls, as the code registry names them.
 _PRESENTATION_ENDPOINTS = frozenset(
@@ -81,7 +80,7 @@ _PRESENTATION_ENDPOINTS = frozenset(
 )
 # What `/mcp` lists: its tools, and the ops of a `run_steps` step.
 _CALLABLE = frozenset((*TOOL_ORDER, *OPS))
-_ACCEPTED = list(DESCRIBE_SCHEMA["properties"])
+_SERVICES = Path(__file__).resolve().parents[2]
 
 
 def _keyword_strings(path: Path, *, call: str, keyword: str) -> set[str]:
@@ -103,6 +102,22 @@ def _keyword_strings(path: Path, *, call: str, keyword: str) -> set[str]:
     return found
 
 
+def _executor_codes() -> set[str]:
+    """Every code `ChildExecutor` refuses a call with itself: the second argument of
+    each `_refused_child` call in `ops.py`."""
+    tree = ast.parse((Path(public_mcp.__file__).parent / "ops.py").read_text())
+    return {
+        node.args[1].value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "_refused_child"
+        and len(node.args) > 1
+        and isinstance(node.args[1], ast.Constant)
+        and isinstance(node.args[1].value, str)
+    }
+
+
 def _presentation_codes() -> set[str]:
     source = Path(presentation_mcp.__file__).parent
     built = set().union(
@@ -119,9 +134,7 @@ def _presentation_codes() -> set[str]:
 
 def _emitted() -> dict[str, set[str]]:
     """Every code each child tool behind a public tool can refuse with."""
-    executor = _keyword_strings(
-        Path(public_mcp.__file__).parent / "ops.py", call="refused_op", keyword="code"
-    )
+    executor = _executor_codes()
     unregistered = str(
         ToolRefusal.spec_not_registered(tool="t", spec_id="s", upstream_code=None, detail=None).code
     )
@@ -133,110 +146,6 @@ def _emitted() -> dict[str, set[str]]:
         **dict.fromkeys(VERBS, analysis),
         **dict.fromkeys(PRESENTATION_TOOLS, presentation),
     }
-
-
-_SERVICES = Path(__file__).resolve().parents[2]
-# The names a refusal's `fix` is built under.
-_FIX_NAMES = frozenset({"fix", "context"})
-
-
-def _module_strings(trees: list[ast.Module]) -> dict[str, str]:
-    """Every module-level string constant in `trees`, by name, so a key written as a
-    constant reads as its value."""
-    return {
-        target.id: node.value.value
-        for tree in trees
-        for node in tree.body
-        if isinstance(node, ast.Assign)
-        and isinstance(node.value, ast.Constant)
-        and isinstance(node.value.value, str)
-        for target in node.targets
-        if isinstance(target, ast.Name)
-    }
-
-
-def _dict_keys(node: ast.AST, strings: Mapping[str, str]) -> set[str]:
-    """The keys of the dict `node` builds, those it unpacks included."""
-    if isinstance(node, ast.BinOp):
-        return _dict_keys(node.left, strings) | _dict_keys(node.right, strings)
-    if isinstance(node, ast.IfExp):
-        return _dict_keys(node.body, strings) | _dict_keys(node.orelse, strings)
-    if not isinstance(node, ast.Dict):
-        return set()
-    keys: set[str] = set()
-    for key, value in zip(node.keys, node.values, strict=True):
-        if key is None:
-            keys |= _dict_keys(value, strings)
-        elif isinstance(key, ast.Constant) and isinstance(key.value, str):
-            keys.add(key.value)
-        elif isinstance(key, ast.Name) and key.id in strings:
-            keys.add(strings[key.id])
-    return keys
-
-
-def _source_fix_keys() -> set[str]:
-    """Every key the sources build a refusal `fix` with: a dict passed as `fix=` or
-    `context=`, assigned to `fix` or `context`, or stored as `fix[key]`."""
-    roots = [Path(module.__file__).parent for module in (data_mcp, analysis_mcp, presentation_mcp)]
-    roots.append(Path(dfo_analysis_engine.__file__).parent)
-    trees = [ast.parse(path.read_text()) for root in roots for path in root.rglob("*.py")]
-    trees.append(ast.parse((Path(public_mcp.__file__).parent / "ops.py").read_text()))
-    strings = _module_strings(trees)
-    keys: set[str] = set()
-    for tree in trees:
-        for node in ast.walk(tree):
-            if isinstance(node, ast.keyword) and node.arg in _FIX_NAMES:
-                keys |= _dict_keys(node.value, strings)
-            elif isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None:
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                if any(isinstance(t, ast.Name) and t.id in _FIX_NAMES for t in targets):
-                    keys |= _dict_keys(node.value, strings)
-            elif (
-                isinstance(node, ast.Subscript)
-                and isinstance(node.ctx, ast.Store)
-                and isinstance(node.value, ast.Name)
-                and node.value.id in _FIX_NAMES
-                and isinstance(node.slice, ast.Constant)
-                and isinstance(node.slice.value, str)
-            ):
-                keys.add(node.slice.value)
-    return keys
-
-
-def _envelopes(node: Any) -> list[Mapping[str, Any]]:
-    """Every refusal envelope, `{code, fix, ...}`, `node` holds at any depth, a JSON
-    string or a refusal text's last line included."""
-    if isinstance(node, Mapping):
-        own = (
-            [node]
-            if isinstance(node.get("code"), str) and isinstance(node.get("fix"), Mapping)
-            else []
-        )
-        return own + [found for value in node.values() for found in _envelopes(value)]
-    if isinstance(node, list):
-        return [found for value in node for found in _envelopes(value)]
-    if isinstance(node, str) and '"fix"' in node:
-        for text in (node, node.rstrip().rpartition("\n\n")[2]):
-            try:
-                return _envelopes(json.loads(text))
-            except ValueError:
-                continue
-    return []
-
-
-def _recorded_envelopes() -> list[Mapping[str, Any]]:
-    paths = sorted(_SERVICES.glob("*/tests/**/*.json"))
-    return [found for path in paths for found in _envelopes(json.loads(path.read_text()))]
-
-
-def test_every_fix_key_a_child_writes_is_data_or_prose() -> None:
-    written = _source_fix_keys()
-    recorded = {key for envelope in _recorded_envelopes() for key in envelope["fix"]}
-
-    assert {"detail", "candidates", "columns", "disambiguation"} <= written
-    assert {"available", "suggested_window"} <= recorded
-    assert set() == DATA_KEYS & PROSE_KEYS
-    assert sorted((written | recorded) - DATA_KEYS - PROSE_KEYS - OWN_KEYS) == []
 
 
 def _recorded_runner_refusals() -> list[tuple[str, httpx2.Response]]:
@@ -255,35 +164,45 @@ def _recorded_runner_refusals() -> list[tuple[str, httpx2.Response]]:
     return found
 
 
-async def test_a_verb_keeps_the_data_of_each_recorded_runner_refusal() -> None:
-    """Every data key of the refusal analysis-mcp makes of a recorded runner refusal
-    reaches the op's public refusal whole, labels with spaces in them included, unless
-    it names a tool `/mcp` does not list; its prose does not. A runner verb `/mcp` runs
-    no op of, such as `quotient_of`, is served as `rank`: the op names the message, not
-    the data."""
-    names = re.compile(r"\b(?:" + "|".join(sorted(CHILD_ONLY_TOOLS)) + r")\b")
-    kept: dict[str, Any] = {}
-    dropped: set[str] = set()
+# The keys of each recorded runner refusal's `fix` its row does not carry: prose, the
+# child's own argument names and pointers, and values a caller already holds.
+_NOT_CARRIED = {
+    "composed_unit_sum_unsupported": {"side", "verb"},
+    "cross_frame_unit_mismatch": set(),
+    "growth_gap_year": set(),
+    "place_levels_mixed": {"place_level"},
+    "quotient_of_side_unit_unsupported": {"reason", "side", "unit"},
+    "role_ambiguous": {"parameter"},
+    "snapshot_not_found": {"spec_id", "content_version", "latest"},
+    "stat_var_unresolved": {"groupby", "reason"},
+    "unit_heterogeneous": {"parameter", "disambiguation"},
+    "coverage_insufficient": set(),
+}
+
+
+async def test_a_verb_carries_its_rows_data_of_each_recorded_runner_refusal() -> None:
+    """Each data key a code's row names reaches the op's public refusal whole, labels
+    with spaces in them included, and the keys of the recorded refusals it leaves out
+    are the ones `_NOT_CARRIED` lists, so a new recorded key fails here until it is
+    placed. A runner verb `/mcp` runs no op of, such as `quotient_of`, is served as
+    `rank`: the op names the message, not the data."""
     recorded = _recorded_runner_refusals()
+    left_out: dict[str, set[str]] = {}
     for verb, response in recorded:
         child = analysis_result(await refusal_for(response, refs_by_root={}))
         op = verb if verb in VERBS else "rank"
-        served = await verb_handler(op)({}, _Answering(child))
+        served = public_refusal(await verb_handler(op)({}, _Answering(child)), name=op)
         child_fix = (child.structured_content or {})["fix"]
+        code = (child.structured_content or {})["code"]
         public_fix = (served.refusal or {})["fix"]
-        for key, value in child_fix.items():
-            if key in PROSE_KEYS or names.search(json.dumps(value)):
-                assert key not in public_fix or public_fix[key] != value, (verb, key)
-                dropped.add(key)
-            elif key in DATA_KEYS and key != "problems":
-                assert public_fix[key] == value, (verb, key)
-                kept[key] = value
+        data = PUBLIC_REFUSALS[(op, code)].data
+        for key in data:
+            if key in child_fix:
+                assert public_fix[key] == child_fix[key], (verb, key)
+        left_out.setdefault(code, set()).update(set(child_fix) - set(data))
 
     assert len(recorded) >= 10
-    labels = [c["label"] for c in kept["disambiguation"]["candidates"]]
-    assert any(" " in label for label in labels)
-    assert {"available", "suggested_window", "distinct_stat_vars"} <= kept.keys()
-    assert {"reason", "verb"} <= dropped
+    assert left_out == _NOT_CARRIED
 
 
 def test_the_enumeration_reads_every_source() -> None:
@@ -291,7 +210,7 @@ def test_the_enumeration_reads_every_source() -> None:
     fails here rather than passing the table vacuously."""
     emitted = _emitted()
 
-    assert {"tool_not_found", "request_invalid", "internal_error"} <= emitted["rank"]
+    assert {"capability_unavailable", "request_invalid", "internal_error"} <= emitted["rank"]
     assert {"write_refused", "transient_unavailable", "frame_ref_incomplete"} <= emitted[
         "write_component"
     ]
@@ -310,18 +229,43 @@ def test_every_code_a_child_tool_behind_mcp_emits_has_a_public_refusal() -> None
     assert missing == []
 
 
-async def test_no_public_refusal_names_a_tool_mcp_does_not_list() -> None:
+async def _child_only_tools() -> frozenset[str]:
+    """Every tool the children serve that `/mcp` lists neither as a tool nor as an op.
+    presentation-mcp registers its tools at startup, so its names are those its public
+    shapes and `describe_component` cover."""
     served = {tool.name for child in CHILDREN for tool in await child.list_tools()}
-    unlisted = {*served, *PRESENTATION_SHAPES, "describe_component"} - _CALLABLE
+    return frozenset({*served, *PRESENTATION_SHAPES, "describe_component"} - _CALLABLE)
+
+
+async def test_no_public_refusal_names_a_tool_mcp_does_not_list() -> None:
+    unlisted = await _child_only_tools()
     names = re.compile(r"\b(" + "|".join(sorted(unlisted)) + r")\b")
 
-    assert unlisted == CHILD_ONLY_TOOLS
+    assert {"describe_frame", "write_component", "sources", "sum_of"} <= unlisted
     named = {
         (tool, code): found
-        for (tool, code), message in {**PUBLIC_REFUSALS, ("", ""): UNMAPPED}.items()
+        for (tool, code), message in {
+            **{key: row.message for key, row in PUBLIC_REFUSALS.items()},
+            ("", ""): UNMAPPED,
+        }.items()
         if (found := names.findall(message))
     }
     assert named == {}
+
+
+def test_a_row_carries_data_exactly_when_its_message_says_fix_lists_it() -> None:
+    """A row's data keys are the child's, never the keys a public tool writes itself,
+    and its message says "fix lists" exactly when it carries any."""
+    rows = PUBLIC_REFUSALS.items()
+
+    assert {key: row.data for key, row in rows if set(row.data) & RESERVED} == {}
+    assert [key for key, row in rows if ("fix lists" in row.message) != bool(row.data)] == []
+    assert {code for (_, code), row in rows if row.data} >= {
+        "unit_heterogeneous",
+        "entity_ambiguous",
+        "node_not_held",
+        "coverage_insufficient",
+    }
 
 
 @pytest.fixture
@@ -341,156 +285,441 @@ class _Answering:
         return op_result(tool, self.answer)
 
 
-@pytest.mark.parametrize(
-    ("ref", "child_fix"),
-    [
-        pytest.param(
-            "country/KEN",
-            {"tool": "describe", "problems": ["ids: too many ids"], "accepted": ["ids"]},
-            id="data-mcp-describe",
-        ),
-        pytest.param(
-            "skill:dfo",
-            {
-                "tool": "get_skill",
-                "problems": ["skill_id: not an id"],
-                "accepted": ["skill_id", "path"],
-            },
-            id="get-skill",
-        ),
-    ],
-)
-async def test_describe_answers_a_childs_refusal_naming_its_own_arguments(
-    ref: str, child_fix: dict[str, Any], catalogue: Catalogue
-) -> None:
-    """A child's `accepted` and problems name the child's arguments; `describe` takes
-    each of them as `ref`."""
-    refused = refusal_result(
-        code="request_invalid",
-        retry_mode=RetryMode.CORRECT_AND_RETRY,
-        message="The request was invalid at /ids: describe_frame said no.",
-        fix=child_fix,
-    )
-    executor = _Answering(refused)
-
-    result = await describe_ref({"ref": ref}, catalogue=catalogue, executor=executor)
-
-    envelope = result.refusal or {}
-    assert envelope["fix"] == {"tool": DESCRIBE, "accepted": _ACCEPTED, "problems": ["ref"]}
-    assert json.loads(result.text.splitlines()[-1])["fix"] == envelope["fix"]
-    assert "said no" not in result.text
-
-
-async def test_describe_keeps_what_resolved_before_a_refusal(catalogue: Catalogue) -> None:
-    """data-mcp's `describe` answers ids it holds before refusing the rest; the public
-    refusal keeps that preamble and drops the child's message."""
-    child = ToolRefusal.node_not_held(dcids=["country/XXX"])
-    refused = to_tool_result(child, preamble="Kenya (country/KEN): a country.")
-    executor = _Answering(refused)
-
-    result = await describe_ref(
-        {"ref": ["country/KEN", "country/XXX"]},
-        catalogue=catalogue,
-        executor=executor,
-    )
-
-    first, last = result.content
-    assert isinstance(first, TextContent) and isinstance(last, TextContent)
-    assert first.text == "Kenya (country/KEN): a country."
-    assert last.text.startswith(public_message("describe", "node_not_held", name=DESCRIBE))
-    assert child.message not in result.text
-    assert result.code == "node_not_held"
-
-
-async def test_describe_refuses_a_bare_ops_id_before_any_call(catalogue: Catalogue) -> None:
-    executor = _Answering(None)
-
-    result = await describe_ref(
-        {"ref": "ops_" + "2" * 32},
-        catalogue=catalogue,
-        executor=executor,
-    )
-
-    assert executor.calls == []
-    assert result.code == "frame_ref_incomplete"
-    assert (result.refusal or {})["fix"] == {"tool": DESCRIBE, "argument": "ref"}
-    assert "pass ref as the {spec_id, content_version} pair" in result.text
-
-
 def test_a_refusal_drawn_as_a_view_is_read_from_its_envelope() -> None:
     """presentation-mcp answers a client that draws views with a notice view in
-    `structuredContent`; the refusal is read from its envelope line and `_meta`, and the
-    chart answers it with the table's message."""
+    `structuredContent`; the refusal is read from its envelope line and `_meta`."""
     view = {"view": "notice", "text": "The request was refused: use write_component."}
-    child_fix = {"pointer": "/intent/select", "values": {"donor": ["country/USA"]}}
     refused = refusal_result(
-        code="binding_invalid",
-        retry_mode=RetryMode.CORRECT_AND_RETRY,
+        code="edit_conflict",
+        retry_mode=RetryMode.REFRESH_THEN_RETRY,
         message="The select names no donor; call write_component again.",
-        fix=child_fix,
+        fix={"pointer": "/intent/select"},
+        upstream_code="revision_stale",
         structured_content=view,
     )
 
     read = op_result("write_component", refused)
-    served = public_refusal(read, caller=CHART_TOOL)
 
-    assert read.refusal == {
-        "code": "binding_invalid",
-        "retry_mode": "correct_and_retry",
-        "fix": child_fix,
-    }
-    envelope = served.refusal or {}
-    assert envelope["message"] == public_message("write_component", "binding_invalid", name="chart")
-    assert envelope["fix"] == {
-        "tool": "chart",
-        "accepted": list(CHART_TOOL.accepted or ()),
-        "values": {"donor": ["country/USA"]},
-        "expanded_call": {"pointer": "/intent/select"},
-    }
-    assert "write_component" not in served.text
-    assert (refused.meta or {})[REFUSAL_META_KEY]["code"] == served.code
+    assert read.child == ChildRefusal(
+        tool="write_component",
+        code="edit_conflict",
+        retry_mode=RetryMode.REFRESH_THEN_RETRY,
+        retry_after_s=None,
+        upstream_code="revision_stale",
+        data={},
+        argument=None,
+    )
+    assert read.content == []
 
 
-def test_a_childs_fix_keeps_its_data_whole_and_drops_its_prose() -> None:
-    """Data keys travel whole, a label with spaces in it included; prose keys, keys of
-    neither kind and a value naming a tool `/mcp` does not list do not."""
-    candidates = [{"ref": "country/GBR", "label": "United Kingdom"}]
-    refused = refused_op(
+def test_a_childs_fix_crosses_as_its_rows_data_alone() -> None:
+    """The keys the row names travel whole, a label with spaces in it included; every
+    other key of the child's `fix` stays behind."""
+    units = ["CurrencyUSD", {"currency": "EUR", "prices": "constant", "label": "Euro, 2020"}]
+    refused = op_result(
         "rank",
-        code="entity_ambiguous",
-        retry_mode=RetryMode.CORRECT_AND_RETRY,
-        message="Call describe_frame for the columns.",
-        fix={
-            "tool": "rank",
-            "detail": "call describe_frame first",
-            "columns": ["donor", "recipient"],
-            "candidates": candidates,
-            "next_step": "describe_frame",
-            "unclassified": "kept nowhere",
-        },
+        refusal_result(
+            code="unit_heterogeneous",
+            retry_mode=RetryMode.CORRECT_AND_RETRY,
+            message="Call describe_frame for the units.",
+            fix={
+                "tool": "rank",
+                "detail": "call describe_frame first",
+                "units": units,
+                "pinned_unit": "CurrencyUSD",
+                "disambiguation": {"candidates": [{"id": "CurrencyUSD", "label": "US dollar"}]},
+                "next_step": "describe_frame",
+            },
+        ),
     )
 
-    served = public_refusal(refused, caller=CHART_TOOL)
+    served = public_refusal(refused, name="chart")
 
-    assert (served.refusal or {})["fix"] == {
-        "tool": "chart",
-        "accepted": list(CHART_TOOL.accepted or ()),
-        "columns": ["donor", "recipient"],
-        "candidates": candidates,
-    }
-    assert "describe_frame" not in served.text
+    assert (served.refusal or {})["fix"] == {"units": units, "pinned_unit": "CurrencyUSD"}
 
 
 def test_a_code_outside_the_table_answers_the_unmapped_message() -> None:
-    refused = refused_op(
+    refused = op_result(
         "rank",
-        code="new_runner_code",
-        retry_mode=RetryMode.DO_NOT_RETRY,
-        message="rank refused.",
-        fix={},
+        refusal_result(
+            code="new_runner_code",
+            retry_mode=RetryMode.DO_NOT_RETRY,
+            message="rank refused.",
+            fix={},
+        ),
     )
 
-    served = public_refusal(refused, caller=CHART_TOOL)
+    served = public_refusal(refused, name="chart")
 
     assert (served.refusal or {})["message"] == UNMAPPED.replace("{name}", "chart")
     assert served.code == "new_runner_code"
+
+
+@pytest.mark.parametrize(("code", "logged"), [("request_invalid", True), ("frame_not_held", False)])
+def test_a_prevalidated_code_from_a_child_is_logged_as_a_seam_gap(
+    code: str, logged: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    refused = op_result(
+        "rank",
+        refusal_result(code=code, retry_mode=RetryMode.CORRECT_AND_RETRY, message="no.", fix={}),
+    )
+
+    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops"):
+        public_refusal(refused, name="rank")
+
+    gaps = [r.getMessage() for r in caplog.records if "public seam gap" in r.getMessage()]
+    assert gaps == (
+        ["public seam gap tool=rank code=request_invalid caller=rank"] if logged else []
+    )
+
+
+async def test_the_executor_refuses_a_tool_no_child_serves_as_unavailable() -> None:
+    result = await ChildExecutor(servers=[FastMCP("empty")]).call("rank", {})
+
+    assert result.child is not None
+    assert (result.child.code, result.child.retry_mode) == (
+        "capability_unavailable",
+        RetryMode.DO_NOT_RETRY,
+    )
+
+
+# ----------------------------------------------------------------------------
+# Non-interference: a public refusal is a function of the child's code, retry mode,
+# `retry_after_s`, `upstream_code` and the row's data alone
+
+
+_PAIR = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
+_RANKED = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
+_FILTERED = {"spec_id": "ops_" + "3" * 32, "content_version": "ocv_" + "3" * 32}
+_WHOLE = {"spec_id": "ops_" + "4" * 32, "content_version": "ocv_" + "4" * 32}
+_PROVIDER = "financingProvider"
+_DONORS = [f"country/C{n:02d}" for n in range(30)]
+_COMPONENT = "cmp_01ABCDEFGHJKMNPQRSTVWXYZ00"
+_TOKEN = "cmw_abcdefghijklmnopqrstuv"
+# A code no row of the table holds.
+_UNMAPPED_CODE = "new_child_code"
+_SHAPES = ("envelope", "view", "bare")
+
+
+def _text(value: Any) -> ToolResult:
+    text = value if isinstance(value, str) else json.dumps(value)
+    return ToolResult(content=[TextContent(type="text", text=text)])
+
+
+def _frame_view(values: list[str]) -> ToolResult:
+    return _text(
+        {
+            "dimensions": [
+                {"name": _PROVIDER, "values": values, "total_count": len(values)},
+                {"name": "stat_var", "values": ["sv"], "total_count": 1},
+            ],
+            "coverage": ["2015", "2022"],
+            "series_count": len(values),
+        }
+    )
+
+
+def _verb_frame(pair: Mapping[str, str]) -> ToolResult:
+    return ToolResult(
+        content=[TextContent(type="text", text="digest")], structured_content=dict(pair)
+    )
+
+
+_STORED = _text(
+    {
+        "component_id": _COMPONENT,
+        "stored_intent": {
+            "type": "line_chart",
+            "frame_ref": _PAIR,
+            "select": {_PROVIDER: _DONORS[:2]},
+            "title": "Before",
+        },
+    }
+)
+_WRITTEN = _text(f"Line chart (`{_COMPONENT}`, revision 2).")
+_WHOLE_MARKED = _text(
+    {
+        "dimensions": [
+            {"name": _PROVIDER, "values": ["country/USA", "DAC"], "total_count": 2},
+            {"name": f"{_PROVIDER}_party_whole", "values": ["false", "true"], "total_count": 2},
+        ]
+    }
+)
+
+# The child calls a chart sends over a frame holding more donors than a trend draws:
+# the frame's read, the over-cap rank, the ranked frame's read and the write.
+_CHART_CREATE = (
+    ("describe_frame", _frame_view(_DONORS)),
+    ("rank", _verb_frame(_RANKED)),
+    ("describe_frame", _frame_view(_DONORS[:8])),
+    ("write_component", _WRITTEN),
+)
+# The child calls a revise of a chart's title sends.
+_CHART_REVISE = (("describe_component", _STORED), ("write_component", _WRITTEN))
+_CREATE_ARGS = {"frame_ref": _PAIR}
+_REVISE_ARGS = {"component_id": _COMPONENT, "write_token": _TOKEN, "title": "After"}
+_VERB_ARGS: dict[str, dict[str, Any]] = {
+    "filter": {"frame_ref": _PAIR},
+    "aggregate": {"frame_ref": _PAIR, "aggregation": "sum"},
+    "rank": {"frame_ref": _PAIR, "rank_by": [_PROVIDER]},
+    "share_of": {"frame_ref": _PAIR},
+    "growth": {"frame_ref": _PAIR, "window_start": "2015", "window_end": "2022"},
+    "compare": {"frame_ref": _PAIR},
+    "join": {"frame_ref": _PAIR, "right_frame_ref": _RANKED},
+}
+
+
+class _Scripted:
+    """An executor answering the call at `refuse_at` with `refusal` and every other
+    call with the next of `successes`, recording each tool called."""
+
+    def __init__(
+        self, successes: Sequence[tuple[str, ToolResult]], *, refuse_at: int, refusal: ToolResult
+    ) -> None:
+        self.successes = successes
+        self.refuse_at = refuse_at
+        self.refusal = refusal
+        self.calls: list[str] = []
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        index = len(self.calls)
+        self.calls.append(tool)
+        if index == self.refuse_at:
+            return op_result(tool, self.refusal)
+        expected, success = self.successes[index]
+        assert tool == expected, (index, tool, expected)
+        return op_result(tool, success)
+
+
+async def _no_facts(frame: Mapping[str, str]) -> None:
+    return None
+
+
+type _Serve = Callable[[_Scripted, Catalogue], Awaitable[ToolResult]]
+
+
+def _steps(plan: Mapping[str, Any]) -> _Serve:
+    async def serve(executor: _Scripted, catalogue: Catalogue) -> ToolResult:
+        facts = _macro_facts()
+
+        async def facts_of(frame: Mapping[str, str]) -> Any:
+            return facts
+
+        handlers = {
+            **{verb: verb_handler(verb) for verb in VERBS},
+            **macro_handlers(facts_of=facts_of),
+            "chart": chart_handler(facts_of=_no_facts),
+        }
+        return await run_steps(plan, catalogue=catalogue, handlers=handlers, executor=executor)
+
+    return serve
+
+
+def _step(op: str, args: Mapping[str, Any]) -> _Serve:
+    return _steps({"steps": [{"id": "s", "op": op, "args": dict(args)}]})
+
+
+def _chart_tool(args: Mapping[str, Any]) -> _Serve:
+    async def serve(executor: _Scripted, catalogue: Catalogue) -> ToolResult:
+        return await ChartTool.build(executor=executor, facts_of=_no_facts).run(dict(args))
+
+    return serve
+
+
+def _describe_tool(ref: Any) -> _Serve:
+    async def serve(executor: _Scripted, catalogue: Catalogue) -> ToolResult:
+        async def source() -> Catalogue:
+            return catalogue
+
+        return await DescribeTool.build(catalogue=source, executor=executor).run({"ref": ref})
+
+    return serve
+
+
+_SHARE_ARGS = {"frame_ref": _PAIR, "part": {"donor": "country/USA"}, "over": "donor"}
+
+# Every boundary a child's refusal reaches a caller of `/mcp` through, with the child
+# calls it sends in order and the answer each gives when it does not refuse.
+_BOUNDARIES: dict[str, tuple[Sequence[tuple[str, ToolResult]], _Serve]] = {
+    **{
+        f"{verb} step": (((verb, _verb_frame(_RANKED)),), _step(verb, _VERB_ARGS[verb]))
+        for verb in VERBS
+    },
+    "top_n step": (
+        (("rank", _verb_frame(_RANKED)),),
+        _step("top_n", {"frame_ref": _PAIR, "by": "donor"}),
+    ),
+    "change_over step": (
+        (("growth", _verb_frame(_RANKED)),),
+        _step("change_over", {"frame_ref": _PAIR}),
+    ),
+    "total_by step": (
+        (("aggregate", _verb_frame(_RANKED)),),
+        _step("total_by", {"frame_ref": _PAIR}),
+    ),
+    "share_of_total step over a marked whole": (
+        (
+            ("describe_frame", _WHOLE_MARKED),
+            ("filter", _verb_frame(_FILTERED)),
+            ("describe_frame", _text({"dimension": _PROVIDER, "values": ["DAC"]})),
+            ("share_of", _verb_frame(_RANKED)),
+        ),
+        _step("share_of_total", _SHARE_ARGS),
+    ),
+    "share_of_total step over a whole frame": (
+        (("share_of", _verb_frame(_RANKED)),),
+        _step("share_of_total", {**_SHARE_ARGS, "whole_frame_ref": _WHOLE}),
+    ),
+    "chart tool create": (_CHART_CREATE, _chart_tool(_CREATE_ARGS)),
+    "chart tool revise": (_CHART_REVISE, _chart_tool(_REVISE_ARGS)),
+    "chart step create": (_CHART_CREATE, _step("chart", _CREATE_ARGS)),
+    "chart step revise": (_CHART_REVISE, _step("chart", _REVISE_ARGS)),
+    **{
+        f"describe {json.dumps(ref)}": (((tool, _text("{}")),), _describe_tool(ref))
+        for ref, tool in (
+            (_PAIR, "describe_frame"),
+            (_PAIR["spec_id"], "describe_frame"),
+            (_COMPONENT, "describe_component"),
+            (["country/KEN", "country/XXX"], "describe"),
+            ("country/KEN", "describe"),
+            ("skill:oda", "get_skill"),
+            ("skill:oda/references/a.md", "get_skill"),
+            ("sources", "sources"),
+            ("provenance/oecd", "sources"),
+        )
+    },
+}
+
+
+def _macro_facts() -> Any:
+    return _facts()
+
+
+def _row_data(tool: str, code: str) -> tuple[str, ...]:
+    row = PUBLIC_REFUSALS.get((tool, code))
+    return () if row is None else row.data
+
+
+def _child_refusal(
+    tool: str, code: str, *, shape: str, variant: int, mode: RetryMode, names: str
+) -> ToolResult:
+    """A child's refusal of `code`, whose code, retry mode, `retry_after_s`,
+    `upstream_code` and row data are the same for each `variant`, and whose message,
+    preamble, other blocks, other fix keys and `_meta` extras differ. Each prose string
+    names every tool `/mcp` does not list; the argument paths name none, since a value
+    naming one could be dropped whole and hide that it crossed."""
+    noise = f"variant {variant} of {tool} says: call {names}"
+    data = {key: [f"{key} one", f"{key} two"] for key in _row_data(tool, code)}
+    fix = {
+        **data,
+        "problems": [
+            f"argument_{variant}: {noise}",
+            f"{names.split()[variant]}: {noise}",
+            {"path": f"/argument_{variant}", "problem": noise},
+        ],
+        "path": f"steps[{variant}].argument_{variant}",
+        "pointer": f"/argument_{variant}/x",
+        "detail": noise,
+        "tool": names.split()[variant],
+        "accepted": [f"argument_{variant}", *names.split()],
+    }
+    retry_after_s = 5.0 if mode == RetryMode.RETRY_AFTER_DELAY else None
+    meta_extra = {"detail": noise, "advice": noise, "values": [noise], "limit_name": noise}
+    if shape == "bare":
+        refused = ToolResult(
+            content=[TextContent(type="text", text=noise)],
+            meta={REFUSAL_META_KEY: {"code": code, "upstream_code": "upstream_gone", **meta_extra}},
+            is_error=True,
+        )
+    else:
+        refused = refusal_result(
+            code=code,
+            retry_mode=mode,
+            message=f"{noise}.",
+            fix=fix,
+            retry_after_s=retry_after_s,
+            upstream_code="upstream_gone",
+            preamble=noise if variant else None,
+            meta_extra=meta_extra,
+            structured_content={"view": "notice", "text": noise} if shape == "view" else None,
+        )
+    extra = [TextContent(type="text", text=noise)] * (variant + 1)
+    blocks = [*extra, *refused.content] if variant else [*refused.content, *extra]
+    return ToolResult(
+        content=blocks,
+        structured_content=refused.structured_content,
+        meta=refused.meta,
+        is_error=True,
+    )
+
+
+def _wire(result: ToolResult) -> dict[str, Any]:
+    """`result` as the JSON a client of `/mcp` reads."""
+    return {
+        "content": [block.model_dump(mode="json", exclude_none=True) for block in result.content],
+        "structuredContent": result.structured_content,
+        "_meta": result.meta,
+        "isError": result.is_error,
+    }
+
+
+def _assert_steps_name_ops_alone(wire: Mapping[str, Any]) -> None:
+    """A `run_steps` answer's accounts list only the analysis verbs a step ran, and its
+    envelope's steps carry no path into a step's calls."""
+    for account in (wire["_meta"] or {}).get(STEPS_META_KEY, []):
+        assert set(account["expansion"]) <= set(VERBS), account
+    for step in (wire["structuredContent"] or {}).get("steps", []):
+        assert "path" not in step, step
+
+
+@pytest.fixture
+async def child_only_names() -> str:
+    return " ".join(sorted(await _child_only_tools()))
+
+
+@pytest.mark.parametrize("boundary", list(_BOUNDARIES))
+async def test_a_public_refusal_depends_only_on_the_childs_code_mode_and_row_data(
+    boundary: str, catalogue: Catalogue, child_only_names: str
+) -> None:
+    """Two child refusals that agree on code, retry mode, `retry_after_s`,
+    `upstream_code` and the row's data, and differ in everything else, give the same
+    public result, byte for byte, through every boundary, for every code of every child
+    tool behind it and one code outside the table."""
+    calls, serve = _BOUNDARIES[boundary]
+    modes = list(RetryMode)
+    names = re.compile(r"\b(?:" + child_only_names.replace(" ", "|") + r")\b")
+    differing: list[tuple[str, str, str, str]] = []
+    served = 0
+    for index, (tool, _) in enumerate(calls):
+        codes = sorted(code for child, code in PUBLIC_REFUSALS if child == tool)
+        for number, code in enumerate([*codes, _UNMAPPED_CODE]):
+            for shape in _SHAPES:
+                wires = []
+                for variant in (0, 1):
+                    refusal = _child_refusal(
+                        tool,
+                        code,
+                        shape=shape,
+                        variant=variant,
+                        mode=modes[number % len(modes)],
+                        names=child_only_names,
+                    )
+                    executor = _Scripted(calls, refuse_at=index, refusal=refusal)
+                    wire = _wire(await serve(executor, catalogue))
+                    assert executor.calls[index:] == [tool], (index, executor.calls)
+                    _assert_steps_name_ops_alone(wire)
+                    wires.append(wire)
+                    served += 1
+                first, second = wires
+                differing.extend(
+                    (f"{tool}[{index}]", code, shape, channel)
+                    for channel in first
+                    if first[channel] != second[channel]
+                )
+                dump = json.dumps(first)
+                if found := names.findall(dump):
+                    differing.append((f"{tool}[{index}]", code, shape, f"names {found[0]}"))
+
+    assert served > 0
+    channels = Counter(channel for *_, channel in differing)
+    assert differing == [], (dict(channels), differing[:5])

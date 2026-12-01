@@ -40,7 +40,7 @@ none of the columns the verb's entries are over; `move_unstated` for no stated `
 `sum_unstated` for a sum over unchecked facts, facts leaving unknown whether the values
 add up, or a grouping no fact states; `sum_not_additive` for values stated not to add
 up; and a matching entry's own stated code. `facts_unavailable`, `move_unstated` and
-`sum_unstated` name the verb to call directly (`fix.op`).
+`sum_unstated` name the verb to call directly (`fix.verb`).
 """
 
 from __future__ import annotations
@@ -328,7 +328,7 @@ def _picked(
                 f"is not inside it{order}. Name calendar years inside it{order}, leave the "
                 f"window out, or call {verb} directly."
             ),
-            fix={"op": verb, **bounds},
+            fix={"verb": verb, **bounds},
         )
     if not kept:
         if verb in ("rank", "growth"):
@@ -448,10 +448,10 @@ def _no_sums(refusal: PickRefusal, verb: Verb) -> PickRefusal:
 
 def _stated_refusal(code: str, *, verb: Verb, over: str) -> PickRefusal:
     """A stated entry's own refusal `code`."""
-    fix: dict[str, Any] = {"op": verb}
+    fix: dict[str, Any] = {"verb": verb}
     message = f"dfo-apis states that the {over} over this frame refuses {code}."
     if code == PLACE_LEVELS_MIXED and verb in ("rank", "aggregate"):
-        fix["parameter"] = "place_level"
+        fix["argument"] = "place_level"
         message += " Set place_level to keep one level of place."
     return PickRefusal(code=code, message=message, fix=fix)
 
@@ -460,5 +460,5 @@ def _unstated(code: str, verb: Verb, reason: str) -> PickRefusal:
     return PickRefusal(
         code=code,
         message=f"{reason} Call {verb} directly, where the call states what it computes.",
-        fix={"op": verb},
+        fix={"verb": verb},
     )

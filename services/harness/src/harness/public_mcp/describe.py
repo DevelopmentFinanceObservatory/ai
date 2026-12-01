@@ -43,9 +43,14 @@ from harness.public_mcp.catalogue import (
     Catalogue,
     compact_json,
 )
-from harness.public_mcp.chart import COMPONENT_ID, as_tool_result
-from harness.public_mcp.ops import OpExecutor, OpResult, public_refusal, refused_op
-from harness.public_mcp.refusals import PublicCaller
+from harness.public_mcp.chart import COMPONENT_ID
+from harness.public_mcp.ops import (
+    OpExecutor,
+    OpResult,
+    as_tool_result,
+    public_refusal,
+    refused_op,
+)
 from harness.public_mcp.steps import schema_problems
 
 OP_PREFIX = "op:"
@@ -55,20 +60,6 @@ COMPONENT_PREFIX = "cmp_"
 SOURCES = "sources"
 PROVENANCE_PREFIX = "provenance/"
 DERIVED_PREFIX = "ops_"
-# The arguments of the child tools `describe` sends a reference to that `ref` stands for.
-RENAMED = {
-    "ids": "ref",
-    "frame_ref": "ref",
-    "skill_id": "ref",
-    "path": "ref",
-    "component_id": "ref",
-}
-CALLER = PublicCaller(
-    name=DESCRIBE,
-    kind="tool",
-    accepted=tuple(DESCRIBE_SCHEMA["properties"]),
-    renamed=RENAMED,
-)
 
 type CatalogueSource = Callable[[], Awaitable[Catalogue]]
 
@@ -104,7 +95,7 @@ async def describe_ref(
             fix={"tool": DESCRIBE, "argument": "ref"},
         )
     tool, call = _route(ref, arguments)
-    return public_refusal(await executor.call(tool, call), caller=CALLER)
+    return public_refusal(await executor.call(tool, call), name=DESCRIBE)
 
 
 def _route(
@@ -192,4 +183,4 @@ class DescribeTool(Tool):
             result = await describe_ref(
                 arguments, catalogue=await self._catalogue(), executor=self._executor
             )
-        return as_tool_result(result)
+        return as_tool_result(result, tool=DESCRIBE, accepted=list(DESCRIBE_SCHEMA["properties"]))

@@ -482,7 +482,8 @@ async def catalogue() -> Catalogue:
     return await read_catalogue(CHILDREN, shape=public_tool)
 
 
-async def test_a_chart_step_reports_its_write_as_its_expansion(catalogue: Catalogue) -> None:
+async def test_a_chart_step_lists_no_write_in_its_expansion(catalogue: Catalogue) -> None:
+    """A step's `expansion` names the analysis verbs it ran; a chart's write is none."""
     plan = {
         "steps": [
             {
@@ -502,7 +503,7 @@ async def test_a_chart_step_reports_its_write_as_its_expansion(catalogue: Catalo
 
     assert result.is_error is False
     assert (result.meta or {})[STEPS_META_KEY] == [
-        {"id": "c", "op": "chart", "state": "ok", "code": None, "expansion": ["write_component"]}
+        {"id": "c", "op": "chart", "state": "ok", "code": None, "expansion": []}
     ]
     assert "write_token=cmw_Su0XPAJuAnbLHSi2OA4haA" in result.content[0].text
 

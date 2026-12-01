@@ -2,43 +2,45 @@
 
 `chart`, `describe` and the ops of a `run_steps` step reach the children's tools
 through an `harness.public_mcp.ops.OpExecutor`. A child writes its refusal for its own
-callers, so its message, its `fix.tool` and its argument names can name tools `/mcp`
-does not list. The public tool answers with a refusal it builds
-(`harness.public_mcp.ops.public_refusal`), and passes none of the child's text:
+callers, so its message, its `fix` and its `_meta` can name tools `/mcp` does not list.
+The executor narrows a child's refusal to a `ChildRefusal` (`narrowed`), which holds a
+code, a retry mode, `retry_after_s`, `upstream_code`, the data the code's row names and
+the argument the child named, and no field for a message, a problem, a path or a
+`_meta` entry. Nothing a child wrote as text can reach a caller of `/mcp` past it.
 
-- the message is `PUBLIC_REFUSALS[(child tool, code)]`, written in `/mcp`'s terms, with
-  the name of the public tool or op in place of `{name}`. One table holds every code
-  each child tool behind a public tool can refuse with; a code outside it answers
-  `UNMAPPED` and is logged;
-- `fix.tool`, or `fix.op` for a `run_steps` op, names the public tool or op, and
-  `fix.accepted` lists its arguments (`PublicCaller`);
-- the child's `fix` travels as data alone (`public_envelope`), decided by key: a key
-  in `PROSE_KEYS` holds text the child wrote for its own callers and is dropped, a key
-  in `DATA_KEYS` holds ids, values, candidates, columns, counts or pointers and is kept
-  whole, and a key in neither is dropped and logged. A string at any depth that names a
-  tool `/mcp` does not list as a word (`CHILD_ONLY_TOOLS`) is dropped. `tool`, `op` and
-  `accepted` are the public tool's own. A `problems` entry keeps the argument it names
-  and drops its text, and an argument the public tool takes under another name
-  (`PublicCaller.renamed`) is given under that name. A
-  problem, `argument`, `parameter` or `pointer` naming an argument the public tool does
-  not take goes under `fix.expanded_call`, the call the public tool sent;
-- a macro takes none of its verb's arguments as its own, so the whole of its verb's
-  `fix` goes under `fix.expanded_call`, beside the arguments the macro sent and the
-  verb's op, when the verb is one `run_steps` runs.
+The public refusal is built from that value alone (`public_envelope`):
 
-The code, retry mode, `retry_after_s` and `upstream_code` are the child's.
+- the message is `PUBLIC_REFUSALS[(child tool, code)].message`, written in `/mcp`'s
+  terms, with the name of the public tool or op in place of `{name}`. One table holds
+  every code each child tool behind a public tool can refuse with; a code outside it
+  answers `UNMAPPED` and is logged;
+- `fix` holds the child's values under the keys the row's `Row.data` names, each a list
+  of ids, labels, numbers, units or columns a caller corrects a call with, and the
+  message says "fix lists" exactly when the row names any. `fix.argument` names the
+  caller's own argument the refusal concerns: the public tool's, or the child's when the
+  child is the verb a `run_steps` step names;
+- at the boundary (`stamped`), `fix.tool`, or `fix.op` for a `run_steps` op, names the
+  public tool or op and `fix.accepted` lists its arguments; an `argument` outside that
+  list is dropped.
+
+A row marked `Row.prevalidated` holds a code the public tool's own validation is meant
+to refuse before any child call. When one arrives from a child,
+`harness.public_mcp.ops.public_refusal` logs it as a public seam gap.
 """
 
 from __future__ import annotations
 
 import logging
+import math
 import re
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Literal
 
-from harness.public_mcp.catalogue import OPS, VERBS
+from common.refusal import RetryMode
+
+from harness.public_mcp.catalogue import VERBS
 
 logger = logging.getLogger(__name__)
 
@@ -46,23 +48,27 @@ logger = logging.getLogger(__name__)
 DATA_TOOLS = ("describe", "get_skill", "sources")
 # The presentation-mcp tools `chart` and `describe` call.
 PRESENTATION_TOOLS = ("describe_frame", "describe_component", "write_component")
-# The tools the children serve that `/mcp` lists neither as a tool nor as an op.
-CHILD_ONLY_TOOLS = frozenset(
-    {
-        "catalogue_counts",
-        "resolve_definition",
-        "sources",
-        "quotient_of",
-        "resolve_anchor",
-        "sum_of",
-        "describe_frame",
-        "describe_component",
-        "write_component",
-    }
-)
 
 # The message of a child refusal whose code the table does not hold.
 UNMAPPED = "{name} could not complete this call. The code names why."
+
+
+@dataclass(frozen=True, kw_only=True)
+class Row:
+    """How a public tool answers one code of one child tool.
+
+    Attributes:
+        message: The message, with `{name}` for the public tool or op.
+        data: The keys of the child's `fix` the public refusal carries, each holding
+            ids, labels, numbers, units or column names.
+        prevalidated: Whether the public tool's own validation refuses the call this
+            code answers before any child call, so its arrival from a child is a gap.
+    """
+
+    message: str
+    data: tuple[str, ...] = ()
+    prevalidated: bool = False
+
 
 # ----------------------------------------------------------------------------
 # The messages, by code
@@ -84,16 +90,18 @@ _NO_PAIRS = (
 
 # The codes every child can answer with: the executor's own, and the platform's
 # shared ones.
-_COMMON = {
-    "request_invalid": (
-        "{name} was refused: an argument is not valid. Correct the arguments the problems "
-        "name and retry."
+_COMMON: dict[str, str | Row] = {
+    "request_invalid": Row(
+        message=(
+            "{name} was refused: an argument is not valid. Correct the argument fix names, "
+            "when it names one, against the arguments fix accepts, and retry."
+        ),
+        prevalidated=True,
     ),
     "internal_error": (
         "{name} failed on the server with an unexpected error. Repeating the same call "
         "is unlikely to help."
     ),
-    "tool_not_found": "{name} cannot reach the service that answers it.",
     "service_unavailable": _BUSY,
     "transient_unavailable": _BUSY,
     "timeout": "{name} did not finish before its deadline. Repeat the call, or narrow it.",
@@ -104,8 +112,9 @@ _COMMON = {
     "upstream_version_changed": (
         "The data {name} reads was refreshed while it read it. Repeat the call unchanged."
     ),
-    "frame_ref_incomplete": (
-        "{name} needs a frame as the {spec_id, content_version} pair a result returned."
+    "frame_ref_incomplete": Row(
+        message="{name} needs a frame as the {spec_id, content_version} pair a result returned.",
+        prevalidated=True,
     ),
     "frame_integrity_failed": (
         f"A stored frame {{name}} reads failed its integrity check. {_FETCH_AGAIN}"
@@ -130,13 +139,14 @@ _COMMON = {
 }
 
 
-def _common(*codes: str) -> dict[str, str]:
+def _common(*codes: str) -> dict[str, str | Row]:
     return {code: _COMMON[code] for code in codes}
 
 
-_EXECUTOR = _common("request_invalid", "internal_error", "tool_not_found")
+# The codes `harness.public_mcp.ops.ChildExecutor` answers any child tool with.
+_EXECUTOR = _common("request_invalid", "internal_error", "capability_unavailable")
 
-_DATA_MESSAGES = {
+_DATA_MESSAGES: dict[str, str | Row] = {
     **_EXECUTOR,
     **_common(
         "service_unavailable",
@@ -147,7 +157,6 @@ _DATA_MESSAGES = {
         "frame_unavailable",
         "rendering_not_recorded",
         "allowance_exhausted",
-        "capability_unavailable",
         "over_ceiling",
         "spec_not_exportable",
         "member_not_resolvable",
@@ -155,16 +164,22 @@ _DATA_MESSAGES = {
         "default_facet_undefined",
     ),
     "entity_not_found": "A name {name} was given matches no entity DFO holds.",
-    "entity_ambiguous": (
-        "A name {name} was given matches several entities. Pass the id of the one meant; "
-        "fix lists them."
+    "entity_ambiguous": Row(
+        message=(
+            "A name {name} was given matches several entities. Pass the id of the one "
+            "meant; fix lists them."
+        ),
+        data=("candidates", "disambiguation"),
     ),
     "definition_not_held": (
         "No data definition is held under this id. Search again for an id that is."
     ),
-    "node_not_held": (
-        "DFO holds no node for one or more of these ids; fix lists them. Search for the "
-        "names to find ids it holds."
+    "node_not_held": Row(
+        message=(
+            "DFO holds no node for one or more of these ids; fix lists them. Search for "
+            "their names to find ids DFO holds. Call {name} again without them."
+        ),
+        data=("dcids",),
     ),
     "operation_still_processing": (
         "The work behind {name} is still running. Repeat the call shortly to collect it."
@@ -181,7 +196,7 @@ _DATA_MESSAGES = {
     ),
 }
 
-_ANALYSIS_MESSAGES = {
+_ANALYSIS_MESSAGES: dict[str, str | Row] = {
     **_EXECUTOR,
     **_common(
         "service_unavailable",
@@ -191,40 +206,64 @@ _ANALYSIS_MESSAGES = {
         "frame_ref_incomplete",
         "frame_integrity_failed",
         "rendering_not_recorded",
-        "capability_unavailable",
         "over_ceiling",
         "spec_not_exportable",
         "member_not_resolvable",
         "facet_not_available",
         "default_facet_undefined",
     ),
-    "op_spec_invalid": (
-        "The arguments to {name} do not form an operation it runs. Correct the argument "
-        "fix names and retry."
+    "op_spec_invalid": Row(
+        message=(
+            "The arguments to {name} do not form an operation it runs. Correct the argument "
+            "fix names, when it names one, and retry."
+        ),
+        prevalidated=True,
     ),
-    "stat_var_unresolved": (
-        "{name} needs one StatVar, and the frame holds several or none it can use. Filter "
-        "the frame to one stat_var first."
+    "stat_var_unresolved": Row(
+        message=(
+            "{name} needs one StatVar, and the frame holds several or none it can use. "
+            "Filter the frame to one stat_var first; fix lists the ones it holds."
+        ),
+        data=("distinct_stat_vars",),
     ),
-    "role_ambiguous": (
-        "A column {name} names is not one the frame groups by. describe the frame for its "
-        "columns and name one of them."
+    "role_ambiguous": Row(
+        message=(
+            "A column {name} names is not one the frame groups by. Name one of the frame's "
+            "columns; fix lists them."
+        ),
+        data=("columns", "available"),
     ),
     "operation_uncovered": "{name} does not support that aggregation.",
     "frame_too_large": (
         "The result of {name} is too large to store. Filter the frame first, or group by "
         "fewer columns."
     ),
-    "unit_heterogeneous": (
-        "The frame {name} reads holds several units. Filter it to one unit first; fix lists them."
+    "unit_heterogeneous": Row(
+        message=(
+            "The frame {name} reads holds several units. Pin one, or filter the frame to "
+            "one unit first; fix lists them."
+        ),
+        data=("units", "pinned_unit"),
     ),
-    "facet_heterogeneous": (
-        "The frame {name} reads holds several values of a facet, such as the measurement "
-        "method. Filter it to one first; fix lists them."
+    "facet_heterogeneous": Row(
+        message=(
+            "The frame {name} reads holds several values of a facet, such as the "
+            "measurement method. Filter it to one first; fix lists them."
+        ),
+        data=("axis", "values"),
     ),
-    "coverage_insufficient": (
-        "Too few cells of the grid {name} groups over hold a value. Group by fewer "
-        "columns, or narrow the frame."
+    "coverage_insufficient": Row(
+        message=(
+            "Too few cells of the grid {name} groups over hold a value. Group by fewer "
+            "columns, or narrow the frame; fix lists the coverage and its floor."
+        ),
+        data=(
+            "realised_coverage_fraction",
+            "floor",
+            "skipped_cell_count",
+            "breakdown_columns",
+            "allow_sparse_breakdowns",
+        ),
     ),
     "non_finite_result": (
         "{name} overflowed to a value that is not finite. The same frame gives the same result."
@@ -236,11 +275,26 @@ _ANALYSIS_MESSAGES = {
         "operation can read its periods."
     ),
     "comparison_periods_disjoint": "The two frames {name} combines share no period.",
-    "growth_gap_year": (
-        "No entity has a value at both ends of the window {name} reads. Set window_start "
-        "and window_end to years the frame holds."
+    "growth_gap_year": Row(
+        message=(
+            "No entity has a value at both ends of the window {name} reads. Set "
+            "window_start and window_end to years the frame holds; fix lists the entities "
+            "missing each end and a window that holds values."
+        ),
+        data=(
+            "window_start",
+            "window_end",
+            "entity_count",
+            "missing_start",
+            "missing_end",
+            "suggested_window",
+            "suggested_window_entities",
+        ),
     ),
-    "cross_frame_unit_mismatch": "The two frames {name} combines are in different units.",
+    "cross_frame_unit_mismatch": Row(
+        message="The two frames {name} combines are in different units; fix lists them.",
+        data=("left", "right"),
+    ),
     "cross_frame_unit_unbound": (
         "One frame {name} combines states a unit and the other states none."
     ),
@@ -272,8 +326,12 @@ _ANALYSIS_MESSAGES = {
     "quotient_of_side_unit_unsupported": (
         "A side of the ratio {name} computes is already a share, a growth rate or a ratio."
     ),
-    "composed_unit_sum_unsupported": (
-        "{name} would add values whose unit is a ratio, and ratios do not add."
+    "composed_unit_sum_unsupported": Row(
+        message=(
+            "{name} would add values whose unit is a ratio, and ratios do not add; fix "
+            "lists the unit."
+        ),
+        data=("unit",),
     ),
     "join_output_collision": (
         "Both frames {name} joins hold the same StatVar, unit and facets, so the joined "
@@ -292,9 +350,12 @@ _ANALYSIS_MESSAGES = {
     "derived_input_ordinal": (
         "{name} reads rank positions, which have no ratio or growth. Pass the frame the rank read."
     ),
-    "place_levels_mixed": (
-        "{name} would pool places that contain one another, such as a region and its "
-        "countries. Filter the frame to one place level first; fix lists the levels."
+    "place_levels_mixed": Row(
+        message=(
+            "{name} would pool places that contain one another, such as a region and its "
+            "countries. Filter the frame to one place level first; fix lists the levels."
+        ),
+        data=("column", "types"),
     ),
     "rolling_anchor_unresolved": (
         "The latest period {name} counts from is not established. Name the window's years."
@@ -319,8 +380,9 @@ _ANALYSIS_MESSAGES = {
     "recipe_not_migrated": (
         "A result {name} reads cannot be computed again yet. Repeat the call later."
     ),
-    "breakdown_label_ambiguous": (
-        "A filter value names several codes of its column. Pass the code; fix lists them."
+    "breakdown_label_ambiguous": Row(
+        message="A filter value names several codes of its column. Pass the code; fix lists them.",
+        data=("column", "value", "candidates"),
     ),
     "caller_over_share": (
         "Too many of this caller's requests are running. Wait, then repeat the call."
@@ -342,7 +404,7 @@ _ANALYSIS_MESSAGES = {
     "role_signature_incompatible": _DEFINITION,
 }
 
-_PRESENTATION_MESSAGES = {
+_PRESENTATION_MESSAGES: dict[str, str | Row] = {
     **_EXECUTOR,
     **_common(
         "service_unavailable",
@@ -355,7 +417,9 @@ _PRESENTATION_MESSAGES = {
         "allowance_exhausted",
     ),
     "not_found": "No component or frame is held under this id.",
-    "method_not_allowed": "{name} cannot reach the service that answers it.",
+    "method_not_allowed": Row(
+        message="{name} cannot reach the service that answers it.", prevalidated=True
+    ),
     "binding_invalid": (
         "The chart names a column the frame does not hold, or a value the frame does not "
         "hold for it. describe the frame for its columns and values."
@@ -375,8 +439,9 @@ _PRESENTATION_MESSAGES = {
         "The chart would draw more values, series or points than one chart holds. "
         "Narrow show, or filter the frame first."
     ),
-    "schema_invalid": (
-        "The chart service did not accept the chart {name} built from these arguments."
+    "schema_invalid": Row(
+        message="The chart service did not accept the chart {name} built from these arguments.",
+        prevalidated=True,
     ),
     "unsupported_schema_version": (
         "The chart was stored in a form this deployment does not read. Create it again."
@@ -389,17 +454,25 @@ _PRESENTATION_MESSAGES = {
     ),
 }
 
-# The public message of each code each child tool behind a public tool answers with.
-PUBLIC_REFUSALS: Mapping[tuple[str, str], str] = MappingProxyType(
+
+def _rows(messages: Mapping[str, str | Row]) -> dict[str, Row]:
+    return {
+        code: entry if isinstance(entry, Row) else Row(message=entry)
+        for code, entry in messages.items()
+    }
+
+
+# The row of each code each child tool behind a public tool answers with.
+PUBLIC_REFUSALS: Mapping[tuple[str, str], Row] = MappingProxyType(
     {
-        (tool, code): message
+        (tool, code): row
         for tools, messages in (
             (DATA_TOOLS, _DATA_MESSAGES),
             (VERBS, _ANALYSIS_MESSAGES),
             (PRESENTATION_TOOLS, _PRESENTATION_MESSAGES),
         )
         for tool in tools
-        for code, message in messages.items()
+        for code, row in _rows(messages).items()
     }
 )
 
@@ -407,359 +480,117 @@ PUBLIC_REFUSALS: Mapping[tuple[str, str], str] = MappingProxyType(
 def public_message(child: str, code: str, *, name: str) -> str:
     """The message `name`, a public tool or op, answers the refusal `code` of the
     child tool `child` with: its `PUBLIC_REFUSALS` entry, else `UNMAPPED`, logged."""
-    message = PUBLIC_REFUSALS.get((child, code))
-    if message is None:
+    row = PUBLIC_REFUSALS.get((child, code))
+    if row is None:
         logger.warning("no public message for %s refusing %s", child, code)
-        message = UNMAPPED
-    return message.replace("{name}", name)
+    return (UNMAPPED if row is None else row.message).replace("{name}", name)
 
 
 # ----------------------------------------------------------------------------
-# The envelope
+# The narrowed child refusal
+
+# The `fix` keys a public tool writes itself, which no row's data names.
+RESERVED = frozenset({"tool", "op", "accepted", "argument", "verb", "cause", "step", "problems"})
+_TOKEN = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 @dataclass(frozen=True, kw_only=True)
-class PublicCaller:
-    """The public tool or op that answers a child's refusal.
+class ChildRefusal:
+    """A child tool's refusal, as a public tool may read it.
 
     Attributes:
-        name: The public tool or op, which the refusal's `fix` names.
-        kind: `tool` for a tool `/mcp` lists, `op` for a `run_steps` op.
-        accepted: The arguments it takes, which `fix.accepted` lists; `None` for an op
-            that runs the child tool of its name, whose arguments are the child's.
-        renamed: The child's arguments it takes under another name. `None` for a caller
-            that takes none of the child's arguments as its own, a macro, so the whole
-            of the child's `fix` describes the call it sent.
+        tool: The child tool that refused.
+        code: Its code, a lower-case token, else `internal_error`.
+        retry_mode: Its retry mode, else `do_not_retry`.
+        retry_after_s: Its `retry_after_s`, a non-negative number, else `None`.
+        upstream_code: The upstream service's own code, a token, else `None`.
+        data: The values of the child's `fix` under the keys its row names
+            (`Row.data`).
+        argument: The argument the child's `fix` names (`argument` or `parameter`),
+            `None` when it names none as one string.
     """
 
-    name: str
-    kind: Literal["tool", "op"]
-    accepted: tuple[str, ...] | None
-    renamed: Mapping[str, str] | None = field(default_factory=dict)
-
-    def argument(self, child_argument: str) -> str | None:
-        """The public argument `child_argument` stands for, `None` when it is none."""
-        if self.renamed is None:
-            return None
-        if child_argument in self.renamed:
-            return self.renamed[child_argument]
-        if self.accepted is None or child_argument in self.accepted:
-            return child_argument
-        return None
+    tool: str
+    code: str
+    retry_mode: RetryMode
+    retry_after_s: float | None
+    upstream_code: str | None
+    data: Mapping[str, Any]
+    argument: str | None
 
 
-# Keys of a child's `fix` the public tool writes itself.
-OWN_KEYS = frozenset({"tool", "op", "accepted"})
-# Keys of a child's `fix` holding text the child wrote for its own callers, which can
-# name its own tools and calls.
-PROSE_KEYS = frozenset(
-    {"advice", "detail", "hint", "last_poll_error", "message", "reason", "remedy", "restart"}
-)
-# Keys of a child's `fix` holding data a caller corrects a call with: ids, values,
-# candidates and their labels, columns, counts, codes and argument pointers. The
-# children's refusal constructors, the analysis engine's and recorded refusals name
-# these (`test_public_mcp_refusals`); the rest are dfo-apis' own analysis and dataset
-# refusal fields, which reach a verb's or `describe`'s refusal through its child.
-DATA_KEYS = frozenset(
-    {
-        "actual_type",
-        "aggregation",
-        "allow_sparse_breakdowns",
-        "alternatives",
-        "anchor_key",
-        "argument",
-        "available",
-        "axes",
-        "axis",
-        "bound_side",
-        "bound_unit",
-        "breakdown_columns",
-        "candidate_count",
-        "candidates",
-        "cap",
-        "capability_version",
-        "caps",
-        "cause",
-        "ceiling_kind",
-        "cell_count",
-        "code",
-        "column",
-        "columns",
-        "components",
-        "constraint_id",
-        "content_version",
-        "count",
-        "dcids",
-        "definition_id",
-        "denominator",
-        "denominator_by_keys",
-        "denominator_key_count",
-        "denominator_keys",
-        "denominator_periods",
-        "digest",
-        "disambiguation",
-        "distinct_stat_vars",
-        "elapsed_s",
-        "entities",
-        "entity_count",
-        "entity_type",
-        "example_members",
-        "expected",
-        "expected_type",
-        "filters",
-        "floor",
-        "format",
-        "frame_refs",
-        "get_data",
-        "grains",
-        "group_key",
-        "groupby",
-        "groupby_refused",
-        "had_near_matches",
-        "issues",
-        "key",
-        "kind",
-        "last_status",
-        "latest",
-        "left",
-        "left_columns",
-        "left_key_count",
-        "left_keys",
-        "left_member_count",
-        "left_members",
-        "left_stat_var",
-        "limit",
-        "literal",
-        "member_count",
-        "member_kinds",
-        "members",
-        "missing_end",
-        "missing_start",
-        "near_matches",
-        "next_step",
-        "non_finite",
-        "not_held",
-        "numerator",
-        "numerator_by",
-        "numerator_key_count",
-        "numerator_keys",
-        "numerator_periods",
-        "offset",
-        "operation",
-        "operation_id",
-        "operations",
-        "option",
-        "options",
-        "parameter",
-        "partition_by",
-        "path",
-        "period",
-        "periods",
-        "pinned_unit",
-        "place_level",
-        "places",
-        "pointer",
-        "populations",
-        "predicate_kind",
-        "problems",
-        "realised_coverage_fraction",
-        "retry_without",
-        "retryable",
-        "right",
-        "right_columns",
-        "right_key_count",
-        "right_keys",
-        "right_member_count",
-        "right_members",
-        "right_stat_var",
-        "role",
-        "root",
-        "rows_free",
-        "rows_in_flight_max",
-        "rows_requested",
-        "service",
-        "side",
-        "skill_id",
-        "skipped_cell_count",
-        "span",
-        "spec_id",
-        "spec_ids",
-        "started_s_ago",
-        "stat_var",
-        "suggested_window",
-        "suggested_window_entities",
-        "supported",
-        "time_period",
-        "time_periods",
-        "truncated",
-        "types",
-        "unbound_side",
-        "unit",
-        "units",
-        "value",
-        "values",
-        "verb",
-        "waited_s",
-        "whole_class",
-        "whole_total",
-        "window_end",
-        "window_start",
-        "zero_or_sign_crossing_base",
-    }
-)
-_CHILD_ONLY_NAME = re.compile(r"\b(?:" + "|".join(sorted(CHILD_ONLY_TOOLS)) + r")\b")
-# Keys of a child's `fix` naming one of its arguments.
-_ARGUMENT_KEYS = ("argument", "parameter")
-# The envelope keys a public refusal keeps from the child's.
-_KEPT_KEYS = ("code", "retry_mode", "retry_after_s", "upstream_code")
-_SEGMENT = re.compile(r"[./\[]")
+def narrowed(tool: str, envelope: Mapping[str, Any], *, upstream_code: object) -> ChildRefusal:
+    """`envelope`, the refusal envelope of the child tool `tool`, as a `ChildRefusal`.
+    `upstream_code` is the one the refusal's `_meta` states."""
+    code = envelope.get("code")
+    code = code if isinstance(code, str) and _TOKEN.match(code) else "internal_error"
+    try:
+        retry_mode = RetryMode(envelope.get("retry_mode"))
+    except ValueError:
+        retry_mode = RetryMode.DO_NOT_RETRY
+    retry_after_s = envelope.get("retry_after_s")
+    if not (
+        isinstance(retry_after_s, int | float)
+        and not isinstance(retry_after_s, bool)
+        and math.isfinite(retry_after_s)
+        and retry_after_s >= 0
+    ):
+        retry_after_s = None
+    fix = envelope.get("fix")
+    fix = fix if isinstance(fix, Mapping) else {}
+    row = PUBLIC_REFUSALS.get((tool, code))
+    keys = row.data if row is not None else ()
+    argument = next(
+        (fix[key] for key in ("argument", "parameter") if isinstance(fix.get(key), str)), None
+    )
+    return ChildRefusal(
+        tool=tool,
+        code=code,
+        retry_mode=retry_mode,
+        retry_after_s=float(retry_after_s) if retry_after_s is not None else None,
+        upstream_code=upstream_code
+        if isinstance(upstream_code, str) and _TOKEN.match(upstream_code)
+        else None,
+        data=MappingProxyType({key: fix[key] for key in keys if key in fix}),
+        argument=argument,
+    )
 
 
 def public_envelope(
+    child: ChildRefusal, *, name: str, argument: str | None = None
+) -> dict[str, Any]:
+    """The refusal envelope `name`, a public tool or op, answers `child` with:
+    `{code, retry_mode, retry_after_s?, message, fix}`, `fix` holding the row's data and
+    `argument`. A caller-given `argument` wins; the child's is used only when the child
+    is the verb `name` names."""
+    if argument is None and child.tool == name and name in VERBS:
+        argument = child.argument
+    envelope: dict[str, Any] = {"code": child.code, "retry_mode": child.retry_mode.value}
+    if child.retry_after_s is not None:
+        envelope["retry_after_s"] = child.retry_after_s
+    envelope["message"] = public_message(child.tool, child.code, name=name)
+    fix = dict(child.data)
+    if argument is not None:
+        fix["argument"] = argument
+    envelope["fix"] = fix
+    return envelope
+
+
+def stamped(
     envelope: Mapping[str, Any],
     *,
-    child: str,
-    caller: PublicCaller,
-    sent: Mapping[str, Any] | None = None,
-    path: str | None = None,
+    kind: Literal["tool", "op"],
+    name: str,
+    accepted: Sequence[str],
 ) -> dict[str, Any]:
-    """The refusal envelope `caller` answers `envelope`, the refusal of the child tool
-    `child`, with. `sent`, the arguments of the call that refused, and `path`, where
-    in the caller's expansion it sits, are a macro's."""
-    code = str(envelope.get("code") or "internal_error")
-    public: dict[str, Any] = {key: envelope[key] for key in _KEPT_KEYS if key in envelope}
-    public["code"] = code
-    public.setdefault("retry_mode", "do_not_retry")
-    public["message"] = public_message(child, code, name=caller.name)
-    fix: dict[str, Any] = {caller.kind: caller.name}
-    accepted = caller.accepted if caller.accepted is not None else _strings(envelope, "accepted")
-    if accepted:
-        fix["accepted"] = list(accepted)
-    expanded: dict[str, Any] = {}
-    child_fix = envelope.get("fix")
-    data = _data(child_fix) if isinstance(child_fix, Mapping) else {}
-    if caller.renamed is None:
-        if child in OPS:
-            expanded["op"] = child
-        if sent is not None:
-            expanded["arguments"] = dict(sent)
-        if data:
-            expanded["fix"] = data
-    else:
-        _place(data, caller=caller, fix=fix, expanded=expanded)
-    if expanded:
-        fix["expanded_call"] = expanded
-    public["fix"] = fix
-    if path is not None:
-        public["path"] = path
-    return public
-
-
-def child_data(envelope: Mapping[str, Any] | None) -> dict[str, Any]:
-    """A child's refusal as data a public refusal can carry: its code and its `fix`'s
-    data (`public_envelope`), with no argument named for the public tool. Empty for no
-    refusal."""
-    if not envelope:
-        return {}
-    child_fix = envelope.get("fix")
-    data = _data(child_fix) if isinstance(child_fix, Mapping) else {}
-    return {"code": str(envelope.get("code") or "internal_error"), **data}
-
-
-def _strings(envelope: Mapping[str, Any], key: str) -> list[str]:
-    value = (envelope.get("fix") or {}).get(key)
-    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
-
-
-def _data(child_fix: Mapping[str, Any]) -> dict[str, Any]:
-    """The data of a child's `fix`: each `DATA_KEYS` entry whole, less the strings
-    naming a tool `/mcp` does not list (`_unnamed`), and each problem as the argument it
-    names. The public tool's own keys and `PROSE_KEYS` are dropped, and so is a key in
-    neither, which is logged."""
-    out: dict[str, Any] = {}
-    for key, value in child_fix.items():
-        if key in OWN_KEYS or key in PROSE_KEYS:
-            continue
-        if key not in DATA_KEYS:
-            logger.warning("refusal fix key %r is neither data nor prose; dropped", key)
-            continue
-        if key == "problems":
-            problems = value if isinstance(value, list) else []
-            kept = [path for path in map(_problem_path, problems) if path is not None] or None
-        else:
-            kept = _unnamed(value)
-        if kept is not None:
-            out[key] = kept
-    return out
-
-
-def _unnamed(value: Any) -> Any:
-    """`value` with every string naming a tool `/mcp` does not list, as a word, taken
-    out at any depth, `None` when nothing is left."""
-    if isinstance(value, str):
-        return None if _CHILD_ONLY_NAME.search(value) else value
-    if isinstance(value, Mapping):
-        kept = {k: v for k, item in value.items() if (v := _unnamed(item)) is not None}
-        return kept if kept or not value else None
-    if isinstance(value, list | tuple):
-        kept_items = [v for item in value if (v := _unnamed(item)) is not None]
-        return kept_items if kept_items or not value else None
-    return value
-
-
-def _problem_path(problem: Any) -> str | None:
-    """The argument path a problem names, `field: text` or `{path, problem}`, `None`
-    for one that names none."""
-    if isinstance(problem, Mapping):
-        path = problem.get("path")
-    elif isinstance(problem, str) and ": " in problem:
-        path = problem.split(": ", 1)[0]
-    else:
-        return None
-    return _unnamed(path) if isinstance(path, str) else None
-
-
-def _place(
-    data: Mapping[str, Any],
-    *,
-    caller: PublicCaller,
-    fix: dict[str, Any],
-    expanded: dict[str, Any],
-) -> None:
-    """Put each item of a child's `fix` data in the public `fix`, under the public
-    argument it names, or under `expanded` when it names an argument the caller does
-    not take."""
-    for key, value in data.items():
-        if key == "problems":
-            for problem in value:
-                public = _public_path(problem, caller)
-                target = fix if public is not None else expanded
-                target.setdefault("problems", []).append(public or problem)
-        elif key in _ARGUMENT_KEYS and isinstance(value, str):
-            public = caller.argument(value)
-            if public is None:
-                expanded[key] = value
-            else:
-                fix[key] = public
-        elif key == "pointer" and isinstance(value, str):
-            public = _public_path(value, caller)
-            if public is None:
-                expanded[key] = value
-            else:
-                fix[key] = public
-        else:
-            fix[key] = value
-
-
-def _public_path(path: str, caller: PublicCaller) -> str | None:
-    """`path`, an argument path such as `frame_ref.spec_id` or a JSON Pointer, with its
-    first segment named as the caller takes it, `None` when the caller takes no such
-    argument."""
-    pointer = path.startswith("/")
-    body = path.removeprefix("/")
-    first = _SEGMENT.split(body, maxsplit=1)[0]
-    public = caller.argument(first)
-    if public is None:
-        return None
-    rest = body[len(first) :]
-    return ("/" if pointer else "") + public + rest
+    """`envelope`, a refusal a public tool or op answers, with `fix[kind]` naming it and
+    `fix.accepted` listing its arguments, written first; an `argument` it does not
+    accept is dropped."""
+    fix = {
+        key: value
+        for key, value in (envelope.get("fix") or {}).items()
+        if key not in ("tool", "op", "accepted")
+    }
+    if fix.get("argument") not in (None, *accepted):
+        del fix["argument"]
+    return {**envelope, "fix": {kind: name, "accepted": list(accepted), **fix}}

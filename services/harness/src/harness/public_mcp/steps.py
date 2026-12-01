@@ -22,7 +22,7 @@ no frame on its own. A content version is a hash only a result returns, so a pai
 carries one names a frame `get_data` or an op already produced.
 
 Validation makes no shape decision: whether an op runs on a frame is the engine's call,
-and an op's own refusal comes back with its step's path. A plan with any problem
+and an op's own refusal comes back on its step's line and in the envelope. A plan with any problem
 refuses whole, `steps_invalid` (`steps_invalid`), and runs nothing.
 
 `run_plan` runs the steps as their references allow, at most `CONCURRENCY` at once,
@@ -35,8 +35,11 @@ and the steps that finished return whatever the deadline cut. Nothing is retried
 `render_plan` writes the answer: one line per step, the whole digest of each returned
 step that ran, followed by the `Next:` line of the frame it returned when the plan runs
 with a `StepLine` (one line, and one Jev exchange, per returned frame), and, when a
-step did not end `ok`, the envelope of the steps that did not as the last line. `_meta["dfo/steps"]` lists every step as `{id, op, state, code,
-expansion}` for hosts and the eval.
+step did not end `ok`, the envelope of the steps that did not as the last line, each
+with its refusal's code, retry mode and `fix`, which names the op (`fix.op`) and lists
+its arguments (`fix.accepted`). `_meta["dfo/steps"]` lists every step as `{id, op,
+state, code, expansion}` for hosts and the eval, `expansion` naming the analysis verbs
+the step ran.
 
 A plan holds `min(CONCURRENCY, steps)` in-flight slots and draws one token per step
 (`RUN_STEPS_COST`), admitted whole before it runs. Its ops run in process through an
@@ -77,8 +80,9 @@ from mcp import types as mt
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import PrivateAttr
 
-from harness.public_mcp.catalogue import Catalogue, discriminator, trim
-from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, refused_op
+from harness.public_mcp.catalogue import VERBS, Catalogue, discriminator, trim
+from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, public_refusal, refused_op
+from harness.public_mcp.refusals import stamped
 from harness.public_parent import AdmissionCost, ToolCost
 
 logger = logging.getLogger(__name__)
@@ -453,14 +457,15 @@ class StepResult:
     reason: str = ""
 
     def account(self) -> dict[str, Any]:
-        """The step as `_meta["dfo/steps"]` lists it."""
+        """The step as `_meta["dfo/steps"]` lists it: its `expansion` names the
+        analysis verbs it ran, and leaves out the reads and writes, which are no ops."""
         result = self.result
         return {
             "id": self.id,
             "op": self.op,
             "state": self.state,
             "code": None if result is None else result.code,
-            "expansion": [] if result is None else list(result.expansion),
+            "expansion": [] if result is None else [t for t in result.expansion if t in VERBS],
         }
 
 
@@ -573,16 +578,24 @@ def _resolved(
 
 
 def render_plan(
-    plan: Plan, results: Sequence[StepResult], *, next_of: Mapping[str, str] | None = None
+    plan: Plan,
+    results: Sequence[StepResult],
+    *,
+    catalogue: Catalogue,
+    next_of: Mapping[str, str] | None = None,
 ) -> ToolResult:
     """The answer to a plan that ran: a line per step, the whole digest of each
     returned step that ran, each followed by its `Next:` line in `next_of`, by step id,
     and, when a step did not end `ok`, the envelope naming each such step as the last
-    line."""
+    line. A step's refusal is its op's own (`_public_refusal`)."""
     next_of = next_of or {}
+    refusals = {result.id: _public_refusal(result, catalogue) for result in results}
     counts = {state: sum(r.state == state for r in results) for state in _STATES}
     head = "run_steps: " + ", ".join(f"{n} {state}" for state, n in counts.items() if n) + "."
-    lines = [head, *(_step_line(index, result) for index, result in enumerate(results))]
+    lines = [
+        head,
+        *(_step_line(index, result, refusals[result.id]) for index, result in enumerate(results)),
+    ]
     blocks = ["\n".join(lines)]
     blocks.extend(
         f"[{step}] {outcome.op}:\n{outcome.text}"
@@ -595,7 +608,10 @@ def render_plan(
         code = "steps_not_run"
     envelope = None
     if code is not None:
-        envelope = {"code": code, "steps": [_summary(r) for r in results if r.state != "ok"]}
+        envelope = {
+            "code": code,
+            "steps": [_summary(r, refusals[r.id]) for r in results if r.state != "ok"],
+        }
         blocks.append(json.dumps(envelope, separators=(",", ":"), ensure_ascii=False))
     failed = not any(r.state == "ok" for r in results)
     meta: dict[str, Any] = {STEPS_META_KEY: [r.account() for r in results]}
@@ -632,12 +648,26 @@ async def next_lines(
     return {step: rendered for step, task in tasks.items() if (rendered := task.result())}
 
 
-def _step_line(index: int, result: StepResult) -> str:
+def _public_refusal(result: StepResult, catalogue: Catalogue) -> dict[str, Any] | None:
+    """The refusal a step that refused answers: its op's own, a child's converted
+    (`harness.public_mcp.ops.public_refusal`), naming the op and its arguments
+    (`harness.public_mcp.refusals.stamped`); `None` for a step that did not refuse."""
+    outcome = result.result
+    if outcome is None or outcome.ok:
+        return None
+    converted = public_refusal(outcome, name=result.op)
+    accepted = (
+        list(catalogue.op_schema(result.op)["properties"]) if result.op in catalogue.schemas else []
+    )
+    return stamped(converted.refusal or {}, kind="op", name=result.op, accepted=accepted)
+
+
+def _step_line(index: int, result: StepResult, refusal: Mapping[str, Any] | None) -> str:
     outcome = result.result
     if result.state == "ok" and outcome is not None:
         return f"- {result.id} {result.op} ok: {_lead(outcome)}"
     if result.state == "refused" and outcome is not None:
-        message = str((outcome.refusal or {}).get("message") or "")[:_PROBLEM_CHARS]
+        message = str((refusal or {}).get("message") or "")[:_PROBLEM_CHARS]
         return f"- {result.id} {result.op} refused ({outcome.code}) at steps[{index}]: {message}"
     return f"- {result.id} {result.op} {result.state}: {result.reason}"
 
@@ -657,16 +687,15 @@ def _code_of(result: StepResult) -> str:
     return (result.result.code if result.result is not None else None) or "internal_error"
 
 
-def _summary(result: StepResult) -> dict[str, Any]:
-    """A step that did not end `ok`, for the envelope, with the `path` a macro's
-    refusal names inside its expansion."""
+def _summary(result: StepResult, refusal: Mapping[str, Any] | None) -> dict[str, Any]:
+    """A step that did not end `ok`, for the envelope, with its refusal's code, retry
+    mode, `retry_after_s` and `fix`."""
     out: dict[str, Any] = {"id": result.id, "op": result.op, "state": result.state}
-    refusal = result.result.refusal if result.result is not None else None
     if refusal:
         out.update(
             {
                 k: refusal[k]
-                for k in ("code", "retry_mode", "path", "fix")
+                for k in ("code", "retry_mode", "retry_after_s", "fix")
                 if refusal.get(k) is not None
             }
         )
@@ -702,7 +731,7 @@ async def run_steps(
             if line is None
             else await next_lines(plan, results, line=line, goal=_goal(arguments))
         )
-    return render_plan(plan, results, next_of=lines)
+    return render_plan(plan, results, catalogue=catalogue, next_of=lines)
 
 
 class RunStepsTool(Tool):

@@ -3,10 +3,10 @@
 The corpus is the recorded replies the repo holds, each served as `/mcp` serves it:
 
 - `fixtures/public_mcp_chart_replies.json`, the `describe_frame`, `rank` and
-  `write_component` replies deployed dev gave to charts: each as a chart's answer, a
-  refusal as the chart's own (`harness.public_mcp.ops.public_refusal`) and a success in
-  `/mcp`'s words (`harness.public_mcp.chart.in_public_words`), and each frame read as
-  `describe`'s;
+  `write_component` replies deployed dev gave to charts: each as the `chart` tool answers
+  it (`harness.public_mcp.ops.as_tool_result`), a refusal as the chart's own and a success
+  in `/mcp`'s words (`harness.public_mcp.chart.in_public_words`), and each frame read as
+  the `describe` tool answers it;
 - presentation-mcp's recorded `describe_component` result, taken with
   `include_projection` left at `auto`, whose projection is the one a chart's write
   carries to a host that draws views: as a chart's answer;
@@ -23,7 +23,8 @@ The corpus is the recorded replies the repo holds, each served as `/mcp` serves 
   three tools' refusals whole (`shape_result`).
 
 A name counts where a refusal's `fix.tool` or `fix.op` holds it, at any depth, where a
-refusal's text holds it as a word, and where a success's text puts it in backticks.
+refusal's text or `_meta` holds it as a word, and where a success's text or `_meta` puts
+it in backticks.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from typing import Any
 import httpx2
 import pytest
 from common.materialisation import FrameRef
+from common.refusal import REFUSAL_META_KEY
 from data_mcp.client import UpstreamClient
 from data_mcp.digest import render_digest
 from data_mcp.export_data_tool import _refusal as export_refusal
@@ -46,10 +48,9 @@ from data_mcp.settings import Settings
 from data_mcp.tool_errors import from_upstream_error, to_tool_result
 from fastmcp.tools.base import ToolResult
 from harness.combined_mcp import CHILDREN
-from harness.public_mcp.catalogue import CHART, OPS, TOOL_ORDER
-from harness.public_mcp.chart import CHART_SCHEMA, CHART_TOOL, in_public_words
-from harness.public_mcp.describe import CALLER as DESCRIBE_CALLER
-from harness.public_mcp.ops import OpResult, op_result, public_refusal
+from harness.public_mcp.catalogue import CHART, DESCRIBE, DESCRIBE_SCHEMA, OPS, TOOL_ORDER
+from harness.public_mcp.chart import CHART_SCHEMA, in_public_words
+from harness.public_mcp.ops import OpResult, as_tool_result, op_result
 from harness.public_parent import PUBLIC_SOURCES_POINTER, shape_result
 from mcp.types import TextContent
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
@@ -90,22 +91,34 @@ def _tool_result(*, content: list[str], structured: Any, is_error: bool) -> Tool
     )
 
 
-def _as_chart(result: OpResult) -> OpResult:
-    """`result` as a chart answers it: a refusal as the chart's own, and a success in
-    `/mcp`'s words."""
-    if not result.ok:
-        return public_refusal(result, caller=CHART_TOOL)
-    return OpResult(op=CHART, content=[in_public_words(block) for block in result.content])
+def _as_chart(result: OpResult) -> ToolResult:
+    """`result` as the `chart` tool answers it: a refusal as the chart's own, and a
+    success in `/mcp`'s words, with its view's `structuredContent` and `_meta`."""
+    if result.ok:
+        result = OpResult(
+            op=CHART,
+            content=[in_public_words(block) for block in result.content],
+            meta=result.meta,
+            structured_content=result.structured_content,
+        )
+    return as_tool_result(result, tool=CHART, accepted=list(CHART_SCHEMA["properties"]))
 
 
-def _corpus() -> Iterator[tuple[str, OpResult]]:
+def _as_describe(result: OpResult) -> ToolResult:
+    return as_tool_result(result, tool=DESCRIBE, accepted=list(DESCRIBE_SCHEMA["properties"]))
+
+
+def _text_result(text: str) -> ToolResult:
+    return ToolResult(content=[TextContent(type="text", text=text)])
+
+
+def _corpus() -> Iterator[tuple[str, ToolResult]]:
     chart_replies = json.loads((_FIXTURES / "public_mcp_chart_replies.json").read_text())
     for index, reply in enumerate(chart_replies):
         result = _served(reply)
         yield f"chart_replies[{index}]({reply['tool']}) as chart", _as_chart(result)
         if reply["tool"] == "describe_frame":
-            described = public_refusal(result, caller=DESCRIBE_CALLER)
-            yield f"chart_replies[{index}] as describe", described
+            yield f"chart_replies[{index}] as describe", _as_describe(result)
     component = json.loads((_PRESENTATION_FIXTURES / "describe_component_result.json").read_text())
     written = op_result(
         "write_component",
@@ -120,10 +133,7 @@ def _corpus() -> Iterator[tuple[str, OpResult]]:
     searches.append(_FIXTURES / "search_climate_finance_weak.json")
     for path in searches:
         digest = render_digest(json.loads(path.read_text()), sources_pointer=PUBLIC_SOURCES_POINTER)
-        yield (
-            f"{path.name} as search",
-            OpResult(op="search", content=[TextContent(type="text", text=digest)]),
-        )
+        yield f"{path.name} as search", _text_result(digest)
     for name, manifest in _mint_manifests():
         digest = render_get_data_digest(
             manifest=manifest,
@@ -134,10 +144,7 @@ def _corpus() -> Iterator[tuple[str, OpResult]]:
             entity_labels={},
             dropped_roles=[],
         )
-        yield (
-            f"{name} as get_data",
-            OpResult(op="get_data", content=[TextContent(type="text", text=digest)]),
-        )
+        yield f"{name} as get_data", _text_result(digest)
     for name, problem in _problems(_DATA_FIXTURES / "failed_operation_problems.json"):
         error = _parsed(problem)
         yield (
@@ -199,9 +206,9 @@ def _parsed(problem: Mapping[str, Any]) -> Any:
     return client._to_upstream_error(response)
 
 
-def _passed(tool: str, refusal: Any) -> OpResult:
+def _passed(tool: str, refusal: Any) -> ToolResult:
     """`refusal` as `/mcp` serves `tool`'s refusal: whole (`shape_result`)."""
-    return op_result(tool, shape_result(to_tool_result(refusal), tool=None))
+    return shape_result(to_tool_result(refusal), tool=None)
 
 
 def _fix_names(node: Any) -> Iterator[str]:
@@ -223,43 +230,42 @@ _CORPUS = list(_corpus())
 
 def test_the_corpus_holds_refusals_and_texts() -> None:
     assert len(_CORPUS) >= 30
-    assert sum(not result.ok for _, result in _CORPUS) >= 2
+    assert sum(bool(result.is_error) for _, result in _CORPUS) >= 2
 
 
 @pytest.mark.parametrize(("name", "result"), _CORPUS, ids=[name for name, _ in _CORPUS])
-async def test_a_served_result_names_only_what_mcp_lists(name: str, result: OpResult) -> None:
+async def test_a_served_result_names_only_what_mcp_lists(name: str, result: ToolResult) -> None:
     tools = await _child_tools()
-    blocks = [json.loads(_last_line(result))] if not result.ok else []
-    words = _WORD if not result.ok else _BACKTICKED
+    blocks = [json.loads(_last_line(result))] if result.is_error else []
+    words = _WORD if result.is_error else _BACKTICKED
+    texts = [block.text for block in result.content if isinstance(block, TextContent)]
+    texts.append(json.dumps(result.meta or {}))
     named = {
-        *_fix_names(result.refusal or {}),
+        *_fix_names(result.structured_content or {}),
         *_fix_names(blocks),
-        *(
-            word
-            for block in result.content
-            if isinstance(block, TextContent)
-            for word in words.findall(block.text)
-            if word in tools
-        ),
+        *(word for text in texts for word in words.findall(text) if word in tools),
     }
 
     assert named <= CALLABLE, name
 
 
-def _last_line(result: OpResult) -> str:
-    return result.text.rstrip().splitlines()[-1]
+def _last_line(result: ToolResult) -> str:
+    text = "\n".join(block.text for block in result.content if isinstance(block, TextContent))
+    return text.rstrip().splitlines()[-1]
 
 
 def test_a_childs_refusal_fix_names_the_public_tool_and_its_arguments() -> None:
     """The recorded `rank` refusal, served by `chart`, names `chart` and lists `chart`'s
-    arguments, in its envelope and in the JSON line its text ends with."""
+    arguments, in its envelope and in the JSON line its text ends with, and its `_meta`
+    states its code alone."""
     chart_replies = json.loads((_FIXTURES / "public_mcp_chart_replies.json").read_text())
     [reply] = [r for r in chart_replies if r["tool"] == "rank" and r["is_error"]]
 
-    served = public_refusal(_served(reply), caller=CHART_TOOL)
+    served = _as_chart(_served(reply))
 
-    accepted = list(CHART_SCHEMA["properties"])
-    assert (served.refusal or {})["fix"]["tool"] == CHART
-    assert (served.refusal or {})["fix"]["accepted"] == accepted
-    assert json.loads(_last_line(served))["fix"] == (served.refusal or {})["fix"]
-    assert served.code == "request_invalid"
+    envelope = served.structured_content or {}
+    assert envelope["fix"]["tool"] == CHART
+    assert envelope["fix"]["accepted"] == list(CHART_SCHEMA["properties"])
+    assert json.loads(_last_line(served))["fix"] == envelope["fix"]
+    assert envelope["code"] == "request_invalid"
+    assert served.meta == {REFUSAL_META_KEY: {"code": "request_invalid"}}

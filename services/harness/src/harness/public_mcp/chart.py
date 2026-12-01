@@ -73,8 +73,14 @@ from harness.public_mcp.catalogue import (
     ChartArgs,
     plain_schema,
 )
-from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, public_refusal, refused_op
-from harness.public_mcp.refusals import PublicCaller, child_data
+from harness.public_mcp.ops import (
+    OpExecutor,
+    OpHandler,
+    OpResult,
+    as_tool_result,
+    public_refusal,
+    refused_op,
+)
 from harness.public_mcp.stated import PickedCall, PickRefusal, choose, columns_of, menu, resolve
 from harness.public_mcp.steps import FactsOf, schema_problems
 
@@ -92,9 +98,6 @@ DEFAULT_RECIPE = "trend"
 LATEST = {"anchor": "latest", "offset": 0}
 # The input schema of the `chart` tool and of a `chart` step.
 CHART_SCHEMA = plain_schema(ChartArgs)
-# The `chart` tool, and a `chart` step's op, as each answers a child's refusal.
-CHART_TOOL = PublicCaller(name=CHART, kind="tool", accepted=tuple(CHART_SCHEMA["properties"]))
-CHART_OP = PublicCaller(name=CHART, kind="op", accepted=tuple(CHART_SCHEMA["properties"]))
 
 # Words for the period axis, which no column names.
 _TIME_WORDS = frozenset({"time_period", "time", "period", "periods", "year", "years", "date"})
@@ -137,11 +140,13 @@ class ChartRefusalError(Exception):
 
 
 class _ChildRefusedError(Exception):
-    """A child call the chart sent refused: `result` is its answer."""
+    """A child call the chart sent refused: `result` is its answer, and `argument` the
+    chart's argument the call read, `None` for none."""
 
-    def __init__(self, result: OpResult) -> None:
+    def __init__(self, result: OpResult, *, argument: str | None = None) -> None:
         super().__init__(result.code)
         self.result = result
+        self.argument = argument
 
 
 # ----------------------------------------------------------------------------
@@ -214,8 +219,11 @@ class FrameView:
         return self.coverage is not None and not self.multi_period and "/" in self.coverage[0]
 
 
-async def frame_view(frame: Mapping[str, str], executor: OpExecutor) -> FrameView:
-    """The view `describe_frame` gives of `frame`.
+async def frame_view(
+    frame: Mapping[str, str], executor: OpExecutor, *, argument: str | None = None
+) -> FrameView:
+    """The view `describe_frame` gives of `frame`, which the chart's `argument` names,
+    `None` for a frame no argument names, such as a ranked one.
 
     Raises:
         _ChildRefusedError: `describe_frame` refused.
@@ -223,7 +231,7 @@ async def frame_view(frame: Mapping[str, str], executor: OpExecutor) -> FrameVie
     """
     read = await executor.call("describe_frame", {"frame_ref": dict(frame)})
     if not read.ok:
-        raise _ChildRefusedError(read)
+        raise _ChildRefusedError(read, argument=argument)
     try:
         return FrameView.parse(frame, read.text)
     except (json.JSONDecodeError, KeyError, TypeError, ValueError, IndexError):
@@ -421,8 +429,6 @@ class _Run:
 
     executor: OpExecutor
     facts_of: FactsOf | None
-    # The chart as the caller called it, which answers a child's refusal.
-    caller: PublicCaller
     # The `include_projection` each write sends, `None` for the child's default.
     projection: str | None = None
     expansion: list[str] = dataclasses.field(default_factory=list)
@@ -452,9 +458,10 @@ class _Run:
             expansion=tuple(self.expansion),
         )
 
-    def child_refused(self, result: OpResult) -> OpResult:
-        """`result`, a child call's refusal, as the chart's own."""
-        refused = public_refusal(result, caller=self.caller)
+    def child_refused(self, result: OpResult, *, argument: str | None = None) -> OpResult:
+        """`result`, a child call's refusal, as the chart's own, concerning its
+        `argument` when one is named."""
+        refused = public_refusal(result, name=CHART, argument=argument)
         return dataclasses.replace(refused, expansion=tuple(self.expansion))
 
     def refused(self, refusal: ChartRefusalError) -> OpResult:
@@ -474,16 +481,13 @@ async def run_chart(
     *,
     facts_of: FactsOf | None = None,
     projection: str | None = None,
-    caller: PublicCaller = CHART_TOOL,
 ) -> OpResult:
     """Create the chart `arguments` describe, or revise `component_id` with them.
 
     `facts_of` reads the move facts of a frame, for an over-cap rank's aggregation.
     `projection`, when set, is the `include_projection` every `write_component` sends.
-    `caller` is the `chart` tool, or a `chart` op (`CHART_OP`), which a refusal's `fix`
-    names.
     """
-    run = _Run(executor=executor, facts_of=facts_of, caller=caller, projection=projection)
+    run = _Run(executor=executor, facts_of=facts_of, projection=projection)
     try:
         if arguments.get("component_id"):
             result = await _revise(arguments, run)
@@ -500,7 +504,7 @@ async def run_chart(
     except ChartRefusalError as refusal:
         result = run.refused(refusal)
     except _ChildRefusedError as refused:
-        result = run.child_refused(refused.result)
+        result = run.child_refused(refused.result, argument=refused.argument)
     return result
 
 
@@ -524,7 +528,7 @@ async def _create(
 ) -> OpResult:
     """Bind, pick the values to draw, compile and write. `carried_show`, a stored
     chart's values, is drawn only when the frame holds every one of them."""
-    view = await frame_view(frame, run.executor)
+    view = await frame_view(frame, run.executor, argument="frame_ref")
     if view.series_count == 0:
         raise ChartRefusalError(
             "frame_empty",
@@ -571,7 +575,9 @@ async def _members(
     if isinstance(show, list):
         return [str(v) for v in show], ""
     if isinstance(show, dict):
-        ranked = await frame_view(_checked_pair(show, argument="show"), run.executor)
+        ranked = await frame_view(
+            _checked_pair(show, argument="show"), run.executor, argument="show"
+        )
         if compare not in ranked.dimensions:
             raise ChartRefusalError(
                 "show_frame_lacks_compare",
@@ -615,12 +621,20 @@ async def _largest(
     facts = await run.facts_of(view.frame) if run.facts_of is not None else None
     arguments = largest_rank(facts, compare, end=end, single_span=view.single_span)
     ranked = await run.call("rank", {"frame_ref": dict(view.frame), **arguments, "limit": cap})
+    if ranked.child is not None and ranked.child.retry_mode != RetryMode.CORRECT_AND_RETRY:
+        raise _ChildRefusedError(ranked)
     if not ranked.ok or ranked.frame_ref is None:
+        # The rank's own refusal, its code as `cause` and its row's data beside it; a
+        # rank that ran and named no frame has none.
+        cause = public_refusal(ranked, name=CHART).refusal or {}
+        fix = {**cause.get("fix", {}), "argument": "show"}
+        if "code" in cause:
+            fix["cause"] = cause["code"]
         raise ChartRefusalError(
             "chart_rank_refused",
             f"Ranking {compare} to draw the {cap} largest refused; pass show with the "
             "values to draw.",
-            {"upstream": child_data(ranked.refusal), "show": "the values of compare to draw"},
+            fix,
         )
     ranked_view = await frame_view(ranked.frame_ref, run.executor)
     return ranked_view.dimensions[compare].values
@@ -686,7 +700,7 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
         if key in arguments and arguments[key] != stored.get(key):
             patch[key] = arguments[key]
     if "compare" in arguments or "show" in arguments:
-        view = await frame_view(frame, run.executor)
+        view = await frame_view(frame, run.executor, argument="frame_ref")
         compare = bind(view, recipe=recipe, compare=arguments.get("compare", stored_compare))
         show: list[str] | None = None
         if compare:
@@ -782,9 +796,7 @@ def chart_handler(*, facts_of: FactsOf) -> OpHandler:
     no view and its answer is all the model reads."""
 
     async def handler(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
-        return await run_chart(
-            arguments, executor, facts_of=facts_of, projection="full", caller=CHART_OP
-        )
+        return await run_chart(arguments, executor, facts_of=facts_of, projection="full")
 
     return handler
 
@@ -828,16 +840,4 @@ class ChartTool(Tool):
             )
         else:
             result = await run_chart(arguments, self._executor, facts_of=self._facts_of)
-        return as_tool_result(result)
-
-
-def as_tool_result(result: OpResult) -> ToolResult:
-    """`result` as the tool's answer: its content, its refusal envelope or else its own
-    structured content as structured content, and its `_meta`."""
-    structured = result.refusal if result.refusal is not None else result.structured_content
-    return ToolResult(
-        content=list(result.content),
-        structured_content=dict(structured) if structured is not None else None,
-        meta=dict(result.meta) if result.meta is not None else None,
-        is_error=not result.ok,
-    )
+        return as_tool_result(result, tool=CHART, accepted=list(CHART_SCHEMA["properties"]))

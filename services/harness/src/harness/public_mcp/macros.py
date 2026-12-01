@@ -34,11 +34,10 @@ first, to find the frame that divides.
 
 Each result's `expansion` names the tools the macro ran, in order. A refusal of a call
 in the expansion is the macro's own (`harness.public_mcp.ops.public_refusal`): the
-called tool's code and retry mode, a message naming the macro, `fix.op` naming the
-macro and `fix.accepted` its arguments, and `path` naming the macro and the call's
-place in its expansion, `top_n.expansion[0]`. `fix.expanded_call` holds what the call
-sent and the data of its refusal, its problems included, with the verb's op when the
-call is a verb `run_steps` runs; a read such as the frame's dimensions names none. Its
+called tool's code, retry mode and the data its row names, a message naming the macro,
+and `fix.verb`, the verb to call directly for the call the macro states (`share_of` for
+`share_of_total`). The macro's own refusals, before any call, name that verb the same
+way where the facts leave the choice to it (`harness.public_mcp.stated`). Its
 `expansion` keeps every tool run up to and including the one that refused.
 """
 
@@ -57,11 +56,10 @@ from common.refusal import RetryMode
 from data_mcp import client_holder
 from data_mcp.errors import UpstreamError
 from mcp.types import ContentBlock, TextContent
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
-from harness.public_mcp.catalogue import ChangeOver, ShareOfTotal, TopN, TotalBy
+from harness.public_mcp.catalogue import TopN
 from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, public_refusal, refused_op
-from harness.public_mcp.refusals import PublicCaller
 from harness.public_mcp.stated import (
     PickedCall,
     PickRefusal,
@@ -165,11 +163,19 @@ def macro_handlers(*, facts_of: FactsOf) -> dict[str, OpHandler]:
     """The handler of each macro, reading each frame's move facts through `facts_of`."""
 
     def bound(macro: Any) -> OpHandler:
+        op = macro.__name__
+
         async def handler(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
             try:
-                return await macro(arguments, _Expansion(macro.__name__, executor), facts_of)
+                return await macro(arguments, _Expansion(op, executor), facts_of)
             except _RefusedError as refused:
-                return refused.result
+                result = refused.result
+            if result.child is None:
+                return result
+            converted = public_refusal(result, name=op)
+            envelope = converted.refusal or {}
+            fix = {**envelope.get("fix", {}), "verb": _DIRECT[op]}
+            return replace(converted, refusal={**envelope, "fix": fix})
 
         return handler
 
@@ -180,14 +186,6 @@ def macro_handlers(*, facts_of: FactsOf) -> dict[str, OpHandler]:
 
 # ----------------------------------------------------------------------------
 # The expansion
-
-
-_SCHEMAS: dict[str, type[BaseModel]] = {
-    "top_n": TopN,
-    "change_over": ChangeOver,
-    "total_by": TotalBy,
-    "share_of_total": ShareOfTotal,
-}
 
 
 class _RefusedError(Exception):
@@ -206,17 +204,13 @@ class _Expansion:
     ran: list[str] = field(default_factory=list)
 
     async def run(self, tool: str, arguments: dict[str, Any]) -> OpResult:
-        """`tool`'s result, or `_RefusedError` with the macro's refusal when it refuses."""
-        index = len(self.ran)
+        """`tool`'s result, or `_RefusedError` with its refusal, unconverted, when it
+        refuses."""
         self.ran.append(tool)
         result = await self.executor.call(tool, arguments)
         if result.ok:
             return result
-        caller = PublicCaller(name=self.op, kind="op", accepted=tuple(self.accepted), renamed=None)
-        refused = public_refusal(
-            result, caller=caller, sent=arguments, path=f"{self.op}.expansion[{index}]"
-        )
-        raise _RefusedError(replace(refused, expansion=tuple(self.ran)))
+        raise _RefusedError(replace(result, expansion=tuple(self.ran)))
 
     def refuse(self, code: str, message: str, fix: dict[str, Any]) -> _RefusedError:
         """The macro's own refusal, before or between its calls."""
@@ -225,10 +219,9 @@ class _Expansion:
             code=code,
             retry_mode=RetryMode.CORRECT_AND_RETRY,
             message=f"{self.op}: {message}",
-            fix={**fix, "accepted": self.accepted},
+            fix=fix,
         )
-        refusal = {**(result.refusal or {}), "path": self.op}
-        return _RefusedError(replace(result, refusal=refusal, expansion=tuple(self.ran)))
+        return _RefusedError(replace(result, expansion=tuple(self.ran)))
 
     def done(self, result: OpResult, *, divisor: str | None = None) -> OpResult:
         """The macro's result: the last verb's, under the macro's name and expansion,
@@ -238,10 +231,6 @@ class _Expansion:
             content = [*content, TextContent(type="text", text=f"Divisor: {divisor}")]
         return replace(result, op=self.op, content=content, expansion=tuple(self.ran))
 
-    @property
-    def accepted(self) -> list[str]:
-        return list(_SCHEMAS[self.op].model_fields)
-
 
 def _refused(refusal: PickRefusal, exp: _Expansion) -> _RefusedError:
     return exp.refuse(refusal.code, refusal.message, refusal.fix)
@@ -249,6 +238,8 @@ def _refused(refusal: PickRefusal, exp: _Expansion) -> _RefusedError:
 
 # The analysis verb each expanded macro sends.
 _VERB: dict[str, Verb] = {"top_n": "rank", "change_over": "growth", "total_by": "aggregate"}
+# The verb a caller calls directly for the call each macro states.
+_DIRECT: dict[str, Verb] = {**_VERB, "share_of_total": "share_of"}
 
 
 def expand(op: str, args: Mapping[str, Any], facts: MoveFacts | None) -> PickedCall | PickRefusal:

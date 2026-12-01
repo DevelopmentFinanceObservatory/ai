@@ -7,11 +7,14 @@ verb's handler sends one call to the child tool of the same name; a macro's send
 several, and a chart's sends presentation-mcp's. Every handler reaches a child only
 through the `OpExecutor` it is handed, which runs one child tool in process and
 answers with an `OpResult`. An executor never raises for a refusal: a child's refusal,
-and arguments the child rejects, come back as an `OpResult` whose `refusal` is set.
+and arguments the child rejects, come back as an `OpResult` whose `child` is the
+refusal narrowed to a `harness.public_mcp.refusals.ChildRefusal`, which holds no text.
 
-A public tool or op answers a child's refusal with one it builds (`public_refusal`), in
-`/mcp`'s terms (`harness.public_mcp.refusals`), so nothing a child wrote for its own
-callers reaches a caller of `/mcp` as text.
+A public tool or op answers a child's refusal with one it builds from that value
+(`public_refusal`), in `/mcp`'s terms (`harness.public_mcp.refusals`). The tool's
+boundary (`as_tool_result`) converts a refusal no handler converted, names the tool and
+its arguments in `fix` (`harness.public_mcp.refusals.stamped`), and renders the one
+text block, the envelope and the `_meta` a caller reads.
 
 `OpResult.expansion` names the child tools an op ran, in order, so a macro's result
 says which verbs it split into: `("rank",)` for `rank`, and for a macro the verb of
@@ -39,13 +42,7 @@ from typing import Any, Protocol
 from analysis_mcp.result import IMPLEMENTATION_VERSIONS
 from common.move_facts import MoveFacts
 from common.next_moves import frame_moves
-from common.refusal import (
-    REFUSAL_META_KEY,
-    RetryMode,
-    internal_error_message,
-    log_unexpected_error,
-    refusal_text,
-)
+from common.refusal import REFUSAL_META_KEY, RetryMode, log_unexpected_error, refusal_meta
 from common.refusal_result import refusal_result
 from fastmcp import FastMCP
 from fastmcp.exceptions import ValidationError
@@ -53,7 +50,13 @@ from fastmcp.tools.base import ToolResult
 from mcp.types import ContentBlock, TextContent
 from pydantic import ValidationError as SchemaValidationError
 
-from harness.public_mcp.refusals import PublicCaller, public_envelope
+from harness.public_mcp.refusals import (
+    PUBLIC_REFUSALS,
+    ChildRefusal,
+    narrowed,
+    public_envelope,
+    stamped,
+)
 from harness.public_parent import public_arguments, register_bare_specs
 
 logger = logging.getLogger(__name__)
@@ -65,21 +68,27 @@ class OpResult:
 
     Attributes:
         op: The op the step named.
-        content: The content blocks the op answered with; the first text block is its
-            digest, or a refusal's text.
-        refusal: The refusal envelope, `{code, retry_mode, message, fix, ...}`, when the
-            op refused, else `None`.
+        content: The content blocks a success answered with, the first text block its
+            digest. A refusal has none: its text is rendered at the boundary.
+        refusal: The public refusal envelope, `{code, retry_mode, message, fix, ...}`,
+            when the op refused and the refusal is the public tool's own or converted
+            (`public_refusal`), else `None`.
+        child: A child's refusal not yet converted, else `None`.
+        upstream_code: The upstream service's own code a converted child refusal
+            names, which the boundary states in `_meta` alone.
         frame_ref: The `{spec_id, content_version}` pair of the frame the op produced,
             `None` for an op that produced none or refused.
-        meta: The `_meta` the child's result carried, such as its frame's moves.
+        meta: The `_meta` a success carried, such as its frame's moves.
         structured_content: The `structuredContent` a success carried, such as an MCP
-            App view's layout; a refusal's is its `refusal`.
+            App view's layout.
         expansion: The child tools the op ran, in the order it ran them.
     """
 
     op: str
     content: Sequence[ContentBlock]
     refusal: Mapping[str, Any] | None = None
+    child: ChildRefusal | None = None
+    upstream_code: str | None = None
     frame_ref: Mapping[str, str] | None = None
     meta: Mapping[str, Any] | None = None
     structured_content: Mapping[str, Any] | None = None
@@ -87,11 +96,13 @@ class OpResult:
 
     @property
     def ok(self) -> bool:
-        return self.refusal is None
+        return self.refusal is None and self.child is None
 
     @property
     def code(self) -> str | None:
         """The refusal's code, `None` when the op ran."""
+        if self.child is not None:
+            return self.child.code
         return None if self.refusal is None else self.refusal.get("code")
 
     @property
@@ -120,7 +131,7 @@ class OpExecutor(Protocol):
         them. The result's `op` is `tool` and its `expansion` is `(tool,)`.
 
         A refusal, and arguments the tool rejects, answer as an `OpResult` with
-        `refusal` set; nothing a child refuses is raised.
+        `child` set; nothing a child refuses is raised.
         """
         ...
 
@@ -133,6 +144,11 @@ type OpHandler = Callable[[Mapping[str, Any], OpExecutor], Awaitable[OpResult]]
 class ChildExecutor:
     """Runs a child tool in process on the first of `servers` that serves it.
 
+    A tool no server serves refuses `capability_unavailable`, since presentation-mcp
+    mounts no tools when it starts degraded; arguments the tool's schema refuses
+    `request_invalid`, naming the first argument refused; and any other failure
+    `internal_error`.
+
     Args:
         servers: The child servers a public parent mounts, such as analysis-mcp's.
     """
@@ -144,34 +160,18 @@ class ChildExecutor:
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
         server = await self._server_of(tool)
         if server is None:
-            return refused_op(
-                tool,
-                code="tool_not_found",
-                retry_mode=RetryMode.CORRECT_AND_RETRY,
-                message="No server runs this call.",
-                fix={},
-            )
+            return _refused_child(tool, "capability_unavailable", RetryMode.DO_NOT_RETRY)
         try:
             sent = public_arguments(tool, arguments)
             refused = await register_bare_specs(tool, sent)
             result = refused or await server.call_tool(tool, sent)
         except ValidationError as exc:
-            return refused_op(
-                tool,
-                code="request_invalid",
-                retry_mode=RetryMode.CORRECT_AND_RETRY,
-                message="The arguments do not match the input schema.",
-                fix={"problems": _schema_problems(exc)},
+            return _refused_child(
+                tool, "request_invalid", RetryMode.CORRECT_AND_RETRY, argument=_argument_of(exc)
             )
         except Exception:
             log_unexpected_error(logger, f"run_steps: op {tool}")
-            return refused_op(
-                tool,
-                code="internal_error",
-                retry_mode=RetryMode.DO_NOT_RETRY,
-                message=internal_error_message(subject="This call"),
-                fix={},
-            )
+            return _refused_child(tool, "internal_error", RetryMode.DO_NOT_RETRY)
         return op_result(tool, result)
 
     async def _server_of(self, tool: str) -> FastMCP | None:
@@ -183,31 +183,46 @@ class ChildExecutor:
         return self._by_tool.get(tool)
 
 
-def _schema_problems(exc: ValidationError) -> list[str]:
-    """Each argument the schema refused, as `field: problem`, from the pydantic errors
+def _refused_child(
+    tool: str, code: str, retry_mode: RetryMode, *, argument: str | None = None
+) -> OpResult:
+    """The executor's own refusal of a call to `tool`, as a child's."""
+    child = ChildRefusal(
+        tool=tool,
+        code=code,
+        retry_mode=retry_mode,
+        retry_after_s=None,
+        upstream_code=None,
+        data={},
+        argument=argument,
+    )
+    return OpResult(op=tool, content=[], child=child, expansion=(tool,))
+
+
+def _argument_of(exc: ValidationError) -> str | None:
+    """The argument the first error the schema raised names, from the pydantic errors
     `exc` was raised from."""
     cause = exc.__cause__
     if not isinstance(cause, SchemaValidationError):
-        return []
-    return [
-        f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
-        for error in cause.errors()
-    ]
+        return None
+    for error in cause.errors():
+        if error["loc"]:
+            return str(error["loc"][0])
+    return None
 
 
 def op_result(op: str, result: ToolResult) -> OpResult:
     """`result`, a child tool's answer to the call `op` sent, as an `OpResult` whose
     `expansion` is `(op,)`. A success's frame is the pair an analysis verb's
-    `structuredContent` names (`_frame_of`). A refusal's envelope is read from the
-    refusal itself (`_child_envelope`)."""
+    `structuredContent` names (`_frame_of`). A refusal is narrowed to a `ChildRefusal`
+    from its envelope (`_child_envelope`) and the `upstream_code` its `_meta` states; the
+    rest of it, text, blocks and `_meta`, is dropped here."""
     if result.is_error:
-        return OpResult(
-            op=op,
-            content=result.content,
-            refusal=_child_envelope(result),
-            meta=result.meta,
-            expansion=(op,),
-        )
+        stated = (result.meta or {}).get(REFUSAL_META_KEY) or {}
+        envelope = _child_envelope(result)
+        upstream_code = stated.get("upstream_code", envelope.get("upstream_code"))
+        child = narrowed(op, envelope, upstream_code=upstream_code)
+        return OpResult(op=op, content=[], child=child, expansion=(op,))
     return OpResult(
         op=op,
         content=result.content,
@@ -255,74 +270,77 @@ def _envelope_line(text: str) -> dict[str, Any] | None:
     return line if isinstance(line, dict) and "code" in line else None
 
 
-def public_refusal(
-    result: OpResult,
-    *,
-    caller: PublicCaller,
-    sent: Mapping[str, Any] | None = None,
-    path: str | None = None,
-) -> OpResult:
-    """`result`, a child tool's answer, as the public tool or op `caller` answers it: a
-    success unchanged, and a refusal as `caller`'s own
-    (`harness.public_mcp.refusals.public_envelope`). The content keeps every block of the
-    child's answer but its refusal text, the preamble before it included, so a partial
-    result stays; the refusal text is rendered from the public envelope. `sent` and
-    `path` are a macro's, for the call in its expansion that refused."""
-    if result.refusal is None:
+def public_refusal(result: OpResult, *, name: str, argument: str | None = None) -> OpResult:
+    """`result` as the public tool or op `name` answers it: a success, or a refusal
+    already converted, unchanged, and a child's refusal as `name`'s own
+    (`harness.public_mcp.refusals.public_envelope`), with `argument`, the caller's
+    argument it concerns, when given. A code whose row the public tool's validation was
+    meant to refuse first (`Row.prevalidated`) is logged as a public seam gap."""
+    child = result.child
+    if child is None:
         return result
-    envelope = public_envelope(result.refusal, child=result.op, caller=caller, sent=sent, path=path)
-    retry_after_s = envelope.get("retry_after_s")
-    text = refusal_text(
-        message=envelope["message"],
-        code=envelope["code"],
-        retry_mode=envelope["retry_mode"],
-        fix=envelope["fix"],
-        retry_after_s=retry_after_s if isinstance(retry_after_s, int | float) else None,
-    )
-    kept = _kept_blocks(result.content, message=result.refusal.get("message"))
+    row = PUBLIC_REFUSALS.get((child.tool, child.code))
+    if row is not None and row.prevalidated:
+        logger.warning("public seam gap tool=%s code=%s caller=%s", child.tool, child.code, name)
     return dataclasses.replace(
         result,
-        op=caller.name,
-        content=[*kept, TextContent(type="text", text=text)],
-        refusal=envelope,
+        op=name,
+        content=[],
+        refusal=public_envelope(child, name=name, argument=argument),
+        child=None,
+        upstream_code=child.upstream_code,
+        meta=None,
         structured_content=None,
     )
-
-
-def _kept_blocks(content: Sequence[ContentBlock], *, message: Any) -> list[ContentBlock]:
-    """Every block of a child's refusal but its refusal text: the last text block that
-    ends with the envelope line. A preamble that text carries before `message`, the
-    child's message, stays as a block of its own. A refusal with no envelope line keeps
-    nothing, since none of it can be told apart from the child's message."""
-    blocks = list(content)
-    for index in range(len(blocks) - 1, -1, -1):
-        block = blocks[index]
-        if not isinstance(block, TextContent) or _envelope_line(block.text) is None:
-            continue
-        head = block.text.rpartition("\n\n")[0]
-        preamble = ""
-        if isinstance(message, str) and message and head.endswith(message):
-            preamble = head.removesuffix(message).removesuffix("\n\n")
-        kept = [TextContent(type="text", text=preamble)] if preamble else []
-        return [*blocks[:index], *kept, *blocks[index + 1 :]]
-    return []
 
 
 def refused_op(
     op: str, *, code: str, retry_mode: RetryMode, message: str, fix: dict[str, Any]
 ) -> OpResult:
-    """An `OpResult` refusing `op` with `code`, built as a child builds its refusals
-    (`common.refusal_result.refusal_result`)."""
-    return op_result(op, refusal_result(code=code, retry_mode=retry_mode, message=message, fix=fix))
+    """An `OpResult` refusing `op` with `code`: the public tool's or op's own refusal,
+    before or between its child calls. Its `expansion` is `(op,)`, as a child's
+    refusal's is."""
+    refusal = {"code": code, "retry_mode": retry_mode.value, "message": message, "fix": fix}
+    return OpResult(op=op, content=[], refusal=refusal, expansion=(op,))
+
+
+def as_tool_result(result: OpResult, *, tool: str, accepted: Sequence[str]) -> ToolResult:
+    """`result` as the public tool `tool`, taking `accepted`, answers: a success's
+    content, structured content and `_meta`; a refusal converted (`public_refusal`),
+    stamped with `tool` and `accepted` (`harness.public_mcp.refusals.stamped`), and
+    rendered as one text block and its envelope, with `_meta` stating the code and the
+    upstream service's own code alone."""
+    if result.ok:
+        structured = result.structured_content
+        return ToolResult(
+            content=list(result.content),
+            structured_content=dict(structured) if structured is not None else None,
+            meta=dict(result.meta) if result.meta is not None else None,
+        )
+    converted = public_refusal(result, name=tool)
+    envelope = stamped(converted.refusal or {}, kind="tool", name=tool, accepted=accepted)
+    rendered = refusal_result(
+        code=envelope["code"],
+        retry_mode=RetryMode(envelope["retry_mode"]),
+        message=envelope["message"],
+        fix=envelope["fix"],
+        retry_after_s=envelope.get("retry_after_s"),
+    )
+    return ToolResult(
+        content=rendered.content,
+        structured_content=rendered.structured_content,
+        meta=refusal_meta(code=envelope["code"], upstream_code=converted.upstream_code),
+        is_error=True,
+    )
 
 
 def verb_handler(verb: str) -> OpHandler:
-    """The handler of an analysis verb: one call to the child tool of its name, whose
-    refusal it answers as the op (`public_refusal`)."""
-    caller = PublicCaller(name=verb, kind="op", accepted=None)
+    """The handler of an analysis verb: one call to the child tool of its name. A
+    refusal is converted where the step is answered
+    (`harness.public_mcp.steps.render_plan`)."""
 
     async def handler(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
-        return public_refusal(await executor.call(verb, arguments), caller=caller)
+        return await executor.call(verb, arguments)
 
     return handler
 
