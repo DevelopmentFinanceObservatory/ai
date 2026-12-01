@@ -212,10 +212,15 @@ def test_the_uri_names_the_prefab_version_and_csp_by_hash(monkeypatch: pytest.Mo
     assert theme.renderer_uri(BASE_URL) != uri
 
 
-def test_the_uri_changes_with_the_page(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("public", [False, True], ids=["own-page", "public-page"])
+def test_the_uri_changes_with_either_page(monkeypatch: pytest.MonkeyPatch, public: bool) -> None:
     uri = theme.renderer_uri(BASE_URL)
+    page = theme.renderer_html
 
-    monkeypatch.setattr(theme, "renderer_html", lambda _base_url: "<html>another page</html>")
+    def changed(base_url: str, *, public: bool = False, changes: bool = public) -> str:
+        return "<html>another page</html>" if public is changes else page(base_url, public=public)
+
+    monkeypatch.setattr(theme, "renderer_html", changed)
 
     assert theme.renderer_uri(BASE_URL) != uri
 

@@ -19,6 +19,7 @@ import pytest
 from playwright.sync_api import Browser, FrameLocator, Page, Route, expect, sync_playwright
 from prefab_ui.renderer import get_renderer_html
 from presentation_mcp import theme
+from presentation_mcp.platform_contract import VIEW_SHELL_META_KEY
 
 pytestmark = pytest.mark.browser
 
@@ -55,9 +56,12 @@ def bundled_page() -> str:
     return get_renderer_html(mode="bundled")
 
 
-def _view_page(bundled_page: str, *, reread_deadline_ms: int | None = None) -> str:
-    """The view page, the hydration script's re-read deadline shortened when given."""
-    config = theme._hydration_config(ORIGIN)
+def _view_page(
+    bundled_page: str, *, reread_deadline_ms: int | None = None, public: bool = False
+) -> str:
+    """The view page, as `/mcp` serves it when `public` is set, the hydration script's
+    re-read deadline shortened when given."""
+    config = theme._hydration_config(ORIGIN, public=public)
     if reread_deadline_ms is not None:
         config["rereadDeadlineMs"] = reread_deadline_ms
     return theme._with_hydration_script(
@@ -107,10 +111,12 @@ def open_view(
         cancelled: bool = False,
         result_on_tool_call: dict[str, Any] | None = None,
         reread_deadline_ms: int | None = None,
+        public: bool = False,
     ) -> Page:
         """`tool_call_results` gives a result per tool name, `tool_call_replies`
-        the JSON-RPC response's `result` or `error` members instead."""
-        view_page = _view_page(bundled_page, reread_deadline_ms=reread_deadline_ms)
+        the JSON-RPC response's `result` or `error` members instead. `public` serves
+        the page `/mcp` serves."""
+        view_page = _view_page(bundled_page, reread_deadline_ms=reread_deadline_ms, public=public)
         pages = {f"{ORIGIN}/host.html": host_page, f"{ORIGIN}/view.html": view_page}
 
         def serve(route: Route) -> None:
@@ -411,3 +417,31 @@ def test_a_re_read_overtaken_by_a_good_result_leaves_that_result_drawn(
     page.wait_for_timeout(deadline_ms * 3)
     assert len(_results_prefab_saw(page)) == 1
     expect(_view(page).get_by_text(LOAD_NOTICE)).to_have_count(0)
+
+
+@pytest.mark.parametrize("shell", [True, False], ids=["shell-in-meta", "no-shell"])
+def test_a_re_read_through_mcp_draws_the_shell_its_reply_carries_in_meta(
+    open_view: Callable[..., Page], described: dict[str, Any], shell: bool
+) -> None:
+    """`/mcp` re-reads a component through `describe`, which declares no view, so its
+    reply carries the shell in `_meta` alone; a reply with none draws the notice."""
+    reply = {**_without_view(described), "_meta": dict(described["_meta"])}
+    if shell:
+        reply["_meta"][VIEW_SHELL_META_KEY] = described["structuredContent"]
+
+    page = open_view(
+        result=_without_view(described),
+        tool_call_results={"describe": reply},
+        reread_deadline_ms=None if shell else 300,
+        public=True,
+    )
+
+    if shell:
+        _expect_chart_drawn(page)
+    else:
+        expect(_view(page).get_by_text(LOAD_NOTICE)).to_be_visible(timeout=DRAW_TIMEOUT_MS)
+    (request,) = _rereads(page)
+    assert request["params"] == {
+        "name": "describe",
+        "arguments": {"ref": COMPONENT_ID, "revision": 1},
+    }

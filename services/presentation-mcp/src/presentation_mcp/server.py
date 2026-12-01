@@ -63,7 +63,7 @@ from common.mcp_telemetry import (
     LangfuseSessionMiddleware,
     LangfuseToolIoMiddleware,
 )
-from common.public_shape import PublicShape
+from common.public_shape import PublicShape, is_public_surface
 from common.refusal import (
     detail_sentence,
     internal_error_message,
@@ -88,6 +88,7 @@ from mcp.types import ClientCapabilities, ImageContent, TextContent, ToolAnnotat
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from presentation_mcp import theme
 from presentation_mcp.app_view import app_shell, notice_view, plots_as_chart, view_state
 from presentation_mcp.assembler_holder import get_assembler, set_assembler
 from presentation_mcp.chart_worker import ChartWorker
@@ -107,7 +108,13 @@ from presentation_mcp.projection import (
     text_projection,
 )
 from presentation_mcp.settings import Settings
-from presentation_mcp.theme import THEME_CSS, THEME_HASH, renderer_csp, renderer_html, renderer_uri
+from presentation_mcp.theme import (
+    THEME_CSS,
+    THEME_HASH,
+    renderer_csp,
+    renderer_html,
+    renderer_uri,
+)
 from presentation_mcp.tool_schema import (
     REBUILD_LOST_FRAMES,
     describe_component_schema,
@@ -191,6 +198,9 @@ _PUBLIC_FRAME_TOOL = PublicShape(
 PUBLIC_SHAPES: Mapping[str, PublicShape] = dict.fromkeys(
     ("write_component", "describe_frame"), _PUBLIC_FRAME_TOOL
 )
+# The call a view read through `/mcp` re-reads its component with: `/mcp`'s
+# `describe`, since `/mcp` lists none of this mount's tools.
+PUBLIC_REREAD = theme.PUBLIC_REREAD
 
 # Draws the chart images, in a worker process the lifespan starts and stops.
 _chart_worker = ChartWorker(
@@ -976,12 +986,14 @@ mcp.add_middleware(LangfuseToolIoMiddleware())
 def _renderer_result() -> ResourceResult:
     """The current renderer page, as `text/html;profile=mcp-app` with the CSP
     `renderer_csp` declares in the content's `_meta.ui.csp`. The page's script
-    and stylesheet, and the payload's stylesheets, load from those origins."""
+    and stylesheet, and the payload's stylesheets, load from those origins. Read
+    through a public parent (`common.public_shape.is_public_surface`), the page's
+    re-read calls the parent's `describe`."""
     csp = ResourceCSP.model_validate(renderer_csp(settings.presentation_public_url))
     return ResourceResult(
         [
             ResourceContent(
-                renderer_html(settings.presentation_public_url),
+                renderer_html(settings.presentation_public_url, public=is_public_surface()),
                 mime_type=UI_MIME_TYPE,
                 meta={"ui": {"csp": csp.model_dump(by_alias=True, exclude_none=True)}},
             )

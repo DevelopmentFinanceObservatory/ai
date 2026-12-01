@@ -109,9 +109,10 @@ from harness.combined_mcp import (
     build_combined_mcp,
 )
 from harness.next_line import NextLine
-from harness.public_mcp.catalogue import read_catalogue
+from harness.public_mcp.catalogue import DESCRIBE_SCHEMA, read_catalogue
 from harness.public_mcp.ops import ChildExecutor, OpResult, as_tool_result
 from harness.public_mcp.refusals import public_message
+from harness.public_mcp.steps import schema_problems
 from harness.public_parent import (
     UNIT_TOOL_COST,
     children_start_once,
@@ -136,9 +137,11 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import SpanKind, StatusCode, format_trace_id
 from opentelemetry.util._once import Once
 from presentation_mcp import server as presentation_server
+from presentation_mcp import theme
 from presentation_mcp.client import WRITE_TOKEN_HEADER, PlatformAssembler
 from presentation_mcp.platform_contract import (
     RESOLVED_PAYLOAD_META_KEY,
+    VIEW_SHELL_META_KEY,
     VIEW_STATE_META_KEY,
     Caller,
     Refusal,
@@ -762,6 +765,9 @@ async def test_the_renderer_page_reads_through_the_combined_server(
     assert direct.meta is not None
     assert direct.meta["ui"]["csp"]
     assert [content.meta for content in read] == [direct.meta] * 2
+    # Each surface's page re-reads a component with the tool that surface lists.
+    assert _reread_of(direct) == theme.OWN_REREAD
+    assert [_reread_of(content) for content in read] == [presentation_server.PUBLIC_REREAD] * 2
     logged = [
         r.getMessage()
         for r in caplog.records
@@ -775,6 +781,82 @@ async def test_the_renderer_page_reads_through_the_combined_server(
     assert [message.split(" uri=")[1].rsplit(" user_agent=", 1)[0] for message in logged[1:]] == [
         json.dumps(uri) for uri in uris
     ]
+
+
+def _reread_of(content: Any) -> dict[str, Any]:
+    """The re-read call the renderer page `content` holds names, from its config."""
+    text = content.text if isinstance(content, mt.TextResourceContents) else content
+    config = re.search(r"const DFO = (\{.*?\});\n", text)
+    assert config is not None
+    return json.loads(config.group(1))["reread"]
+
+
+def _pin(result: Any) -> tuple[str, int]:
+    """The component id and revision a chart's or component read's payload names, as
+    `view_hydration.js` reads them from `content`."""
+    for block in result.content:
+        if isinstance(block, mt.TextContent) and block.text.startswith("{"):
+            payload = json.loads(block.text)
+            if "component_id" in payload and "revision" in payload:
+                return payload["component_id"], payload["revision"]
+    raise AssertionError("no payload names a component")
+
+
+async def test_a_chart_drawn_through_mcp_is_read_again_through_describe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A view drawn by `/mcp`'s `chart` re-reads its component with `PUBLIC_REREAD`, a
+    call to a public tool its schema admits, and the answer carries the view's shell in
+    `_meta` alone, since `describe` declares no view."""
+    release = json.loads(_RECORDED_RELEASE.read_text())
+    view = {
+        "dimensions": [
+            {"name": "stat_var", "values": ["dcid:Oda"], "total_count": 1},
+            {"name": "financingProvider", "values": ["country/DEU"], "total_count": 1},
+        ],
+        "coverage": ["2015", "2024"],
+        "series_count": 1,
+    }
+
+    class _Platform(_StubPlatform):
+        @override
+        async def release(self) -> dict[str, Any]:
+            return release
+
+        async def get_frame_view(self, **_: Any) -> dict[str, Any]:
+            return view
+
+        @override
+        async def get_component(self, *, component_id: str, revision: int | None) -> dict[str, Any]:
+            return {
+                "component_id": component_id,
+                "revision": revision,
+                "intent": {"type": "line_chart"},
+                "resolved_payload": resolved_revision(
+                    "line_chart", component_id=component_id, revision=revision or 1
+                ),
+            }
+
+    monkeypatch.setattr(presentation_server, "PlatformAssembler", _Platform)
+    frame = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "2" * 32}
+    reread = presentation_server.PUBLIC_REREAD
+
+    async with Client(
+        build_combined_mcp(settings=Settings(mcp_api_token=TOKEN)), extensions=_APPS_HOST
+    ) as client:
+        charted = await client.call_tool(
+            "chart", {"frame_ref": frame, "recipe": "trend"}, raise_on_error=False
+        )
+        component_id, revision = _pin(charted)
+        arguments = {reread["id"]: component_id, "revision": revision, **reread["extra"]}
+        read = await client.call_tool(reread["tool"], arguments, raise_on_error=False)
+
+    assert charted.is_error is False, charted.content
+    assert reread["tool"] in PUBLIC_TOOLS
+    assert schema_problems(DESCRIBE_SCHEMA, arguments, prefix="") == []
+    assert read.is_error is False, read.content
+    assert read.structured_content is None
+    assert isinstance((read.meta or {})[VIEW_SHELL_META_KEY]["view"], dict)
 
 
 @REVISIONS

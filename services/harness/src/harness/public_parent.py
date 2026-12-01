@@ -20,6 +20,9 @@ adds it outermost first:
 - `_ExternalCallBudget` runs each call under data-mcp's
   `EXTERNAL_CALL_BUDGET`, whose `get_data` deadline ends 3 s inside the
   call limit.
+- `_PublicSurface` runs each resource read as a public one
+  (`common.public_shape.on_public_surface`), so presentation-mcp's view page names
+  the parent's `describe` as the call its view re-reads a component with.
 - `_RequestLog` runs each tool call, resource read and resource listing in a span the
   telemetry backend records, marks a refusal or a raised exception on that
   span, and logs its tool or resource URI, outcome code, protocol revision,
@@ -103,7 +106,7 @@ from common.caller import MCP_CLIENT_NAME_LIMIT, current_caller, current_user_ag
 from common.echoed_text import truncate_value
 from common.logging import JSON_FIELDS
 from common.materialisation import get_store as get_frame_store
-from common.public_shape import PublicShape
+from common.public_shape import PublicShape, on_public_surface
 from common.refusal import (
     REFUSAL_META_KEY,
     RetryMode,
@@ -328,6 +331,7 @@ def build_public_parent(
         parent.mount(child)
     for middleware in (
         _ExternalCallBudget(),
+        _PublicSurface(),
         _RequestLog(),
         _InFlightLimit(slots=limits.in_flight, costs=costs),
         _ToolCallRateLimit(bucket=limits.bucket, costs=costs),
@@ -423,6 +427,20 @@ class _ExternalCallBudget(Middleware):
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
         with use_call_budget(EXTERNAL_CALL_BUDGET):
+            return await call_next(context)
+
+
+class _PublicSurface(Middleware):
+    """Runs each resource read as a public one (`common.public_shape.on_public_surface`).
+    A read of a per-server mount runs as that mount's own."""
+
+    @override
+    async def on_read_resource(
+        self,
+        context: MiddlewareContext[mt.ReadResourceRequestParams],
+        call_next: CallNext[mt.ReadResourceRequestParams, ResourceResult],
+    ) -> ResourceResult:
+        with on_public_surface():
             return await call_next(context)
 
 

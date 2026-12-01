@@ -12,13 +12,38 @@ A child server module exports `PUBLIC_SHAPES`, mapping a tool's name to its
 
 A text about a hidden argument belongs in that argument's own description, so
 hiding the argument takes the text with it.
+
+`on_public_surface` marks the work a public parent does for a request, such as a
+resource read, so a child serving the same resource on its own mount can tell the two
+apart (`is_public_surface`): presentation-mcp's view page names the tool its view
+calls, which the two surfaces list under different names.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
+
+# Whether the request running now came through a public parent.
+_PUBLIC_SURFACE: ContextVar[bool] = ContextVar("public_surface", default=False)
+
+
+@contextmanager
+def on_public_surface() -> Iterator[None]:
+    """Run the block as a request a public parent serves (`is_public_surface`)."""
+    token = _PUBLIC_SURFACE.set(True)
+    try:
+        yield
+    finally:
+        _PUBLIC_SURFACE.reset(token)
+
+
+def is_public_surface() -> bool:
+    """Whether the request running now came through a public parent."""
+    return _PUBLIC_SURFACE.get()
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -18,8 +18,11 @@ tool that explains it:
   `request_invalid`.
 - `cmp_...` matching presentation-mcp's component id pattern: its `describe_component`,
   with `revision` passed on, and `include_projection` `full`, so the reply carries the
-  component's Markdown table (`describe` declares no MCP App view, so a host draws
-  none). Any other `cmp_` reference is refused, `request_invalid`.
+  component's Markdown table. `describe` declares no MCP App view, so `/mcp` drops a
+  result's `structuredContent`: the view shell a read returns there moves to `_meta`
+  under `presentation_mcp.platform_contract.VIEW_SHELL_META_KEY`, where a view that
+  re-reads its component through `describe` finds it. Any other `cmp_` reference is
+  refused, `request_invalid`.
 - A list, and any other string: data-mcp's `describe` on those graph ids.
 
 The call built for the child is checked against that child tool's listed schema
@@ -32,6 +35,7 @@ as it gave it, and its refusal as `describe`'s own
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, override
@@ -40,6 +44,7 @@ from common.refusal import RetryMode
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import TextContent, ToolAnnotations
 from presentation_mcp.client import COMPONENT_ID_PATTERN
+from presentation_mcp.platform_contract import VIEW_SHELL_META_KEY
 from pydantic import PrivateAttr
 
 from harness.public_mcp.catalogue import (
@@ -98,7 +103,24 @@ async def describe_ref(
     schema = catalogue.child_schema(tool)
     if schema is not None and (problems := schema_problems(schema, call, prefix="")):
         return _refused_call(problems)
-    return public_refusal(await executor.call(tool, call), name=DESCRIBE)
+    result = public_refusal(await executor.call(tool, call), name=DESCRIBE)
+    return _with_shell_in_meta(result) if tool == "describe_component" else result
+
+
+def _with_shell_in_meta(result: OpResult) -> OpResult:
+    """A component's read with the view shell its `structuredContent` holds moved to
+    `_meta[VIEW_SHELL_META_KEY]`. `describe` declares no view, so `/mcp` drops its
+    `structuredContent`, and a view re-reading its component through `describe` draws
+    the shell from `_meta` (`presentation_mcp.theme.renderer_html`)."""
+    shell = result.structured_content
+    if (
+        not result.ok
+        or not isinstance(shell, Mapping)
+        or not isinstance(shell.get("view"), Mapping)
+    ):
+        return result
+    meta = {**(result.meta or {}), VIEW_SHELL_META_KEY: dict(shell)}
+    return dataclasses.replace(result, meta=meta, structured_content=None)
 
 
 def _refused_form(ref: str | list[str] | Mapping[str, Any]) -> OpResult | None:
