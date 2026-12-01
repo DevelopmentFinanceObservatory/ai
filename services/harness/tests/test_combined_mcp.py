@@ -98,14 +98,13 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.server.providers import FastMCPProvider, LocalProvider
 from fastmcp.tools.base import ToolResult
 from fastmcp.utilities.lifespan import combine_lifespans
-from harness import combined_mcp
+from harness import combined_mcp, public_parent
 from harness.combined_mcp import (
     COMBINED_MCP_INSTRUCTIONS,
     HARNESS_ONLY_TOOLS,
     build_combined_mcp,
-    children_start_once,
-    combined_http_app,
 )
+from harness.public_parent import children_start_once, public_http_app
 from harness.server import create_app
 from harness.settings import (
     ANALYSIS_MCP_MOUNT_PATH,
@@ -1211,10 +1210,10 @@ def test_a_validation_message_quoting_the_caller_is_capped() -> None:
 
     with pytest.raises(PydanticValidationError) as caught:
         Sent(frame="x" * 5000)
-    raised = combined_mcp.ValidationError("refused")
+    raised = public_parent.ValidationError("refused")
     raised.__cause__ = caught.value
 
-    (problem,) = combined_mcp._problems(raised, {})
+    (problem,) = public_parent._problems(raised, {})
 
     assert len(problem) < 300
 
@@ -1765,7 +1764,7 @@ def test_every_server_writes_the_same_refusal_text_for_the_same_fields() -> None
             fix=fix,
         )
     )
-    combined = combined_mcp._refusal(
+    combined = public_parent._refusal(
         code="frame_integrity_failed",
         retry_mode=RetryMode.DO_NOT_RETRY,
         message=message,
@@ -1929,7 +1928,7 @@ def _limited_app(*, call_limit_s: float = LIMIT_S, **settings: Any) -> Any:
         settings=Settings(mcp_api_token=TOKEN, **settings), call_limit_s=call_limit_s
     )
     mcp_auth.apply_gate(combined, token=TOKEN, disabled=False)
-    return combined_http_app(combined)
+    return public_http_app(combined)
 
 
 def _stopped_envelope(tool: str, limit_s: float = LIMIT_S) -> dict[str, Any]:
@@ -1945,7 +1944,7 @@ def test_the_combined_server_stops_calls_at_the_external_call_limit_by_default()
     """`get_data`'s own deadline is sized to end inside this limit
     (`common.call_limit.EXTERNAL_CALL_MARGIN_S`)."""
     combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
-    [limit] = [m for m in combined.middleware if isinstance(m, combined_mcp._CallLimit)]
+    [limit] = [m for m in combined.middleware if isinstance(m, public_parent._CallLimit)]
 
     assert limit._limit_s == EXTERNAL_CALL_LIMIT_S
     assert EXTERNAL_CALL_BUDGET.deadline_s is not None
@@ -2206,7 +2205,7 @@ async def test_the_in_flight_cap_refuses_the_next_call_at_once_and_admits_after_
     )
     combined.mount(probe)
     mcp_auth.apply_gate(combined, token=TOKEN, disabled=False)
-    app = combined_http_app(combined)
+    app = public_http_app(combined)
 
     async with (
         running_lifespan(app),
@@ -2242,14 +2241,12 @@ async def test_the_in_flight_cap_refuses_the_next_call_at_once_and_admits_after_
 def _probe_app(*, call_limit_s: float = EXTERNAL_CALL_LIMIT_S, max_in_flight: int = 16) -> Any:
     """The combined server with `_PROBE` mounted beside its children, and its
     in-flight limit, for tests that need tools with a known behaviour."""
-    combined = build_combined_mcp(
-        settings=Settings(mcp_api_token=TOKEN, combined_mcp_max_in_flight=max_in_flight),
-        call_limit_s=call_limit_s,
-    )
+    settings = Settings(mcp_api_token=TOKEN, combined_mcp_max_in_flight=max_in_flight)
+    limits = public_parent.PublicLimits.from_settings(settings)
+    combined = build_combined_mcp(settings=settings, limits=limits, call_limit_s=call_limit_s)
     combined.mount(_PROBE)
     mcp_auth.apply_gate(combined, token=TOKEN, disabled=False)
-    [in_flight] = [m for m in combined.middleware if isinstance(m, combined_mcp._InFlightLimit)]
-    return combined_http_app(combined), in_flight
+    return public_http_app(combined), limits.in_flight
 
 
 _PROBE = FastMCP(name="probe")
@@ -2330,9 +2327,9 @@ async def test_the_in_flight_count_returns_to_zero_after_a_stopped_and_a_raised_
         Client(mounted_mcp_transport(app, "/", token=TOKEN), timeout=_CLIENT_TIMEOUT_S) as client,
     ):
         stopped = await client.call_tool("hold", {}, raise_on_error=False)
-        after_stopped = in_flight._in_flight
+        after_stopped = in_flight.count
         raised = await client.call_tool("explode", {}, raise_on_error=False)
-        after_raised = in_flight._in_flight
+        after_raised = in_flight.count
         admitted = await client.call_tool("quick", {}, raise_on_error=False)
 
     assert _envelope(stopped) == _stopped_envelope("hold")
@@ -2340,7 +2337,7 @@ async def test_the_in_flight_count_returns_to_zero_after_a_stopped_and_a_raised_
     assert _envelope(raised)["code"] == "internal_error"
     assert after_raised == 0
     assert admitted.is_error is False
-    assert in_flight._in_flight == 0
+    assert in_flight.count == 0
 
 
 async def test_a_client_that_disconnects_mid_call_frees_its_in_flight_slot(
@@ -2358,7 +2355,7 @@ async def test_a_client_that_disconnects_mid_call_frees_its_in_flight_slot(
             call.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await call
-        await _until(lambda: in_flight._in_flight == 0)
+        await _until(lambda: in_flight.count == 0)
         async with Client(mounted_mcp_transport(app, "/", token=TOKEN)) as client:
             admitted = await client.call_tool("quick", {}, raise_on_error=False)
 
@@ -2673,7 +2670,7 @@ async def test_a_presentation_refusal_records_its_code_with_or_without_a_view(
     ],
 )
 def test_a_refusals_code_sets_its_level(code: str | None, level: str) -> None:
-    assert combined_mcp._refusal_level(code) == level
+    assert public_parent._refusal_level(code) == level
 
 
 @REVISIONS
@@ -3209,7 +3206,7 @@ async def test_a_slow_call_is_kept_alive_with_pings_under_20s_apart(
     combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
     combined.mount(probe)
     mcp_auth.apply_gate(combined, token=TOKEN, disabled=False)
-    app = combined_http_app(combined)
+    app = public_http_app(combined)
     sent: list[tuple[float, bytes]] = []
 
     async with running_lifespan(app):
@@ -3278,7 +3275,7 @@ async def test_healthz_is_degraded_when_a_child_reports_degraded_with_200(
     when it cannot reach the platform; the combined check reads the body."""
     degraded = {"status": "degraded", "reason": "could not reach the platform: boom"}
     monkeypatch.setattr(presentation_server, "_health", degraded)
-    app = combined_http_app(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN)))
+    app = public_http_app(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN)))
 
     async with httpx2.AsyncClient(
         transport=httpx2.ASGITransport(app=app), base_url="http://testserver"
@@ -3301,7 +3298,7 @@ def test_no_child_custom_route_reaches_the_combined_app() -> None:
     stylesheet. FastMCP would copy each onto the parent's app, outside the
     auth gate; the parent serves only its MCP endpoint and its own `/healthz`."""
     combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
-    app = combined_http_app(combined)
+    app = public_http_app(combined)
 
     assert [getattr(route, "path", None) for route in app.routes] == ["/", "/healthz"]
 
@@ -3416,7 +3413,7 @@ async def test_a_contextvar_set_in_parent_middleware_reaches_a_mounted_childs_to
     combined.mount(probe)
     combined.add_middleware(_MarkEntry())
     mcp_auth.apply_gate(combined, token=TOKEN, disabled=False)
-    app = combined_http_app(combined)
+    app = public_http_app(combined)
 
     async with running_lifespan(app):
         transport = mounted_mcp_transport(app, "/", token=TOKEN)
@@ -3453,7 +3450,7 @@ async def test_startup_refuses_a_parent_that_mounts_a_second_copy_of_a_child() -
     direct_app = data_server.mcp.http_app(transport="streamable-http")
     parent = FastMCP(name="parent")
     parent.mount(FastMCP(name="data-mcp", lifespan=data_server._lifespan))
-    parent_app = combined_http_app(parent)
+    parent_app = public_http_app(parent)
     lifespan = combine_lifespans(direct_app.lifespan, children_start_once(parent_app.lifespan))
 
     with pytest.RaisesGroup(
@@ -3820,7 +3817,7 @@ async def test_stalled_concurrent_resource_listings_take_slots_one_at_a_time_and
         await asyncio.Event().wait()
 
     monkeypatch.setattr(skills_resources, "fetch_skill_list", stalled_list)
-    monkeypatch.setattr(combined_mcp, "_SKILLS_READ_LIMIT_S", LIMIT_S)
+    monkeypatch.setattr(public_parent, "_SKILLS_READ_LIMIT_S", LIMIT_S)
     app, in_flight = _probe_app(max_in_flight=1)
 
     async with (
@@ -3832,7 +3829,7 @@ async def test_stalled_concurrent_resource_listings_take_slots_one_at_a_time_and
             client.list_resources(), client.list_resources(), return_exceptions=True
         )
         answered_after = time.monotonic() - began
-        after = in_flight._in_flight
+        after = in_flight.count
 
     assert all(isinstance(outcome, MCPError) for outcome in outcomes)
     assert sorted(str(outcome) for outcome in outcomes) == [
@@ -3850,16 +3847,16 @@ async def test_stalled_concurrent_resource_listings_take_slots_one_at_a_time_and
 
 
 def _guarded(
-    handler: Callable[..., Awaitable[Any]], in_flight: combined_mcp._InFlightLimit
+    handler: Callable[..., Awaitable[Any]], in_flight: public_parent.InFlightSlots
 ) -> Callable[..., Awaitable[Any]]:
-    return combined_mcp._guard_extension_method(handler, method="skills/list", in_flight=in_flight)
+    return public_parent._guard_extension_method(handler, method="skills/list", in_flight=in_flight)
 
 
 async def test_the_guard_runs_the_handler_in_a_request_span_and_an_in_flight_slot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     spans: list[str] = []
-    real_span = combined_mcp.use_request_span
+    real_span = public_parent.use_request_span
 
     @contextmanager
     def recording_span(name: str) -> Iterator[Any]:
@@ -3867,24 +3864,24 @@ async def test_the_guard_runs_the_handler_in_a_request_span_and_an_in_flight_slo
         with real_span(name) as span:
             yield span
 
-    monkeypatch.setattr(combined_mcp, "use_request_span", recording_span)
-    in_flight = combined_mcp._InFlightLimit(max_in_flight=2)
+    monkeypatch.setattr(public_parent, "use_request_span", recording_span)
+    in_flight = public_parent.InFlightSlots(max_in_flight=2)
     seen: list[tuple[list[str], bool]] = []
 
     async def handler(ctx: Any, params: Any) -> dict[str, Any]:
         del ctx, params
-        seen.append((list(spans), in_flight._in_flight == 1))
+        seen.append((list(spans), in_flight.count == 1))
         return {"resultType": "complete"}
 
     result = await _guarded(handler, in_flight)(None, None)
 
     assert result == {"resultType": "complete"}
     assert seen == [(["combined mcp skills/list"], True)]
-    assert in_flight._in_flight == 0
+    assert in_flight.count == 0
 
 
 async def test_the_guard_refuses_at_once_over_the_in_flight_cap() -> None:
-    in_flight = combined_mcp._InFlightLimit(max_in_flight=1)
+    in_flight = public_parent.InFlightSlots(max_in_flight=1)
     called: list[bool] = []
 
     async def handler(ctx: Any, params: Any) -> None:
@@ -3900,8 +3897,8 @@ async def test_the_guard_refuses_at_once_over_the_in_flight_cap() -> None:
 
 
 async def test_the_guard_stops_a_handler_at_its_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(combined_mcp, "_SKILLS_READ_LIMIT_S", 0.05)
-    in_flight = combined_mcp._InFlightLimit(max_in_flight=1)
+    monkeypatch.setattr(public_parent, "_SKILLS_READ_LIMIT_S", 0.05)
+    in_flight = public_parent.InFlightSlots(max_in_flight=1)
 
     async def handler(ctx: Any, params: Any) -> None:
         del ctx, params
@@ -3915,15 +3912,15 @@ async def test_the_guard_stops_a_handler_at_its_deadline(monkeypatch: pytest.Mon
         "service_unavailable: skills/list did not finish within the 0.05s this server allows "
         f"it, so it was stopped. Repeat it after {DEADLINE_RETRY_AFTER_S:g}s.",
     )
-    assert in_flight._in_flight == 0
+    assert in_flight.count == 0
 
 
 def test_the_skills_read_deadline_is_ten_seconds() -> None:
-    assert combined_mcp._SKILLS_READ_LIMIT_S == 10.0
+    assert public_parent._SKILLS_READ_LIMIT_S == 10.0
 
 
 async def test_the_guard_passes_an_mcp_error_and_hides_any_other_exception() -> None:
-    in_flight = combined_mcp._InFlightLimit(max_in_flight=1)
+    in_flight = public_parent.InFlightSlots(max_in_flight=1)
 
     async def refuses(ctx: Any, params: Any) -> None:
         del ctx, params
@@ -3973,8 +3970,8 @@ def _presentation_refusal_codes() -> set[str]:
 
 
 def _combined_refusal_codes() -> set[str]:
-    """Every literal `code=` the combined server passes to a refusal."""
-    return _keyword_string_literals(Path(combined_mcp.__file__).read_text(), keyword="code")
+    """Every literal `code=` a public parent passes to a refusal."""
+    return _keyword_string_literals(Path(public_parent.__file__).read_text(), keyword="code")
 
 
 @pytest.mark.parametrize(

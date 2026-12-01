@@ -20,8 +20,8 @@ builds its own. `FrameServiceSettings` refuses a budget smaller than `max_frame_
 the largest claim, so every legal call fits an idle budget.
 
 A claim that does not fit is refused at once and never queued: a queued call would spend
-its own deadline waiting, as the combined server's in-flight cap
-(`harness.combined_mcp._InFlightLimit`) argues. Each service turns
+its own deadline waiting, as the public parents' in-flight cap
+(`harness.public_parent._InFlightLimit`) argues. Each service turns
 `RowBudgetExhausted` into its `service_unavailable` refusal with
 `ROW_BUDGET_RETRY_AFTER_S`.
 
