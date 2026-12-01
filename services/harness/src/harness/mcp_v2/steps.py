@@ -1,12 +1,15 @@
 """`run_steps`: check a whole plan of ops, then run it in dependency order.
 
-A plan is a list of at most `MAX_STEPS` steps, each `{id, op, args}`, and an optional
+A plan is a list of at most `MAX_STEPS` steps, each `{id, op, args}`, an optional
 `return`, the ids of the steps whose whole digest the answer carries (the last step by
-default). A step reads a frame through a frame argument (`FRAME_ARGUMENTS`): either an
-earlier step's id or the `{spec_id, content_version}` pair a result returned; a
-`chart` step's `show` may instead list the values to draw. A frame argument may also
-sit beside `op` as the step's `frame_ref`, which moves into `args` when `args` names
-none.
+default), and an optional `goal`, what the user wants to find out, which orders the
+`Next:` line of each returned frame and reaches no op. A step's `args` take no `goal`:
+every op's schema leaves it out.
+
+A step reads a frame through a frame argument (`FRAME_ARGUMENTS`): either an earlier
+step's id or the `{spec_id, content_version}` pair a result returned; a `chart` step's
+`show` may instead list the values to draw. A frame argument may also sit beside `op`
+as the step's `frame_ref`, which moves into `args` when `args` names none.
 
 `validate_plan` checks every step before any runs and reports every problem at once,
 each with its path: ids, ops, references and frames, and each step's `args` against its
@@ -28,8 +31,9 @@ before it started or while it ran. Independent steps keep running when one refus
 and the steps that finished return whatever the deadline cut. Nothing is retried.
 
 `render_plan` writes the answer: one line per step, the whole digest of each returned
-step that ran, and, when a step did not end `ok`, the envelope of the steps that did
-not as the last line. `_meta["dfo/steps"]` lists every step as `{id, op, state, code,
+step that ran, followed by the `Next:` line of the frame it returned when the plan runs
+with a `StepLine` (one line, and one Jev exchange, per returned frame), and, when a
+step did not end `ok`, the envelope of the steps that did not as the last line. `_meta["dfo/steps"]` lists every step as `{id, op, state, code,
 expansion}` for hosts and the eval.
 
 A plan holds `min(CONCURRENCY, steps)` in-flight slots and draws one token per step
@@ -43,7 +47,7 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Coroutine, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Literal, override
@@ -102,7 +106,8 @@ _STEP_ID = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
 _SPEC_ID = re.compile(r"^(?:spec|ops)_[0-9a-f]{32}$")
 _CONTENT_VERSION = re.compile(r"^(?:cv|ocv)_[0-9a-f]{32}$")
 _STEP_KEYS = frozenset({"id", "op", "args", "frame_ref"})
-_PLAN_KEYS = frozenset({"steps", "return"})
+GOAL = "goal"
+_PLAN_KEYS = frozenset({"steps", "return", GOAL})
 # What a resolved frame argument is checked as, so a step reference passes its op's
 # schema.
 _PLACEHOLDER = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
@@ -137,6 +142,11 @@ def step_facts(frame: Mapping[str, str]) -> MoveFacts | None:
 
 
 type CatalogueSource = Callable[[], Awaitable[Catalogue]]
+
+# The `Next:` line of one returned step's frame: its result's `_meta`, the plan's
+# `goal` as sent and its digest, to the line or `None`
+# (`harness.mcp_v2.next_projection.step_line`).
+type StepLine = Callable[[Mapping[str, Any] | None, object, str], Coroutine[Any, Any, str | None]]
 
 
 def plan_cost(arguments: Mapping[str, Any]) -> AdmissionCost:
@@ -182,10 +192,12 @@ def validate_plan(
     """`arguments` as a `Plan`, and every problem found in them, each a `{path,
     problem}` with the `op` of the step it is in. `ops` are the ops this server runs."""
     problems: list[dict[str, Any]] = [
-        {"path": key, "problem": f"run_steps takes {' and '.join(sorted(_PLAN_KEYS))}"}
+        {"path": key, "problem": f"run_steps takes {', '.join(sorted(_PLAN_KEYS))}"}
         for key in arguments
         if key not in _PLAN_KEYS
     ]
+    if arguments.get(GOAL) is not None and not isinstance(arguments[GOAL], str):
+        problems.append({"path": GOAL, "problem": "goal is a string"})
     sent_steps = arguments.get("steps")
     steps: list[dict[str, Any]] = (
         [s for s in sent_steps if isinstance(s, dict)] if isinstance(sent_steps, list) else []
@@ -539,18 +551,22 @@ def _resolved(
 # The answer
 
 
-def render_plan(plan: Plan, results: Sequence[StepResult]) -> ToolResult:
+def render_plan(
+    plan: Plan, results: Sequence[StepResult], *, next_of: Mapping[str, str] | None = None
+) -> ToolResult:
     """The answer to a plan that ran: a line per step, the whole digest of each
-    returned step that ran, and, when a step did not end `ok`, the envelope naming each
-    such step as the last line."""
+    returned step that ran, each followed by its `Next:` line in `next_of`, by step id,
+    and, when a step did not end `ok`, the envelope naming each such step as the last
+    line."""
+    next_of = next_of or {}
     counts = {state: sum(r.state == state for r in results) for state in _STATES}
     head = "run_steps: " + ", ".join(f"{n} {state}" for state, n in counts.items() if n) + "."
     lines = [head, *(_step_line(index, result) for index, result in enumerate(results))]
     blocks = ["\n".join(lines)]
     blocks.extend(
-        f"[{result.id}] {result.op}:\n{result.result.text}"
-        for result in results
-        if result.id in plan.returns and result.state == "ok" and result.result is not None
+        f"[{step}] {outcome.op}:\n{outcome.text}"
+        + (f"\n\n{next_of[step]}" if step in next_of else "")
+        for step, outcome in _returned(plan, results)
     )
     refused = [r for r in results if r.state == "refused"]
     code = _code_of(refused[0]) if refused else None
@@ -570,6 +586,29 @@ def render_plan(plan: Plan, results: Sequence[StepResult]) -> ToolResult:
         meta=meta,
         is_error=failed,
     )
+
+
+def _returned(plan: Plan, results: Sequence[StepResult]) -> list[tuple[str, OpResult]]:
+    """The steps whose whole digest the answer carries, returned and ended `ok`, each
+    as its id and result."""
+    return [
+        (result.id, result.result)
+        for result in results
+        if result.id in plan.returns and result.state == "ok" and result.result is not None
+    ]
+
+
+async def next_lines(
+    plan: Plan, results: Sequence[StepResult], *, line: StepLine, goal: object
+) -> dict[str, str]:
+    """The `Next:` line of each returned step's frame, by step id, all rendered at
+    once, so Jev runs once per returned frame and the lines wait for it together."""
+    async with asyncio.TaskGroup() as group:
+        tasks = {
+            step: group.create_task(line(outcome.meta, goal, outcome.text))
+            for step, outcome in _returned(plan, results)
+        }
+    return {step: rendered for step, task in tasks.items() if (rendered := task.result())}
 
 
 def _step_line(index: int, result: StepResult) -> str:
@@ -625,16 +664,24 @@ async def run_steps(
     catalogue: Catalogue,
     handlers: Mapping[str, OpHandler],
     executor: OpExecutor,
+    line: StepLine | None = None,
 ) -> ToolResult:
     """Check the plan `arguments` hold, and run it when it has no problem, under the
-    call's deadline or, for a call with none, a `DEFAULT_DEADLINE_S` one."""
+    call's deadline or, for a call with none, a `DEFAULT_DEADLINE_S` one. With `line`,
+    each returned frame's digest ends with its `Next:` line, ordered for the plan's
+    `goal`."""
     plan, problems = validate_plan(arguments, catalogue=catalogue, ops=handlers.keys())
     if problems:
         return steps_invalid(problems, catalogue)
     deadline = current_call_deadline() or CallDeadline.after(DEFAULT_DEADLINE_S)
     with use_call_deadline(deadline):
         results = await run_plan(plan, handlers=handlers, executor=executor, deadline=deadline)
-    return render_plan(plan, results)
+        lines = (
+            {}
+            if line is None
+            else await next_lines(plan, results, line=line, goal=arguments.get(GOAL))
+        )
+    return render_plan(plan, results, next_of=lines)
 
 
 class RunStepsTool(Tool):
@@ -645,6 +692,7 @@ class RunStepsTool(Tool):
     _catalogue: CatalogueSource = PrivateAttr()
     _handlers: Mapping[str, OpHandler] = PrivateAttr()
     _executor: OpExecutor = PrivateAttr()
+    _line: StepLine | None = PrivateAttr(default=None)
 
     @classmethod
     def build(
@@ -653,9 +701,11 @@ class RunStepsTool(Tool):
         catalogue: CatalogueSource,
         handlers: Mapping[str, OpHandler],
         executor: OpExecutor,
+        line: StepLine | None = None,
     ) -> RunStepsTool:
-        """The tool, running `handlers`' ops through `executor` and reading the
-        catalogue from `catalogue`."""
+        """The tool, running `handlers`' ops through `executor`, reading the
+        catalogue from `catalogue`, and ending each returned frame's digest with the
+        `Next:` line `line` renders."""
         tool = cls(
             name=RUN_STEPS,
             title="Run analysis steps",
@@ -671,6 +721,7 @@ class RunStepsTool(Tool):
         tool._catalogue = catalogue
         tool._handlers = handlers
         tool._executor = executor
+        tool._line = line
         return tool
 
     @override
@@ -680,6 +731,7 @@ class RunStepsTool(Tool):
             catalogue=await self._catalogue(),
             handlers=self._handlers,
             executor=self._executor,
+            line=self._line,
         )
 
 

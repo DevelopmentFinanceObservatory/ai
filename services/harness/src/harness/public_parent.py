@@ -34,7 +34,8 @@ adds it outermost first:
   skill catalogue upstream (`data_mcp.skills_resources`), at
   `_SKILLS_READ_LIMIT_S`, 10 s.
 - `harness.next_line.NextLine` appends the `Next:` line of the moves a result's
-  `_meta` carries, in the parent's own catalogue, and drops them from `_meta`.
+  `_meta` carries, as the parent offers them (`harness.next_line.Offer`), and drops
+  them from `_meta`.
 - `_ShapeResults` answers each call with `shape_result`, and drops `outputSchema`
   from `tools/list`.
 - `_PublicArguments` lists each tool as `public_tool` declares it and calls it with

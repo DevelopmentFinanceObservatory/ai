@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Self
 
+from common.next_moves import GOAL_DESCRIPTION
 from common.public_shape import PublicShape
 from fastmcp import FastMCP
 from fastmcp.tools import Tool
@@ -39,7 +40,8 @@ OPS = (*VERBS, *MACROS, CHART)
 PASSTHROUGH_TOOLS = ("search", "get_data", "get_skill", "export_data")
 TOOL_ORDER = ("search", "get_data", "run_steps", CHART, DESCRIBE, "get_skill", "export_data")
 
-# The argument every analysis tool takes that a plan states once, beside its steps.
+# The argument every analysis tool takes that a plan states once, beside its steps, as
+# `run_steps`' own `goal`.
 HIDDEN_ARGUMENT = "goal"
 _GOAL_HIDDEN = PublicShape(hidden=frozenset({HIDDEN_ARGUMENT}))
 
@@ -536,6 +538,7 @@ class Catalogue:
                     "items": {"type": "string"},
                     "description": "Step ids whose full digest to return; default the last step.",
                 },
+                HIDDEN_ARGUMENT: {"type": "string", "description": GOAL_DESCRIPTION},
             },
         }
 

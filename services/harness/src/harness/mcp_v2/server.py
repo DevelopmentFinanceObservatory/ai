@@ -2,8 +2,10 @@
 
 `build_mcp_v2` builds a public parent (`harness.public_parent`) over the very
 data-mcp, analysis-mcp and presentation-mcp objects `/mcp/` mounts, and lists only
-the tools in `V2_TOOLS`. Its `Next:` line offers a move only as one of those tools
-(`harness.next_line.listed_catalogue`). Both parents draw on one `PublicLimits`, so the instance
+the tools in `V2_TOOLS`. Its `Next:` line offers a frame's moves as S2 operations,
+complete calls as ready `run_steps` steps (`harness.mcp_v2.next_projection`): after
+`get_data` through the parent's `harness.next_line.NextLine`, and after `run_steps` once
+per returned frame. Both parents draw on one `PublicLimits`, so the instance
 keeps one in-flight cap and one token bucket whichever path a call enters by.
 `harness.server.create_app` mounts it at `MCP_V2_MOUNT_PATH`, before `/mcp`, behind
 the same bearer gate.
@@ -33,9 +35,10 @@ from harness.mcp_v2.catalogue import CHART, VERBS, Catalogue
 from harness.mcp_v2.chart import ChartTool, chart_handler
 from harness.mcp_v2.describe import DESCRIBE, DescribeTool
 from harness.mcp_v2.macros import macro_handlers, stated_facts
+from harness.mcp_v2.next_projection import SURFACE, s2_offer, step_line
 from harness.mcp_v2.ops import ChildExecutor, OpHandler, verb_handler
 from harness.mcp_v2.steps import RUN_STEPS, RUN_STEPS_COST, RunStepsListing, RunStepsTool
-from harness.next_line import NextLine, listed_catalogue
+from harness.next_line import NextLine
 from harness.public_parent import (
     UNIT_TOOL_COST,
     PublicLimits,
@@ -95,20 +98,25 @@ def build_mcp_v2(*, limits: PublicLimits, call_limit_s: float = EXTERNAL_CALL_LI
     `call_limit_s` is the longest a tool call or resource read runs; tests shorten
     it. Call `common.auth.apply_gate` on the result before building its app.
     """
+    catalogue = _catalogue_once()
     parent = build_public_parent(
         name=MCP_V2_NAME,
         instructions=MCP_V2_INSTRUCTIONS,
         limits=limits,
         costs=V2_TOOLS,
         merged_names=_MERGED_NAMES,
-        next_line=lambda parent: NextLine(
-            surface="v2", catalogue=listed_catalogue(parent, public=public_tool)
-        ),
+        next_line=lambda _: NextLine(surface=SURFACE, offer=s2_offer(catalogue)),
         call_limit_s=call_limit_s,
     )
-    catalogue = _catalogue_once()
     executor = ChildExecutor(servers=_CHILDREN)
-    parent.add_tool(RunStepsTool.build(catalogue=catalogue, handlers=_HANDLERS, executor=executor))
+    parent.add_tool(
+        RunStepsTool.build(
+            catalogue=catalogue,
+            handlers=_HANDLERS,
+            executor=executor,
+            line=step_line(catalogue),
+        )
+    )
     parent.add_tool(ChartTool.build(executor=executor, facts_of=stated_facts))
     parent.add_tool(DescribeTool.build(catalogue=catalogue, executor=executor))
     _hide_data_mcp_describe(parent)

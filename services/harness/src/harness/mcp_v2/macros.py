@@ -3,7 +3,7 @@
 A macro writes the verb calls a model gets wrong by hand, and takes every argument
 that decides a number from the move facts dfo-apis states over its frame
 (`common.move_facts.MoveFacts`), read through a `FactsOf` such as `stated_facts`, which
-takes an earlier step's facts from its result and a `spec_` frame's from dfo-apis:
+takes an earlier step's facts from its result and any other frame's from dfo-apis:
 
 - `top_n` runs the stated `rank` of its side (`MoveFacts.stated_calls`): the call's
   `aggregation` and window, with `limit` set to `n`. A window the model names replaces
@@ -29,10 +29,10 @@ takes an earlier step's facts from its result and a `spec_` frame's from dfo-api
 `total_by` and `share_of_total` sum across entities, so each runs only on a frame whose
 facts state `additive_across_entities` true, and `share_of_total` also only when the
 sum over every role runs (`sum_all` null). A frame whose facts cannot be read, such as a
-derived frame an earlier call produced, refuses `facts_unavailable`; facts that leave
-additivity unstated refuse `sum_unstated`; and facts stating the values do not add
-refuse `sum_not_additive`, each before any verb runs. The first two name the verb to
-call directly.
+derived frame no stored analysis answer states facts for, refuses `facts_unavailable`;
+facts that leave additivity unstated refuse `sum_unstated`; and facts stating the
+values do not add refuse `sum_not_additive`, each before any verb runs. The first two
+name the verb to call directly.
 
 Each result's `expansion` names the tools the macro ran, in order. A verb's refusal is
 the macro's, with the verb's code, retry mode and fix, the macro's own arguments under
@@ -49,7 +49,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from common.call_limit import current_call_deadline
-from common.materialisation.holder import dataset_pair
+from common.materialisation.holder import frame_mint_record
 from common.move_facts import MoveFacts, StatedCall
 from common.refusal import RetryMode
 from data_mcp import client_holder
@@ -71,47 +71,92 @@ STATED_SUM = "sum"
 LATEST = {"anchor": "latest", "offset": 0}
 TIME_PERIOD = "time_period"
 
-# dfo-apis' snapshot of one frame version, whose manifest states the move facts.
+# dfo-apis' snapshot of one dataset version, which states the move facts of each file
+# it lists and, when they agree, of the version.
 SNAPSHOT_ROUTE = "/api/datasets/{id}/{content_version}"
+# dfo-apis' manifest of one derived frame, which states the move facts the analysis
+# answer that computed it stated, `null` when none did.
+DERIVED_ROUTE = "/api/datasets/derived/{ops_id}/{ocv}"
 
 
 async def stated_facts(frame: Mapping[str, str]) -> MoveFacts | None:
     """The move facts over the frame `frame` names.
 
     A frame an earlier step of the plan produced reads the facts that step's result
-    carried (`harness.mcp_v2.steps.step_facts`), with no call. A `spec_` frame reads
-    them from dfo-apis' snapshot (`SNAPSHOT_ROUTE`) of the dataset version apis holds
-    for it (`common.materialisation.dataset_pair`): a frame `get_data` fetched with
-    columns or a party-total cut is held under a pair of its own, which apis never
-    stored. The snapshot lists every rendering of the version, and states the facts
-    only when every listed file states the same ones. `None` for a derived (`ops_`)
-    frame from an earlier call, whose facts dfo-apis serves by no pair, and for a
-    snapshot that cannot be read or states none."""
+    carried (`harness.mcp_v2.steps.step_facts`), with no call. Any other frame reads them
+    from dfo-apis:
+
+    - an `ops_` frame from its derived manifest (`DERIVED_ROUTE`), whose `move_facts`
+      the newest stored analysis answer naming the pair stated;
+    - a `spec_` frame from the snapshot (`SNAPSHOT_ROUTE`) of the dataset version its
+      mint record names (`common.materialisation.frame_mint_record`), since a frame
+      `get_data` fetched with columns or a party-total cut is held under a pair apis
+      never stored. The facts are those of the listed file the record names by
+      `artifact_digest`, as the snapshot states them on its entry, else the version's
+      own `move_facts`, which an apis that states no file's facts serves alone.
+
+    `None` when dfo-apis states none, and for a manifest that cannot be read or states
+    facts outside the contract."""
     if (held := step_facts(frame)) is not None:
         return held
-    if not frame["spec_id"].startswith("spec_"):
+    spec_id, content_version = frame["spec_id"], frame["content_version"]
+    if spec_id.startswith("ops_"):
+        payload = await _manifest(
+            f"/api/datasets/derived/{spec_id}/{content_version}", route=DERIVED_ROUTE
+        )
+        return _facts(_member(payload, "move_facts"), pair=(spec_id, content_version))
+    if not spec_id.startswith("spec_"):
         return None
-    spec_id, content_version = await dataset_pair(
-        frame["spec_id"], frame["content_version"], logger=logger
-    )
+    record = await frame_mint_record(spec_id, content_version, logger=logger)
+    digest = None
+    if record is not None:
+        spec_id, content_version = record.dataset.spec_id, record.dataset.content_version
+        digest = record.artifact_digest
+    payload = await _manifest(f"/api/datasets/{spec_id}/{content_version}", route=SNAPSHOT_ROUTE)
+    stated = _file_facts(payload, digest)
+    if stated is None:
+        stated = _member(payload, "move_facts")
+    return _facts(stated, pair=(spec_id, content_version))
+
+
+async def _manifest(path: str, *, route: str) -> Mapping[str, Any] | None:
+    """The JSON object dfo-apis answers `path` with, `None` with one warning when it
+    cannot be read."""
     try:
         response = await client_holder.get_client().request(
-            "GET",
-            f"/api/datasets/{spec_id}/{content_version}",
-            route=SNAPSHOT_ROUTE,
-            deadline=current_call_deadline(),
+            "GET", path, route=route, deadline=current_call_deadline()
         )
         payload = response.json()
     except (UpstreamError, ValueError) as exc:
-        logger.warning("move facts of %s/%s unread: %s", spec_id, content_version, exc)
+        logger.warning("move facts at %s unread: %s", path, exc)
         return None
-    stated = payload.get("move_facts") if isinstance(payload, dict) else None
+    return payload if isinstance(payload, dict) else None
+
+
+def _member(payload: Mapping[str, Any] | None, key: str) -> Any:
+    return None if payload is None else payload.get(key)
+
+
+def _file_facts(payload: Mapping[str, Any] | None, digest: str | None) -> Any:
+    """The `move_facts` the snapshot's `artifacts[]` entry of the file `digest` names
+    states, `None` when no entry names it or it states none."""
+    if digest is None:
+        return None
+    for entry in _member(payload, "artifacts") or ():
+        if isinstance(entry, dict) and entry.get("artifact_digest") == digest:
+            return entry.get("move_facts")
+    return None
+
+
+def _facts(stated: Any, *, pair: tuple[str, str]) -> MoveFacts | None:
+    """`stated` as `MoveFacts`, `None` for none or, with one warning, for facts outside
+    the contract."""
     if stated is None:
         return None
     try:
         return MoveFacts.model_validate(stated)
     except ValidationError:
-        logger.warning("move facts of %s/%s outside the contract", spec_id, content_version)
+        logger.warning("move facts of %s/%s outside the contract", *pair)
         return None
 
 

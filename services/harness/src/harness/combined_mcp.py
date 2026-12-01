@@ -19,7 +19,7 @@ from __future__ import annotations
 from common.call_limit import EXTERNAL_CALL_LIMIT_S
 from fastmcp import FastMCP
 
-from harness.next_line import NextLine, listed_catalogue
+from harness.next_line import NextLine, catalogue_offer, listed_catalogue
 from harness.public_parent import PublicLimits, build_public_parent, public_tool
 from harness.settings import Settings
 
@@ -93,7 +93,8 @@ def build_combined_mcp(
         costs={},
         merged_names=_MERGED_NAMES,
         next_line=lambda parent: NextLine(
-            surface="mcp", catalogue=listed_catalogue(parent, public=public_tool)
+            surface="mcp",
+            offer=catalogue_offer(listed_catalogue(parent, public=public_tool)),
         ),
         call_limit_s=call_limit_s,
     )
