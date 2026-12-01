@@ -41,6 +41,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Annotated, Any
 
 from common.materialisation import AnchorRecord, FrameRef, get_store
+from common.next_moves import GOAL_DESCRIPTION
 from dfo_analysis_engine.place_type import (
     PARTY_ROLES,
     TYPED_ROLES,
@@ -167,6 +168,9 @@ def _held_newest(arguments: Arguments) -> dict[str, Any]:
     return held
 
 
+# What the caller wants to find out. It orders the `Next:` line and changes nothing else.
+_GOAL = Annotated[str | None, Field(default=None, description=GOAL_DESCRIPTION)]
+
 # Whether a frame the runner no longer holds is rebuilt and the call sent again
 # (`tool_pipeline.run_on_runner`). The public server forces it on
 # (`server.PUBLIC_SHAPES`). The harness leaves it unset, so a lost frame reaches it
@@ -190,6 +194,16 @@ _PUBLIC_FORMS = {
     Verb.SUM_OF: 'compare operation="sum"',
     Verb.QUOTIENT_OF: 'share_of operation="quotient"',
 }
+
+
+def _called_tool(signed: Tool, verb: str) -> str:
+    """The tool a call computing `verb` was made under: the public tool whose form it is
+    (`_PUBLIC_FORMS`) when `signed` is that tool, as `compare` is for `operation="sum"`,
+    else `verb`, which names every other verb's tool."""
+    public = _PUBLIC_FORMS.get(verb)
+    if public is None or getattr(signed, "__name__", None) == verb:
+        return str(verb)
+    return public.split(" ", 1)[0]
 
 
 def _followable(
@@ -253,17 +267,20 @@ def _on_runner(
     place_level_description: str | None = None,
 ) -> Tool:
     """The registered tool for the signature `signed`. It keeps that function's
-    signature and docstring, with `FOLLOWS_TREE` and `REBUILD_LOST_FRAMES` added, builds its op-spec
-    with `build` from the bound arguments, and computes it on the runner. `refine`
+    signature and docstring, with `goal`, `FOLLOWS_TREE` and `REBUILD_LOST_FRAMES` added,
+    builds its op-spec with `build` from the bound arguments, and computes it on the runner. `refine`
     rewrites a runner refusal given the call's arguments. `place_level_description`,
     when given, adds `place_level` to the signature with that description."""
     signature = inspect.signature(signed)
     flags = [
-        inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, default=False, annotation=kind)
-        for name, kind in (
-            (FOLLOWS_TREE, _FOLLOWS_TREE_TYPE),
-            (REBUILD_LOST_FRAMES, _REBUILD_LOST_FRAMES_TYPE),
-        )
+        inspect.Parameter("goal", inspect.Parameter.KEYWORD_ONLY, default=None, annotation=_GOAL),
+        *(
+            inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, default=False, annotation=kind)
+            for name, kind in (
+                (FOLLOWS_TREE, _FOLLOWS_TREE_TYPE),
+                (REBUILD_LOST_FRAMES, _REBUILD_LOST_FRAMES_TYPE),
+            )
+        ),
     ]
     signature = signature.replace(parameters=[*signature.parameters.values(), *flags])
 
@@ -300,6 +317,8 @@ def _on_runner(
             rebuild_lost_frames=arguments[REBUILD_LOST_FRAMES],
             refine=refined,
             heading=_PUBLIC_FORMS.get(op_spec.verb) if arguments[FOLLOWS_TREE] else None,
+            goal=arguments["goal"],
+            tool=_called_tool(signed, op_spec.verb),
         )
 
     listed = [*signature.parameters.values()]

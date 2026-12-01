@@ -12,13 +12,21 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import dataclasses
 import hashlib
 import importlib.metadata
 import json
 import logging
 import re
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, MutableMapping
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Iterable,
+    Iterator,
+    MutableMapping,
+)
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from contextvars import ContextVar
 from itertools import pairwise, product
@@ -35,7 +43,9 @@ import tiktoken
 from analysis_mcp import server as analysis_server
 from analysis_mcp import tool_errors as analysis_tool_errors
 from analysis_mcp.fixtures import seed_fixture_store
+from analysis_mcp.output_shape import output_shape
 from analysis_mcp.runner_client import RunnerClient, runner_holder
+from analysis_mcp.summary import VerbSummary
 from analysis_mcp.verbs import FOLLOWS_TREE
 from common import auth as mcp_auth
 from common import refusal as refusal_module
@@ -44,6 +54,9 @@ from common.call_limit import EXTERNAL_CALL_LIMIT_S
 from common.logging import JSON_FIELDS, configure_logging
 from common.materialisation import FrameRef, MintRecord
 from common.materialisation import get_store as get_frame_store
+from common.move_facts import MoveFacts
+from common.next_moves import FrameFacts, jev_settings, tier_one_line, valid_moves
+from common.public_shape import public_schemas
 from common.refusal import internal_error_message, refusal_meta
 from common.uri_redaction import UriRedactingExporter
 from data_mcp import (
@@ -70,6 +83,11 @@ from data_mcp.definition_store import (
     set_store,
 )
 from data_mcp.definition_store.identity import canonicalize, spec_id_for
+from data_mcp.frame_materialisation import (
+    MaterialisationOutcome,
+    _read_outcome,
+    frame_from_parquet_bytes,
+)
 from data_mcp.mint_ledger import MintLedger
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.settings import Settings as DataMcpSettings
@@ -982,7 +1000,7 @@ _RECORDED_RELEASE = Path(__file__).resolve().parents[2] / (
 
 # The most o200k tokens the public tool list may cost as a client hands it to its
 # model (the compact JSON of each tool's name, description and input schema). Every
-# client pays it on every turn. The bound is the measured count, 19,006, rounded up
+# client pays it on every turn. The bound is the measured count, 19,146, rounded up
 # to the next 500. The list must stay within 20,000. Lower the bound as it shrinks.
 _PUBLIC_LIST_TOKEN_BOUND = 19_500
 
@@ -4105,3 +4123,321 @@ def test_every_refusal_code_a_server_writes_is_in_the_pinned_registry(codes: set
         or not REGISTRY[code].permits(endpoint="mcp.tools", channel="mcp_refusal")
     }
     assert unmapped == set()
+
+
+_NEXT_SPEC = FrameRef(
+    spec_id="spec_9f2e41a7c03b58d2a4c1f6b2e8d35790",
+    content_version="cv_f4a81c22d9075e3ba61c2ee98f83b405",
+)
+_NEXT_OPS = FrameRef(
+    spec_id="ops_0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+    content_version="ocv_00112233445566778899aabbccddeeff",
+)
+
+
+def _next_facts(
+    frame_ref: FrameRef,
+    rows: int,
+    *,
+    roles: dict[str, int],
+    first: str,
+    through: str,
+    calls: list[dict[str, Any]],
+    ordinal: bool = False,
+) -> FrameFacts:
+    """A frame whose move facts state `calls`, each one that runs, as the engine states
+    them (`common.move_facts`)."""
+    return FrameFacts(
+        frame_ref=frame_ref,
+        rows=rows,
+        move_facts=MoveFacts.model_validate(
+            {
+                "version": 2,
+                "periods": {
+                    "count": int(through) - int(first) + 1,
+                    "first": first,
+                    "last": through,
+                    "complete_through": through,
+                },
+                "units": 1,
+                "stat_vars": 1,
+                "facets_uniform": True,
+                "additive_across_entities": not ordinal,
+                "dimensionless": False,
+                "ordinal": ordinal,
+                "composed_unit": False,
+                "sum_all": None,
+                "roles": [
+                    {"column": column, "count": count, "sum_over": None}
+                    for column, count in roles.items()
+                ],
+                "calls": [{**call, "code": None} for call in calls],
+            }
+        ),
+    )
+
+
+def _next_rank(role: str, year: str) -> dict[str, Any]:
+    return {
+        "verb": "rank",
+        "arguments": {
+            "rank_by": [role],
+            "aggregation": "sum",
+            "window_start": year,
+            "window_end": year,
+        },
+    }
+
+
+def _next_growth(*roles: str, change: str = "relative") -> dict[str, Any]:
+    return {
+        "verb": "growth",
+        "arguments": {
+            "window_start": "2015",
+            "window_end": "2022",
+            "entity_by": list(roles),
+            "change": change,
+        },
+    }
+
+
+# One frame per complete-call shape: rank, growth with `entity_by` and without, and
+# growth of a relative and an absolute change. No frame offers a complete aggregate.
+_NEXT_FRAMES = {
+    "many-roles-many-years": _next_facts(
+        _NEXT_SPEC,
+        240,
+        roles={"financingProvider": 30, "financingRecipient": 12},
+        first="2015",
+        through="2022",
+        calls=[
+            _next_rank("financingProvider", "2022"),
+            _next_rank("financingRecipient", "2022"),
+            _next_growth("financingProvider", "financingRecipient"),
+        ],
+    ),
+    "one-role-no-entity-growth": _next_facts(
+        _NEXT_SPEC,
+        8,
+        roles={"financingProvider": 1},
+        first="2015",
+        through="2022",
+        calls=[_next_rank("financingProvider", "2022"), _next_growth()],
+    ),
+    "derived-one-year-rank": _next_facts(
+        _NEXT_OPS,
+        30,
+        roles={"financingProvider": 30, "financingRecipient": 1},
+        first="2022",
+        through="2022",
+        calls=[_next_rank("financingProvider", "2022"), _next_rank("financingRecipient", "2022")],
+    ),
+    "ordinal-growth-with-change": _next_facts(
+        _NEXT_OPS,
+        60,
+        roles={"financingProvider": 30, "financingRecipient": 12},
+        first="2015",
+        through="2022",
+        ordinal=True,
+        calls=[_next_growth("financingProvider", "financingRecipient", change="absolute")],
+    ),
+}
+
+
+def _complete_calls(line: str) -> list[tuple[str, dict[str, Any]]]:
+    """Each complete call of a `Next:` line as its tool name and JSON arguments."""
+    decoder = json.JSONDecoder()
+    calls: list[tuple[str, dict[str, Any]]] = []
+    for part in line.removeprefix("Next: ").split(" · "):
+        opened = re.match(r"(\w+)\(", part)
+        if opened is None:
+            continue
+        arguments: dict[str, Any] = {}
+        at = opened.end()
+        while part[at] != ")":
+            name, equals, _ = part[at:].partition("=")
+            assert equals and name.isidentifier(), part
+            value, end = decoder.raw_decode(part, at + len(name) + 1)
+            arguments[name] = value
+            at = end + 2 if part[end] == "," else end
+        calls.append((opened.group(1), arguments))
+    return calls
+
+
+_ANALYSIS_REPLIES = (
+    Path(__file__).resolve().parents[2]
+    / "analysis-mcp"
+    / "tests"
+    / "fixtures"
+    / "runner_replies.json"
+)
+
+
+def _recorded_summaries() -> list[VerbSummary]:
+    """The summary of every runner reply analysis-mcp's tests replay, with the move
+    facts dfo-apis' runner recorded for its result."""
+    replies = json.loads(_ANALYSIS_REPLIES.read_text())
+    # The revisions the replies were recorded at, which analysis-mcp's
+    # `runner_replay.recorded_replies` leaves out the same way.
+    replies.pop("recorded_with", None)
+    return [
+        VerbSummary.parse(reply["body"]["summary"])
+        for reply in replies.values()
+        if isinstance(reply["body"], dict) and "summary" in reply["body"]
+    ]
+
+
+def _lines_of(facts: Iterable[FrameFacts]) -> list[str]:
+    lines = [tier_one_line(valid_moves(one)) for one in facts]
+    return [line for line in lines if line is not None]
+
+
+async def _rendered_calls_and_schemas(
+    monkeypatch: pytest.MonkeyPatch,
+    facts: Iterable[FrameFacts],
+    *,
+    corrupt: str | None = None,
+) -> tuple[list[tuple[str, dict[str, Any]]], dict[str, dict[str, Any]]]:
+    schemas = {tool.name: tool.input_schema for tool in await _public_list(monkeypatch)}
+    calls = []
+    for line in _lines_of(facts):
+        calls.extend(_complete_calls(line.replace(corrupt, "window_begin") if corrupt else line))
+    return calls, schemas
+
+
+async def test_every_complete_next_call_validates_against_the_public_tool_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls, schemas = await _rendered_calls_and_schemas(monkeypatch, _NEXT_FRAMES.values())
+
+    assert {name for name, _ in calls} == {"rank", "growth"}
+    for name, arguments in calls:
+        jsonschema.validate(arguments, schemas[name])
+    # `change` is the optional shape the frames above cover.
+    assert any("change" in arguments for name, arguments in calls if name == "growth")
+
+
+async def test_every_complete_call_over_analysis_mcps_recorded_results_validates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    summaries = _recorded_summaries()
+    facts = [output_shape(summary) for summary in summaries]
+
+    calls, schemas = await _rendered_calls_and_schemas(monkeypatch, facts)
+
+    assert len(summaries) > 10
+    assert calls, "no recorded result renders a complete call"
+    for name, arguments in calls:
+        jsonschema.validate(arguments, schemas[name])
+
+
+async def test_a_next_call_naming_an_unknown_argument_fails_the_public_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls, schemas = await _rendered_calls_and_schemas(
+        monkeypatch, _NEXT_FRAMES.values(), corrupt="window_start"
+    )
+
+    with pytest.raises(jsonschema.ValidationError):
+        for name, arguments in calls:
+            jsonschema.validate(arguments, schemas[name])
+
+
+_DATA_FIXTURES = Path(__file__).resolve().parents[2] / "data-mcp" / "tests" / "fixtures"
+
+
+def _minted_with_a_scalar_rank_by() -> tuple[dict[str, Any], bytes]:
+    """data-mcp's recorded every-party mint and its kinds frame, stating a `rank` whose
+    `rank_by` is one column where the public `rank` takes a list."""
+    manifest = json.loads((_DATA_FIXTURES / "mint_crs_health_every_party.json").read_text())[
+        "kinds"
+    ]["manifest"]
+    manifest["move_facts"] = {
+        "version": 2,
+        "rows": manifest["coverage"]["rows"],
+        "periods": {"count": 1, "first": "2023", "last": "2023", "complete_through": "2023"},
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": True,
+        "additive_across_entities": True,
+        "dimensionless": False,
+        "ordinal": False,
+        "composed_unit": False,
+        "summed_read": None,
+        "sum_all": None,
+        "roles": None,
+        "calls": [
+            {
+                "verb": "rank",
+                "arguments": {
+                    "rank_by": "financingProvider",
+                    "aggregation": "sum",
+                    "window_start": "2023",
+                    "window_end": "2023",
+                },
+                "code": None,
+            }
+        ],
+    }
+    frame = (_DATA_FIXTURES / "mint_crs_health_every_party_kinds.parquet").read_bytes()
+    return manifest, frame
+
+
+async def test_startup_records_the_public_schemas_and_a_get_data_line_checks_against_them(
+    monkeypatch: pytest.MonkeyPatch,
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    pg_database_url: str,
+) -> None:
+    manifest, frame = _minted_with_a_scalar_rank_by()
+    identity = manifest["definition"]["identity"]
+    spec_id = manifest["definition"]["spec_id"]
+    ref = FrameRef.model_construct(spec_id=spec_id, content_version=manifest["content_version"])
+
+    async def materialise(**_: Any) -> MaterialisationOutcome:
+        outcome = _read_outcome(frame_from_parquet_bytes(frame), ref=ref, attempts=1)
+        return dataclasses.replace(outcome, frame_ref=ref)
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/datasets":
+            return httpx2.Response(200, json=manifest)
+        return httpx2.Response(404, json={})
+
+    monkeypatch.setattr(get_data_tool, "materialise_and_register", materialise)
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
+
+    async with running_lifespan(app):
+        store = InMemoryDefinitionStore()
+        await store.put_many(
+            [
+                StoredDefinition(
+                    spec_id=spec_id, schema_version=1, canonical_bytes=canonicalize(identity)
+                )
+            ]
+        )
+        set_store(store)
+        client_holder.set_client(
+            UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
+        )
+        try:
+            async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
+                listed = await client.list_tools()
+                recorded = public_schemas()
+                result = await client.call_tool("get_data", {"spec_id": spec_id})
+        finally:
+            client_holder.set_client(None)
+
+    assert recorded == {tool.name: tool.input_schema for tool in listed}
+    line = result.content[0].text.rpartition("\n\n")[2]
+    assert line.startswith("Next: ")
+    assert "rank(" not in line
+    assert "rank" in line.removeprefix("Next: ").split(", ")
+    assert public_schemas() is None
+
+
+def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / ".env").write_text("DFO_JEV_API_KEY=live-key\n")
+    monkeypatch.chdir(tmp_path)
+    jev_settings.cache_clear()
+
+    assert jev_settings().dfo_jev_api_key is None

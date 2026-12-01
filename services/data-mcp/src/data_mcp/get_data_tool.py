@@ -18,6 +18,7 @@ shared upstream client lives in `data_mcp.client_holder`.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import json
 import logging
@@ -33,7 +34,18 @@ import pyarrow as pa
 from common.breakdown_labels import NODES_READ_TIMEOUT_S, CellLabels, label_cells
 from common.call_limit import CallDeadline, Clock
 from common.caller import current_writer
+from common.logging import JSON_FIELDS
 from common.materialisation import FrameRef, MintRecord
+from common.next_moves import (
+    GOAL_DESCRIPTION,
+    FrameFacts,
+    PendingLine,
+    jev_settings,
+    normalise_goal,
+    start_next_line,
+    valid_moves,
+    within_schemas,
+)
 from common.refusal import render_validation_errors_without_input
 from fastmcp import Context
 from fastmcp.exceptions import ResourceError
@@ -223,6 +235,9 @@ type _MintOutcome = httpx2.Response | ToolRefusal | UpstreamError
 _open_mint_posts: dict[str, asyncio.Future[_MintOutcome | None]] = {}
 
 logger = logging.getLogger(__name__)
+
+# The warning logged when a fault leaves a registered frame without its `Next:` line.
+NEXT_LINE_FAILED = "next_line_failed"
 
 # The combined server sends each call with `place_types` set and lists the tool without
 # it (`server.PUBLIC_SHAPES`), so every public `get_data` frame carries these columns.
@@ -906,6 +921,7 @@ async def _finish_mint_response(
     asked_for_kinds: bool = False,
     operation_poll: OperationPollNote | None = None,
     breakdown: BreakdownLevel | None = None,
+    goal: str | None = None,
 ) -> ToolResult:
     """Turn a mint route's manifest payload into the tool's result, or a refusal.
 
@@ -962,15 +978,17 @@ async def _finish_mint_response(
             than an ordinary 200 mint. Forwarded to the digest renderer.
         breakdown: The code system and level this mint summed within, forwarded to
             the digest renderer.
+        goal: The caller's `goal`, read only to order the `Next:` line that follows
+            the digest (`common.next_moves.start_next_line`).
 
     Returns:
-        A successful `ToolResult` carrying the digest and stripped manifest,
-        plus the frame's reference as `frame_ref`, and its `role_keys` and
-        `stat_var_count` whenever
-        `materialise_and_register` read or parsed the frame, and
-        `summed_stat_var_count` and `summed_stat_var_label`
-        (`get_data_digest.summed_family`), or a refusal
-        `ToolResult` if the response couldn't be turned into either.
+        A successful `ToolResult`, or a refusal `ToolResult` when the response cannot
+        be turned into one. The successful result's text is the digest, which ends in
+        its `Next:` line when the frame registered. Its structured content is the
+        stripped manifest with the frame's reference as `frame_ref`, the frame's
+        `role_keys` and `stat_var_count` whenever `materialise_and_register` read or
+        parsed the frame, and `summed_stat_var_count` and `summed_stat_var_label`
+        (`get_data_digest.summed_family`).
     """
     try:
         manifest = strip_manifest(payload)
@@ -1029,30 +1047,71 @@ async def _finish_mint_response(
         series_stats=series_stats,
         description=description,
     )
-    cell_labels = await _fetch_breakdown_labels(series_stats, deadline=deadline)
-
     # The digest and the returned manifest carry the same labelled warning messages.
     manifest = manifest.model_copy(
         update={"warnings": labelled_warnings(manifest.warnings, warning_labels)}
     )
+    render = functools.partial(
+        render_get_data_digest,
+        manifest=manifest,
+        frame_ref=frame_ref,
+        entity_labels=entity_labels,
+        dropped_roles=dropped_roles,
+        remint_persist_failed=remint_persist_failed,
+        degraded_frame=outcome if outcome.status == "degraded" else None,
+        series_stats=series_stats,
+        statistics_fetch_failed=statistics_fetch_failed,
+        operation_poll=operation_poll,
+        breakdown=breakdown,
+        description=description,
+        summed=summed,
+    )
+    # A line that asks Jev starts before the breakdown labels are read, so Jev ranks its
+    # moves during the read, reading the digest as it stands before them. A line that
+    # does not ask Jev starts once the digest is rendered. A digest that cannot render
+    # starts no line; the render below refuses the call.
+    line_follows = outcome.status == "registered"
+    label_free: str | None = None
+    if line_follows:
+        try:
+            asks_jev = _asks_jev(goal)
+        except Exception as exc:
+            # Settings that cannot be read give no line, as `_start_next_line` would.
+            _log_next_line_failed(frame_ref, exc)
+            line_follows = asks_jev = False
+        if asks_jev:
+            with contextlib.suppress(ValueError):
+                label_free = render()
+    start_line = functools.partial(
+        _start_next_line, manifest=manifest, frame_ref=frame_ref, goal=goal, deadline=deadline
+    )
+    pending: PendingLine | None = None
+    line: str | None = None
+    # The call can end before the line renders, by a refusal, an exception or a
+    # cancellation, so a started line ends in every case.
+    rendered = False
     try:
-        content = render_get_data_digest(
-            manifest=manifest,
-            frame_ref=frame_ref,
-            entity_labels=entity_labels,
-            dropped_roles=dropped_roles,
-            remint_persist_failed=remint_persist_failed,
-            degraded_frame=outcome if outcome.status == "degraded" else None,
-            series_stats=series_stats,
-            statistics_fetch_failed=statistics_fetch_failed,
-            operation_poll=operation_poll,
-            breakdown=breakdown,
-            description=description,
-            summed=summed,
-            cell_labels=cell_labels,
-        )
-    except ValueError as exc:
-        return to_tool_result(ToolRefusal.upstream_response_unusable(detail=str(exc)))
+        if label_free is not None:
+            pending = await start_line(body=label_free)
+        cell_labels = await _fetch_breakdown_labels(series_stats, deadline=deadline)
+        if label_free is not None and not cell_labels.labels:
+            # No cell was labelled, so the label-free render is the digest.
+            content = label_free
+        else:
+            try:
+                content = render(cell_labels=cell_labels)
+            except ValueError as exc:
+                return to_tool_result(ToolRefusal.upstream_response_unusable(detail=str(exc)))
+        if line_follows and label_free is None:
+            pending = await start_line(body=content)
+        if pending is not None:
+            line = await _finished_line(pending, frame_ref)
+        rendered = True
+    finally:
+        if pending is not None and not rendered:
+            await pending.abandon()
+    if line is not None:
+        content = f"{content}\n\n{line}"
     # The harness reads the stripped manifest and the frame's role keys and StatVar
     # count from structured content. The combined server drops structured content from
     # a successful result, so the digest must stand alone for an outside model.
@@ -1082,6 +1141,76 @@ async def _finish_mint_response(
         content=[TextContent(type="text", text=content), *_artifact_resource_links(manifest)],
         structured_content=structured_content,
         is_error=False,
+    )
+
+
+async def _start_next_line(
+    *,
+    manifest: Manifest,
+    frame_ref: FrameRef,
+    goal: str | None,
+    body: str,
+    deadline: CallDeadline,
+) -> PendingLine | None:
+    """The `Next:` line for the registered frame held under `frame_ref`, started now
+    (`common.next_moves.start_next_line`), with Jev reading `body`, the digest as it
+    stands when the line starts; `None` for no line. The moves come from the manifest's
+    row count and the move facts dfo-apis states over the frame (`Manifest.move_facts`).
+    apis states the facts of each file it links, and a mint response lists the file of
+    the rendering it resolved, so they describe the rendering this call read, which a
+    pair derived for `options.columns`, `options.groupby` or `without_party_totals`
+    names. Each call is checked against its verb's public schema where this process
+    lists the combined server (`common.next_moves.within_schemas`). Jev's ranking waits
+    only for what `deadline` leaves.
+
+    The line is advice on a call that already succeeded, so a fault while building the
+    frame's moves gives no line and one `NEXT_LINE_FAILED` warning, and the call
+    answers as it would without one. The caller asks only for a registered outcome: a
+    degraded one's frame is not held, so every verb would refuse `frame_not_held`."""
+    try:
+        facts = FrameFacts(
+            frame_ref=frame_ref, rows=manifest.coverage.rows, move_facts=manifest.move_facts
+        )
+        moves = within_schemas(valid_moves(facts))
+        return await start_next_line(
+            moves,
+            goal=goal,
+            body=body,
+            tool="get_data",
+            settings=jev_settings(),
+            deadline=deadline,
+        )
+    except Exception as exc:
+        _log_next_line_failed(frame_ref, exc)
+        return None
+
+
+def _asks_jev(goal: str | None) -> bool:
+    """Whether a line for `goal` asks Jev for its order: a goal that is not blank and a Jev
+    key (`common.next_moves.start_next_line`)."""
+    return normalise_goal(goal) is not None and jev_settings().dfo_jev_api_key is not None
+
+
+async def _finished_line(pending: PendingLine, frame_ref: FrameRef) -> str | None:
+    """`pending`'s line, or `None` with one `NEXT_LINE_FAILED` warning on a fault."""
+    try:
+        return await pending.line()
+    except Exception as exc:
+        _log_next_line_failed(frame_ref, exc)
+        return None
+
+
+def _log_next_line_failed(frame_ref: FrameRef, exc: Exception) -> None:
+    logger.warning(
+        NEXT_LINE_FAILED,
+        extra={
+            JSON_FIELDS: {
+                "spec_id": frame_ref.spec_id,
+                "content_version": frame_ref.content_version,
+                "error": type(exc).__name__,
+            }
+        },
+        exc_info=exc,
     )
 
 
@@ -1359,6 +1488,7 @@ async def _attempt_mint(
     on_poll: OnPoll | None = None,
     admission: Admission = None,
     on_sent: Callable[[], None] | None = None,
+    goal: str | None = None,
 ) -> ToolResult:
     """POST the `spec_id` mint and turn the result into this tool's response.
 
@@ -1505,6 +1635,7 @@ async def _attempt_mint(
             if breakdown is None
             else BreakdownLevel(code_system=breakdown.code_system, level=breakdown.level)
         ),
+        goal=goal,
     )
 
 
@@ -1814,6 +1945,7 @@ async def get_data(
             ),
         ),
     ] = None,
+    goal: Annotated[str | None, Field(default=None, description=GOAL_DESCRIPTION)] = None,
     *,
     ctx: Context,
 ) -> ToolResult:
@@ -1883,11 +2015,13 @@ async def get_data(
             recipient column it leaves the rows as they are.
         breakdown: The code system and hierarchy level to sum the family
             within, as described above.
+        goal: What the user wants to find out.
 
     Returns:
         A digest: an acknowledgement of what was retrieved, its coverage,
         the frame reference `{spec_id, content_version}` for downstream
-        tools, then the citation, and any dropped-role notes. The
+        tools, then the citation, any dropped-role notes, and a `Next:` line
+        of the calls the frame admits. The
         artifact resource is a URI template, listed by
         resources/templates/list and absent from resources/list.
     """
@@ -1962,6 +2096,10 @@ async def get_data(
         # so it holds no reference to the request's `ctx`.
         on_poll=_report_progress(ctx) if admission is None else None,
         admission=admission,
+        # A background mint ends on apis' answer to its POST, before any line is
+        # built, so only a foreground mint, whose result returns to the caller, reaches
+        # the line, and it reads the call's goal.
+        goal=goal,
     )
     # A background mint answers once its POST is out. The POST stays open in a task.
     return await (mint() if admission is None else _posted_in_background(mint, spec_id=spec_id))

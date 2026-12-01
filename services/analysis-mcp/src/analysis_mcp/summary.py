@@ -33,6 +33,11 @@ A summary past the rule's byte ceiling states its header alone, with
 `exclusion_counts` in place of `exclusions`; `VerbSummary.result` is then `None`, and
 the digest states the header and points to the frame.
 
+`move_facts` keeps the move facts the `Next:` line reads (`common.move_facts`): the
+calls the engine checked over the result and the facts that name the other verbs.
+dfo-apis states them optionally. They only feed that line, so facts in a shape outside
+the contract read as absent (`LineOnly`).
+
 A `compare` or `sum_of` with `on` gives its result in the paired form
 (`dfo_analysis_engine.engine.paired.PairedResult`), which `PairedFacts` reads in
 place of the verb's own facts, chosen by the `on` its parameters state.
@@ -46,6 +51,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Literal, Self, get_args
 
 from common.materialisation import FrameRef
+from common.move_facts import LineOnly, MoveFacts
 from dfo_analysis_engine.artifact import (
     Exclusion,
     ExclusionReason,
@@ -1211,7 +1217,8 @@ class VerbSummary(BaseModel):
     with none. `stat_vars_summed` is each dataset version the call read summed over
     its StatVars, which the answer also states beside the summary, and
     `answer_warnings` each warning the answer raises for the whole answer
-    (`AnalysisWarning`), which `verb_result` states as `warnings`.
+    (`AnalysisWarning`), which `verb_result` states as `warnings`. `move_facts` is
+    `None` when dfo-apis states none.
     """
 
     model_config = ConfigDict(extra="ignore", frozen=True, arbitrary_types_allowed=True)
@@ -1240,6 +1247,7 @@ class VerbSummary(BaseModel):
     rolling: Rolling | None = None
     stat_vars_summed: tuple[StatVarsSummed, ...] = ()
     answer_warnings: tuple[AnalysisWarning, ...] = ()
+    move_facts: Annotated[MoveFacts | None, LineOnly] = None
 
     @property
     def minimal_header(self) -> bool:

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any, NamedTuple, cast
 
 from analysis_mcp import digest as analysis_digest
+from common.next_moves import NEXT_LINE_PREFIX
 from data_mcp import get_data_digest
 from data_mcp.tool_errors import ToolErrorCode
 from executor.classify import ExecutorCode
@@ -90,14 +91,16 @@ _PLAN_RECORD_CHARS = 2_000
 
 # Lines of a step summary addressed to a tool caller handling frame references
 # by hand: the frame reference and execution identity a digest ends with, and
-# the note on a mint that ran as a queued operation, by the prefixes their
-# renderers write them with. The orchestrator charts the frames `plan_done`
-# registers under ids and fetches by a step's spec_id.
+# the note on a mint that ran as a queued operation, and the `Next: ` line of
+# calls for a caller to send, by the prefixes their renderers write them with.
+# The orchestrator charts the frames `plan_done` registers under ids and
+# fetches by a step's spec_id.
 _SUMMARY_NOISE = (
     get_data_digest.FRAME_REFERENCE_PREFIX,
     get_data_digest.OPERATION_POLL_PREFIX,
     analysis_digest.FRAME_REFERENCE_PREFIX,
     analysis_digest.EXECUTION_IDENTITY_PREFIX,
+    NEXT_LINE_PREFIX,
 )
 
 

@@ -46,6 +46,10 @@
           ],
           "type": "object"
         },
+        "goal": {
+          "description": "What the user wants to find out.",
+          "type": "string"
+        },
         "group_by": {
           "default": [],
           "description": "Column names to group by before reducing. Empty groups the whole input frame into one row. crsPurpose names a summed frame's stat_var_crsPurpose.",
@@ -490,6 +494,10 @@
             "spec_id"
           ],
           "type": "object"
+        },
+        "goal": {
+          "description": "What the user wants to find out.",
+          "type": "string"
         },
         "left_entity": {
           "additionalProperties": {
@@ -1017,6 +1025,10 @@
             "spec_id"
           ],
           "type": "object"
+        },
+        "goal": {
+          "description": "What the user wants to find out.",
+          "type": "string"
         },
         "predicates": {
           "default": [],
@@ -1693,6 +1705,10 @@
           ],
           "type": "object"
         },
+        "goal": {
+          "description": "What the user wants to find out.",
+          "type": "string"
+        },
         "rebuild_lost_frames": {
           "default": false,
           "description": "True fetches a frame the analysis service no longer holds again and repeats the call: a spec_ frame at its newest version in the rendering its mint record states, an ops_ frame from its recipe on current data. A spec_ frame with no readable record refuses rendering_not_recorded.",
@@ -2332,6 +2348,10 @@
           ],
           "type": "object"
         },
+        "goal": {
+          "description": "What the user wants to find out.",
+          "type": "string"
+        },
         "join_keys": {
           "default": [],
           "description": "Role columns to join on, beyond time_period (always matched implicitly). Empty auto-detects every role column both frames declare in common.",
@@ -2904,6 +2924,10 @@
           ],
           "type": "object"
         },
+        "goal": {
+          "description": "What the user wants to find out.",
+          "type": "string"
+        },
         "numerator_by": {
           "description": "Role column(s), on the numerator's frame, to key the output by -- one row per (key, period) instead of one row per period. These become the output frame's role columns. Empty (the default) computes a single series.",
           "items": {
@@ -3358,6 +3382,10 @@
             "spec_id"
           ],
           "type": "object"
+        },
+        "goal": {
+          "description": "What the user wants to find out.",
+          "type": "string"
         },
         "limit": {
           "description": "Keep only the entities ranked at this position or better: 10 keeps the highest 10, or the lowest 10 with ascending=True. Entities that share the value at the boundary are all kept, so more than limit can remain. Applies within each partition under partition_by. Applies within each period when per_period=True, and the output's value is then the measured value, not the rank position. Left None, every ranked entity is kept.",
@@ -4326,6 +4354,10 @@
           ],
           "type": "object"
         },
+        "goal": {
+          "description": "What the user wants to find out.",
+          "type": "string"
+        },
         "numerator_by": {
           "description": "Role column(s), on the numerator's own frame, to key the output by -- one row per (key, period) instead of one row per period. These become the output frame's own role columns. Empty (the default) computes a single figure, with no role columns.",
           "items": {
@@ -4784,6 +4816,10 @@
             "spec_id"
           ],
           "type": "object"
+        },
+        "goal": {
+          "description": "What the user wants to find out.",
+          "type": "string"
         },
         "left_entity": {
           "additionalProperties": {

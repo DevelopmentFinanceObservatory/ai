@@ -230,7 +230,9 @@ class MaterialisationOutcome:
     family ref `dcid:<spec_id>` (`holds_family_ref`), all three set whenever this call
     read the held frame or parsed the fetched one: on every `"registered"` outcome and
     on a `"store_write"` degrade. `frame_ref` is the reference the frame is held under
-    (`frame_ref_for`), set on every outcome but a refusal.
+    (`frame_ref_for`), set on every outcome but a refusal. The outcome holds no
+    reference to the frame itself, so the frame's rows are freed when the row claim they
+    were read under ends.
     """
 
     status: Literal["registered", "degraded", "refused"]
@@ -316,7 +318,8 @@ async def materialise_and_register(
     `deadline` leaves once `_STORE_WRITE_RESERVE_S` is held back for the store write;
     under `_MIN_FETCH_BUDGET_S` the fetch is not started and the outcome is degraded.
     The store write must end with `_AFTER_WRITE_RESERVE_S` left, and one that runs out
-    degrades with `degraded_reason="store_write"`.
+    degrades with `degraded_reason="store_write"`. The mint record write must end by
+    the same instant.
     """
     stamp = _named_stamp(manifest, options=options)
     ref = _ref_or_refusal(manifest, options=options, stamp=stamp)
@@ -413,7 +416,10 @@ async def _register(
 
     store = get_store()
     checked = await _check_store(
-        store, ref, max_frame_rows=settings.max_frame_rows, deadline=deadline
+        store,
+        ref,
+        max_frame_rows=settings.max_frame_rows,
+        deadline=deadline,
     )
     if isinstance(checked, MaterialisationOutcome):
         return _held_kinds_checked(checked, spec_id=ref.spec_id, kinds_asked=kinds_asked)
@@ -615,9 +621,9 @@ async def _read_held(
     store: MaterialisationStore, ref: FrameRef, *, max_frame_rows: int
 ) -> MaterialisationOutcome | None:
     """The no-op outcome of the frame the store holds under `ref` (`_read_outcome`), or
-    `None` when the store does not hold `ref`. The frame is read in full under a claim on its rows
-    so a cache hit passes every check a read makes, the store's content-version check
-    included, and is then discarded.
+    `None` when the store does not hold `ref`. The frame is read in full under a claim on
+    its rows, so a cache hit passes every check a read makes, the store's content-version
+    check included, and is then discarded.
 
     The claim is the row count the store recorded, or `max_frame_rows` for an object
     stored without one, and the read refuses an object holding more rows than that
@@ -639,7 +645,7 @@ async def _read_held(
     rows = max_frame_rows if held.num_rows is None else held.num_rows
     with row_budget().claim(rows) as claim:
         frame, _trace = await claim.hold_through(held.read(max_rows=rows))
-    return _read_outcome(frame, ref=ref, attempts=0)
+        return _read_outcome(frame, ref=ref, attempts=0)
 
 
 def _seconds_left(deadline: CallDeadline | None) -> float | None:
@@ -845,10 +851,15 @@ async def _parse_and_register(
 
 
 def _read_outcome(
-    frame: Frame, *, ref: FrameRef, attempts: int, degraded_reason: DegradedReason | None = None
+    frame: Frame,
+    *,
+    ref: FrameRef,
+    attempts: int,
+    degraded_reason: DegradedReason | None = None,
 ) -> MaterialisationOutcome:
     """The outcome of a call that read or parsed `frame`, registered unless
-    `degraded_reason` says otherwise, carrying what the frame itself shows."""
+    `degraded_reason` says otherwise, carrying what the frame itself shows. Every
+    caller holds the claim on `frame`'s rows while this runs."""
     role_keys, stat_var_count = observed_shape(frame)
     return MaterialisationOutcome(
         status="registered" if degraded_reason is None else "degraded",
