@@ -22,10 +22,12 @@ that end with no `aggregation`, so a chart sums no values the facts do not say a
 
 The `/mcp` parent keeps no chart state, so any instance can serve a revise. A revise reads
 the stored component through `describe_component` and works from its stored intent. It
-keeps the stored compare and title unless the call names others, and works out again
-every window and member list the call does not restate, as a create does: a window the
-recipe derives, and every value of the compare, or past the cap the largest at the
-comparison period. A caller who wants to keep a window or a `show` sends it again.
+keeps the stored compare and title unless the call names others. A revise that names a
+compare, window, show, recipe or frame works out again every window and member list it
+does not restate, as a create does: a window the recipe derives, and every value of the
+compare, or past the cap the largest at the comparison period. A caller who wants to
+keep a window or a `show` then sends it again. A revise that names none of them, such
+as a new title alone, reads no frame and keeps the stored select and window.
 
 - On the same frame and type, `write_component` gets a merge patch holding only the
   members that came out different (`select` diffed key by key; `_REVISED`). A stored
@@ -122,6 +124,9 @@ LATEST = {"anchor": "latest", "offset": 0}
 # The members of a stored intent a revise works out again, beside `select`. Any other
 # member, such as a `scale` another writer set, is left as stored.
 _REVISED = ("title", "window", "order", "change")
+# The arguments a chart's window and members depend on: a revise naming any of them
+# works them out again, and one naming none keeps the stored ones.
+_DRAWN_FROM = frozenset({"compare", "window", "show", "recipe", "frame_ref"})
 # The input schema of the `chart` tool and of a `chart` step.
 CHART_SCHEMA = plain_schema(ChartArgs)
 
@@ -686,7 +691,8 @@ async def _members(
 ) -> tuple[list[str], str]:
     """The values of `compare` to draw, and a note on how they were chosen: with no
     `show`, every value, or past the cap the largest by `rank` (`_comparison`), which
-    the note names. Under the cap no `rank` is called and the note is empty."""
+    the note names. Under the cap no `rank` is called, and the note names only a ranked
+    bar's period other than the latest."""
     dim = view.dimensions[compare]
     cap = _cap(view, recipe=recipe)
     if isinstance(show, list):
@@ -719,7 +725,11 @@ async def _members(
             {"argument": "show"},
         )
     if rank is None or not _over_cap(view, compare, recipe=recipe):
-        return dim.values, ""
+        # A ranked bar is drawn at the period it was compared at; one other than the
+        # latest is named.
+        placed = rank is not None and rank.get("window_end") not in (None, LATEST)
+        note = f"Drew all {len(dim.values)} {compare} at {_period_text(rank)}." if placed else ""
+        return dim.values, note
     values = await _largest(view, compare, cap=cap, rank=rank, run=run)
     return values, (
         f"Drew the {cap} largest of {dim.total_count} {compare} at {_period_text(rank)}."
@@ -883,19 +893,24 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
         return dataclasses.replace(
             created, content=[TextContent(type="text", text=lead), *created.content]
         )
-    view = await frame_view(frame, run.executor, argument="frame_ref")
-    intent, _, note = await _drawn(
-        view,
-        recipe=recipe,
-        compare=compare,
-        window=arguments.get("window"),
-        show=arguments.get("show"),
-        title=title,
-        run=run,
-    )
-    patch = {key: intent.get(key) for key in _REVISED if intent.get(key) != stored.get(key)}
-    if changed := select_patch(stored.get("select") or {}, intent["select"]):
-        patch["select"] = changed
+    note = ""
+    if _DRAWN_FROM.isdisjoint(arguments):
+        # Nothing the window and members depend on is named, so they stay as stored.
+        patch = {"title": title} if title != stored.get("title") else {}
+    else:
+        view = await frame_view(frame, run.executor, argument="frame_ref")
+        intent, _, note = await _drawn(
+            view,
+            recipe=recipe,
+            compare=compare,
+            window=arguments.get("window"),
+            show=arguments.get("show"),
+            title=title,
+            run=run,
+        )
+        patch = {key: intent.get(key) for key in _REVISED if intent.get(key) != stored.get(key)}
+        if changed := select_patch(stored.get("select") or {}, intent["select"]):
+            patch["select"] = changed
     if not patch:
         # The stored chart read as a write answers: its table under the projection a write
         # asks for, and its payload, view layout and bound values, so a view draws it and

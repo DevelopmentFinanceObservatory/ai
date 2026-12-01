@@ -83,9 +83,9 @@ The server lists only skills marked for every conversation, so the catalogue sta
 
 ## Limits and refusals
 
-A frame holds at most 250,000 rows. `get_data` returns `over_ceiling` for a larger retrieval, and the analysis tools return `frame_too_large` for a larger input frame. Both refusals ask the model to narrow the request and retry.
+A frame holds at most 250,000 rows. `get_data` returns `over_ceiling` for a larger retrieval, and `run_steps` returns `frame_too_large` for a larger input frame. Both refusals ask the model to narrow the request and retry.
 
-A refusal arrives as a tool result marked as an error. Its text explains the problem and what to do. Structured content carries a `code`, a `retry_mode` and a `fix`. A Studio session asked for French inflation from 2015 to 2024, although the series ended in 2022. The `growth` call returned:
+A refusal arrives as a tool result marked as an error. Its text explains the problem and what to do. Structured content carries a `code`, a `retry_mode` and a `fix`. A Studio session asked for French inflation from 2015 to 2024, although the series ended in 2022. The `growth` step of `run_steps` returned:
 
 ```text
 growth_gap_year: {'window_start': '2015', 'window_end': '2024', 'entity_count': 1, 'missing_start': 0, 'missing_end': 1, 'suggested_window': ['2015', '2022'], 'suggested_window_entities': 1}

@@ -413,7 +413,7 @@ def _ranking_refused() -> ToolResult:
 
 async def test_a_ranked_bar_under_its_cap_draws_every_value_at_the_compared_period() -> None:
     """Four donors fit a ranked bar, so it draws all four, calls no `rank`, which could
-    only refuse a chart that draws, and writes no note, at the period the facts' rank
+    only refuse a chart that draws, and claims no largest, at the period the facts' rank
     states, 2022."""
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])],
@@ -433,8 +433,31 @@ async def test_a_ranked_bar_under_its_cap_draws_every_value_at_the_compared_peri
     [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
     assert write["intent"]["select"] == {"financingProvider": _MEMBERS[:4]}
     assert write["intent"]["window"] == {"start": "2022", "end": "2022"}
-    assert "Drew" not in result.text
+    assert "largest" not in result.text
     assert result.expansion == ("write_component",)
+
+
+async def test_a_ranked_bar_under_its_cap_names_a_period_other_than_the_latest() -> None:
+    """Four providers over 2015-2024, complete through 2022: the bars are drawn at 2022,
+    which the answer names, since it is not the latest period."""
+    stated = {"verb": "rank", "arguments": {"rank_by": ["financingProvider"]}, "code": None}
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2024"])],
+        write_component=[_WROTE],
+    )
+
+    async def facts_of(frame: Mapping[str, str]) -> MoveFacts | None:
+        return MoveFacts.model_validate(
+            {"version": 2, "calls": [stated], "periods": {"complete_through": "2022"}}
+        )
+
+    result = await run_chart(
+        {"frame_ref": DEU, "recipe": "ranked_bar"}, executor, facts_of=facts_of
+    )
+
+    assert result.ok, result.refusal
+    assert executor.tools() == ["describe_frame", "write_component"]
+    assert "Drew all 4 financingProvider at 2022." in result.text
 
 
 @pytest.mark.parametrize(
@@ -649,12 +672,7 @@ async def test_a_title_revise_in_a_fresh_process_reads_the_stored_chart_and_patc
     )
 
     assert result.ok, result.text
-    # A revise works out the window and members again, so it reads the frame.
-    assert [tool for tool, _ in replay.calls] == [
-        "describe_component",
-        "describe_frame",
-        "write_component",
-    ]
+    assert [tool for tool, _ in replay.calls] == ["describe_component", "write_component"]
     assert replay.sent("write_component") == [
         {
             "intent": {"title": "German ODA to Kenya"},
@@ -949,16 +967,21 @@ async def test_a_window_revise_derives_members_again_unless_show_is_restated(
 async def test_a_ranked_bar_revise_keeps_its_window_only_when_restated(
     sent: dict[str, Any] | None, patched: dict[str, Any]
 ) -> None:
-    """A ranked bar the caller drew over 2018-2020 is retitled. The revise works out
-    its window again, the bar's own latest period, unless the call sends the window
-    again."""
+    """A ranked bar the caller drew over 2018-2020 is retitled, its recipe restated. The
+    revise works out its window again, the bar's own latest period, unless the call
+    sends the window again."""
     stored = {**_RANKED_BAR, "select": {"financingProvider": _MEMBERS[:4]}, "window": _YEARS}
     executor = _Answers(
         describe_component=[_described("cmp_1", stored)],
         describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2022"])],
         write_component=[_written("cmp_1", "cmw_1")],
     )
-    arguments: dict[str, Any] = {"component_id": "cmp_1", "write_token": "cmw_1", "title": "x"}
+    arguments: dict[str, Any] = {
+        "component_id": "cmp_1",
+        "write_token": "cmw_1",
+        "title": "x",
+        "recipe": "ranked_bar",
+    }
     if sent is not None:
         arguments["window"] = sent
 
@@ -967,6 +990,58 @@ async def test_a_ranked_bar_revise_keeps_its_window_only_when_restated(
     assert result.ok, result.refusal
     [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
     assert write["intent"] == {"title": "x", **patched}
+
+
+async def test_a_title_revise_keeps_a_headlines_value_and_reads_no_frame() -> None:
+    """A revise works out again only what depends on what it changes: a new title
+    keeps the stored select and window, so a headline on Kenya stays on Kenya, with no
+    `describe_frame` or `rank` that could refuse."""
+    stored = {
+        "type": "stat_card",
+        "frame_ref": DEU,
+        "select": {"financingProvider": "country/KEN"},
+        "window": _YEARS,
+        "title": "Kenya",
+    }
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+
+    result = await run_chart(
+        {"component_id": "cmp_1", "write_token": "cmw_1", "title": "Kenya's ODA"}, executor
+    )
+
+    assert result.ok, result.refusal
+    assert executor.tools() == ["describe_component", "write_component"]
+    [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
+    assert write["intent"] == {"title": "Kenya's ODA"}
+
+
+async def test_a_window_revise_sends_the_whole_new_window() -> None:
+    """A window {2015, 2020} revised with {end: 2022} draws from the frame's first
+    period, as a create with that window would: the patch carries the new window whole,
+    which the platform puts in place of the stored one."""
+    stored = {**_TREND, "window": {"start": "2015", "end": "2020"}}
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        describe_frame=[_view(_MEMBERS[:5], coverage=["2010", "2022"])],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+
+    result = await run_chart(
+        {
+            "component_id": "cmp_1",
+            "write_token": "cmw_1",
+            "window": {"end": "2022"},
+            "show": _MEMBERS[:5],
+        },
+        executor,
+    )
+
+    assert result.ok, result.refusal
+    [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
+    assert write["intent"] == {"window": {"end": "2022"}}
 
 
 async def test_a_headline_revise_of_show_alone_keeps_its_compare() -> None:

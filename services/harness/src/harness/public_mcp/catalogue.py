@@ -385,7 +385,7 @@ class ChartArgs(BaseModel):
     )
     component_id: str | None = Field(
         default=None,
-        description="Revise this component; a window or show you do not resend is worked out again.",
+        description="Revise this component; changing compare, recipe or frame_ref redraws window and show unless resent.",
     )
     write_token: str | None = Field(
         default=None, description="The token the create returned; required with component_id."

@@ -107,7 +107,7 @@ On a frame with no place named, add `"place_level": "Country"` to `total_by`.
 
 `chart` draws a frame from a recipe. {{recipes}} The server binds every dimension except `compare`. With no `show` it draws the largest at the latest period and says how many of how many. `window` takes `{start, end}`.
 
-To edit, send `component_id`, `write_token` and the fields that change; an edit of title, window, compare or members patches the same component. An edit works out `window` and `show` again unless it sends them, so send them again to keep them. A new `frame_ref` or a recipe of another type draws a new component from the stored one with the changes applied, and the reply gives a new `component_id` and `write_token`; later edits use those.
+To edit, send `component_id`, `write_token` and the fields that change; an edit of title, window, compare or members patches the same component. An edit that sends `compare`, `window`, `show`, `recipe` or `frame_ref` works out `window` and `show` again unless it sends them, so send them again to keep them; an edit of the title alone keeps both. A new `frame_ref` or a recipe of another type draws a new component from the stored one with the changes applied, and the reply gives a new `component_id` and `write_token`; later edits use those.
 
 ## describe
 

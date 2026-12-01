@@ -122,7 +122,7 @@ A stored recipe replays only at `schema_version` 2. Live refresh of a card on an
 1. dfo-apis' `normalise-recipes` sweep rewrites every stored recipe to version 2, and its reference gate job passes.
 1. This release deploys straight after, and its recipe gate passes on that job ("Live references apis cannot refresh").
 
-Between steps 2 and 3 the ai image still serving replays version 1 alone. It refuses the refresh of every migrated recipe as 422 `recipe_invalid`, and each card keeps its last chart until this release serves. A rollback of ai to an image from before this release, once the sweep has run, does the same: cards stay stale until ai rolls forward again, and the roll forward runs the recipe gate again. The recipe gate refuses such a rollback unless the deploy names `recipe_gate_override`. dfo-apis' `deploy/README.md` holds its side of the order.
+Between steps 2 and 3 the ai image still serving replays version 1 alone. It refuses the refresh of every migrated recipe as 422 `recipe_invalid`, and each card keeps its last chart until this release serves. Once the sweep has run, a rollback of ai to an image from before this release, by moving traffic or by a redeploy, does the same: no gate stops it, and each migrated card stays stale, its refresh refused as 422 `recipe_invalid`, until ai rolls forward, and the roll forward runs the recipe gate again. A traffic move runs no `build-deploy.yml`, and a deploy of a revert or of an older commit runs that commit's recipe gate. The recipe gate's refusal of a level 1 image therefore covers only a deploy from a commit that carries this script, unless it names `recipe_gate_override`. dfo-apis' `deploy/README.md` holds its side of the order.
 
 ## Live references apis cannot refresh
 
@@ -447,7 +447,7 @@ Each later verb is an execution of the same job with its own arguments, for exam
 
 ### Rollback
 
-The only supported rollback target is the release before this one. It reads conversations from the harness tables only, and reads neither ADK's tables nor `adk_ledger_imports`, so it serves with the archive in place. Its startup logs `0005_rename_adk_tables.sql` as applied by a later release and carries on. Moving traffic back to it needs no step here.
+The only supported rollback target is the release before this one. It reads conversations from the harness tables only, and reads neither ADK's tables nor `adk_ledger_imports`, so it serves with the archive in place. Its startup logs `0005_rename_adk_tables.sql` as applied by a later release and carries on. Moving traffic back to it needs no step here. Once dfo-apis' recipe sweep has run, that release replays no migrated recipe: no gate stops the rollback, and each migrated card stays stale, its refresh refused as 422 `recipe_invalid`, until ai rolls forward ("Recipe schema version" above names the order).
 
 An image refuses to start with `MigrationChecksumError` when an applied file's bytes changed, which no release does, or when the database recorded a migration file the image lacks whose name sorts at or below the image's own newest file. This image also refuses with `DFA05` beside ADK's live tables (above). The image that added the conversation tables holds 0001 and 0002, the release before this one 0001 to 0004, and this image 0001 to 0005, and the checks that run before `0003_turns.sql` and `0005_rename_adk_tables.sql` (`harness.db.cutover_gates`) add no file. So every rollback starts:
 
