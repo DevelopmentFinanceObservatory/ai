@@ -63,6 +63,8 @@ class OpResult:
         frame_ref: The `{spec_id, content_version}` pair of the frame the op produced,
             `None` for an op that produced none or refused.
         meta: The `_meta` the child's result carried, such as its frame's moves.
+        structured_content: The `structuredContent` a success carried, such as an MCP
+            App view's layout; a refusal's is its `refusal`.
         expansion: The child tools the op ran, in the order it ran them.
     """
 
@@ -71,6 +73,7 @@ class OpResult:
     refusal: Mapping[str, Any] | None = None
     frame_ref: Mapping[str, str] | None = None
     meta: Mapping[str, Any] | None = None
+    structured_content: Mapping[str, Any] | None = None
     expansion: tuple[str, ...] = ()
 
     @property
@@ -188,6 +191,7 @@ def op_result(op: str, result: ToolResult) -> OpResult:
         content=result.content,
         frame_ref=_frame_of(result),
         meta=result.meta,
+        structured_content=result.structured_content,
         expansion=(op,),
     )
 

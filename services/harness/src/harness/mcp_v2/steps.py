@@ -3,9 +3,10 @@
 A plan is a list of at most `MAX_STEPS` steps, each `{id, op, args}`, and an optional
 `return`, the ids of the steps whose whole digest the answer carries (the last step by
 default). A step reads a frame through a frame argument (`FRAME_ARGUMENTS`): either an
-earlier step's id or the `{spec_id, content_version}` pair a result returned. A frame
-argument may also sit beside `op` as the step's `frame_ref`, which moves into `args`
-when `args` names none.
+earlier step's id or the `{spec_id, content_version}` pair a result returned; a
+`chart` step's `show` may instead list the values to draw. A frame argument may also
+sit beside `op` as the step's `frame_ref`, which moves into `args` when `args` names
+none.
 
 `validate_plan` checks every step before any runs and reports every problem at once,
 each with its path: ids, ops, references and frames, and each step's `args` against its
@@ -85,8 +86,17 @@ CONCURRENCY = 2
 DEFAULT_DEADLINE_S = EXTERNAL_CALL_LIMIT_S - EXTERNAL_CALL_MARGIN_S
 # The `_meta` key listing every step's account.
 STEPS_META_KEY = "dfo/steps"
-# The arguments that name a frame, in any op.
-FRAME_ARGUMENTS = ("frame_ref", "right_frame_ref", "denominator_frame_ref", "whole_frame_ref")
+# The arguments that name a frame, in any op. `chart`'s `show` names one too, the
+# ranked result whose members it draws, or lists the values to draw (`_VALUES_OR_FRAME`).
+FRAME_ARGUMENTS = (
+    "frame_ref",
+    "right_frame_ref",
+    "denominator_frame_ref",
+    "whole_frame_ref",
+    "show",
+)
+# The frame arguments a list of values may stand in for, which passes as it is.
+_VALUES_OR_FRAME = frozenset({"show"})
 
 _STEP_ID = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
 _SPEC_ID = re.compile(r"^(?:spec|ops)_[0-9a-f]{32}$")
@@ -104,6 +114,10 @@ _SCHEMAS_SHOWN = 2
 
 type StepState = Literal["ok", "refused", "skipped", "not_run"]
 _STATES: tuple[StepState, ...] = ("ok", "refused", "skipped", "not_run")
+
+# The move facts over the frame a pair names, `None` when unknown. The macros and
+# `chart` both read them through `harness.mcp_v2.macros.stated_facts`.
+type FactsOf = Callable[[Mapping[str, str]], Awaitable[MoveFacts | None]]
 
 # The move facts each step of the plan running now stated over the frame it produced,
 # by that frame's pair (`step_facts`), `None` outside a plan.
@@ -246,7 +260,7 @@ def _checked_step(
     later = all_ids - earlier - {step_id}
     checked = dict(args)
     for key in FRAME_ARGUMENTS:
-        if key not in args:
+        if key not in args or (key in _VALUES_OR_FRAME and isinstance(args[key], list)):
             continue
         # The schema reads a placeholder pair, so a frame argument's problem is told once.
         checked[key] = dict(_PLACEHOLDER)
@@ -584,12 +598,17 @@ def _code_of(result: StepResult) -> str:
 
 
 def _summary(result: StepResult) -> dict[str, Any]:
-    """A step that did not end `ok`, for the envelope."""
+    """A step that did not end `ok`, for the envelope, with the `path` a macro's
+    refusal names inside its expansion."""
     out: dict[str, Any] = {"id": result.id, "op": result.op, "state": result.state}
     refusal = result.result.refusal if result.result is not None else None
     if refusal:
         out.update(
-            {k: refusal[k] for k in ("code", "retry_mode", "fix") if refusal.get(k) is not None}
+            {
+                k: refusal[k]
+                for k in ("code", "retry_mode", "path", "fix")
+                if refusal.get(k) is not None
+            }
         )
     if result.reason:
         out["reason"] = result.reason

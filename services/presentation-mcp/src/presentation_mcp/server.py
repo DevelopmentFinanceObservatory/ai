@@ -143,9 +143,11 @@ def _transport_caller() -> Caller:
 # caches resources by URI fetches a changed page or CSP. The CSP admits
 # jsDelivr, the font hosts, and the origin `settings.presentation_public_url`
 # names, where the view's iframe loads the theme stylesheet from.
-# write_component and describe_component open it.
+# write_component and describe_component open it, declaring it in their listing's
+# `_meta` (`APP_META`), and so does the harness's `/mcp/v2/` `chart`, which writes
+# through write_component.
 _RENDERER_URI = renderer_uri(settings.presentation_public_url)
-_APP_META = {"ui": app_config_to_meta_dict(AppConfig(resource_uri=_RENDERER_URI))}
+APP_META = {"ui": app_config_to_meta_dict(AppConfig(resource_uri=_RENDERER_URI))}
 
 # `write_component` creates a component or appends a revision to one, and
 # earlier revisions stay readable, so the write is additive. A second call
@@ -716,7 +718,7 @@ def _register_tools(
             write_component,
             title="Create or revise a chart, table or card",
             annotations=_WRITE_ANNOTATIONS,
-            meta=_APP_META,
+            meta=APP_META,
         )
         write_tool.parameters = declared_schema(
             write_schema, description=write_tool.description or ""
@@ -741,7 +743,7 @@ def _register_tools(
             describe_component,
             title="Describe a saved component",
             annotations=READ_ONLY_CATALOGUE,
-            meta=_APP_META,
+            meta=APP_META,
         )
         describe_tool.parameters = declared_schema(
             describe_schema, description=describe_tool.description or ""

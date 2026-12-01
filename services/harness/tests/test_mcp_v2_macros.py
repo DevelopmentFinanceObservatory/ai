@@ -452,6 +452,10 @@ async def test_a_refused_macro_step_keeps_its_expansion_path_in_the_plan(
         "g change_over refused (growth_gap_year) at steps[1]: change_over.expansion[0](growth)"
         in text
     )
+    envelope = json.loads(text.rsplit("\n\n", 1)[-1])
+    assert [(s["id"], s.get("path")) for s in envelope["steps"]] == [
+        ("g", "change_over.expansion[0](growth)")
+    ]
 
 
 # ----------------------------------------------------------------------------

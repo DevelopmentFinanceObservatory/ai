@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -60,7 +60,7 @@ from pydantic import BaseModel, ValidationError
 from harness.mcp_v2.catalogue import ChangeOver, ShareOfTotal, TopN, TotalBy
 from harness.mcp_v2.ops import OpExecutor, OpHandler, OpResult, refused_op
 from harness.mcp_v2.roles import ROLE_WORDS
-from harness.mcp_v2.steps import step_facts
+from harness.mcp_v2.steps import FactsOf, step_facts
 
 logger = logging.getLogger(__name__)
 
@@ -73,9 +73,6 @@ TIME_PERIOD = "time_period"
 
 # dfo-apis' snapshot of one frame version, whose manifest states the move facts.
 SNAPSHOT_ROUTE = "/api/datasets/{id}/{content_version}"
-
-# The move facts over the frame a pair names, `None` when unknown.
-type FactsOf = Callable[[Mapping[str, str]], Awaitable[MoveFacts | None]]
 
 
 async def stated_facts(frame: Mapping[str, str]) -> MoveFacts | None:

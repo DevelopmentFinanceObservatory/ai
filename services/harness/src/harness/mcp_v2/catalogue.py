@@ -28,15 +28,16 @@ from pydantic import BaseModel, ConfigDict, Field
 VERBS = ("filter", "aggregate", "rank", "share_of", "growth", "compare", "join")
 MACROS = ("top_n", "share_of_total", "change_over", "total_by")
 CHART = "chart"
+DESCRIBE = "describe"
 
 # The op enum of `run_steps`. `get_data` is a tool of its own: a plan reads frames it
 # returned and never mints one.
 OPS = (*VERBS, *MACROS, CHART)
 
-# The tools S2 lists besides `run_steps` and `chart`, which mount as the children serve
-# them.
-PASSTHROUGH_TOOLS = ("search", "get_data", "describe", "get_skill", "export_data")
-TOOL_ORDER = ("search", "get_data", "run_steps", CHART, "describe", "get_skill", "export_data")
+# The tools S2 lists besides `run_steps`, `chart` and `describe`, which mount as the
+# children serve them.
+PASSTHROUGH_TOOLS = ("search", "get_data", "get_skill", "export_data")
+TOOL_ORDER = ("search", "get_data", "run_steps", CHART, DESCRIBE, "get_skill", "export_data")
 
 # The argument every analysis tool takes that a plan states once, beside its steps.
 HIDDEN_ARGUMENT = "goal"
@@ -311,11 +312,11 @@ class ChartArgs(BaseModel):
         default=None,
         description="The dimension drawn as series or bars; the server binds every other one.",
     )
-    show: list[str] | str | None = Field(
+    show: list[str] | Frame | None = Field(
         default=None,
         description=(
-            "Values of compare to draw, or a ranked result or step id whose members to "
-            "draw; omitted, the largest at the latest period."
+            "Values of compare to draw, or a ranked frame, as frame_ref takes it, whose "
+            "members to draw; omitted, the largest at the latest period."
         ),
     )
     window: ChartWindow | None = None
@@ -413,6 +414,44 @@ INSTRUCTIONS = (
     "names its code, every problem with its path, and the call that fixes it."
 )
 
+# The most graph ids one `describe` call takes.
+MAX_DESCRIBE_IDS = 8
+
+DESCRIBE_DESCRIPTION = (
+    "Explain any DFO reference: a graph id (country/KEN), a frame or ops_ result "
+    "(dimensions, values, periods), a component id, a dataset ref, 'sources' for what DFO "
+    "holds, 'skill:<id>' for a skill, or 'op:<name>' for an operation's full input schema."
+)
+DESCRIBE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["ref"],
+    "properties": {
+        "ref": {
+            "description": f"One reference, or up to {MAX_DESCRIBE_IDS} graph ids.",
+            "anyOf": [
+                {"type": "string", "minLength": 1},
+                {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "minItems": 1,
+                    "maxItems": MAX_DESCRIBE_IDS,
+                },
+            ],
+        },
+        "dimension": {
+            "type": "string",
+            "description": "For a frame: list this dimension's values.",
+        },
+        "query": {"type": "string", "description": "For a frame: filter dimension values by text."},
+        "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "For a component: an earlier revision.",
+        },
+    },
+}
+
 _READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}
 _PASSTHROUGH_DESCRIPTION_WORDS = 30
 
@@ -505,8 +544,8 @@ class Catalogue:
 
     def tools_list(self) -> list[dict[str, Any]]:
         """The seven S2 tools as `tools/list` carries them: the mounted tools with
-        trimmed schemas and one-sentence descriptions, `run_steps` and `chart` as
-        declared here."""
+        trimmed schemas and one-sentence descriptions, `run_steps`, `chart` and
+        `describe` as declared here."""
         listed: dict[str, dict[str, Any]] = {
             name: _listed(tool) for name, tool in self.tools.items()
         }
@@ -523,6 +562,13 @@ class Catalogue:
             "description": CHART_DESCRIPTION,
             "inputSchema": self.schemas[CHART],
             "annotations": {**_READ_ONLY, "readOnlyHint": False},
+        }
+        listed[DESCRIBE] = {
+            "name": DESCRIBE,
+            "title": "Describe a reference",
+            "description": DESCRIBE_DESCRIPTION,
+            "inputSchema": DESCRIBE_SCHEMA,
+            "annotations": dict(_READ_ONLY),
         }
         return [listed[name] for name in TOOL_ORDER]
 
