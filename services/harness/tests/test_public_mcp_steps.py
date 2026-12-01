@@ -93,7 +93,8 @@ class _Held:
                 )
             return OpResult(
                 op="filter",
-                content=[TextContent(type="text", text=f"{step} digest\nWarning: thin")],
+                content=[TextContent(type="text", text=f"{step} digest")],
+                structured_content={"warnings": [{"code": "reporters_summed"}]},
                 frame_ref=_frame_of(step),
                 expansion=("filter",),
             )
@@ -291,7 +292,7 @@ async def test_steps_run_in_dependency_order_two_at_a_time(catalogue: Catalogue)
     assert held.sent["c"]["frame_ref"] == OPS_PAIR
     text = _text(result)
     assert text.startswith("run_steps: 4 ok.\n- a filter ok: a digest · spec_id=ops_")
-    assert "Warning: thin" in text.splitlines()[1]
+    assert "warnings: reporters_summed" in text.splitlines()[1]
     assert "[d] filter:\nd digest" in text and "[a] filter:" not in text
     assert result.is_error is False
 

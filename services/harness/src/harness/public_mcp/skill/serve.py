@@ -85,6 +85,9 @@ GET_SKILL = "get_skill"
 # The warning a read logs when the Skills API's listing is unavailable, so the skill it
 # serves has no source-skill index.
 SOURCE_SKILLS_UNAVAILABLE = "dfo_skill_source_skills_unavailable"
+# The warning a listing logs when the Skills API advertises a skill with the id `dfo`,
+# which the parent's own skill hides from the listing.
+SOURCE_SKILL_SHADOWED = "dfo_skill_source_skill_shadowed"
 # How long a `skills/list` or `skills/get` caller may keep the `dfo` entry. The skill
 # changes only with a deploy.
 MAX_AGE_S = 300
@@ -124,6 +127,20 @@ class DfoSkill:
 def is_dfo_call(tool: str, arguments: Mapping[str, Any] | None) -> bool:
     """Whether a call of `tool` with `arguments` reads the `dfo` skill."""
     return tool == GET_SKILL and (arguments or {}).get("skill_id") == SKILL_ID
+
+
+def _without_source_dfo[T](listed: Sequence[T], *, uri_of: Callable[[T], str]) -> list[T]:
+    """`listed` without the entries of a Skills API skill whose id is `dfo`, which the
+    parent's own skill hides, so a listing names `skill://dfo/SKILL.md` once. Logs one
+    `SOURCE_SKILL_SHADOWED` warning when it drops any."""
+    kept = [
+        entry
+        for entry in listed
+        if (parsed := parse_skill_uri(uri_of(entry))) is None or parsed[0] != SKILL_ID
+    ]
+    if len(kept) < len(listed):
+        logger.warning(SOURCE_SKILL_SHADOWED, extra={JSON_FIELDS: {"skill_id": SKILL_ID}})
+    return kept
 
 
 # ----------------------------------------------------------------------------
@@ -388,7 +405,7 @@ class DfoSkillResources(Transform):
     @override
     async def list_resources(self, resources: Sequence[Resource]) -> Sequence[Resource]:
         return [
-            *resources,
+            *_without_source_dfo(resources, uri_of=lambda resource: str(resource.uri)),
             _resource(self._skill, SKILL_MAIN_FILE),
             _resource(self._skill, MANIFEST_PATH),
         ]
@@ -437,7 +454,8 @@ class DfoSkillsExtension(SkillsExtension):
             if not isinstance(listed, dict):
                 raise TypeError(f"{SKILLS_LIST_METHOD} answered {type(listed).__name__}")
             entry = skill_entry(await self._skill.skill())
-            return {**listed, "skills": [entry, *listed["skills"]]}
+            others = _without_source_dfo(listed["skills"], uri_of=lambda other: other["uri"])
+            return {**listed, "skills": [entry, *others]}
 
         return skills_list
 

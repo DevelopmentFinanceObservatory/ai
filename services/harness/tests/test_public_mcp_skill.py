@@ -10,6 +10,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+import httpx2
 import pytest
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
@@ -24,7 +25,12 @@ from harness.public_mcp.skill.generate import (
     fill,
     worked_plans,
 )
-from harness.public_mcp.skill.serve import SOURCE_SKILLS_UNAVAILABLE, DfoSkill, get_dfo_skill
+from harness.public_mcp.skill.serve import (
+    SOURCE_SKILL_SHADOWED,
+    SOURCE_SKILLS_UNAVAILABLE,
+    DfoSkill,
+    get_dfo_skill,
+)
 from harness.public_mcp.steps import validate_plan
 from harness.public_parent import public_tool
 from harness.server import create_app
@@ -32,14 +38,19 @@ from harness.settings import Settings
 from mcp import types as mt
 
 from .test_combined_mcp import (
+    _SKILL_CATALOGUE,
     _SKILL_MD,
+    _SKILL_REFERENCE,
+    _SKILL_REFERENCE_MD,
     TOKEN,
     _envelope,
     _extension_request,
+    _skill_entry,
     _skills_api,
     _skills_building,
     _skills_unmounted,
     _skills_upstream,
+    logging_configured,  # noqa: F401  # a fixture
 )
 from .test_public_mcp import COMBINED, _recorded_platform  # noqa: F401  # the autouse fixture
 
@@ -162,7 +173,52 @@ async def test_mcp_advertises_and_serves_the_skill_beside_the_skills_api_ones(
         "skill://dfo/_manifest",
     ]
     assert not loaded.is_error
-    assert other.content[0].text.startswith(_SKILL_MD)
+    assert other.content[0].text == (
+        f"{_SKILL_MD}\n"
+        'Files in this skill; read one with get_skill(skill_id="oda-concepts", path=…):\n'
+        f"- {_SKILL_REFERENCE} ({len(_SKILL_REFERENCE_MD.encode())} B)"
+    )
+
+
+async def test_a_skills_api_skill_named_dfo_is_listed_once_as_the_parents(
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    pg_database_url: str,
+    caplog: pytest.LogCaptureFixture,
+    logging_configured: None,  # noqa: F811  # the fixture
+) -> None:
+    def upstream(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/skills":
+            dfo = _skill_entry("dfo", attached=False, advertised=True)
+            dfo["frontmatter_text"] = dfo["frontmatter_text"].replace("oda-concepts", "dfo")
+            catalogue = [*_SKILL_CATALOGUE, dfo]
+            return httpx2.Response(
+                200,
+                json={"skills": catalogue, "warnings": []},
+                headers={"cache-control": "public, max-age=60"},
+            )
+        return _skills_api(request)
+
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
+
+    with (
+        caplog.at_level(logging.WARNING, logger="harness.public_mcp.skill.serve"),
+        _skills_upstream(upstream),
+    ):
+        async with running_lifespan(app):
+            transport = mounted_mcp_transport(app, COMBINED, token=TOKEN)
+            async with Client(transport, mode="2026-07-28") as client:
+                listed = await _extension_request(client, "skills/list")
+                resources = [str(r.uri) for r in await client.list_resources()]
+
+    uris = [entry["uri"] for entry in listed["skills"]]
+    assert uris.count(_DFO_SKILL_MD) == 1
+    assert uris[0] == _DFO_SKILL_MD
+    assert [uri for uri in resources if uri.startswith("skill://dfo/")] == [
+        _DFO_SKILL_MD,
+        "skill://dfo/_manifest",
+    ]
+    assert SOURCE_SKILL_SHADOWED in [r.getMessage() for r in caplog.records]
 
 
 async def test_every_read_of_the_skill_serves_the_same_text(

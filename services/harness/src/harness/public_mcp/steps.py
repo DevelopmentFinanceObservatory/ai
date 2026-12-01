@@ -668,13 +668,19 @@ def _step_line(index: int, result: StepResult, refusal: Mapping[str, Any] | None
 
 
 def _lead(outcome: OpResult) -> str:
-    """A finished step's line: its digest's first line, its frame, and its warnings."""
+    """A finished step's line: its digest's first line, its frame, and the codes of its structured warnings."""
     text = outcome.text
     parts = [text.strip().split("\n", 1)[0][:_LEAD_CHARS]]
     if outcome.frame_ref is not None:
         frame = outcome.frame_ref
         parts.append(f"spec_id={frame['spec_id']}, content_version={frame['content_version']}")
-    parts += [line.strip() for line in text.splitlines() if line.strip().startswith("Warning")]
+    codes = [
+        str(warning["code"])
+        for warning in (outcome.structured_content or {}).get("warnings") or ()
+        if isinstance(warning, Mapping) and "code" in warning
+    ]
+    if codes:
+        parts.append(f"warnings: {', '.join(codes)}")
     return " · ".join(part for part in parts if part)
 
 
