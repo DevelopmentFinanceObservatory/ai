@@ -86,6 +86,7 @@ from common.recipe import recipe_migration, replay_key, root_identity
 from common.telemetry import EventLevel, use_request_span
 from compiler.surface import McpSurface, ToolSurfaceUnavailableError
 from data_mcp.frame_materialisation import requests_kinds
+from data_mcp.get_data_tool import RootMint
 from data_mcp.tool_errors import ToolErrorCode
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
@@ -730,13 +731,15 @@ class LiveRefresh:
         deadline: CallDeadline,
         surface: str,
         populations: Sequence[Mapping[str, Any]] | None = None,
+        minted: Sequence[RootMint | None] = (),
     ) -> Replayed | Pending | Refused:
         """Replay `recipe` with this refresh's clients, for `surface` (`harness.recipe_replay.replay_recipe`).
 
         A dataset that moved between a root's mint and its fetch refuses
-        `upstream_version_changed`. The replay runs once more, and a second such
-        refusal is a wait. `populations` replaces the populations a rolling recipe
-        recorded (`harness.recipe_replay.replay_recipe`). A caller outside the
+        `upstream_version_changed`. The replay runs once more, minting every root,
+        and a second such refusal is a wait. `populations` replaces the populations
+        a rolling recipe recorded, and `minted` holds the roots the caller minted
+        for this replay (`harness.recipe_replay.replay_recipe`). A caller outside the
         route draws on neither its token bucket nor its in-flight cap.
 
         Raises:
@@ -744,7 +747,7 @@ class LiveRefresh:
             LiveApisError: An apis service call the replayer does not turn into an outcome.
             ToolSurfaceUnavailableError: An analysis tool call did not complete.
         """
-        for _ in range(2):
+        for given in (minted, ()):
             outcome = await self._replay_recipe(
                 recipe,
                 deadline=deadline,
@@ -753,6 +756,7 @@ class LiveRefresh:
                 apis=self._apis,
                 surface=surface,
                 populations=populations,
+                minted=given,
             )
             if not (
                 isinstance(outcome, Refused)

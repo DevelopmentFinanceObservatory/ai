@@ -39,6 +39,7 @@ from compiler.surface import (
 from data_mcp import client_holder, frame_materialisation
 from data_mcp.definition_store import canonicalize, spec_id_for
 from data_mcp.frame_materialisation import KIND_COLUMNS, frame_ref_for
+from data_mcp.get_data_tool import RootMint
 from data_mcp.manifest import SeriesStatisticsModel
 from data_mcp.series_statistics import series_statistics_table
 from executor.completion import ResultPublisher
@@ -1847,6 +1848,7 @@ async def _studio_session(
             deadline: CallDeadline,
             surface: str,
             populations: Sequence[Mapping[str, Any]],
+            minted: Sequence[RootMint | None],
         ) -> Replayed | Pending | ReplayRefused:
             replays.append(populations)
             if pending:
@@ -1860,6 +1862,7 @@ async def _studio_session(
                     apis=client,
                     surface=surface,
                     populations=populations,
+                    minted=minted,
                 )
 
         platform = _Platform(surface)
