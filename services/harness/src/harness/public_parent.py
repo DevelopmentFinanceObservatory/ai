@@ -328,12 +328,12 @@ def build_public_parent(
     for middleware in (
         _ExternalCallBudget(),
         _RequestLog(surface=surface),
-        _InFlightLimit(slots=limits.in_flight, costs=costs),
+        _InFlightLimit(slots=limits.in_flight, costs=costs, surface=surface),
         _ToolCallRateLimit(bucket=limits.bucket, costs=costs),
-        _CallLimit(limit_s=call_limit_s),
+        _CallLimit(limit_s=call_limit_s, surface=surface),
         next_line(parent),
         _ShapeResults(server=parent),
-        _RefuseRaisedErrors(server=parent, merged_names=merged_names),
+        _RefuseRaisedErrors(server=parent, merged_names=merged_names, surface=surface),
         _PublicArguments(),
         _RegisterBareSpecs(),
     ):
@@ -755,15 +755,14 @@ def _format_host(host: dict[str, Any]) -> str:
 
 def _surface_field(surface: str) -> str:
     """The ` surface=<name>` field a line of the parent `surface` ends with; empty for
-    `MCP_SURFACE`, whose lines keep the shape they had before a second parent shared
-    this logger, so a line without the field reads as `/mcp/`."""
+    `MCP_SURFACE`, so a line without the field reads as `/mcp/`."""
     return "" if surface == MCP_SURFACE else f" surface={surface}"
 
 
 def _span_name(surface: str, request: str) -> str:
     """The span name of `request`, such as `tools/call get_data`, on the parent
-    `surface`: `combined mcp <request>` on `/mcp/`, as before a second parent shared
-    the names, and `combined mcp <surface> <request>` on another."""
+    `surface`: `combined mcp <request>` on `/mcp/`, which dfo-analytics reads, and
+    `combined mcp <surface> <request>` on another."""
     prefix = "combined mcp" if surface == MCP_SURFACE else f"combined mcp {surface}"
     return f"{prefix} {request}"
 
@@ -841,9 +840,12 @@ class _InFlightLimit(Middleware):
     slot, since a queued call would spend its own time limit waiting.
     """
 
-    def __init__(self, *, slots: InFlightSlots, costs: Mapping[str, ToolCost]) -> None:
+    def __init__(
+        self, *, slots: InFlightSlots, costs: Mapping[str, ToolCost], surface: str
+    ) -> None:
         self._slots = slots
         self._costs = costs
+        self._surface = surface
 
     @override
     async def on_call_tool(
@@ -885,7 +887,10 @@ class _InFlightLimit(Middleware):
         call_next: CallNext[mt.ListResourcesRequest, Sequence[Resource]],
     ) -> Sequence[Resource]:
         if not self._slots.fits():
-            logger.warning("combined mcp: resources/list refused over the in-flight cap")
+            logger.warning(
+                "combined mcp: resources/list refused over the in-flight cap%s",
+                _surface_field(self._surface),
+            )
             raise self._slots.refused(retry="List the resources again")
         with self._slots.slot():
             return await call_next(context)
@@ -1000,8 +1005,9 @@ class _CallLimit(Middleware):
     a thread runs to its end, and its result is dropped.
     """
 
-    def __init__(self, *, limit_s: float) -> None:
+    def __init__(self, *, limit_s: float, surface: str) -> None:
         self._limit_s = limit_s
+        self._surface = surface
 
     @override
     async def on_call_tool(
@@ -1013,7 +1019,12 @@ class _CallLimit(Middleware):
         if not isinstance(result, _Stopped):
             return result
         name = context.message.name
-        logger.warning("combined mcp: tool %s stopped at the %gs call limit", name, self._limit_s)
+        logger.warning(
+            "combined mcp: tool %s stopped at the %gs call limit%s",
+            name,
+            self._limit_s,
+            _surface_field(self._surface),
+        )
         return _refusal(
             code="service_unavailable",
             retry_mode=RetryMode.RETRY_AFTER_DELAY,
@@ -1035,7 +1046,11 @@ class _CallLimit(Middleware):
         result = await self._within_limit(call_next(context))
         if not isinstance(result, _Stopped):
             return result
-        logger.warning("combined mcp: resource read stopped at the %gs call limit", self._limit_s)
+        logger.warning(
+            "combined mcp: resource read stopped at the %gs call limit%s",
+            self._limit_s,
+            _surface_field(self._surface),
+        )
         raise ResourceError(
             f"service_unavailable: reading this resource did not finish within the "
             f"{self._limit_s:g}s this server allows a request, so it was stopped. Read it "
@@ -1052,7 +1067,9 @@ class _CallLimit(Middleware):
         if not isinstance(result, _Stopped):
             return result
         logger.warning(
-            "combined mcp: resources/list stopped at the %gs limit", _SKILLS_READ_LIMIT_S
+            "combined mcp: resources/list stopped at the %gs limit%s",
+            _SKILLS_READ_LIMIT_S,
+            _surface_field(self._surface),
         )
         raise MCPError(
             code=INTERNAL_ERROR,
@@ -1319,10 +1336,15 @@ class _RefuseRaisedErrors(Middleware):
     """
 
     def __init__(
-        self, *, server: FastMCP, merged_names: Mapping[str, tuple[str, str | None]]
+        self,
+        *,
+        server: FastMCP,
+        merged_names: Mapping[str, tuple[str, str | None]],
+        surface: str,
     ) -> None:
         self._server = server
         self._merged_names = merged_names
+        self._surface = surface
 
     @override
     async def on_call_tool(
@@ -1365,7 +1387,9 @@ class _RefuseRaisedErrors(Middleware):
                 },
             )
         except Exception:
-            log_unexpected_error(logger, f"combined mcp: tool {name}")
+            log_unexpected_error(
+                logger, f"combined mcp: tool {name}{_surface_field(self._surface)}"
+            )
             return _refusal(
                 code="internal_error",
                 retry_mode=RetryMode.DO_NOT_RETRY,
@@ -1384,7 +1408,9 @@ class _RefuseRaisedErrors(Middleware):
         except Exception as exc:
             if isinstance(exc, FastMCPError) and exc.__cause__ is None:
                 raise
-            log_unexpected_error(logger, "combined mcp: resource read")
+            log_unexpected_error(
+                logger, f"combined mcp: resource read{_surface_field(self._surface)}"
+            )
             raise ResourceError(
                 "internal_error: " + internal_error_message(subject="Reading this resource")
             ) from None

@@ -1,4 +1,4 @@
-"""The two public parents: `/mcp/` as before, `/mcp/v2/` beside it, one set of limits.
+"""The two public parents: `/mcp/` and `/mcp/v2/` beside it, one set of limits.
 
 Every test runs presentation-mcp against the recorded release, in place of apis, so
 the public list holds `write_component` at its deployed size.
