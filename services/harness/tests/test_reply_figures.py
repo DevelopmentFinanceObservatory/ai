@@ -7,14 +7,15 @@ from typing import Any
 
 import pytest
 from common.breakdown_labels import CellLabels
-from harness.chart_binding import TopMembers
+from dfo_frame_grammar import Frame
+from harness.chart_binding import FrameColumns, TopMembers
 from harness.reply_figures import (
     DrawnSeries,
     card_result,
     drawn_series,
+    frame_with_coordinates,
     labelled,
     unplaced_names,
-    with_coordinates,
 )
 
 from . import drawn_cards
@@ -420,12 +421,17 @@ def test_a_direction_count_covers_all_24_series_of_a_card() -> None:
     }
 
 
-def _frame_rows(series: dict[str, dict[str, float]]) -> list[dict[str, Any]]:
-    return [
+def _frame_rows(series: dict[str, dict[str, float]]) -> FrameColumns:
+    rows = [
         {**drawn_cards.coordinates(code), "time_period": period, "value": value}
         for code, points in series.items()
         for period, value in points.items()
     ]
+    return FrameColumns(Frame.build(role_keys=["observationAbout"], rows=rows))
+
+
+def _placed(series: list[DrawnSeries], frame: FrameColumns) -> list[DrawnSeries]:
+    return frame_with_coordinates(series, frame, columns=frame.columns)
 
 
 def test_a_series_past_the_summarys_twelfth_is_named_by_its_code_through_the_frames_rows() -> None:
@@ -437,7 +443,7 @@ def test_a_series_past_the_summarys_twelfth_is_named_by_its_code_through_the_fra
     asked = ["country/P19", "country/ZZZ"]
 
     unplaced = card_result(series, state_values_for=asked)
-    placed = card_result(with_coordinates(series, _frame_rows(WIDE)), state_values_for=asked)
+    placed = card_result(_placed(series, _frame_rows(WIDE)), state_values_for=asked)
 
     assert unplaced_names(series, asked) == asked
     assert unplaced["not_matched"] == asked and "not_in_card" not in unplaced
@@ -452,7 +458,7 @@ def test_a_drawn_series_two_frame_series_could_be_keeps_no_coordinates() -> None
     reply = drawn_cards.write_reply(drawn_cards.chart("bar_chart", tied), drawn_cards.stored(tied))
     series = drawn_series(reply["payload"]["component"], reply["fact_summary"])
 
-    placed = with_coordinates(series, _frame_rows(tied))
+    placed = _placed(series, _frame_rows(tied))
     result = card_result(placed, state_values_for=["country/P13", "country/P20"])
 
     assert [one.label for one in placed if one.coordinates is None] == ["P12", "P13"]

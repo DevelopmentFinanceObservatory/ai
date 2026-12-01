@@ -3,17 +3,20 @@ derived frame ends as.
 
 The store is `InMemoryMaterialisationStore`, filled with the frames and traces
 analysis-mcp's in-process verbs stored (`stored_verbs`). apis is `FakeApis` behind
-`httpx2.MockTransport`: the recipe and versions routes, answering as apis'
-publish door does.
+`httpx2.MockTransport`: the recipe, versions and publish routes,
+answering as apis' doors do.
 """
 
 from __future__ import annotations
 
 import asyncio
 import copy
+import gzip
 import json
+from collections import Counter
 from collections.abc import AsyncIterator, Iterable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -28,9 +31,25 @@ from common.materialisation import (
     set_store,
 )
 from common.recipe import build_recipe
+from common.refusal import RetryMode
 from data_mcp.frame_materialisation import frame_ref_for
 from harness import recipe_backfill
-from harness.recipe_backfill import FRAMES_IN_FLIGHT, BackfillReport, Reason, run_backfill
+from harness.recipe_backfill import (
+    FRAMES_IN_FLIGHT,
+    BackfillReport,
+    Disposition,
+    Published,
+    PublishOutcome,
+    PublishReport,
+    Reason,
+    ReferencesInvalidError,
+    read_references,
+    run_backfill,
+    run_publish_missing,
+)
+from presentation_mcp.client import PlatformAssembler
+from presentation_mcp.platform_contract import Refusal
+from presentation_mcp.settings import Settings as PresentationSettings
 
 from .stored_verbs import aggregate, growth
 
@@ -99,37 +118,58 @@ class FakeApis:
         parts = request.url.path.removeprefix("/api/datasets/").split("/")
         # The versions route is open to every caller and answers in one page here.
         if parts[-1] == "versions":
-            return httpx2.Response(
-                200,
-                json={
-                    "schema_version": 1,
-                    "spec_id": parts[0],
-                    "versions": [
-                        _listed(version, stamp=self.enrichment_stamp)
-                        for version in self.versions.get(parts[0], [])
-                    ],
-                    "next_cursor": None,
-                    "complete": True,
-                    **(
-                        {}
-                        if self.enrichment_stamp is None
-                        else {"enrichment_stamp": self.enrichment_stamp}
-                    ),
-                },
-            )
+            return self._versions(parts[0])
         if request.headers.get(PRINCIPAL_HEADER) != PRINCIPAL:
             return problem(403, "publish_not_permitted")
+        if parts == ["frames", "publish"]:
+            return self._publish(json.loads(gzip.decompress(request.content)))
         _, spec_id, content_version, _ = parts
+        return self._recipe(request, (spec_id, content_version))
+
+    def _overridden(self, spec_id: str) -> httpx2.Response | None:
+        """The answer `answers` sets for `spec_id`, raising one that is an exception."""
         override = self.answers.get(spec_id)
         if isinstance(override, Exception):
             raise override
-        if override is not None:
+        return override
+
+    def _recipe(self, request: httpx2.Request, key: Pair) -> httpx2.Response:
+        if (override := self._overridden(key[0])) is not None:
             return override
-        key = (spec_id, content_version)
         if request.method == "GET":
             held = self.recipes.get(key)
             return problem(404, "recipe_not_found") if held is None else _ok(held)
         return self._put(key, json.loads(request.content))
+
+    def _versions(self, spec_id: str) -> httpx2.Response:
+        return httpx2.Response(
+            200,
+            json={
+                "schema_version": 1,
+                "spec_id": spec_id,
+                "versions": [
+                    _listed(version, stamp=self.enrichment_stamp)
+                    for version in self.versions.get(spec_id, [])
+                ],
+                "next_cursor": None,
+                "complete": True,
+                **(
+                    {}
+                    if self.enrichment_stamp is None
+                    else {"enrichment_stamp": self.enrichment_stamp}
+                ),
+            },
+        )
+
+    def _publish(self, body: dict[str, Any]) -> httpx2.Response:
+        """The publish door: records the pair, and stores the recipe for a pair that
+        holds none, on a first publish and on a repeat."""
+        key = (body["spec_id"], body["content_version"])
+        created = key not in self.published
+        self.published.add(key)
+        if "recipe" in body:
+            self.recipes.setdefault(key, body["recipe"])
+        return _ok({"schema_version": 1, "published": {"created": created}})
 
     def _put(self, key: Pair, recipe: dict[str, Any]) -> httpx2.Response:
         if key not in self.published:
@@ -160,6 +200,16 @@ class FakeApis:
             datasets_principal=principal,
             transport=httpx2.MockTransport(self),
             sleep=no_sleep,
+        )
+
+    def assembler(self) -> PlatformAssembler:
+        """presentation-mcp's client over this fake, whose `publish_frame` is the
+        serving run's publisher."""
+        return PlatformAssembler(
+            settings=PresentationSettings(
+                datasets_first_party_principal=PRINCIPAL, upstream_backoff_base_s=0.01
+            ),
+            transport=httpx2.MockTransport(self),
         )
 
 
@@ -260,6 +310,336 @@ async def backfill(
 
 def reasons(report: BackfillReport) -> list[tuple[FrameRef, Reason, str | None]]:
     return [(outcome.ref, outcome.reason, outcome.detail) for outcome in report.outcomes]
+
+
+def reference(ref: FrameRef, disposition: str, *, kind: str = "card", **members: Any) -> str:
+    """One line of dfo-apis' reference task: a card's head revision, or with
+    `kind="share"` slot 1 of a live share."""
+    line = {
+        "kind": kind,
+        "id": "cmp_" + ref.spec_id[-8:] if kind == "card" else "Ab3dE6gH",
+        "revision": 1,
+        **({"slot": 1} if kind == "share" else {}),
+        "spec_id": ref.spec_id,
+        "content_version": ref.content_version,
+        "disposition": disposition,
+    }
+    return json.dumps(line | members)
+
+
+def references_file(lines: list[str], **totals: Any) -> str:
+    """`lines` and the totals line they add up to, with any member of the totals
+    line replaced by `totals`. A blank line in `lines` is kept and not counted."""
+    held = [json.loads(line) for line in lines if line]
+    counted = Counter(line["disposition"] for line in held)
+    closing = {"totals": dict(counted), "references": len(held)} | totals
+    return "\n".join([*lines, json.dumps(closing)]) + "\n"
+
+
+async def publish_missing(
+    store: InMemoryMaterialisationStore, apis: FakeApis, text: str
+) -> PublishReport:
+    async with apis.client() as client, apis.assembler() as assembler:
+        return await run_publish_missing(
+            read_references(text), store=store, client=client, publish=assembler.publish_frame
+        )
+
+
+def published(report: PublishReport) -> list[tuple[FrameRef, int, Published, str | None]]:
+    return [
+        (outcome.ref, outcome.references, outcome.published, outcome.detail)
+        for outcome in report.outcomes
+    ]
+
+
+def test_the_references_file_is_read_line_by_line_with_its_totals() -> None:
+    first, second = (
+        FrameRef(spec_id="ops_" + "1" * 32, content_version="ocv_" + "1" * 32),
+        FrameRef(spec_id="ops_" + "2" * 32, content_version="ocv_" + "2" * 32),
+    )
+    text = references_file(
+        [reference(first, "served"), "", reference(second, "recipe_frozen", kind="share")]
+    )
+
+    read = read_references(text)
+
+    assert [(r.kind, r.slot, r.spec_id, r.disposition) for r in read] == [
+        ("card", None, first.spec_id, Disposition.SERVED),
+        ("share", 1, second.spec_id, Disposition.RECIPE_FROZEN),
+    ]
+
+
+_LINE = FrameRef(spec_id="ops_" + "1" * 32, content_version="ocv_" + "1" * 32)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("", id="empty"),
+        pytest.param(
+            references_file([reference(_LINE, "served")] * 2).splitlines()[0] + "\n",
+            id="no-totals-line",
+        ),
+        pytest.param(
+            "\n".join(references_file([reference(_LINE, "served")] * 3).splitlines()[1:]),
+            id="first-line-cut",
+        ),
+        pytest.param(
+            references_file([reference(_LINE, "served")], references=2), id="reference-count"
+        ),
+        pytest.param(
+            references_file([reference(_LINE, "served")], totals={"recipe_missing": 1}),
+            id="disposition-count",
+        ),
+        pytest.param(
+            references_file([reference(_LINE, "served")], totals={"served": 1, "stale": 0}),
+            id="unknown-disposition",
+        ),
+        pytest.param(
+            references_file([reference(_LINE, "served")]) + reference(_LINE, "served"),
+            id="line-after-totals",
+        ),
+        pytest.param(references_file([reference(_LINE, "fresh")]), id="unknown-reference"),
+        pytest.param(
+            references_file([reference(_LINE, "served", kind="share", slot=None)]),
+            id="share-without-slot",
+        ),
+        pytest.param(
+            references_file([reference(_LINE, "served", revision="1")]), id="revision-not-int"
+        ),
+    ],
+)
+def test_a_references_file_that_is_not_a_whole_export_is_refused(text: str) -> None:
+    with pytest.raises(ReferencesInvalidError):
+        read_references(text)
+
+
+async def test_a_publish_run_stores_the_recipe_of_each_recipe_missing_pair_once(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    root = await seed_root(store)
+    served_bare, unpublished = await summed(root), await summed(root, aggregation="min")
+    # Pairs the run never reads: the bucket holds none of them.
+    served, unmigrated, frozen, gone, expired = (
+        FrameRef(spec_id="ops_" + digit * 32, content_version="ocv_" + digit * 32)
+        for digit in "34567"
+    )
+    # `served_bare` is served with no recipe, as the publisher before recipes left it.
+    apis = FakeApis(published=[served_bare, served, unmigrated, frozen])
+    lines = [
+        reference(served_bare, "recipe_missing"),
+        reference(served_bare, "recipe_missing", kind="share"),
+        reference(unpublished, "recipe_missing"),
+        reference(served, "served"),
+        reference(unmigrated, "recipe_unmigrated"),
+        reference(frozen, "recipe_frozen"),
+        reference(gone, "artifact_missing"),
+        reference(expired, "artifact_expired"),
+    ]
+
+    report = await publish_missing(store, apis, references_file(lines))
+
+    assert published(report) == [
+        (served_bare, 2, Published.RELINKED, None),
+        (unpublished, 1, Published.CREATED, None),
+    ]
+    assert report.clear
+    posts = [r for r in apis.requests if r.url.path == "/api/datasets/frames/publish"]
+    assert len(posts) == 2
+    for ref in (served_bare, unpublished):
+        assert apis.recipes[pair(ref)] == await build_recipe(ref, store=store)
+    left_alone = {
+        served.spec_id,
+        unmigrated.spec_id,
+        frozen.spec_id,
+        gone.spec_id,
+        expired.spec_id,
+    }
+    assert not any(spec_id in str(r.url) for r in apis.requests for spec_id in left_alone)
+    assert not any(json.loads(gzip.decompress(r.content))["spec_id"] in left_alone for r in posts)
+
+    *pairs, summary = (json.loads(line) for line in report.render().splitlines())
+    assert summary == {
+        "mode": "publish_unserved",
+        "references": 8,
+        "served": 1,
+        "recipe_missing": 3,
+        "recipe_unmigrated": 1,
+        "recipe_frozen": 1,
+        "artifact_missing": 1,
+        "artifact_expired": 1,
+        "recipe_missing_pairs": 2,
+        "created": 1,
+        "relinked": 1,
+        "normal_form_conflict": 0,
+        "recipe_not_stored": 0,
+        "recipe_unbuilt": 0,
+        "refused": 0,
+        "failed": 0,
+    }
+    assert [(line["spec_id"], line["references"]) for line in pairs] == [
+        (served_bare.spec_id, 2),
+        (unpublished.spec_id, 1),
+    ]
+
+
+async def test_a_recipe_missing_pair_with_no_recipe_to_build_is_reported_and_not_published(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    root = await seed_root(store)
+    total = await summed(root)
+    change = await grown(total)
+    thinned = await without(store, total, [root, change])
+    set_store(thinned)
+    apis = FakeApis(published=[change])
+
+    report = await publish_missing(
+        thinned, apis, references_file([reference(change, "recipe_missing")])
+    )
+
+    assert published(report) == [
+        (
+            change,
+            1,
+            Published.RECIPE_UNBUILT,
+            f"missing_ancestor {total.spec_id} {total.content_version}",
+        )
+    ]
+    assert not report.clear
+    assert apis.sent("POST") == []
+
+
+async def test_a_publish_that_leaves_apis_with_no_recipe_is_not_counted_as_stored(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """`publish_frame` answers False for a version apis held and also for a recipe
+    conflict that stored nothing. Only a recipe apis then serves makes it relinked."""
+    frame = await summed(await seed_root(store))
+    apis = FakeApis(published=[frame])
+
+    async def held_without_recipe(**_: Any) -> bool:
+        return False
+
+    async with apis.client() as client:
+        report = await run_publish_missing(
+            read_references(references_file([reference(frame, "recipe_missing")])),
+            store=store,
+            client=client,
+            publish=held_without_recipe,
+        )
+
+    assert published(report) == [(frame, 1, Published.RECIPE_NOT_STORED, None)]
+    assert not report.clear
+
+
+@pytest.mark.parametrize(
+    ("retry", "outcome"),
+    [
+        pytest.param(RetryMode.DO_NOT_RETRY, Published.REFUSED, id="final"),
+        pytest.param(RetryMode.RETRY_AFTER_DELAY, Published.FAILED, id="retry-after-delay"),
+        pytest.param(RetryMode.REFRESH_THEN_RETRY, Published.FAILED, id="refresh-then-retry"),
+        pytest.param(RetryMode.CORRECT_AND_RETRY, Published.FAILED, id="correct-and-retry"),
+    ],
+)
+async def test_a_publish_refusal_that_a_rerun_may_settle_is_failed_not_refused(
+    store: InMemoryMaterialisationStore, retry: RetryMode, outcome: Published
+) -> None:
+    frame = await summed(await seed_root(store))
+    apis = FakeApis(published=[frame])
+
+    async def refused(**_: Any) -> Refusal:
+        return Refusal(error="resource_exhausted", retry=retry, detail="busy")
+
+    async with apis.client() as client:
+        report = await run_publish_missing(
+            read_references(references_file([reference(frame, "recipe_missing")])),
+            store=store,
+            client=client,
+            publish=refused,
+        )
+
+    assert published(report) == [(frame, 1, outcome, "resource_exhausted")]
+
+
+async def test_a_failed_first_read_stops_the_publish_run_before_any_frame_is_read(
+    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = await summed(await seed_root(store))
+    apis = FakeApis()
+    apis.answers["ops_" + "0" * 32] = problem(403, "forbidden")
+
+    async def never(*_: object, **__: object) -> Any:
+        raise AssertionError("no frame is read once dfo-apis fails the first read")
+
+    monkeypatch.setattr(recipe_backfill, "_publish_pair", never)
+
+    with pytest.raises(LiveApisError) as refused:
+        await publish_missing(store, apis, references_file([reference(frame, "recipe_missing")]))
+
+    assert refused.value.code == "forbidden"
+    assert len(apis.requests) == 1
+
+
+def _settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DFO_APIS_URL", "http://apis.test")
+    monkeypatch.setenv("DATASETS_FIRST_PARTY_PRINCIPAL", PRINCIPAL)
+    monkeypatch.setenv("FRAME_STORE_BUCKET", "frames-bucket")
+
+
+@pytest.mark.parametrize(
+    ("outcome", "status"),
+    [
+        (Published.CREATED, 0),
+        (Published.RELINKED, 0),
+        (Published.NORMAL_FORM_CONFLICT, 1),
+        (Published.RECIPE_NOT_STORED, 1),
+        (Published.RECIPE_UNBUILT, 1),
+        (Published.REFUSED, 1),
+        (Published.FAILED, 1),
+    ],
+)
+def test_a_publish_run_exits_0_only_when_every_recipe_missing_pair_holds_a_recipe(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    outcome: Published,
+    status: int,
+) -> None:
+    _settings(monkeypatch)
+    path = tmp_path / "references.jsonl"
+    path.write_text(references_file([reference(_LINE, "recipe_missing")]))
+
+    async def run(references: Any, _: Any) -> PublishReport:
+        assert [r.spec_id for r in references] == [_LINE.spec_id]
+        return PublishReport(
+            dispositions=Counter({Disposition.RECIPE_MISSING: 1}),
+            outcomes=(PublishOutcome(ref=_LINE, references=1, published=outcome),),
+        )
+
+    monkeypatch.setattr(recipe_backfill, "_run_publish", run)
+
+    assert recipe_backfill.main(["--publish-unserved", "--references", str(path)]) == status
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["recipe_missing_pairs"] == 1
+
+
+@pytest.mark.parametrize("cut", [False, True])
+def test_a_refused_or_unreadable_references_file_exits_2_before_any_call(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, cut: bool
+) -> None:
+    _settings(monkeypatch)
+    path = tmp_path / "references.jsonl"
+    if cut:
+        path.write_text(references_file([reference(_LINE, "recipe_missing")]).splitlines()[0])
+
+    async def never(*_: object) -> Any:
+        raise AssertionError("nothing is called once the references file is refused")
+
+    monkeypatch.setattr(recipe_backfill, "_run_publish", never)
+
+    assert recipe_backfill.main(["--publish-unserved", "--references", str(path)]) == 2
+    printed = capsys.readouterr()
+    assert printed.out == ""
+    assert str(path) in printed.err
 
 
 async def test_a_write_run_stores_each_published_frames_recipe_oldest_first(
@@ -694,4 +1074,15 @@ def test_the_default_is_a_dry_run() -> None:
     assert parse([]).write is False
     assert parse(["--dry-run"]).write is False
     assert parse(["--write"]).write is True
+    assert parse([]).publish_unserved is False
+    assert parse(["--publish-unserved", "--references", "r.jsonl"]).publish_unserved is True
+    for refused in (
+        ["--count-unserved"],
+        ["--publish-unserved"],
+        ["--references", "r.jsonl"],
+        ["--write", "--publish-unserved", "--references", "r.jsonl"],
+        ["--publish-unserved", "--references", "r.jsonl", "--limit", "3"],
+    ):
+        with pytest.raises(SystemExit):
+            parse(refused)
     assert parse(["--since", "2026-09-20"]).since == datetime(2026, 9, 20, tzinfo=UTC)

@@ -40,18 +40,36 @@ A root with no mint record is the one frame decoded: recovery reads it in full t
 count its StatVars, under the store's row ceiling, one root at a time and once per
 run. The job writes no frame object and deletes nothing.
 
+`--publish-unserved --references PATH` repairs what dfo-apis' reference task finds.
+That task reads every frame pair a live card's head revision or a live share's slot
+draws on, and writes one JSON line per reference with a disposition (`Disposition`)
+and a closing totals line. `read_references` refuses a file with no totals line or
+whose lines do not add up to it. Each distinct pair marked `recipe_missing` is
+published through the publish door
+(`presentation_mcp.client.PlatformAssembler.publish_frame`) with the recipe built
+from the bucket, one frame at a time, which stores the recipe for a pair apis already
+serves. Every other disposition is counted and left alone: `recipe_unmigrated` is
+cleared by dfo-apis' normalise-recipes migration, `recipe_frozen` is a card that stops
+refreshing by design, `artifact_expired` is a frame that aged out of apis' working
+tier, which a refresh of its card restores with the recipe apis holds, and
+`artifact_missing` cannot be repaired from here. The task, run again, says whether
+each reference is served.
+
 Settings come from the environment or `.env`, under the names the services use:
 `DFO_APIS_URL`, `DATASETS_FIRST_PARTY_PRINCIPAL` and `FRAME_STORE_BUCKET`.
 
 Exit status: 0 when every frame reached a settled reason, 1 when a frame ended
 `apis_failure` or `unexpected_error` and a rerun may settle it, 2 when a setting
-is missing or apis refused the first call.
+is missing, apis refused the first call or the references file is refused.
+`--publish-unserved` exits 0 when apis holds a recipe for every `recipe_missing`
+pair after the run, and 1 otherwise.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import sys
 from collections import Counter
@@ -59,7 +77,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal, Self
 
 # Registers the codec a derived frame's stored trace decodes through.
 import analysis_mcp.trace  # noqa: F401
@@ -74,6 +93,7 @@ from common.materialisation import (
     MintRecordUnrecoverableError,
     StoredFrameTrace,
     build_store,
+    set_store,
 )
 from common.recipe import (
     RecipeAncestorMissingError,
@@ -82,12 +102,19 @@ from common.recipe import (
     RecipeTraceUnusableError,
     build_recipe,
 )
+from common.refusal import RetryMode
 from data_mcp.mint_recovery import recover_mint_record
+from presentation_mcp.client import PlatformAssembler
+from presentation_mcp.platform_contract import NormalFormConflict, Refusal
+from presentation_mcp.settings import Settings as PresentationSettings
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 if TYPE_CHECKING:
     from common.materialisation import HeldFrame
     from dfo_frame_grammar import Frame
+
+    from harness.recipe_replay import PublishFrame
 
 logger = logging.getLogger(__name__)
 
@@ -461,6 +488,291 @@ async def run_backfill(
     )
 
 
+class Disposition(StrEnum):
+    """What dfo-apis' reference task found for one live reference's frame pair."""
+
+    SERVED = "served"
+    # apis serves the artifact and holds no recipe, so a publish with the recipe
+    # built from the bucket stores one.
+    RECIPE_MISSING = "recipe_missing"
+    # apis holds a recipe its normalise-recipes migration has not made replayable.
+    RECIPE_UNMIGRATED = "recipe_unmigrated"
+    # apis holds a recipe it never replays: one with a root marked `rendering_shared`,
+    # or a row its owner accepted as `frozen`.
+    RECIPE_FROZEN = "recipe_frozen"
+    # apis serves no artifact for the pair.
+    ARTIFACT_MISSING = "artifact_missing"
+    # The pair's stored frame aged out of apis' working tier, and a refresh of the
+    # card restores it from the recipe apis holds, so no publish is needed.
+    ARTIFACT_EXPIRED = "artifact_expired"
+
+
+class ReferencesInvalidError(ValueError):
+    """The references file is not a whole export of dfo-apis' reference task."""
+
+
+class Reference(BaseModel):
+    """One live reference line of the references file: a card's head revision, or one
+    slot of a live share's latest revision, and the disposition of the pair it draws."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    kind: Literal["card", "share"]
+    id: str
+    revision: int = Field(ge=1)
+    slot: int | None = Field(default=None, ge=1)
+    spec_id: str
+    content_version: str
+    disposition: Disposition = Field(strict=False)
+
+    @model_validator(mode="after")
+    def _slot_on_shares_only(self) -> Self:
+        if (self.slot is None) != (self.kind == "card"):
+            raise ValueError("a share reference names its slot and a card reference names none")
+        return self
+
+
+class _Totals(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    totals: dict[str, int]
+    references: int = Field(ge=0)
+
+
+def read_references(text: str) -> tuple[Reference, ...]:
+    """The references of a file dfo-apis' reference task wrote: one JSON line per live
+    reference, then one totals line, `{"totals": {disposition: n}, "references": N}`.
+    A disposition the totals leave out counts zero. Blank lines are skipped.
+
+    Raises:
+        ReferencesInvalidError: A line that is no reference, a file with no totals line
+            or with a line after it, or one whose references do not add up to its
+            totals, as a cut-short export reads.
+    """
+    lines = [(number, line) for number, line in enumerate(text.splitlines(), 1) if line.strip()]
+    if not lines:
+        raise ReferencesInvalidError("the references file is empty")
+    *body, (last_number, last) = lines
+    try:
+        totals = _Totals.model_validate_json(last)
+    except ValidationError as exc:
+        raise ReferencesInvalidError(
+            f"line {last_number} is no totals line, so the file may be cut short"
+        ) from exc
+    references: list[Reference] = []
+    for number, line in body:
+        try:
+            references.append(Reference.model_validate_json(line))
+        except ValidationError as exc:
+            raise ReferencesInvalidError(
+                f"line {number} is no reference: {exc.error_count()} error(s)"
+            ) from exc
+    if totals.references != len(references):
+        raise ReferencesInvalidError(
+            f"the totals line counts {totals.references} references and the file holds"
+            f" {len(references)}"
+        )
+    unknown = set(totals.totals) - set(Disposition)
+    if unknown:
+        raise ReferencesInvalidError(f"the totals name no disposition {sorted(unknown)}")
+    counted = Counter(reference.disposition for reference in references)
+    for disposition in Disposition:
+        if totals.totals.get(disposition.value, 0) != counted[disposition]:
+            raise ReferencesInvalidError(
+                f"the totals count {totals.totals.get(disposition.value, 0)}"
+                f" {disposition.value} references and the file holds {counted[disposition]}"
+            )
+    return tuple(references)
+
+
+class Published(StrEnum):
+    """How the publish of one `recipe_missing` pair ended."""
+
+    # apis recorded the version with this publish.
+    CREATED = "created"
+    # apis held the version and took the recipe for it.
+    RELINKED = "relinked"
+    # apis kept a recipe of another normal form for the pair.
+    NORMAL_FORM_CONFLICT = "normal_form_conflict"
+    # apis held the version, answered the publish, and still holds no recipe for the pair.
+    RECIPE_NOT_STORED = "recipe_not_stored"
+    # No recipe could be built from the bucket, so nothing was sent.
+    RECIPE_UNBUILT = "recipe_unbuilt"
+    # The publish door refused the frame, or held no frame for it in the bucket.
+    REFUSED = "refused"
+    # A call failed or reading the frame raised; a rerun may settle it.
+    FAILED = "failed"
+
+
+# The publishes after which apis holds a recipe for the pair.
+_STORED = (Published.CREATED, Published.RELINKED)
+
+
+@dataclass(frozen=True, kw_only=True)
+class PublishOutcome:
+    """The publish of one distinct `recipe_missing` pair. `references` counts the live
+    references that draw on it. `detail` is what kept the recipe from being stored:
+    the build failure, the refusal code, or a failed call's status and code."""
+
+    ref: FrameRef
+    references: int
+    published: Published
+    detail: str | None = None
+
+    def line(self) -> str:
+        """The outcome as one JSON line."""
+        return json.dumps(
+            {
+                "spec_id": self.ref.spec_id,
+                "content_version": self.ref.content_version,
+                "references": self.references,
+                "published": self.published.value,
+                "detail": self.detail,
+            }
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class PublishReport:
+    """What one publish run did. `outcomes` holds one entry per distinct
+    `recipe_missing` pair, in the order the file first names each."""
+
+    dispositions: Counter[Disposition]
+    outcomes: tuple[PublishOutcome, ...]
+
+    @property
+    def clear(self) -> bool:
+        """Whether apis now holds a recipe for every `recipe_missing` pair."""
+        return all(outcome.published in _STORED for outcome in self.outcomes)
+
+    def render(self) -> str:
+        """One JSON line per `recipe_missing` pair, then one summary line with the
+        file's count of each disposition."""
+        published = Counter(outcome.published for outcome in self.outcomes)
+        summary = {
+            "mode": "publish_unserved",
+            "references": sum(self.dispositions.values()),
+            **{disposition.value: self.dispositions[disposition] for disposition in Disposition},
+            "recipe_missing_pairs": len(self.outcomes),
+            **{outcome.value: published[outcome] for outcome in Published},
+        }
+        return "\n".join([*(outcome.line() for outcome in self.outcomes), json.dumps(summary)])
+
+
+async def _publish_missing(
+    ref: FrameRef,
+    *,
+    store: _RunStore,
+    client: LiveApisClient,
+    publish: PublishFrame,
+    publishing: asyncio.Lock,
+) -> tuple[Published, str | None]:
+    """Publish `ref` with the recipe built from the bucket, which stores it in apis.
+
+    A publish that answers `False` found the version already held, and apis also
+    answers `False` when it kept no recipe from the call, so the pair counts as
+    `RELINKED` only once apis serves a recipe for it."""
+    recipe = await _recipe_or_failure(ref, store=store)
+    if isinstance(recipe, tuple):
+        reason, detail = recipe
+        return Published.RECIPE_UNBUILT, f"{reason.value} {detail}"
+    # One publish at a time: each decodes the whole frame and claims its rows.
+    async with publishing:
+        published = await publish(
+            spec_id=ref.spec_id, content_version=ref.content_version, recipe=recipe
+        )
+    if isinstance(published, Refusal):
+        if published.retry is not RetryMode.DO_NOT_RETRY:
+            return Published.FAILED, published.error
+        return Published.REFUSED, published.error
+    if isinstance(published, NormalFormConflict):
+        return Published.NORMAL_FORM_CONFLICT, None
+    if published:
+        return Published.CREATED, None
+    held = await client.read_recipe(spec_id=ref.spec_id, content_version=ref.content_version)
+    return (Published.RELINKED if held is not None else Published.RECIPE_NOT_STORED), None
+
+
+async def _publish_pair(
+    ref: FrameRef,
+    *,
+    references: int,
+    store: _RunStore,
+    client: LiveApisClient,
+    publish: PublishFrame,
+    publishing: asyncio.Lock,
+) -> PublishOutcome:
+    try:
+        published, detail = await _publish_missing(
+            ref, store=store, client=client, publish=publish, publishing=publishing
+        )
+    except LiveApisError as exc:
+        published, detail = Published.FAILED, f"status={exc.status} code={exc.code}"
+    except Exception as exc:
+        # As in the recipe walk: one unreadable object must not end the run.
+        logger.exception("publish of a missing recipe failed on %s", _pair(ref))
+        published, detail = Published.FAILED, type(exc).__name__
+    return PublishOutcome(ref=ref, references=references, published=published, detail=detail)
+
+
+async def run_publish_missing(
+    references: Sequence[Reference],
+    *,
+    store: MaterialisationStore,
+    client: LiveApisClient,
+    publish: PublishFrame,
+) -> PublishReport:
+    """Publish each distinct pair `references` marks `recipe_missing`, with its recipe.
+
+    The pairs of every other disposition are counted and left alone. dfo-apis'
+    reference task, run again, says whether each publish made its references served.
+
+    Args:
+        references: The live references, as `read_references` reads them.
+        store: The materialisation store the frames and their recipes are read from.
+        client: apis, with the datasets principal set.
+        publish: Publishes a frame the store holds to apis with its recipe. A
+            recovered mint record is written to `store`.
+
+    Raises:
+        LiveApisError: apis refused or failed the first call, which reads the
+            recipe of a derived pair no frame has. No frame was read.
+    """
+    await client.read_recipe(
+        spec_id=_PREFLIGHT_FRAME.spec_id, content_version=_PREFLIGHT_FRAME.content_version
+    )
+    missing = Counter(
+        (reference.spec_id, reference.content_version)
+        for reference in references
+        if reference.disposition is Disposition.RECIPE_MISSING
+    )
+    run_store = _RunStore(store, client=client, write=True)
+    publishing = asyncio.Lock()
+    outcomes: dict[int, PublishOutcome] = {}
+    pending = iter(enumerate(missing.items()))
+
+    async def work() -> None:
+        for index, ((spec_id, content_version), count) in pending:
+            ref = FrameRef(spec_id=spec_id, content_version=content_version)
+            outcomes[index] = await _publish_pair(
+                ref,
+                references=count,
+                store=run_store,
+                client=client,
+                publish=publish,
+                publishing=publishing,
+            )
+
+    async with asyncio.TaskGroup() as group:
+        for _ in range(FRAMES_IN_FLIGHT):
+            group.create_task(work())
+
+    return PublishReport(
+        dispositions=Counter(reference.disposition for reference in references),
+        outcomes=tuple(outcomes[index] for index in range(len(missing))),
+    )
+
+
 class BackfillSettings(BaseSettings):
     """The three settings the job needs, read as the services read them."""
 
@@ -488,7 +800,9 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="python -m harness.recipe_backfill",
         description="Store in dfo-apis the recipe of every derived frame in the "
-        "materialisation bucket. Reads only, unless --write is given.",
+        "materialisation bucket, or publish the recipe of each live reference dfo-apis' "
+        "reference task found without one. Reads only, unless --write or --publish-unserved "
+        "is given.",
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
@@ -503,6 +817,17 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         action="store_true",
         help="store recipes in dfo-apis and recovered mint records in the bucket",
     )
+    mode.add_argument(
+        "--publish-unserved",
+        action="store_true",
+        help="publish to dfo-apis, with its recipe, each recipe_missing pair of --references",
+    )
+    parser.add_argument(
+        "--references",
+        type=Path,
+        metavar="PATH",
+        help="the JSONL file dfo-apis' reference task wrote (with --publish-unserved)",
+    )
     parser.add_argument(
         "--since",
         type=_instant,
@@ -516,7 +841,14 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         "--limit", type=int, metavar="N", help="at most N frames, the oldest in range"
     )
     parser.set_defaults(write=False)
-    return parser.parse_args(argv)
+    arguments = parser.parse_args(argv)
+    if arguments.publish_unserved != (arguments.references is not None):
+        parser.error("--publish-unserved and --references go together")
+    if arguments.publish_unserved and any(
+        value is not None for value in (arguments.since, arguments.until, arguments.limit)
+    ):
+        parser.error("--since, --until and --limit bound the recipe walk only")
+    return arguments
 
 
 async def _run(arguments: argparse.Namespace, settings: BackfillSettings) -> BackfillReport:
@@ -540,6 +872,38 @@ async def _run(arguments: argparse.Namespace, settings: BackfillSettings) -> Bac
         await store.aclose()
 
 
+async def _run_publish(
+    references: Sequence[Reference], settings: BackfillSettings
+) -> PublishReport:
+    assert settings.dfo_apis_url is not None  # `main` refuses a missing setting
+    store = build_store(bucket_name=settings.frame_store_bucket)
+    auth = apis_auth_provider(base_url=settings.dfo_apis_url)
+    # The publish door's body is read from the process's store
+    # (`presentation_mcp.frame_publish.publish_body_for`).
+    set_store(store)
+    try:
+        async with (
+            LiveApisClient(
+                base_url=settings.dfo_apis_url,
+                datasets_principal=settings.datasets_first_party_principal,
+                auth=auth,
+            ) as client,
+            PlatformAssembler(
+                settings=PresentationSettings(
+                    dfo_apis_url=settings.dfo_apis_url,
+                    datasets_first_party_principal=settings.datasets_first_party_principal,
+                ),
+                auth=auth,
+            ) as assembler,
+        ):
+            return await run_publish_missing(
+                references, store=store, client=client, publish=assembler.publish_frame
+            )
+    finally:
+        set_store(None)
+        await store.aclose()
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the job and print its report. Returns the exit status."""
     arguments = _arguments(argv)
@@ -547,7 +911,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     if missing := settings.missing():
         print(f"recipe backfill: set {', '.join(missing)}", file=sys.stderr)
         return 2
+    references: tuple[Reference, ...] | None = None
+    if arguments.references is not None:
+        try:
+            references = read_references(arguments.references.read_text())
+        except (OSError, ValueError) as exc:
+            print(f"recipe backfill: {arguments.references}: {exc}", file=sys.stderr)
+            return 2
     try:
+        if references is not None:
+            published = asyncio.run(_run_publish(references, settings))
+            print(published.render())
+            return 0 if published.clear else 1
         report = asyncio.run(_run(arguments, settings))
     except LiveApisError as exc:
         print(

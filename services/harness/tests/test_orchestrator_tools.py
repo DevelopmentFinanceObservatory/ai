@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import copy
 import dataclasses
+import inspect
+import io
 import json
 import logging
 import math
@@ -18,11 +20,14 @@ from typing import Any
 
 import httpx2
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from analysis_mcp import verbs as analysis_verbs
-from analysis_mcp.runner_client import RunnerClient, runner_holder
+from analysis_mcp.runner_client import DerivedUnread, RunnerClient, runner_holder
 from common.live_apis import LiveApisError
 from common.materialisation import (
+    FrameExpired,
+    FrameIntegrityError,
     FrameRef,
     FrameTooLarge,
     InMemoryMaterialisationStore,
@@ -44,14 +49,15 @@ from data_mcp.catalogue_counts import COUNTS_UNAVAILABLE
 from data_mcp.frame_materialisation import KIND_COLUMNS, frame_ref_for
 from data_mcp.search_tool import MAX_PARTS, MAX_RAW_QUERY_CHARS, SearchContext
 from data_mcp.tool_errors import ToolErrorCode
-from dfo_frame_grammar import Frame
-from harness import chart_binding, orchestrator_tools, planner_adapter
+from dfo_frame_grammar import Frame, FrameError
+from harness import chart_binding, derived_frames, orchestrator_tools, planner_adapter
 from harness.chart_binding import (
     LINE_CHART_MAX_VALUES,
     MAX_SERIES_PER_COMPONENT,
     empty_select_refusal,
 )
 from harness.conversation import current_user_message
+from harness.derived_frames import DerivedFile
 from harness.dfo_faq import CANNOT_DESCRIBE_DFO, DFO_FAQ_NOT_READ
 from harness.graph.plan_done import HandBack
 from harness.graph.state import (
@@ -135,7 +141,7 @@ from presentation_mcp import server as presentation_server
 from presentation_mcp.platform_contract import Refusal, RetryMode
 from submission import service as submission_service
 
-from . import drawn_cards
+from . import drawn_cards, row_binding
 from . import test_rolling_cards as rolling_scene
 from .resolved_revision import resolved_revision
 from .runner_frames import hold_root
@@ -148,6 +154,50 @@ from .test_turn_records import (
     _top_donors,
 )
 from .unreachable_surface import unreachable_surface
+
+# The `make_charts` tests whose charts run the passes over a frame's rows, each
+# pass checked against its row form (`row_binding.checked_pass`).
+_ROW_FORM_CHECKED = frozenset(
+    {
+        "test_a_chart_over_its_limit_ends_cut_or_refused",
+        "test_make_charts_cuts_a_chart_the_platform_refuses_over_its_limit",
+        "test_make_charts_cuts_a_select_over_the_cap_at_one_period",
+        "test_a_cut_cards_figures_cover_every_bar_it_draws",
+        "test_make_charts_pins_a_cut_bar_chart_to_the_period_it_ranked_at",
+        "test_make_charts_writes_the_period_a_card_shows_into_its_title",
+        "test_make_charts_refuses_a_cut_whose_members_share_no_period",
+        "test_make_charts_binds_an_empty_select_only_to_a_dimension_naming_every_series",
+        "test_a_named_series_is_placed_by_the_rows_of_the_frame_the_card_draws",
+        "test_make_charts_reads_a_frames_kinds_once_a_turn",
+        "test_make_charts_orders_by_value_without_reading_the_frame",
+        "test_make_charts_names_every_series_of_a_quotient_with_a_composed_unit",
+        "test_make_charts_reads_a_derived_frame_once_a_call",
+    }
+)
+
+
+@pytest.fixture(autouse=True)
+def _passes_decide_as_their_row_forms(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In each test of `_ROW_FORM_CHECKED`, every frame pass fails where it
+    decides otherwise than its row form."""
+    if request.node.originalname in _ROW_FORM_CHECKED:
+        for name in row_binding.PASSES:
+            monkeypatch.setattr(orchestrator_tools, name, row_binding.checked_pass(name))
+
+
+def test_every_row_form_checked_name_is_a_test_of_this_module() -> None:
+    """A name in `_ROW_FORM_CHECKED` that names no test here checks nothing."""
+    assert (
+        sorted(
+            name
+            for name in _ROW_FORM_CHECKED
+            if not (name.startswith("test_") and inspect.isfunction(globals().get(name)))
+        )
+        == []
+    )
+
 
 SPEC_AID = "spec_" + "a" * 32
 SPEC_LIFE = "spec_" + "b" * 32
@@ -2631,29 +2681,28 @@ class ReplayingPlatform(FakeExecutor):
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
 
 
-class TwoFrames:
-    """The store: the replayed frame holds `FOURTEEN_DONORS`, and the frame
-    the intent named holds the same donors one value lower."""
+def _runner_file(rows: list[dict[str, Any]]) -> DerivedFile:
+    """`rows` as dfo-apis' analysis runner serves a derived frame, a Parquet
+    file whose `unit` column is text."""
+    buffer = io.BytesIO()
+    pq.write_table(pa.Table.from_pylist(rows), buffer)
+    return DerivedFile(data=buffer.getvalue(), num_rows=len(rows), rank_positions=False)
 
-    async def open(self, ref: Any) -> SimpleNamespace | None:
-        shift = {REPLAYED_REF["content_version"]: 0.0, NAMED_STORE_REF["content_version"]: 1.0}
-        if ref.content_version not in shift:
-            return None
-        rows = [
-            {
-                **drawn_cards.coordinates(code),
-                "time_period": period,
-                "value": value - shift[ref.content_version],
-            }
-            for code, points in FOURTEEN_DONORS.items()
-            for period, value in points.items()
-        ]
-        frame = Frame.build(role_keys=["observationAbout"], rows=rows)
 
-        async def read(*, max_rows: int) -> tuple[Frame, Any]:
-            return frame, None
-
-        return SimpleNamespace(num_rows=frame.num_rows, read=read)
+async def two_derived_files(ref: FrameRef) -> DerivedFile:
+    """dfo-apis' derived files. The replayed frame holds `FOURTEEN_DONORS`, and
+    the frame the intent named holds the same donors one value lower."""
+    shift = {REPLAYED_REF["content_version"]: 0.0, NAMED_STORE_REF["content_version"]: 1.0}
+    rows = [
+        {
+            **drawn_cards.coordinates(code),
+            "time_period": period,
+            "value": value - shift[ref.content_version],
+        }
+        for code, points in FOURTEEN_DONORS.items()
+        for period, value in points.items()
+    ]
+    return _runner_file(rows)
 
 
 async def test_a_named_series_is_placed_by_the_rows_of_the_frame_the_card_draws(
@@ -2662,7 +2711,7 @@ async def test_a_named_series_is_placed_by_the_rows_of_the_frame_the_card_draws(
     """A card the rolling-card rules moved to a replayed frame draws that
     frame's values, so a series the platform's summary states no coordinates
     for is placed by its rows, not by those of the frame the intent named."""
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", TwoFrames)
+    monkeypatch.setattr(orchestrator_tools, "derived_file", two_derived_files)
     tools, ctx = _tools(executor=ReplayingPlatform())
     await tools["fetch"](SPEC_LIFE, ctx)
     chart = _one_chart(frame_id_for(REF))[0] | {"state_values_for": ["donor/12"]}
@@ -4763,6 +4812,343 @@ async def test_make_charts_cuts_a_refused_table_once_from_one_read(
     assert store.opens == 1
 
 
+_THREE_ROWS = Frame.build(
+    role_keys=["observationAbout"],
+    rows=[
+        {
+            "stat_var": "dcid:x",
+            "observationAbout": f"country/{code}",
+            "time_period": "2024",
+            "value": 1.0,
+        }
+        for code in ("KEN", "NGA", "GHA")
+    ],
+)
+
+
+class FirstReadFails:
+    """A store holding `_THREE_ROWS`, whose first open raises `opening` or,
+    when `missed`, finds nothing, and whose first read raises `reading`. It
+    states a row count unless `uncounted`, and counts its opens and reads."""
+
+    def __init__(
+        self,
+        *,
+        opening: Exception | None = None,
+        reading: Exception | None = None,
+        missed: bool = False,
+        uncounted: bool = False,
+    ) -> None:
+        self.opening, self.reading, self.missed = opening, reading, missed
+        self.num_rows = None if uncounted else _THREE_ROWS.num_rows
+        self.opens = self.reads = 0
+
+    async def open(self, ref: Any) -> SimpleNamespace | None:
+        self.opens += 1
+        if self.opens == 1 and self.opening is not None:
+            raise self.opening
+        if self.opens == 1 and self.missed:
+            return None
+
+        async def read(*, max_rows: int) -> tuple[Frame, Any]:
+            self.reads += 1
+            if self.reads == 1 and self.reading is not None:
+                raise self.reading
+            return _THREE_ROWS, None
+
+        return SimpleNamespace(num_rows=self.num_rows, read=read)
+
+
+_STORED = FrameRef.model_validate(WIDE_STORE_REF)
+_RETRIED = ([None, 3, 3, 3], 4)
+_KEPT = ([None, None, None, None], 1)
+
+
+@pytest.mark.parametrize(
+    ("store", "decoding", "outcome"),
+    [
+        pytest.param({"opening": TimeoutError("store timeout")}, None, _RETRIED, id="timeout"),
+        pytest.param({"reading": FrameExpired(_STORED)}, None, _KEPT, id="expired"),
+        pytest.param(
+            {"reading": pa.ArrowInvalid("not a Parquet file")}, None, _KEPT, id="store-arrow-error"
+        ),
+        pytest.param({"missed": True}, None, _RETRIED, id="miss"),
+        pytest.param(
+            {"reading": pa.ArrowMemoryError("out of memory")},
+            None,
+            _RETRIED,
+            id="store-out-of-memory",
+        ),
+        pytest.param({}, pa.ArrowMemoryError("out of memory"), _RETRIED, id="out-of-memory"),
+        pytest.param(
+            {"reading": FrameError("invalid_unit", "the store's own decode")},
+            None,
+            _KEPT,
+            id="store-decode",
+        ),
+        pytest.param(
+            {"reading": FrameIntegrityError(_STORED, reason="digest")}, None, _KEPT, id="integrity"
+        ),
+        pytest.param(
+            {"opening": FrameTooLarge(_STORED, reason="over the ceiling")},
+            None,
+            _KEPT,
+            id="too-large-open",
+        ),
+        pytest.param(
+            {"reading": FrameTooLarge(_STORED, reason="over the ceiling")},
+            None,
+            _KEPT,
+            id="too-large-read",
+        ),
+        pytest.param({"uncounted": True}, None, _KEPT, id="no-row-count"),
+        pytest.param({}, FrameError("schema_violation", "undecodable"), _KEPT, id="undecodable"),
+    ],
+)
+async def test_a_failed_stored_read_is_tried_again_unless_it_fails_for_good(
+    monkeypatch: pytest.MonkeyPatch,
+    store: dict[str, Any],
+    decoding: Exception | None,
+    outcome: tuple[list[int | None], int],
+) -> None:
+    """Four passes of one make_charts call read a stored frame whose first
+    read, or first decode into columns when `decoding`, fails. A failure the
+    same pair can meet once only, a timeout, a write still landing or memory
+    running out, costs that pass alone, and each pass opens the frame again. A
+    failure the same pair meets every time, an expired object, a failed
+    integrity check, an object too large, a missing row count, or a frame the
+    store's decode, Arrow or the columns refuse, leaves it unread for the
+    call, opened once."""
+    held = FirstReadFails(**store)
+    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: held)
+    if decoding is not None:
+        decode = orchestrator_tools.FrameColumns
+        decodes: list[Any] = []
+
+        def first_fails(frame: Any) -> Any:
+            decodes.append(frame)
+            if len(decodes) == 1:
+                raise decoding
+            return decode(frame)
+
+        monkeypatch.setattr(orchestrator_tools, "FrameColumns", first_fails)
+    rows, opens = outcome
+
+    with orchestrator_tools._frame_reads_once():
+        read = [
+            await orchestrator_tools._frame_work(WIDE_STORE_REF, lambda frame: frame.frame.num_rows)
+            for _ in range(4)
+        ]
+
+    assert read == rows
+    assert held.opens == opens
+
+
+_DERIVED_REF = {"spec_id": "ops_" + "d" * 32, "content_version": "ocv_" + "d" * 32}
+_THREE_DERIVED_ROWS = [
+    {
+        "stat_var": "dcid:x",
+        "observationAbout": f"country/{code}",
+        "time_period": "2024",
+        "value": 1.0,
+    }
+    for code in ("KEN", "NGA", "GHA")
+]
+_UNDECODABLE_FILE = DerivedFile(data=b"not parquet", num_rows=3, rank_positions=False)
+
+
+_CORRUPT_FOOTER = b"PAR1 not a footer"
+
+
+@pytest.mark.parametrize(
+    ("first", "later_fails", "errors", "reads", "recurs"),
+    [
+        pytest.param(TimeoutError("dfo-apis timeout"), False, 0, [None, 3, 3, 3], 2, id="timeout"),
+        pytest.param(
+            ConnectionError("dfo-apis unreachable"), False, 0, [None, 3, 3, 3], 2, id="transport"
+        ),
+        pytest.param(
+            DerivedUnread(code="upstream_error", retryable=True, detail="503"),
+            False,
+            0,
+            [None, 3, 3, 3],
+            2,
+            id="retryable",
+        ),
+        pytest.param(
+            TimeoutError("dfo-apis timeout"), True, 0, [None] * 4, 2, id="timeout-persistent"
+        ),
+        pytest.param(
+            DerivedUnread(code="upstream_error", retryable=True, detail="503"),
+            True,
+            0,
+            [None] * 4,
+            2,
+            id="retryable-persistent",
+        ),
+        pytest.param(
+            DerivedUnread(code="frame_not_held", retryable=False, detail="no such frame"),
+            False,
+            0,
+            [None] * 4,
+            1,
+            id="not-retryable",
+        ),
+        pytest.param(_UNDECODABLE_FILE, False, 1, [None] * 4, 1, id="undecodable"),
+        pytest.param(_CORRUPT_FOOTER, False, 1, [None] * 4, 1, id="corrupt-footer"),
+    ],
+)
+async def test_a_failed_derived_read_is_asked_again_once_when_it_may_pass(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    first: Exception | DerivedFile | bytes,
+    later_fails: bool,
+    errors: int,
+    reads: list[int | None],
+    recurs: int,
+) -> None:
+    """Four passes of one make_charts call read a derived frame whose first
+    read fails. A refusal dfo-apis marks not retryable, a file that does not
+    decode and a file whose Parquet footer does not parse (read by
+    `derived_file` itself) leave the frame unread for the call after one
+    request, logged at error. A timeout, a transport error or a retryable
+    refusal is asked once more: a second failure leaves the frame unread for
+    the call, two requests in all, and a success charts it."""
+    served: list[FrameRef] = []
+
+    async def read_file(ref: FrameRef) -> bytes:
+        served.append(ref)
+        assert isinstance(first, bytes)
+        return first
+
+    async def derived(ref: FrameRef) -> DerivedFile:
+        if isinstance(first, bytes):
+            return await derived_frames.derived_file(ref)
+        served.append(ref)
+        if len(served) > 1 and not later_fails:
+            return _runner_file(_THREE_DERIVED_ROWS)
+        if isinstance(first, Exception):
+            raise first
+        return first
+
+    async def manifest(_: FrameRef) -> dict[str, Any]:
+        return {}
+
+    monkeypatch.setattr(orchestrator_tools, "derived_file", derived)
+    monkeypatch.setattr(derived_frames, "read_derived_manifest", manifest)
+    monkeypatch.setattr(derived_frames, "read_derived_file", read_file)
+
+    with (
+        caplog.at_level(logging.ERROR, logger=orchestrator_tools.logger.name),
+        orchestrator_tools._frame_reads_once(),
+    ):
+        read = [
+            await orchestrator_tools._frame_work(_DERIVED_REF, lambda held: held.frame.num_rows)
+            for _ in range(4)
+        ]
+
+    assert read == reads
+    assert len(served) == recurs
+    assert len([r for r in caplog.records if r.levelno == logging.ERROR]) == errors
+
+
+class _WorkError(Exception):
+    pass
+
+
+@pytest.mark.parametrize("ref", [WIDE_STORE_REF, _DERIVED_REF], ids=["stored", "derived"])
+async def test_a_failure_of_the_work_on_a_read_frame_propagates(
+    monkeypatch: pytest.MonkeyPatch, ref: dict[str, str]
+) -> None:
+    """A stored or a derived frame read and decoded, whose work raises, raises
+    that error to the pass. Only a failed read or decode answers None."""
+    monkeypatch.setattr(orchestrator_tools, "get_frame_store", FirstReadFails)
+
+    async def derived(_: FrameRef) -> DerivedFile:
+        return _runner_file(_THREE_DERIVED_ROWS)
+
+    monkeypatch.setattr(orchestrator_tools, "derived_file", derived)
+
+    def work(_: Any) -> None:
+        raise _WorkError
+
+    with orchestrator_tools._frame_reads_once(), pytest.raises(_WorkError):
+        await orchestrator_tools._frame_work(ref, work)
+
+
+@pytest.mark.parametrize(
+    ("carried", "planned", "cut"),
+    [
+        pytest.param(
+            True,
+            orchestrator_tools._Narrowed,
+            [f"donor/{number:02d}" for number in range(19, 11, -1)],
+            id="kinds",
+        ),
+        pytest.param(False, orchestrator_tools._Unranked, None, id="no-kinds"),
+    ],
+)
+async def test_a_cut_of_a_derived_frame_never_reads_its_members_kinds(
+    monkeypatch: pytest.MonkeyPatch, carried: bool, planned: type, cut: list[str] | None
+) -> None:
+    """A line chart of twenty providers on a frame dfo-apis' analysis runner
+    computed is cut from the derived file alone. Rows carrying each provider's
+    kind give the largest eight. Rows carrying none are read and need the
+    members' kinds, which are not read from the retrieval, so they give no cut."""
+    rows = [
+        {
+            "stat_var": "dcid:aid",
+            "financingProvider": f"donor/{number:02d}",
+            "financingRecipient": "country/KEN",
+            "time_period": period,
+            "value": float(number if period == "2024" else 100 - number),
+            "unit": "USDollar",
+        }
+        | ({"financingProvider_party_kind": "party"} if carried else {})
+        for number in range(20)
+        for period in ("2023", "2024")
+    ]
+    served = _runner_file(rows)
+    reads: list[Any] = []
+    kind_reads: list[Any] = []
+
+    async def derived(ref: FrameRef) -> DerivedFile:
+        reads.append(ref)
+        return served
+
+    async def member_cells(*args: Any) -> None:
+        kind_reads.append(args)
+
+    read = orchestrator_tools._frame_work
+    plans: list[Any] = []
+
+    async def reading(ref: Any, work: Any) -> Any:
+        plans.append(await read(ref, work))
+        return plans[-1]
+
+    monkeypatch.setattr(orchestrator_tools, "derived_file", derived)
+    monkeypatch.setattr(orchestrator_tools, "_member_cells", member_cells)
+    monkeypatch.setattr(orchestrator_tools, "_frame_work", reading)
+    chart = orchestrator_tools.Chart.model_validate(
+        _wide_chart(type="line_chart") | {"frame": frame_id_for(_DERIVED_REF)}
+    )
+    frame = {"ref": _DERIVED_REF, "view": copy.deepcopy(WIDE_VIEW)}
+    select = {"financingRecipient": "country/KEN"}
+
+    with orchestrator_tools._frame_reads_once():
+        plan = await orchestrator_tools._cut_plan(
+            chart, select, frame, {}, FakeExecutor(), dimension="financingProvider"
+        )
+
+    assert kind_reads == []
+    assert len(reads) == 1
+    (read_plan,) = plans
+    assert type(read_plan) is planned
+    if not carried:
+        assert read_plan == orchestrator_tools._Unranked("kinds_needed")
+    assert (None if plan is None else plan.select["financingProvider"]) == cut
+
+
 class UnreadableFrames:
     async def open(self, ref: Any) -> None:
         raise FrameTooLarge(ref, reason="over the read ceiling")
@@ -6700,11 +7086,6 @@ class MethodFrames(HeldFrames):
         ]
 
 
-class DerivedFrames(HeldFrames):
-    """`HeldFrames` standing for a frame the analysis runner computed, whose
-    rows carry no kind cells and whose members' kinds are not read."""
-
-
 # A view declaring the two measurement methods `MethodFrames` holds.
 _METHOD_VIEW = copy.deepcopy(WIDE_VIEW)
 _METHOD_VIEW["dimensions"].append(
@@ -6808,6 +7189,9 @@ class _Cut:
     type_: str = "line_chart"
     # The select of the write the platform refused, where the cell pins it.
     refused_select: dict[str, Any] | None = None
+    # Whether the frame is one dfo-apis' analysis runner computed, served as
+    # its derived file from `make`'s rows without opening the store.
+    derived: bool = False
 
 
 _SIX_OF_TWELVE = {
@@ -7032,6 +7416,32 @@ _CUT_CASES = {
         2,
         refused_select={},
     ),
+    # A derived frame carries no kinds and none are read for it, so a chart of
+    # twenty providers is not cut and is written as given.
+    "derived-frame": _Cut(
+        lambda: HeldFrames(providers=20),
+        20,
+        None,
+        {"financingRecipient": "country/KEN"},
+        _PLATFORM,
+        1,
+        0,
+        derived=True,
+    ),
+    # A derived frame carries no kinds and none are read for it, so the
+    # covering select of ten providers is no cut, and the model's empty select
+    # is written and dfo-apis' answer to it relayed.
+    "derived-frame-empty-select": _Cut(
+        lambda: HeldFrames(providers=10),
+        10,
+        _TEN_LISTED_VIEW,
+        {},
+        _EMPTY,
+        1,
+        0,
+        refused_select={},
+        derived=True,
+    ),
     "continued-estimates": _Cut(
         lambda: ContinuedFrames(providers=20, carried=True),
         20,
@@ -7085,15 +7495,6 @@ _CUT_CASES = {
         _PLATFORM,
         1,
         0,
-    ),
-    "derived-frame": _Cut(
-        lambda: DerivedFrames(providers=20),
-        20,
-        None,
-        {"financingRecipient": "country/KEN"},
-        _PLATFORM,
-        1,
-        1,
     ),
     "period-moves": _Cut(
         lambda: HeldFrames(providers=20, carried=True),
@@ -7157,8 +7558,16 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
     monkeypatch.setattr(orchestrator_tools, "_frame_work", reading)
     refusal = _LINE_SERIES_REFUSAL if cell.type_ == "line_chart" else _TABLE_ROWS_REFUSAL
     monkeypatch.setattr(orchestrator_tools, "read_derived_marker", _marker_of)
-    if isinstance(store.store, DerivedFrames):
+    derived_reads: list[Any] = []
+    if cell.derived:
+        rows = cell.make().rows()
+
+        async def derived(ref: FrameRef) -> DerivedFile:
+            derived_reads.append(ref)
+            return _runner_file(rows)
+
         monkeypatch.setattr(orchestrator_tools, "OP_SPEC_HASH_PREFIX", WIDE_REF["spec_id"])
+        monkeypatch.setattr(orchestrator_tools, "derived_file", derived)
 
     executor, result = await _draw_capped(
         monkeypatch,
@@ -7185,7 +7594,58 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
         if cell.refused_select is not None:
             assert refused == cell.refused_select
     assert store.opens == cell.opens
+    assert len(derived_reads) == (1 if cell.derived else 0)
     assert not any(_holds_rows(value) for value in returned)
+
+
+class ClaimingExecutor(CapExecutor):
+    """`CapExecutor` whose kind reads and writes claim `rows` on `budget`, as
+    data-mcp claims rows for a read and presentation-mcp for a publish in the
+    harness's process."""
+
+    def __init__(self, *, budget: RowBudget, rows: int, **capped: Any) -> None:
+        super().__init__(**capped)
+        self.budget = budget
+        self.rows = rows
+
+    async def __call__(self, *, tool: str, args: dict[str, Any], on_progress: Any = None):
+        if tool == "write_component" or (tool == "get_data" and args.get("place_types")):
+            with self.budget.claim(self.rows):
+                return await super().__call__(tool=tool, args=args, on_progress=on_progress)
+        return await super().__call__(tool=tool, args=args, on_progress=on_progress)
+
+
+async def test_a_call_holds_no_frame_while_a_kind_read_or_a_write_claims_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A line chart of twenty providers, 40 rows, is refused, and its cut needs
+    the members' kinds. The kind read and each write claim 40 rows of their own
+    under a budget of 60, which a frame kept beside either claim would exceed.
+    Each pass gives its frame's rows back when it ends, so the cut is drawn,
+    and every row is back on the budget when the call ends."""
+    budget = RowBudget(max_rows=60)
+    monkeypatch.setattr(orchestrator_tools, "row_budget", lambda: budget)
+    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: HeldFrames(providers=20))
+    executor = ClaimingExecutor(
+        budget=budget,
+        rows=40,
+        refused="line_chart",
+        refusal=_LINE_SERIES_REFUSAL,
+        providers=20,
+        view=copy.deepcopy(WIDE_VIEW),
+    )
+    tools, ctx = _tools(executor=executor)
+    await tools["fetch"](SPEC_LIFE, ctx)
+
+    (entry,) = (await tools["make_charts"]([_wide_chart(type="line_chart")], ctx))["charts"]
+
+    assert "error" not in entry, entry
+    assert _intents(executor)[-1]["select"] == _TOP_EIGHT
+    assert [args.get("place_types") for tool, args in executor.calls if tool == "get_data"] == [
+        None,
+        True,
+    ]
+    assert budget.in_flight == 0
 
 
 class ScriptedWrites(WideFrameExecutor):

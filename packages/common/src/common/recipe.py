@@ -93,6 +93,7 @@ from common.rolling import anchor_key, flat_populations, rolling_roots
 
 __all__ = [
     "RECIPE_SCHEMA_VERSION",
+    "RECIPE_SCHEMA_VERSIONS",
     "AncestryReads",
     "RecipeAncestorMissingError",
     "RecipeAnchorError",
@@ -102,6 +103,7 @@ __all__ = [
     "RecoverMintRecord",
     "StateRootOptions",
     "build_recipe",
+    "canonical_root_options",
     "normal_form",
     "normal_form_hash",
     "reached_roots",
@@ -112,7 +114,17 @@ __all__ = [
     "stored_trace",
 ]
 
+# The version this layer writes. dfo-apis's sweep rewrites stored recipes to version 2,
+# its canonical form, which `RECIPE_SCHEMA_VERSIONS` says a replay reads unchanged.
 RECIPE_SCHEMA_VERSION = 1
+# The versions a replay reads.
+RECIPE_SCHEMA_VERSIONS = frozenset({1, 2})
+
+# The members a canonical root states whatever the mint sent, and the party kind
+# column that spells the retired `kind` token.
+_BASE_ROOT_OPTIONS = {"format": "parquet", "bundle": False, "layout": "frame"}
+_LEGACY_KIND_COLUMN = "kind"
+_PARTY_KIND_COLUMN = "party_kind"
 
 NORMAL_FORM_IDENTITY_VERSION = "rnf1"
 NORMAL_FORM_HASH_PREFIX = "rnf_"
@@ -273,6 +285,27 @@ def normal_form(tree: Mapping[str, Any], roots: Sequence[Mapping[str, Any]]) -> 
         "parameters": _normal_parameters(op_spec["parameters"], slots=inputs),
         "inputs": {slot: normal_form(node, roots) for slot, node in inputs.items()},
     }
+
+
+def canonical_root_options(options: Mapping[str, Any]) -> dict[str, Any]:
+    """A root's mint `options` in dfo-apis's canonical form (version 2 recipes): the
+    frame-layout members left out stated, `columns` sorted and listed once with the
+    retired `kind` read as `party_kind` and dropped when empty, and `groupby.by` sorted.
+    Two options that differ only in that spelling name one rendering."""
+    stated = {**_BASE_ROOT_OPTIONS, **options}
+    columns = stated.pop("columns", None)
+    if isinstance(columns, list):
+        names = {
+            _PARTY_KIND_COLUMN if column == _LEGACY_KIND_COLUMN else column for column in columns
+        }
+        if names:
+            stated["columns"] = sorted(names, key=str)
+    elif columns is not None:
+        stated["columns"] = columns
+    groupby = stated.get("groupby")
+    if isinstance(groupby, Mapping) and isinstance(groupby.get("by"), list):
+        stated["groupby"] = {**groupby, "by": sorted(groupby["by"], key=str)}
+    return stated
 
 
 def normal_form_hash(normal: Mapping[str, Any]) -> str:

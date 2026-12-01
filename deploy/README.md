@@ -265,6 +265,58 @@ Oldest frame object: 23.0 days (written 2026-09-14T00:01:00Z)
 
 The first number is the frames whose cards can be refreshed after the bucket's objects are deleted. Every frame under the second is listed above with its reason, and a card drawn from one of them cannot be refreshed. A `conflict` whose detail is `recipe_requires_matching_normal_form_hash` or `recipe_requires_matching_replay_key` means apis holds another recipe for the pair. The last line is the age of the oldest object the walk saw: a restored 30-day rule deletes every object older than 30 days on its next pass.
 
+### Live references apis cannot refresh
+
+A saved card or a live share refreshes from the recipe apis holds for the derived (`ops_`) frame it draws on, and charts the rows apis serves for that frame. dfo-apis' `list-frame-references` maintenance task reads every frame pair a card's head revision or a live share's latest slot draws on, and writes one JSON line per reference with what it found, then a totals line:
+
+```
+{"kind": "card", "id": "cmp_3f9a1c2e", "revision": 4, "spec_id": "ops_...", "content_version": "ocv_...", "disposition": "recipe_missing"}
+{"kind": "share", "id": "Ab3dE6gH", "revision": 2, "slot": 1, "spec_id": "ops_...", "content_version": "ocv_...", "disposition": "served"}
+{"totals": {"served": 1, "recipe_missing": 1}, "references": 2}
+```
+
+| `disposition`       | Meaning                                                                                                                                         | Repair                                                  |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `served`            | apis serves the artifact and holds a recipe a replay accepts                                                                                    |                                                         |
+| `recipe_missing`    | apis serves the artifact and holds no recipe for the pair                                                                                       | `--publish-unserved` below                              |
+| `recipe_unmigrated` | apis holds a recipe its `normalise-recipes` migration has not made replayable                                                                   | dfo-apis' `normalise-recipes`                           |
+| `recipe_frozen`     | apis will not replay the recipe: a root is marked `rendering_shared`, or the row's owner accepted it as `frozen`; the card keeps its last frame | none: the card stops refreshing by design               |
+| `artifact_missing`  | apis serves no artifact for the pair                                                                                                            | none                                                    |
+| `artifact_expired`  | the pair's stored frame aged out of apis' working tier                                                                                          | none: a refresh of the card restores it from its recipe |
+
+The task is the count. It exits 0 once every reference is `served` or in a disposition named by its `--accept`. This job repairs `recipe_missing`:
+
+```
+uv run --package harness python -m harness.recipe_backfill --publish-unserved --references references.jsonl
+```
+
+It refuses, with exit status 2 and no call made, a file with no totals line, a line after it, a line that is no reference, or references that do not add up to the totals, as a cut-short export reads. For each distinct pair marked `recipe_missing` it builds the recipe from the bucket, as `--write` builds it, and publishes the frame with it through the publish door, `POST /api/datasets/frames/publish`, one frame at a time. A publish stores the recipe for a pair apis already serves without one. Pairs of every other disposition are counted and left alone. It needs the identity `--write` needs, since it writes recovered mint records to the bucket. `--since`, `--until` and `--limit` bound the recipe walk only and are refused here.
+
+It prints one JSON line per `recipe_missing` pair, then one summary line with the file's count of each disposition and what the publishes did:
+
+```
+{"spec_id": "ops_...", "content_version": "ocv_...", "references": 2, "published": "relinked", "detail": null}
+{"mode": "publish_unserved", "references": 8, "served": 1, "recipe_missing": 3, "recipe_unmigrated": 1, "recipe_frozen": 1, "artifact_missing": 1, "artifact_expired": 1, "recipe_missing_pairs": 2, "created": 1, "relinked": 1, "normal_form_conflict": 0, "recipe_not_stored": 0, "recipe_unbuilt": 0, "refused": 0, "failed": 0}
+```
+
+| `published`            | Meaning                                                                                               | `detail`                                                       |
+| ---------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `created`              | apis recorded the version with this publish, and its recipe                                           |                                                                |
+| `relinked`             | apis held the version and now holds the recipe                                                        |                                                                |
+| `normal_form_conflict` | apis kept a recipe of another normal form for the pair                                                |                                                                |
+| `recipe_not_stored`    | apis held the version and still holds no recipe for the pair                                          |                                                                |
+| `recipe_unbuilt`       | no recipe could be built from the bucket, so nothing was sent                                         | the walk's reason and pair                                     |
+| `refused`              | the publish door refused for good (`do_not_retry`), or the bucket holds no frame for the pair         | the refusal code                                               |
+| `failed`               | a call failed, the door refused with a retry mode, or reading the frame raised; a rerun may settle it | `status=` and `code=`, the refusal code, or the exception type |
+
+It exits 0 when every `recipe_missing` pair ended `created` or `relinked`, 1 otherwise, and 2 when a setting is missing, the references file is refused, or apis refuses the first call, which reads the recipe of a pair no frame has.
+
+The gate runs against each environment's apis and bucket once dfo-apis has run its migration sweep and deployed the release that refuses unmigrated recipes (step 4 of dfo-apis' recipe migration runbook). Run `list-frame-references` with the accepts the owner has settled, run `--publish-unserved` on its file, then run dfo-apis' sweep again, since the backfill publishes version 1 recipes. Repeat until the listing exits 0. Only then deploy an image without `--publish-unserved`, the release that replays version 2 alone: an image without the job cannot repair a missing recipe.
+
+The gate cannot exit 0 while a reference is `recipe_frozen` or `artifact_missing`, or while a `recipe_missing` pair ends `recipe_unbuilt`. Add `--accept recipe_frozen` and `--accept artifact_missing` once the owner of those references has settled them, as dfo-apis' runbook does. A `recipe_unbuilt` pair names the walk's reason and pair in `detail`: fix that cause, such as a frame the bucket lacks, and rerun `--publish-unserved`; a pair that cannot be built keeps the exit at 1 and its card cannot refresh until the owner settles it.
+
+A card or share left `artifact_missing` charts no rows, and one left `recipe_missing` or `recipe_unmigrated` cannot refresh. One left `artifact_expired` charts again after a refresh, which restores its frame from the recipe apis holds.
+
 ## Conversation import
 
 This image reads saved Studio conversations from the harness's own tables (`harness/db/migrations`) only. A deployment whose serving revision stores conversations in ADK's session tables (app `dfo_analyst_graph.ledger` in the `sessions` table) copies them across with the `python -m harness.adk_import` job on the image of the revision that added the tables, and that image's `deploy/README.md` gives the cutover steps. Its cutover's import is complete in an environment before this image merges there: `import --apply` and `import --verify` exit 0 with no conversation in conflict, `gate` exits 0, the previous revision is deleted, and `gate` exits 0 again. The start that applies `0003_turns.sql` runs the gate in two checks, each naming the count and the first ten. The first refuses with SQLSTATE `DFR02` while any ledger session holds a live `studio:segment` lease, which means a stream of the revision before the import still runs (`harness.db.cutover_gates.LIVE_LEDGER_LEASE_GATE`, run in 0003's transaction just before it). A lease lapses 45 s after its stream's last renewal, so startup retries this check within its 120 s budget. When it still fails, delete that revision, as the cutover step of the release that added the conversation tables does, run that job's `import --apply` and then `gate` until `gate` exits 0, and restart: the stream wrote its ledger session, so without the import the next start refuses with `DFA02`. A ledger session whose `studio:segment` lease has no numeric `expires_at` refuses with SQLSTATE `DFA06`, which startup does not retry, since no check can tell whether a stream holds it. No stream holds such a lease once every revision of an image before the release that added the conversation tables is deleted and that release's drain check has passed, at the step that deletes the revisions before it. Then deploy a revision with `LAPSED_LEDGER_LEASES` set to the names, comma-separated, which the check then passes over: `gcloud run services update "$SERVICE_AI" --region="$REGION" --project="$PROJECT_ID" --update-env-vars="^@^LAPSED_LEDGER_LEASES=PRINCIPAL/CONVERSATION_ID,..."`. The variable has no effect once 0003 is recorded. The second, in 0003 itself, refuses with SQLSTATE `DFA02` while any ledger session is uncleared, and startup does not retry it. Once 0003 is recorded neither check runs again. That job clears the second on the previous image: `import --apply` copies a session ADK moved since its last copy, `import --apply --prefer-adk PRINCIPAL/CONVERSATION_ID` takes ADK's copy of a diverged one, `import --apply --keep-tables PRINCIPAL/CONVERSATION_ID` keeps the tables' copy of one they hold, `import --apply --discard PRINCIPAL/CONVERSATION_ID` gives up a refused one they do not hold, and `gate` then confirms.

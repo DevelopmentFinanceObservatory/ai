@@ -68,8 +68,8 @@ it was refused, ran past its hard stop, or had no replayer. Each replay has
 
 Whether a frame rolls is read from its recipe alone (`RollingCards.frame`), so it
 is the same answer whenever it is asked. The recipe is the one dfo-apis'
-analysis runner stored with the frame or, for a frame an in-process verb
-computed, the one the materialisation store builds.
+analysis runner stored with the frame or, for a derived frame the
+materialisation store still holds, the one the store builds.
 
 A card, created or revised, that states a relative period on a frame that
 does not roll is refused `relative_period_on_closed_window` when the dataset's definition ends at a
@@ -426,8 +426,8 @@ _ReplayKey = tuple[str, str, bytes]
 
 async def _recipe_of(frame: FrameRef) -> dict[str, Any]:
     """The recipe of the derived frame `frame`. It is built from the store when the
-    store holds the frame, as it does one an in-process verb computed, and otherwise
-    is the one dfo-apis' analysis runner stored with it
+    store still holds the frame, though no service writes a derived pair there,
+    and otherwise is the one dfo-apis' analysis runner stored with it
     (`harness.derived_frames.derived_recipe`).
 
     Raises:

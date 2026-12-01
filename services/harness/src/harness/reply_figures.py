@@ -20,12 +20,13 @@ alone or by the cell value (`common.breakdown_labels`).
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from analysis_mcp.coordinates import coordinate_text
+import pyarrow as pa
 from common.breakdown_labels import NO_LABELS, Cell, CellLabels
+from dfo_frame_grammar import array_kernel, scalar_kernel
 from dfo_frame_grammar.grammar import (
     FACET_IDENTITY_COLUMNS,
     STAT_VAR_COLUMN,
@@ -37,7 +38,7 @@ from dfo_frame_grammar.grammar import (
     parse_time_period,
 )
 
-from harness.chart_binding import TopMembers
+from harness.chart_binding import FrameColumns, TopMembers, series_codes
 
 # The dimensions of a table row that name no entity, which its label leaves out.
 _UNLABELLED_DIMENSIONS = frozenset({STAT_VAR_COLUMN, UNIT_COLUMN, *FACET_IDENTITY_COLUMNS})
@@ -267,48 +268,109 @@ def unplaced_names(
     return [name for name in names if not _named(series, name, labels)]
 
 
-def with_coordinates(
-    series: Sequence[DrawnSeries], rows: Sequence[Mapping[str, Any]]
+def frame_with_coordinates(
+    series: Sequence[DrawnSeries], frame: FrameColumns, *, columns: Collection[str]
 ) -> list[DrawnSeries]:
     """`series` with the coordinates of each one that states none, found
-    among `rows`, the rows of the frame the card draws: the one series of the
-    frame holding every point the drawn series holds, at the same value. A
-    drawn series that several of the frame's series could be, or that shares
-    its frame series with another, stays without coordinates, as does one
-    with no dated point."""
-    held: dict[tuple[tuple[str, str], ...], dict[str, float]] = {}
-    for row in rows:
-        if row.get(VALUE_COLUMN) is None:
-            continue
-        cells = ((name, coordinate_text(cell)) for name, cell in row.items())
-        key = tuple(
-            sorted(
-                (name, text)
-                for name, text in cells
-                if name not in _NOT_COORDINATES and text is not None
-            )
+    among the rows of `frame`, the frame the card draws, read with only
+    `columns`, being the one series of the frame holding every point the drawn
+    series holds, at the same value. A drawn series that several of the
+    frame's series could be, or that shares its frame series with another,
+    stays without coordinates, as does one with no dated point. A later row
+    of a series at one period stands for it. Only the values at the periods
+    the drawn series hold are read into Python."""
+    wanted = [
+        index
+        for index, one in enumerate(series)
+        if one.coordinates is None
+        and one.points
+        and not any(period is None for period, _ in one.points)
+    ]
+    if not wanted:
+        return list(series)
+    coordinates = sorted(name for name in columns if name not in _NOT_COORDINATES)
+    rows = array_kernel(
+        "cast",
+        array_kernel("indices_nonzero", array_kernel("is_valid", frame.column(VALUE_COLUMN))),
+        pa.int64(),
+    )
+    keys = series_codes(frame, coordinates, rows)
+    periods = frame.periods()
+    asked = {period for index in wanted for period, _ in series[index].points}
+    period_code = {text: code for code, text in enumerate(periods.cells) if text in asked}
+    row_periods = array_kernel("take", periods.codes, rows)
+    held = pa.table({"series": keys, "period": row_periods, "row": rows}).filter(
+        array_kernel(
+            "is_in", row_periods, value_set=pa.array(list(period_code.values()), pa.int64())
         )
-        held.setdefault(key, {})[str(row[TIME_PERIOD_COLUMN])] = row[VALUE_COLUMN]
-    found: dict[int, tuple[tuple[str, str], ...]] = {}
-    for index, one in enumerate(series):
-        if one.coordinates is not None or not one.points:
-            continue
-        if any(period is None for period, _ in one.points):
-            continue
-        matches = [
-            key
-            for key, values in held.items()
-            if all(values.get(period) == value for period, value in one.points)
-        ]
-        if len(matches) == 1:
-            found[index] = matches[0]
+    )
+    # A later row of a series at a period stands for it, as a later write does.
+    last = held.group_by(["series", "period"], use_threads=False).aggregate([("row", "max")])
+    last_values = array_kernel("take", frame.column(VALUE_COLUMN), last["row_max"].combine_chunks())
+    # Arrow keeps the rows whose value may equal a drawn one, and Python's own
+    # equality then decides.
+    candidates = last.filter(
+        array_kernel(
+            "is_in",
+            last_values,
+            value_set=pa.array(_float_forms(series[index] for index in wanted), pa.float64()),
+        )
+    )
+    valued: dict[int, dict[Any, set[int]]] = {}
+    for key, code, value in zip(
+        candidates["series"].to_pylist(),
+        candidates["period"].to_pylist(),
+        array_kernel(
+            "take", frame.column(VALUE_COLUMN), candidates["row_max"].combine_chunks()
+        ).to_pylist(),
+        strict=True,
+    ):
+        valued.setdefault(code, {}).setdefault(value, set()).add(key)
+    found: dict[int, int] = {}
+    for index in wanted:
+        matches: set[int] | None = None
+        for period, value in series[index].points:
+            code = period_code.get(period)
+            try:
+                holding = set() if code is None else valued.get(code, {}).get(value, set())
+            except TypeError:
+                # A value no row can equal, such as a list, matches no series.
+                holding = set()
+            matches = holding if matches is None else matches & holding
+        if matches is not None and len(matches) == 1:
+            found[index] = next(iter(matches))
     claimed = Counter(found.values())
+    placed: dict[int, dict[str, str]] = {}
+    for key in {key for key in found.values() if claimed[key] == 1}:
+        row = rows[scalar_kernel("index", keys, key).as_py()].as_py()
+        texts = ((name, frame.texts(name)) for name in coordinates)
+        placed[key] = {
+            name: text
+            for name, coded in texts
+            if (text := coded.cells[coded.codes[row].as_py()]) is not None
+        }
     return [
-        replace(one, coordinates=dict(found[index]))
+        replace(one, coordinates=placed[found[index]])
         if index in found and claimed[found[index]] == 1
         else one
         for index, one in enumerate(series)
     ]
+
+
+def _float_forms(series: Iterable[DrawnSeries]) -> list[float]:
+    """The floats a frame's value equals where it equals a value `series`
+    draw. These are each number as a float and both signs of zero, which
+    `is_in` tells apart and a Python set does not."""
+    forms: set[float] = set()
+    for one in series:
+        for _, value in one.points:
+            if isinstance(value, int | float):
+                try:
+                    forms.add(float(value))
+                except OverflowError:
+                    continue
+    zeros = [0.0, -0.0] if 0.0 in forms else []
+    return [*(form for form in forms if form != 0.0), *zeros]
 
 
 def card_result(
