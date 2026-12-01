@@ -50,6 +50,8 @@ from harness import public_mcp
 from harness.combined_mcp import CHILDREN, build_combined_mcp
 from harness.public_mcp.catalogue import (
     CHART,
+    DESCRIBE,
+    DESCRIBE_SCHEMA,
     OPS,
     TOOL_ORDER,
     VERBS,
@@ -876,6 +878,46 @@ async def test_chart_refuses_a_faulty_call_with_its_own_code_before_any_child_ca
         assert executor.calls == [], call
         stepped = await _step(CHART, call)(executor, catalogue)
         assert stepped.is_error, call
+        assert executor.calls == [], call
+
+    assert len(faults) >= 12
+
+
+# The `describe` references its own checks refuse past its schema: a form no child
+# explains, then a call the child's listed schema refuses, with the code each answers.
+_DESCRIBE_FAULTS = [
+    ({"spec_id": "spec_1", "content_version": "cv_1"}, "request_invalid"),
+    ({"spec_id": _PAIR["spec_id"], "content_version": "cv_1"}, "request_invalid"),
+    ("spec_123", "request_invalid"),
+    ("ops_" + "2" * 32, "frame_ref_incomplete"),
+    ("cmp_ bad id", "request_invalid"),
+    ("skill:", "request_invalid"),
+    ("skill:" + "x" * 65, "request_invalid"),
+    ("provenance/" + "x" * 600, "request_invalid"),
+]
+
+
+async def test_describe_refuses_a_faulty_call_with_its_own_code_before_any_child_call(
+    catalogue: Catalogue,
+) -> None:
+    """A call its schema refuses names no argument; a reference its own checks refuse
+    names `ref`."""
+
+    async def source() -> Catalogue:
+        return catalogue
+
+    valid = {"ref": "country/KEN", "revision": 1}
+    faults = [
+        *((call, "request_invalid", None) for _, call in _mutations(DESCRIBE_SCHEMA, valid)),
+        *(({"ref": ref}, code, "ref") for ref, code in _DESCRIBE_FAULTS),
+    ]
+    for call, code, argument in faults:
+        executor = _Refusing()
+        result = await DescribeTool.build(catalogue=source, executor=executor).run(call)
+
+        envelope = result.structured_content or {}
+        assert (envelope.get("code"), envelope["fix"].get("argument")) == (code, argument), call
+        assert envelope["fix"]["tool"] == DESCRIBE, call
         assert executor.calls == [], call
 
     assert len(faults) >= 12

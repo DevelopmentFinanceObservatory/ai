@@ -2,32 +2,37 @@
 
 `ref` is one reference, a frame's `{spec_id, content_version}` pair, or a list of up
 to `catalogue.MAX_DESCRIBE_IDS` graph ids, as `catalogue.DESCRIBE_SCHEMA` declares it.
-`describe_ref` sends a reference to the tool that explains it:
+`describe_ref` decides each reference's form before any child call, and sends it to the
+tool that explains it:
 
 - `op:<name>`: the operation's signature and full input schema from the catalogue
   (`harness.public_mcp.catalogue.Catalogue`), answered here.
 - `skill:<id>`, or `skill:<id>/<path>` for one file of it: data-mcp's `get_skill`.
 - `sources`: data-mcp's `sources`, the catalogue of what DFO holds; `provenance/...`:
   `sources` on that dataset's ref.
-- A `{spec_id, content_version}` pair: presentation-mcp's `describe_frame` on that
-  version of the frame, the rendering the result that named it returned. A bare
-  `spec_...` id: `describe_frame` on the id alone, which reads the frame's newest
-  version. `dimension` and `query` pass on either way. A bare `ops_...` id names no
-  frame alone, so it is refused here, `frame_ref_incomplete`, before any child call.
-- `cmp_...`: presentation-mcp's `describe_component`, with `revision` passed on, and
-  `include_projection` `full`, so the reply carries the component's Markdown table
-  (`describe` declares no MCP App view, so a host draws none).
+- A `{spec_id, content_version}` pair a result returned (`catalogue.frame_pair`):
+  presentation-mcp's `describe_frame` on that version of the frame. A bare `spec_` id
+  (`catalogue.SPEC_ID`): `describe_frame` on the id alone, which reads the frame's
+  newest version. `dimension` and `query` pass on either way. A bare `ops_` id names no
+  frame alone, so it is refused, `frame_ref_incomplete`; any other pair, or `spec_` id,
+  `request_invalid`.
+- `cmp_...` matching presentation-mcp's component id pattern: its `describe_component`,
+  with `revision` passed on, and `include_projection` `full`, so the reply carries the
+  component's Markdown table (`describe` declares no MCP App view, so a host draws
+  none). Any other `cmp_` reference is refused, `request_invalid`.
 - A list, and any other string: data-mcp's `describe` on those graph ids.
 
-Every child call runs through an `harness.public_mcp.ops.OpExecutor`. A child's success
-comes back as it gave it, and its refusal as `describe`'s own
-(`harness.public_mcp.ops.public_refusal`), naming `describe` and its arguments: each of
-the child's arguments the reference stands for is `ref` (`RENAMED`). A `cmp_` reference
-that is no component id is refused here, before any child call.
+The call built for the child is checked against that child tool's listed schema
+(`Catalogue.child_schema`) before it is sent, and a problem refuses `request_invalid`,
+each path named by the public argument it came from (`_PUBLIC_ARGUMENT`). Every child
+call runs through an `harness.public_mcp.ops.OpExecutor`. A child's success comes back
+as it gave it, and its refusal as `describe`'s own
+(`harness.public_mcp.ops.public_refusal`).
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, override
 
@@ -41,8 +46,10 @@ from harness.public_mcp.catalogue import (
     DESCRIBE,
     DESCRIBE_DESCRIPTION,
     DESCRIBE_SCHEMA,
+    SPEC_ID,
     Catalogue,
     compact_json,
+    frame_pair,
 )
 from harness.public_mcp.ops import (
     OpExecutor,
@@ -60,6 +67,20 @@ COMPONENT_PREFIX = "cmp_"
 SOURCES = "sources"
 PROVENANCE_PREFIX = "provenance/"
 DERIVED_PREFIX = "ops_"
+SPEC_PREFIX = "spec_"
+_SEGMENT = re.compile(r"[.\[]")
+# The public argument each argument of a child call `describe` builds comes from.
+_PUBLIC_ARGUMENT = {
+    "ids": "ref",
+    "frame_ref": "ref",
+    "skill_id": "ref",
+    "path": "ref",
+    "component_id": "ref",
+    "ref": "ref",
+    "dimension": "dimension",
+    "query": "query",
+    "revision": "revision",
+}
 
 type CatalogueSource = Callable[[], Awaitable[Catalogue]]
 
@@ -71,19 +92,27 @@ async def describe_ref(
     ref = arguments["ref"]
     if isinstance(ref, str) and ref.startswith(OP_PREFIX):
         return describe_op(ref.removeprefix(OP_PREFIX), catalogue=catalogue)
-    if (
-        isinstance(ref, str)
-        and ref.startswith(COMPONENT_PREFIX)
-        and not COMPONENT_ID_PATTERN.fullmatch(ref)
-    ):
-        return refused_op(
-            DESCRIBE,
-            code="request_invalid",
-            retry_mode=RetryMode.CORRECT_AND_RETRY,
-            message=f"{ref!r} is no component id: one is the cmp_ id a chart's reply returned.",
-            fix={"tool": DESCRIBE, "argument": "ref"},
+    if (refused := _refused_form(ref)) is not None:
+        return refused
+    tool, call = _route(ref, arguments)
+    schema = catalogue.child_schema(tool)
+    if schema is not None and (problems := schema_problems(schema, call, prefix="")):
+        return _refused_call(problems)
+    return public_refusal(await executor.call(tool, call), name=DESCRIBE)
+
+
+def _refused_form(ref: str | list[str] | Mapping[str, Any]) -> OpResult | None:
+    """The refusal of a reference no child tool can explain as written, `None` for one
+    `_route` sends."""
+    if isinstance(ref, Mapping) and frame_pair(ref) is None:
+        return _refused_ref(
+            "is no {spec_id, content_version} pair a get_data or analysis result returned"
         )
-    if isinstance(ref, str) and ref.startswith(DERIVED_PREFIX):
+    if not isinstance(ref, str):
+        return None
+    if ref.startswith(COMPONENT_PREFIX) and not COMPONENT_ID_PATTERN.fullmatch(ref):
+        return _refused_ref(f"{ref!r} is no component id: one is the cmp_ id a chart returned")
+    if ref.startswith(DERIVED_PREFIX):
         return refused_op(
             DESCRIBE,
             code="frame_ref_incomplete",
@@ -92,10 +121,43 @@ async def describe_ref(
                 f"{ref} names no frame alone: pass ref as the {{spec_id, content_version}} "
                 "pair the result that made it returned."
             ),
-            fix={"tool": DESCRIBE, "argument": "ref"},
+            fix={"argument": "ref"},
         )
-    tool, call = _route(ref, arguments)
-    return public_refusal(await executor.call(tool, call), name=DESCRIBE)
+    if ref.startswith(SPEC_PREFIX) and not SPEC_ID.fullmatch(ref):
+        return _refused_ref(f"{ref!r} is no spec_id: one is the spec_ id a search returned")
+    return None
+
+
+def _refused_ref(problem: str) -> OpResult:
+    return refused_op(
+        DESCRIBE,
+        code="request_invalid",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+        message=f"ref {problem}.",
+        fix={"argument": "ref"},
+    )
+
+
+def _refused_call(problems: list[dict[str, str]]) -> OpResult:
+    """`describe`'s refusal of a child call it built that the child's schema refuses,
+    each problem's path named by the public argument it came from."""
+    public = [{**problem, "path": _public_path(problem["path"])} for problem in problems]
+    lines = "; ".join(f"{p['path']}: {p['problem']}" for p in public)
+    return refused_op(
+        DESCRIBE,
+        code="request_invalid",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+        message=f"The arguments to describe do not name a reference it explains: {lines}",
+        fix={"argument": _SEGMENT.split(public[0]["path"], maxsplit=1)[0], "problems": public},
+    )
+
+
+def _public_path(path: str) -> str:
+    """`path`, a problem's path in a child call `describe` built, with its first segment
+    the public argument it came from."""
+    path = path.lstrip(".")
+    first = _SEGMENT.split(path, maxsplit=1)[0]
+    return _PUBLIC_ARGUMENT.get(first, "ref") + path[len(first) :]
 
 
 def _route(
@@ -177,7 +239,7 @@ class DescribeTool(Tool):
                 code="request_invalid",
                 retry_mode=RetryMode.CORRECT_AND_RETRY,
                 message=f"The arguments to describe do not match its input schema: {lines}",
-                fix={"problems": problems, "accepted": list(DESCRIBE_SCHEMA["properties"])},
+                fix={"problems": problems},
             )
         else:
             result = await describe_ref(
