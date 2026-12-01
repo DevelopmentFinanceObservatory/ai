@@ -267,7 +267,7 @@ def expand(op: str, args: Mapping[str, Any], facts: MoveFacts | None) -> PickedC
             stated, verb=verb, by=[args["by"]], place_level=args.get("place_level"), **window
         )
         if isinstance(picked, PickedCall):
-            limit = int(args.get("n", 10))
+            limit = int(args.get("n", TopN.model_fields["n"].default))
             picked = replace(picked, arguments={**picked.arguments, "limit": limit})
         return picked
     if op == "change_over":

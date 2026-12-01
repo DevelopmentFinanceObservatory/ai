@@ -182,10 +182,7 @@ def _names_columns(value: object) -> bool:
 
 
 def _reads_true(value: object) -> bool:
-    """Whether a JSON boolean fact reads as true: `true`, or a string a lax boolean reads
-    as true, such as `"yes"`."""
-    if isinstance(value, str):
-        return value.strip().lower() in {"1", "on", "t", "true", "y", "yes"}
+    """Whether a JSON boolean fact is `true`."""
     return value is True
 
 
