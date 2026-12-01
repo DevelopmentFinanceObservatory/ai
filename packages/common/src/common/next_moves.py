@@ -23,8 +23,7 @@ the line (`harness.next_line`), so each endpoint offers the moves in its own voc
 gives its operation (`Operation`) and checks each complete call against that
 operation's input schema, read as JSON as a caller parses the call back. A call that
 fails it is dropped with one warning and its operation is named in its place, `growth`
-included. An operation the catalogue lacks is not offered. `start_offered_line` does
-both from the `_meta` value and starts the line.
+included. An operation the catalogue lacks is not offered.
 
 `tier_one_line(moves)` renders the line in the order given: every move up to the
 `MAX_CALLS`-th complete call in its own form, a call when complete and the bare name
@@ -565,42 +564,6 @@ async def start_next_line(
         except Exception as exc:
             pending.fallback, pending.error = "error", type(exc).__name__
     return pending
-
-
-async def start_offered_line(
-    meta: Mapping[str, Any] | None,
-    *,
-    operations: Mapping[str, Operation],
-    goal: str | None,
-    body: str,
-    tool: str,
-    surface: str,
-    client: httpx2.AsyncClient | None = None,
-    settings: JevSettings | None = None,
-    deadline: CallDeadline | None = None,
-) -> PendingLine | None:
-    """Start the `Next:` line of the moves a result's `_meta` carries (`frame_moves`),
-    offered as the endpoint whose catalogue is `operations` offers them (`project`);
-    `None` when the result carries no moves. The other arguments are
-    `start_next_line`'s.
-
-    Raises:
-        pydantic.ValidationError: The `_meta` entry does not hold the shape
-            `moves_meta` writes.
-    """
-    carried = frame_moves(meta)
-    if carried is None:
-        return None
-    return await start_next_line(
-        project(carried.offered(), operations),
-        goal=goal,
-        body=body,
-        tool=tool,
-        surface=surface,
-        client=client,
-        settings=settings,
-        deadline=deadline,
-    )
 
 
 def _new_connect_timer() -> _ConnectTimer:

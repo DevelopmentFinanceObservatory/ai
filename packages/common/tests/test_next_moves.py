@@ -46,7 +46,6 @@ from common.next_moves import (
     normalise_goal,
     project,
     start_next_line,
-    start_offered_line,
     tier_one_line,
     valid_moves,
 )
@@ -707,13 +706,8 @@ def test_an_operation_the_catalogue_lacks_is_not_offered() -> None:
     assert tier_one_line(project(valid_moves(FLOW), listed)) == "Next: filter, write_component"
 
 
-async def test_a_result_without_moves_starts_no_line() -> None:
-    assert (
-        await start_offered_line(
-            {"other": 1}, operations=OPEN, goal=None, body="", tool="t", surface="mcp"
-        )
-        is None
-    )
+def test_a_result_without_moves_carries_none() -> None:
+    assert frame_moves({"other": 1}) is None
 
 
 @pytest.mark.parametrize(

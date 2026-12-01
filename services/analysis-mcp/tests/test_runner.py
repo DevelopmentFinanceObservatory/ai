@@ -47,7 +47,8 @@ from common.next_moves import (
     frame_moves,
     identity_operations,
     jev_settings,
-    start_offered_line,
+    project,
+    start_next_line,
 )
 from common.public_shape import PublicShape
 from common.refusal import SERVICE_FAILURE
@@ -178,10 +179,13 @@ async def _served(result: ToolResult, *, goal: str | None = None) -> ToolResult:
     )
     [first, *rest] = result.content
     assert isinstance(first, TextContent)
-    pending = await start_offered_line(
-        result.meta, operations=operations, goal=goal, body=first.text, tool="t", surface="mcp"
+    carried = frame_moves(result.meta)
+    if carried is None:
+        return result
+    pending = await start_next_line(
+        project(carried.offered(), operations), goal=goal, body=first.text, tool="t", surface="mcp"
     )
-    line = None if pending is None else await pending.line()
+    line = await pending.line()
     if line is None:
         return result
     return ToolResult(

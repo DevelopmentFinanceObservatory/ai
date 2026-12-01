@@ -1,6 +1,6 @@
 """The `Next:` line of the moves `get_data` puts in its result's `_meta`, over recorded
-manifests, rendered as the `/mcp` parent renders it (`common.next_moves.start_offered_line`
-over each listed tool under its own name, `_served`). A test that needs stated move facts
+manifests, rendered as the `/mcp` parent renders it (`harness.next_line`: `common.next_moves.project`
+over each listed tool under its own name, then `start_next_line`, in `_served`). A test that needs stated move facts
 takes them from the pinned engine over the frame it serves (`_engine_facts`)."""
 
 from __future__ import annotations
@@ -26,9 +26,11 @@ from common.next_moves import (
     MOVES_META_KEY,
     JevSettings,
     Operation,
+    frame_moves,
     identity_operations,
     jev_settings,
-    start_offered_line,
+    project,
+    start_next_line,
 )
 from data_mcp import get_data_tool
 from data_mcp.definition_store import StoredDefinition, canonicalize, spec_id_for
@@ -162,10 +164,17 @@ async def _served(result: CallToolResult, *, goal: str | None) -> CallToolResult
     """`result` with the `Next:` line of the moves its `_meta` carries appended to its
     digest, as the `/mcp` parent appends it (`harness.next_line`)."""
     text = text_of(result)
-    pending = await start_offered_line(
-        result.meta, operations=_operations(), goal=goal, body=text, tool="get_data", surface="mcp"
+    carried = frame_moves(result.meta)
+    if carried is None:
+        return result
+    pending = await start_next_line(
+        project(carried.offered(), _operations()),
+        goal=goal,
+        body=text,
+        tool="get_data",
+        surface="mcp",
     )
-    line = None if pending is None else await pending.line()
+    line = await pending.line()
     if line is None:
         return result
     return replace(

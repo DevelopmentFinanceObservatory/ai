@@ -59,7 +59,6 @@ from common.next_moves import (
     FrameFacts,
     jev_settings,
     moves_meta,
-    start_offered_line,
     tier_one_line,
     valid_moves,
 )
@@ -112,7 +111,7 @@ from harness.combined_mcp import (
     HARNESS_ONLY_TOOLS,
     build_combined_mcp,
 )
-from harness.next_line import listed_catalogue
+from harness.next_line import NextLine
 from harness.public_parent import children_start_once, public_http_app
 from harness.server import create_app
 from harness.settings import (
@@ -4329,17 +4328,20 @@ async def test_the_combined_server_renders_a_get_data_line_against_its_listed_sc
 _RECORDED_LINES = json.loads(
     (Path(__file__).parent / "fixtures" / "next_lines_recorded.json").read_text()
 )
+# The digest a recorded result's line follows.
+DIGEST_BODY = "Retrieved the recorded frame."
 _REPLY_FIXTURES = {
     "analysis-mcp": _ANALYSIS_REPLIES,
     "harness": Path(__file__).parent / "fixtures" / "runner_replies.json",
 }
 
 
-async def test_the_combined_servers_catalogue_renders_every_recorded_line_unchanged(
+async def test_the_combined_servers_next_line_renders_every_recorded_line_unchanged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Each recorded result's moves, carried in `_meta` and read back after a JSON trip,
-    render through the combined server's own catalogue to the line the services wrote."""
+    render through the `NextLine` the combined server registers to the line the services
+    wrote."""
     release = json.loads(_RECORDED_RELEASE.read_text())
 
     class _RecordedPlatform(_StubPlatform):
@@ -4350,8 +4352,8 @@ async def test_the_combined_servers_catalogue_renders_every_recorded_line_unchan
     monkeypatch.setattr(presentation_server, "PlatformAssembler", _RecordedPlatform)
     combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
     rendered: dict[str, dict[str, str | None]] = {}
+    (next_line,) = [ware for ware in combined.middleware if isinstance(ware, NextLine)]
     async with Client(combined):
-        operations = await listed_catalogue(combined, public=combined_mcp.public_tool)()
         for fixture, path in _REPLY_FIXTURES.items():
             replies = json.loads(path.read_text())
             replies.pop("recorded_with", None)
@@ -4360,17 +4362,23 @@ async def test_the_combined_servers_catalogue_renders_every_recorded_line_unchan
                 if not (isinstance(body, dict) and "summary" in body):
                     continue
                 facts = output_shape(VerbSummary.parse(body["summary"]))
-                pending = await start_offered_line(
-                    json.loads(json.dumps(moves_meta(facts))),
-                    operations=operations,
-                    goal=None,
-                    body="",
-                    tool="t",
-                    surface="mcp",
+                meta = json.loads(json.dumps(moves_meta(facts)))
+
+                async def answer(
+                    _context: MiddlewareContext[mt.CallToolRequestParams],
+                    meta: dict[str, Any] = meta,
+                ) -> ToolResult:
+                    return ToolResult(content=DIGEST_BODY, meta=meta)
+
+                result = await next_line.on_call_tool(
+                    MiddlewareContext(message=mt.CallToolRequestParams(name="t", arguments={})),
+                    answer,
                 )
-                assert pending is not None
+                text = result.content[0]
+                assert isinstance(text, mt.TextContent)
+                line = text.text.removeprefix(DIGEST_BODY).removeprefix("\n\n") or None
                 digest = hashlib.sha256(key.encode()).hexdigest()[:16]
-                rendered.setdefault(fixture, {})[digest] = await pending.line()
+                rendered.setdefault(fixture, {})[digest] = line
 
     assert rendered == _RECORDED_LINES
     assert sum("(" in (line or "") for lines in rendered.values() for line in lines.values()) > 80
