@@ -78,13 +78,16 @@ from harness.public_mcp.ops import (
 )
 from harness.public_mcp.refusals import (
     DATA_TOOLS,
+    OP_ROWS,
     PRESENTATION_TOOLS,
     PUBLIC_REFUSALS,
     RESERVED,
     UNMAPPED,
     ChildRefusal,
+    Row,
     public_envelope,
     row_of,
+    stamped,
 )
 from harness.public_mcp.steps import STEPS_META_KEY, run_steps, schema_problems
 from harness.public_parent import public_tool
@@ -358,7 +361,7 @@ async def test_no_public_refusal_names_a_tool_mcp_does_not_list() -> None:
     named = {
         (tool, code): found
         for (tool, code), message in {
-            **{key: row.message for key, row in PUBLIC_REFUSALS.items()},
+            **{key: row.message for key, row in {**PUBLIC_REFUSALS, **OP_ROWS}.items()},
             ("", ""): UNMAPPED,
         }.items()
         if (found := names.findall(message))
@@ -369,7 +372,7 @@ async def test_no_public_refusal_names_a_tool_mcp_does_not_list() -> None:
 def test_a_row_carries_data_exactly_when_its_message_says_fix_lists_it() -> None:
     """A row's data keys are the child's, never the keys a public tool writes itself,
     and its message says "fix lists" exactly when it carries any."""
-    rows = PUBLIC_REFUSALS.items()
+    rows = {**PUBLIC_REFUSALS, **OP_ROWS}.items()
 
     assert {key: row.data for key, row in rows if set(row.data) & RESERVED} == {}
     assert [key for key, row in rows if ("fix lists" in row.message) != bool(row.data)] == []
@@ -1088,6 +1091,27 @@ async def test_describe_refuses_a_faulty_call_with_its_own_code_before_any_child
 
 # Data keys that hold a value under a child argument's name, such as a ratio's unit.
 _VALUE_KEYS = frozenset({"unit"})
+# Child argument names the messages use as plain words: "a unit predicate", "that
+# aggregation", "no operation", "its revision". A message naming one of them as an
+# argument would pass the scan.
+_PLAIN_WORDS = frozenset({"unit", "aggregation", "operation", "revision"})
+
+
+def _unnamed_arguments(row: Row, arguments: set[str], takes: frozenset[str]) -> set[str]:
+    """The child `arguments` `row`'s message names by word that the op, taking `takes`,
+    does not take and `row` does not declare."""
+    named = {
+        word
+        for word in arguments - _PLAIN_WORDS
+        if re.search(rf"\b{re.escape(word)}\b", row.message)
+    }
+    return named - takes - set(row.arguments)
+
+
+def test_the_message_scan_finds_an_argument_a_row_does_not_declare() -> None:
+    planted = Row(message="Set rank_by to a column the frame holds.")
+
+    assert _unnamed_arguments(planted, {"rank_by", "limit"}, OP_ARGUMENTS["top_n"]) == {"rank_by"}
 
 
 async def _op_children(catalogue: Catalogue) -> dict[str, set[str]]:
@@ -1112,7 +1136,8 @@ async def test_an_op_answers_a_childs_refusal_naming_only_arguments_it_takes(
     that tool can refuse with, the row the op answers with (`row_of`) names only
     arguments the op takes: its declared `arguments`, and each data key that is an
     argument of the child, unless it holds a value. A child's own row declares every
-    argument its data keys name, and the envelope sets no argument the op lacks."""
+    argument its data keys name, its message names none outside them by word, and the
+    stamped envelope keeps no argument the op lacks."""
     children = await _op_children(catalogue)
     emitted = _emitted()
     assert set(children) == set(OP_ARGUMENTS)
@@ -1140,13 +1165,15 @@ async def test_an_op_answers_a_childs_refusal_naming_only_arguments_it_takes(
                     data=MappingProxyType(dict.fromkeys(child_row.data, "x")),
                     argument=stray,
                 )
-                fix = public_envelope(child, name=op)["fix"]
+                envelope = public_envelope(child, name=op, argument=stray)
+                fix = stamped(envelope, kind="op", name=op, accepted=sorted(takes))["fix"]
                 foreign.extend(
                     (op, tool, code, name)
                     for name in sorted(
                         set(row.arguments)
                         | (set(fix) & arguments - _VALUE_KEYS)
                         | {fix.get("argument")} - {None}
+                        | _unnamed_arguments(row, arguments, takes)
                     )
                     if name not in takes
                 )

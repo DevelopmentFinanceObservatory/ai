@@ -1470,12 +1470,18 @@ async def test_a_spec_dfo_apis_will_not_register_refuses_in_the_calling_tools_na
 
 
 # A call to each of `/mcp`'s own tools that passes `_SEARCHED_SPEC` alone where the
-# tool's own checks refuse it, with the code each answers.
-_OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str]] = {
-    "chart": ({"frame_ref": {"spec_id": _SEARCHED_SPEC}, "recipe": "trend"}, "frame_invalid"),
+# tool's own checks refuse it, and to a child tool `/mcp` does not list, with the code
+# each answers and the tool its `fix.tool` names, none for an unlisted name.
+_OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str, str | None]] = {
+    "chart": (
+        {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "recipe": "trend"},
+        "frame_invalid",
+        "chart",
+    ),
     "describe": (
         {"ref": "country/KEN", "frame_ref": {"spec_id": _SEARCHED_SPEC}},
         "request_invalid",
+        "describe",
     ),
     "run_steps": (
         {
@@ -1483,11 +1489,12 @@ _OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str]] = {
             "frame_ref": {"spec_id": _SEARCHED_SPEC},
         },
         "steps_invalid",
+        "run_steps",
     ),
-    # A child tool `/mcp` does not list.
     "rank": (
         {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "rank_by": ["financingProvider"]},
         "tool_not_found",
+        None,
     ),
 }
 
@@ -1499,7 +1506,7 @@ async def test_mcps_own_tools_check_a_bare_spec_before_any_registration(
     """`chart`, `describe` and `run_steps` refuse a call their checks refuse in their
     own name, and a name `/mcp` does not list refuses `tool_not_found`, each registering
     nothing; dfo-apis would refuse this registration."""
-    arguments, code = _OWN_TOOL_BARE_CALLS[name]
+    arguments, code, tool = _OWN_TOOL_BARE_CALLS[name]
     requests: list[httpx2.Request] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -1512,8 +1519,7 @@ async def test_mcps_own_tools_check_a_bare_spec_before_any_registration(
         result = await client.call_tool(name, arguments, raise_on_error=False)
 
     envelope = _envelope(result)
-    assert envelope["code"] == code
-    assert envelope["fix"].get("tool", name) == name
+    assert (envelope["code"], envelope["fix"].get("tool")) == (code, tool)
     assert requests == []
 
 

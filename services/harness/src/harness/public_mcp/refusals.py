@@ -577,8 +577,9 @@ _OP_MESSAGES: dict[str, tuple[str, tuple[str, ...]]] = {
         ),
     ),
     "growth_gap_year": (
-        "No entity has a value at both ends of the window {name} reads{instead}; fix lists "
-        "the entities missing each end and a window that holds values.",
+        "No entity has a value at both ends of the window {name} reads. Filter the frame "
+        "to entities that hold both ends{instead}; fix lists the entities missing each "
+        "end and a window that holds values.",
         (
             "entity_count",
             "missing_start",
@@ -604,10 +605,27 @@ def _instead(op: str) -> str:
     return ", or call the verb fix.verb names directly" if op in MACROS else ""
 
 
+# The ops whose own row of a code words it in their own arguments.
+_OP_OVERRIDES: dict[tuple[str, str], str] = {
+    ("chart", "growth_gap_year"): (
+        "No entity has a value at both ends of the window {name} reads. Set window to "
+        "years the frame holds; fix lists the entities missing each end and a window that "
+        "holds values."
+    ),
+    ("share_of_total", "cross_frame_unit_mismatch"): (
+        "The part and the whole {name} divides are in different units, so neither is a "
+        "share of the other. Filter the frame to one unit first, or call the verb fix.verb "
+        "names directly; fix lists the units."
+    ),
+}
+
 # The own rows of each op of `OP_ARGUMENTS`, by op and code.
 OP_ROWS: Mapping[tuple[str, str], Row] = MappingProxyType(
     {
-        (op, code): Row(message=message.replace("{instead}", _instead(op)), data=data)
+        (op, code): Row(
+            message=_OP_OVERRIDES.get((op, code), message.replace("{instead}", _instead(op))),
+            data=data,
+        )
         for op in OP_ARGUMENTS
         for code, (message, data) in _OP_MESSAGES.items()
     }
@@ -637,16 +655,33 @@ PUBLIC_REFUSALS: Mapping[tuple[str, str], Row] = MappingProxyType(
 )
 
 
+def _missing_op_rows() -> list[tuple[str, str]]:
+    """Each op and code whose child row names an argument the op does not take, with no
+    own row in `OP_ROWS`."""
+    return sorted(
+        {
+            (op, code)
+            for (_, code), row in PUBLIC_REFUSALS.items()
+            for op, takes in OP_ARGUMENTS.items()
+            if not takes.issuperset(row.arguments) and (op, code) not in OP_ROWS
+        }
+    )
+
+
+if _missing := _missing_op_rows():
+    raise RuntimeError(f"OP_ROWS lacks the own row of {_missing}")
+
+
 def row_of(child: str, code: str, *, name: str) -> Row | None:
     """The row `name`, a public tool or op, answers the refusal `code` of the child tool
     `child` with: the child's row, unless `name` is an op of `OP_ARGUMENTS` that does not
     take every argument that row names (`Row.arguments`), when it is the op's own
-    (`OP_ROWS`)."""
+    (`OP_ROWS`), which the module checks exists for every such op and code."""
     row = PUBLIC_REFUSALS.get((child, code))
     takes = OP_ARGUMENTS.get(name)
     if row is None or takes is None or takes.issuperset(row.arguments):
         return row
-    return OP_ROWS.get((name, code), row)
+    return OP_ROWS[(name, code)]
 
 
 def public_message(child: str, code: str, *, name: str) -> str:
