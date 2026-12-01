@@ -760,7 +760,21 @@ TIER_ONE = tier_one_line(MOVES)
 BODY = "Retrieved ODA from 30 donors to Kenya, 2015-2022."
 
 
-async def test_jev_order_replaces_tier_one(caplog: pytest.LogCaptureFixture) -> None:
+# The fields a tier-two line of `MOVES` logs beside the ones every line logs: none on
+# `/mcp/`, and on another endpoint its name, the order offered and Jev's scores.
+_OFFERED_FIELDS = {
+    "surface": "v2",
+    "offered": ["filter", "growth", "share_of", "aggregate", "rank", "compare", "write_component"],
+    "scores": [0.9, 0.8, 0.7, 0.2, 0.0, 0.0, 0.0],
+}
+
+
+@pytest.mark.parametrize(
+    ("surface", "added"), [("mcp", {}), ("v2", _OFFERED_FIELDS)], ids=["mcp", "v2"]
+)
+async def test_jev_order_replaces_tier_one(
+    surface: str, added: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
     jev = Jev(scored({"filter": 0.9, "growth": 0.8, "share_of": 0.7, "aggregate": 0.2}))
     goal = "  How did US aid to Kenya change since 2015?  "
 
@@ -770,7 +784,7 @@ async def test_jev_order_replaces_tier_one(caplog: pytest.LogCaptureFixture) -> 
             goal=goal,
             body=BODY,
             tool="get_data",
-            surface="mcp",
+            surface=surface,
             client=jev.client(),
             settings=KEY,
         )
@@ -801,17 +815,7 @@ async def test_jev_order_replaces_tier_one(caplog: pytest.LogCaptureFixture) -> 
     assert fields["goal_chars"] == len(goal.strip())
     assert fields["jev_ms"] is not None
     assert fields["top_score"] == 0.9
-    assert fields["surface"] == "mcp"
-    assert fields["offered"] == [
-        "filter",
-        "growth",
-        "share_of",
-        "aggregate",
-        "rank",
-        "compare",
-        "write_component",
-    ]
-    assert fields["scores"] == [0.9, 0.8, 0.7, 0.2, 0.0, 0.0, 0.0]
+    assert {key: fields[key] for key in _OFFERED_FIELDS if key in fields} == added
     assert fields["connect_ms"] is None
     assert request["model"] == JEV_MODEL
     assert "Kenya" not in json.dumps(fields) + record.getMessage()
@@ -885,8 +889,7 @@ async def test_jev_failure_gives_tier_one(
     assert (fields["tier"], fields["fallback"]) == (1, fallback)
     assert fields.get("status") == status
     assert fields["jev_ms"] is not None
-    assert fields["offered"] == [move.verb for move in MOVES]
-    assert fields["scores"] is None
+    assert not fields.keys() & _OFFERED_FIELDS.keys()
 
 
 def _leaving(seconds: float) -> CallDeadline:

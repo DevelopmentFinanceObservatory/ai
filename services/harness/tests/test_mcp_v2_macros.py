@@ -338,6 +338,13 @@ async def test_change_over_single_series_is_the_stated_growth_over_the_named_win
         pytest.param({"window_end": "2024"}, _facts(), None, "move_unstated", id="past-the-span"),
         pytest.param({"change": "absolute"}, _facts(), None, "move_unstated", id="unstated-change"),
         pytest.param(
+            {"window_start": "2019", "window_end": "2019"},
+            _facts(),
+            None,
+            "move_unstated",
+            id="one-year-window",
+        ),
+        pytest.param(
             {"by": "donor"},
             _facts(roles=((PROVIDER, 30), (RECIPIENT, 12))),
             None,
@@ -415,6 +422,7 @@ async def test_change_over_refused_inside_its_expansion_keeps_the_path() -> None
         (_facts(checked=False), "sum_unstated"),
         (_facts(sum_all="unit_heterogeneous"), "unit_heterogeneous"),
         (_facts(sum_all="move_facts_unread"), "sum_unstated"),
+        (_facts(stat_vars=2), "sum_not_additive"),
         (None, "facts_unavailable"),
     ],
 )
@@ -620,6 +628,7 @@ async def test_share_of_total_takes_an_explicit_whole_over_any_in_the_frame() ->
         (_facts(sum_all="unit_heterogeneous"), "unit_heterogeneous"),
         (_facts(sum_all="place_levels_mixed"), "place_levels_mixed"),
         (_facts(checked=False), "sum_unstated"),
+        (_facts(stat_vars=2), "sum_not_additive"),
     ],
 )
 async def test_share_of_total_is_guarded_by_sum_all_and_additivity(
@@ -637,22 +646,50 @@ async def test_share_of_total_is_guarded_by_sum_all_and_additivity(
     assert executor.sent("share_of") == []
 
 
-async def test_share_of_total_reads_an_explicit_wholes_own_facts() -> None:
-    """The whole's sum divides, so its own facts decide whether it runs, whatever the
-    part's say."""
+@pytest.mark.parametrize(
+    ("explicit", "part", "whole", "code"),
+    [
+        pytest.param(
+            True,
+            _facts(),
+            _facts(sum_all="place_levels_mixed"),
+            "place_levels_mixed",
+            id="explicit-whole-refuses",
+        ),
+        pytest.param(
+            True, _facts(additive=False), _facts(), "sum_not_additive", id="explicit-part-refuses"
+        ),
+        pytest.param(
+            False, _facts(stat_vars=2), _facts(), "sum_not_additive", id="marked-part-refuses"
+        ),
+        pytest.param(
+            False,
+            _facts(),
+            _facts(sum_all="unit_heterogeneous"),
+            "unit_heterogeneous",
+            id="marked-whole-refuses",
+        ),
+    ],
+)
+async def test_share_of_total_over_a_whole_frame_reads_the_part_and_the_wholes_own_facts(
+    explicit: bool, part: MoveFacts, whole: MoveFacts, code: str
+) -> None:
+    """The part is pooled over its own frame and the whole over its, so both frames'
+    facts decide whether the share runs, the part's first."""
     read: list[Mapping[str, str]] = []
 
     async def facts_of(frame: Mapping[str, str]) -> MoveFacts:
         read.append(dict(frame))
-        return _facts(sum_all="place_levels_mixed") if frame == WHOLE else _facts()
+        return part if frame == ETH else whole
 
-    executor = _Recorded()
+    executor = _Recorded() if explicit else _share_executor(["DAC"])
     handler = macro_handlers(facts_of=facts_of)["share_of_total"]
-    result = await handler({**SHARE, "whole_frame_ref": WHOLE}, executor)
+    args = {**SHARE, "whole_frame_ref": WHOLE} if explicit else SHARE
+    result = await handler(args, executor)
 
-    assert result.code == "place_levels_mixed"
-    assert read == [ETH, WHOLE]
-    assert executor.calls == []
+    assert result.code == code
+    assert read == [ETH, WHOLE if explicit else _frame(2)]
+    assert executor.sent("share_of") == []
 
 
 # ----------------------------------------------------------------------------
@@ -878,9 +915,14 @@ async def test_stated_facts_of_a_spec_frame_with_no_record_read_the_versions_fac
             id="older-apis-the-versions-facts",
         ),
         pytest.param(
-            _snapshot_body([_entry(OTHER_DIGEST, _facts()), _entry(DIGEST, None)]),
+            _snapshot_body([_entry(OTHER_DIGEST, _facts()), _entry(DIGEST, None)], _facts()),
             None,
             id="the-records-file-states-none",
+        ),
+        pytest.param(
+            _snapshot_body([_entry(OTHER_DIGEST, _facts())], _facts()),
+            None,
+            id="the-records-file-unlisted",
         ),
     ],
 )

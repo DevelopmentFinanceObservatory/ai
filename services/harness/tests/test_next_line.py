@@ -247,16 +247,20 @@ async def test_a_call_cancelled_while_the_line_waits_for_jev_ends_the_line(
     assert not next_moves._exchanges
 
 
+@pytest.mark.parametrize(
+    ("surface", "named"), [("mcp", {}), ("v2", {"surface": "v2"})], ids=["mcp", "v2"]
+)
 async def test_moves_that_do_not_parse_leave_the_digest_and_log_one_warning(
-    caplog: pytest.LogCaptureFixture,
+    surface: str, named: dict[str, str], caplog: pytest.LogCaptureFixture
 ) -> None:
+    """The warning names the parent, except on `/mcp/`, as the parent's other lines do."""
     with caplog.at_level(logging.WARNING, logger=next_line.logger.name):
-        result = await _call(_parent(_child({"moves": "rank"}), LISTED))
+        result = await _call(_parent(_child({"moves": "rank"}), LISTED, surface=surface))
 
     assert _text(result) == DIGEST
     assert _carried(result) == {"org.one.dfo/other": 1}
     [warning] = [r for r in caplog.records if r.getMessage() == NEXT_LINE_FAILED]
-    assert getattr(warning, JSON_FIELDS)["surface"] == "mcp"
+    assert getattr(warning, JSON_FIELDS) == {"tool": "frame", **named, "error": "ValidationError"}
 
 
 async def test_a_refusal_carrying_moves_gets_no_line_and_loses_them() -> None:

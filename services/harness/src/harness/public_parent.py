@@ -104,6 +104,7 @@ from common.caller import MCP_CLIENT_NAME_LIMIT, current_caller, current_user_ag
 from common.echoed_text import truncate_value
 from common.logging import JSON_FIELDS
 from common.materialisation import get_store as get_frame_store
+from common.next_moves import MCP_SURFACE
 from common.public_shape import PublicShape
 from common.refusal import (
     REFUSAL_META_KEY,
@@ -154,8 +155,6 @@ from harness.settings import Settings
 # line of a parent other than `/mcp/` ends with its `surface` field (`_surface_field`).
 logger = logging.getLogger("harness.combined_mcp")
 
-# The surface name of the parent at `/mcp/` (`build_public_parent`).
-MCP_SURFACE = "mcp"
 
 # How the public list shows and calls each tool whose form differs from its
 # mount's, as each child declares it beside the tool.

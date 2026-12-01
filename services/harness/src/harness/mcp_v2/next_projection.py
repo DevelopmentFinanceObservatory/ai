@@ -11,14 +11,19 @@ keyed by analysis verb (`common.next_moves.valid_moves`). `v2_moves` offers each
 - `write_component` as `chart`;
 - `compare`, `share_of` and `filter` under their own names.
 
-A complete call renders as a ready `run_steps` step, `{"op":…,"args":{…}}`, so a model
-pastes it into a plan with an `id`. A macro step is offered only when the stated call
-its macro picks from the same facts (`harness.mcp_v2.stated.pick_stated`) is the call
-the move states, so the step runs that call; otherwise the move is offered as its
-macro's name. Each is checked as a one-step plan (`validate_plan`)
-before it is offered; one that fails is dropped with one warning and its operation is
-named in its place. A call whose arguments the operation cannot state, such as a rank
-over two columns, is named too. Named operations follow the complete calls in the order
+A move is offered as its macro only when the macro runs a call over the frame: the
+stated call the macro picks from the same facts (`harness.mcp_v2.stated.pick_stated`)
+runs as the macro would send it. A complete call renders as a ready `run_steps` step,
+`{"op":…,"args":{…}}`, so a model pastes it into a plan with an `id`, and is offered as
+its macro only when the call the macro picks is the call the move states, so the step
+runs that call. A named move is offered as its macro only when the macro, given some
+side, picks a call that runs: `total_by` over no side or one role, `top_n` over one
+role or the one column a stated rank names, `change_over` over the one plural role. A move whose macro picks none is offered under its own
+verb, `aggregate`, `rank` or `growth`, which states what it computes when called.
+Each complete call is checked as a one-step plan (`validate_plan`) before it is
+offered; one that fails is dropped with one warning and its operation is named in its
+place. A call whose arguments the operation cannot state, such as a rank over two
+columns, is named too. Named operations follow the complete calls in the order
 `valid_moves` names verbs (`_NAMED_ORDER`).
 
 Jev reads each move by its analysis verb, so its question about `top_n` is the question
@@ -36,6 +41,7 @@ from dataclasses import dataclass
 from typing import Any, override
 
 from common.move_facts import MoveFacts
+from common.move_verdicts import columns_of
 from common.next_moves import FrameMoves, Move
 
 from harness.mcp_v2.catalogue import CHART, Catalogue
@@ -50,11 +56,9 @@ SURFACE = "v2"
 # The id a complete call is checked under as a one-step plan.
 _CHECK_ID = "next"
 
-# The `/mcp/v2/` operation each analysis verb is offered as. `growth` is offered as
-# `change_over` or `growth` by the roles of its frame (`_projected`).
+# The `/mcp/v2/` operation each other verb is offered as. `rank`, `growth` and
+# `aggregate` are offered as their macro or under their own name (`_projected`).
 _V2_OP = {
-    "rank": "top_n",
-    "aggregate": "total_by",
     "write_component": CHART,
     "compare": "compare",
     "share_of": "share_of",
@@ -67,6 +71,8 @@ _RANK_ARGUMENTS = frozenset(
 # The arguments of a stated `growth` that `change_over` restates.
 _GROWTH_ARGUMENTS = frozenset({"frame_ref", "window_start", "window_end", "entity_by", "change"})
 _WINDOW = ("window_start", "window_end")
+# The macro each analysis verb with one is offered as, where the macro runs a call.
+_MACRO: dict[Verb, str] = {"rank": "top_n", "growth": "change_over", "aggregate": "total_by"}
 # The order named operations follow, by verb: the order `valid_moves` names them in.
 _NAMED_ORDER = ("aggregate", "compare", "growth", "rank", "share_of", "filter", "write_component")
 
@@ -139,18 +145,59 @@ def _projected(
     stated as a call of it; `None` for an operation `/mcp/v2/` does not run."""
     arguments = None if move.arguments is None else dict(move.arguments)
     if move.verb == "rank":
-        return "top_n", None if arguments is None else _top_n(arguments, facts)
+        top_n = None if arguments is None else _top_n(arguments, facts)
+        return ("top_n", top_n) if top_n is not None else _named("rank", facts, catalogue=catalogue)
     if move.verb == "growth":
-        by = _one_plural_role(facts)
-        if arguments is None:
-            return ("growth" if by is None else "change_over"), None
-        if by is not None and (change_over := _change_over(arguments, by, facts)) is not None:
-            return "change_over", change_over
-        return "growth", arguments
+        return _growth(arguments, facts, catalogue=catalogue)
+    if move.verb == "aggregate":
+        return _named("aggregate", facts, catalogue=catalogue)
     op = _V2_OP.get(move.verb)
-    if op is None or op not in catalogue.ops:
-        return None
-    return op, arguments
+    return None if op is None or op not in catalogue.ops else (op, arguments)
+
+
+def _growth(
+    arguments: dict[str, Any] | None, facts: MoveFacts | None, *, catalogue: Catalogue
+) -> tuple[str, dict[str, Any] | None]:
+    """A `growth` move offered as `change_over` over the one plural role, its stated
+    call restated, or named when its macro runs; otherwise as `growth`."""
+    if arguments is None:
+        return _named("growth", facts, catalogue=catalogue)
+    by = _one_plural_role(facts)
+    if by is not None and (change_over := _change_over(arguments, by, facts)) is not None:
+        return "change_over", change_over
+    return "growth", arguments
+
+
+def _named(verb: Verb, facts: MoveFacts | None, *, catalogue: Catalogue) -> tuple[str, None]:
+    """The operation a move of `verb` offered by name is offered as: its macro when the
+    macro picks a call that runs over some side it takes (`_macro_runs`), else `verb`."""
+    macro = _MACRO[verb]
+    if macro in catalogue.ops and _macro_runs(verb, facts):
+        return macro, None
+    return verb, None
+
+
+def _macro_runs(verb: Verb, facts: MoveFacts | None) -> bool:
+    """Whether the macro of `verb` picks a call that runs over the frame `facts`
+    describe, over a side it takes: `total_by` over no side or one role, `top_n` over
+    one role or the one column a stated rank names, and `change_over` over the one role
+    holding more than one value."""
+    if facts is None:
+        return False
+    roles = [role.column for role in facts.roles or ()]
+    if verb == "aggregate":
+        sides: list[list[str]] = [[], *([column] for column in roles)]
+    elif verb == "rank":
+        stated = [columns_of(call) for call in facts.stated_calls if call.verb == "rank"]
+        sides = [*([column] for column in roles), *(c for c in stated if c and len(c) == 1)]
+    else:
+        by = _one_plural_role(facts)
+        sides = [] if by is None else [[by]]
+    return any(_runs(pick_stated(facts, verb=verb, sides=side)) for side in sides)
+
+
+def _runs(picked: PickedCall | PickRefusal) -> bool:
+    return isinstance(picked, PickedCall) and picked.left_to_engine is None
 
 
 def _top_n(rank: Mapping[str, Any], facts: MoveFacts | None) -> dict[str, Any] | None:
@@ -178,7 +225,9 @@ def _change_over(
     is not the growth `change_over` picks from `facts` (`_picks`)."""
     if not growth.keys() <= _GROWTH_ARGUMENTS or growth.get("entity_by") != [by]:
         return None
-    change_over: dict[str, Any] = {key: growth[key] for key in ("frame_ref", *_WINDOW)}
+    change_over: dict[str, Any] = {
+        key: growth[key] for key in ("frame_ref", *_WINDOW) if key in growth
+    }
     change_over["by"] = by
     if "change" in growth:
         change_over["change"] = growth["change"]

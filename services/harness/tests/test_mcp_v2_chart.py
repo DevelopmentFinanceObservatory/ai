@@ -205,32 +205,56 @@ def _stated_rank(*, aggregation: str | None, code: str | None = None) -> dict[st
     return {"verb": "rank", "arguments": arguments, "code": code}
 
 
+_DONORS = ["financingProvider"]
+_AT_LATEST = {"rank_by": _DONORS, "window_start": LATEST, "window_end": LATEST}
+
+
 @pytest.mark.parametrize(
-    ("facts", "aggregation"),
+    ("facts", "window", "sent"),
     [
-        pytest.param(_facts(_stated_rank(aggregation="sum")), "sum", id="stated-sum"),
-        pytest.param(None, None, id="no-facts"),
-        pytest.param(_facts(_stated_rank(aggregation=None)), None, id="stated-rank-no-sum"),
         pytest.param(
-            _facts(_stated_rank(aggregation="sum", code="rank_ties")), None, id="stated-refusal"
+            _facts(_stated_rank(aggregation="sum")),
+            None,
+            _stated_rank(aggregation="sum")["arguments"],
+            id="stated-sum-at-its-own-end",
+        ),
+        pytest.param(None, None, _AT_LATEST, id="no-facts"),
+        pytest.param(
+            _facts(_stated_rank(aggregation=None)),
+            None,
+            _stated_rank(aggregation=None)["arguments"],
+            id="stated-rank-no-sum",
+        ),
+        pytest.param(
+            _facts(_stated_rank(aggregation="sum", code="rank_ties")),
+            None,
+            _AT_LATEST,
+            id="stated-refusal",
+        ),
+        pytest.param(
+            _facts(_stated_rank(aggregation="sum")),
+            {"end": "2021"},
+            {"rank_by": _DONORS, "window_start": "2021", "window_end": "2021"},
+            id="named-end-outside-the-stated-window-no-sum",
         ),
     ],
 )
 async def test_a_trend_over_its_cap_draws_the_largest_summed_only_as_the_facts_state(
-    facts: MoveFacts | None, aggregation: str | None
+    facts: MoveFacts | None, window: dict[str, Any] | None, sent: dict[str, Any]
 ) -> None:
-    """Kenya's 117 donors over 2015-2022 draw as the 8 largest at the latest year. The
-    rank states `aggregation` only when the frame's facts state a rank over donors that
-    runs with one."""
+    """Kenya's 117 donors over 2015-2022 draw as the 8 largest at the window's end. A
+    stated rank over donors places the latest period at its own end, the last complete
+    year, and the rank states `aggregation` only when that stated rank runs with one
+    for exactly the year it ranks."""
     recorded = {
         "frame_ref": KEN_ALL,
-        "rank_by": ["financingProvider"],
+        "rank_by": _DONORS,
         "aggregation": "sum",
         "window_start": LATEST,
         "window_end": LATEST,
         "limit": 8,
     }
-    expected = {k: v for k, v in recorded.items() if k != "aggregation" or aggregation}
+    expected = {"frame_ref": KEN_ALL, **sent, "limit": 8}
     replay = _Replay()
     replay.alias("rank", expected, as_=recorded)
     asked: list[Mapping[str, str]] = []
@@ -239,9 +263,19 @@ async def test_a_trend_over_its_cap_draws_the_largest_summed_only_as_the_facts_s
         asked.append(frame)
         return facts
 
-    result = await run_chart(
-        {"frame_ref": KEN_ALL, "recipe": "trend", "compare": "donor"}, replay, facts_of=facts_of
-    )
+    arguments: dict[str, Any] = {"frame_ref": KEN_ALL, "recipe": "trend", "compare": "donor"}
+    if window is not None:
+        arguments["window"] = window
+        [drawn] = [
+            reply["arguments"]
+            for reply in _REPLIES
+            if reply["tool"] == "write_component"
+            and reply["arguments"]["intent"].get("frame_ref") == KEN_ALL
+        ]
+        replay.alias(
+            "write_component", {"intent": {**drawn["intent"], "window": window}}, as_=drawn
+        )
+    result = await run_chart(arguments, replay, facts_of=facts_of)
 
     assert result.ok, result.text
     assert asked == [KEN_ALL]
@@ -435,6 +469,8 @@ async def test_a_chart_step_reads_the_facts_an_earlier_step_stated(catalogue: Ca
         },
     )
     replay = _Replay({_key("filter", {"frame_ref": KEN_ALL, "predicates": []}): kept})
+    stated = {"frame_ref": KEN_ALL, **_stated_rank(aggregation="sum")["arguments"], "limit": 8}
+    replay.alias("rank", stated, as_={**stated, **_AT_LATEST, "aggregation": "sum"})
     plan = {
         "steps": [
             {"id": "f", "op": "filter", "args": {"frame_ref": KEN_ALL, "predicates": []}},
@@ -450,8 +486,7 @@ async def test_a_chart_step_reads_the_facts_an_earlier_step_stated(catalogue: Ca
     )
 
     assert [s["state"] for s in (result.meta or {})[STEPS_META_KEY]] == ["ok", "ok"]
-    [rank] = replay.sent("rank")
-    assert rank["aggregation"] == "sum"
+    assert replay.sent("rank") == [stated]
 
 
 async def test_a_chart_step_reads_show_from_an_earlier_step_or_as_listed(

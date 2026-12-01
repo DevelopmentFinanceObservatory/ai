@@ -19,14 +19,16 @@ divides.
 - `total_by` runs the `aggregate` sum the facts state runs, grouped by at most one side
   and the period, with `place_level` when named.
 - `share_of_total` runs one `share_of` of the part over its side's whole, one share per
-  period, which sums each side across every role as `sum_all` states. An explicit
-  `whole_frame_ref` is the whole, and its own facts state whether its sum runs. Otherwise the macro reads the frame's
-  dimensions (`describe_frame`): when its side marks a whole total (`{side}_party_kind`
-  `total` and `{side}_party_whole` `true`), a `filter` keeps those rows; one whole total
-  is the denominator frame, its facts the ones read, and several refuse
-  `whole_ambiguous`, listing them. With none, the whole is the sum of the side's
-  parties and residuals, group totals left out, as `share_of` sums a side, and the
-  frame's own facts are read. The digest's last line names the divisor.
+  period, which sums each side across every role as `sum_all` states. The part is
+  pooled over `frame_ref`, so that frame's facts state whether its sum runs. An
+  explicit `whole_frame_ref` is the whole, and its own facts state whether its sum
+  runs too. Otherwise the macro reads the frame's dimensions (`describe_frame`): when
+  its side marks a whole total (`{side}_party_kind` `total` and `{side}_party_whole`
+  `true`), a `filter` keeps those rows; one whole total is the denominator frame,
+  whose facts are read beside the part's, and several refuse `whole_ambiguous`,
+  listing them. With none, the whole is the sum of the side's parties and residuals,
+  group totals left out, as `share_of` sums a side, and the frame's own facts are
+  read. The digest's last line names the divisor.
 
 Each result's `expansion` names the tools the macro ran, in order. A verb's refusal is
 the macro's, with the verb's code, retry mode and fix, the macro's own arguments under
@@ -80,8 +82,10 @@ async def stated_facts(frame: Mapping[str, str]) -> MoveFacts | None:
       mint record names (`common.materialisation.frame_mint_record`), since a frame
       `get_data` fetched with columns or a party-total cut is held under a pair apis
       never stored. The facts are those of the listed file the record names by
-      `artifact_digest`, as the snapshot states them on its entry, else the version's
-      own `move_facts`, which an apis that states no file's facts serves alone.
+      `artifact_digest`, as the snapshot states them on its entry. Only a snapshot
+      whose entries state no file's facts, as an apis that states the version's alone
+      serves, gives the version's own `move_facts`; otherwise a file it does not list,
+      or lists with no facts, has none.
 
     `None` when dfo-apis states none, and for a manifest that cannot be read or states
     facts outside the contract."""
@@ -101,10 +105,7 @@ async def stated_facts(frame: Mapping[str, str]) -> MoveFacts | None:
         spec_id, content_version = record.dataset.spec_id, record.dataset.content_version
         digest = record.artifact_digest
     payload = await _manifest(f"/api/datasets/{spec_id}/{content_version}", route=SNAPSHOT_ROUTE)
-    stated = _file_facts(payload, digest)
-    if stated is None:
-        stated = _member(payload, "move_facts")
-    return _facts(stated, pair=(spec_id, content_version))
+    return _facts(_file_facts(payload, digest), pair=(spec_id, content_version))
 
 
 async def _manifest(path: str, *, route: str) -> Mapping[str, Any] | None:
@@ -126,12 +127,14 @@ def _member(payload: Mapping[str, Any] | None, key: str) -> Any:
 
 
 def _file_facts(payload: Mapping[str, Any] | None, digest: str | None) -> Any:
-    """The `move_facts` the snapshot's `artifacts[]` entry of the file `digest` names
-    states, `None` when no entry names it or it states none."""
-    if digest is None:
-        return None
-    for entry in _member(payload, "artifacts") or ():
-        if isinstance(entry, dict) and entry.get("artifact_digest") == digest:
+    """The `move_facts` of the file `digest` names: what the snapshot's `artifacts[]`
+    entry of that file states, `None` when no entry names it or it states none. A
+    snapshot whose entries state no file's facts gives the version's `move_facts`."""
+    entries = [entry for entry in _member(payload, "artifacts") or () if isinstance(entry, dict)]
+    if not any(entry.get("move_facts") is not None for entry in entries):
+        return _member(payload, "move_facts")
+    for entry in entries:
+        if digest is not None and entry.get("artifact_digest") == digest:
             return entry.get("move_facts")
     return None
 
@@ -345,8 +348,7 @@ async def share_of_total(args: Mapping[str, Any], exp: _Expansion, facts_of: Fac
     share = {"frame_ref": frame, "numerator_entity": {side: member}}
     whole = args.get("whole_frame_ref")
     if whole is not None:
-        whole_facts = await facts_of(dict(whole))
-        keys = _picked(pick_stated(whole_facts, verb="share_of"), exp)
+        keys = _pooled(facts, await facts_of(dict(whole)), exp)
         result = await exp.run("share_of", {**share, **keys, "denominator_frame_ref": dict(whole)})
         return exp.done(result, divisor=f"the frame given as whole_frame_ref, {whole['spec_id']}.")
     wholes, kept = await _whole_totals(frame, side, exp)
@@ -361,7 +363,7 @@ async def share_of_total(args: Mapping[str, Any], exp: _Expansion, facts_of: Fac
     if wholes and kept is not None and kept.frame_ref is not None:
         whole_frame = dict(kept.frame_ref)
         whole_facts = kept.facts if kept.facts is not None else await facts_of(whole_frame)
-        keys = _picked(pick_stated(whole_facts, verb="share_of"), exp)
+        keys = _pooled(facts, whole_facts, exp)
         result = await exp.run("share_of", {**share, **keys, "denominator_frame_ref": whole_frame})
         return exp.done(result, divisor=f"{wholes[0]}, the whole total of {side}.")
     keys = _picked(pick_stated(facts, verb="share_of"), exp)
@@ -371,6 +373,14 @@ async def share_of_total(args: Mapping[str, Any], exp: _Expansion, facts_of: Fac
         divisor=f"the sum of the frame's {side} parties and residuals, group totals "
         "left out; it can differ from the total the source publishes.",
     )
+
+
+def _pooled(part: MoveFacts, whole: MoveFacts | None, exp: _Expansion) -> dict[str, Any]:
+    """The keys of a `share_of` over a denominator frame, which pools the part over the
+    frame being divided and the whole over its own: both sums must run, the part's
+    refusal first."""
+    _picked(pick_stated(part, verb="share_of"), exp)
+    return _picked(pick_stated(whole, verb="share_of"), exp)
 
 
 async def _whole_totals(

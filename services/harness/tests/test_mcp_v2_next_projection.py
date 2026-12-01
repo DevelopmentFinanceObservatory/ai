@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
@@ -13,17 +14,28 @@ import pytest
 from analysis_mcp.output_shape import output_shape
 from common.logging import JSON_FIELDS
 from common.materialisation import FrameRef
-from common.move_facts import MoveFacts
+from common.move_facts import MoveFacts, StatedCall
+from common.move_verdicts import (
+    TIME_PERIOD,
+    WINDOW,
+    columns_of,
+    growth_call,
+    rank_call,
+    share_verdict,
+    sum_verdict,
+)
 from common.next_moves import (
     MOVES_META_KEY,
     NEXT_LINE_LOG,
     NEXT_LINE_PREFIX,
     FrameFacts,
     FrameMoves,
+    Move,
     frame_moves,
     moves_meta,
     start_next_line,
     tier_one_line,
+    valid_moves,
 )
 from fastmcp import Client
 from harness.combined_mcp import build_combined_mcp
@@ -31,6 +43,7 @@ from harness.mcp_v2.catalogue import MACROS, OPS, Catalogue, read_catalogue
 from harness.mcp_v2.macros import macro_handlers
 from harness.mcp_v2.next_projection import step_line, v2_moves
 from harness.mcp_v2.ops import OpExecutor, OpResult
+from harness.mcp_v2.stated import PickedCall, pick_stated
 from harness.mcp_v2.steps import run_steps, validate_plan
 from harness.public_parent import public_tool
 from harness.settings import Settings
@@ -53,7 +66,11 @@ async def catalogue() -> Catalogue:
         return await read_catalogue(combined, shape=public_tool)
 
 
-def _facts(roles: Mapping[str, int], calls: list[dict[str, Any]]) -> MoveFacts:
+def _facts(
+    roles: Mapping[str, int],
+    calls: list[dict[str, Any]],
+    overrides: Mapping[str, Any] | None = None,
+) -> MoveFacts:
     return MoveFacts.model_validate(
         {
             "version": 2,
@@ -68,6 +85,7 @@ def _facts(roles: Mapping[str, int], calls: list[dict[str, Any]]) -> MoveFacts:
             "sum_all": None,
             "roles": [{"column": c, "count": n, "sum_over": None} for c, n in roles.items()],
             "calls": calls,
+            **(overrides or {}),
         }
     )
 
@@ -151,15 +169,26 @@ _RANK = {"rank_by": [PROVIDER], "aggregation": "sum", "window_start": "2023", "w
                     "op": "growth",
                     "args": {"frame_ref": PAIR, **_GROWTH, "entity_by": [PROVIDER, RECIPIENT]},
                 },
-                "also: top_n, chart",
+                "also: rank, chart",
             ],
             id="two-plural-roles",
         ),
         pytest.param(
             {PROVIDER: 30, RECIPIENT: 12},
             [("rank", {"frame_ref": PAIR, **_RANK, "rank_by": [PROVIDER, RECIPIENT]})],
-            ["top_n"],
+            ["rank"],
             id="rank-over-two-columns-named",
+        ),
+        pytest.param(
+            {PROVIDER: 30, RECIPIENT: 1},
+            [("growth", {"frame_ref": PAIR, "entity_by": [PROVIDER], "change": "relative"})],
+            [
+                {
+                    "op": "change_over",
+                    "args": {"frame_ref": PAIR, "by": PROVIDER, "change": "relative"},
+                }
+            ],
+            id="windowless-growth",
         ),
         pytest.param(
             {PROVIDER: 30},
@@ -181,16 +210,20 @@ async def test_moves_are_offered_as_v2_operations(
 
 
 @pytest.mark.parametrize(
-    ("move", "stated"),
+    ("move", "stated", "overrides", "offered"),
     [
         pytest.param(
             ("rank", {"frame_ref": PAIR, **_RANK, "limit": 10}),
             {"verb": "rank", "arguments": {**_RANK, "aggregation": "mean"}, "code": None},
+            {},
+            ("top_n", None),
             id="rank-of-another-aggregation",
         ),
         pytest.param(
             ("rank", {"frame_ref": PAIR, **_RANK, "limit": 10}),
             {"verb": "rank", "arguments": _RANK, "code": "place_levels_mixed"},
+            {},
+            ("rank", None),
             id="rank-that-refuses",
         ),
         pytest.param(
@@ -200,22 +233,45 @@ async def test_moves_are_offered_as_v2_operations(
                 "arguments": {**_GROWTH, "entity_by": [PROVIDER], "change": "absolute"},
                 "code": None,
             },
+            {},
+            ("growth", {"frame_ref": PAIR, **_GROWTH, "entity_by": [PROVIDER]}),
             id="growth-of-another-change",
+        ),
+        pytest.param(("aggregate", None), None, {}, ("total_by", None), id="stated-sum-runs"),
+        pytest.param(
+            ("aggregate", None), None, {"checked": False}, ("aggregate", None), id="unchecked"
+        ),
+        pytest.param(
+            ("aggregate", None),
+            None,
+            {
+                "sum_all": "coverage_insufficient",
+                "roles": [
+                    {"column": PROVIDER, "count": 30, "sum_over": "coverage_insufficient"},
+                    {"column": RECIPIENT, "count": 1, "sum_over": "coverage_insufficient"},
+                ],
+            },
+            ("aggregate", None),
+            id="only-a-sum-across-periods",
         ),
     ],
 )
-async def test_a_macro_step_is_offered_only_when_its_macro_picks_the_moves_call(
-    move: tuple[str, dict[str, Any]], stated: dict[str, Any], catalogue: Catalogue
+async def test_a_macro_is_offered_only_where_it_picks_the_call_it_would_send(
+    move: tuple[str, dict[str, Any] | None],
+    stated: dict[str, Any] | None,
+    overrides: dict[str, Any],
+    offered: tuple[str, dict[str, Any] | None],
+    catalogue: Catalogue,
 ) -> None:
-    """A move whose call is not the one its macro would pick from the same facts is
-    named, so no offered step runs another call than the move states."""
-    carried = _carried([move], _facts({PROVIDER: 30, RECIPIENT: 1}, [stated]))
+    """A complete call is a macro step only when its macro picks that call from the same
+    facts, and a named move is its macro only when the macro picks a call that runs;
+    otherwise the move is offered under its own verb, so no offered macro runs another
+    call than the move states or refuses where its verb would run."""
+    facts = _facts({PROVIDER: 30, RECIPIENT: 1}, [] if stated is None else [stated], overrides)
 
-    offered = v2_moves(carried, catalogue=catalogue)
+    offered_moves = v2_moves(_carried([move], facts), catalogue=catalogue)
 
-    assert [(m.label, m.arguments) for m in offered] == [
-        ("top_n" if move[0] == "rank" else "growth", None if move[0] == "rank" else move[1])
-    ]
+    assert [(m.label, m.arguments) for m in offered_moves] == [offered]
 
 
 def _parts(line: str | None) -> list[Any]:
@@ -289,6 +345,104 @@ async def test_every_offered_macro_step_sends_a_stated_call_that_runs(
 
     assert len(sent) > 10
     assert set(sent) == {"top_n", "change_over"}
+
+
+def test_valid_moves_and_pick_stated_agree_on_every_recorded_frame() -> None:
+    """Over every recorded frame, for each verb and grouping, `valid_moves` offers the
+    move exactly when `common.move_verdicts` admits a call of it, and `pick_stated`
+    picks a call exactly when the verdict says it runs, with the same arguments."""
+    seen: Counter[str] = Counter()
+    for frame in _recorded_facts():
+        facts = frame.move_facts
+        if facts is None:
+            continue
+        moves = valid_moves(frame)
+        offered = {move.verb for move in moves}
+        plural = [role.column for role in facts.roles or () if role.count > 1]
+        multi_period = facts.periods.count is not None and facts.periods.count > 1
+
+        # `aggregate`, summed per period over no side or one role, or across periods.
+        admitted = multi_period and sum_verdict(facts, group_by=[]).admitted
+        for sides in [[], *([role.column] for role in facts.roles or ())]:
+            verdict = sum_verdict(facts, group_by=[*sides, TIME_PERIOD])
+            picked = pick_stated(facts, verb="aggregate", sides=sides)
+            assert isinstance(picked, PickedCall) == verdict.runs, (sides, picked)
+            pools = any(column not in sides for column in plural)
+            admitted = admitted or (verdict.admitted and pools)
+            seen[f"aggregate {'runs' if verdict.runs else 'refuses'}"] += 1
+        assert ("aggregate" in offered) == admitted
+        seen[f"aggregate {'offered' if admitted else 'left out'}"] += 1
+
+        # `share_of`, pooled.
+        share = share_verdict(facts)
+        assert ("share_of" in offered) == share.admitted
+        picked = pick_stated(facts, verb="share_of")
+        assert isinstance(picked, PickedCall) == share.runs
+        seen[f"share_of {'runs' if share.runs else 'refuses'}"] += 1
+
+        # `rank` by its stated side and window, `growth` by its stated entity and window.
+        ranks: list[dict[str, Any]] = []
+        growths: list[dict[str, Any]] = []
+        for call in facts.stated_calls:
+            columns = columns_of(call)
+            assert columns is not None
+            window = {key: call.arguments[key] for key in WINDOW if key in call.arguments}
+            if call.verb == "rank":
+                verdict = rank_call(facts, rank_by=columns, **window)
+                if _ranks_a_plural_role(columns, plural, facts) and verdict.runs:
+                    ranks.append(verdict.arguments or {})
+                sides = columns if len(columns) == 1 else None
+            else:
+                verdict = growth_call(
+                    facts, entity_by=columns, change=_text(call, "change"), **window
+                )
+                if verdict.runs:
+                    growths.append(verdict.arguments or {})
+                sides = columns if len(columns) <= 1 else None
+            seen[f"{call.verb} {'runs' if verdict.runs else 'refuses'}"] += 1
+            if sides is None:
+                continue
+            picked = pick_stated(
+                facts, verb=call.verb, sides=sides, change=_text(call, "change"), **window
+            )
+            assert isinstance(picked, PickedCall) == verdict.runs, (call, picked)
+            if isinstance(picked, PickedCall):
+                assert picked.arguments == verdict.arguments
+        assert ("rank" in offered) == bool(ranks)
+        complete_ranks = [_stated_part(m) for m in moves if m.verb == "rank" and m.complete]
+        assert complete_ranks in ([], ranks[:1])
+        assert [_stated_part(m) for m in moves if m.verb == "growth"] == growths
+
+    assert all(seen[key] > 0 for key in _VERDICTS), seen
+
+
+# The verdicts the recorded frames hold, each at least once.
+_VERDICTS = (
+    "aggregate runs",
+    "aggregate refuses",
+    "aggregate offered",
+    "aggregate left out",
+    "share_of runs",
+    "share_of refuses",
+    "rank runs",
+    "growth runs",
+)
+
+
+def _ranks_a_plural_role(columns: list[str], plural: list[str], facts: MoveFacts) -> bool:
+    """Whether a rank over `columns` ranks a role holding more than one value, or any
+    role when the roles are unknown, as `valid_moves` offers one."""
+    return facts.roles is None or any(column in plural for column in columns)
+
+
+def _stated_part(move: Move) -> dict[str, Any]:
+    """A complete call's arguments as the engine stated them: frame and `limit` aside."""
+    return {k: v for k, v in (move.arguments or {}).items() if k not in ("frame_ref", "limit")}
+
+
+def _text(call: StatedCall, key: str) -> str | None:
+    value = call.arguments.get(key)
+    return value if isinstance(value, str) else None
 
 
 async def test_the_plan_check_refuses_a_step_a_corrupt_call_would_render(

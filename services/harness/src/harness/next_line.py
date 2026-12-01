@@ -48,6 +48,7 @@ from typing import Any, override
 from common.call_limit import current_call_deadline
 from common.logging import JSON_FIELDS
 from common.next_moves import (
+    MCP_SURFACE,
     MOVES_META_KEY,
     FrameMoves,
     Move,
@@ -313,9 +314,11 @@ async def _finished(pending: PendingLine, *, tool: str, surface: str) -> str | N
 
 
 def _log_failed(tool: str, surface: str, exc: Exception) -> None:
+    """Log one `NEXT_LINE_FAILED` warning, naming `surface` unless it is `/mcp/`."""
+    named = {} if surface == MCP_SURFACE else {"surface": surface}
     logger.warning(
         NEXT_LINE_FAILED,
-        extra={JSON_FIELDS: {"tool": tool, "surface": surface, "error": type(exc).__name__}},
+        extra={JSON_FIELDS: {"tool": tool, **named, "error": type(exc).__name__}},
         exc_info=exc,
     )
 

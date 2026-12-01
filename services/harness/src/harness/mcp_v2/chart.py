@@ -8,10 +8,12 @@ compiles one `write_component` intent (`compile_intent`) and writes it.
 
 Each recipe draws at most `CAPS[recipe]` series or bars. When the compare dimension
 holds more values than that and the call names none to draw, the chart draws the
-largest at the window's end, read through one `rank` call limited to the cap. That
-call states `aggregation` only when the stated `rank` over the same column that
-`harness.mcp_v2.stated.pick_stated` picks states one (`rank_aggregation`); with no
-stated sum it states none, so a chart never sums values the facts do not say add up.
+largest at the window's end, read through one `rank` call limited to the cap. The
+window's end is the one named, else the latest period, which a stated `rank` over the
+same column places at its own window's end, the last complete period. When
+`harness.mcp_v2.stated.pick_stated` picks the stated rank for exactly that year, the
+call is that rank, `aggregation` included (`largest_rank`); otherwise it ranks at that
+end with no `aggregation`, so a chart never sums values the facts do not say add up.
 
 The `/mcp/v2/` parent keeps no chart state, so any instance can serve a revise. A revise reads
 the stored component through `describe_component` and works from its stored intent:
@@ -56,7 +58,7 @@ from pydantic import PrivateAttr
 from harness.mcp_v2.catalogue import CHART, CHART_DESCRIPTION, ChartArgs, plain_schema
 from harness.mcp_v2.ops import OpExecutor, OpHandler, OpResult, refused_op
 from harness.mcp_v2.roles import ROLE_WORDS
-from harness.mcp_v2.stated import PickRefusal, pick_stated
+from harness.mcp_v2.stated import PickedCall, pick_stated
 from harness.mcp_v2.steps import FactsOf, schema_problems
 
 # Each recipe's presentation-mcp member type, one to one.
@@ -335,15 +337,23 @@ def select_patch(stored: Mapping[str, Any], new: Mapping[str, Any]) -> dict[str,
     return patch
 
 
-def rank_aggregation(facts: MoveFacts | None, column: str) -> str | None:
-    """The `aggregation` of the stated `rank` over `column` that runs, as
-    `harness.mcp_v2.stated.pick_stated` picks it, `None` when it picks none or that rank
-    states none."""
-    picked = pick_stated(facts, verb="rank", sides=[column])
-    if isinstance(picked, PickRefusal):
-        return None
-    aggregation = picked.arguments.get("aggregation")
-    return aggregation if isinstance(aggregation, str) else None
+def largest_rank(
+    facts: MoveFacts | None, column: str, *, end: Any, single_span: bool
+) -> dict[str, Any]:
+    """The arguments, frame and `limit` aside, of the `rank` that reads the largest
+    values of `column` at the window's `end`, `None` for the latest period.
+
+    The stated `rank` over `column` that `harness.mcp_v2.stated.pick_stated` picks for
+    the year `end` names, or for its own window when `end` is `None`, is sent as
+    picked. Otherwise the rank states no `aggregation`, at `end`, or at the latest
+    period, or, over a frame of one span, with no window.
+    """
+    picked = pick_stated(facts, verb="rank", sides=[column], window_start=end, window_end=end)
+    if isinstance(picked, PickedCall) and picked.left_to_engine is None:
+        return dict(picked.arguments)
+    if end is None and single_span:
+        return {"rank_by": [column]}
+    return {"rank_by": [column], "window_start": end or LATEST, "window_end": end or LATEST}
 
 
 # ----------------------------------------------------------------------------
@@ -497,18 +507,14 @@ async def _members(
 async def _largest(
     view: FrameView, compare: str, *, cap: int, window: Mapping[str, Any] | None, run: _Run
 ) -> list[str]:
-    """The `cap` largest values of `compare` at the window's end, through one `rank`
-    stating the aggregation the frame's facts state, or none."""
+    """The `cap` largest values of `compare` at the window's end, through the one `rank`
+    `largest_rank` states."""
     end = (window or {}).get("end")
-    if end is None and view.single_span:
-        bounds: dict[str, Any] = {}
-    else:
-        bounds = {"window_start": end or LATEST, "window_end": end or LATEST}
+    if end == LATEST:
+        end = None
     facts = await run.facts_of(view.frame) if run.facts_of is not None else None
-    arguments: dict[str, Any] = {"frame_ref": dict(view.frame), "rank_by": [compare]}
-    if (aggregation := rank_aggregation(facts, compare)) is not None:
-        arguments["aggregation"] = aggregation
-    ranked = await run.call("rank", {**arguments, **bounds, "limit": cap})
+    arguments = largest_rank(facts, compare, end=end, single_span=view.single_span)
+    ranked = await run.call("rank", {"frame_ref": dict(view.frame), **arguments, "limit": cap})
     if not ranked.ok or ranked.frame_ref is None:
         raise ChartRefusalError(
             "chart_rank_refused",

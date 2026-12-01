@@ -9,7 +9,8 @@ when that is no calendar year. The other facts describe the frame's measure, per
 roles, with the refusal code of each `aggregate` sum (`sum_all`, `MoveRole.sum_over`).
 `common.next_moves.valid_moves` copies the stated calls and names the other verbs from
 the rest. On `/mcp/v2/`, the `run_steps` macros (`harness.mcp_v2.macros`) and `chart`
-(`harness.mcp_v2.chart`) read them too.
+(`harness.mcp_v2.chart`) read them too. Every reader asks `common.move_verdicts`
+whether a call runs over them.
 
 A value outside the contract reads as unknown with one warning (`LineOnly`), as if
 dfo-apis had not stated it. A refusal code outside the contract reads as `UNREAD_CODE`,
