@@ -409,3 +409,48 @@ async def test_a_wait_that_runs_out_names_whether_the_holding_post_is_open() -> 
         assert refused.fix["post_open"] is post_open
     assert "in flight" in refusals[True].message
     assert "got no answer" in refusals[False].message
+
+
+@pytest.mark.parametrize(
+    ("queued_behind_full_slots", "admitted"),
+    [
+        pytest.param(True, False, id="waiter_resumes_after_its_deadline"),
+        pytest.param(False, True, id="free_slot_on_the_first_pass"),
+    ],
+)
+async def test_a_call_resumed_past_its_deadline_is_refused_even_if_a_slot_freed(
+    queued_behind_full_slots: bool, admitted: bool
+) -> None:
+    """A waiter whose `answer_by` passed while it slept takes no slot a late release
+    frees; a call that finds a slot free on its first pass is admitted at once."""
+    ledger = MintLedger()
+    clock = [0.0]
+    held = HeldMint(request_key="a", started_at=0.0, answer_by=100.0, expires_at=1_000.0)
+    if queued_behind_full_slots:
+        ledger._held.append(held)
+
+    waiting = asyncio.create_task(
+        asyncio.wait_for(
+            ledger.admit_within(
+                request_key="b",
+                spec_id="spec_" + "a" * 32,
+                answer_by=5.0,
+                limit=1,
+                max_waiting=9,
+                wait_s=60.0,
+                clock=lambda: clock[0],
+            ),
+            timeout=5.0,
+        )
+    )
+    await asyncio.sleep(0)
+    if queued_behind_full_slots:
+        assert not waiting.done()
+        clock[0] = 6.0
+        ledger.release(held)
+
+    result = await waiting
+
+    assert isinstance(result, HeldMint) is admitted
+    assert isinstance(result, ToolRefusal) is not admitted
+    assert len(ledger._held) == int(admitted)

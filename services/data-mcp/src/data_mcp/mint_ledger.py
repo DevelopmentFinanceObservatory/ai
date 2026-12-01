@@ -190,11 +190,17 @@ class MintLedger:
 
         `clock` gives the ledger's times, the call deadline's clock. The wait is timed on
         the event loop's clock, so it ends after `wait_s` however `clock` moves.
+
+        A call that slept and looks again after its wait has ended, or after `answer_by`
+        (the call's own deadline, on `clock`) has passed, refuses `mint_slots_full` even
+        when a slot is free: a mint started then would outlive the call's budget. A call
+        that finds a slot free on its first pass is admitted at once.
         """
         loop = asyncio.get_running_loop()
         wait_ends = loop.time() + wait_s
         woken = asyncio.Event()
         self._queue.append(woken)
+        first_pass = True
         try:
             while True:
                 if join_open():
@@ -205,9 +211,12 @@ class MintLedger:
                 if refused is not None:
                     return refused
                 ahead = self._queue.index(woken)
-                if ahead < limit - len(self._held):
+                # A call resumed after its wait or deadline ran out takes no slot.
+                expired = not first_pass and (loop.time() >= wait_ends or now >= answer_by)
+                first_pass = False
+                if ahead < limit - len(self._held) and not expired:
                     return self._hold(request_key, now=now, answer_by=answer_by)
-                if ahead + self._joining >= max_waiting:
+                if expired or ahead + self._joining >= max_waiting:
                     return self._slots_full(now, limit=limit, ahead=ahead)
                 left_s = wait_ends - loop.time()
                 if not self._can_free_within(now, left_s=left_s, limit=limit):
