@@ -43,6 +43,7 @@ from common.refusal import REFUSAL_META_KEY, RetryMode
 from common.refusal_result import refusal_result
 from data_mcp.tool_errors import ToolErrorCode as DataCode
 from data_mcp.tool_errors import ToolRefusal
+from data_mcp.tool_errors import to_tool_result as data_result
 from dfo_spec_kit.registry import REGISTRY
 from fastmcp import Client, FastMCP
 from fastmcp.tools.base import ToolResult
@@ -59,12 +60,13 @@ from harness.public_mcp.catalogue import (
     read_catalogue,
 )
 from harness.public_mcp.chart import ChartTool, chart_handler
-from harness.public_mcp.describe import DescribeTool
+from harness.public_mcp.describe import DescribeTool, describe_ref
 from harness.public_mcp.macros import macro_handlers
 from harness.public_mcp.ops import (
     ChildExecutor,
     OpExecutor,
     OpResult,
+    as_tool_result,
     op_result,
     public_refusal,
     verb_handler,
@@ -309,6 +311,27 @@ class _Answering:
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
         self.calls.append(tool)
         return op_result(tool, self.answer)
+
+
+async def test_describe_of_a_mixed_list_refuses_the_ids_dfo_does_not_hold(
+    catalogue: Catalogue,
+) -> None:
+    """data-mcp's `describe` answers the ids it holds before refusing the rest; the
+    public refusal carries its row's message and the ids alone, and drops the child's
+    text, the answered ids' included."""
+    child = ToolRefusal.node_not_held(dcids=["country/XXX"])
+    executor = _Answering(data_result(child, preamble="Kenya (country/KEN): a country."))
+
+    result = await describe_ref(
+        {"ref": ["country/KEN", "country/XXX"]}, catalogue=catalogue, executor=executor
+    )
+
+    refusal = result.refusal or {}
+    assert (result.code, refusal["fix"]) == ("node_not_held", {"dcids": ["country/XXX"]})
+    assert refusal["message"].endswith("Call describe again without them.")
+    wire = as_tool_result(result, tool=DESCRIBE, accepted=list(DESCRIBE_SCHEMA["properties"]))
+    assert "Kenya" not in json.dumps(_wire(wire))
+    assert executor.calls == ["describe"]
 
 
 def test_a_refusal_drawn_as_a_view_is_read_from_its_envelope() -> None:
