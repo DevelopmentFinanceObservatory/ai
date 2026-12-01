@@ -15,7 +15,7 @@
         "body": {
           "component_id": "cmp_000000000000000000000001",
           "revision": 1,
-          "catalog_version": "2026.11.0",
+          "catalog_version": "2026.11.3",
           "composition_id": null,
           "composition_revision": null,
           "stored_intent": {
@@ -72,11 +72,12 @@
             "unit": "USD",
             "change": null,
             "source_refs": null,
+            "order": null,
             "defaults": []
           },
           "resolved_payload": {
             "schema_version": 1,
-            "catalog_version": "2026.11.0",
+            "catalog_version": "2026.11.3",
             "component_id": "cmp_000000000000000000000001",
             "revision": 1,
             "provenance": {
@@ -160,6 +161,7 @@
                 "revision": 1
               },
               "title": "spec_176b1b132147fff98b37810b759f6f90, 2022 to 2024",
+              "lead": null,
               "about": {
                 "measure": null,
                 "fixed": [],
@@ -210,7 +212,8 @@
                 "latest_period": "2024",
                 "series_reaching_it": 2,
                 "estimated_values": null,
-                "provisional_values": null
+                "provisional_values": null,
+                "partial_periods": null
               },
               "steps": [
                 {
@@ -274,6 +277,7 @@
               }
             }
           },
+          "period_mode": "rolling",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
@@ -677,7 +681,7 @@
         "body": {
           "component_id": "cmp_000000000000000000000001",
           "revision": 1,
-          "catalog_version": "2026.11.0",
+          "catalog_version": "2026.11.3",
           "composition_id": null,
           "composition_revision": null,
           "stored_intent": {
@@ -734,11 +738,12 @@
             "unit": "USD",
             "change": null,
             "source_refs": null,
+            "order": null,
             "defaults": []
           },
           "resolved_payload": {
             "schema_version": 1,
-            "catalog_version": "2026.11.0",
+            "catalog_version": "2026.11.3",
             "component_id": "cmp_000000000000000000000001",
             "revision": 1,
             "provenance": {
@@ -830,6 +835,7 @@
                 "revision": 1
               },
               "title": "spec_176b1b132147fff98b37810b759f6f90, 2022 to 2025",
+              "lead": null,
               "about": {
                 "measure": null,
                 "fixed": [],
@@ -880,7 +886,8 @@
                 "latest_period": "2025",
                 "series_reaching_it": 2,
                 "estimated_values": null,
-                "provisional_values": null
+                "provisional_values": null,
+                "partial_periods": null
               },
               "steps": [
                 {
@@ -949,6 +956,7 @@
               }
             }
           },
+          "period_mode": "rolling",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
@@ -1122,7 +1130,7 @@
         "body": {
           "component_id": "cmp_000000000000000000000002",
           "revision": 1,
-          "catalog_version": "2026.11.0",
+          "catalog_version": "2026.11.3",
           "composition_id": null,
           "composition_revision": null,
           "stored_intent": {
@@ -1204,11 +1212,12 @@
             "unit": "Percent",
             "change": null,
             "source_refs": null,
+            "order": null,
             "defaults": []
           },
           "resolved_payload": {
             "schema_version": 1,
-            "catalog_version": "2026.11.0",
+            "catalog_version": "2026.11.3",
             "component_id": "cmp_000000000000000000000002",
             "revision": 1,
             "provenance": {
@@ -1300,6 +1309,7 @@
                 "revision": 1
               },
               "title": "ops_00000000000000000000000000000002, 2024 to 2025",
+              "lead": null,
               "about": {
                 "drawn": {
                   "dimensions": [],
@@ -1329,7 +1339,8 @@
                 "latest_period": "2025",
                 "series_reaching_it": 3,
                 "estimated_values": null,
-                "provisional_values": null
+                "provisional_values": null,
+                "partial_periods": null
               },
               "steps": [
                 {
@@ -1422,6 +1433,7 @@
               }
             }
           },
+          "period_mode": "rolling",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
@@ -1475,7 +1487,7 @@
         "body": {
           "schema_version": 1,
           "spec_id": "spec_176b1b132147fff98b37810b759f6f90",
-          "enrichment_stamp": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "enrichment_stamp": "b066aa5989a7d3b84fa72245f36d0693ccea89509ecf7c6754a92ebbd5c37e34",
           "versions": [
             {
               "content_version": "cv_00000000000000000000000000000003",
@@ -1487,28 +1499,28 @@
                 ],
                 "op": "sum"
               },
-              "enrichment_stamp": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+              "enrichment_stamp": "b066aa5989a7d3b84fa72245f36d0693ccea89509ecf7c6754a92ebbd5c37e34"
             },
             {
               "content_version": "cv_00000000000000000000000000000004",
               "base_content_version": null,
               "rendering": "plain",
               "groupby": null,
-              "enrichment_stamp": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+              "enrichment_stamp": "b066aa5989a7d3b84fa72245f36d0693ccea89509ecf7c6754a92ebbd5c37e34"
             },
             {
               "content_version": "cv_00000000000000000000000000000002",
               "base_content_version": null,
               "rendering": "plain",
               "groupby": null,
-              "enrichment_stamp": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+              "enrichment_stamp": "b066aa5989a7d3b84fa72245f36d0693ccea89509ecf7c6754a92ebbd5c37e34"
             },
             {
               "content_version": "cv_00000000000000000000000000000001",
               "base_content_version": null,
               "rendering": "plain",
               "groupby": null,
-              "enrichment_stamp": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+              "enrichment_stamp": "b066aa5989a7d3b84fa72245f36d0693ccea89509ecf7c6754a92ebbd5c37e34"
             }
           ],
           "next_cursor": null,
