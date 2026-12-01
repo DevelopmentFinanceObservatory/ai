@@ -384,7 +384,8 @@ class ChartArgs(BaseModel):
         default=None, max_length=120, description="What the chart shows, without a year."
     )
     component_id: str | None = Field(
-        default=None, description="Revise this component: send only the fields that change."
+        default=None,
+        description="Revise this component; a window or show you do not resend is worked out again.",
     )
     write_token: str | None = Field(
         default=None, description="The token the create returned; required with component_id."
@@ -393,8 +394,8 @@ class ChartArgs(BaseModel):
 
 CHART_DESCRIPTION = (
     "Draw a frame as a chart, table or headline card from a recipe; the server picks the "
-    "series binding. To change a chart, pass its component_id and write_token with only "
-    "the fields that change; a new frame_ref or recipe type draws a new component, with a "
+    "series binding. To change a chart, pass its component_id and write_token with the "
+    "fields that change; a new frame_ref or recipe type draws a new component, with a "
     "new component_id and write_token."
 )
 

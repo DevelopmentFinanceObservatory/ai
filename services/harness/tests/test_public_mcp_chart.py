@@ -649,7 +649,12 @@ async def test_a_title_revise_in_a_fresh_process_reads_the_stored_chart_and_patc
     )
 
     assert result.ok, result.text
-    assert [tool for tool, _ in replay.calls] == ["describe_component", "write_component"]
+    # A revise works out the window and members again, so it reads the frame.
+    assert [tool for tool, _ in replay.calls] == [
+        "describe_component",
+        "describe_frame",
+        "write_component",
+    ]
     assert replay.sent("write_component") == [
         {
             "intent": {"title": "German ODA to Kenya"},
@@ -767,90 +772,97 @@ _TREND = {"type": "line_chart", "frame_ref": DEU, "select": {"financingProvider"
 _YEARS = {"start": "2018", "end": "2020"}
 
 
+_ONE_YEAR = {"start": "2022", "end": "2022"}
+_AT_LATEST_WINDOW = {"start": LATEST, "end": LATEST}
+
+
 @pytest.mark.parametrize(
-    ("stored", "recipe", "window"),
+    ("stored", "recipe", "sent", "window"),
     [
         pytest.param(
-            {**_RANKED_BAR, "window": {"start": LATEST, "end": LATEST}, "scale": "linear"},
-            "trend",
-            None,
-            id="bar-window-the-server-added-is-dropped",
+            {**_RANKED_BAR, "window": _ONE_YEAR}, "trend", None, None, id="bar-year-to-trend"
         ),
         pytest.param(
-            {**_RANKED_BAR, "window": {"start": "2022", "end": "2022"}, "scale": "linear"},
-            "trend",
-            None,
-            id="bar-window-at-the-ranked-year-is-dropped",
+            {**_RANKED_BAR, "window": _YEARS}, "trend", None, None, id="bar-years-to-trend"
         ),
         pytest.param(
-            {**_RANKED_BAR, "window": {"start": "2022", "end": "2022"}},
-            "trend",
-            {"start": "2022", "end": "2022"},
-            id="bar-window-of-one-year-the-caller-stated",
-        ),
-        pytest.param(
-            {**_RANKED_BAR, "window": _YEARS}, "trend", _YEARS, id="bar-window-the-caller-stated"
-        ),
-        pytest.param(
-            _TREND,
+            {**_TREND, "window": _YEARS},
             "ranked_bar",
-            {"start": LATEST, "end": LATEST},
-            id="trend-to-bar-adds-its-own-window",
+            None,
+            _AT_LATEST_WINDOW,
+            id="trend-years-to-bar-derives-the-bars-period",
         ),
         pytest.param(
-            {**_TREND, "window": _YEARS}, "ranked_bar", _YEARS, id="trend-window-the-caller-stated"
+            {**_RANKED_BAR, "window": _ONE_YEAR},
+            "trend",
+            _ONE_YEAR,
+            _ONE_YEAR,
+            id="restated-window-survives",
         ),
     ],
 )
-async def test_a_new_type_carries_only_the_window_the_caller_stated(
-    stored: dict[str, Any], recipe: str, window: dict[str, Any] | None
+async def test_a_new_type_derives_its_window_unless_the_call_restates_it(
+    stored: dict[str, Any],
+    recipe: str,
+    sent: dict[str, Any] | None,
+    window: dict[str, Any] | None,
 ) -> None:
-    """A window `compile_intent` added on its own, which it marks with a linear
-    `scale`, belongs to the type that added it: a ranked bar redrawn as a trend over
-    2015-2022 draws every year, not the latest one, and a trend redrawn as a ranked bar
-    gets the bar's own window. A caller's window of one year is kept."""
+    """A revise works out again every window it does not restate: a ranked bar
+    redrawn as a trend over 2015-2022 draws every year, a trend redrawn as a ranked bar
+    is drawn at the bar's own period, and a window survives only when the call sends
+    it again."""
     executor = _Answers(
         describe_component=[_described("cmp_1", stored)],
         describe_frame=[_view(_MEMBERS[:5], coverage=["2015", "2022"])],
         write_component=[_written("cmp_2", "cmw_2")],
     )
+    arguments: dict[str, Any] = {"component_id": "cmp_1", "write_token": "cmw_1", "recipe": recipe}
+    if sent is not None:
+        arguments["window"] = sent
 
-    result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "recipe": recipe}, executor
-    )
+    result = await run_chart(arguments, executor)
 
     assert result.ok, result.text
     [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
     assert write["intent"].get("window") == window
-    derived = recipe == "ranked_bar" and "window" not in stored
-    assert (write["intent"].get("scale") == "linear") is derived
 
 
 _HEADLINE = {"type": "stat_card", "frame_ref": DEU, "select": {"financingProvider": _MEMBERS[0]}}
 
 
 @pytest.mark.parametrize(
-    ("stored", "recipe", "frame", "drawn"),
+    ("stored", "recipe", "frame", "show", "drawn"),
     [
         pytest.param(
-            _HEADLINE, "trend", DEU, _MEMBERS[20:28], id="headline-to-trend-draws-the-largest"
+            _HEADLINE, "trend", DEU, None, _MEMBERS[20:28], id="headline-to-trend-draws-the-largest"
         ),
         pytest.param(
-            _HEADLINE, "headline", GBR, _MEMBERS[0], id="headline-on-a-new-frame-keeps-its-value"
+            _HEADLINE,
+            "headline",
+            GBR,
+            None,
+            _MEMBERS[20],
+            id="headline-on-a-new-frame-draws-the-largest",
         ),
-        pytest.param(_TREND, "table", DEU, _MEMBERS[:5], id="trend-to-table-keeps-its-members"),
         pytest.param(
-            _TREND, "headline", DEU, _MEMBERS[20], id="trend-to-headline-draws-the-largest"
+            _TREND, "table", DEU, None, _MEMBERS[20:28], id="trend-to-table-draws-the-largest"
+        ),
+        pytest.param(
+            _TREND,
+            "table",
+            DEU,
+            _MEMBERS[:5],
+            _MEMBERS[:5],
+            id="trend-to-table-keeps-a-restated-show",
         ),
     ],
 )
-async def test_a_charts_members_are_carried_only_to_a_chart_that_draws_them(
-    stored: dict[str, Any], recipe: str, frame: dict[str, str], drawn: Any
+async def test_a_new_frame_or_type_derives_its_members_unless_the_call_restates_show(
+    stored: dict[str, Any], recipe: str, frame: dict[str, str], show: Any, drawn: Any
 ) -> None:
-    """A headline selects one value of its compare. Redrawn as a trend, which draws
-    several, that value is no choice of the caller's, so the trend draws the largest;
-    redrawn as a headline on another frame, it keeps the value. A trend's members are
-    drawn again by a table, and a headline, which draws one, draws the largest."""
+    """A revise to a new frame or type works out its members again, as a create does:
+    past the cap, the largest at the comparison period, whatever the stored chart drew.
+    The stored members survive only when the call sends them again as show."""
     ranked = ToolResult(content=[TextContent(type="text", text="rank")], structured_content=_RANKED)
     largest = _MEMBERS[20:21] if recipe == "headline" else _MEMBERS[20:28]
     executor = _Answers(
@@ -865,12 +877,15 @@ async def test_a_charts_members_are_carried_only_to_a_chart_that_draws_them(
     arguments: dict[str, Any] = {"component_id": "cmp_1", "write_token": "cmw_1", "recipe": recipe}
     if frame != DEU:
         arguments["frame_ref"] = frame
+    if show is not None:
+        arguments["show"] = show
 
     result = await run_chart(arguments, executor)
 
     assert result.ok, result.refusal
     [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
     assert write["intent"]["select"] == {"financingProvider": drawn}
+    assert ("rank" in executor.tools()) is (show is None)
 
 
 class _Revised(_Leaders):
@@ -888,18 +903,19 @@ class _Revised(_Leaders):
 
 
 @pytest.mark.parametrize(
-    ("members", "ranked_again"),
+    ("members", "restated"),
     [
-        pytest.param("latest", True, id="largest-at-the-old-end"),
-        pytest.param("chosen", False, id="chosen-by-the-caller"),
+        pytest.param("latest", False, id="largest-at-the-old-end"),
+        pytest.param("chosen", False, id="chosen-and-not-restated"),
+        pytest.param("chosen", True, id="chosen-and-restated"),
     ],
 )
-async def test_a_window_revise_ranks_again_members_that_were_the_largest(
-    members: str, ranked_again: bool
+async def test_a_window_revise_derives_members_again_unless_show_is_restated(
+    members: str, restated: bool
 ) -> None:
-    """A trend of 30 donors drew the largest at the latest period. A revise of its
-    window to end in 2022 draws the largest in 2022, read with one `rank` at each end.
-    A trend whose members are not the largest keeps them."""
+    """A trend of 30 donors draws 8. A revise of its window to end in 2022 works its
+    members out again, the largest in 2022 read with one `rank`, whoever chose the
+    stored ones; members the call sends again as show are kept."""
     executor = _Revised(30, {})
     drawn = executor.leaders["latest"] if members == "latest" else executor.donors[10:15]
     executor.stored = {
@@ -908,48 +924,49 @@ async def test_a_window_revise_ranks_again_members_that_were_the_largest(
         "select": {"financingProvider": sorted(drawn)},
     }
     window = {"start": "2015", "end": "2022"}
+    arguments: dict[str, Any] = {"component_id": "cmp_1", "write_token": "cmw_1", "window": window}
+    if restated:
+        arguments["show"] = sorted(drawn)
 
-    result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "window": window}, executor
-    )
+    result = await run_chart(arguments, executor)
 
     assert result.ok, result.text
-    assert [r["window_end"] for r in executor.sent("rank")] == (
-        [LATEST, "2022"] if ranked_again else [LATEST]
-    )
+    assert [r["window_end"] for r in executor.sent("rank")] == ([] if restated else ["2022"])
     [write] = executor.sent("write_component")
     expected: dict[str, Any] = {"window": window}
-    if ranked_again:
+    if not restated:
         expected["select"] = {"financingProvider": executor.leaders["2022"]}
     assert write["intent"] == expected
 
 
-async def test_a_window_revise_of_a_ranked_bar_clears_the_derived_window_mark() -> None:
-    """A ranked bar drawn at a window it derived holds the mark of one; a window the
-    caller sends is the caller's, so the patch clears the mark, and a later type change
-    keeps that window."""
-    stored = {
-        "type": "bar_chart",
-        "frame_ref": DEU,
-        "select": {"financingProvider": _MEMBERS[:4]},
-        "window": {"start": "2022", "end": "2022"},
-        "scale": "linear",
-    }
-    window = {"start": "2020", "end": "2020"}
+@pytest.mark.parametrize(
+    ("sent", "patched"),
+    [
+        pytest.param(None, {"window": _AT_LATEST_WINDOW}, id="derived-again"),
+        pytest.param(_YEARS, {}, id="restated"),
+    ],
+)
+async def test_a_ranked_bar_revise_keeps_its_window_only_when_restated(
+    sent: dict[str, Any] | None, patched: dict[str, Any]
+) -> None:
+    """A ranked bar the caller drew over 2018-2020 is retitled. The revise works out
+    its window again, the bar's own latest period, unless the call sends the window
+    again."""
+    stored = {**_RANKED_BAR, "select": {"financingProvider": _MEMBERS[:4]}, "window": _YEARS}
     executor = _Answers(
         describe_component=[_described("cmp_1", stored)],
         describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2022"])],
         write_component=[_written("cmp_1", "cmw_1")],
     )
+    arguments: dict[str, Any] = {"component_id": "cmp_1", "write_token": "cmw_1", "title": "x"}
+    if sent is not None:
+        arguments["window"] = sent
 
-    result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "window": window}, executor
-    )
+    result = await run_chart(arguments, executor)
 
     assert result.ok, result.refusal
     [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
-    assert write["intent"] == {"window": window, "scale": None}
-    assert result.text.startswith("chart: patched window of cmp_1.")
+    assert write["intent"] == {"title": "x", **patched}
 
 
 async def test_a_headline_revise_of_show_alone_keeps_its_compare() -> None:
@@ -959,6 +976,10 @@ async def test_a_headline_revise_of_show_alone_keeps_its_compare() -> None:
         "type": "stat_card",
         "frame_ref": DEU,
         "select": {"financingProvider": _MEMBERS[0]},
+        "change": {
+            "basis": [{"anchor": "latest", "offset": -1}, LATEST],
+            "derivation": "percent_change",
+        },
     }
     executor = _Answers(
         describe_component=[_described("cmp_1", stored)],

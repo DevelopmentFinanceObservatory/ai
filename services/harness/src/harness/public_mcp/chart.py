@@ -20,27 +20,21 @@ over that column for exactly that year that runs (`harness.public_mcp.stated.cho
 the call is that rank, `aggregation` included (`largest_rank`); otherwise it ranks at
 that end with no `aggregation`, so a chart sums no values the facts do not say add up.
 
-A ranked bar over several periods with no window is drawn at that one period, a window
-the chart derives and marks in the intent with `scale` `linear` (`_DERIVED_WINDOW`), the
-axis presentation-mcp draws when `scale` is absent, which no caller of `chart` can send.
-The mark tells the derived window from a caller's of one period when the stored intent
-is read again (`_stated_window`).
-
 The `/mcp` parent keeps no chart state, so any instance can serve a revise. A revise reads
-the stored component through `describe_component` and works from its stored intent:
+the stored component through `describe_component` and works from its stored intent. It
+keeps the stored compare and title unless the call names others, and works out again
+every window and member list the call does not restate, as a create does: a window the
+recipe derives, and every value of the compare, or past the cap the largest at the
+comparison period. A caller who wants to keep a window or a `show` sends it again.
 
-- A change of title, window, compare or show sends `write_component` a merge patch
-  holding only the fields that changed (`select` diffed key by key). A window the caller
-  sends clears the derived-window mark. When the window moves on a chart whose members
-  are the largest at the stored window's end, read again with one `rank`, the members
-  are ranked again at the new window's end (`_ranked_members`).
+- On the same frame and type, `write_component` gets a merge patch holding only the
+  members that came out different (`select` diffed key by key; `_REVISED`). A stored
+  member the chart does not write, such as a `scale`, is left as it is.
 - A new `frame_ref`, or a recipe whose type differs from the stored one, cannot be
   patched: `write_component` takes neither in a revise. The chart creates a new
-  component from the stored recipe, compare, window and title with the changes applied,
-  and the answer names the new component_id and write_token and says the old one is
-  unchanged. A derived window is left for the new chart to derive. The stored members
-  are drawn again when the stored chart draws a list of them, or a headline is drawn
-  as a headline again, and when the new recipe draws that many.
+  component from the stored recipe, compare and title with the changes applied, and
+  the answer names the new component_id and write_token and says the old one is
+  unchanged.
 
 An answer's first line names what was drawn and, after a write, the component_id and
 the write_token, so a `run_steps` step line carries both. The `write_component` reply
@@ -125,9 +119,9 @@ RECIPE_OF = {member: recipe for recipe, member in MEMBER.items()}
 CAPS = RECIPE_CAPS
 DEFAULT_RECIPE = "trend"
 LATEST = {"anchor": "latest", "offset": 0}
-# The mark of a window `compile_intent` derived for a ranked bar: the linear value axis
-# presentation-mcp draws with no `scale`, which `ChartArgs` gives a caller no way to send.
-_DERIVED_WINDOW = {"scale": "linear"}
+# The members of a stored intent a revise works out again, beside `select`. Any other
+# member, such as a `scale` another writer set, is left as stored.
+_REVISED = ("title", "window", "order", "change")
 # The input schema of the `chart` tool and of a `chart` step.
 CHART_SCHEMA = plain_schema(ChartArgs)
 
@@ -367,8 +361,7 @@ def compile_intent(
 ) -> dict[str, Any]:
     """One `write_component` intent for `recipe` over a bound frame. A ranked bar with
     a compare over several periods and no `window` draws at `period`, the period its
-    values were compared at (`_comparison`), else at the latest period, a window marked
-    as derived (`_DERIVED_WINDOW`)."""
+    values were compared at (`_comparison`), else at the latest period."""
     intent: dict[str, Any] = {
         "type": MEMBER[recipe],
         "frame_ref": dict(view.frame),
@@ -381,7 +374,6 @@ def compile_intent(
         if window is None and view.multi_period:
             at = LATEST if period is None else period
             window = {"start": at, "end": at}
-            intent.update(_DERIVED_WINDOW)
     if recipe == "headline":
         basis = [
             (window or {}).get("start") or {"anchor": "latest", "offset": -1},
@@ -624,16 +616,8 @@ def in_public_words(block: ContentBlock) -> ContentBlock:
     return block if text == block.text else block.model_copy(update={"text": text})
 
 
-async def _create(
-    arguments: Mapping[str, Any],
-    frame: Mapping[str, str],
-    run: _Run,
-    *,
-    carried_show: Sequence[str] | None = None,
-) -> OpResult:
-    """Bind, pick the values to draw, compile and write. `carried_show`, a stored
-    chart's values, is drawn only when the frame holds every one of them and `recipe`
-    draws that many."""
+async def _create(arguments: Mapping[str, Any], frame: Mapping[str, str], run: _Run) -> OpResult:
+    """Bind, pick the values to draw, compile and write."""
     view = await frame_view(frame, run.executor, argument="frame_ref")
     if view.series_count == 0:
         raise ChartRefusalError(
@@ -643,33 +627,52 @@ async def _create(
             {"frame_ref": dict(frame), "series_count": 0},
         )
     recipe = arguments.get("recipe") or DEFAULT_RECIPE
-    compare = bind(view, recipe=recipe, compare=arguments.get("compare"))
-    window = arguments.get("window")
-    show: list[str] | None = None
-    note = ""
-    rank: dict[str, Any] | None = None
-    if compare:
-        sent = arguments.get("show")
-        if sent is None and carried_show is not None:
-            dim = view.dimensions[compare]
-            fits = len(set(carried_show)) <= _cap(view, recipe=recipe)
-            if fits and all(value in dim.values for value in carried_show):
-                sent = list(carried_show)
-        rank = await _comparison(view, compare, recipe=recipe, show=sent, window=window, run=run)
-        show, note = await _members(view, compare, recipe=recipe, show=sent, rank=rank, run=run)
-    intent = compile_intent(
+    intent, compare, note = await _drawn(
         view,
         recipe=recipe,
-        compare=compare,
-        show=show,
-        window=window,
-        period=(rank or {}).get("window_end"),
+        compare=arguments.get("compare"),
+        window=arguments.get("window"),
+        show=arguments.get("show"),
         title=arguments.get("title"),
+        run=run,
     )
     written = await run.call(_WRITE, {"intent": intent})
     bound = f"compare={compare}" if compare else "one series"
     lead = f"chart: {recipe} as {MEMBER[recipe]}, {bound}; {_handles(written)}."
     return run.answer(f"{lead} {note}".strip(), written)
+
+
+async def _drawn(
+    view: FrameView,
+    *,
+    recipe: str,
+    compare: str | None,
+    window: Mapping[str, Any] | None,
+    show: Any,
+    title: str | None,
+    run: _Run,
+) -> tuple[dict[str, Any], str | None, str]:
+    """The intent `recipe` draws of the frame `view` describes, the compare it binds,
+    and the note on how its values were chosen. `window` and `show` are the call's;
+    with none, the window is derived for `recipe` and the values are every value of
+    the compare, or past the cap the largest at the comparison period."""
+    bound = bind(view, recipe=recipe, compare=compare)
+    values: list[str] | None = None
+    note = ""
+    rank: dict[str, Any] | None = None
+    if bound:
+        rank = await _comparison(view, bound, recipe=recipe, show=show, window=window, run=run)
+        values, note = await _members(view, bound, recipe=recipe, show=show, rank=rank, run=run)
+    intent = compile_intent(
+        view,
+        recipe=recipe,
+        compare=bound,
+        show=values,
+        window=window,
+        period=(rank or {}).get("window_end"),
+        title=title,
+    )
+    return intent, bound, note
 
 
 async def _members(
@@ -856,24 +859,21 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
             f"{component_id} holds no chart a recipe drew; create one with frame_ref and recipe.",
             {"component_id": component_id},
         )
-    stored_compare, stored_show = _stored_series(stored)
+    stored_compare = _stored_compare(stored)
     frame = frame_pair(arguments.get("frame_ref")) or stored_frame
     recipe = arguments.get("recipe") or stored_recipe
+    compare = arguments.get("compare", stored_compare)
+    title = arguments.get("title", stored.get("title"))
     if frame != stored_frame or MEMBER[recipe] != stored["type"]:
         why = "frame" if frame != stored_frame else "type"
         merged = {
             "recipe": recipe,
-            "compare": arguments.get("compare", stored_compare),
+            "compare": compare,
             "show": arguments.get("show"),
-            "window": arguments.get("window", _stated_window(stored)),
-            "title": arguments.get("title", stored.get("title")),
+            "window": arguments.get("window"),
+            "title": title,
         }
-        # A headline's one value is its series, which a chart of several draws the
-        # largest of in its place; a list of members is the chart's own.
-        listed = isinstance((stored.get("select") or {}).get(stored_compare), list)
-        kept = listed or stored_recipe == recipe == "headline"
-        carried = stored_show if kept and merged["compare"] == stored_compare else None
-        created = await _create(merged, frame, run, carried_show=carried)
+        created = await _create(merged, frame, run)
         if not created.ok:
             return created
         lead = (
@@ -883,35 +883,19 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
         return dataclasses.replace(
             created, content=[TextContent(type="text", text=lead), *created.content]
         )
-    patch: dict[str, Any] = {}
-    for key in ("title", "window"):
-        if key in arguments and arguments[key] != stored.get(key):
-            patch[key] = arguments[key]
-    if "window" in arguments and _derived_window(stored):
-        # The window is the caller's from here on.
-        patch.update(dict.fromkeys(_DERIVED_WINDOW))
-    window_moved = "window" in patch
-    if "compare" in arguments or "show" in arguments or (window_moved and stored_compare):
-        view = await frame_view(frame, run.executor, argument="frame_ref")
-        compare = bind(view, recipe=recipe, compare=arguments.get("compare", stored_compare))
-        show: list[str] | None = None
-        if compare:
-            sent = arguments.get("show")
-            window = arguments.get("window", stored.get("window"))
-            if sent is None and compare == stored_compare:
-                sent = stored_show
-                if window_moved and await _ranked_members(
-                    view, compare, recipe=recipe, members=stored_show, stored=stored, run=run
-                ):
-                    # The members were the largest at the old window's end.
-                    sent = None
-            rank = await _comparison(
-                view, compare, recipe=recipe, show=sent, window=window, run=run
-            )
-            show, _ = await _members(view, compare, recipe=recipe, show=sent, rank=rank, run=run)
-        select = select_of(view, recipe=recipe, compare=compare, show=show)
-        if changed := select_patch(stored.get("select") or {}, select):
-            patch["select"] = changed
+    view = await frame_view(frame, run.executor, argument="frame_ref")
+    intent, _, note = await _drawn(
+        view,
+        recipe=recipe,
+        compare=compare,
+        window=arguments.get("window"),
+        show=arguments.get("show"),
+        title=title,
+        run=run,
+    )
+    patch = {key: intent.get(key) for key in _REVISED if intent.get(key) != stored.get(key)}
+    if changed := select_patch(stored.get("select") or {}, intent["select"]):
+        patch["select"] = changed
     if not patch:
         # The stored chart read as a write answers: its table under the projection a write
         # asks for, and its payload, view layout and bound values, so a view draws it and
@@ -927,46 +911,8 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     written = await run.call(
         _WRITE, {"intent": patch, "component_id": component_id, "write_token": write_token}
     )
-    # The derived-window mark is part of the window to a caller.
-    named = sorted({"window" if key in _DERIVED_WINDOW else key for key in patch})
-    lead = f"chart: patched {', '.join(named)} of {component_id}."
-    return run.answer(lead, written)
-
-
-async def _ranked_members(
-    view: FrameView,
-    compare: str,
-    *,
-    recipe: str,
-    members: Sequence[str] | None,
-    stored: Mapping[str, Any],
-    run: _Run,
-) -> bool:
-    """Whether `members`, the values of `compare` the `stored` intent draws, are the
-    largest at the end of its window: the values the chart drew with no `show`
-    (`_members`), read again with one `rank`. A frame is pinned to its content version,
-    so the same rank gives the same values. The stored intent does not say who chose
-    the members, so a caller's `show` naming exactly those values reads as the chart's
-    own. Members under the cap, or a rank refused for a reason the caller could correct
-    (`chart_rank_refused`), read as the caller's."""
-    if not members or not _over_cap(view, compare, recipe=recipe):
-        return False
-    stored_window = stored.get("window")
-    rank = await _comparison(
-        view,
-        compare,
-        recipe=recipe,
-        show=None,
-        window=stored_window if isinstance(stored_window, Mapping) else None,
-        run=run,
-    )
-    if rank is None:
-        return False
-    try:
-        largest = await _largest(view, compare, cap=_cap(view, recipe=recipe), rank=rank, run=run)
-    except ChartRefusalError:
-        return False
-    return set(largest) == set(members)
+    lead = f"chart: patched {', '.join(sorted(patch))} of {component_id}."
+    return run.answer(f"{lead} {note}".strip(), written)
 
 
 def _stored_revision(read: OpResult) -> int | None:
@@ -997,31 +943,15 @@ def _stored_intent(read: OpResult) -> dict[str, Any] | None:
     return None
 
 
-def _stated_window(stored: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The stored chart's window when its caller stated it, `None` when `compile_intent`
-    derived it (`_derived_window`): a new chart derives its own."""
-    return None if _derived_window(stored) else stored.get("window")
-
-
-def _derived_window(stored: Mapping[str, Any]) -> bool:
-    """Whether the stored chart's window is one `compile_intent` derived for a ranked
-    bar, which it marks (`_DERIVED_WINDOW`)."""
-    return stored.get("type") == MEMBER["ranked_bar"] and all(
-        stored.get(key) == value for key, value in _DERIVED_WINDOW.items()
-    )
-
-
-def _stored_series(stored: Mapping[str, Any]) -> tuple[str | None, list[str] | None]:
-    """The compare dimension and drawn values of a stored chart: the `select` key whose
-    value is a list, or a headline's one value of its compare (`select_of`). A
-    one-series chart selects its StatVar and has none."""
+def _stored_compare(stored: Mapping[str, Any]) -> str | None:
+    """The compare dimension of a stored chart: the `select` key whose value is a list,
+    or the key of a headline's one value of its compare (`select_of`). A one-series
+    chart selects its StatVar and has none."""
     headline = stored.get("type") == MEMBER["headline"]
     for key, value in (stored.get("select") or {}).items():
-        if isinstance(value, list):
-            return key, [str(v) for v in value]
-        if headline and key != "stat_var" and isinstance(value, str):
-            return key, [value]
-    return None, None
+        if isinstance(value, list) or (headline and key != "stat_var" and isinstance(value, str)):
+            return key
+    return None
 
 
 def _stored_pair(value: Any) -> dict[str, str] | None:
