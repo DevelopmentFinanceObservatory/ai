@@ -121,12 +121,12 @@ from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import PUBLIC_SHAPES as DATA_PUBLIC_SHAPES
 from data_mcp.server import healthz as data_healthz
 from data_mcp.server import mcp as data_mcp
-from data_mcp.skills_extension import SkillsExtension
+from data_mcp.skills_extension import HandlerGuard, SkillsExtension
 from fastmcp import FastMCP
 from fastmcp.apps import UI_EXTENSION_ID
 from fastmcp.exceptions import FastMCPError, NotFoundError, ResourceError, ValidationError
 from fastmcp.resources.base import Resource, ResourceResult
-from fastmcp.server.extensions import ExtensionRequestHandler
+from fastmcp.server.extensions import ExtensionRequestHandler, ServerExtension
 from fastmcp.server.http import StarletteWithLifespan
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.server.middleware.rate_limiting import TokenBucketRateLimiter
@@ -262,6 +262,10 @@ class _PublicParent(FastMCP):
         return list(self._additional_http_routes)
 
 
+def _skills_api_extension(guard: HandlerGuard) -> ServerExtension:
+    return SkillsExtension(guard=guard)
+
+
 def build_public_parent(
     *,
     name: str,
@@ -271,6 +275,7 @@ def build_public_parent(
     merged_names: Mapping[str, tuple[str, str | None]],
     next_line: Callable[[FastMCP], NextLine],
     call_limit_s: float,
+    skills_extension: Callable[[HandlerGuard], ServerExtension] = _skills_api_extension,
 ) -> FastMCP:
     """A public parent named `name` over data-mcp's, analysis-mcp's and
     presentation-mcp's server objects, listing every tool they serve.
@@ -292,6 +297,8 @@ def build_public_parent(
     listed call. `next_line` builds, from the parent, the `NextLine` that renders the
     `Next:` line of each result's moves in the parent's own catalogue.
     `call_limit_s` is the longest a tool call or resource read runs.
+    `skills_extension` builds the Skills over MCP extension from the guard each of its
+    handlers runs under; by default it serves the Skills API's skills alone.
 
     `/healthz` reports each child's own `/healthz` payload under the child's
     name. It answers 200 with `status: "ok"` when every child answered 200
@@ -323,8 +330,8 @@ def build_public_parent(
     ):
         parent.add_middleware(middleware)
     parent.add_extension(
-        SkillsExtension(
-            guard=lambda method, handler: _guard_extension_method(
+        skills_extension(
+            lambda method, handler: _guard_extension_method(
                 handler, method=method, in_flight=limits.in_flight
             )
         )
