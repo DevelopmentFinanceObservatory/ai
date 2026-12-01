@@ -8,6 +8,7 @@ import json
 from collections.abc import Callable, Mapping
 from typing import Any
 
+import httpx2
 import pytest
 from analysis_mcp.fixtures import seed_fixture_store
 from common.materialisation import FrameRef, MintRecord, set_store
@@ -17,6 +18,8 @@ from common.move_facts import MoveFacts
 from common.next_moves import FrameFacts, moves_meta
 from common.refusal import RetryMode
 from data_mcp import client_holder
+from data_mcp.client import UpstreamClient
+from data_mcp.settings import Settings as DataMcpSettings
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from harness.combined_mcp import build_combined_mcp
@@ -495,38 +498,148 @@ def snapshot() -> Any:
     client_holder.set_client(None)
 
 
-async def test_stated_facts_read_a_spec_snapshot_and_no_derived_frame(snapshot: Any) -> None:
-    stated = _facts().model_dump(mode="json")
-    fake = snapshot({"move_facts": stated})
+# dfo-apis' answers as its conformance clauses C191 and C192 state them: the derived
+# manifest states `move_facts`, null when no stored answer states any; the snapshot
+# states each listed file's own `move_facts` on its `artifacts[]` entry, and the
+# version's only when the files agree.
+DIGEST = "sha256:" + "d" * 64
+OTHER_DIGEST = "sha256:" + "e" * 64
+RENDERING = {"spec_id": ETH["spec_id"], "content_version": "cv_" + "a" * 32}
+_CUT = _facts(roles=((PROVIDER, 4),))
 
-    assert await stated_facts(ETH) == _facts()
-    assert await stated_facts(WHOLE) is None
-    assert fake.paths == [f"/api/datasets/{ETH['spec_id']}/{ETH['content_version']}"]
+
+def _derived(move_facts: MoveFacts | None) -> dict[str, Any]:
+    return {
+        "spec_id": WHOLE["spec_id"],
+        "content_version": WHOLE["content_version"],
+        "recipe": None,
+        "roots": [],
+        "anchor": None,
+        "left_out": None,
+        "left_out_complete": None,
+        "move_facts": None if move_facts is None else move_facts.model_dump(mode="json"),
+    }
 
 
-async def test_stated_facts_read_the_dataset_version_a_rendering_pair_was_minted_from(
-    snapshot: Any,
-) -> None:
-    """A frame `get_data` fetched with columns is held under a pair apis never stored;
-    its mint record names the dataset version whose snapshot states the facts."""
-    rendering = {"spec_id": ETH["spec_id"], "content_version": "cv_" + "a" * 32}
+def _entry(digest: str, move_facts: MoveFacts | None) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "artifact_digest": digest,
+        "format": "parquet",
+        "bundle": False,
+        "layout": "frame",
+    }
+    if move_facts is not None:
+        entry["move_facts"] = move_facts.model_dump(mode="json")
+    return entry
+
+
+def _snapshot_body(
+    entries: list[dict[str, Any]], move_facts: MoveFacts | None = None
+) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "definition": {"spec_id": ETH["spec_id"]},
+        "content_version": ETH["content_version"],
+        "artifacts": entries,
+    }
+    if move_facts is not None:
+        body["move_facts"] = move_facts.model_dump(mode="json")
+    return body
+
+
+@pytest.fixture
+def apis() -> Any:
+    """dfo-apis answering each path with the JSON `answers` holds for it, and 404
+    otherwise, through a real `UpstreamClient`."""
+
+    def install(answers: Mapping[str, Any]) -> list[str]:
+        requested: list[str] = []
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            requested.append(request.url.path)
+            if request.url.path in answers:
+                return httpx2.Response(200, json=answers[request.url.path])
+            return httpx2.Response(404, json={"code": "snapshot_not_found"})
+
+        client_holder.set_client(
+            UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
+        )
+        return requested
+
+    yield install
+    client_holder.set_client(None)
+
+
+def _path(frame: Mapping[str, str], *, derived: bool = False) -> str:
+    door = "/api/datasets/derived" if derived else "/api/datasets"
+    return f"{door}/{frame['spec_id']}/{frame['content_version']}"
+
+
+@pytest.fixture
+async def minted() -> Any:
+    """A mint record naming the rendering `RENDERING`'s dataset version and file."""
     store = InMemoryMaterialisationStore()
     await store.put_mint_record(
         MintRecord(
-            frame=FrameRef.model_validate(rendering),
+            frame=FrameRef.model_validate(RENDERING),
             dataset=FrameRef.model_validate(ETH),
-            options={"columns": ["financingProvider_party_kind"]},
+            options={"columns": ["financingProvider"]},
+            artifact_digest=DIGEST,
         )
     )
     previous = get_frame_store()
     set_store(store)
-    fake = snapshot({"move_facts": _facts().model_dump(mode="json")})
-    try:
-        assert await stated_facts(rendering) == _facts()
-    finally:
-        set_store(previous)
+    yield
+    set_store(previous)
 
-    assert fake.paths == [f"/api/datasets/{ETH['spec_id']}/{ETH['content_version']}"]
+
+@pytest.mark.parametrize("stated", [_facts(), None], ids=["stated", "null"])
+async def test_stated_facts_of_a_derived_frame_read_its_derived_manifest(
+    apis: Any, stated: MoveFacts | None
+) -> None:
+    requested = apis({_path(WHOLE, derived=True): _derived(stated)})
+
+    assert await stated_facts(WHOLE) == stated
+    assert requested == [_path(WHOLE, derived=True)]
+
+
+async def test_stated_facts_of_a_spec_frame_with_no_record_read_the_versions_facts(
+    apis: Any,
+) -> None:
+    requested = apis({_path(ETH): _snapshot_body([_entry(DIGEST, None)], _facts())})
+
+    assert await stated_facts(ETH) == _facts()
+    assert requested == [_path(ETH)]
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param(
+            _snapshot_body([_entry(OTHER_DIGEST, _facts()), _entry(DIGEST, _CUT)]),
+            _CUT,
+            id="files-differ-the-records-file",
+        ),
+        pytest.param(
+            _snapshot_body([_entry(OTHER_DIGEST, None), _entry(DIGEST, None)], _facts()),
+            _facts(),
+            id="older-apis-the-versions-facts",
+        ),
+        pytest.param(
+            _snapshot_body([_entry(OTHER_DIGEST, _facts()), _entry(DIGEST, None)]),
+            None,
+            id="the-records-file-states-none",
+        ),
+    ],
+)
+async def test_stated_facts_of_a_rendering_read_the_file_its_mint_record_names(
+    apis: Any, minted: None, body: dict[str, Any], expected: MoveFacts | None
+) -> None:
+    """A frame `get_data` fetched with columns is held under a pair apis never stored;
+    its mint record names the dataset version and the file whose facts apply."""
+    requested = apis({_path(ETH): body})
+
+    assert await stated_facts(RENDERING) == expected
+    assert requested == [_path(ETH)]
 
 
 async def test_filter_then_total_by_reads_the_filter_steps_facts_and_no_snapshot(
@@ -565,12 +678,12 @@ async def test_filter_then_total_by_reads_the_filter_steps_facts_and_no_snapshot
     assert fake.paths == []
 
 
-async def test_total_by_over_a_derived_frame_from_an_earlier_call_refuses_facts_unavailable(
-    snapshot: Any,
+async def test_total_by_over_a_derived_frame_whose_manifest_states_none_refuses_facts_unavailable(
+    apis: Any,
 ) -> None:
-    """dfo-apis serves a derived frame's facts by no pair, so a frame no step of this
-    plan produced has none, and the refusal names the verb to call directly."""
-    fake = snapshot({"move_facts": _facts().model_dump(mode="json")})
+    """A derived frame no stored analysis answer states facts for has none, and the
+    refusal names the verb to call directly."""
+    requested = apis({_path(WHOLE, derived=True): _derived(None)})
     executor = _Recorded()
     handler = macro_handlers(facts_of=stated_facts)["total_by"]
 
@@ -579,7 +692,7 @@ async def test_total_by_over_a_derived_frame_from_an_earlier_call_refuses_facts_
     assert result.code == "facts_unavailable"
     assert (result.refusal or {})["fix"]["op"] == "aggregate"
     assert executor.calls == []
-    assert fake.paths == []
+    assert requested == [_path(WHOLE, derived=True)]
 
 
 async def test_total_by_runs_through_v2_on_the_recorded_runner(

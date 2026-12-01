@@ -473,3 +473,5 @@ async def test_a_plan_runs_through_v2_on_the_recorded_runner(
     text = result.content[0].text
     assert text.startswith("run_steps: 2 ok.\n- by_reporter aggregate ok: ")
     assert "\n\n[total] aggregate:\n" in text
+    # The returned frame's digest ends with its line, in S2's vocabulary.
+    assert text.endswith("\n\nNext: filter, chart")

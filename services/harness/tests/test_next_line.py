@@ -26,7 +26,7 @@ from fastmcp.client.client import CallToolResult
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.base import ToolResult
 from harness import next_line
-from harness.next_line import NEXT_LINE_FAILED, NextLine, listed_catalogue
+from harness.next_line import NEXT_LINE_FAILED, NextLine, catalogue_offer, listed_catalogue
 from mcp import types as mt
 
 FRAME = {
@@ -93,7 +93,7 @@ def _parent(
     parent.mount(child)
     if outer is not None:
         parent.add_middleware(outer)
-    parent.add_middleware(NextLine(surface=surface, catalogue=catalogue))
+    parent.add_middleware(NextLine(surface=surface, offer=catalogue_offer(catalogue)))
     return parent
 
 
@@ -205,13 +205,13 @@ class _Deadline(Middleware):
 async def test_the_line_waits_within_the_calls_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     deadline = CallDeadline.after(42.0)
     seen: list[CallDeadline | None] = []
-    started = next_line.start_offered_line
+    started = next_line.start_next_line
 
     async def recording(*args: Any, deadline: CallDeadline | None, **kwargs: Any) -> Any:
         seen.append(deadline)
         return await started(*args, deadline=deadline, **kwargs)
 
-    monkeypatch.setattr(next_line, "start_offered_line", recording)
+    monkeypatch.setattr(next_line, "start_next_line", recording)
     await _call(_parent(_child(), LISTED, outer=_Deadline(deadline)), goal="top donors")
 
     assert seen == [deadline]

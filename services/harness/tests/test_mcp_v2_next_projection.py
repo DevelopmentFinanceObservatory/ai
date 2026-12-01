@@ -1,0 +1,371 @@
+"""The `Next:` line on `/mcp/v2/` (`harness.mcp_v2.next_projection`): moves offered as
+S2 operations, complete calls as ready `run_steps` steps, one line per returned frame,
+and the plan's `goal`."""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Mapping
+from typing import Any
+
+import pytest
+from analysis_mcp.output_shape import output_shape
+from common.logging import JSON_FIELDS
+from common.materialisation import FrameRef
+from common.move_facts import MoveFacts
+from common.next_moves import (
+    MOVES_META_KEY,
+    NEXT_LINE_LOG,
+    NEXT_LINE_PREFIX,
+    FrameFacts,
+    FrameMoves,
+    frame_moves,
+    moves_meta,
+    start_next_line,
+    tier_one_line,
+)
+from fastmcp import Client
+from harness.combined_mcp import build_combined_mcp
+from harness.mcp_v2.catalogue import OPS, Catalogue, read_catalogue
+from harness.mcp_v2.next_projection import s2_moves, step_line
+from harness.mcp_v2.ops import OpExecutor, OpResult
+from harness.mcp_v2.steps import run_steps, validate_plan
+from harness.public_parent import public_tool
+from harness.settings import Settings
+from mcp.types import TextContent
+
+from .test_combined_mcp import _NEXT_FRAMES, _recorded_summaries
+from .test_mcp_v2 import _recorded_platform  # noqa: F401  # the autouse fixture
+
+TOKEN = "test-token"
+PAIR = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
+PROVIDER = "financingProvider"
+RECIPIENT = "financingRecipient"
+
+
+@pytest.fixture
+async def catalogue() -> Catalogue:
+    combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
+    async with Client(combined):
+        return await read_catalogue(combined, shape=public_tool)
+
+
+def _facts(roles: Mapping[str, int], calls: list[dict[str, Any]]) -> MoveFacts:
+    return MoveFacts.model_validate(
+        {
+            "version": 2,
+            "periods": {"count": 9, "first": "2015", "last": "2023", "complete_through": "2023"},
+            "units": 1,
+            "stat_vars": 1,
+            "facets_uniform": True,
+            "composed_unit": False,
+            "ordinal": False,
+            "dimensionless": False,
+            "additive_across_entities": True,
+            "sum_all": None,
+            "roles": [{"column": c, "count": n, "sum_over": None} for c, n in roles.items()],
+            "calls": calls,
+        }
+    )
+
+
+def _carried(moves: list[tuple[str, dict[str, Any] | None]], facts: MoveFacts) -> FrameMoves:
+    return FrameMoves.model_validate(
+        {
+            "frame_ref": PAIR,
+            "moves": [{"op": op, "arguments": arguments} for op, arguments in moves],
+            "facts": facts.model_dump(mode="json"),
+        }
+    )
+
+
+_GROWTH = {"window_start": "2015", "window_end": "2023", "change": "relative"}
+_RANK = {"rank_by": [PROVIDER], "aggregation": "sum", "window_start": "2023", "window_end": "2023"}
+
+
+@pytest.mark.parametrize(
+    ("roles", "moves", "line"),
+    [
+        pytest.param(
+            {PROVIDER: 30, RECIPIENT: 1},
+            [
+                ("rank", {"frame_ref": PAIR, **_RANK, "limit": 10}),
+                ("growth", {"frame_ref": PAIR, **_GROWTH, "entity_by": [PROVIDER]}),
+                ("aggregate", None),
+                ("compare", None),
+                ("share_of", None),
+                ("filter", None),
+                ("write_component", None),
+            ],
+            [
+                {
+                    "op": "top_n",
+                    "args": {
+                        "frame_ref": PAIR,
+                        "by": PROVIDER,
+                        "n": 10,
+                        "window_start": "2023",
+                        "window_end": "2023",
+                    },
+                },
+                {
+                    "op": "change_over",
+                    "args": {
+                        "frame_ref": PAIR,
+                        "window_start": "2015",
+                        "window_end": "2023",
+                        "by": PROVIDER,
+                        "change": "relative",
+                    },
+                },
+                "also: total_by, compare, share_of, filter, chart",
+            ],
+            id="one-plural-role",
+        ),
+        pytest.param(
+            {PROVIDER: 30, RECIPIENT: 12},
+            [
+                ("growth", {"frame_ref": PAIR, **_GROWTH, "entity_by": [PROVIDER, RECIPIENT]}),
+                ("rank", None),
+                ("write_component", None),
+            ],
+            [
+                {
+                    "op": "growth",
+                    "args": {"frame_ref": PAIR, **_GROWTH, "entity_by": [PROVIDER, RECIPIENT]},
+                },
+                "also: top_n, chart",
+            ],
+            id="two-plural-roles",
+        ),
+        pytest.param(
+            {PROVIDER: 30, RECIPIENT: 12},
+            [("rank", {"frame_ref": PAIR, **_RANK, "rank_by": [PROVIDER, RECIPIENT]})],
+            ["top_n"],
+            id="rank-over-two-columns-named",
+        ),
+        pytest.param(
+            {PROVIDER: 30},
+            [("rank", {"frame_ref": PAIR, **_RANK, "window_start": {"anchor": "soon"}})],
+            ["top_n"],
+            id="call-failing-the-plan-named",
+        ),
+    ],
+)
+async def test_moves_are_offered_as_s2_operations(
+    roles: Mapping[str, int],
+    moves: list[tuple[str, dict[str, Any] | None]],
+    line: list[Any],
+    catalogue: Catalogue,
+) -> None:
+    offered = s2_moves(_carried(moves, _facts(roles, [])), catalogue=catalogue)
+
+    assert _parts(tier_one_line(offered)) == line
+
+
+def _parts(line: str | None) -> list[Any]:
+    """The line's parts, each ready step parsed as JSON."""
+    assert line is not None and line.startswith(NEXT_LINE_PREFIX)
+    parts = line.removeprefix(NEXT_LINE_PREFIX).split(" · ")
+    return [json.loads(part) if part.startswith("{") else part for part in parts]
+
+
+def _plan_of(step: Mapping[str, Any]) -> dict[str, Any]:
+    return {"steps": [{"id": "s1", **step}]}
+
+
+def _recorded_facts() -> list[FrameFacts]:
+    """The facts of every result analysis-mcp's recorded runner replies hold, and the
+    frames `/mcp`'s line tests read."""
+    return [output_shape(summary) for summary in _recorded_summaries()] + list(
+        _NEXT_FRAMES.values()
+    )
+
+
+async def test_every_ready_step_over_recorded_move_facts_passes_validate_plan(
+    catalogue: Catalogue,
+) -> None:
+    """Every complete call the recorded facts state renders as a step a plan runs as
+    written, and none is named for failing the check."""
+    steps: list[dict[str, Any]] = []
+    stated = 0
+    for facts in _recorded_facts():
+        carried = frame_moves(json.loads(json.dumps(moves_meta(facts))))
+        assert carried is not None
+        stated += sum(move.arguments is not None for move in carried.moves)
+        pending = await start_next_line(
+            s2_moves(carried, catalogue=catalogue), goal=None, body="", tool="t", surface="v2"
+        )
+        steps += [part for part in _parts(await pending.line()) if isinstance(part, dict)]
+
+    for step in steps:
+        _, problems = validate_plan(_plan_of(step), catalogue=catalogue, ops=OPS)
+        assert problems == [], step
+    assert len(steps) == stated > 10
+    assert {step["op"] for step in steps} >= {"top_n", "change_over"}
+
+
+async def test_the_plan_check_refuses_a_step_a_corrupt_call_would_render(
+    catalogue: Catalogue,
+) -> None:
+    """The property above can fail: a step naming an argument its op lacks does not
+    pass."""
+    step = {"op": "top_n", "args": {"frame_ref": PAIR, "by": PROVIDER, "limit": 10}}
+
+    _, problems = validate_plan(_plan_of(step), catalogue=catalogue, ops=OPS)
+
+    assert [problem["path"] for problem in problems] == ["steps[0].args"]
+
+
+# ----------------------------------------------------------------------------
+# run_steps
+
+
+def _frame_of(step: str) -> dict[str, str]:
+    digit = format(ord(step[0]) % 16, "x")
+    return {"spec_id": "ops_" + digit * 32, "content_version": "ocv_" + digit * 32}
+
+
+class _Framed:
+    """An executor whose `filter` answers each call with a frame carrying moves, named
+    by the call's `note`."""
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        raise AssertionError(tool)
+
+
+def _filter_handler(facts: MoveFacts) -> Any:
+    async def handle(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+        frame = _frame_of(arguments["note"])
+        return OpResult(
+            op="filter",
+            content=[TextContent(type="text", text=f"{arguments['note']} digest")],
+            frame_ref=frame,
+            meta=moves_meta(
+                FrameFacts(frame_ref=FrameRef.model_validate(frame), rows=4, move_facts=facts)
+            ),
+            expansion=("filter",),
+        )
+
+    return handle
+
+
+class _NoteSchema(Catalogue):
+    @classmethod
+    def of(cls, catalogue: Catalogue) -> _NoteSchema:
+        schema = json.loads(json.dumps(catalogue.op_schema("filter")))
+        schema["properties"]["note"] = {"type": "string"}
+        return cls(schemas={**catalogue.schemas, "filter": schema}, tools=catalogue.tools)
+
+
+async def test_each_returned_frame_ends_with_its_own_line_ordered_for_the_goal(
+    catalogue: Catalogue, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Two returned steps each get the line of their own frame, the step not returned
+    gets none, and the goal reaches each line's log as its length alone."""
+    facts = _facts(
+        {PROVIDER: 30, RECIPIENT: 1},
+        [{"verb": "rank", "arguments": {**_RANK}, "code": None}],
+    )
+    noted = _NoteSchema.of(catalogue)
+
+    async def source() -> Catalogue:
+        return noted
+
+    plan = {
+        "steps": [
+            {"id": "a", "op": "filter", "args": {"frame_ref": PAIR, "note": "a"}},
+            {"id": "b", "op": "filter", "args": {"frame_ref": "a", "note": "b"}},
+            {"id": "c", "op": "filter", "args": {"frame_ref": PAIR, "note": "c"}},
+        ],
+        "return": ["b", "c"],
+        "goal": "Which donors gave most to Kenya?",
+    }
+    with caplog.at_level(logging.INFO):
+        result = await run_steps(
+            plan,
+            catalogue=noted,
+            handlers={"filter": _filter_handler(facts)},
+            executor=_Framed(),
+            line=step_line(source),
+        )
+
+    assert result.is_error is False
+    [block] = result.content
+    assert isinstance(block, TextContent)
+    blocks = block.text.split("\n\n")
+    assert [b.split("\n", 1)[0] for b in blocks[1:]] == [
+        "[b] filter:",
+        _line_head(_frame_of("b")),
+        "[c] filter:",
+        _line_head(_frame_of("c")),
+    ]
+    logged = [r for r in caplog.records if r.getMessage() == NEXT_LINE_LOG]
+    fields = [getattr(r, JSON_FIELDS) for r in logged]
+    assert [(f["tool"], f["surface"], f["goal_chars"]) for f in fields] == [
+        ("run_steps", "v2", len(plan["goal"]))
+    ] * 2
+    assert all("Kenya" not in json.dumps(f) for f in fields)
+    assert MOVES_META_KEY not in (result.meta or {})
+
+
+def _line_head(frame: Mapping[str, str]) -> str:
+    step = {
+        "op": "top_n",
+        "args": {
+            "frame_ref": dict(frame),
+            "by": PROVIDER,
+            "n": 10,
+            "window_start": "2023",
+            "window_end": "2023",
+        },
+    }
+    rest = "also: total_by, compare, share_of, filter, chart"
+    return f"{NEXT_LINE_PREFIX}{json.dumps(step, separators=(',', ':'))} · {rest}"
+
+
+# ----------------------------------------------------------------------------
+# goal
+
+
+@pytest.mark.parametrize(
+    ("plan", "paths"),
+    [
+        pytest.param({"goal": "top donors"}, [], id="once-on-run-steps"),
+        pytest.param({"goal": None}, [], id="null"),
+        pytest.param({"goal": 3}, ["goal"], id="not-a-string"),
+        pytest.param(
+            {
+                "steps": [
+                    {
+                        "id": "s1",
+                        "op": "top_n",
+                        "args": {"frame_ref": PAIR, "by": PROVIDER, "goal": "x"},
+                    }
+                ]
+            },
+            ["steps[0].args"],
+            id="in-a-steps-args",
+        ),
+        pytest.param(
+            {"steps": [{"id": "s1", "op": "filter", "goal": "x", "args": {"frame_ref": PAIR}}]},
+            ["steps[0].goal"],
+            id="beside-a-steps-op",
+        ),
+    ],
+)
+async def test_goal_is_taken_once_on_run_steps_and_refused_anywhere_else(
+    plan: dict[str, Any], paths: list[str], catalogue: Catalogue
+) -> None:
+    steps = [{"id": "s1", "op": "filter", "args": {"frame_ref": PAIR}}]
+    _, problems = validate_plan({"steps": steps, **plan}, catalogue=catalogue, ops=OPS)
+
+    assert [problem["path"] for problem in problems] == paths
+
+
+async def test_run_steps_lists_goal_once_and_no_op_takes_it(catalogue: Catalogue) -> None:
+    listed = catalogue.run_steps_schema()["properties"]
+
+    assert listed["goal"]["type"] == "string"
+    assert not any("goal" in catalogue.op_schema(op)["properties"] for op in OPS)
