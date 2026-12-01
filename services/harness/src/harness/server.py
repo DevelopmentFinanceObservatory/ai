@@ -25,7 +25,7 @@ from common.telemetry import init_telemetry
 from data_mcp.server import mcp as data_mcp
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.utilities.lifespan import combine_lifespans
@@ -39,7 +39,6 @@ from presentation_mcp.server import mcp as presentation_mcp
 from pydantic_ai.models.google import GoogleModel
 from sqlalchemy import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine
-from starlette.requests import Request
 from starlette.routing import get_route_path
 from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
@@ -58,17 +57,15 @@ from harness.graph.state import frame_store_keys
 from harness.graph.workflow import studio_graph
 from harness.live_refresh import build_live_refresh, create_live_refresh_router
 from harness.mcp_client import McpExecutor, McpResolver
-from harness.mcp_v2.server import build_mcp_v2
 from harness.orchestrator_tools import build_orchestrator_tools
 from harness.planner_adapter import content_on_spans
 from harness.provenance import ProvenanceStore
-from harness.public_parent import PublicLimits, children_start_once, public_http_app
+from harness.public_parent import children_start_once, public_http_app
 from harness.run_ledger import StudioRunLedger
 from harness.settings import (
     ANALYSIS_MCP_MOUNT_PATH,
     COMBINED_MCP_MOUNT_PATH,
     DATA_MCP_MOUNT_PATH,
-    MCP_V2_MOUNT_PATH,
     PRESENTATION_MCP_MOUNT_PATH,
     HistorySettings,
     Settings,
@@ -160,12 +157,6 @@ def _is_loopback(client: tuple[str, int] | None) -> bool:
         return ipaddress.ip_address(client[0]).is_loopback
     except ValueError:
         return False
-
-
-async def _with_trailing_slash(request: Request) -> RedirectResponse:
-    """A 307 to the request's own URL with a trailing slash, which keeps its method
-    and body."""
-    return RedirectResponse(request.url.replace(path=f"{request.url.path}/"), status_code=307)
 
 
 def _loopback_only(app: ASGIApp) -> ASGIApp:
@@ -535,11 +526,9 @@ def create_app(
 
     A fourth mount at `COMBINED_MCP_MOUNT_PATH` serves the combined server
     (`harness.combined_mcp`) to outside MCP clients: one FastMCP parent over
-    the same three objects. A fifth, at `MCP_V2_MOUNT_PATH`, serves a second
-    public parent over them (`harness.mcp_v2.server`). Both draw on one in-flight
-    count and one token bucket (`harness.public_parent.PublicLimits`). The
-    harness's own clients keep calling the per-server mounts, which answer only
-    loopback clients beyond their public paths (`_loopback_only`).
+    the same three objects. The harness's own clients keep calling the
+    per-server mounts, which answer only loopback clients beyond their public
+    paths (`_loopback_only`).
 
     Each mounted FastMCP app owns a `StreamableHTTPSessionManager` that only
     starts inside that app's own lifespan. `combine_lifespans` runs the
@@ -567,16 +556,14 @@ def create_app(
 
     # Every mounted `FastMCP(...)` already carries a `BearerTokenVerifier`:
     # the three singletons from import time (see `common.auth`'s own module
-    # docstring), the public parents from `build_combined_mcp` and `build_mcp_v2`. `apply_gate`
+    # docstring), the combined parent from `build_combined_mcp`. `apply_gate`
     # resolves the process-wide token/disabled policy (first caller wins, and
     # every call here reads the same `resolved_settings`, so they agree) and
     # only has to act when the override says the gate should come off. This
     # must run before `.http_app()`, which bakes `auth`'s presence into the
     # route table it builds.
-    public_limits = PublicLimits.from_settings(resolved_settings)
-    combined_mcp = build_combined_mcp(settings=resolved_settings, limits=public_limits)
-    mcp_v2 = build_mcp_v2(limits=public_limits)
-    for mounted in (data_mcp, analysis_mcp, presentation_mcp, combined_mcp, mcp_v2):
+    combined_mcp = build_combined_mcp(settings=resolved_settings)
+    for mounted in (data_mcp, analysis_mcp, presentation_mcp, combined_mcp):
         apply_gate(
             mounted,
             token=resolved_settings.mcp_api_token,
@@ -587,22 +574,20 @@ def create_app(
     analysis_mcp_app = analysis_mcp.http_app(transport="streamable-http")
     presentation_mcp_app = presentation_mcp.http_app(transport="streamable-http")
     combined_mcp_app = public_http_app(combined_mcp)
-    mcp_v2_app = public_http_app(mcp_v2)
 
     app = FastAPI(
         title=SERVICE_NAME,
-        # `combine_lifespans` enters these in order. The public parents
-        # start after the per-server mounts, so their children's lifespans
-        # have already run and `children_start_once` can check neither
-        # runs them again. `_lifespan` runs last. Its own pre-yield code, including
-        # the startup auth self-check, executes only once every mount has
-        # started.
+        # `combine_lifespans` enters these in order. The combined server
+        # starts after the per-server mounts, so its children's lifespans
+        # have already run and `children_start_once` can check it does not
+        # run them again. `_lifespan` runs last. Its own pre-yield code,
+        # including the startup auth self-check, executes only once every
+        # mount has started.
         lifespan=combine_lifespans(
             data_mcp_app.lifespan,
             analysis_mcp_app.lifespan,
             presentation_mcp_app.lifespan,
             children_start_once(combined_mcp_app.lifespan),
-            children_start_once(mcp_v2_app.lifespan),
             _lifespan,
         ),
     )
@@ -816,20 +801,12 @@ def create_app(
     # Each mounted app keeps its own `/healthz` (registered by each MCP
     # package's server module) under its prefix, e.g. `/mcp/data/healthz`,
     # at a distinct path from the harness's own top-level `/healthz` below.
-    # Each public parent's `/healthz` reports its children's. Starlette
-    # matches routes in registration order, so the combined mount at `/mcp`
-    # goes last. A bare `/mcp/v2` would match it, so it is redirected to
-    # `/mcp/v2/` first, as Starlette redirects a bare `/mcp`.
+    # The combined server's `/mcp/healthz` reports its children's. Starlette
+    # matches mounts in registration order, so the combined mount at `/mcp`
+    # goes last.
     app.mount(DATA_MCP_MOUNT_PATH, _loopback_only(data_mcp_app))
     app.mount(ANALYSIS_MCP_MOUNT_PATH, _loopback_only(analysis_mcp_app))
     app.mount(PRESENTATION_MCP_MOUNT_PATH, _loopback_only(presentation_mcp_app))
-    app.add_route(
-        MCP_V2_MOUNT_PATH,
-        _with_trailing_slash,
-        methods=["GET", "POST", "DELETE"],
-        include_in_schema=False,
-    )
-    app.mount(MCP_V2_MOUNT_PATH, mcp_v2_app)
     app.mount(COMBINED_MCP_MOUNT_PATH, combined_mcp_app)
 
     # `telemetry` is the backend `init_telemetry` resolved at startup:

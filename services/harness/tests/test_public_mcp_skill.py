@@ -1,5 +1,5 @@
-"""The `dfo` skill (`harness.mcp_v2.skill`): generated from the catalogue and served
-on `/mcp/v2/` alone."""
+"""The `dfo` skill (`harness.public_mcp.skill`): generated from the catalogue and served
+on `/mcp`."""
 
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ from typing import Any
 import pytest
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
-from harness.combined_mcp import build_combined_mcp
-from harness.mcp_v2.catalogue import GLOSS, Catalogue, read_catalogue
-from harness.mcp_v2.skill.generate import (
+from harness.combined_mcp import CHILDREN
+from harness.public_mcp.catalogue import GLOSS, Catalogue, read_catalogue
+from harness.public_mcp.skill.generate import (
     DESCRIPTION,
     DESCRIPTION_MAX_CHARS,
     OPERATIONS_FILE,
@@ -24,8 +24,8 @@ from harness.mcp_v2.skill.generate import (
     fill,
     worked_plans,
 )
-from harness.mcp_v2.skill.serve import SOURCE_SKILLS_UNAVAILABLE, DfoSkill, get_dfo_skill
-from harness.mcp_v2.steps import validate_plan
+from harness.public_mcp.skill.serve import SOURCE_SKILLS_UNAVAILABLE, DfoSkill, get_dfo_skill
+from harness.public_mcp.steps import validate_plan
 from harness.public_parent import public_tool
 from harness.server import create_app
 from harness.settings import Settings
@@ -41,7 +41,7 @@ from .test_combined_mcp import (
     _skills_unmounted,
     _skills_upstream,
 )
-from .test_mcp_v2 import COMBINED, V2, _recorded_platform  # noqa: F401  # the autouse fixture
+from .test_public_mcp import COMBINED, _recorded_platform  # noqa: F401  # the autouse fixture
 
 _DFO_SKILL_MD = "skill://dfo/SKILL.md"
 _JSON_BLOCK = re.compile(r"```json\n(.*?)\n```", re.DOTALL)
@@ -50,8 +50,7 @@ _TEXT_BLOCK = re.compile(r"```\n(.*?)\n```", re.DOTALL)
 
 @pytest.fixture
 async def catalogue() -> Catalogue:
-    combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
-    return await read_catalogue(combined, shape=public_tool)
+    return await read_catalogue(CHILDREN, shape=public_tool)
 
 
 @pytest.fixture
@@ -130,48 +129,41 @@ def test_a_template_and_its_parts_must_agree(
         fill("{{a}}", values)
 
 
-async def test_v2_advertises_and_serves_the_skill_and_mcp_does_not(
+async def test_mcp_advertises_and_serves_the_skill_beside_the_skills_api_ones(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-    surfaces: dict[str, dict[str, Any]] = {}
 
     with _skills_upstream(_skills_api):
         async with running_lifespan(app):
-            for path in (V2, COMBINED):
-                transport = mounted_mcp_transport(app, path, token=TOKEN)
-                async with Client(transport, mode="2026-07-28") as client:
-                    listed = await _extension_request(client, "skills/list")
-                    surfaces[path] = {
-                        "resources": [str(r.uri) for r in await client.list_resources()],
-                        "skills": [entry["uri"] for entry in listed["skills"]],
-                        "get_skill": await client.call_tool(
-                            "get_skill", {"skill_id": "dfo"}, raise_on_error=False
-                        ),
-                        "other": await client.call_tool(
-                            "get_skill", {"skill_id": "oda-concepts"}, raise_on_error=False
-                        ),
-                    }
+            transport = mounted_mcp_transport(app, COMBINED, token=TOKEN)
+            async with Client(transport, mode="2026-07-28") as client:
+                listed = await _extension_request(client, "skills/list")
+                resources = [str(r.uri) for r in await client.list_resources()]
+                loaded = await client.call_tool(
+                    "get_skill", {"skill_id": "dfo"}, raise_on_error=False
+                )
+                other = await client.call_tool(
+                    "get_skill", {"skill_id": "oda-concepts"}, raise_on_error=False
+                )
 
-    v2, combined = surfaces[V2], surfaces[COMBINED]
-    assert v2["skills"] == [_DFO_SKILL_MD, "skill://oda-concepts/SKILL.md"]
-    assert [uri for uri in v2["resources"] if uri.startswith("skill://")] == [
+    assert [entry["uri"] for entry in listed["skills"]] == [
+        _DFO_SKILL_MD,
+        "skill://oda-concepts/SKILL.md",
+    ]
+    assert [uri for uri in resources if uri.startswith("skill://")] == [
         "skill://oda-concepts/SKILL.md",
         "skill://oda-concepts/_manifest",
         _DFO_SKILL_MD,
         "skill://dfo/_manifest",
     ]
-    assert not v2["get_skill"].is_error
-    assert combined["skills"] == ["skill://oda-concepts/SKILL.md"]
-    assert not any(uri.startswith("skill://dfo/") for uri in combined["resources"])
-    assert _envelope(combined["get_skill"])["code"] == "skill_not_found"
-    for surface in (v2, combined):
-        assert surface["other"].content[0].text == _SKILL_MD
+    assert not loaded.is_error
+    assert other.content[0].text == _SKILL_MD
 
 
-async def test_every_read_of_the_skill_on_v2_serves_the_same_text(
+async def test_every_read_of_the_skill_serves_the_same_text(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
@@ -181,7 +173,7 @@ async def test_every_read_of_the_skill_on_v2_serves_the_same_text(
     with _skills_upstream(_skills_api):
         async with (
             running_lifespan(app),
-            Client(mounted_mcp_transport(app, V2, token=TOKEN), mode="2026-07-28") as client,
+            Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode="2026-07-28") as client,
         ):
             [resource] = await client.read_resource(_DFO_SKILL_MD)
             [operations] = await client.read_resource(f"skill://dfo/{OPERATIONS_FILE}")
@@ -242,7 +234,7 @@ async def test_the_source_skill_index_is_the_skills_api_listing_and_an_outage_dr
         return catalogue
 
     skill = DfoSkill(catalogue=read)
-    with caplog.at_level(logging.WARNING, logger="harness.mcp_v2.skill.serve"):
+    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.skill.serve"):
         with _skills_upstream(outage):
             down = await _loaded(skill)
         warned = [r.getMessage() for r in caplog.records if r.name.endswith("skill.serve")]

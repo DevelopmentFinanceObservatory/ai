@@ -1,6 +1,6 @@
-"""Serve the `dfo` skill on `/mcp/v2/` beside the Skills API's skills.
+"""Serve the `dfo` skill on `/mcp` beside the Skills API's skills.
 
-The skill is built from the `/mcp/v2/` catalogue and the Skills API's listing
+The skill is built from the `/mcp` catalogue and the Skills API's listing
 (`generate.build_skill`) on first use and kept, as the catalogue is. The listing is the
 one `skills/list` reads (`data_mcp.skills_client.fetch_skill_list`). When the Skills API
 cannot answer it, the read is served the skill without its source-skill index and logs
@@ -69,9 +69,9 @@ from mcp.server.context import ServerRequestContext
 from mcp.types import ResourceLink, TextContent
 from pydantic import AnyUrl, BaseModel, PrivateAttr
 
-from harness.mcp_v2.catalogue import Catalogue
-from harness.mcp_v2.ops import OpExecutor, OpResult, op_result
-from harness.mcp_v2.skill.generate import (
+from harness.public_mcp.catalogue import Catalogue
+from harness.public_mcp.ops import OpExecutor, OpResult, op_result
+from harness.public_mcp.skill.generate import (
     DESCRIPTION,
     MEDIA_TYPE,
     SKILL_ID,

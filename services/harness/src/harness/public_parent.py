@@ -1,12 +1,12 @@
-"""The machinery every public MCP parent shares: the builder, the admission limits,
-each tool's admission cost, and the public call helpers.
+"""The machinery of the public MCP parent: the builder, the admission limits, each
+tool's admission cost, and the public call helpers.
 
-A public parent is a FastMCP server that mounts data-mcp's, analysis-mcp's and
+The public parent is a FastMCP server that mounts data-mcp's, analysis-mcp's and
 presentation-mcp's server objects unnamespaced and serves the tools it lists to
-outside MCP clients. `harness.combined_mcp` builds the one at `/mcp/`, and
-`harness.mcp_v2.server` the one at `/mcp/v2/`. Both mount the very objects the
-per-server mounts serve. FastMCP reference-counts a server's lifespan per object, so
-a child that is served on its own mount and mounted under both parents starts once. A
+outside MCP clients. `harness.combined_mcp` builds the one at `/mcp/`. It mounts the
+very objects the per-server mounts serve. FastMCP reference-counts a server's
+lifespan per object, so a child that is served on its own mount and mounted under the
+parent starts once. A
 second `FastMCP` built with a child's lifespan would keep its own count and run that
 lifespan again, replacing the stores the first run installed. `children_start_once`
 refuses startup when that happens.
@@ -46,17 +46,16 @@ adds it outermost first:
   exception from the tool itself. A resource read that raised an
   unexpected exception fails with fixed text.
 
-One `PublicLimits` holds the in-flight count and the token bucket. `harness.server`
-builds one per process and hands it to both parents, so the instance keeps one
-ceiling whichever path a call enters by. Each tool declares its admission cost beside
-it (`ToolCost`): the in-flight slots it holds and the tokens it draws. A tool with no
-declared cost holds one slot and draws one token. A parent refuses to build with a
-cost whose most does not fit `combined_mcp_max_in_flight` and `combined_mcp_burst`. A call whose cost does not fit is
-refused whole before it runs: the in-flight check sits outside the token bucket, so a
+One `PublicLimits` holds the parent's in-flight count and token bucket. Each tool
+declares its admission cost beside it (`ToolCost`): the in-flight slots it holds and
+the tokens it draws. A tool with no declared cost holds one slot and draws one token.
+A parent refuses to build with a cost whose most does not fit
+`combined_mcp_max_in_flight` and `combined_mcp_burst`. A call whose cost does not fit
+is refused whole before it runs: the in-flight check sits outside the token bucket, so a
 call it refuses spends no token, and a call the bucket refuses gives its slots back as
 it returns.
 
-Each parent registers the Skills over MCP extension
+The parent registers the Skills over MCP extension
 (`data_mcp.skills_extension.SkillsExtension`), since a mounted child's
 extensions do not reach it. Middleware sees no extension method, so
 `_guard_extension_method` wraps each of its handlers in the request span, one slot of
@@ -104,7 +103,6 @@ from common.caller import MCP_CLIENT_NAME_LIMIT, current_caller, current_user_ag
 from common.echoed_text import truncate_value
 from common.logging import JSON_FIELDS
 from common.materialisation import get_store as get_frame_store
-from common.next_moves import MCP_SURFACE
 from common.public_shape import PublicShape
 from common.refusal import (
     REFUSAL_META_KEY,
@@ -150,14 +148,14 @@ from starlette.types import Lifespan, StatelessLifespan
 from harness.next_line import NextLine
 from harness.settings import Settings
 
-# Every public parent logs under the logger name `/mcp`'s request lines have always
-# carried, so a reader that selects them by logger keeps finding both parents' lines. A
-# line of a parent other than `/mcp/` ends with its `surface` field (`_surface_field`).
+# The public parent logs under the logger name `/mcp`'s request lines have always
+# carried, so a reader that selects them by logger keeps finding them.
 logger = logging.getLogger("harness.combined_mcp")
 
 
-# How the public list shows and calls each tool whose form differs from its
-# mount's, as each child declares it beside the tool.
+# How the public parent shows and calls each tool whose form differs from its
+# mount's, listed on `/mcp` or run by a `run_steps` step or `chart`, as each child
+# declares it beside the tool.
 _PUBLIC_SHAPES: dict[str, PublicShape] = {
     **DATA_PUBLIC_SHAPES,
     **ANALYSIS_PUBLIC_SHAPES,
@@ -231,8 +229,8 @@ UNIT_TOOL_COST = ToolCost(most=UNIT_COST)
 
 @dataclass(frozen=True, slots=True)
 class PublicLimits:
-    """The admission limits every public parent in a process draws from: one
-    in-flight count and one token bucket."""
+    """The admission limits the public parent draws from: one in-flight count and one
+    token bucket."""
 
     in_flight: InFlightSlots
     bucket: TokenBucketRateLimiter
@@ -273,20 +271,16 @@ def _skills_api_extension(guard: HandlerGuard) -> ServerExtension:
 def build_public_parent(
     *,
     name: str,
-    surface: str,
     instructions: str,
     limits: PublicLimits,
     costs: Mapping[str, ToolCost],
     merged_names: Mapping[str, tuple[str, str | None]],
-    next_line: Callable[[FastMCP], NextLine],
+    next_line: NextLine,
     call_limit_s: float,
     skills_extension: Callable[[HandlerGuard], ServerExtension] = _skills_api_extension,
 ) -> FastMCP:
     """A public parent named `name` over data-mcp's, analysis-mcp's and
     presentation-mcp's server objects, listing every tool they serve.
-
-    `surface` names the parent in its request, initialize and extension log lines and
-    its span names (`_surface_field`, `_span_name`), such as `MCP_SURFACE` for `/mcp/`.
 
     The caller hides the tools it does not serve, with `disable` and `enable`, since
     presentation-mcp mounts its tools at startup. The parent carries its own
@@ -294,16 +288,16 @@ def build_public_parent(
     `common.auth.apply_gate` on the result before building its app, as for every
     other mount.
 
-    `limits` is shared with every other public parent in the process, and the Skills
-    over MCP extension's methods take their slots from it too. `costs` names each
+    `limits` holds the in-flight count and token bucket the parent admits calls
+    under, and the Skills over MCP extension's methods take their slots from it too. `costs` names each
     tool's admission cost; a tool it does not name costs `UNIT_TOOL_COST`. A cost whose
     most does not fit `limits` raises `ValueError` naming the tool, since every call to
     it would be refused.
     `merged_names` maps each name no tool carries whose work a listed tool does to
     that tool and the `operation` that picks the form, or `None` when the tool takes
     the work through an argument; a call to one refuses `tool_not_found` naming the
-    listed call. `next_line` builds, from the parent, the `NextLine` that renders the
-    `Next:` line of each result's moves in the parent's own catalogue.
+    listed call. `next_line` renders the `Next:` line of each result's moves as the
+    parent offers them.
     `call_limit_s` is the longest a tool call or resource read runs.
     `skills_extension` builds the Skills over MCP extension from the guard each of its
     handlers runs under; by default it serves the Skills API's skills alone.
@@ -326,13 +320,13 @@ def build_public_parent(
         parent.mount(child)
     for middleware in (
         _ExternalCallBudget(),
-        _RequestLog(surface=surface),
-        _InFlightLimit(slots=limits.in_flight, costs=costs, surface=surface),
+        _RequestLog(),
+        _InFlightLimit(slots=limits.in_flight, costs=costs),
         _ToolCallRateLimit(bucket=limits.bucket, costs=costs),
-        _CallLimit(limit_s=call_limit_s, surface=surface),
-        next_line(parent),
+        _CallLimit(limit_s=call_limit_s),
+        next_line,
         _ShapeResults(server=parent),
-        _RefuseRaisedErrors(server=parent, merged_names=merged_names, surface=surface),
+        _RefuseRaisedErrors(server=parent, merged_names=merged_names),
         _PublicArguments(),
         _RegisterBareSpecs(),
     ):
@@ -340,7 +334,7 @@ def build_public_parent(
     parent.add_extension(
         skills_extension(
             lambda method, handler: _guard_extension_method(
-                handler, method=method, in_flight=limits.in_flight, surface=surface
+                handler, method=method, in_flight=limits.in_flight
             )
         )
     )
@@ -434,9 +428,8 @@ class _RequestLog(Middleware):
     (`common.caller.current_user_agent`, cut to 256 characters), as a JSON
     string, or `None`. Every request carries it, so it names the client on the
     calls of a stateless session that log no `clientInfo`. The initialize line
-    pairs it with `clientInfo`. It is the last field on both lines of `/mcp/`,
-    and is followed only by `surface` on another parent's (`_surface_field`),
-    because the log parser in dfo-analytics (`stg_mcp_calls.sql`) matches `client=`
+    pairs it with `clientInfo`. It is the last field on both lines, because the
+    log parser in dfo-analytics (`stg_mcp_calls.sql`) matches `client=`
     straight after the caller and absorbs everything after `client_version=` as a tail.
 
     The host fields name the client (`clientInfo`'s name and version) and say
@@ -473,9 +466,6 @@ class _RequestLog(Middleware):
     that succeeds keeps the default level.
     """
 
-    def __init__(self, *, surface: str) -> None:
-        self._surface = surface
-
     @override
     async def on_initialize(
         self,
@@ -486,12 +476,10 @@ class _RequestLog(Middleware):
         try:
             result = await call_next(context)
         except Exception as exc:
-            _log_initialize(
-                params, outcome=type(exc).__name__, revision=None, surface=self._surface
-            )
+            _log_initialize(params, outcome=type(exc).__name__, revision=None)
             raise
         revision = result.protocol_version if result is not None else None
-        _log_initialize(params, outcome="ok", revision=revision, surface=self._surface)
+        _log_initialize(params, outcome="ok", revision=revision)
         return result
 
     @override
@@ -503,21 +491,14 @@ class _RequestLog(Middleware):
         raw_name = context.message.name[:_CLIENT_TEXT_LIMIT]
         name = _loggable_tool_name(context.message.name)
         subject = f"tool={name}"
-        surface = self._surface
-        with use_request_span(_span_name(surface, f"tools/call {name}")) as span:
+        with use_request_span(f"combined mcp tools/call {name}") as span:
             try:
                 result = await call_next(context)
             except Exception as exc:
-                _log_request(
-                    context,
-                    subject=subject,
-                    outcome=type(exc).__name__,
-                    surface=surface,
-                    tool=raw_name,
-                )
+                _log_request(context, subject=subject, outcome=type(exc).__name__, tool=raw_name)
                 raise
             outcome = _record_refusal(span, result) if result.is_error else "ok"
-            _log_request(context, subject=subject, outcome=outcome, surface=surface, tool=raw_name)
+            _log_request(context, subject=subject, outcome=outcome, tool=raw_name)
             return result
 
     @override
@@ -527,20 +508,13 @@ class _RequestLog(Middleware):
         call_next: CallNext[mt.ReadResourceRequestParams, ResourceResult],
     ) -> ResourceResult:
         uri = loggable_uri(str(context.message.uri))
-        surface = self._surface
-        with use_request_span(_span_name(surface, "resources/read")):
+        with use_request_span("combined mcp resources/read"):
             try:
                 result = await call_next(context)
             except Exception as exc:
-                _log_request(
-                    context,
-                    subject="resource",
-                    outcome=type(exc).__name__,
-                    surface=surface,
-                    uri=uri,
-                )
+                _log_request(context, subject="resource", outcome=type(exc).__name__, uri=uri)
                 raise
-            _log_request(context, subject="resource", outcome="ok", surface=surface, uri=uri)
+            _log_request(context, subject="resource", outcome="ok", uri=uri)
             return result
 
     @override
@@ -549,19 +523,13 @@ class _RequestLog(Middleware):
         context: MiddlewareContext[mt.ListResourcesRequest],
         call_next: CallNext[mt.ListResourcesRequest, Sequence[Resource]],
     ) -> Sequence[Resource]:
-        surface = self._surface
-        with use_request_span(_span_name(surface, "resources/list")):
+        with use_request_span("combined mcp resources/list"):
             try:
                 result = await call_next(context)
             except Exception as exc:
-                _log_request(
-                    context,
-                    subject="resource_list",
-                    outcome=type(exc).__name__,
-                    surface=surface,
-                )
+                _log_request(context, subject="resource_list", outcome=type(exc).__name__)
                 raise
-            _log_request(context, subject="resource_list", outcome="ok", surface=surface)
+            _log_request(context, subject="resource_list", outcome="ok")
             return result
 
 
@@ -630,7 +598,6 @@ def _log_request(
     *,
     subject: str,
     outcome: str,
-    surface: str,
     uri: str | None = None,
     tool: str | None = None,
 ) -> None:
@@ -638,8 +605,7 @@ def _log_request(
     `stg_mcp_call_lines.sql` read. The record also carries each key of it as a
     `JSON_FIELDS` field of the same name, with the value decoded (a string unquoted, an
     absent value `None`). `tool` is the name cut to `_CLIENT_TEXT_LIMIT` characters. It
-    is `None` outside a tool call, and then the `tool` field is left out. `surface`
-    names the parent (`_surface_field`); a `/mcp/` line carries no `surface` field."""
+    is `None` outside a tool call, and then the `tool` field is left out."""
     fastmcp_context = context.fastmcp_context
     request_context = fastmcp_context.request_context if fastmcp_context else None
     try:
@@ -667,10 +633,9 @@ def _log_request(
         **host,
         **({"uri": uri[:_CLIENT_TEXT_LIMIT]} if uri is not None else {}),
         "user_agent": user_agent,
-        **({} if surface == MCP_SURFACE else {"surface": surface}),
     }
     logger.info(
-        "combined mcp call %s outcome=%s revision=%s caller=%s trace_id=%s %s%s user_agent=%s%s",
+        "combined mcp call %s outcome=%s revision=%s caller=%s trace_id=%s %s%s user_agent=%s",
         subject,
         outcome,
         revision,
@@ -679,7 +644,6 @@ def _log_request(
         _format_host(host),
         f" uri={_client_text(uri)}" if uri is not None else "",
         _user_agent(),
-        _surface_field(surface),
         extra={JSON_FIELDS: fields},
     )
 
@@ -689,13 +653,11 @@ def _log_initialize(
     *,
     outcome: str,
     revision: str | None,
-    surface: str,
 ) -> None:
     """Log an initialize request, whose `params` carry a 2025-11-25 client's
-    `clientInfo` and capabilities. `revision` is the one the server answered with, and
-    `surface` the parent it reached (`_surface_field`)."""
+    `clientInfo` and capabilities. `revision` is the one the server answered with."""
     logger.info(
-        "combined mcp initialize outcome=%s revision=%s caller=%s %s user_agent=%s%s",
+        "combined mcp initialize outcome=%s revision=%s caller=%s %s user_agent=%s",
         outcome,
         revision,
         current_caller(),
@@ -704,7 +666,6 @@ def _log_initialize(
             capabilities=params.capabilities if params else None,
         ),
         _user_agent(),
-        _surface_field(surface),
     )
 
 
@@ -750,20 +711,6 @@ def _format_host(host: dict[str, Any]) -> str:
     version = None if host["client_version"] is None else json.dumps(host["client_version"])
     listed = None if host["view_mime_types"] is None else json.dumps(host["view_mime_types"])
     return f"client={name} client_version={version} views={host['views']} view_mime_types={listed}"
-
-
-def _surface_field(surface: str) -> str:
-    """The ` surface=<name>` field a line of the parent `surface` ends with; empty for
-    `MCP_SURFACE`, so a line without the field reads as `/mcp/`."""
-    return "" if surface == MCP_SURFACE else f" surface={surface}"
-
-
-def _span_name(surface: str, request: str) -> str:
-    """The span name of `request`, such as `tools/call get_data`, on the parent
-    `surface`: `combined mcp <request>` on `/mcp/`, which dfo-analytics reads, and
-    `combined mcp <surface> <request>` on another."""
-    prefix = "combined mcp" if surface == MCP_SURFACE else f"combined mcp {surface}"
-    return f"{prefix} {request}"
 
 
 def _user_agent() -> str | None:
@@ -839,12 +786,9 @@ class _InFlightLimit(Middleware):
     slot, since a queued call would spend its own time limit waiting.
     """
 
-    def __init__(
-        self, *, slots: InFlightSlots, costs: Mapping[str, ToolCost], surface: str
-    ) -> None:
+    def __init__(self, *, slots: InFlightSlots, costs: Mapping[str, ToolCost]) -> None:
         self._slots = slots
         self._costs = costs
-        self._surface = surface
 
     @override
     async def on_call_tool(
@@ -886,21 +830,17 @@ class _InFlightLimit(Middleware):
         call_next: CallNext[mt.ListResourcesRequest, Sequence[Resource]],
     ) -> Sequence[Resource]:
         if not self._slots.fits():
-            logger.warning(
-                "combined mcp: resources/list refused over the in-flight cap%s",
-                _surface_field(self._surface),
-            )
+            logger.warning("combined mcp: resources/list refused over the in-flight cap")
             raise self._slots.refused(retry="List the resources again")
         with self._slots.slot():
             return await call_next(context)
 
 
 def _guard_extension_method(
-    handler: ExtensionRequestHandler, *, method: str, in_flight: InFlightSlots, surface: str
+    handler: ExtensionRequestHandler, *, method: str, in_flight: InFlightSlots
 ) -> ExtensionRequestHandler:
-    """`handler` run as middleware runs a resource read: in a request span named for
-    `surface` (`_span_name`), in a slot of `in_flight`, and within
-    `_SKILLS_READ_LIMIT_S`. Its warnings end with `surface`'s field (`_surface_field`).
+    """`handler` run as middleware runs a resource read: in a request span, in a slot of
+    `in_flight`, and within `_SKILLS_READ_LIMIT_S`.
 
     Over the in-flight cap it fails at once with `-32603`, as does a call the
     limit stops. An exception that is not an `MCPError`, which the handler
@@ -909,7 +849,7 @@ def _guard_extension_method(
     """
 
     async def guarded(ctx: ServerRequestContext[Any, Any], params: Any) -> Any:
-        with use_request_span(_span_name(surface, method)):
+        with use_request_span(f"combined mcp {method}"):
             if not in_flight.fits():
                 raise in_flight.refused(retry="Repeat the request")
             with in_flight.slot():
@@ -921,8 +861,8 @@ def _guard_extension_method(
                     raise
                 except Exception as exc:
                     if isinstance(exc, TimeoutError) and limit.expired():
-                        raise _extension_method_stopped(method, surface=surface) from None
-                    log_unexpected_error(logger, f"combined mcp: {method}{_surface_field(surface)}")
+                        raise _extension_method_stopped(method) from None
+                    log_unexpected_error(logger, f"combined mcp: {method}")
                     raise MCPError(
                         code=INTERNAL_ERROR,
                         message="internal_error: " + internal_error_message(subject=method),
@@ -931,13 +871,8 @@ def _guard_extension_method(
     return guarded
 
 
-def _extension_method_stopped(method: str, *, surface: str) -> MCPError:
-    logger.warning(
-        "combined mcp: %s stopped at the %gs limit%s",
-        method,
-        _SKILLS_READ_LIMIT_S,
-        _surface_field(surface),
-    )
+def _extension_method_stopped(method: str) -> MCPError:
+    logger.warning("combined mcp: %s stopped at the %gs limit", method, _SKILLS_READ_LIMIT_S)
     return MCPError(
         code=INTERNAL_ERROR,
         message=(
@@ -1004,9 +939,8 @@ class _CallLimit(Middleware):
     a thread runs to its end, and its result is dropped.
     """
 
-    def __init__(self, *, limit_s: float, surface: str) -> None:
+    def __init__(self, *, limit_s: float) -> None:
         self._limit_s = limit_s
-        self._surface = surface
 
     @override
     async def on_call_tool(
@@ -1018,12 +952,7 @@ class _CallLimit(Middleware):
         if not isinstance(result, _Stopped):
             return result
         name = context.message.name
-        logger.warning(
-            "combined mcp: tool %s stopped at the %gs call limit%s",
-            name,
-            self._limit_s,
-            _surface_field(self._surface),
-        )
+        logger.warning("combined mcp: tool %s stopped at the %gs call limit", name, self._limit_s)
         return _refusal(
             code="service_unavailable",
             retry_mode=RetryMode.RETRY_AFTER_DELAY,
@@ -1045,11 +974,7 @@ class _CallLimit(Middleware):
         result = await self._within_limit(call_next(context))
         if not isinstance(result, _Stopped):
             return result
-        logger.warning(
-            "combined mcp: resource read stopped at the %gs call limit%s",
-            self._limit_s,
-            _surface_field(self._surface),
-        )
+        logger.warning("combined mcp: resource read stopped at the %gs call limit", self._limit_s)
         raise ResourceError(
             f"service_unavailable: reading this resource did not finish within the "
             f"{self._limit_s:g}s this server allows a request, so it was stopped. Read it "
@@ -1066,9 +991,7 @@ class _CallLimit(Middleware):
         if not isinstance(result, _Stopped):
             return result
         logger.warning(
-            "combined mcp: resources/list stopped at the %gs limit%s",
-            _SKILLS_READ_LIMIT_S,
-            _surface_field(self._surface),
+            "combined mcp: resources/list stopped at the %gs limit", _SKILLS_READ_LIMIT_S
         )
         raise MCPError(
             code=INTERNAL_ERROR,
@@ -1177,7 +1100,7 @@ class _ShapeResults(Middleware):
     A TypeScript-SDK client rejects a result without structured content from a tool
     that declares an output schema, so `tools/list` drops every tool's schema. Both
     apply to every tool the parent serves: a mounted child's, and a tool the parent
-    registers itself, such as `/mcp/v2/`'s `run_steps`, `chart` and `describe`.
+    registers itself, such as `run_steps`, `chart` and `describe`.
     """
 
     def __init__(self, *, server: FastMCP) -> None:
@@ -1339,11 +1262,9 @@ class _RefuseRaisedErrors(Middleware):
         *,
         server: FastMCP,
         merged_names: Mapping[str, tuple[str, str | None]],
-        surface: str,
     ) -> None:
         self._server = server
         self._merged_names = merged_names
-        self._surface = surface
 
     @override
     async def on_call_tool(
@@ -1386,9 +1307,7 @@ class _RefuseRaisedErrors(Middleware):
                 },
             )
         except Exception:
-            log_unexpected_error(
-                logger, f"combined mcp: tool {name}{_surface_field(self._surface)}"
-            )
+            log_unexpected_error(logger, f"combined mcp: tool {name}")
             return _refusal(
                 code="internal_error",
                 retry_mode=RetryMode.DO_NOT_RETRY,
@@ -1407,9 +1326,7 @@ class _RefuseRaisedErrors(Middleware):
         except Exception as exc:
             if isinstance(exc, FastMCPError) and exc.__cause__ is None:
                 raise
-            log_unexpected_error(
-                logger, f"combined mcp: resource read{_surface_field(self._surface)}"
-            )
+            log_unexpected_error(logger, "combined mcp: resource read")
             raise ResourceError(
                 "internal_error: " + internal_error_message(subject="Reading this resource")
             ) from None

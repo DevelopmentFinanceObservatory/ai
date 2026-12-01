@@ -12,11 +12,11 @@ largest at the window's end, read through one `rank` call limited to the cap. Th
 window's end is the one named, else the latest period, which a stated `rank` over the
 same column places at its own window's end, the last complete period. When the frame's
 facts state a rank over that column for exactly that year that runs
-(`harness.mcp_v2.stated.choose`), the call is that rank, `aggregation` included
+(`harness.public_mcp.stated.choose`), the call is that rank, `aggregation` included
 (`largest_rank`); otherwise it ranks at that end with no `aggregation`, so a chart sums
 no values the facts do not say add up.
 
-The `/mcp/v2/` parent keeps no chart state, so any instance can serve a revise. A revise reads
+The `/mcp` parent keeps no chart state, so any instance can serve a revise. A revise reads
 the stored component through `describe_component` and works from its stored intent:
 
 - A change of title, window, compare or show sends `write_component` a merge patch
@@ -34,7 +34,7 @@ in order: `("write_component",)`, or `("rank", "write_component")` after an over
 rank. The `describe_frame` and `describe_component` reads that bind it are left out.
 
 `chart_handler` runs it as a `run_steps` op, and `ChartTool` as the `chart` tool;
-both run their child calls through an `harness.mcp_v2.ops.OpExecutor`. The tool
+both run their child calls through an `harness.public_mcp.ops.OpExecutor`. The tool
 declares the MCP App view `write_component` declares (`APP_META`), and its answer
 carries the write's `structuredContent` and `_meta`, so a host that draws views draws
 the chart.
@@ -56,10 +56,10 @@ from mcp.types import ContentBlock, TextContent, ToolAnnotations
 from presentation_mcp.server import APP_META
 from pydantic import PrivateAttr
 
-from harness.mcp_v2.catalogue import CHART, CHART_DESCRIPTION, ChartArgs, plain_schema
-from harness.mcp_v2.ops import OpExecutor, OpHandler, OpResult, refused_op
-from harness.mcp_v2.stated import PickedCall, PickRefusal, choose, columns_of, menu, resolve
-from harness.mcp_v2.steps import FactsOf, schema_problems
+from harness.public_mcp.catalogue import CHART, CHART_DESCRIPTION, ChartArgs, plain_schema
+from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, refused_op
+from harness.public_mcp.stated import PickedCall, PickRefusal, choose, columns_of, menu, resolve
+from harness.public_mcp.steps import FactsOf, schema_problems
 
 # Each recipe's presentation-mcp member type, one to one.
 MEMBER = {
@@ -341,7 +341,7 @@ def largest_rank(
     """The arguments, frame and `limit` aside, of the `rank` that reads the largest
     values of `column` at the window's `end`, `None` for the latest period.
 
-    The stated `rank` over `column` the facts select (`harness.mcp_v2.stated.choose`)
+    The stated `rank` over `column` the facts select (`harness.public_mcp.stated.choose`)
     for the year `end` names, or for its own window when `end` is `None`, is sent as
     stated. Otherwise the rank states no `aggregation`, at `end`, or at the latest
     period, or, over a frame of one span, with no window.

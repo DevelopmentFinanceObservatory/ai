@@ -1,7 +1,8 @@
-"""`chart` and `describe` on `/mcp/v2/` (`harness.mcp_v2.chart`, `harness.mcp_v2.describe`).
+"""`chart` and `describe` on `/mcp` (`harness.public_mcp.chart`, `harness.public_mcp.describe`).
 
-The chart cases replay recorded dfo replies: `fixtures/mcp_v2_chart_replies.json` holds
-the `describe_frame`, `rank` and `write_component` replies deployed dev's `/mcp/` gave
+The chart cases replay recorded dfo replies: `fixtures/public_mcp_chart_replies.json` holds
+the `describe_frame`, `rank` and `write_component` replies deployed dev's analysis and
+presentation tools gave
 to charts of Ethiopia's and Kenya's ODA, keyed by tool and arguments. A call with no recording
 fails the test, so a changed expansion shows as the call it now sends.
 """
@@ -19,22 +20,20 @@ from common.move_facts import MoveFacts
 from common.next_moves import MOVES_META_KEY
 from fastmcp import Client
 from fastmcp.tools.base import ToolResult
-from harness.combined_mcp import build_combined_mcp
-from harness.mcp_v2.catalogue import CHART, DESCRIBE_SCHEMA, Catalogue, read_catalogue
-from harness.mcp_v2.chart import ChartTool, chart_handler, run_chart
-from harness.mcp_v2.describe import describe_ref
-from harness.mcp_v2.ops import OpResult, op_result, verb_handler
-from harness.mcp_v2.server import _HANDLERS as V2_HANDLERS
-from harness.mcp_v2.server import build_mcp_v2
-from harness.mcp_v2.steps import STEPS_META_KEY, run_steps
-from harness.public_parent import PublicLimits, public_tool, shape_result
+from harness.combined_mcp import CHILDREN, HANDLERS, build_combined_mcp
+from harness.public_mcp.catalogue import CHART, DESCRIBE_SCHEMA, Catalogue, read_catalogue
+from harness.public_mcp.chart import ChartTool, chart_handler, run_chart
+from harness.public_mcp.describe import describe_ref
+from harness.public_mcp.ops import OpResult, op_result, verb_handler
+from harness.public_mcp.steps import STEPS_META_KEY, run_steps
+from harness.public_parent import public_tool, shape_result
 from harness.settings import Settings
 from mcp.types import TextContent
 from presentation_mcp.server import APP_META
 
 TOKEN = "test-token"
 _FIXTURES = Path(__file__).parent / "fixtures"
-_REPLIES = json.loads((_FIXTURES / "mcp_v2_chart_replies.json").read_text())
+_REPLIES = json.loads((_FIXTURES / "public_mcp_chart_replies.json").read_text())
 # presentation-mcp's recorded `describe_component` result, whose shape a stored chart's
 # read takes here.
 _DESCRIBED = json.loads(
@@ -426,9 +425,7 @@ async def test_a_revise_without_its_write_token_is_refused_before_any_call() -> 
 
 @pytest.fixture
 async def catalogue() -> Catalogue:
-    return await read_catalogue(
-        build_combined_mcp(settings=Settings(mcp_api_token=TOKEN)), shape=public_tool
-    )
+    return await read_catalogue(CHILDREN, shape=public_tool)
 
 
 async def test_a_chart_step_reports_its_write_as_its_expansion(catalogue: Catalogue) -> None:
@@ -461,7 +458,7 @@ async def _no_facts(frame: Mapping[str, str]) -> MoveFacts | None:
 
 
 async def test_a_chart_step_reads_the_facts_an_earlier_step_stated(catalogue: Catalogue) -> None:
-    """v2's chart reads move facts through `stated_facts`, as the macros do, so an
+    """`chart` reads move facts through `stated_facts`, as the macros do, so an
     over-cap rank on an earlier step's frame states the sum that step's facts state,
     with no call to dfo-apis."""
     facts = _facts(_stated_rank(aggregation="sum"))
@@ -489,7 +486,7 @@ async def test_a_chart_step_reads_the_facts_an_earlier_step_stated(catalogue: Ca
     result = await run_steps(
         plan,
         catalogue=catalogue,
-        handlers={"filter": verb_handler("filter"), CHART: V2_HANDLERS[CHART]},
+        handlers={"filter": verb_handler("filter"), CHART: HANDLERS[CHART]},
         executor=replay,
     )
 
@@ -633,10 +630,10 @@ async def test_describe_of_an_unknown_op_names_every_op(catalogue: Catalogue) ->
     assert (result.refusal or {})["fix"]["ops"] == list(catalogue.ops)
 
 
-async def test_v2_serves_its_own_describe_and_chart() -> None:
-    """`/mcp/v2/` answers `describe` itself, in place of data-mcp's, and checks a
-    chart's arguments against the recipe schema before any child call."""
-    parent = build_mcp_v2(limits=PublicLimits.from_settings(Settings(mcp_api_token=TOKEN)))
+async def test_mcp_serves_its_own_describe_and_chart() -> None:
+    """`/mcp` answers `describe` itself, in place of data-mcp's, and checks a chart's
+    arguments against the recipe schema before any child call."""
+    parent = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
 
     async with Client(parent) as client:
         listed: Callable[[str], Any] = {t.name: t for t in await client.list_tools()}.get

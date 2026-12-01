@@ -1,12 +1,12 @@
-"""`harness.next_line`: each public parent renders the `Next:` line of the moves a child's
-result carries in `_meta`, through its own catalogue, within the call's deadline."""
+"""`harness.next_line`: the public parent renders the `Next:` line of the moves a child's
+result carries in `_meta`, as its offer projects them, within the call's deadline."""
 
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, override
 
 import httpx2
@@ -20,8 +20,6 @@ from common.next_moves import (
     FrameMoves,
     JevSettings,
     Move,
-    Operation,
-    identity_operations,
     moves_taker,
 )
 from fastmcp import Client, FastMCP
@@ -29,13 +27,7 @@ from fastmcp.client.client import CallToolResult
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.base import ToolResult
 from harness import next_line
-from harness.next_line import (
-    NEXT_LINE_FAILED,
-    NextLine,
-    Projecting,
-    catalogue_offer,
-    listed_catalogue,
-)
+from harness.next_line import NEXT_LINE_FAILED, NextLine, Offer, Projecting
 from mcp import types as mt
 
 FRAME = {
@@ -56,23 +48,20 @@ MOVES = {
 }
 DIGEST = "Retrieved ODA from 30 donors to Kenya, 2015-2022."
 
-# The `/mcp` catalogue for these moves: each operation under its own name.
-LISTED = identity_operations(
-    {
-        "rank": {
-            "type": "object",
-            "properties": {"rank_by": {"type": "array"}},
-            "required": ["frame_ref", "rank_by"],
-        },
-        "compare": {"type": "object"},
-        "filter": {"type": "object"},
-    }
-)
-# A catalogue offering `rank` as `top_n` and leaving `compare` out.
-RENAMED = {
-    "rank": Operation(name="top_n", schema={"type": "object"}),
-    "filter": LISTED["filter"],
-}
+
+async def _as_carried(carried: FrameMoves) -> Sequence[Move]:
+    """Each move offered as the child names it."""
+    return carried.offered()
+
+
+async def _renamed(carried: FrameMoves) -> Sequence[Move]:
+    """`rank` offered as `top_n`, `filter` as itself, and `compare` left out."""
+    names = {"rank": "top_n", "filter": "filter"}
+    return [
+        Move(move.verb, move.arguments, name=names[move.verb])
+        for move in carried.offered()
+        if move.verb in names
+    ]
 
 
 def _child(meta: Mapping[str, Any] | None = None, *, error: bool = False) -> FastMCP:
@@ -89,20 +78,13 @@ def _child(meta: Mapping[str, Any] | None = None, *, error: bool = False) -> Fas
 
 
 def _parent(
-    child: FastMCP,
-    operations: Mapping[str, Operation],
-    *,
-    surface: str = "mcp",
-    outer: Middleware | None = None,
+    child: FastMCP, offer: Offer = _as_carried, *, outer: Middleware | None = None
 ) -> FastMCP:
-    async def catalogue() -> Mapping[str, Operation]:
-        return operations
-
     parent = FastMCP("parent")
     parent.mount(child)
     if outer is not None:
         parent.add_middleware(outer)
-    parent.add_middleware(NextLine(surface=surface, offer=catalogue_offer(catalogue)))
+    parent.add_middleware(NextLine(offer=offer))
     return parent
 
 
@@ -126,42 +108,17 @@ def _text(result: Any) -> str:
     return block.text
 
 
-async def test_two_parents_in_one_process_each_render_from_their_own_catalogue() -> None:
-    child = _child()
-    listed = _parent(child, LISTED, surface="mcp")
-    renamed = _parent(child, RENAMED, surface="v2")
+async def test_the_line_offers_the_moves_its_offer_projects_and_drops_them_from_meta() -> None:
+    result = await _call(_parent(_child(), _renamed))
 
-    first, second = await asyncio.gather(_call(listed), _call(renamed))
-    again = await _call(listed)
-
-    assert _text(first) == (
-        f"{DIGEST}\n\nNext: rank(frame_ref={FRAME_JSON}, "
-        'rank_by=["financingProvider"], limit=10) · also: compare, filter'
-    )
-    assert _text(second) == (
+    assert _text(result) == (
         f"{DIGEST}\n\nNext: top_n(frame_ref={FRAME_JSON}, "
         'rank_by=["financingProvider"], limit=10) · also: filter'
     )
-    assert _text(again) == _text(first)
-    for result in (first, second):
-        assert _carried(result) == {"org.one.dfo/other": 1}
+    assert _carried(result) == {"org.one.dfo/other": 1}
 
 
-async def test_a_call_failing_the_parents_schema_is_named() -> None:
-    strict = {
-        **LISTED,
-        "rank": Operation(
-            name="rank",
-            schema={"type": "object", "properties": {"rank_by": {"type": "string"}}},
-        ),
-    }
-
-    result = await _call(_parent(_child(), strict))
-
-    assert _text(result) == f"{DIGEST}\n\nNext: compare, rank, filter"
-
-
-async def test_the_line_logs_its_surface_and_the_order_it_offers(
+async def test_the_line_follows_jevs_order_and_logs_the_mcp_fields(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     def jev(request: httpx2.Request) -> httpx2.Response:
@@ -173,15 +130,15 @@ async def test_the_line_logs_its_surface_and_the_order_it_offers(
 
     _asking_jev(monkeypatch, httpx2.MockTransport(jev))
     with caplog.at_level(logging.INFO, logger=next_moves.logger.name):
-        result = await _call(_parent(_child(), RENAMED, surface="v2"), goal="top donors")
+        result = await _call(_parent(_child(), _renamed), goal="top donors")
 
     assert _text(result).endswith(
         f'Next: filter · top_n(frame_ref={FRAME_JSON}, rank_by=["financingProvider"], limit=10)'
     )
     [record] = [r for r in caplog.records if r.getMessage() == NEXT_LINE_LOG]
     fields = getattr(record, JSON_FIELDS)
-    assert (fields["tool"], fields["surface"], fields["tier"]) == ("frame", "v2", 2)
-    assert (fields["offered"], fields["scores"]) == (["filter", "top_n"], [0.9, 0.4])
+    assert (fields["tool"], fields["tier"], fields["top_score"]) == ("frame", 2, 0.9)
+    assert not {"surface", "offered", "scores"} & fields.keys()
 
 
 def _asking_jev(monkeypatch: pytest.MonkeyPatch, transport: httpx2.MockTransport) -> None:
@@ -221,7 +178,7 @@ async def test_the_line_waits_within_the_calls_deadline(monkeypatch: pytest.Monk
         return await started(*args, deadline=deadline, **kwargs)
 
     monkeypatch.setattr(next_line, "start_next_line", recording)
-    await _call(_parent(_child(), LISTED, outer=_Deadline(deadline)), goal="top donors")
+    await _call(_parent(_child(), outer=_Deadline(deadline)), goal="top donors")
 
     assert seen == [deadline]
 
@@ -237,7 +194,7 @@ async def test_a_call_cancelled_while_the_line_waits_for_jev_ends_the_line(
         raise AssertionError("the exchange is cancelled before it answers")
 
     _asking_jev(monkeypatch, httpx2.MockTransport(never))
-    parent = _parent(_child(), LISTED)
+    parent = _parent(_child())
     with caplog.at_level(logging.INFO, logger=next_moves.logger.name):
         async with Client(parent) as client:
             call = asyncio.ensure_future(client.call_tool("frame", {"goal": "top donors"}))
@@ -255,24 +212,20 @@ async def test_a_call_cancelled_while_the_line_waits_for_jev_ends_the_line(
     assert not next_moves._exchanges
 
 
-@pytest.mark.parametrize(
-    ("surface", "named"), [("mcp", {}), ("v2", {"surface": "v2"})], ids=["mcp", "v2"]
-)
 async def test_moves_that_do_not_parse_leave_the_digest_and_log_one_warning(
-    surface: str, named: dict[str, str], caplog: pytest.LogCaptureFixture
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The warning names the parent, except on `/mcp/`, as the parent's other lines do."""
     with caplog.at_level(logging.WARNING, logger=next_line.logger.name):
-        result = await _call(_parent(_child({"moves": "rank"}), LISTED, surface=surface))
+        result = await _call(_parent(_child({"moves": "rank"})))
 
     assert _text(result) == DIGEST
     assert _carried(result) == {"org.one.dfo/other": 1}
     [warning] = [r for r in caplog.records if r.getMessage() == NEXT_LINE_FAILED]
-    assert getattr(warning, JSON_FIELDS) == {"tool": "frame", **named, "error": "ValidationError"}
+    assert getattr(warning, JSON_FIELDS) == {"tool": "frame", "error": "ValidationError"}
 
 
 async def test_a_refusal_carrying_moves_gets_no_line_and_loses_them() -> None:
-    result = await _call(_parent(_child(error=True), LISTED))
+    result = await _call(_parent(_child(error=True)))
 
     assert result.is_error
     assert _text(result) == DIGEST
@@ -302,14 +255,14 @@ async def test_only_a_call_entering_a_mounted_child_takes_its_moves_early(
     async def frame(goal: str | None = None) -> ToolResult:
         carried = {MOVES_META_KEY: {**MOVES, "digest": "label-free"}}
         taker = moves_taker()
-        takers.append(taker is not None and taker.asks_jev)
+        takers.append(taker is not None)
         if taker is not None:
             await taker.take(carried)
             # The exchange started before the child returns.
             assert next_moves._exchanges
         return ToolResult(content=DIGEST, meta=carried)
 
-    parent = _parent(child, LISTED)
+    parent = _parent(child)
 
     @parent.tool
     async def own(goal: str | None = None) -> ToolResult:
@@ -346,8 +299,8 @@ class _Reading:
 
 @pytest.mark.parametrize("error", [False, True], ids=["answers", "errs"])
 async def test_a_reading_offer_starts_its_read_before_the_child_returns(error: bool) -> None:
-    """With `take_early`, a child hands its moves over before it returns though no goal
-    asks Jev, so the offer's read runs while the child finishes. The line offers what
+    """A child hands its moves over before it returns though no goal asks Jev, so the
+    offer's read runs while the child finishes. The line offers what
     the read projects; a call that errs stops the read."""
     reading = _Reading()
     child = FastMCP("child")
@@ -356,7 +309,7 @@ async def test_a_reading_offer_starts_its_read_before_the_child_returns(error: b
     async def frame() -> ToolResult:
         carried = {MOVES_META_KEY: {**MOVES, "digest": "label-free"}}
         taker = moves_taker()
-        assert taker is not None and not taker.asks_jev and taker.take_early
+        assert taker is not None
         await taker.take(carried)
         assert reading.read is not None and not reading.read.done()
         if not error:
@@ -365,7 +318,7 @@ async def test_a_reading_offer_starts_its_read_before_the_child_returns(error: b
 
     parent = FastMCP("parent")
     parent.mount(child)
-    parent.add_middleware(NextLine(surface="v2", offer=reading.offer, take_early=True))
+    parent.add_middleware(NextLine(offer=reading.offer))
     result = await _call(parent)
 
     assert reading.read is not None
@@ -374,17 +327,3 @@ async def test_a_reading_offer_starts_its_read_before_the_child_returns(error: b
         assert reading.read.cancelled()
     else:
         assert _text(result) == (f'{DIGEST}\n\nNext: top_n(by="donor") · also: compare, filter')
-
-
-async def test_the_listed_catalogue_is_each_tool_as_the_parent_lists_it() -> None:
-    parent = FastMCP("parent")
-    parent.mount(_child())
-
-    def public(tool: Any) -> Any:
-        return tool.model_copy(update={"parameters": {"type": "object", "title": tool.name}})
-
-    catalogue = listed_catalogue(parent, public=public)
-
-    assert await catalogue() == {
-        "frame": Operation(name="frame", schema={"type": "object", "title": "frame"})
-    }

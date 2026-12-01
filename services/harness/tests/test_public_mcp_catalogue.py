@@ -1,4 +1,4 @@
-"""The `/mcp/v2/` catalogue (`harness.mcp_v2.catalogue`), read from the combined server's
+"""The `/mcp` catalogue (`harness.public_mcp.catalogue`), read from the combined server's
 mounted children as `public_tool` lists them."""
 
 import copy
@@ -6,9 +6,9 @@ from typing import Any
 
 import jsonschema
 import pytest
-from fastmcp import FastMCP
-from harness.combined_mcp import build_combined_mcp
-from harness.mcp_v2.catalogue import (
+from fastmcp.tools import Tool
+from harness.combined_mcp import CHILDREN
+from harness.public_mcp.catalogue import (
     MACROS,
     OPS,
     VERBS,
@@ -17,17 +17,15 @@ from harness.mcp_v2.catalogue import (
     read_catalogue,
 )
 from harness.public_parent import public_tool
-from harness.settings import Settings
+
+
+async def _children_tools() -> list[Tool]:
+    return [tool for child in CHILDREN for tool in await child.list_tools(run_middleware=False)]
 
 
 @pytest.fixture
-def combined() -> FastMCP:
-    return build_combined_mcp(settings=Settings(mcp_api_token="test-token"))
-
-
-@pytest.fixture
-async def catalogue(combined: FastMCP) -> Catalogue:
-    return await read_catalogue(combined, shape=public_tool)
+async def catalogue() -> Catalogue:
+    return await read_catalogue(CHILDREN, shape=public_tool)
 
 
 def _without_goal(schema: dict[str, Any]) -> dict[str, Any]:
@@ -39,15 +37,15 @@ def _without_goal(schema: dict[str, Any]) -> dict[str, Any]:
 
 @pytest.mark.parametrize("op", VERBS)
 async def test_a_verb_schema_is_its_childs_public_schema_less_goal(
-    op: str, combined: FastMCP, catalogue: Catalogue
+    op: str, catalogue: Catalogue
 ) -> None:
-    tools = {tool.name: tool for tool in await combined.list_tools(run_middleware=False)}
+    tools = {tool.name: tool for tool in await _children_tools()}
 
     assert catalogue.op_schema(op) == _without_goal(public_tool(tools[op]).parameters)
 
 
-async def test_the_children_list_goal_so_hiding_it_changes_a_schema(combined: FastMCP) -> None:
-    tools = await combined.list_tools(run_middleware=False)
+async def test_the_children_list_goal_so_hiding_it_changes_a_schema() -> None:
+    tools = await _children_tools()
 
     assert any("goal" in public_tool(tool).parameters["properties"] for tool in tools)
 
@@ -95,8 +93,8 @@ async def test_macro_args_are_checked_against_the_declared_models(
     assert validator.is_valid(args) is valid
 
 
-async def test_a_missing_verb_stops_the_build(combined: FastMCP) -> None:
-    tools = await combined.list_tools(run_middleware=False)
+async def test_a_missing_verb_stops_the_build() -> None:
+    tools = await _children_tools()
 
     with pytest.raises(ValueError, match="rank"):
         Catalogue.from_public_tools(tool for tool in tools if tool.name != "rank")

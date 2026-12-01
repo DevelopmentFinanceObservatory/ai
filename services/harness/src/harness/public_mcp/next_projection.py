@@ -1,14 +1,14 @@
-"""The `Next:` line on `/mcp/v2/`: a frame's moves offered as `run_steps` operations.
+"""The `Next:` line on `/mcp`: a frame's moves offered as `run_steps` operations.
 
 A child's result carries the moves its frame admits under `common.next_moves.MOVES_META_KEY`,
-keyed by analysis verb (`common.next_moves.valid_moves`). `v2_moves` offers each, over
-the frame's move facts, as the `/mcp/v2/` operation that runs it: `rank`, `growth` and `aggregate` as their macros,
+keyed by analysis verb (`common.next_moves.valid_moves`). `offered_moves` offers each, over
+the frame's move facts, as the operation that runs it: `rank`, `growth` and `aggregate` as their macros,
 `top_n`, `change_over` and `total_by`, where the macro sends the call, otherwise under
 their own verb; `write_component` as `chart`; and `compare`, `share_of` and `filter`
 under their own names.
 
 `restate` turns a stated call into the macro arguments that restate it. The projection
-runs the macro's own expansion (`harness.mcp_v2.macros.expand`) on exactly those
+runs the macro's own expansion (`harness.public_mcp.macros.expand`) on exactly those
 arguments and compares the call it returns with the stated one:
 
 - A complete `rank` or `growth` renders as a ready `run_steps` step of its macro,
@@ -16,7 +16,7 @@ arguments and compares the call it returns with the stated one:
   own call, frame aside, and runs. Otherwise a complete `growth` is offered as a
   `growth` step with its stated arguments, and a `rank` is named.
 - A named `rank`, `growth` or `aggregate` is offered under its macro's name only when
-  some entry of that verb on the frame's menu (`harness.mcp_v2.stated.menu`) runs,
+  some entry of that verb on the frame's menu (`harness.public_mcp.stated.menu`) runs,
   restates, and expands to its own arguments, a rank's with the default `limit`.
   Otherwise it is named under its own verb, which states what it computes when called.
 
@@ -26,16 +26,17 @@ offered; one that fails is dropped with one warning and its operation is named i
 place. Named operations follow the complete calls in the order `valid_moves` names
 verbs (`_NAMED_ORDER`).
 
-The facts a line reads are the facts the macro it offers reads. `get_data`'s line
-renders through `harness.next_line.NextLine` with `fetched_offer`, which reads the
-frame's facts through the macros' own `FactsOf` (`harness.mcp_v2.macros.stated_facts`),
-since the facts the mint response carried can differ from the file's. The read starts
-when the frame's pair is known and runs beside the Jev exchange; the line waits for it
-at most `FACTS_WAIT_S` from its start. Without facts, from a read that fails, times out
-or finds none, every move is offered under its own verb and no macro step is offered.
-`run_steps` renders one line per returned frame through `step_line`, over the facts the
-step's result carried, which `stated_facts` reads first for a frame a step of the plan
-produced. Each line asks Jev once.
+The facts a line reads are the facts the macro it offers reads, through the macros' own
+`FactsOf` (`harness.public_mcp.macros.stated_facts`), with `fetched_offer`. `get_data`'s
+line renders through `harness.next_line.NextLine`, since the facts the mint response
+carried can differ from the file's. `run_steps` renders one line per returned frame
+through `step_line`, once the plan has ended and outside its step facts
+(`harness.public_mcp.steps.step_facts`), so the line reads the facts dfo-apis states over
+the frame, as a macro over it in a later call does, and never the facts the step's
+result carried. The read starts when the frame's pair is known and runs beside the Jev
+exchange; the line waits for it at most `FACTS_WAIT_S` from its start. Without facts,
+from a read that fails, times out or finds none, every move is offered under its own
+verb and no macro step is offered. Each line asks Jev once.
 
 Jev reads each move by its analysis verb, so its question about `top_n` is the question
 about `rank`. The facts change how a move is offered and never which verbs the line
@@ -54,24 +55,22 @@ from typing import Any, override
 from common.move_facts import MoveFacts
 from common.next_moves import FrameMoves, Move
 
-from harness.mcp_v2.catalogue import CHART, Catalogue, TopN
-from harness.mcp_v2.macros import expand
-from harness.mcp_v2.stated import PickedCall, StatedEntry, columns_of, menu
-from harness.mcp_v2.steps import RUN_STEPS, CatalogueSource, FactsOf, StepLine, validate_plan
 from harness.next_line import Offer, Projecting, offered_line
+from harness.public_mcp.catalogue import CHART, Catalogue, TopN
+from harness.public_mcp.macros import expand
+from harness.public_mcp.stated import PickedCall, StatedEntry, columns_of, menu
+from harness.public_mcp.steps import RUN_STEPS, CatalogueSource, FactsOf, StepLine, validate_plan
 
 logger = logging.getLogger(__name__)
 
-# The parent's name in the `next_line` log.
-SURFACE = "v2"
 # The id a complete call is checked under as a one-step plan.
 _CHECK_ID = "next"
 # The longest `get_data`'s line waits for the frame's move facts, from the read's start.
 FACTS_WAIT_S = 1.0
 
-# The `/mcp/v2/` operation each other verb is offered as. `rank`, `growth` and
+# The operation each other verb is offered as. `rank`, `growth` and
 # `aggregate` are offered as their macro or under their own name (`_offered`).
-_V2_OP = {
+_OFFERED_OP = {
     "write_component": CHART,
     "compare": "compare",
     "share_of": "share_of",
@@ -88,7 +87,7 @@ _NAMED_ORDER = ("aggregate", "compare", "growth", "rank", "share_of", "filter", 
 
 @dataclass(frozen=True)
 class ReadyStep(Move):
-    """A move offered on `/mcp/v2/`: a complete call renders as the `run_steps` step
+    """A move offered on `/mcp`: a complete call renders as the `run_steps` step
     `{"op":…,"args":{…}}` in compact JSON, a named move as its operation's name."""
 
     @override
@@ -99,10 +98,10 @@ class ReadyStep(Move):
         return json.dumps(step, separators=(",", ":"), ensure_ascii=False)
 
 
-def v2_moves(
+def offered_moves(
     carried: FrameMoves, *, facts: MoveFacts | None, catalogue: Catalogue
 ) -> tuple[Move, ...]:
-    """The moves `carried` holds, offered as `/mcp/v2/` operations over the frame's move
+    """The moves `carried` holds, offered as `run_steps` operations over the frame's move
     `facts`: the complete calls that pass as a one-step plan, in the order given, then
     every other operation by name. A macro is offered only as `facts` let it run."""
     complete: list[Move] = []
@@ -128,19 +127,20 @@ def v2_moves(
 
 
 def fetched_offer(catalogue: CatalogueSource, *, facts_of: FactsOf) -> Offer:
-    """The `Offer` of `get_data`'s frame: Jev ranks `v2_moves` without facts while the
-    frame's facts are read through `facts_of`, and the line offers `v2_moves` over what
-    the read returns (`harness.next_line.Projecting`)."""
+    """The `Offer` of a frame whose facts `facts_of` reads: Jev ranks `offered_moves`
+    without facts while the frame's facts are read, and the line offers `offered_moves`
+    over what the read returns (`harness.next_line.Projecting`)."""
 
     async def offer(carried: FrameMoves) -> Projecting:
         listed = await catalogue()
         frame = carried.frame_ref.model_dump(mode="json")
 
         async def projected() -> Sequence[Move]:
-            return v2_moves(carried, facts=await _facts_within(facts_of, frame), catalogue=listed)
+            facts = await _facts_within(facts_of, frame)
+            return offered_moves(carried, facts=facts, catalogue=listed)
 
         return Projecting(
-            asked=v2_moves(carried, facts=None, catalogue=listed),
+            asked=offered_moves(carried, facts=None, catalogue=listed),
             projected=asyncio.create_task(projected()),
         )
 
@@ -163,18 +163,16 @@ async def _facts_within(facts_of: FactsOf, frame: Mapping[str, str]) -> MoveFact
         return None
 
 
-def step_line(catalogue: CatalogueSource) -> StepLine:
-    """The `Next:` line `run_steps` ends a returned frame's digest with: `v2_moves` over
-    its catalogue (`harness.mcp_v2.catalogue`) and the facts the step's result carried,
-    the facts `stated_facts` reads first for a frame a step of the plan produced."""
-
-    async def offer(carried: FrameMoves) -> Sequence[Move]:
-        return v2_moves(carried, facts=carried.facts, catalogue=await catalogue())
+def step_line(catalogue: CatalogueSource, *, facts_of: FactsOf) -> StepLine:
+    """The `Next:` line `run_steps` ends a returned frame's digest with:
+    `fetched_offer` over the facts `facts_of` reads for the frame. `run_steps` renders
+    its lines once the plan has ended, outside the plan's step facts, so
+    `harness.public_mcp.macros.stated_facts` reads the frame's facts from dfo-apis, the
+    facts a macro over the frame in a later call reads."""
+    offer = fetched_offer(catalogue, facts_of=facts_of)
 
     async def line(meta: Mapping[str, Any] | None, goal: object, body: str) -> str | None:
-        return await offered_line(
-            meta, offer=offer, goal=goal, body=body, tool=RUN_STEPS, surface=SURFACE
-        )
+        return await offered_line(meta, offer=offer, goal=goal, body=body, tool=RUN_STEPS)
 
     return line
 
@@ -206,10 +204,10 @@ def restate(
 def _offered(
     move: Move, facts: MoveFacts | None, *, catalogue: Catalogue
 ) -> tuple[str, dict[str, Any] | None] | None:
-    """The `/mcp/v2/` operation `move` is offered as, with its arguments when it is
-    offered as a call of it; `None` for an operation `/mcp/v2/` does not run."""
+    """The operation `move` is offered as, with its arguments when it is offered as a
+    call of it; `None` for an operation `run_steps` does not run."""
     if move.verb not in _MACRO:
-        op = _V2_OP.get(move.verb)
+        op = _OFFERED_OP.get(move.verb)
         if op is None or op not in catalogue.ops:
             return None
         return op, None if move.arguments is None else dict(move.arguments)

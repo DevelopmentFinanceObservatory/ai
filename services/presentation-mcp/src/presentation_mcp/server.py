@@ -144,7 +144,7 @@ def _transport_caller() -> Caller:
 # jsDelivr, the font hosts, and the origin `settings.presentation_public_url`
 # names, where the view's iframe loads the theme stylesheet from.
 # write_component and describe_component open it, declaring it in their listing's
-# `_meta` (`APP_META`), and so does the harness's `/mcp/v2/` `chart`, which writes
+# `_meta` (`APP_META`), and so does the harness's `/mcp` `chart`, which writes
 # through write_component.
 _RENDERER_URI = renderer_uri(settings.presentation_public_url)
 APP_META = {"ui": app_config_to_meta_dict(AppConfig(resource_uri=_RENDERER_URI))}
@@ -181,7 +181,7 @@ _PRESENTATION_ONLY_FIELDS: dict[str, frozenset[str]] = {
 
 type IncludeProjection = Literal["auto", "full", "none"]
 
-# The public form of each tool the combined server lists differently from this
+# The public form of each tool `/mcp`'s `chart` calls, where it differs from this
 # mount (`common.public_shape`). A public describe_frame or create builds a frame
 # the platform no longer holds again. The harness keeps `frame_unavailable` and
 # replays the frame itself.

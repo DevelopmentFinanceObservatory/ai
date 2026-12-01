@@ -1,18 +1,18 @@
-"""Build the `dfo` skill from its prose templates and the `/mcp/v2/` catalogue.
+"""Build the `dfo` skill from its prose templates and the `/mcp` catalogue.
 
 The templates (`template/SKILL.md.in`, `template/references/operations.md.in`) hold the
 prose. Every part that states the surface is generated from the code that serves it,
 so the skill cannot drift from it:
 
 - the tool signatures, from the catalogue's mounted tools and its `run_steps`, `chart`
-  and `describe` schemas (`harness.mcp_v2.catalogue.Catalogue`);
+  and `describe` schemas (`harness.public_mcp.catalogue.Catalogue`);
 - the operation table and the signature block, one row and one line per op, in the
   catalogue's op order, with its gloss and signature, and its types line;
-- the role words the macros take, from `harness.mcp_v2.roles.ROLE_WORDS`;
-- the plan limits, from `harness.mcp_v2.steps` and the `run_steps` schema;
+- the role words the macros take, from `harness.public_mcp.roles.ROLE_WORDS`;
+- the plan limits, from `harness.public_mcp.steps` and the `run_steps` schema;
 - the chart recipes, from the `chart` schema's recipe description;
 - the worked plans (`worked_plans`), each a `run_steps` argument object that
-  `harness.mcp_v2.steps.validate_plan` accepts;
+  `harness.public_mcp.steps.validate_plan` accepts;
 - the source-skill index, one line per skill the Skills API's listing names, as
   `skills/list` names them (`source_skill_lines`). Without a listing the skill has no
   index.
@@ -20,7 +20,7 @@ so the skill cannot drift from it:
 A template names each generated part as `{{name}}`. `fill` refuses a template that
 names a part no value fills, or leaves a value unused, so a renamed part fails the
 build. The skill is built on its first read, from the catalogue the server reads then
-and the Skills API's listing (`harness.mcp_v2.skill.serve.DfoSkill`).
+and the Skills API's listing (`harness.public_mcp.skill.serve.DfoSkill`).
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from typing import Any
 
 from data_mcp.skills_client import SKILL_MAIN_FILE, Skill, SkillFile, SkillSummary
 
-from harness.mcp_v2.catalogue import (
+from harness.public_mcp.catalogue import (
     CHART,
     DESCRIBE,
     DESCRIBE_SCHEMA,
@@ -49,8 +49,8 @@ from harness.mcp_v2.catalogue import (
     signature,
     trim,
 )
-from harness.mcp_v2.roles import ROLE_WORDS
-from harness.mcp_v2.steps import CONCURRENCY, DEFAULT_DEADLINE_S, FRAME_ARGUMENTS, RUN_STEPS
+from harness.public_mcp.roles import ROLE_WORDS
+from harness.public_mcp.steps import CONCURRENCY, DEFAULT_DEADLINE_S, FRAME_ARGUMENTS, RUN_STEPS
 
 SKILL_ID = "dfo"
 OPERATIONS_FILE = "references/operations.md"
@@ -75,7 +75,7 @@ _TEMPLATES = {
     SKILL_MAIN_FILE: "SKILL.md.in",
     OPERATIONS_FILE: "references/operations.md.in",
 }
-_PACKAGE = "harness.mcp_v2.skill"
+_PACKAGE = "harness.public_mcp.skill"
 _PART = re.compile(r"\{\{(\w+)\}\}")
 
 

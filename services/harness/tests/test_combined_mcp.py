@@ -13,7 +13,6 @@ from __future__ import annotations
 import ast
 import asyncio
 import dataclasses
-import hashlib
 import importlib.metadata
 import json
 import logging
@@ -23,9 +22,9 @@ from collections.abc import (
     AsyncIterator,
     Awaitable,
     Callable,
-    Iterable,
     Iterator,
     MutableMapping,
+    Sequence,
 )
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from contextvars import ContextVar
@@ -35,14 +34,11 @@ from types import SimpleNamespace
 from typing import Any, cast, override
 
 import httpx2
-import jsonschema
 import langfuse
 import pytest
-import tiktoken
 from analysis_mcp import server as analysis_server
 from analysis_mcp import tool_errors as analysis_tool_errors
 from analysis_mcp.fixtures import seed_fixture_store
-from analysis_mcp.output_shape import output_shape
 from analysis_mcp.runner_client import RunnerClient, runner_holder
 from analysis_mcp.summary import VerbSummary
 from analysis_mcp.verbs import FOLLOWS_TREE
@@ -58,13 +54,9 @@ from common.move_facts import MoveFacts
 from common.next_moves import (
     MOVES_META_KEY,
     FrameFacts,
+    FrameMoves,
     JevSettings,
-    identity_operations,
     jev_settings,
-    moves_meta,
-    project,
-    tier_one_line,
-    valid_moves,
 )
 from common.refusal import internal_error_message, refusal_meta
 from common.uri_redaction import UriRedactingExporter
@@ -111,17 +103,24 @@ from fastmcp.tools.base import ToolResult
 from fastmcp.utilities.lifespan import combine_lifespans
 from harness import combined_mcp, public_parent
 from harness.combined_mcp import (
+    CHILDREN,
     COMBINED_MCP_INSTRUCTIONS,
-    HARNESS_ONLY_TOOLS,
+    PUBLIC_TOOLS,
     build_combined_mcp,
 )
 from harness.next_line import NextLine
-from harness.public_parent import children_start_once, public_http_app
+from harness.public_mcp.catalogue import read_catalogue
+from harness.public_mcp.ops import ChildExecutor
+from harness.public_parent import (
+    UNIT_TOOL_COST,
+    children_start_once,
+    public_http_app,
+    public_tool,
+)
 from harness.server import create_app
 from harness.settings import (
     ANALYSIS_MCP_MOUNT_PATH,
     DATA_MCP_MOUNT_PATH,
-    MCP_V2_MOUNT_PATH,
     PRESENTATION_MCP_MOUNT_PATH,
     Settings,
 )
@@ -152,7 +151,6 @@ from sse_starlette import EventSourceResponse
 from starlette.applications import Starlette
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from .move_facts_cases import AXES, move_facts_cases
 from .resolved_revision import resolved_revision
 
 TOKEN = "test-token"
@@ -164,26 +162,9 @@ DIRECT = (
 )
 PRESENTATION_TOOLS = ("write_component", "describe_frame", "describe_component")
 ROLLING_ARGUMENT_TOOLS = ("growth", "rank", "filter")
-# The public verbs, each listed without `rolling_follows_tree` and
-# `rebuild_lost_frames` and called with both on.
+# The verbs a `run_steps` step runs, each in its catalogue without `rolling_follows_tree`
+# and `rebuild_lost_frames` and called with both on.
 PUBLIC_VERBS = ("aggregate", "compare", "growth", "rank", "share_of", "join", "filter")
-# The public list: what an outside client sees at `/mcp/`.
-PUBLIC_TOOLS = {
-    "search",
-    "get_data",
-    "describe",
-    "sources",
-    "get_skill",
-    "export_data",
-    "aggregate",
-    "compare",
-    "growth",
-    "rank",
-    "share_of",
-    "join",
-    "filter",
-    *PRESENTATION_TOOLS,
-}
 
 REVISIONS = pytest.mark.parametrize(
     ("mode", "revision"),
@@ -317,7 +298,7 @@ def _described(tools: list[mt.Tool]) -> dict[str, tuple[str | None, dict[str, An
 
 
 @REVISIONS
-async def test_the_combined_server_lists_what_the_direct_mounts_list(
+async def test_the_combined_server_lists_its_tools_and_the_direct_mounts_templates(
     mode: str,
     revision: str,
     running_lifespan: Callable[..., Any],
@@ -338,22 +319,7 @@ async def test_the_combined_server_lists_what_the_direct_mounts_list(
             combined_tools = await client.list_tools()
             combined_templates = await client.list_resource_templates()
 
-    assert {tool.name for tool in direct_tools} >= HARNESS_ONLY_TOOLS
-    direct_tools = [tool for tool in direct_tools if tool.name not in HARNESS_ONLY_TOOLS]
-    assert len(combined_tools) == len(direct_tools)
-    assert {"search", "get_data", "aggregate", *PRESENTATION_TOOLS} <= _described(
-        combined_tools
-    ).keys()
-    # `get_data` is listed without `place_types`, every verb, `write_component` and
-    # `describe_frame` without `rebuild_lost_frames`, every verb without
-    # `rolling_follows_tree`, and `growth`, `rank` and `filter` without the
-    # harness's rolling arguments
-    # (`test_the_public_get_data_lists_the_type_columns_in_place_of_place_types`,
-    # `test_the_public_list_leaves_out_the_harness_rolling_arguments`).
-    combined_described, direct_described = _described(combined_tools), _described(direct_tools)
-    assert [
-        name for name in combined_described if combined_described[name] != direct_described[name]
-    ] == ["get_data", *PUBLIC_VERBS, "write_component", "describe_frame"]
+    assert sorted(tool.name for tool in combined_tools) == sorted(PUBLIC_TOOLS)
     assert any(tool.output_schema is not None for tool in direct_tools)
     assert [tool.output_schema for tool in combined_tools] == [None] * len(combined_tools)
     assert combined_templates == direct_templates
@@ -364,21 +330,15 @@ async def test_the_combined_server_lists_what_the_direct_mounts_list(
     ]
 
 
-async def test_the_parent_mounts_the_three_children_and_serves_only_their_tools() -> None:
+async def test_the_parent_mounts_the_three_children_and_serves_only_the_public_tools() -> None:
     combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
     mounted = [p.server for p in combined.providers if isinstance(p, FastMCPProvider)]
     others = [type(p) for p in combined.providers if not isinstance(p, FastMCPProvider)]
     served = {tool.name for tool in await combined.list_tools(run_middleware=False)}
-    children = {
-        tool.name
-        for server in (data_server.mcp, analysis_server.mcp, presentation_server.mcp)
-        for tool in await server.list_tools(run_middleware=False)
-    }
 
     assert mounted == [data_server.mcp, analysis_server.mcp, presentation_server.mcp]
     assert others == [LocalProvider]
-    assert children >= HARNESS_ONLY_TOOLS
-    assert served == children - HARNESS_ONLY_TOOLS
+    assert served == set(PUBLIC_TOOLS)
 
 
 @REVISIONS
@@ -389,12 +349,9 @@ async def test_the_combined_server_refuses_as_the_direct_mounts_do(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """One refusal from each child, neither of which reaches an upstream."""
+    """A child's refusal, which reaches no upstream, passes the parent unchanged."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-    calls = (
-        (DIRECT[0], "get_data", CONTRADICTORY_GET_DATA),
-        (DIRECT[1], "aggregate", {"frame_ref": {"spec_id": _BARE_OPS}, "aggregation": "sum"}),
-    )
+    calls = ((DIRECT[0], "get_data", CONTRADICTORY_GET_DATA),)
 
     async with running_lifespan(app):
         pairs = []
@@ -419,6 +376,19 @@ def _envelope(result: Any) -> dict[str, Any]:
     return json.loads(result.content[0].text.splitlines()[-1])
 
 
+def _one_step(op: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    """The `run_steps` plan of one `op` step with `arguments`, the call an outside
+    client makes to run an analysis verb on `/mcp/`."""
+    return {"steps": [{"id": "s", "op": op, "args": arguments}]}
+
+
+def _also_serve(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
+    """List and serve `names`, tools a test adds to a child, on the `/mcp/` the test
+    builds next, beside its own tools, each costing one slot and one token."""
+    served = {**PUBLIC_TOOLS, **dict.fromkeys(names, UNIT_TOOL_COST)}
+    monkeypatch.setattr(combined_mcp, "PUBLIC_TOOLS", served)
+
+
 @REVISIONS
 async def test_a_success_through_the_combined_server_carries_only_the_digest(
     mode: str,
@@ -436,14 +406,14 @@ async def test_a_success_through_the_combined_server_carries_only_the_digest(
             "aggregation": "sum",
             "group_by": ["reporter"],
         }
-        results = []
-        for path in (DIRECT[1], COMBINED):
-            async with Client(mounted_mcp_transport(app, path, token=TOKEN), mode=mode) as client:
-                assert client.protocol_version == revision
-                results.append(await client.call_tool("aggregate", arguments))
-    direct, combined = results
+        async with Client(mounted_mcp_transport(app, DIRECT[1], token=TOKEN), mode=mode) as client:
+            direct = await client.call_tool("aggregate", arguments)
+        async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode) as client:
+            assert client.protocol_version == revision
+            combined = await client.call_tool("run_steps", _one_step("aggregate", arguments))
 
-    # The child writes the digest and its moves; the combined server adds the line.
+    # The child writes the digest and its moves; `run_steps` returns the digest whole,
+    # followed by its line.
     assert direct.structured_content is not None
     assert MOVES_META_KEY in (direct.meta or {})
     assert combined.is_error is False
@@ -452,22 +422,51 @@ async def test_a_success_through_the_combined_server_carries_only_the_digest(
     [direct_text], [combined_text] = direct.content, combined.content
     assert isinstance(direct_text, mt.TextContent) and isinstance(combined_text, mt.TextContent)
     body, _, line = combined_text.text.rpartition("\n\n")
-    assert body == direct_text.text
+    assert body.endswith(f"\n\n[s] aggregate:\n{direct_text.text}")
     assert line.startswith("Next: ")
 
 
-async def test_a_tool_a_child_adds_is_shaped_without_being_named(
+async def test_a_tool_a_child_adds_is_neither_listed_nor_called(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """Every tool the parent serves is shaped, so a new data-mcp tool loses
-    its output schema and structured content with no change here."""
+    """The parent serves `PUBLIC_TOOLS` alone, so a new data-mcp tool stays on the
+    harness's mount until it is added there."""
 
     def tally() -> dict[str, int]:
         return {"count": 1}
 
     data_server.mcp.tool(tally)
+    try:
+        app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
+        async with (
+            running_lifespan(app),
+            Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client,
+        ):
+            listed = {tool.name for tool in await client.list_tools()}
+            result = await client.call_tool("tally", {}, raise_on_error=False)
+    finally:
+        data_server.mcp.local_provider.remove_tool("tally")
+
+    assert listed == set(PUBLIC_TOOLS)
+    assert _envelope(result)["code"] == "tool_not_found"
+
+
+async def test_a_tool_the_parent_serves_is_shaped_without_being_named(
+    monkeypatch: pytest.MonkeyPatch,
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    pg_database_url: str,
+) -> None:
+    """Every tool the parent serves is shaped, so a data-mcp tool added to its list
+    loses its output schema and structured content with no other change."""
+
+    def tally() -> dict[str, int]:
+        return {"count": 1}
+
+    data_server.mcp.tool(tally)
+    _also_serve(monkeypatch, "tally")
     try:
         app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
         async with (
@@ -486,6 +485,7 @@ async def test_a_tool_a_child_adds_is_shaped_without_being_named(
 
 
 async def test_the_search_envelope_in_meta_stays_behind_the_combined_server(
+    monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
@@ -500,6 +500,7 @@ async def test_the_search_envelope_in_meta_stays_behind_the_combined_server(
         )
 
     data_server.mcp.tool(enveloped)
+    _also_serve(monkeypatch, "enveloped")
     try:
         app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
         results = []
@@ -520,31 +521,6 @@ async def test_the_search_envelope_in_meta_stays_behind_the_combined_server(
 
 # An MCP Apps host declares the UI extension among its client capabilities.
 _APPS_HOST = [advertise(UI_EXTENSION_ID, {"mimeTypes": [UI_MIME_TYPE]})]
-
-
-@REVISIONS
-async def test_the_presentation_tools_are_listed_with_their_view(
-    mode: str,
-    revision: str,
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-    pg_database_url: str,
-) -> None:
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-
-    async with (
-        running_lifespan(app),
-        Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode) as client,
-    ):
-        assert client.protocol_version == revision
-        listed = {tool.name: tool for tool in await client.list_tools()}
-
-    view = {"resourceUri": presentation_server._RENDERER_URI}
-    assert {name: (listed[name].meta or {}).get("ui") for name in PRESENTATION_TOOLS} == {
-        "write_component": view,
-        "describe_frame": None,
-        "describe_component": view,
-    }
 
 
 @REVISIONS
@@ -571,7 +547,7 @@ async def test_every_listed_tool_has_a_title_and_explicit_annotations(
         for hint in ("read_only_hint", "destructive_hint", "open_world_hint"):
             assert isinstance(getattr(tool.annotations, hint), bool), (tool.name, hint)
     assert {t.name for t in tools if t.annotations.read_only_hint is False} == {
-        "write_component",
+        "chart",
         "export_data",
     }
     assert not {t.name for t in tools if t.annotations.open_world_hint}
@@ -628,7 +604,8 @@ async def _through_each(
     arguments: dict[str, Any],
 ) -> list[Any]:
     """write_component called with `arguments` by an MCP Apps host, on the
-    presentation-mcp mount and then on the combined server."""
+    presentation-mcp mount and then on the combined server, which serves it for the
+    test (`_also_serve`) as the MCP App tool `chart` answers through."""
     results = []
     for path in (DIRECT[2], COMBINED):
         transport = mounted_mcp_transport(app, path, token=TOKEN)
@@ -649,6 +626,7 @@ def _without_server_info(meta: dict[str, Any] | None) -> dict[str, Any]:
 
 @REVISIONS
 async def test_a_view_passes_the_combined_server_whole_within_its_call_limit(
+    monkeypatch: pytest.MonkeyPatch,
     mode: str,
     revision: str,
     running_lifespan: Callable[..., Any],
@@ -663,6 +641,7 @@ async def test_a_view_passes_the_combined_server_whole_within_its_call_limit(
     answers that revision's requests without a session, so presentation-mcp
     cannot see the host's capabilities and says so in its rowless notice.
     """
+    _also_serve(monkeypatch, "write_component")
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with running_lifespan(app):
@@ -691,6 +670,7 @@ async def test_a_view_passes_the_combined_server_whole_within_its_call_limit(
 
 @REVISIONS
 async def test_a_view_tools_refusal_passes_the_combined_server_whole(
+    monkeypatch: pytest.MonkeyPatch,
     mode: str,
     revision: str,
     running_lifespan: Callable[..., Any],
@@ -698,6 +678,7 @@ async def test_a_view_tools_refusal_passes_the_combined_server_whole(
     pg_database_url: str,
 ) -> None:
     """The refusal's notice view stays in `structuredContent` for the host to draw."""
+    _also_serve(monkeypatch, "write_component")
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     arguments = {"intent": {"title": "Aid"}, "component_id": "cmp_9"}
 
@@ -801,9 +782,8 @@ async def test_the_rate_limit_counts_tool_calls_alone(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """A bucket of twelve, the least `/mcp/v2/`'s `run_steps` builds with, admits
-    twelve tool calls after any number of other requests. A session DELETE never
-    reaches middleware."""
+    """A bucket of twelve, the least `run_steps` builds with, admits twelve tool calls
+    after any number of other requests. A session DELETE never reaches middleware."""
     app = create_app(
         settings=Settings(
             database_url=pg_database_url,
@@ -812,7 +792,6 @@ async def test_the_rate_limit_counts_tool_calls_alone(
             combined_mcp_burst=12,
         )
     )
-    arguments = {"frame_ref": UNHELD_FRAME, "aggregation": "sum"}
 
     async with (
         running_lifespan(app),
@@ -826,11 +805,12 @@ async def test_the_rate_limit_counts_tool_calls_alone(
             if mode == "legacy":  # the 2026-07-28 revision has no ping
                 await client.ping()
         admitted = [
-            await client.call_tool("aggregate", arguments, raise_on_error=False) for _ in range(12)
+            await client.call_tool("get_data", CONTRADICTORY_GET_DATA, raise_on_error=False)
+            for _ in range(12)
         ]
-        refused = await client.call_tool("aggregate", arguments, raise_on_error=False)
+        refused = await client.call_tool("get_data", CONTRADICTORY_GET_DATA, raise_on_error=False)
 
-    assert {_envelope(answer)["code"] for answer in admitted} == {"rendering_not_recorded"}
+    assert {_envelope(answer)["code"] for answer in admitted} == {"request_invalid"}
     assert _envelope(refused)["code"] == "rate_limited"
 
 
@@ -907,32 +887,31 @@ async def test_arguments_that_fail_the_input_schema_refuse_in_the_envelope(
 ) -> None:
     """The direct mount keeps fastmcp's bare validation text."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-    arguments = {"frame_ref": UNHELD_FRAME}  # `aggregation` is required
+    arguments = {"format": "csv"}  # `frame_ref` is required
 
     async with running_lifespan(app):
         results = []
-        for path in (DIRECT[1], COMBINED):
+        for path in (DIRECT[0], COMBINED):
             async with Client(mounted_mcp_transport(app, path, token=TOKEN), mode=mode) as client:
                 assert client.protocol_version == revision
-                results.append(await client.call_tool("aggregate", arguments, raise_on_error=False))
+                results.append(
+                    await client.call_tool("export_data", arguments, raise_on_error=False)
+                )
     direct, combined = results
 
     assert direct.is_error is True
     assert '"code"' not in direct.content[0].text
     assert combined.is_error is True
     assert combined.content[0].text.startswith(
-        "The arguments to aggregate do not match its input schema: "
+        "The arguments to export_data do not match its input schema: "
     )
     envelope = _envelope(combined)
     assert (envelope["code"], envelope["retry_mode"]) == ("request_invalid", "correct_and_retry")
-    assert envelope["fix"]["tool"] == "aggregate"
-    assert [problem.split(":")[0] for problem in envelope["fix"]["problems"]] == ["aggregation"]
-    aggregate = await analysis_server.mcp.get_tool("aggregate")
-    assert aggregate is not None
-    hidden = analysis_server.PUBLIC_SHAPES["aggregate"].hidden
-    assert envelope["fix"]["accepted"] == [
-        name for name in aggregate.parameters["properties"] if name not in hidden
-    ]
+    assert envelope["fix"]["tool"] == "export_data"
+    assert [problem.split(":")[0] for problem in envelope["fix"]["problems"]] == ["frame_ref"]
+    export_data = await data_server.mcp.get_tool("export_data")
+    assert export_data is not None
+    assert envelope["fix"]["accepted"] == list(export_data.parameters["properties"])
 
 
 @REVISIONS
@@ -943,7 +922,8 @@ async def test_an_operation_outside_the_enum_names_the_values_it_takes(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """`accepted` is the listed schema's: `growth` without `rolling` and `anchor_key`."""
+    """A value outside an enum names the values it takes, and a caller's long value
+    or tool name is cut in the text it is quoted in."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with (
@@ -951,36 +931,26 @@ async def test_an_operation_outside_the_enum_names_the_values_it_takes(
         Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode) as client,
     ):
         assert client.protocol_version == revision
-        compare = await client.call_tool(
-            "compare", {"frame_ref": UNHELD_FRAME, "operation": "product"}, raise_on_error=False
+        product = await client.call_tool(
+            "export_data", {"frame_ref": UNHELD_FRAME, "format": "product"}, raise_on_error=False
         )
-        growth = await client.call_tool(
-            "growth", {"frame_ref": UNHELD_FRAME, "window_start": "2020"}, raise_on_error=False
-        )
-        long_operation = await client.call_tool(
-            "compare", {"frame_ref": UNHELD_FRAME, "operation": "x" * 5000}, raise_on_error=False
+        long_format = await client.call_tool(
+            "export_data", {"frame_ref": UNHELD_FRAME, "format": "x" * 5000}, raise_on_error=False
         )
         long_name = await client.call_tool("x" * 5000, {}, raise_on_error=False)
-        listed = {tool.name: tool for tool in await client.list_tools()}
 
-    assert _envelope(compare)["code"] == "request_invalid"
-    assert _envelope(compare)["fix"]["problems"] == [
-        "operation: must be one of difference, sum, not 'product'"
+    assert _envelope(product)["code"] == "request_invalid"
+    assert _envelope(product)["fix"]["problems"] == [
+        "format: must be one of csv, xlsx, parquet, not 'product'"
     ]
-    assert "...(truncated)" in long_operation.content[0].text
+    assert "...(truncated)" in long_format.content[0].text
     assert "...(truncated)" in long_name.content[0].text
-    assert _envelope(growth)["fix"]["accepted"] == list(listed["growth"].input_schema["properties"])
-    assert not {"rolling", "anchor_key"} & set(_envelope(growth)["fix"]["accepted"])
 
 
 @REVISIONS
 @pytest.mark.parametrize(
     ("name", "fix"),
-    [
-        ("sum_of", {"tool": "compare", "operation": "sum"}),
-        ("quotient_of", {"tool": "share_of", "operation": "quotient"}),
-        ("get_skill_file", {"tool": "get_skill", "argument": "path"}),
-    ],
+    [("get_skill_file", {"tool": "get_skill", "argument": "path"})],
 )
 async def test_a_merged_name_refuses_naming_the_listed_call(
     mode: str,
@@ -1016,12 +986,6 @@ _RECORDED_RELEASE = Path(__file__).resolve().parents[2] / (
     "presentation-mcp/tests/fixtures/release.json"
 )
 
-# The most o200k tokens the public tool list may cost as a client hands it to its
-# model (the compact JSON of each tool's name, description and input schema). Every
-# client pays it on every turn. The bound is the measured count, 19,146, rounded up
-# to the next 500. The list must stay within 20,000. Lower the bound as it shrinks.
-_PUBLIC_LIST_TOKEN_BOUND = 19_500
-
 
 async def _public_list(monkeypatch: pytest.MonkeyPatch) -> list[mt.Tool]:
     """The combined server's `tools/list`, presentation-mcp's tools assembled from
@@ -1036,29 +1000,6 @@ async def _public_list(monkeypatch: pytest.MonkeyPatch) -> list[mt.Tool]:
     monkeypatch.setattr(presentation_server, "PlatformAssembler", _RecordedPlatform)
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
         return await client.list_tools()
-
-
-async def test_the_public_list_stays_within_its_token_bound(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    encoding = tiktoken.get_encoding("o200k_base")
-    counted = {
-        tool.name: len(
-            encoding.encode(
-                json.dumps(
-                    {
-                        "name": tool.name,
-                        "description": tool.description or "",
-                        "inputSchema": tool.input_schema,
-                    },
-                    separators=(",", ":"),
-                )
-            )
-        )
-        for tool in await _public_list(monkeypatch)
-    }
-
-    assert sum(counted.values()) <= _PUBLIC_LIST_TOKEN_BOUND, counted
 
 
 def _schema_faults(node: object, path: str = "") -> Iterator[str]:
@@ -1100,17 +1041,6 @@ async def test_no_public_schema_holds_noise_or_a_redundant_null_branch(
     assert faults == {}
 
 
-async def test_the_public_write_component_takes_a_patch_that_clears_a_field(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    tools = {tool.name: tool for tool in await _public_list(monkeypatch)}
-
-    jsonschema.validate(
-        {"intent": {"title": None}, "component_id": "cmp_existing", "write_token": "cmw_existing"},
-        tools["write_component"].input_schema,
-    )
-
-
 # The harness's tools and arguments, and the tools the merged ones replaced, none of
 # which an outside client can use.
 _HARNESS_NAMES = re.compile(
@@ -1135,8 +1065,9 @@ async def test_no_public_description_or_schema_names_a_harness_tool_or_argument(
 
 
 class _ForwardedArguments(Middleware):
-    """The innermost middleware. It records each call's arguments as the parent
-    forwards them to a child, and answers without running the tool."""
+    """Records each call's arguments as they reach it, and answers without running the
+    tool: innermost on a parent, the arguments it forwards to a child, and outermost
+    on a child, the arguments the child is sent."""
 
     def __init__(self) -> None:
         self.arguments: list[dict[str, Any]] = []
@@ -1161,18 +1092,8 @@ async def test_a_public_get_data_always_asks_for_the_type_columns(sent: dict[str
     async with Client(combined) as client:
         await client.call_tool("get_skill", {"skill_id": "oda"})
         await client.call_tool("get_data", arguments)
-        await client.call_tool("aggregate", {"frame_ref": UNHELD_FRAME, "aggregation": "sum"})
 
-    assert forwarded.arguments == [
-        {"skill_id": "oda"},
-        {**arguments, "place_types": True},
-        {
-            "frame_ref": UNHELD_FRAME,
-            "aggregation": "sum",
-            FOLLOWS_TREE: True,
-            "rebuild_lost_frames": True,
-        },
-    ]
+    assert forwarded.arguments == [{"skill_id": "oda"}, {**arguments, "place_types": True}]
 
 
 _GROWTH = {"frame_ref": UNHELD_FRAME, "window_start": "2015"}
@@ -1190,31 +1111,29 @@ _GROWTH = {"frame_ref": UNHELD_FRAME, "window_start": "2015"}
     ],
     ids=["forced", "hidden"],
 )
-async def test_a_public_call_refuses_a_hidden_argument_and_overwrites_a_forced_one(
+async def test_a_step_refuses_a_hidden_argument_and_overwrites_a_forced_one(
     sent: dict[str, Any], forwarded_as: dict[str, Any] | None, refused: str | None
 ) -> None:
-    """A forced argument is accepted with the forced value written over it. A hidden
-    one the public form does not force is refused as unknown before the child's
-    schema reads it, and the call never runs."""
-    combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
+    """`run_steps` calls a verb as a public call does (`ChildExecutor`). A forced
+    argument is accepted with the forced value written over it. A hidden one the
+    public form does not force is refused as unknown before the child's schema reads
+    it, and the call never runs."""
     forwarded = _ForwardedArguments()
-    combined.add_middleware(forwarded)
-
-    async with Client(combined) as client:
-        listed = {listed.name: listed for listed in await client.list_tools()}
-        result = await client.call_tool("growth", sent, raise_on_error=False)
+    analysis_server.mcp.middleware.insert(0, forwarded)
+    try:
+        result = await ChildExecutor(servers=CHILDREN).call("growth", sent)
+    finally:
+        analysis_server.mcp.middleware.remove(forwarded)
 
     if refused is None:
-        assert result.is_error is False
+        assert result.ok
         assert forwarded.arguments == [forwarded_as]
         return
-    envelope = _envelope(result)
-    assert (envelope["code"], envelope["retry_mode"]) == ("request_invalid", "correct_and_retry")
-    assert envelope["fix"] == {
-        "tool": "growth",
-        "problems": [f"{refused}: Unexpected keyword argument"],
-        "accepted": list(listed["growth"].input_schema["properties"]),
-    }
+    assert (result.code, (result.refusal or {})["retry_mode"]) == (
+        "request_invalid",
+        "correct_and_retry",
+    )
+    assert f"growth takes no {refused}" in result.text
     assert forwarded.arguments == []
 
 
@@ -1327,6 +1246,14 @@ async def _no_token() -> dict[str, str]:
     return {}
 
 
+async def _call_public(client: Client, name: str, arguments: dict[str, Any]) -> Any:
+    """`name` called as an outside client reaches it: on `/mcp/` when the parent lists
+    it, else as a `run_steps` or `chart` step sends it, through `ChildExecutor`."""
+    if name in PUBLIC_TOOLS:
+        return await client.call_tool(name, arguments, raise_on_error=False)
+    return await ChildExecutor(servers=CHILDREN).call(name, arguments)
+
+
 @asynccontextmanager
 async def _bare_call_client(
     handler: Callable[[httpx2.Request], httpx2.Response],
@@ -1388,7 +1315,7 @@ async def test_a_bare_spec_fresh_from_search_is_registered_before_its_call_runs(
         return httpx2.Response(200, json={})
 
     async with _bare_call_client(handler, monkeypatch) as client:
-        await client.call_tool(name, arguments, raise_on_error=False)
+        await _call_public(client, name, arguments)
 
     register, called, *_ = requests
     assert json.loads(register.content) == {
@@ -1416,9 +1343,8 @@ async def test_a_spec_dfo_apis_will_not_register_refuses_in_the_calling_tools_na
 
     arguments, _ = _BARE_CALLS["aggregate"]
     async with _bare_call_client(handler, monkeypatch) as client:
-        result = await client.call_tool("aggregate", arguments, raise_on_error=False)
+        result = await _call_public(client, "aggregate", arguments)
 
-    assert result.is_error is True
     envelope = _envelope(result)
     assert (envelope["code"], envelope["fix"]["tool"]) == ("upstream_error", "aggregate")
     assert [request.url.path for request in requests] == ["/api/datasets/register"]
@@ -1450,7 +1376,7 @@ async def test_a_failed_registration_a_retry_may_mend_lets_the_call_run(
 
     arguments, path = _BARE_CALLS["aggregate"]
     async with _bare_call_client(handler, monkeypatch) as client:
-        await client.call_tool("aggregate", arguments, raise_on_error=False)
+        await _call_public(client, "aggregate", arguments)
 
     assert requests[-1].url.path == path
 
@@ -1476,8 +1402,8 @@ async def test_each_bare_id_of_a_call_registers_once_in_a_process(
                 )
             ]
         )
-        await client.call_tool("compare", arguments, raise_on_error=False)
-        await client.call_tool("compare", arguments, raise_on_error=False)
+        await _call_public(client, "compare", arguments)
+        await _call_public(client, "compare", arguments)
 
     assert sorted(registered) == sorted([_SEARCHED_SPEC, other])
 
@@ -1500,10 +1426,8 @@ async def test_a_spec_this_service_cannot_read_is_left_for_dfo_apis_to_answer(
     if not store_reads:
         monkeypatch.setattr(InMemoryDefinitionStore, "get", store_down)
     async with _bare_call_client(handler, monkeypatch) as client:
-        result = await client.call_tool(
-            "aggregate",
-            {"frame_ref": {"spec_id": _BARE_UNSTORED}, "aggregation": "sum"},
-            raise_on_error=False,
+        result = await _call_public(
+            client, "aggregate", {"frame_ref": {"spec_id": _BARE_UNSTORED}, "aggregation": "sum"}
         )
 
     assert [request.url.path for request in requests] == ["/api/datasets/analysis"]
@@ -1528,8 +1452,8 @@ async def test_a_public_presentation_call_builds_a_lost_frame_again(
     calls: int,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The public server forces `rebuild_lost_frames` and lists the tool without it,
-    so a frame the platform no longer holds is built again, a `spec_` frame at its
+    """A public call forces `rebuild_lost_frames`, which the tool's public shape leaves
+    out, so a frame the platform no longer holds is built again, a `spec_` frame at its
     newest version and an `ops_` frame by replaying its recipe, and the reply names
     both versions. The harness's mount keeps `frame_unavailable`
     (presentation-mcp's `test_the_mount_refuses_a_lost_pair_frame_unavailable`)."""
@@ -1546,13 +1470,12 @@ async def test_a_public_presentation_call_builds_a_lost_frame_again(
             await get_frame_store().put_mint_record(
                 MintRecord(frame=frame, dataset=frame, options={})
             )
-        listed = {tool.name: tool for tool in await client.list_tools()}
-        result = await client.call_tool(
-            name, _lost_frame_arguments(name, lost), raise_on_error=False
-        )
+        result = await _call_public(client, name, _lost_frame_arguments(name, lost))
+        served = await presentation_server.mcp.get_tool(name)
 
-    assert "rebuild_lost_frames" not in listed[name].input_schema["properties"]
-    assert result.is_error is False
+    assert served is not None
+    assert "rebuild_lost_frames" not in public_tool(served).parameters["properties"]
+    assert result.ok
     text = "\n".join(block.text for block in result.content if isinstance(block, mt.TextContent))
     assert lost["content_version"] in text
     assert _rebuilt_pair(lost)["content_version"] in text
@@ -1574,9 +1497,7 @@ async def test_a_public_presentation_call_passes_back_a_503_frame_unavailable(
     )
 
     async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
-        result = await client.call_tool(
-            name, _lost_frame_arguments(name, lost), raise_on_error=False
-        )
+        result = await _call_public(client, name, _lost_frame_arguments(name, lost))
 
     envelope = _envelope(result)
     assert (envelope["code"], envelope["retry_mode"]) == ("frame_unavailable", "retry_after_delay")
@@ -1612,42 +1533,38 @@ async def test_the_public_get_data_lists_the_type_columns_in_place_of_place_type
         assert named in description, named
 
 
-async def test_the_public_list_leaves_out_the_harness_rolling_arguments() -> None:
+async def test_no_step_takes_the_harness_rolling_arguments() -> None:
     """analysis-mcp's own mount keeps `rolling`, `anchor_key`, `rolling_follows_tree`
-    and `rebuild_lost_frames` for the harness, and the public list has none of them.
-    A window bound and a `time_period` threshold take a year relative to the latest
-    in their place."""
-    combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
-
-    async with Client(combined) as client:
-        listed = {tool.name: tool for tool in await client.list_tools()}
+    and `rebuild_lost_frames` for the harness, and no `run_steps` op schema has any of
+    them. A window bound and a `time_period` threshold take a year relative to the
+    latest in their place."""
+    catalogue = await read_catalogue(CHILDREN, shape=public_tool)
     served = {tool.name: tool for tool in await analysis_server.mcp.list_tools()}
 
     for name in PUBLIC_VERBS:
         hidden = {FOLLOWS_TREE, "rebuild_lost_frames"}
         if name in ROLLING_ARGUMENT_TOOLS:
             hidden |= {"rolling", "anchor_key"}
-        assert set(listed[name].input_schema["properties"]) == (
-            set(served[name].parameters["properties"]) - hidden
+        assert set(catalogue.op_schema(name)["properties"]) == (
+            set(served[name].parameters["properties"]) - hidden - {"goal"}
         ), name
         assert hidden <= set(served[name].parameters["properties"]), name
     assert {"rolling", "anchor_key"} <= set(served["growth"].parameters["properties"])
     relative = {"anchor": {"const": "latest"}, "offset": {"type": "integer", "maximum": 0}}
     for name, bound in product(("growth", "rank"), ("window_start", "window_end")):
-        branches = listed[name].input_schema["properties"][bound]["anyOf"]
+        branches = catalogue.op_schema(name)["properties"][bound]["anyOf"]
         assert [branch.get("properties") for branch in branches] == [None, relative], name
     (threshold,) = [
         item
-        for item in listed["filter"].input_schema["properties"]["predicates"]["items"]["anyOf"]
+        for item in catalogue.op_schema("filter")["properties"]["predicates"]["items"]["anyOf"]
         if item["properties"]["kind"].get("const") == "ordered_threshold"
     ]
     assert threshold["properties"]["value"]["anyOf"][-1]["properties"] == relative
-    assert listed.keys() == PUBLIC_TOOLS
-    assert listed["compare"].input_schema["properties"]["operation"]["enum"] == [
+    assert catalogue.op_schema("compare")["properties"]["operation"]["enum"] == [
         "difference",
         "sum",
     ]
-    assert listed["share_of"].input_schema["properties"]["operation"]["enum"] == [
+    assert catalogue.op_schema("share_of")["properties"]["operation"]["enum"] == [
         "share",
         "quotient",
     ]
@@ -1698,6 +1615,7 @@ async def test_a_tool_that_raises_refuses_with_no_trace_id_and_none_of_its_text(
         raise RuntimeError(_SECRET_FAILURE)
 
     data_server.mcp.tool(explode)
+    _also_serve(monkeypatch, "explode")
     monkeypatch.setattr(refusal_module, "current_trace_id", lambda: _KNOWN_TRACE_ID)
     try:
         app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
@@ -1847,8 +1765,8 @@ async def test_a_tool_call_over_the_rate_limit_refuses_in_the_envelope(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """A bucket of twelve, the least `/mcp/v2/`'s `run_steps` builds with, that
-    refills once in 1000 s admits twelve tool calls. The direct mount is not limited."""
+    """A bucket of twelve, the least `run_steps` builds with, that refills once in
+    1000 s admits twelve tool calls. The direct mount is not limited."""
     app = create_app(
         settings=Settings(
             database_url=pg_database_url,
@@ -1857,19 +1775,20 @@ async def test_a_tool_call_over_the_rate_limit_refuses_in_the_envelope(
             combined_mcp_burst=12,
         )
     )
-    arguments = {"frame_ref": UNHELD_FRAME, "aggregation": "sum"}
 
     async with running_lifespan(app):
         async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode) as client:
             assert client.protocol_version == revision
             results = [
-                await client.call_tool("aggregate", arguments, raise_on_error=False)
+                await client.call_tool("get_data", CONTRADICTORY_GET_DATA, raise_on_error=False)
                 for _ in range(13)
             ]
-        async with Client(mounted_mcp_transport(app, DIRECT[1], token=TOKEN), mode=mode) as client:
-            direct = await client.call_tool("aggregate", arguments, raise_on_error=False)
+        async with Client(mounted_mcp_transport(app, DIRECT[0], token=TOKEN), mode=mode) as client:
+            direct = await client.call_tool(
+                "get_data", CONTRADICTORY_GET_DATA, raise_on_error=False
+            )
 
-    assert _envelope(results[0])["code"] == "rendering_not_recorded"
+    assert _envelope(results[0])["code"] == "request_invalid"
     assert (
         results[-1]
         .content[0]
@@ -1883,7 +1802,7 @@ async def test_a_tool_call_over_the_rate_limit_refuses_in_the_envelope(
         "fix": {},
         "retry_after_s": 1000.0,
     }
-    assert _envelope(direct)["code"] == "frame_not_held"
+    assert _envelope(direct)["code"] == "request_invalid"
 
 
 # A call limit short enough for a test to reach, in place of `EXTERNAL_CALL_LIMIT_S`.
@@ -2224,12 +2143,9 @@ async def test_the_in_flight_cap_refuses_the_next_call_at_once_and_admits_after_
         await releases[key].wait()
         return key
 
-    combined = build_combined_mcp(
-        settings=Settings(mcp_api_token=TOKEN, combined_mcp_max_in_flight=2)
-    )
-    combined.mount(probe)
-    mcp_auth.apply_gate(combined, token=TOKEN, disabled=False)
-    app = public_http_app(combined)
+    parent = _probe_parent(_probe_limits(max_in_flight=2))
+    parent.mount(probe)
+    app = public_http_app(parent)
 
     async with (
         running_lifespan(app),
@@ -2262,15 +2178,43 @@ async def test_the_in_flight_cap_refuses_the_next_call_at_once_and_admits_after_
     assert answers == ["second", "third"]
 
 
-def _probe_app(*, call_limit_s: float = EXTERNAL_CALL_LIMIT_S, max_in_flight: int = 16) -> Any:
-    """The combined server with `_PROBE` mounted beside its children, and its
-    in-flight limit, for tests that need tools with a known behaviour."""
+async def _as_carried(carried: FrameMoves) -> Sequence[next_moves.Move]:
+    """Each move offered as the child names it."""
+    return carried.offered()
+
+
+def _probe_parent(
+    limits: public_parent.PublicLimits, *, call_limit_s: float = EXTERNAL_CALL_LIMIT_S
+) -> FastMCP:
+    """A public parent over the three children, built as `/mcp/`'s is, that serves every
+    tool mounted under it, gated by `TOKEN`. A test mounts the tools it needs beside the
+    children, whose limits `/mcp/`'s own tools would not fit, such as a cap of one."""
+    parent = public_parent.build_public_parent(
+        name=combined_mcp.COMBINED_MCP_NAME,
+        instructions="",
+        limits=limits,
+        costs={},
+        merged_names={},
+        next_line=NextLine(offer=_as_carried),
+        call_limit_s=call_limit_s,
+    )
+    mcp_auth.apply_gate(parent, token=TOKEN, disabled=False)
+    return parent
+
+
+def _probe_limits(*, max_in_flight: int = 16) -> public_parent.PublicLimits:
+    """The limits `Settings` sizes with an in-flight cap of `max_in_flight`."""
     settings = Settings(mcp_api_token=TOKEN, combined_mcp_max_in_flight=max_in_flight)
-    limits = public_parent.PublicLimits.from_settings(settings)
-    combined = build_combined_mcp(settings=settings, limits=limits, call_limit_s=call_limit_s)
-    combined.mount(_PROBE)
-    mcp_auth.apply_gate(combined, token=TOKEN, disabled=False)
-    return public_http_app(combined), limits.in_flight
+    return public_parent.PublicLimits.from_settings(settings)
+
+
+def _probe_app(*, call_limit_s: float = EXTERNAL_CALL_LIMIT_S, max_in_flight: int = 16) -> Any:
+    """A public parent with `_PROBE` mounted beside its children (`_probe_parent`), and
+    its in-flight limit, for tests that need tools with a known behaviour."""
+    limits = _probe_limits(max_in_flight=max_in_flight)
+    parent = _probe_parent(limits, call_limit_s=call_limit_s)
+    parent.mount(_PROBE)
+    return public_http_app(parent), limits.in_flight
 
 
 _PROBE = FastMCP(name="probe")
@@ -2617,6 +2561,7 @@ async def test_a_refusal_the_server_caused_marks_the_calls_server_span_as_an_err
 
 @pytest.mark.parametrize("apps_host", [True, False], ids=["apps-host", "plain-host"])
 async def test_a_presentation_refusal_records_its_code_with_or_without_a_view(
+    monkeypatch: pytest.MonkeyPatch,
     apps_host: bool,
     langfuse_observations: list[tuple[str, list[dict[str, Any]]]],
     logging_configured: None,
@@ -2630,6 +2575,7 @@ async def test_a_presentation_refusal_records_its_code_with_or_without_a_view(
     the code either way: the platform's `not_found` is the caller's to correct,
     and `transient_unavailable`, a platform the assembler could not reach, is
     the server's failure."""
+    _also_serve(monkeypatch, "write_component", "describe_component")
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     transport = mounted_mcp_transport(app, COMBINED, token=TOKEN)
 
@@ -2698,32 +2644,18 @@ def test_a_refusals_code_sets_its_level(code: str | None, level: str) -> None:
 
 
 @REVISIONS
-@pytest.mark.parametrize(
-    ("path", "surface", "outcomes"),
-    [
-        (COMBINED, "", ("ok", "rendering_not_recorded")),
-        # `/mcp/v2/` lists no `aggregate`, so both calls refuse, and each line ends
-        # with the parent's surface.
-        (f"{MCP_V2_MOUNT_PATH}/", " surface=v2", ("tool_not_found", "tool_not_found")),
-    ],
-    ids=["mcp", "v2"],
-)
 async def test_each_call_through_the_combined_server_is_logged(
     mode: str,
     revision: str,
-    path: str,
-    surface: str,
-    outcomes: tuple[str, str],
     logging_configured: None,
     caplog: pytest.LogCaptureFixture,
     running_lifespan: Callable[..., Any],
     pg_database_url: str,
 ) -> None:
-    """Each line of `/mcp/` keeps the shape dfo-analytics' `stg_mcp_calls.sql` parses,
-    and a `/mcp/v2/` line adds its surface as the last field."""
+    """Each line of `/mcp/` keeps the shape dfo-analytics' `stg_mcp_calls.sql` parses."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     transport = StreamableHttpTransport(
-        url=f"http://testserver{path}",
+        url=f"http://testserver{COMBINED}",
         auth=TOKEN,
         headers={"x-dfo-caller": "ip:test", "user-agent": "claude-user/1.0 (+https://claude.ai)"},
         httpx_client_factory=cast(
@@ -2738,16 +2670,12 @@ async def test_each_call_through_the_combined_server_is_logged(
         handles = await seed_fixture_store(get_frame_store())
         with caplog.at_level(logging.INFO, logger="harness.combined_mcp"):
             async with Client(transport, mode=mode) as client:
-                await client.call_tool(
-                    "aggregate",
-                    {"frame_ref": handles.plain_single_unit, "aggregation": "sum"},
-                    raise_on_error=False,
-                )
-                await client.call_tool(
-                    "aggregate",
-                    {"frame_ref": UNHELD_FRAME, "aggregation": "sum"},
-                    raise_on_error=False,
-                )
+                for frame_ref in (handles.plain_single_unit, UNHELD_FRAME):
+                    await client.call_tool(
+                        "run_steps",
+                        _one_step("aggregate", {"frame_ref": frame_ref, "aggregation": "sum"}),
+                        raise_on_error=False,
+                    )
 
     records = [record for record in caplog.records if record.name == "harness.combined_mcp"]
     messages = [record.getMessage() for record in records]
@@ -2758,24 +2686,21 @@ async def test_each_call_through_the_combined_server_is_logged(
     # log no client, still name it by its whole User-Agent.
     user_agent = 'user_agent="claude-user/1.0 (+https://claude.ai)"'
     initialize = [
-        f"combined mcp initialize outcome=ok revision={revision} caller=ip:test {host} "
-        f"{user_agent}{surface}"
+        f"combined mcp initialize outcome=ok revision={revision} caller=ip:test {host} {user_agent}"
     ]
     unseen = "client=None client_version=None views=unknown view_mime_types=None"
     call_host = unseen if revision == "2025-11-25" else host
     assert [re.sub(r"trace_id=[0-9a-f]{32}", "trace_id=<id>", message) for message in messages] == [
         *(initialize if revision == "2025-11-25" else []),
         *(
-            f"combined mcp call tool=aggregate outcome={outcome} revision={revision} "
-            f"caller=ip:test trace_id=<id> {call_host} {user_agent}{surface}"
-            for outcome in outcomes
+            f"combined mcp call tool=run_steps outcome={outcome} revision={revision} "
+            f"caller=ip:test trace_id=<id> {call_host} {user_agent}"
+            for outcome in ("ok", "rendering_not_recorded")
         ),
     ]
     trace_ids = [re.findall(r"trace_id=([0-9a-f]{32})", message) for message in messages]
     assert trace_ids[-2] != trace_ids[-1]
-    assert getattr(records[-1], JSON_FIELDS).get("surface") == (
-        surface.removeprefix(" surface=") or None
-    )
+    assert "surface" not in getattr(records[-1], JSON_FIELDS)
 
 
 _HEADER_WRITE_TOKEN = "cmw_header" + "7" * 24
@@ -2785,6 +2710,7 @@ _ARGUMENT_WRITE_TOKEN = "cmw_argument" + "8" * 24
 @REVISIONS
 @pytest.mark.parametrize("apps_host", [True, False], ids=["apps-host", "plain-host"])
 async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
+    monkeypatch: pytest.MonkeyPatch,
     mode: str,
     revision: str,
     apps_host: bool,
@@ -2801,6 +2727,7 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
     this stateless server log `views=unknown`, the reading presentation-mcp
     answers them by. A client name is capped and written as a JSON string.
     """
+    _also_serve(monkeypatch, "write_component")
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     name = 'host" views=declared\n' + "n" * 300
     transport = StreamableHttpTransport(
@@ -3248,9 +3175,8 @@ async def test_a_slow_call_is_kept_alive_with_pings_under_20s_apart(
         await asyncio.sleep(21 * _PING_TIME_SCALE)
         return "done"
 
-    combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
+    combined = _probe_parent(_probe_limits())
     combined.mount(probe)
-    mcp_auth.apply_gate(combined, token=TOKEN, disabled=False)
     app = public_http_app(combined)
     sent: list[tuple[float, bytes]] = []
 
@@ -3399,12 +3325,15 @@ async def test_a_2025_client_is_served_by_any_instance_without_a_session(
         async with Client(transport, mode="legacy") as client:
             assert client.protocol_version == "2025-11-25"
             aggregated = await client.call_tool(
-                "aggregate",
-                {
-                    "frame_ref": handles.plain_single_unit,
-                    "aggregation": "sum",
-                    "group_by": ["reporter"],
-                },
+                "run_steps",
+                _one_step(
+                    "aggregate",
+                    {
+                        "frame_ref": handles.plain_single_unit,
+                        "aggregation": "sum",
+                        "group_by": ["reporter"],
+                    },
+                ),
             )
             alternating.target = "second"
             # The combined server returns only the digest, which names the frame.
@@ -3412,7 +3341,7 @@ async def test_a_2025_client_is_served_by_any_instance_without_a_session(
             assert named is not None
             frame_ref = {"spec_id": named[1], "content_version": named[2]}
             chained = await client.call_tool(
-                "aggregate", {"frame_ref": frame_ref, "aggregation": "sum"}
+                "run_steps", _one_step("aggregate", {"frame_ref": frame_ref, "aggregation": "sum"})
             )
 
     assert chained.is_error is False
@@ -3454,10 +3383,9 @@ async def test_a_contextvar_set_in_parent_middleware_reaches_a_mounted_childs_to
     def entry() -> str:
         return _ENTRY.get()
 
-    combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
+    combined = _probe_parent(_probe_limits())
     combined.mount(probe)
     combined.add_middleware(_MarkEntry())
-    mcp_auth.apply_gate(combined, token=TOKEN, disabled=False)
     app = public_http_app(combined)
 
     async with running_lifespan(app):
@@ -3629,7 +3557,8 @@ async def test_the_combined_server_lists_the_skills_search_can_name(
             listed = [str(r.uri) for r in await client.list_resources()]
             [skill_md] = await client.read_resource("skill://oda-concepts/SKILL.md")
 
-    assert [uri for uri in listed if uri.startswith("skill://")] == [
+    # The parent's own `dfo` skill follows (`test_public_mcp_skill`).
+    assert [uri for uri in listed if uri.startswith("skill://")][:2] == [
         "skill://oda-concepts/SKILL.md",
         "skill://oda-concepts/_manifest",
     ]
@@ -3755,7 +3684,10 @@ async def test_skills_list_and_skills_get_answer_through_the_combined_server(
                 client, "skills/get", uri="skill://oda-concepts/SKILL.md"
             )
 
-    assert listed == {"resultType": "complete", "skills": [entry], **cache}
+    # The parent's own `dfo` skill comes first (`test_public_mcp_skill`).
+    [dfo, *skills] = listed.pop("skills")
+    assert dfo["uri"] == "skill://dfo/SKILL.md"
+    assert {**listed, "skills": skills} == {"resultType": "complete", "skills": [entry], **cache}
     assert got == {"resultType": "complete", "skill": entry, **cache}
 
 
@@ -3892,25 +3824,13 @@ async def test_stalled_concurrent_resource_listings_take_slots_one_at_a_time_and
 
 
 def _guarded(
-    handler: Callable[..., Awaitable[Any]],
-    in_flight: public_parent.InFlightSlots,
-    *,
-    surface: str = public_parent.MCP_SURFACE,
+    handler: Callable[..., Awaitable[Any]], in_flight: public_parent.InFlightSlots
 ) -> Callable[..., Awaitable[Any]]:
-    return public_parent._guard_extension_method(
-        handler, method="skills/list", in_flight=in_flight, surface=surface
-    )
+    return public_parent._guard_extension_method(handler, method="skills/list", in_flight=in_flight)
 
 
-@pytest.mark.parametrize(
-    ("surface", "name"),
-    [
-        (public_parent.MCP_SURFACE, "combined mcp skills/list"),
-        ("v2", "combined mcp v2 skills/list"),
-    ],
-)
 async def test_the_guard_runs_the_handler_in_a_request_span_and_an_in_flight_slot(
-    monkeypatch: pytest.MonkeyPatch, surface: str, name: str
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     spans: list[str] = []
     real_span = public_parent.use_request_span
@@ -3930,10 +3850,10 @@ async def test_the_guard_runs_the_handler_in_a_request_span_and_an_in_flight_slo
         seen.append((list(spans), in_flight.count == 1))
         return {"resultType": "complete"}
 
-    result = await _guarded(handler, in_flight, surface=surface)(None, None)
+    result = await _guarded(handler, in_flight)(None, None)
 
     assert result == {"resultType": "complete"}
-    assert seen == [([name], True)]
+    assert seen == [(["combined mcp skills/list"], True)]
     assert in_flight.count == 0
 
 
@@ -3970,52 +3890,6 @@ async def test_the_guard_stops_a_handler_at_its_deadline(monkeypatch: pytest.Mon
         f"it, so it was stopped. Repeat it after {DEADLINE_RETRY_AFTER_S:g}s.",
     )
     assert in_flight.count == 0
-
-
-_SURFACE_ROWS = [
-    pytest.param(public_parent.MCP_SURFACE, "", id="mcp"),
-    pytest.param("v2", " surface=v2", id="v2"),
-]
-
-
-@pytest.mark.parametrize(("surface", "field"), _SURFACE_ROWS)
-async def test_the_tool_stop_line_ends_with_the_parents_surface_field(
-    caplog: pytest.LogCaptureFixture, surface: str, field: str
-) -> None:
-    async def never(context: Any) -> Any:
-        del context
-        await asyncio.Event().wait()
-
-    context: Any = SimpleNamespace(message=SimpleNamespace(name="search"))
-    limit = public_parent._CallLimit(limit_s=0.05, surface=surface)
-    with caplog.at_level(logging.WARNING, logger="harness.combined_mcp"):
-        await limit.on_call_tool(context, never)
-
-    [record] = [r for r in caplog.records if r.name == "harness.combined_mcp"]
-    assert (
-        record.getMessage() == f"combined mcp: tool search stopped at the 0.05s call limit{field}"
-    )
-
-
-@pytest.mark.parametrize(("surface", "field"), _SURFACE_ROWS)
-async def test_the_unexpected_error_subject_ends_with_the_parents_surface_field(
-    caplog: pytest.LogCaptureFixture, surface: str, field: str
-) -> None:
-    async def explodes(context: Any) -> Any:
-        del context
-        raise RuntimeError(_SECRET_FAILURE)
-
-    context: Any = SimpleNamespace(message=SimpleNamespace(name="explode"))
-    middleware = public_parent._RefuseRaisedErrors(
-        server=FastMCP(name="probe"), merged_names={}, surface=surface
-    )
-    with caplog.at_level(logging.ERROR, logger="harness.combined_mcp"):
-        await middleware.on_call_tool(context, explodes)
-
-    [record] = [r for r in caplog.records if r.name == "harness.combined_mcp"]
-    assert record.getMessage().startswith(
-        f"combined mcp: tool explode{field} raised an unexpected error trace_id="
-    )
 
 
 def test_the_skills_read_deadline_is_ten_seconds() -> None:
@@ -4218,26 +4092,6 @@ _NEXT_FRAMES = {
 }
 
 
-def _complete_calls(line: str) -> list[tuple[str, dict[str, Any]]]:
-    """Each complete call of a `Next:` line as its tool name and JSON arguments."""
-    decoder = json.JSONDecoder()
-    calls: list[tuple[str, dict[str, Any]]] = []
-    for part in line.removeprefix("Next: ").split(" · "):
-        opened = re.match(r"(\w+)\(", part)
-        if opened is None:
-            continue
-        arguments: dict[str, Any] = {}
-        at = opened.end()
-        while part[at] != ")":
-            name, equals, _ = part[at:].partition("=")
-            assert equals and name.isidentifier(), part
-            value, end = decoder.raw_decode(part, at + len(name) + 1)
-            arguments[name] = value
-            at = end + 2 if part[end] == "," else end
-        calls.append((opened.group(1), arguments))
-    return calls
-
-
 _ANALYSIS_REPLIES = (
     Path(__file__).resolve().parents[2]
     / "analysis-mcp"
@@ -4259,62 +4113,6 @@ def _recorded_summaries() -> list[VerbSummary]:
         for reply in replies.values()
         if isinstance(reply["body"], dict) and "summary" in reply["body"]
     ]
-
-
-def _lines_of(facts: Iterable[FrameFacts]) -> list[str]:
-    lines = [tier_one_line(valid_moves(one)) for one in facts]
-    return [line for line in lines if line is not None]
-
-
-async def _rendered_calls_and_schemas(
-    monkeypatch: pytest.MonkeyPatch,
-    facts: Iterable[FrameFacts],
-    *,
-    corrupt: str | None = None,
-) -> tuple[list[tuple[str, dict[str, Any]]], dict[str, dict[str, Any]]]:
-    schemas = {tool.name: tool.input_schema for tool in await _public_list(monkeypatch)}
-    calls = []
-    for line in _lines_of(facts):
-        calls.extend(_complete_calls(line.replace(corrupt, "window_begin") if corrupt else line))
-    return calls, schemas
-
-
-async def test_every_complete_next_call_validates_against_the_public_tool_schema(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls, schemas = await _rendered_calls_and_schemas(monkeypatch, _NEXT_FRAMES.values())
-
-    assert {name for name, _ in calls} == {"rank", "growth"}
-    for name, arguments in calls:
-        jsonschema.validate(arguments, schemas[name])
-    # `change` is the optional shape the frames above cover.
-    assert any("change" in arguments for name, arguments in calls if name == "growth")
-
-
-async def test_every_complete_call_over_analysis_mcps_recorded_results_validates(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    summaries = _recorded_summaries()
-    facts = [output_shape(summary) for summary in summaries]
-
-    calls, schemas = await _rendered_calls_and_schemas(monkeypatch, facts)
-
-    assert len(summaries) > 10
-    assert calls, "no recorded result renders a complete call"
-    for name, arguments in calls:
-        jsonschema.validate(arguments, schemas[name])
-
-
-async def test_a_next_call_naming_an_unknown_argument_fails_the_public_schema(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls, schemas = await _rendered_calls_and_schemas(
-        monkeypatch, _NEXT_FRAMES.values(), corrupt="window_start"
-    )
-
-    with pytest.raises(jsonschema.ValidationError):
-        for name, arguments in calls:
-            jsonschema.validate(arguments, schemas[name])
 
 
 _DATA_FIXTURES = Path(__file__).resolve().parents[2] / "data-mcp" / "tests" / "fixtures"
@@ -4363,11 +4161,9 @@ async def _get_data_served(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
     *,
-    path: str = COMBINED,
     goal: str | None = None,
 ) -> Any:
-    """`get_data` of `_minted_with_a_scalar_rank_by`'s mint, called on the public parent
-    at `path`."""
+    """`get_data` of `_minted_with_a_scalar_rank_by`'s mint, called on `/mcp/`."""
     manifest, frame = _minted_with_a_scalar_rank_by()
     identity = manifest["definition"]["identity"]
     spec_id = manifest["definition"]["spec_id"]
@@ -4402,28 +4198,10 @@ async def _get_data_served(
             UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
         )
         try:
-            async with Client(mounted_mcp_transport(app, path, token=TOKEN)) as client:
+            async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
                 return await client.call_tool("get_data", arguments)
         finally:
             client_holder.set_client(None)
-
-
-async def test_the_combined_server_renders_a_get_data_line_against_its_listed_schemas(
-    monkeypatch: pytest.MonkeyPatch,
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-    pg_database_url: str,
-) -> None:
-    result = await _get_data_served(
-        monkeypatch, running_lifespan, mounted_mcp_transport, pg_database_url
-    )
-
-    # The public `rank` takes `rank_by` as a list, so the stated scalar one is named.
-    line = result.content[0].text.rpartition("\n\n")[2]
-    assert line.startswith("Next: ")
-    assert "rank(" not in line
-    assert "rank" in line.removeprefix("Next: ").split(", ")
-    assert MOVES_META_KEY not in (result.meta or {})
 
 
 # What the labelled render adds to `get_data`'s digest in
@@ -4431,13 +4209,11 @@ async def test_the_combined_server_renders_a_get_data_line_against_its_listed_sc
 _LABELLED = "Labelled cells."
 
 
-@pytest.mark.parametrize("path", [COMBINED, f"{MCP_V2_MOUNT_PATH}/"], ids=["mcp", "v2"])
 async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
-    path: str,
 ) -> None:
     """Jev reads the digest `get_data` renders before its breakdown labels, the body
     data-mcp sent Jev when it rendered the line itself, and the exchange starts while
@@ -4483,7 +4259,6 @@ async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
         running_lifespan,
         mounted_mcp_transport,
         pg_database_url,
-        path=path,
         goal="top donors",
     )
 
@@ -4494,105 +4269,6 @@ async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
     [body] = sent
     assert body["state"] == {"user_question": "top donors", "frame_digest": label_free}
     assert asked_while_reading == [True]
-
-
-# The `Next:` line of every recorded runner reply's result, by fixture and the first 16
-# hex digits of the reply key's SHA-256, as data-mcp and analysis-mcp wrote it into their
-# own digests before the combined server rendered it.
-_RECORDED_LINES = json.loads(
-    (Path(__file__).parent / "fixtures" / "next_lines_recorded.json").read_text()
-)
-# The digest a recorded result's line follows.
-DIGEST_BODY = "Retrieved the recorded frame."
-_REPLY_FIXTURES = {
-    "analysis-mcp": _ANALYSIS_REPLIES,
-    "harness": Path(__file__).parent / "fixtures" / "runner_replies.json",
-}
-
-
-async def _line_through(next_line: NextLine, facts: FrameFacts) -> str | None:
-    """The line `next_line` adds to a result of `DIGEST_BODY` carrying the moves of
-    `facts` in `_meta`, read back after a JSON trip, with no goal."""
-    meta = json.loads(json.dumps(moves_meta(facts)))
-
-    async def answer(_context: MiddlewareContext[mt.CallToolRequestParams]) -> ToolResult:
-        return ToolResult(content=DIGEST_BODY, meta=meta)
-
-    result = await next_line.on_call_tool(
-        MiddlewareContext(message=mt.CallToolRequestParams(name="t", arguments={})), answer
-    )
-    text = result.content[0]
-    assert isinstance(text, mt.TextContent)
-    return text.text.removeprefix(DIGEST_BODY).removeprefix("\n\n") or None
-
-
-async def test_the_combined_servers_next_line_renders_every_recorded_line_unchanged(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Each recorded result's moves, carried in `_meta` and read back after a JSON trip,
-    render through the `NextLine` the combined server registers to the line the services
-    wrote."""
-    release = json.loads(_RECORDED_RELEASE.read_text())
-
-    class _RecordedPlatform(_StubPlatform):
-        @override
-        async def release(self) -> dict[str, Any]:
-            return release
-
-    monkeypatch.setattr(presentation_server, "PlatformAssembler", _RecordedPlatform)
-    combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
-    rendered: dict[str, dict[str, str | None]] = {}
-    (next_line,) = [ware for ware in combined.middleware if isinstance(ware, NextLine)]
-    async with Client(combined):
-        for fixture, path in _REPLY_FIXTURES.items():
-            replies = json.loads(path.read_text())
-            replies.pop("recorded_with", None)
-            for key, reply in replies.items():
-                body = reply.get("body")
-                if not (isinstance(body, dict) and "summary" in body):
-                    continue
-                facts = output_shape(VerbSummary.parse(body["summary"]))
-                line = await _line_through(next_line, facts)
-                digest = hashlib.sha256(key.encode()).hexdigest()[:16]
-                rendered.setdefault(fixture, {})[digest] = line
-
-    assert rendered == _RECORDED_LINES
-    assert sum("(" in (line or "") for lines in rendered.values() for line in lines.values()) > 80
-
-
-async def test_the_combined_servers_next_line_renders_valid_moves_for_any_facts(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """For every drawn move facts payload, malformed and twin calls included, the line
-    the registered `NextLine` renders is the line of `valid_moves`, offered under the
-    public tool list (`project`). The recorded lines above pin the text; this pins the
-    plumbing on inputs no recording holds. 3,000 cases take under a second."""
-    tools = await _public_list(monkeypatch)
-    operations = identity_operations({tool.name: tool.input_schema for tool in tools})
-    combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
-    (next_line,) = [ware for ware in combined.middleware if isinstance(ware, NextLine)]
-    cases = move_facts_cases(seed=20261201, count=3000)
-    frames = [
-        FrameFacts(frame_ref=_NEXT_SPEC, rows=240, move_facts=MoveFacts.model_validate(c.payload))
-        for c in cases
-    ]
-    frames += [
-        FrameFacts(frame_ref=_NEXT_SPEC, rows=240, move_facts=None),
-        FrameFacts(frame_ref=_NEXT_SPEC, rows=0, move_facts=frames[0].move_facts),
-    ]
-
-    rendered: list[str | None] = []
-    expected: list[str | None] = []
-    async with Client(combined):
-        for facts in frames:
-            rendered.append(await _line_through(next_line, facts))
-            expected.append(tier_one_line(project(valid_moves(facts), operations)))
-
-    assert rendered == expected
-    drawn = {(axis, value) for case in cases for axis, value in case.axes.items()}
-    assert drawn == {(axis, value) for axis, values in AXES.items() for value in values}
-    assert any("Next: rank(" in (line or "") for line in rendered)
-    assert any("growth(" in (line or "") for line in rendered)
 
 
 def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

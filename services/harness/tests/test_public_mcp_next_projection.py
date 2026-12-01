@@ -1,6 +1,6 @@
-"""The `Next:` line on `/mcp/v2/` (`harness.mcp_v2.next_projection`): moves offered as
-`/mcp/v2/` operations, complete calls as ready `run_steps` steps, one line per returned frame,
-and the plan's `goal`."""
+"""The `Next:` line on `/mcp` (`harness.public_mcp.next_projection`): moves offered as
+`run_steps` operations, complete calls as ready steps, one line per returned frame, and
+the plan's `goal`."""
 
 from __future__ import annotations
 
@@ -28,21 +28,21 @@ from common.next_moves import (
     tier_one_line,
 )
 from fastmcp import Client
-from harness.combined_mcp import build_combined_mcp
-from harness.mcp_v2 import next_projection
-from harness.mcp_v2.catalogue import MACROS, OPS, Catalogue, read_catalogue
-from harness.mcp_v2.macros import macro_handlers, stated_facts
-from harness.mcp_v2.next_projection import fetched_offer, step_line, v2_moves
-from harness.mcp_v2.ops import OpExecutor, OpResult
-from harness.mcp_v2.steps import run_steps, validate_plan
+from harness.combined_mcp import CHILDREN, build_combined_mcp
+from harness.public_mcp import next_projection
+from harness.public_mcp.catalogue import MACROS, OPS, Catalogue, read_catalogue
+from harness.public_mcp.macros import macro_handlers, stated_facts
+from harness.public_mcp.next_projection import fetched_offer, offered_moves, step_line
+from harness.public_mcp.ops import OpExecutor, OpResult
+from harness.public_mcp.steps import run_steps, validate_plan
 from harness.public_parent import public_tool
 from harness.settings import Settings
 from mcp.types import TextContent
 
-from .move_facts_cases import move_facts_cases
+from .move_facts_cases import AXES, move_facts_cases
 from .test_combined_mcp import _NEXT_FRAMES, _recorded_summaries
-from .test_mcp_v2 import _recorded_platform  # noqa: F401  # the autouse fixture
-from .test_mcp_v2_macros import (  # noqa: F401  # `apis` and `records` are fixtures
+from .test_public_mcp import _recorded_platform  # noqa: F401  # the autouse fixture
+from .test_public_mcp_macros import (  # noqa: F401  # `apis` and `records` are fixtures
     DIGEST,
     ETH,
     RENDERING,
@@ -67,7 +67,7 @@ RECIPIENT = "financingRecipient"
 async def catalogue() -> Catalogue:
     combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
     async with Client(combined):
-        return await read_catalogue(combined, shape=public_tool)
+        return await read_catalogue(CHILDREN, shape=public_tool)
 
 
 def _facts(
@@ -213,14 +213,14 @@ _RANK = {"rank_by": [PROVIDER], "aggregation": "sum", "window_start": "2023", "w
         ),
     ],
 )
-async def test_moves_are_offered_as_v2_operations(
+async def test_moves_are_offered_as_run_steps_operations(
     roles: Mapping[str, int],
     moves: list[tuple[str, dict[str, Any] | None]],
     line: list[Any],
     catalogue: Catalogue,
 ) -> None:
     facts = _facts(roles, _stated(moves))
-    offered = v2_moves(_carried(moves, facts), facts=facts, catalogue=catalogue)
+    offered = offered_moves(_carried(moves, facts), facts=facts, catalogue=catalogue)
 
     assert _parts(tier_one_line(offered)) == line
 
@@ -285,9 +285,9 @@ async def test_a_macro_is_offered_only_where_it_picks_the_call_it_would_send(
     call than the move states or refuses where its verb would run."""
     facts = _facts({PROVIDER: 30, RECIPIENT: 1}, [] if stated is None else [stated], overrides)
 
-    offered_moves = v2_moves(_carried([move], facts), facts=facts, catalogue=catalogue)
+    moves = offered_moves(_carried([move], facts), facts=facts, catalogue=catalogue)
 
-    assert [(m.label, m.arguments) for m in offered_moves] == [offered]
+    assert [(m.label, m.arguments) for m in moves] == [offered]
 
 
 def _parts(line: str | None) -> list[Any]:
@@ -321,11 +321,10 @@ async def test_every_ready_step_over_recorded_move_facts_passes_validate_plan(
         assert carried is not None
         stated += sum(move.arguments is not None for move in carried.moves)
         pending = await start_next_line(
-            v2_moves(carried, facts=carried.facts, catalogue=catalogue),
+            offered_moves(carried, facts=carried.facts, catalogue=catalogue),
             goal=None,
             body="",
             tool="t",
-            surface="v2",
         )
         steps += [part for part in _parts(await pending.line()) if isinstance(part, dict)]
 
@@ -350,7 +349,7 @@ async def test_every_offered_macro_step_sends_a_stated_call_that_runs(
             for call in (carried.facts.stated_calls if carried.facts else ())
             if call.code is None
         ]
-        for move in v2_moves(carried, facts=carried.facts, catalogue=catalogue):
+        for move in offered_moves(carried, facts=carried.facts, catalogue=catalogue):
             if move.label not in MACROS or move.arguments is None:
                 continue
             executor = _Recorded()
@@ -405,10 +404,11 @@ async def test_every_offered_macro_sends_the_stated_call(catalogue: Catalogue) -
     offers for a complete move, run through the macro's handler, sends exactly that
     move's call. Each macro the line names sends, from the arguments that name it, some
     call the raw facts state and say runs (`_oracle_runs`), a rank's with `top_n`'s
-    default `limit`."""
+    default `limit`. The cases draw every value on every axis (`AXES`)."""
     faults: list[tuple[str, Any, Any]] = []
     seen: Counter[str] = Counter()
-    for case in move_facts_cases(seed=48, count=2000):
+    cases = move_facts_cases(seed=48, count=2000)
+    for case in cases:
         facts = MoveFacts.model_validate(case.payload)
         frame = FrameFacts(frame_ref=FrameRef.model_validate(PAIR), rows=240, move_facts=facts)
         carried = frame_moves(json.loads(json.dumps(moves_meta(frame))))
@@ -418,7 +418,7 @@ async def test_every_offered_macro_sends_the_stated_call(catalogue: Catalogue) -
             if stated.arguments is None or stated.op not in ("rank", "growth"):
                 continue
             alone = carried.model_copy(update={"moves": (stated,)})
-            [step] = v2_moves(alone, facts=carried.facts, catalogue=catalogue)
+            [step] = offered_moves(alone, facts=carried.facts, catalogue=catalogue)
             if step.label not in MACROS or step.arguments is None:
                 seen[f"{stated.op} as {step.label}"] += 1
                 continue
@@ -428,10 +428,10 @@ async def test_every_offered_macro_sends_the_stated_call(catalogue: Catalogue) -
             seen[step.label] += 1
 
         runs = _oracle_runs(case.payload)
-        offered = v2_moves(carried, facts=carried.facts, catalogue=catalogue)
+        offered = offered_moves(carried, facts=carried.facts, catalogue=catalogue)
         # Jev ranks the moves offered without facts while `get_data`'s facts are read
         # (`fetched_offer`), so the facts never change which verbs the line names.
-        unread = v2_moves(carried, facts=None, catalogue=catalogue)
+        unread = offered_moves(carried, facts=None, catalogue=catalogue)
         if {move.verb for move in unread} != {move.verb for move in offered}:
             faults.append(("verbs", unread, offered))
         for move in offered:
@@ -457,6 +457,8 @@ async def test_every_offered_macro_sends_the_stated_call(catalogue: Catalogue) -
     # `valid_moves` states every growth that runs, so `change_over` is never named.
     named_kinds = ("top_n named", "total_by named")
     assert all(seen[kind] > 0 for kind in (*expected_kinds, *named_kinds)), seen
+    drawn = {(axis, value) for case in cases for axis, value in case.axes.items()}
+    assert drawn == {(axis, value) for axis, values in AXES.items() for value in values}
 
 
 # The facts get_data's mint response carried: a rank and a growth over donors, both run.
@@ -630,6 +632,9 @@ async def test_each_returned_frame_ends_with_its_own_line_ordered_for_the_goal(
     async def source() -> Catalogue:
         return noted
 
+    async def stated(frame: Mapping[str, str]) -> MoveFacts | None:
+        return facts
+
     plan = {
         "steps": [
             {"id": "a", "op": "filter", "args": {"frame_ref": PAIR, "note": "a"}},
@@ -645,7 +650,7 @@ async def test_each_returned_frame_ends_with_its_own_line_ordered_for_the_goal(
             catalogue=noted,
             handlers={"filter": _filter_handler(facts)},
             executor=_Framed(),
-            line=step_line(source),
+            line=step_line(source, facts_of=stated),
         )
 
     assert result.is_error is False
@@ -660,11 +665,60 @@ async def test_each_returned_frame_ends_with_its_own_line_ordered_for_the_goal(
     ]
     logged = [r for r in caplog.records if r.getMessage() == NEXT_LINE_LOG]
     fields = [getattr(r, JSON_FIELDS) for r in logged]
-    assert [(f["tool"], f["surface"], f["goal_chars"]) for f in fields] == [
-        ("run_steps", "v2", len(plan["goal"]))
-    ] * 2
+    assert [(f["tool"], f["goal_chars"]) for f in fields] == [("run_steps", len(plan["goal"]))] * 2
+    assert not any("surface" in f for f in fields)
     assert all("Kenya" not in json.dumps(f) for f in fields)
     assert MOVES_META_KEY not in (result.meta or {})
+
+
+async def test_a_returned_frames_line_reads_the_facts_a_later_call_reads(
+    catalogue: Catalogue,
+    apis: Any,  # noqa: F811  # the fixture imported above
+) -> None:
+    """Inside the plan, `top_n` over step `a`'s frame reads the facts `a`'s result
+    carried, in which the rank runs, and asks dfo-apis for nothing. The line ending `a`'s
+    returned digest reads `stated_facts` once the plan has ended: the frame's derived
+    manifest, which a macro over the frame in a later call reads, and in which the rank
+    refuses. So the line offers no `top_n` step, and names `rank`."""
+    noted = _NoteSchema.of(catalogue)
+    frame = _frame_of("a")
+    requested = apis(
+        {_path(frame, derived=True): {**frame, "move_facts": _FILE.model_dump(mode="json")}}
+    )
+
+    async def source() -> Catalogue:
+        return noted
+
+    executor = _Recorded()
+    plan = {
+        "steps": [
+            {"id": "a", "op": "filter", "args": {"frame_ref": PAIR, "note": "a"}},
+            {"id": "b", "op": "top_n", "args": {"frame_ref": "a", "by": PROVIDER}},
+        ],
+        "return": ["a"],
+    }
+    result = await run_steps(
+        plan,
+        catalogue=noted,
+        handlers={"filter": _filter_handler(_CARRIED), **macro_handlers(facts_of=stated_facts)},
+        executor=executor,
+        line=step_line(source, facts_of=stated_facts),
+    )
+
+    assert result.is_error is False, result.content
+    assert executor.calls == [("rank", {"frame_ref": frame, **_RANK, "limit": 10})]
+    assert requested == [_path(frame, derived=True)]
+    [block] = result.content
+    assert isinstance(block, TextContent)
+    line = block.text.rpartition("\n\n")[2]
+    labels = [
+        name
+        for part in _parts(line)
+        for name in (
+            [part["op"]] if isinstance(part, dict) else part.removeprefix("also: ").split(", ")
+        )
+    ]
+    assert labels == ["change_over", "total_by", "compare", "rank", "share_of", "filter", "chart"]
 
 
 def _line_head(frame: Mapping[str, str]) -> str:

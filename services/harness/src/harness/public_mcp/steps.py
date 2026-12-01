@@ -15,7 +15,7 @@ as the step's `frame_ref`, which moves into `args` when `args` names none.
 
 `validate_plan` checks every step before any runs and reports every problem at once,
 each with its path: ids, ops, references and frames, and each step's `args` against its
-op's schema in the catalogue (`harness.mcp_v2.catalogue.Catalogue.op_schema`). A plan
+op's schema in the catalogue (`harness.public_mcp.catalogue.Catalogue.op_schema`). A plan
 never fetches: `get_data` is no op, and a frame passed without its `content_version` is
 refused, since a bare `spec_` id would fetch inside the plan and a bare `ops_` id names
 no frame on its own. A content version is a hash only a result returns, so a pair that
@@ -40,7 +40,7 @@ expansion}` for hosts and the eval.
 
 A plan holds `min(CONCURRENCY, steps)` in-flight slots and draws one token per step
 (`RUN_STEPS_COST`), admitted whole before it runs. Its ops run in process through an
-`harness.mcp_v2.ops.OpExecutor`, so none is charged again.
+`harness.public_mcp.ops.OpExecutor`, so none is charged again.
 """
 
 from __future__ import annotations
@@ -77,8 +77,8 @@ from mcp import types as mt
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import PrivateAttr
 
-from harness.mcp_v2.catalogue import Catalogue, discriminator, trim
-from harness.mcp_v2.ops import OpExecutor, OpHandler, OpResult, refused_op
+from harness.public_mcp.catalogue import Catalogue, discriminator, trim
+from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, refused_op
 from harness.public_parent import AdmissionCost, ToolCost
 
 logger = logging.getLogger(__name__)
@@ -123,7 +123,7 @@ type StepState = Literal["ok", "refused", "skipped", "not_run"]
 _STATES: tuple[StepState, ...] = ("ok", "refused", "skipped", "not_run")
 
 # The move facts over the frame a pair names, `None` when unknown. The macros and
-# `chart` both read them through `harness.mcp_v2.macros.stated_facts`.
+# `chart` both read them through `harness.public_mcp.macros.stated_facts`.
 type FactsOf = Callable[[Mapping[str, str]], Awaitable[MoveFacts | None]]
 
 # The move facts each step of the plan running now stated over the frame it produced,
@@ -157,7 +157,7 @@ type CatalogueSource = Callable[[], Awaitable[Catalogue]]
 
 # The `Next:` line of one returned step's frame: its result's `_meta`, the plan's
 # `goal` as sent and its digest, to the line or `None`
-# (`harness.mcp_v2.next_projection.step_line`).
+# (`harness.public_mcp.next_projection.step_line`).
 type StepLine = Callable[[Mapping[str, Any] | None, object, str], Coroutine[Any, Any, str | None]]
 
 

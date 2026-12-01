@@ -1,4 +1,4 @@
-"""The one reader of move facts on `/mcp/v2/`: the calls they state, and the one a
+"""The one reader of move facts on `/mcp`: the calls they state, and the one a
 `run_steps` macro or `chart` sends.
 
 dfo-apis states over a frame (`common.move_facts.MoveFacts`) the `rank` and `growth`
@@ -17,7 +17,7 @@ whole call.
   composed unit, no rank positions and no shares, and they are stated additive across
   entities. A menu with no sums says why (`Menu.no_sums`).
 - `resolve` turns a word into a column, and is the only reader of
-  `harness.mcp_v2.roles.ROLE_WORDS`: a word equal to a column is that column, a role
+  `harness.public_mcp.roles.ROLE_WORDS`: a word equal to a column is that column, a role
   word is its first candidate among the columns, and any other word refuses
   `role_unresolved`, listing the columns.
 - `choose` selects one entry of a verb with the caller's words and returns its
@@ -53,7 +53,7 @@ from typing import Any, Literal
 from common.move_facts import UNREAD_CODE, MoveFacts
 from pydantic import JsonValue
 
-from harness.mcp_v2.roles import ROLE_WORDS
+from harness.public_mcp.roles import ROLE_WORDS
 
 type Verb = Literal["rank", "growth", "aggregate", "share_of"]
 

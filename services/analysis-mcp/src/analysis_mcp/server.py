@@ -224,8 +224,8 @@ mcp.add_tool(
 )
 
 
-# The public form of each tool the combined server lists differently from this
-# mount (`common.public_shape`). A rolling call needs `resolve_anchor`'s
+# The public form of each verb, as `/mcp`'s `run_steps` lists it as an op and calls
+# it, where it differs from this mount (`common.public_shape`). A rolling call needs `resolve_anchor`'s
 # `anchor_key`, and only the harness calls `resolve_anchor`. Every public verb lets
 # a derived input's rolling years follow the call's tree, and rebuilds a frame the
 # runner no longer holds.

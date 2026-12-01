@@ -1,7 +1,7 @@
-"""The `/mcp/v2/` catalogue: every operation a `run_steps` plan can name, its schema and
+"""The `/mcp` catalogue: every operation a `run_steps` plan can name, its schema and
 signature, and the text a client reads.
 
-`/mcp/v2/` lists seven tools: `search`, `get_data`, `run_steps`, `chart`, `describe`,
+`/mcp` lists seven tools: `search`, `get_data`, `run_steps`, `chart`, `describe`,
 `get_skill` and `export_data`. `run_steps` carries the analysis operations behind one
 step list instead of one tool each.
 
@@ -34,7 +34,7 @@ DESCRIBE = "describe"
 # returned and never mints one.
 OPS = (*VERBS, *MACROS, CHART)
 
-# The tools `/mcp/v2/` lists besides `run_steps`, `chart` and `describe`, which mount as the
+# The tools `/mcp` lists besides `run_steps`, `chart` and `describe`, which mount as the
 # children serve them.
 PASSTHROUGH_TOOLS = ("search", "get_data", "get_skill", "export_data")
 TOOL_ORDER = ("search", "get_data", "run_steps", CHART, DESCRIBE, "get_skill", "export_data")
@@ -465,10 +465,10 @@ DESCRIBE_SCHEMA: dict[str, Any] = {
 
 @dataclass(frozen=True)
 class Catalogue:
-    """The `/mcp/v2/` operations and tools, read from the mounted children at startup.
+    """The `/mcp` operations and tools, read from the mounted children at startup.
 
     Build it with `from_public_tools` over the tools `public_tool` lists, or with
-    `read_catalogue` over the combined server."""
+    `read_catalogue` over the mounted children."""
 
     schemas: Mapping[str, dict[str, Any]]
     tools: Mapping[str, Tool]
@@ -548,12 +548,14 @@ class Catalogue:
         }
 
 
-async def read_catalogue(combined: FastMCP, *, shape: Callable[[Tool], Tool]) -> Catalogue:
-    """The catalogue over every tool `combined` mounts, each as `shape` lists it.
+async def read_catalogue(
+    children: Iterable[FastMCP], *, shape: Callable[[Tool], Tool]
+) -> Catalogue:
+    """The catalogue over every tool `children` serve, each as `shape` lists it.
 
     Pass `harness.public_parent.public_tool` as `shape`, and call this once every
-    mounted child has its tools, as `harness.next_line.listed_catalogue` does."""
-    tools = await combined.list_tools(run_middleware=False)
+    child has its tools."""
+    tools = [tool for child in children for tool in await child.list_tools(run_middleware=False)]
     return Catalogue.from_public_tools(shape(tool) for tool in tools)
 
 

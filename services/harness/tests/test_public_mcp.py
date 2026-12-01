@@ -1,7 +1,8 @@
-"""The two public parents: `/mcp/` and `/mcp/v2/` beside it, one set of limits.
+"""The public parent at `/mcp/`: the tools it lists, its token bound, and the
+admission costs its tools declare.
 
 Every test runs presentation-mcp against the recorded release, in place of apis, so
-the public list holds `write_component` at its deployed size.
+the children's tools mount at their deployed size.
 """
 
 from __future__ import annotations
@@ -10,18 +11,18 @@ import asyncio
 import dataclasses
 import json
 import re
-from collections.abc import Callable, Iterator, Mapping
-from pathlib import Path
+from collections.abc import Callable, Sequence
 from typing import Any, override
 
 import httpx2
 import pytest
 import tiktoken
+from analysis_mcp.server import mcp as analysis_mcp
 from common import auth as mcp_auth
 from common.materialisation import FrameRef, MintRecord
 from common.materialisation import get_store as get_frame_store
-from common.next_moves import MOVES_META_KEY
-from data_mcp import client_holder, get_data_tool, search_tool
+from common.next_moves import MOVES_META_KEY, FrameMoves, Move
+from data_mcp import client_holder, get_data_tool
 from data_mcp.client import UpstreamClient
 from data_mcp.definition_store import InMemoryDefinitionStore, StoredDefinition, set_store
 from data_mcp.definition_store.identity import canonicalize
@@ -30,13 +31,13 @@ from data_mcp.frame_materialisation import (
     _read_outcome,
     frame_from_parquet_bytes,
 )
+from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from fastmcp import Client, FastMCP
 from fastmcp.client.transports import StreamableHttpTransport
-from fastmcp.tools.base import ToolResult
-from harness.mcp_v2.catalogue import compact_json
-from harness.mcp_v2.server import FACETS_DESCRIPTION
-from harness.next_line import NextLine, catalogue_offer, listed_catalogue
+from harness.combined_mcp import FACETS_DESCRIPTION, PUBLIC_TOOLS
+from harness.next_line import NextLine
+from harness.public_mcp.catalogue import PASSTHROUGH_TOOLS, compact_json
 from harness.public_parent import (
     AdmissionCost,
     PublicLimits,
@@ -48,12 +49,10 @@ from harness.public_parent import (
 from harness.server import create_app
 from harness.settings import Settings
 from presentation_mcp import server as presentation_server
+from presentation_mcp.server import mcp as presentation_mcp
 
 from .test_combined_mcp import (
-    _CLIENT_TIMEOUT_S,
     _RECORDED_RELEASE,
-    CONTRADICTORY_GET_DATA,
-    REVISIONS,
     TOKEN,
     _envelope,
     _minted_with_a_scalar_rank_by,
@@ -62,13 +61,6 @@ from .test_combined_mcp import (
 )
 
 COMBINED = "/mcp/"
-V2 = "/mcp/v2/"
-# The tools v2 serves itself, which `/mcp/` lists in another form or not at all.
-_V2_OWN = ("chart", "describe", "run_steps")
-
-# `/mcp/`'s `initialize` instructions and `tools/list`, recorded from the revision
-# before `/mcp/v2/` was added, as a 2025-11-25 client receives them.
-_RECORDED_SURFACE = Path(__file__).parent / "fixtures" / "combined_mcp_surface.json"
 
 
 @pytest.fixture(autouse=True)
@@ -102,31 +94,6 @@ async def _surface(client: Client, *, mode: str) -> dict[str, Any]:
     }
 
 
-@REVISIONS
-async def test_mcp_lists_and_announces_what_it_did_before_v2(
-    mode: str,
-    revision: str,
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-    pg_database_url: str,
-) -> None:
-    """The 2026-07-28 client orders a schema's keys its own way, so its list is
-    compared as JSON values; the 2025-11-25 client's is compared as serialised."""
-    recorded = json.loads(_RECORDED_SURFACE.read_text())
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-
-    async with (
-        running_lifespan(app),
-        Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode) as client,
-    ):
-        assert client.protocol_version == revision
-        surface = await _surface(client, mode=mode)
-
-    assert surface == recorded
-    if mode == "legacy":
-        assert json.dumps(surface) == json.dumps(recorded)
-
-
 def _without_descriptions(node: Any) -> Any:
     """`node` with every description left out, an argument value's included."""
     if isinstance(node, list):
@@ -140,8 +107,22 @@ def _without_descriptions(node: Any) -> Any:
     }
 
 
-@REVISIONS
-async def test_v2_lists_its_tools_as_mcp_lists_them_and_serves_no_other(
+async def _declared_by_children() -> dict[str, dict[str, Any]]:
+    """Each child tool as `public_tool` declares it, as JSON, by name."""
+    declared: dict[str, dict[str, Any]] = {}
+    for child in (data_mcp, analysis_mcp, presentation_mcp):
+        for tool in await child.list_tools(run_middleware=False):
+            mcp_tool = public_tool(tool).to_mcp_tool()
+            declared[tool.name] = mcp_tool.model_dump(mode="json", by_alias=True, exclude_none=True)
+    return declared
+
+
+@pytest.mark.parametrize(
+    ("mode", "revision"),
+    [("legacy", "2025-11-25"), ("2026-07-28", "2026-07-28")],
+    ids=["2025-11-25", "2026-07-28"],
+)
+async def test_mcp_lists_its_seven_tools_and_serves_no_other(
     mode: str,
     revision: str,
     running_lifespan: Callable[..., Any],
@@ -151,57 +132,48 @@ async def test_v2_lists_its_tools_as_mcp_lists_them_and_serves_no_other(
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with running_lifespan(app):
-        async with Client(mounted_mcp_transport(app, V2, token=TOKEN), mode=mode) as client:
+        async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode) as client:
             assert client.protocol_version == revision
-            v2 = await _surface(client, mode=mode)
+            surface = await _surface(client, mode=mode)
             hidden = await client.call_tool(
                 "aggregate", {"frame_ref": {"spec_id": "spec_1"}}, raise_on_error=False
             )
-        async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode=mode) as client:
-            combined = await _surface(client, mode=mode)
+        declared = await _declared_by_children()
 
-    listed = [tool["name"] for tool in v2["tools"]]
-    assert sorted(listed) == sorted([*_V2_OWN, "export_data", "get_data", "get_skill", "search"])
-    # Every tool but the ones v2 serves itself is listed with `/mcp/`'s name, title,
-    # annotations and arguments, and shorter descriptions.
-    combined_tools = {tool["name"]: tool for tool in combined["tools"]}
-    shared = [tool for tool in v2["tools"] if tool["name"] not in _V2_OWN]
-    assert [_without_descriptions(tool) for tool in shared] == [
-        _without_descriptions(combined_tools[tool["name"]]) for tool in shared
-    ]
-    for tool in shared:
-        on_mcp = combined_tools[tool["name"]]
-        assert len(tool["description"]) < len(on_mcp["description"]), tool["name"]
-        assert len(json.dumps(tool["inputSchema"])) < len(json.dumps(on_mcp["inputSchema"]))
-    get_data = next(tool for tool in shared if tool["name"] == "get_data")
+    listed = [tool["name"] for tool in surface["tools"]]
+    assert sorted(listed) == sorted(PUBLIC_TOOLS)
+    # Each child tool is listed under its own name, title, annotations and arguments,
+    # with shorter descriptions.
+    passed = [tool for tool in surface["tools"] if tool["name"] in PASSTHROUGH_TOOLS]
+    assert sorted(tool["name"] for tool in passed) == sorted(PASSTHROUGH_TOOLS)
+    for tool in passed:
+        child = declared[tool["name"]]
+        for key in ("title", "annotations"):
+            assert tool.get(key) == child.get(key), (tool["name"], key)
+        assert _without_descriptions(tool["inputSchema"]) == _without_descriptions(
+            child["inputSchema"]
+        )
+        assert len(tool["description"]) < len(child["description"]), tool["name"]
+        assert len(json.dumps(tool["inputSchema"])) < len(json.dumps(child["inputSchema"]))
+    get_data = next(tool for tool in passed if tool["name"] == "get_data")
     facets = get_data["inputSchema"]["properties"]["scope"]["properties"]["facets"]
     assert facets["description"] == FACETS_DESCRIPTION
-    assert set(re.findall(r"`(\w+)`", v2["instructions"])) == set(listed)
+    assert set(re.findall(r"`(\w+)`", surface["instructions"])) == set(listed)
     assert _envelope(hidden) == {
         "code": "tool_not_found",
         "retry_mode": "correct_and_retry",
-        "fix": {
-            "tools": [
-                "chart",
-                "describe",
-                "export_data",
-                "get_data",
-                "get_skill",
-                "run_steps",
-                "search",
-            ]
-        },
+        "fix": {"tools": sorted(PUBLIC_TOOLS)},
     }
 
 
-# The `/mcp/v2/` surface a client reads before its first call, in o200k tokens, as a
+# The `/mcp/` surface a client reads before its first call, in o200k tokens, as a
 # 2025-11-25 client receives it: the compact JSON of the whole `tools/list`, titles and
 # annotations included, and the server instructions, each with its own bound.
-V2_TOOLS_TOKEN_BOUND = 4_200
-V2_INSTRUCTIONS_TOKEN_BOUND = 250
+TOOLS_TOKEN_BOUND = 4_200
+INSTRUCTIONS_TOKEN_BOUND = 250
 
 
-async def test_the_served_v2_surface_stays_within_its_token_bound(
+async def test_the_served_surface_stays_within_its_token_bound(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
@@ -211,7 +183,7 @@ async def test_the_served_v2_surface_stays_within_its_token_bound(
 
     async with (
         running_lifespan(app),
-        Client(mounted_mcp_transport(app, V2, token=TOKEN)) as client,
+        Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client,
     ):
         surface = await _surface(client, mode="legacy")
 
@@ -219,20 +191,8 @@ async def test_the_served_v2_surface_stays_within_its_token_bound(
     counted["instructions"] = len(encoding.encode(surface["instructions"]))
     tools = len(encoding.encode(compact_json(surface["tools"])))
 
-    assert tools <= V2_TOOLS_TOKEN_BOUND, (tools, counted)
-    assert counted["instructions"] <= V2_INSTRUCTIONS_TOKEN_BOUND, counted
-
-
-async def test_a_bare_v2_path_redirects_to_its_endpoint(pg_database_url: str) -> None:
-    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-
-    async with httpx2.AsyncClient(
-        transport=httpx2.ASGITransport(app=app), base_url="http://test"
-    ) as http:
-        response = await http.post("/mcp/v2?x=1", json={})
-
-    assert response.status_code == 307
-    assert response.headers["location"] == "http://test/mcp/v2/?x=1"
+    assert tools <= TOOLS_TOKEN_BOUND, (tools, counted)
+    assert counted["instructions"] <= INSTRUCTIONS_TOKEN_BOUND, counted
 
 
 # Search's reading of a question that asks what DFO holds: no parts, so nothing to
@@ -246,13 +206,13 @@ _CATALOGUE = {
 }
 
 
-async def test_a_search_and_a_get_data_run_through_v2(
+async def test_a_search_and_a_get_data_run_through_mcp(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """`get_data`'s v2 line offers `top_n` from the facts the frame's own file states in
+    """`get_data`'s line offers `top_n` from the facts the frame's own file states in
     dfo-apis' snapshot, read through its mint record, the facts `top_n` itself reads."""
     manifest, frame = _minted_with_a_scalar_rank_by()
     identity = manifest["definition"]["identity"]
@@ -297,13 +257,11 @@ async def test_a_search_and_a_get_data_run_through_v2(
             UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
         )
         try:
-            async with Client(mounted_mcp_transport(app, V2, token=TOKEN)) as client:
+            async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
                 searched = await client.call_tool(
                     "search", {"parts": [{"variable": "what data do you have"}]}
                 )
                 fetched = await client.call_tool("get_data", {"spec_id": spec_id})
-            async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
-                fetched_on_mcp = await client.call_tool("get_data", {"spec_id": spec_id})
         finally:
             client_holder.set_client(None)
 
@@ -314,113 +272,17 @@ async def test_a_search_and_a_get_data_run_through_v2(
     )
     assert fetched.is_error is False
     assert spec_id in fetched.content[0].text
-    # Each answer is shaped as `/mcp/` shapes it: the digest, no structured content.
+    # Each answer is the digest, with no structured content.
     assert (searched.structured_content, fetched.structured_content) == (None, None)
-    # `/mcp/` offers the frame's moves as analysis tools, v2 as `run_steps` operations. Neither
-    # parent passes the moves on.
-    assert fetched_on_mcp.content[0].text.rpartition("\n\n")[2] == (
-        "Next: rank, share_of, filter, write_component"
-    )
+    # The line offers the frame's moves as `run_steps` operations, and the moves are not
+    # passed on.
     assert fetched.content[0].text.rpartition("\n\n")[2] == "Next: top_n, share_of, filter, chart"
     assert MOVES_META_KEY not in (fetched.meta or {})
-    assert MOVES_META_KEY not in (fetched_on_mcp.meta or {})
 
 
-@pytest.fixture
-def held_searches(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[list[str], asyncio.Event]]:
-    """Every `search` waits for the event before Search answers it, and records its
-    start."""
-    started: list[str] = []
-    release = asyncio.Event()
-
-    async def held(wire: Mapping[str, Any], **_: Any) -> ToolResult:
-        started.append(json.dumps(wire))
-        await release.wait()
-        return ToolResult(content="held")
-
-    monkeypatch.setattr(search_tool, "resolve_and_register", held)
-    yield started, release
-    release.set()
-
-
-@pytest.mark.parametrize(("holder", "refused"), [(COMBINED, V2), (V2, COMBINED)])
-async def test_one_in_flight_cap_covers_both_parents(
-    holder: str,
-    refused: str,
-    held_searches: tuple[list[str], asyncio.Event],
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-    pg_database_url: str,
-) -> None:
-    """Two calls on one parent fill a cap of two, the least `run_steps` builds with."""
-    started, release = held_searches
-    app = create_app(
-        settings=Settings(
-            database_url=pg_database_url, mcp_api_token=TOKEN, combined_mcp_max_in_flight=2
-        )
-    )
-    search = {"parts": [{"variable": "aid"}]}
-
-    async with (
-        running_lifespan(app),
-        Client(mounted_mcp_transport(app, holder, token=TOKEN)) as first,
-        Client(
-            mounted_mcp_transport(app, refused, token=TOKEN), timeout=_CLIENT_TIMEOUT_S
-        ) as second,
-    ):
-        held = [
-            asyncio.create_task(first.call_tool("search", search, raise_on_error=False))
-            for _ in range(2)
-        ]
-        await _until(lambda: len(started) == 2)
-        answer = await second.call_tool("search", search, raise_on_error=False)
-        release.set()
-        await asyncio.gather(*held)
-
-    assert _envelope(answer) == {
-        "code": "rate_limited",
-        "retry_mode": "retry_after_delay",
-        "fix": {"max_in_flight": 2},
-        "retry_after_s": 5.0,
-    }
-    assert len(started) == 2
-
-
-async def test_one_token_bucket_covers_both_parents(
-    running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
-    pg_database_url: str,
-) -> None:
-    """A bucket of twelve, the least `run_steps` builds with, that refills once in
-    1000 s admits six calls on each parent, alternating, and then none on either."""
-    app = create_app(
-        settings=Settings(
-            database_url=pg_database_url,
-            mcp_api_token=TOKEN,
-            combined_mcp_requests_per_s=0.001,
-            combined_mcp_burst=12,
-        )
-    )
-
-    codes = []
-    async with running_lifespan(app):
-        clients = {
-            path: Client(mounted_mcp_transport(app, path, token=TOKEN)) for path in (COMBINED, V2)
-        }
-        async with clients[COMBINED], clients[V2]:
-            for path in (COMBINED, V2) * 7:
-                result = await clients[path].call_tool(
-                    "get_data", CONTRADICTORY_GET_DATA, raise_on_error=False
-                )
-                codes.append(_envelope(result)["code"])
-
-    assert codes == ["request_invalid"] * 12 + ["rate_limited"] * 2
-
-
-def _no_catalogue_line(parent: FastMCP) -> NextLine:
-    return NextLine(
-        surface="probe", offer=catalogue_offer(listed_catalogue(parent, public=public_tool))
-    )
+async def _carried(carried: FrameMoves) -> Sequence[Move]:
+    """The moves a result carries, offered as the child names them."""
+    return carried.offered()
 
 
 def _costed_parent(
@@ -445,12 +307,11 @@ def _costed_parent(
 
     parent = build_public_parent(
         name="probe",
-        surface="probe",
         instructions="",
         limits=limits,
         costs={"heavy": ToolCost(most=cost)},
         merged_names={},
-        next_line=_no_catalogue_line,
+        next_line=NextLine(offer=_carried),
         call_limit_s=5,
     )
     parent.mount(probe)

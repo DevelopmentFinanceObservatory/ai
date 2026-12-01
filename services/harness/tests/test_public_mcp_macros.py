@@ -1,5 +1,5 @@
-"""The `run_steps` macros (`harness.mcp_v2.macros`): the stated call each selects from
-the frame's move facts (`harness.mcp_v2.stated.choose`), the `share_of_total` whole
+"""The `run_steps` macros (`harness.public_mcp.macros`): the stated call each selects from
+the frame's move facts (`harness.public_mcp.stated.choose`), the `share_of_total` whole
 rule, the path a refusal keeps, and where `stated_facts` reads the facts."""
 
 from __future__ import annotations
@@ -26,19 +26,19 @@ from data_mcp.settings import Settings as DataMcpSettings
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
-from harness.combined_mcp import build_combined_mcp
-from harness.mcp_v2 import macros
-from harness.mcp_v2.catalogue import Catalogue, read_catalogue
-from harness.mcp_v2.macros import macro_handlers, stated_facts
-from harness.mcp_v2.ops import OpResult, op_result, refused_op, verb_handler
-from harness.mcp_v2.steps import STEPS_META_KEY, run_steps
+from harness.combined_mcp import CHILDREN
+from harness.public_mcp import macros
+from harness.public_mcp.catalogue import Catalogue, read_catalogue
+from harness.public_mcp.macros import macro_handlers, stated_facts
+from harness.public_mcp.ops import OpResult, op_result, refused_op, verb_handler
+from harness.public_mcp.steps import STEPS_META_KEY, run_steps
 from harness.public_parent import public_tool
 from harness.server import create_app
 from harness.settings import Settings
 from mcp.types import TextContent
 
 from .move_facts_cases import move_facts_cases
-from .test_mcp_v2 import V2, _recorded_platform  # noqa: F401  # the autouse fixture
+from .test_public_mcp import COMBINED, _recorded_platform  # noqa: F401  # the autouse fixture
 
 TOKEN = "test-token"
 _LOGGER = logging.getLogger(__name__)
@@ -188,7 +188,7 @@ def _reads_true(value: object) -> bool:
 
 def _oracle_runs(payload: Mapping[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     """The calls the raw facts `payload` state and that run, each as its verb and every
-    argument but the frame, read with no code of `harness.mcp_v2.stated`.
+    argument but the frame, read with no code of `harness.public_mcp.stated`.
 
     Facts the engine checked (`checked` absent or reading true) of version 2 state each `calls`
     entry of verb `rank` or `growth` whose `code` is null, a rank's `rank_by` naming its
@@ -876,9 +876,7 @@ async def test_share_of_total_over_a_whole_frame_reads_the_part_and_the_wholes_o
 
 @pytest.fixture
 async def catalogue() -> Catalogue:
-    return await read_catalogue(
-        build_combined_mcp(settings=Settings(mcp_api_token=TOKEN)), shape=public_tool
-    )
+    return await read_catalogue(CHILDREN, shape=public_tool)
 
 
 async def test_a_refused_macro_step_keeps_its_expansion_path_in_the_plan(
@@ -1217,7 +1215,7 @@ async def test_total_by_over_a_derived_frame_whose_manifest_states_none_refuses_
     assert requested == [_path(WHOLE, derived=True)]
 
 
-async def test_total_by_runs_through_v2_on_the_recorded_runner(
+async def test_total_by_runs_through_mcp_on_the_recorded_runner(
     monkeypatch: pytest.MonkeyPatch,
     snapshot: Any,
     running_lifespan: Callable[..., Any],
@@ -1227,7 +1225,8 @@ async def test_total_by_runs_through_v2_on_the_recorded_runner(
     """`total_by` over a seeded frame whose file's snapshot entry states additive values
     runs its `aggregate` sum in process on analysis-mcp against the recorded runner
     replies. The frame's mint record is read by `stated_facts` alone, so the tree sent
-    to the runner is the one recorded."""
+    to the runner is the one recorded. The line of the frame the plan returns reads that
+    frame's derived manifest, as a macro over it in a later call does."""
     fake = snapshot(_snapshot_body([_entry(DIGEST, _facts(roles=(("reporter", 5),)))]))
 
     async def mint_record(spec_id: str, content_version: str, **_: Any) -> MintRecord:
@@ -1250,7 +1249,7 @@ async def test_total_by_runs_through_v2_on_the_recorded_runner(
                 }
             ]
         }
-        async with Client(mounted_mcp_transport(app, V2, token=TOKEN)) as client:
+        async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
             result = await client.call_tool("run_steps", plan, raise_on_error=False)
 
     assert result.is_error is False, result.content[0].text
@@ -1258,4 +1257,6 @@ async def test_total_by_runs_through_v2_on_the_recorded_runner(
         {"id": "tot", "op": "total_by", "state": "ok", "code": None, "expansion": ["aggregate"]}
     ]
     assert result.content[0].text.startswith("run_steps: 1 ok.\n- tot total_by ok: ")
-    assert fake.paths == [_path(ETH)]
+    [read, derived] = fake.paths
+    assert read == _path(ETH)
+    assert derived.startswith("/api/datasets/derived/ops_")

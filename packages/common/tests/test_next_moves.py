@@ -38,13 +38,10 @@ from common.next_moves import (
     FrameFacts,
     JevSettings,
     Move,
-    Operation,
     frame_moves,
-    identity_operations,
     moves_meta,
     next_line,
     normalise_goal,
-    project,
     start_next_line,
     tier_one_line,
     valid_moves,
@@ -618,17 +615,6 @@ def test_tier_one_line_of_no_moves_is_none() -> None:
     assert tier_one_line(()) is None
 
 
-# Every operation `valid_moves` offers, as an endpoint listing each under its own name
-# with a schema any call passes.
-OPEN = identity_operations(
-    {
-        verb: {"type": "object"}
-        for verb in ("aggregate", "compare", "growth", "rank", "share_of", "filter")
-    }
-    | {"write_component": {"type": "object"}}
-)
-
-
 def _carried(facts: FrameFacts) -> tuple[Move, ...]:
     """The moves `moves_meta` puts in a result's `_meta`, read back after a JSON trip."""
     meta = json.loads(json.dumps(moves_meta(facts)))
@@ -650,7 +636,7 @@ def test_moves_carried_in_meta_render_the_line_valid_moves_renders(facts: FrameF
     carried = _carried(facts)
 
     assert carried == valid_moves(facts)
-    assert tier_one_line(project(carried, OPEN)) == tier_one_line(valid_moves(facts))
+    assert tier_one_line(carried) == tier_one_line(valid_moves(facts))
 
 
 def test_the_meta_names_the_frame_and_each_operation_with_its_arguments() -> None:
@@ -668,42 +654,6 @@ def test_the_meta_names_the_frame_and_each_operation_with_its_arguments() -> Non
     assert carried.facts == FLOW.move_facts
     unstated = FrameFacts(frame_ref=SPEC, rows=3, move_facts=None)
     assert "facts" not in moves_meta(unstated)[MOVES_META_KEY]
-
-
-def test_a_catalogue_writes_each_operation_under_its_name_and_checks_its_schema(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    # `rank` is offered as `top_n`, whose schema takes no `aggregation`, so the stated
-    # rank fails it and is named; `growth` passes its own schema; `share_of` is not listed.
-    renamed = {
-        **OPEN,
-        "rank": Operation(
-            name="top_n",
-            schema={
-                "type": "object",
-                "properties": {"frame_ref": {}, "rank_by": {}, "limit": {}},
-                "additionalProperties": False,
-            },
-        ),
-        "growth": Operation(name="change_over", schema={"type": "object"}),
-    }
-    del renamed["share_of"]
-
-    with caplog.at_level(logging.WARNING, logger="common.next_moves"):
-        line = tier_one_line(project(valid_moves(FLOW), renamed))
-
-    assert line is not None
-    parts = line.removeprefix(NEXT_LINE_PREFIX).split(" · ")
-    assert parts[0].startswith("change_over(frame_ref=")
-    assert parts[1:] == ["also: aggregate, compare, top_n, filter, write_component"]
-    [warned] = [r for r in caplog.records if r.name == "common.next_moves"]
-    assert "top_n" in warned.getMessage()
-
-
-def test_an_operation_the_catalogue_lacks_is_not_offered() -> None:
-    listed = {verb: OPEN[verb] for verb in ("filter", "write_component")}
-
-    assert tier_one_line(project(valid_moves(FLOW), listed)) == "Next: filter, write_component"
 
 
 def test_a_result_without_moves_carries_none() -> None:
@@ -760,21 +710,7 @@ TIER_ONE = tier_one_line(MOVES)
 BODY = "Retrieved ODA from 30 donors to Kenya, 2015-2022."
 
 
-# The fields a tier-two line of `MOVES` logs beside the ones every line logs: none on
-# `/mcp/`, and on another endpoint its name, the order offered and Jev's scores.
-_OFFERED_FIELDS = {
-    "surface": "v2",
-    "offered": ["filter", "growth", "share_of", "aggregate", "rank", "compare", "write_component"],
-    "scores": [0.9, 0.8, 0.7, 0.2, 0.0, 0.0, 0.0],
-}
-
-
-@pytest.mark.parametrize(
-    ("surface", "added"), [("mcp", {}), ("v2", _OFFERED_FIELDS)], ids=["mcp", "v2"]
-)
-async def test_jev_order_replaces_tier_one(
-    surface: str, added: dict[str, Any], caplog: pytest.LogCaptureFixture
-) -> None:
+async def test_jev_order_replaces_tier_one(caplog: pytest.LogCaptureFixture) -> None:
     jev = Jev(scored({"filter": 0.9, "growth": 0.8, "share_of": 0.7, "aggregate": 0.2}))
     goal = "  How did US aid to Kenya change since 2015?  "
 
@@ -784,7 +720,6 @@ async def test_jev_order_replaces_tier_one(
             goal=goal,
             body=BODY,
             tool="get_data",
-            surface=surface,
             client=jev.client(),
             settings=KEY,
         )
@@ -815,7 +750,7 @@ async def test_jev_order_replaces_tier_one(
     assert fields["goal_chars"] == len(goal.strip())
     assert fields["jev_ms"] is not None
     assert fields["top_score"] == 0.9
-    assert {key: fields[key] for key in _OFFERED_FIELDS if key in fields} == added
+    assert not {"surface", "offered", "scores"} & fields.keys()
     assert fields["connect_ms"] is None
     assert request["model"] == JEV_MODEL
     assert "Kenya" not in json.dumps(fields) + record.getMessage()
@@ -877,7 +812,6 @@ async def test_jev_failure_gives_tier_one(
             goal="top donors",
             body=BODY,
             tool="rank",
-            surface="mcp",
             client=client,
             settings=KEY,
             timeout_s=0.05,
@@ -889,7 +823,7 @@ async def test_jev_failure_gives_tier_one(
     assert (fields["tier"], fields["fallback"]) == (1, fallback)
     assert fields.get("status") == status
     assert fields["jev_ms"] is not None
-    assert not fields.keys() & _OFFERED_FIELDS.keys()
+    assert not {"surface", "offered", "scores"} & fields.keys()
 
 
 def _leaving(seconds: float) -> CallDeadline:
@@ -925,7 +859,6 @@ async def test_tier_one_without_calling_jev(
             goal=goal,
             body=BODY,
             tool="get_data",
-            surface="mcp",
             client=jev.client(),
             settings=settings,
             deadline=deadline,
@@ -972,7 +905,6 @@ async def test_jev_waits_at_most_what_the_deadline_leaves(
         goal="top donors",
         body=BODY,
         tool="get_data",
-        surface="mcp",
         client=client,
         settings=KEY,
         deadline=deadline,
@@ -999,7 +931,6 @@ async def test_no_moves_render_no_line_and_log_none(caplog: pytest.LogCaptureFix
             goal="top donors",
             body=BODY,
             tool="get_data",
-            surface="mcp",
             client=jev.client(),
             settings=KEY,
         )
@@ -1017,7 +948,6 @@ async def test_over_long_goal_reaches_jev_cut() -> None:
         goal="y" * 1000,
         body=BODY,
         tool="get_data",
-        surface="mcp",
         client=jev.client(),
         settings=KEY,
     )
@@ -1061,7 +991,6 @@ async def test_the_jev_line_logs_the_time_spent_connecting(
             goal="top donors",
             body=BODY,
             tool="rank",
-            surface="mcp",
             client=client,
             settings=KEY,
         )
@@ -1115,7 +1044,6 @@ async def test_a_call_that_stops_waiting_leaves_its_connection_for_the_next(
                     goal="top donors",
                     body=BODY,
                     tool="rank",
-                    surface="mcp",
                     client=client,
                     settings=KEY,
                     timeout_s=0.05,
@@ -1160,7 +1088,6 @@ async def test_a_burst_keeps_at_most_the_cap_of_exchanges_outstanding(
                 goal="top donors",
                 body=BODY,
                 tool="rank",
-                surface="mcp",
                 client=client,
                 settings=KEY,
             )
@@ -1196,7 +1123,6 @@ async def test_an_abandoned_line_logs_abandoned_whether_or_not_jev_was_asked(
             goal=goal,
             body=BODY,
             tool="get_data",
-            surface="mcp",
             client=client,
             settings=settings,
         )
@@ -1317,7 +1243,6 @@ async def test_jev_ms_is_the_exchanges_own_length_not_when_the_caller_awaited(
             goal="top donors",
             body=BODY,
             tool="rank",
-            surface="mcp",
             client=client,
             settings=KEY,
             timeout_s=5,
@@ -1342,7 +1267,7 @@ async def test_the_exchange_limit_bounds_a_trickling_answer(
 
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(trickle))
     pending = await start_next_line(
-        MOVES, goal="top donors", body=BODY, tool="rank", surface="mcp", client=client, settings=KEY
+        MOVES, goal="top donors", body=BODY, tool="rank", client=client, settings=KEY
     )
     assert pending.exchange is not None
 
@@ -1369,7 +1294,6 @@ async def test_an_answer_that_finishes_after_the_wait_is_dropped_with_its_real_l
             goal="top donors",
             body=BODY,
             tool="rank",
-            surface="mcp",
             client=client,
             settings=KEY,
             timeout_s=0.25,

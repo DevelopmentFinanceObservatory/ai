@@ -1056,16 +1056,15 @@ async def _finish_mint_response(
         summed=summed,
     )
     # Only a registered frame is held, so only its moves can run: on a degraded one every
-    # verb would refuse `frame_not_held`. When the server rendering the line asks Jev,
-    # or takes the moves early, the moves go to it before the breakdown labels are read,
-    # with the digest as it stands before them, so Jev ranks the moves during the read
-    # (`common.next_moves.MovesTaker`). A digest that cannot render hands over no moves;
-    # the render below refuses the call.
+    # verb would refuse `frame_not_held`. When a server renders the line, the moves go to
+    # it before the breakdown labels are read, with the digest as it stands before them,
+    # so Jev ranks the moves during the read (`common.next_moves.MovesTaker`). A digest
+    # that cannot render hands over no moves; the render below refuses the call.
     meta: dict[str, Any] | None = None
     label_free: str | None = None
     if outcome.status == "registered":
         taker = moves_taker()
-        if taker is not None and (taker.asks_jev or taker.take_early):
+        if taker is not None:
             with contextlib.suppress(ValueError):
                 label_free = render()
         meta = _moves_meta(manifest, frame_ref, digest=label_free)

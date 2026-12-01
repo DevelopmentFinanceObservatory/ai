@@ -1,4 +1,4 @@
-"""`run_steps` on `/mcp/v2/` (`harness.mcp_v2.steps`): whole-plan validation,
+"""`run_steps` on `/mcp` (`harness.public_mcp.steps`): whole-plan validation,
 dependency-ordered execution under the call's deadline, admission, and the answer's
 shape."""
 
@@ -18,17 +18,16 @@ from common.refusal import REFUSAL_META_KEY, RetryMode
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
-from harness.combined_mcp import build_combined_mcp
-from harness.mcp_v2.catalogue import Catalogue, read_catalogue
-from harness.mcp_v2.ops import OpExecutor, OpHandler, OpResult, refused_op
-from harness.mcp_v2.server import build_mcp_v2
-from harness.mcp_v2.steps import STEPS_META_KEY, plan_cost, run_steps, validate_plan
+from harness.combined_mcp import CHILDREN, build_combined_mcp
+from harness.public_mcp.catalogue import Catalogue, read_catalogue
+from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, refused_op
+from harness.public_mcp.steps import STEPS_META_KEY, plan_cost, run_steps, validate_plan
 from harness.public_parent import AdmissionCost, PublicLimits, public_tool
 from harness.server import create_app
 from harness.settings import Settings
 from mcp.types import TextContent
 
-from .test_mcp_v2 import V2, _recorded_platform  # noqa: F401  # the autouse fixture
+from .test_public_mcp import COMBINED, _recorded_platform  # noqa: F401  # the autouse fixture
 
 TOKEN = "test-token"
 SPEC = "spec_" + "1" * 32
@@ -38,9 +37,7 @@ OPS_PAIR = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
 
 @pytest.fixture
 async def catalogue() -> Catalogue:
-    return await read_catalogue(
-        build_combined_mcp(settings=Settings(mcp_api_token=TOKEN)), shape=public_tool
-    )
+    return await read_catalogue(CHILDREN, shape=public_tool)
 
 
 class _NoExecutor:
@@ -407,7 +404,7 @@ async def test_a_plan_whose_tokens_do_not_fit_is_refused_whole_and_draws_none() 
         Settings(mcp_api_token=TOKEN, combined_mcp_requests_per_s=0.001, combined_mcp_burst=12)
     )
     assert await limits.bucket.consume(10)
-    parent = build_mcp_v2(limits=limits)
+    parent = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN), limits=limits)
 
     async with Client(parent) as client:
         answers = [
@@ -420,7 +417,7 @@ async def test_a_plan_whose_tokens_do_not_fit_is_refused_whole_and_draws_none() 
     assert all(answer.is_error for answer in answers)
 
 
-async def test_a_plan_runs_through_v2_on_the_recorded_runner(
+async def test_a_plan_runs_through_mcp_on_the_recorded_runner(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
@@ -451,7 +448,7 @@ async def test_a_plan_runs_through_v2_on_the_recorded_runner(
                 },
             ]
         }
-        async with Client(mounted_mcp_transport(app, V2, token=TOKEN)) as client:
+        async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
             listed = {tool.name: tool for tool in await client.list_tools()}
             result = await client.call_tool("run_steps", plan, raise_on_error=False)
 
@@ -474,5 +471,5 @@ async def test_a_plan_runs_through_v2_on_the_recorded_runner(
     text = result.content[0].text
     assert text.startswith("run_steps: 2 ok.\n- by_reporter aggregate ok: ")
     assert "\n\n[total] aggregate:\n" in text
-    # The returned frame's digest ends with its line, in v2's vocabulary.
+    # The returned frame's digest ends with its line, offering `run_steps` operations.
     assert text.endswith("\n\nNext: filter, chart")

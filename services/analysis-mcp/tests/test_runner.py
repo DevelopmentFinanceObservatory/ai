@@ -24,7 +24,6 @@ from analysis_mcp.runner_client import (
     run_tree,
     runner_holder,
 )
-from analysis_mcp.server import PUBLIC_SHAPES, mcp
 from analysis_mcp.summary import LIST_CAP, VerbSummary
 from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
 from common.breakdown_labels import NODES_READ_TIMEOUT_S
@@ -45,12 +44,9 @@ from common.next_moves import (
     MOVES_META_KEY,
     NEXT_LINE_PREFIX,
     frame_moves,
-    identity_operations,
     jev_settings,
-    project,
     start_next_line,
 )
-from common.public_shape import PublicShape
 from common.refusal import SERVICE_FAILURE
 from dfo_analysis_engine.calls import CarriedFacts, admit, build_op_spec, call_verb
 from dfo_client_contract.analysis_summary import BOUNDED_MEMBER, bound_summary
@@ -167,24 +163,14 @@ def _problem(status: int, code: str, *, fix: object = None, **extra: object) -> 
 
 async def _served(result: ToolResult, *, goal: str | None = None) -> ToolResult:
     """`result` with the `Next:` line of the moves its `_meta` carries appended to its
-    digest, as the `/mcp` parent appends it (`harness.next_line`): each verb listed
-    under its own name with its schema as its `PUBLIC_SHAPES` entry lists it."""
-    tools = await mcp.list_tools(run_middleware=False)
-    operations = identity_operations(
-        {
-            tool.name: PUBLIC_SHAPES.get(tool.name, PublicShape()).parameters(tool.parameters)
-            for tool in tools
-        }
-        | {"write_component": {"type": "object"}}
-    )
+    digest, each move under the verb that names it. The `/mcp` parent offers the same
+    moves as `run_steps` operations (`harness.public_mcp.next_projection`)."""
     [first, *rest] = result.content
     assert isinstance(first, TextContent)
     carried = frame_moves(result.meta)
     if carried is None:
         return result
-    pending = await start_next_line(
-        project(carried.offered(), operations), goal=goal, body=first.text, tool="t", surface="mcp"
-    )
+    pending = await start_next_line(carried.offered(), goal=goal, body=first.text, tool="t")
     line = await pending.line()
     if line is None:
         return result
@@ -924,27 +910,6 @@ async def test_a_full_and_a_stamped_summary_give_one_reply(
     assert BOUNDED_MEMBER not in _FULL_RANK
     assert full.content[0].text == stamped.content[0].text
     assert full.structured_content == stamped.structured_content
-
-
-async def test_a_stated_call_that_fails_its_public_schema_is_named(
-    store: InMemoryMaterialisationStore,
-) -> None:
-    # The engine's growth over the paired result, stated without its `window_end`.
-    facts = _donor_compare_facts()
-    [growth] = [call for call in facts["calls"] if call["verb"] == "growth"]
-    del growth["arguments"]["window_end"]
-    summary = recorded_summary("compare", members=2)
-    _install(
-        httpx2.Response(
-            200, json={**_recorded_ready(), "summary": {**summary, "move_facts": facts}}
-        )
-    )
-
-    result = await _served(await _paired_call())
-
-    assert result.is_error is False, result.content
-    line = result.content[0].text.rpartition("\n\n")[2]
-    assert line == "Next: aggregate, compare, growth, filter, write_component"
 
 
 async def test_the_moves_meta_carries_the_facts_the_summary_states(

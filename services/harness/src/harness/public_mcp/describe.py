@@ -5,7 +5,7 @@ as `catalogue.DESCRIBE_SCHEMA` declares it. `describe_ref` sends a
 reference to the tool that explains it:
 
 - `op:<name>`: the operation's signature and full input schema from the catalogue
-  (`harness.mcp_v2.catalogue.Catalogue`), answered here.
+  (`harness.public_mcp.catalogue.Catalogue`), answered here.
 - `skill:<id>`, or `skill:<id>/<path>` for one file of it: data-mcp's `get_skill`.
 - `sources`: data-mcp's `sources`, the catalogue of what DFO holds; `provenance/...`:
   `sources` on that dataset's ref.
@@ -14,7 +14,7 @@ reference to the tool that explains it:
 - `cmp_...`: presentation-mcp's `describe_component`, with `revision` passed on.
 - A list, and any other string: data-mcp's `describe` on those graph ids.
 
-Every child call runs through an `harness.mcp_v2.ops.OpExecutor`, and the child's
+Every child call runs through an `harness.public_mcp.ops.OpExecutor`, and the child's
 answer, refusals included, comes back as it gave it.
 """
 
@@ -28,16 +28,16 @@ from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import PrivateAttr
 
-from harness.mcp_v2.catalogue import (
+from harness.public_mcp.catalogue import (
     DESCRIBE,
     DESCRIBE_DESCRIPTION,
     DESCRIBE_SCHEMA,
     Catalogue,
     compact_json,
 )
-from harness.mcp_v2.chart import as_tool_result
-from harness.mcp_v2.ops import OpExecutor, OpResult, refused_op
-from harness.mcp_v2.steps import schema_problems
+from harness.public_mcp.chart import as_tool_result
+from harness.public_mcp.ops import OpExecutor, OpResult, refused_op
+from harness.public_mcp.steps import schema_problems
 
 OP_PREFIX = "op:"
 SKILL_PREFIX = "skill:"

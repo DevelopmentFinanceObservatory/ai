@@ -4,8 +4,8 @@ A macro is a named way to select one call the engine stated over its frame and t
 runs. It reads the move facts dfo-apis states over the frame
 (`common.move_facts.MoveFacts`) through a `FactsOf` such as `stated_facts`, which takes
 an earlier step's facts from its result and any other frame's from dfo-apis, lists the
-calls they state (`harness.mcp_v2.stated.menu`) and selects one with the model's words
-(`harness.mcp_v2.stated.choose`). `top_n`, `change_over` and `total_by` are each a pure
+calls they state (`harness.public_mcp.stated.menu`) and selects one with the model's words
+(`harness.public_mcp.stated.choose`). `top_n`, `change_over` and `total_by` are each a pure
 expansion (`expand`), which returns the whole call or the refusal, and a runner, which
 sends that call or raises the refusal before any call. Facts that cannot be read refuse
 `facts_unavailable`, naming the verb to call directly. Only `share_of_total` runs tools
@@ -55,9 +55,9 @@ from data_mcp.errors import UpstreamError
 from mcp.types import ContentBlock, TextContent
 from pydantic import BaseModel, ValidationError
 
-from harness.mcp_v2.catalogue import ChangeOver, ShareOfTotal, TopN, TotalBy
-from harness.mcp_v2.ops import OpExecutor, OpHandler, OpResult, refused_op
-from harness.mcp_v2.stated import (
+from harness.public_mcp.catalogue import ChangeOver, ShareOfTotal, TopN, TotalBy
+from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, refused_op
+from harness.public_mcp.stated import (
     PickedCall,
     PickRefusal,
     Verb,
@@ -66,7 +66,7 @@ from harness.mcp_v2.stated import (
     menu,
     resolve,
 )
-from harness.mcp_v2.steps import FactsOf, step_facts
+from harness.public_mcp.steps import FactsOf, step_facts
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +82,7 @@ async def stated_facts(frame: Mapping[str, str]) -> MoveFacts | None:
     """The move facts over the frame `frame` names, from one source per kind of frame:
 
     - a frame an earlier step of the plan produced: the facts that step's result
-      carried (`harness.mcp_v2.steps.step_facts`), `None` when it carried none, with no
+      carried (`harness.public_mcp.steps.step_facts`), `None` when it carried none, with no
       call;
     - an `ops_` frame: the `move_facts` of its derived manifest (`DERIVED_ROUTE`), which
       the newest stored analysis answer naming the pair stated;

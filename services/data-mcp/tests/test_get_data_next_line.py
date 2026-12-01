@@ -1,7 +1,9 @@
 """The `Next:` line of the moves `get_data` puts in its result's `_meta`, over recorded
-manifests, rendered as the `/mcp` parent renders it (`harness.next_line`: `common.next_moves.project`
-over each listed tool under its own name, then `start_next_line`, in `_served`). A test that needs stated move facts
-takes them from the pinned engine over the frame it serves (`_engine_facts`)."""
+manifests, rendered from the moves as the result carries them, each under the verb that
+names it (`common.next_moves.start_next_line`, in `_served`). The `/mcp` parent offers
+the same moves as `run_steps` operations (`harness.public_mcp.next_projection`). A test
+that needs stated move facts takes them from the pinned engine over the frame it serves
+(`_engine_facts`)."""
 
 from __future__ import annotations
 
@@ -25,11 +27,8 @@ from common import next_moves
 from common.next_moves import (
     MOVES_META_KEY,
     JevSettings,
-    Operation,
     frame_moves,
-    identity_operations,
     jev_settings,
-    project,
     start_next_line,
 )
 from data_mcp import get_data_tool
@@ -162,17 +161,16 @@ async def _get_data(manifest: Mapping[str, Any], **arguments: object) -> CallToo
 
 async def _served(result: CallToolResult, *, goal: str | None) -> CallToolResult:
     """`result` with the `Next:` line of the moves its `_meta` carries appended to its
-    digest, as the `/mcp` parent appends it (`harness.next_line`)."""
+    digest, each move under the verb that names it."""
     text = text_of(result)
     carried = frame_moves(result.meta)
     if carried is None:
         return result
     pending = await start_next_line(
-        project(carried.offered(), _operations()),
+        carried.offered(),
         goal=goal,
         body=text if carried.digest is None else carried.digest,
         tool="get_data",
-        surface="mcp",
     )
     line = await pending.line()
     if line is None:
@@ -723,27 +721,6 @@ async def test_move_facts_shaped_as_apis_states_them_give_complete_calls(
     ]
 
 
-async def test_a_stated_call_that_fails_its_public_schema_is_named_with_one_warning(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    # A scalar `rank_by` and a `growth` without its `window_end` fail the verbs' public
-    # schemas, so each verb is named in place of its call.
-    rank, growth = copy.deepcopy(MOVE_FACTS["calls"])
-    rank["arguments"]["rank_by"] = "financingProvider"
-    del growth["arguments"]["window_end"]
-    manifest = {
-        **copy.deepcopy(_EVERY_PARTY["kinds"]["manifest"]),
-        "move_facts": {**MOVE_FACTS, "calls": [rank, growth]},
-    }
-
-    with caplog.at_level(logging.WARNING, logger="common.next_moves"):
-        line = await _line_of(monkeypatch, manifest, _KINDS_FRAME)
-
-    assert line == "Next: aggregate, compare, growth, rank, share_of, filter, write_component"
-    warned = [r for r in caplog.records if r.name == "common.next_moves"]
-    assert [r.levelno for r in warned] == [logging.WARNING] * 2
-
-
 # The tool schemas the rendered calls run against. These are analysis-mcp's pinned
 # definitions, which its `test_server` holds equal to what the server registers.
 _ANALYSIS_TOOL_SCHEMAS = json.loads(
@@ -760,16 +737,6 @@ _ANALYSIS_TOOL_SCHEMAS = json.loads(
 async def _tool_schemas() -> dict[str, Mapping[str, Any]]:
     """Each rendered call's input schema, as analysis-mcp pins it."""
     return {name: tool["inputSchema"] for name, tool in _ANALYSIS_TOOL_SCHEMAS.items()}
-
-
-def _operations() -> dict[str, Operation]:
-    """The `/mcp` catalogue: each verb under its own name with its input schema. analysis-mcp's
-    pinned definitions stand in for the public ones, which only leave out arguments no
-    stated call names, and `write_component`, offered only by name, takes any object."""
-    return identity_operations(
-        {name: tool["inputSchema"] for name, tool in _ANALYSIS_TOOL_SCHEMAS.items()}
-        | {"write_component": {"type": "object"}}
-    )
 
 
 def _complete_calls(line: str) -> list[tuple[str, dict[str, Any]]]:
