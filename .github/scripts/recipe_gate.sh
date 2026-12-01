@@ -16,8 +16,12 @@
 # without the label, built before the label existed, reads 1.
 #
 # - TARGET_LEVEL is 1: the image replays what the release before the cutover
-#   wrote, nothing is proved, and the script passes. Deployed after the
-#   cutover, as a rollback, it refuses every migrated recipe (deploy/README.md).
+#   wrote. The script passes while no serving image reads level 2. Deployed
+#   after the cutover, as a rollback, it would refuse every migrated recipe
+#   (deploy/README.md), so the script fails when any serving image reads level
+#   2, and also when the serving images or their levels cannot be read, since it
+#   cannot then tell a rollback from a deploy before the cutover. Either refusal
+#   names `recipe_gate_override`.
 # - TARGET_LEVEL is above 2: the script fails, since dfo-apis' reference gate
 #   proves the version 2 floor alone and no job proves a newer one yet.
 # - The service describes no `status.traffic`: the script fails, since it
@@ -119,32 +123,63 @@ print(int(level))
 ' "$labels" "$LEVEL_LABEL"
 }
 
-# Returns 0 when every image serving now reads level `$1`, 2 when the service
-# describes no traffic split, and 1 when an image reads another level or when
-# that cannot be established.
-cut_over() {
+# Prints `<level> <image>` for each image serving now. Returns 2 when the
+# service describes no traffic split, and 1, with a line saying why, when an
+# image or its level cannot be read.
+serving_levels() {
   local images image level counted=0 rc=0
   images="$(serving_images)" || rc=$?
   if [ "$rc" -eq 2 ]; then
     return 2
   fi
   if [ "$rc" -ne 0 ]; then
-    echo "Could not read the images '$SERVICE_AI' serves."
+    echo "Could not read the images '$SERVICE_AI' serves." >&2
     return 1
   fi
   while read -r image; do
     counted=$((counted + 1))
     if ! level="$(level_of "$image")"; then
-      echo "Could not read the recipe reader level of serving image $image."
+      echo "Could not read the recipe reader level of serving image $image." >&2
       return 1
     fi
+    echo "$level $image"
+  done <<<"$images"
+  [ "$counted" -gt 0 ] || return 1
+}
+
+# Returns 0 when every image serving now reads level `$1`, 2 when the service
+# describes no traffic split, and 1 when an image reads another level or when
+# that cannot be established.
+cut_over() {
+  local levels level image counted=0 rc=0
+  levels="$(serving_levels)" || rc=$?
+  [ "$rc" -eq 0 ] || return "$rc"
+  while read -r level image; do
+    counted=$((counted + 1))
     if [ "$level" -ne "$1" ]; then
       echo "Serving image $image reads recipe level $level, not $1."
       return 1
     fi
-  done <<<"$images"
-  [ "$counted" -gt 0 ] || return 1
+  done <<<"$levels"
   echo "Every serving image ($counted) reads recipe level $1."
+}
+
+# Exits 1 when an image serving now reads recipe level 2 or more, or when the
+# serving images' levels cannot be read: a level 1 image deployed then is a
+# rollback that would refuse every migrated recipe.
+refuse_rollback() {
+  local levels level image rc=0
+  levels="$(serving_levels)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "::error::The recipe gate cannot read the recipe reader level of every image '$SERVICE_AI' serves, so it cannot tell whether this recipe level 1 image is a rollback past the cutover, which would refuse every migrated recipe. Check the service, or deploy with recipe_gate_override (deploy/README.md)."
+    exit 1
+  fi
+  while read -r level image; do
+    if [ "$level" -ge 2 ]; then
+      echo "::error::Serving image $image reads recipe level $level, so '$ENVIRONMENT' has cut over, and this recipe level 1 image would refuse every migrated recipe. Deploy a level 2 image, or roll back deliberately with recipe_gate_override (deploy/README.md)."
+      exit 1
+    fi
+  done <<<"$levels"
 }
 
 if ! [[ "$TARGET_LEVEL" =~ ^[0-9]+$ ]]; then
@@ -152,7 +187,8 @@ if ! [[ "$TARGET_LEVEL" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 if [ "$TARGET_LEVEL" -le 1 ]; then
-  echo "This image replays recipe version 1 alone, so the recipe gate proves nothing for it. After the cutover it refuses every migrated recipe (deploy/README.md)."
+  refuse_rollback
+  echo "This image replays recipe version 1 alone, and no serving image reads level 2, so '$ENVIRONMENT' has not cut over and the recipe gate passes."
   exit 0
 fi
 if [ "$TARGET_LEVEL" -gt 2 ]; then

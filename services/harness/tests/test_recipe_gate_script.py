@@ -127,13 +127,15 @@ def test_a_missing_job_variable_refuses_before_any_execution(tmp_path: Path):
 @pytest.mark.parametrize(
     ("level", "code", "executions"),
     [("1", 0, 0), ("2", 0, 1), ("3", 1, 0)],
-    ids=["replays-both-versions", "replays-version-2-alone", "newer-floor"],
+    ids=["replays-version-1-alone", "replays-version-2-alone", "newer-floor"],
 )
 def test_the_gate_job_runs_for_level_2_alone_and_a_higher_level_refuses(
     tmp_path: Path, level: str, code: int, executions: int
 ):
-    """Level 1 crosses nothing, level 2 waits on the job, and a higher level fails without
-    executing it, since the job proves the version 2 floor alone."""
+    """Level 1 before the cutover crosses nothing, level 2 waits on the job, and a higher
+    level fails without executing it, since the job proves the version 2 floor alone."""
+    _serving(tmp_path, [{"revisionName": "ai-00001", "percent": 100}], _IMAGES, _LABELS)
+
     returned, calls, out = _run(tmp_path, TARGET_LEVEL=level)
 
     assert (returned, len(calls)) == (code, executions)
@@ -215,3 +217,59 @@ def test_a_service_that_describes_no_traffic_split_refuses_without_the_gate_job(
 
     assert (returned, calls) == (1, [])
     assert "::error::" in out
+
+
+@pytest.mark.parametrize(
+    ("traffic", "labels", "code"),
+    [
+        pytest.param(
+            [{"revisionName": "ai-00001", "percent": 100}], _LABELS, 0, id="before-the-cutover"
+        ),
+        pytest.param(
+            [{"revisionName": "ai-00003", "percent": 100}], _LABELS, 0, id="unlabelled-reads-1"
+        ),
+        pytest.param(
+            [{"revisionName": "ai-00002", "percent": 100}], _LABELS, 1, id="cut-over-rollback"
+        ),
+        pytest.param(
+            [
+                {"revisionName": "ai-00001", "percent": 90},
+                {"revisionName": "ai-00002", "percent": 10},
+            ],
+            _LABELS,
+            1,
+            id="mid-cutover-rollback",
+        ),
+        pytest.param(
+            [{"revisionName": "ai-00002", "percent": 100}],
+            {**_LABELS, _NEW: None},
+            1,
+            id="image-unreadable",
+        ),
+        pytest.param(None, _LABELS, 1, id="no-traffic-split"),
+    ],
+)
+def test_a_level_1_image_is_refused_once_any_serving_image_reads_level_2(
+    tmp_path: Path,
+    traffic: list[dict[str, Any]] | None,
+    labels: dict[str, dict[str, str] | None],
+    code: int,
+):
+    """A level 1 image deployed where a level 2 image serves is a rollback that would
+    refuse every migrated recipe, and one deployed where the levels cannot be read may
+    be. Either refuses, naming the override, and runs no gate job."""
+    _serving(tmp_path, traffic, _IMAGES, labels)
+
+    returned, calls, out = _run(tmp_path, TARGET_LEVEL="1")
+
+    assert (returned, calls) == (code, [])
+    assert ("::error::" in out and "recipe_gate_override" in out) == (code == 1)
+
+
+def test_the_override_lets_a_level_1_rollback_through(tmp_path: Path):
+    _serving(tmp_path, [{"revisionName": "ai-00002", "percent": 100}], _IMAGES, _LABELS)
+
+    returned, calls, out = _run(tmp_path, TARGET_LEVEL="1", OVERRIDE="dev")
+
+    assert (returned, calls) == (0, [])
+    assert "::warning::" in out
