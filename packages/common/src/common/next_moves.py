@@ -15,8 +15,9 @@ when a stated rank runs but cannot be completed), then `write_component` by name
 establish is left out.
 
 A service puts the moves in its result's `_meta` under `MOVES_META_KEY`
-(`moves_meta`), `{frame_ref, moves: [{op, arguments}]}` with `arguments` `null` for a
-move offered by name, and writes no line. The server an outside client calls renders
+(`moves_meta`), `{frame_ref, moves: [{op, arguments}], facts}` with `arguments` `null`
+for a move offered by name and `facts` the move facts the moves were read from, left out
+when dfo-apis states none, and writes no line. The server an outside client calls renders
 the line (`harness.next_line`), so each endpoint offers the moves in its own vocabulary:
 `project(moves, operations)` writes each move under the name the endpoint's catalogue
 gives its operation (`Operation`) and checks each complete call against that
@@ -55,11 +56,11 @@ import weakref
 from collections.abc import AsyncGenerator, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import httpx2
 from jsonschema import Draft202012Validator
-from pydantic import BaseModel, ConfigDict, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from common.call_limit import CallDeadline
@@ -348,13 +349,17 @@ class OfferedMove(BaseModel):
 
 
 class FrameMoves(BaseModel):
-    """The `_meta` value under `MOVES_META_KEY`: the frame a result produced and the
-    moves it admits, in tier-one order."""
+    """The `_meta` value under `MOVES_META_KEY`: the frame a result produced, the moves
+    it admits, in tier-one order, and `facts`, the move facts dfo-apis states over the
+    frame, which the moves were read from, `None` when it states none. `facts` lets a
+    later call in the same process, such as a `run_steps` macro over an earlier step's
+    frame, read them without asking dfo-apis again."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     frame_ref: FrameRef
     moves: tuple[OfferedMove, ...]
+    facts: Annotated[MoveFacts | None, Field(exclude_if=lambda facts: facts is None)] = None
 
     def offered(self) -> tuple[Move, ...]:
         """The moves as `valid_moves` returned them."""
@@ -363,7 +368,8 @@ class FrameMoves(BaseModel):
 
 def moves_meta(facts: FrameFacts) -> dict[str, Any]:
     """The `_meta` entry naming the moves the frame `facts` describe admit
-    (`valid_moves`), for the server an outside client calls to render as its line."""
+    (`valid_moves`), for the server an outside client calls to render as its line, with
+    the move facts they were read from (`FrameMoves.facts`)."""
     frame_moves = FrameMoves(
         frame_ref=facts.frame_ref,
         moves=tuple(
@@ -373,6 +379,7 @@ def moves_meta(facts: FrameFacts) -> dict[str, Any]:
             )
             for move in valid_moves(facts)
         ),
+        facts=facts.move_facts,
     )
     return {MOVES_META_KEY: frame_moves.model_dump(mode="json")}
 

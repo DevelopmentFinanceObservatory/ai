@@ -46,6 +46,7 @@ import json
 import logging
 import re
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Literal, override
 
@@ -113,6 +114,24 @@ _STATES: tuple[StepState, ...] = ("ok", "refused", "skipped", "not_run")
 
 # The move facts dfo-apis states over the frame a pair names, `None` when unknown.
 type FactsOf = Callable[[Mapping[str, str]], Awaitable[MoveFacts | None]]
+
+# The move facts each step of the plan running now stated over the frame it produced,
+# by that frame's pair (`step_facts`), `None` outside a plan.
+_STEP_FACTS: ContextVar[dict[tuple[str, str], MoveFacts] | None] = ContextVar(
+    "run_steps_step_facts", default=None
+)
+
+
+def step_facts(frame: Mapping[str, str]) -> MoveFacts | None:
+    """The move facts an earlier step of the plan running now stated over the frame
+    `frame` names (`OpResult.facts`), `None` outside a plan or for a frame no step of it
+    produced. A step's op reads them in place of asking dfo-apis."""
+    held = _STEP_FACTS.get()
+    if held is None:
+        return None
+    return held.get((frame.get("spec_id", ""), frame.get("content_version", "")))
+
+
 type CatalogueSource = Callable[[], Awaitable[Catalogue]]
 
 
@@ -467,8 +486,10 @@ async def run_plan(
 ) -> list[StepResult]:
     """Run `plan`'s steps, each once every step it reads has ended, at most
     `concurrency` at once, until `deadline`. A step still waiting at the deadline, or
-    still running then, ends `not_run`."""
+    still running then, ends `not_run`. The move facts a step's result states over its
+    frame are held for the later steps' ops (`step_facts`)."""
     results = {s["id"]: StepResult(id=s["id"], op=s["op"]) for s in plan.steps}
+    held: dict[tuple[str, str], MoveFacts] = {}
     ended = {s["id"]: asyncio.Event() for s in plan.steps}
     started: set[str] = set()
     gate = asyncio.Semaphore(concurrency)
@@ -496,6 +517,9 @@ async def run_plan(
                     outcome = await handlers[step["op"]](arguments, executor)
             result.result = outcome
             result.state = "ok" if outcome.ok else "refused"
+            if outcome.ok and outcome.frame_ref is not None and outcome.facts is not None:
+                frame = outcome.frame_ref
+                held[(frame["spec_id"], frame["content_version"])] = outcome.facts
         except Exception:
             log_unexpected_error(logger, f"run_steps: step {result.id}")
             result.result = refused_op(
@@ -509,7 +533,12 @@ async def run_plan(
         finally:
             ended[step["id"]].set()
 
-    pending = {asyncio.create_task(run_step(i)) for i in range(len(plan.steps))}
+    # Each step's task copies the context it is created in, so every step reads `held`.
+    token = _STEP_FACTS.set(held)
+    try:
+        pending = {asyncio.create_task(run_step(i)) for i in range(len(plan.steps))}
+    finally:
+        _STEP_FACTS.reset(token)
     while pending and (remaining := deadline.remaining()) > 0:
         _, pending = await asyncio.wait(
             pending, timeout=remaining, return_when=asyncio.FIRST_COMPLETED

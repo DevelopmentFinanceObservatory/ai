@@ -10,8 +10,11 @@ from typing import Any
 
 import pytest
 from analysis_mcp.fixtures import seed_fixture_store
+from common.materialisation import FrameRef, MintRecord, set_store
 from common.materialisation import get_store as get_frame_store
+from common.materialisation.memory_store import InMemoryMaterialisationStore
 from common.move_facts import MoveFacts
+from common.next_moves import FrameFacts, moves_meta
 from common.refusal import RetryMode
 from data_mcp import client_holder
 from fastmcp import Client
@@ -19,7 +22,7 @@ from fastmcp.client.transports import StreamableHttpTransport
 from harness.combined_mcp import build_combined_mcp
 from harness.mcp_v2.catalogue import Catalogue, read_catalogue
 from harness.mcp_v2.macros import LATEST, macro_handlers, stated_facts
-from harness.mcp_v2.ops import OpResult, refused_op
+from harness.mcp_v2.ops import OpResult, refused_op, verb_handler
 from harness.mcp_v2.steps import STEPS_META_KEY, run_steps
 from harness.public_parent import public_tool
 from harness.server import create_app
@@ -266,7 +269,7 @@ async def test_change_over_refused_inside_its_expansion_keeps_the_path() -> None
         (_facts(additive=True), None),
         (_facts(additive=False), "sum_not_additive"),
         (_facts(additive=None), "sum_unstated"),
-        (None, "sum_unstated"),
+        (None, "facts_unavailable"),
     ],
 )
 async def test_total_by_sums_only_where_values_add_across_entities(
@@ -383,7 +386,7 @@ async def test_share_of_total_takes_an_explicit_whole_over_any_in_the_frame() ->
     [
         (_facts(additive=False), "sum_not_additive"),
         (_facts(sum_all="unit_heterogeneous"), "unit_heterogeneous"),
-        (None, "sum_unstated"),
+        (None, "facts_unavailable"),
     ],
 )
 async def test_share_of_total_is_guarded_by_sum_all_and_additivity(
@@ -496,6 +499,85 @@ async def test_stated_facts_read_a_spec_snapshot_and_no_derived_frame(snapshot: 
     assert await stated_facts(ETH) == _facts()
     assert await stated_facts(WHOLE) is None
     assert fake.paths == [f"/api/datasets/{ETH['spec_id']}/{ETH['content_version']}"]
+
+
+async def test_stated_facts_read_the_dataset_version_a_rendering_pair_was_minted_from(
+    snapshot: Any,
+) -> None:
+    """A frame `get_data` fetched with columns is held under a pair apis never stored;
+    its mint record names the dataset version whose snapshot states the facts."""
+    rendering = {"spec_id": ETH["spec_id"], "content_version": "cv_" + "a" * 32}
+    store = InMemoryMaterialisationStore()
+    await store.put_mint_record(
+        MintRecord(
+            frame=FrameRef.model_validate(rendering),
+            dataset=FrameRef.model_validate(ETH),
+            options={"columns": ["financingProvider_party_kind"]},
+        )
+    )
+    previous = get_frame_store()
+    set_store(store)
+    fake = snapshot({"move_facts": _facts().model_dump(mode="json")})
+    try:
+        assert await stated_facts(rendering) == _facts()
+    finally:
+        set_store(previous)
+
+    assert fake.paths == [f"/api/datasets/{ETH['spec_id']}/{ETH['content_version']}"]
+
+
+async def test_filter_then_total_by_reads_the_filter_steps_facts_and_no_snapshot(
+    snapshot: Any, catalogue: Catalogue
+) -> None:
+    filtered = _frame(5)
+    kept = OpResult(
+        op="filter",
+        content=[TextContent(type="text", text="filter digest")],
+        frame_ref=filtered,
+        meta=moves_meta(
+            FrameFacts(frame_ref=FrameRef.model_validate(filtered), rows=4, move_facts=_facts())
+        ),
+        expansion=("filter",),
+    )
+    executor = _Recorded({"filter": kept})
+    fake = snapshot({})
+    plan = {
+        "steps": [
+            {"id": "f", "op": "filter", "args": {"frame_ref": ETH, "predicates": []}},
+            {"id": "t", "op": "total_by", "args": {"frame_ref": "f"}},
+        ]
+    }
+    result = await run_steps(
+        plan,
+        catalogue=catalogue,
+        handlers={"filter": verb_handler("filter"), **macro_handlers(facts_of=stated_facts)},
+        executor=executor,
+        facts_of=None,
+    )
+
+    states = [(s["id"], s["state"]) for s in (result.meta or {})[STEPS_META_KEY]]
+    assert states == [("f", "ok"), ("t", "ok")]
+    assert executor.sent("aggregate") == [
+        {"frame_ref": filtered, "aggregation": "sum", "group_by": ["time_period"]}
+    ]
+    assert fake.paths == []
+
+
+async def test_total_by_over_a_derived_frame_from_an_earlier_call_refuses_facts_unavailable(
+    snapshot: Any,
+) -> None:
+    """dfo-apis serves a derived frame's facts by no pair, so a frame no step of this
+    plan produced has none, and the refusal names the verb to call directly."""
+    fake = snapshot({"move_facts": _facts().model_dump(mode="json")})
+    executor = _Recorded()
+    handler = macro_handlers(facts_of=stated_facts)["total_by"]
+
+    result = await handler({"frame_ref": WHOLE}, executor)
+
+    assert result.code == "facts_unavailable"
+    assert (result.refusal or {})["fix"]["op"] == "aggregate"
+    assert executor.calls == []
+    assert fake.paths == []
 
 
 async def test_total_by_runs_through_v2_on_the_recorded_runner(

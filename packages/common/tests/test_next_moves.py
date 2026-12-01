@@ -664,6 +664,11 @@ def test_the_meta_names_the_frame_and_each_operation_with_its_arguments() -> Non
         {"op": "growth", "arguments": dict(growth.arguments or {})},
     ]
     assert value["moves"][2:] == [{"op": move.verb, "arguments": None} for move in named]
+    carried = frame_moves(json.loads(json.dumps(moves_meta(FLOW))))
+    assert carried is not None
+    assert carried.facts == FLOW.move_facts
+    unstated = FrameFacts(frame_ref=SPEC, rows=3, move_facts=None)
+    assert "facts" not in moves_meta(unstated)[MOVES_META_KEY]
 
 
 def test_a_catalogue_writes_each_operation_under_its_name_and_checks_its_schema(

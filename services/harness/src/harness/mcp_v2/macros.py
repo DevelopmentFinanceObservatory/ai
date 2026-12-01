@@ -2,7 +2,8 @@
 
 A macro writes the verb calls a model gets wrong by hand, and takes every argument
 that decides a number from the move facts dfo-apis states over its frame
-(`common.move_facts.MoveFacts`), read through a `FactsOf` such as `stated_facts`:
+(`common.move_facts.MoveFacts`), read through a `FactsOf` such as `stated_facts`, which
+takes an earlier step's facts from its result and a `spec_` frame's from dfo-apis:
 
 - `top_n` runs the stated `rank` of its side (`MoveFacts.stated_calls`): the call's
   `aggregation` and window, with `limit` set to `n`. A window the model names replaces
@@ -27,9 +28,11 @@ that decides a number from the move facts dfo-apis states over its frame
 
 `total_by` and `share_of_total` sum across entities, so each runs only on a frame whose
 facts state `additive_across_entities` true, and `share_of_total` also only when the
-sum over every role runs (`sum_all` null). Facts that are not stated refuse
-`sum_unstated` and facts stating the values do not add refuse `sum_not_additive`, each
-before any verb runs.
+sum over every role runs (`sum_all` null). A frame whose facts cannot be read, such as a
+derived frame an earlier call produced, refuses `facts_unavailable`; facts that leave
+additivity unstated refuse `sum_unstated`; and facts stating the values do not add
+refuse `sum_not_additive`, each before any verb runs. The first two name the verb to
+call directly.
 
 Each result's `expansion` names the tools the macro ran, in order. A verb's refusal is
 the macro's, with the verb's code, retry mode and fix, the macro's own arguments under
@@ -46,6 +49,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from common.call_limit import current_call_deadline
+from common.materialisation.holder import dataset_pair
 from common.move_facts import MoveFacts, StatedCall
 from common.refusal import RetryMode
 from data_mcp import client_holder
@@ -55,7 +59,8 @@ from pydantic import BaseModel, ValidationError
 
 from harness.mcp_v2.catalogue import ChangeOver, ShareOfTotal, TopN, TotalBy
 from harness.mcp_v2.ops import OpExecutor, OpHandler, OpResult, refused_op
-from harness.mcp_v2.steps import FactsOf
+from harness.mcp_v2.roles import ROLE_WORDS
+from harness.mcp_v2.steps import FactsOf, step_facts
 
 logger = logging.getLogger(__name__)
 
@@ -66,40 +71,29 @@ STATED_SUM = "sum"
 LATEST = {"anchor": "latest", "offset": 0}
 TIME_PERIOD = "time_period"
 
-# A role word, as a user or a model says it, and the columns it can name, first match
-# in the frame's roles wins. A word that is no key here names a column itself.
-ROLE_WORDS: dict[str, tuple[str, ...]] = {
-    "donor": ("financingProvider",),
-    "donors": ("financingProvider",),
-    "provider": ("financingProvider",),
-    "origin": ("financingProvider",),
-    "recipient": ("financingRecipient",),
-    "recipients": ("financingRecipient",),
-    "destination": ("financingRecipient",),
-    "creditor": ("financingProvider", "lender", "creditor"),
-    "lender": ("financingProvider", "lender", "creditor"),
-    "debtor": ("financingRecipient", "borrower", "debtor", "observationAbout"),
-    "borrower": ("financingRecipient", "borrower", "debtor", "observationAbout"),
-    "place": ("observationAbout",),
-    "country": ("observationAbout", "financingRecipient"),
-    "countries": ("observationAbout", "financingRecipient"),
-    "sector": ("stat_var_crsPurpose", "crsPurpose"),
-    "purpose": ("stat_var_crsPurpose", "crsPurpose"),
-    "indicator": ("stat_var",),
-}
-
 # dfo-apis' snapshot of one frame version, whose manifest states the move facts.
 SNAPSHOT_ROUTE = "/api/datasets/{id}/{content_version}"
 
 
 async def stated_facts(frame: Mapping[str, str]) -> MoveFacts | None:
-    """The move facts dfo-apis states over the `spec_` frame `frame` names, read from its
-    snapshot (`SNAPSHOT_ROUTE`), whose manifest states them as `get_data`'s does; `None`
-    for a derived (`ops_`) frame, whose facts only the call that produced it states,
-    and for a snapshot that cannot be read or states none."""
-    spec_id, content_version = frame["spec_id"], frame["content_version"]
-    if not spec_id.startswith("spec_"):
+    """The move facts over the frame `frame` names.
+
+    A frame an earlier step of the plan produced reads the facts that step's result
+    carried (`harness.mcp_v2.steps.step_facts`), with no call. A `spec_` frame reads
+    them from dfo-apis' snapshot (`SNAPSHOT_ROUTE`) of the dataset version apis holds
+    for it (`common.materialisation.dataset_pair`): a frame `get_data` fetched with
+    columns or a party-total cut is held under a pair of its own, which apis never
+    stored. The snapshot lists every rendering of the version, and states the facts
+    only when every listed file states the same ones. `None` for a derived (`ops_`)
+    frame from an earlier call, whose facts dfo-apis serves by no pair, and for a
+    snapshot that cannot be read or states none."""
+    if (held := step_facts(frame)) is not None:
+        return held
+    if not frame["spec_id"].startswith("spec_"):
         return None
+    spec_id, content_version = await dataset_pair(
+        frame["spec_id"], frame["content_version"], logger=logger
+    )
     try:
         response = await client_holder.get_client().request(
             "GET",
@@ -250,15 +244,24 @@ def _maybe(arguments: dict[str, Any], **extra: Any) -> dict[str, Any]:
     return {**arguments, **{k: v for k, v in extra.items() if v is not None}}
 
 
-def _sums(facts: MoveFacts | None, exp: _Expansion) -> MoveFacts:
-    """`facts` when they state a sum across entities is a total, else the refusal."""
-    if facts is None or facts.additive_across_entities is None:
+def _sums(facts: MoveFacts | None, exp: _Expansion, *, verb: str) -> MoveFacts:
+    """`facts` when they state a sum across entities is a total, else the refusal.
+    `verb` is the analysis verb a model can call itself in the macro's place."""
+    if facts is None:
+        raise exp.refuse(
+            "facts_unavailable",
+            "No move facts can be read for this frame, so whether its values add up "
+            f"across entities is unknown and it sums nothing. Call {verb} directly, "
+            "where the call states the sum it makes.",
+            {"op": verb},
+        )
+    if facts.additive_across_entities is None:
         raise exp.refuse(
             "sum_unstated",
-            "dfo-apis states no facts on whether this frame's values add up across "
-            "entities, so it sums nothing. Run aggregate with the aggregation the data "
-            "allows.",
-            {"op": "aggregate"},
+            "dfo-apis states no fact on whether this frame's values add up across "
+            f"entities, so it sums nothing. Call {verb} directly, where the call states "
+            "the sum it makes.",
+            {"op": verb},
         )
     if facts.additive_across_entities is not True:
         raise exp.refuse(
@@ -320,7 +323,7 @@ async def change_over(args: Mapping[str, Any], exp: _Expansion, facts_of: FactsO
 
 async def total_by(args: Mapping[str, Any], exp: _Expansion, facts_of: FactsOf) -> OpResult:
     frame = args["frame_ref"]
-    facts = _sums(await facts_of(frame), exp)
+    facts = _sums(await facts_of(frame), exp, verb="aggregate")
     group_by = [_column(word, facts, exp) for word in args.get("by") or ()]
     if args.get("per_period", True):
         group_by.append(TIME_PERIOD)
@@ -333,7 +336,7 @@ async def total_by(args: Mapping[str, Any], exp: _Expansion, facts_of: FactsOf) 
 
 async def share_of_total(args: Mapping[str, Any], exp: _Expansion, facts_of: FactsOf) -> OpResult:
     frame = dict(args["frame_ref"])
-    facts = _sums(await facts_of(frame), exp)
+    facts = _sums(await facts_of(frame), exp, verb="share_of")
     if facts.checked is True and facts.sum_all is not None:
         raise exp.refuse(
             facts.sum_all,
