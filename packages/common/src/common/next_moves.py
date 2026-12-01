@@ -431,14 +431,18 @@ class MovesTaker:
     Attributes:
         asks_jev: Whether the line asks Jev for its order (`asks_jev`). A service renders
             a digest only for Jev to read, such as `get_data`'s label-free one, only
-            when this is set.
+            when this or `take_early` is set.
         take: Starts the line from a `moves_meta` entry carrying `digest`. The server
             takes the first entry of a call and ignores any later one, and an entry
             without a `digest` leaves the line to start once the call returns.
+        take_early: Whether the server takes the moves before the call returns even
+            when the line does not ask Jev, because the moves it offers wait on a read
+            it starts when it takes them.
     """
 
     asks_jev: bool
     take: Callable[[Mapping[str, Any]], Awaitable[None]]
+    take_early: bool = False
 
 
 _moves_taker: contextvars.ContextVar[MovesTaker | None] = contextvars.ContextVar(

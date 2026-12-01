@@ -191,8 +191,9 @@ def choose(
             whose sum is pooled.
         verb: `rank`, `growth`, `aggregate` or `share_of`.
         by: The words naming the columns the call is over, each resolved (`resolve`)
-            against the distinct columns of the menu's entries of `verb`, and, for
-            `aggregate`, `time_period`, which is then dropped, duplicates collapsing.
+            against the distinct columns of the menu's entries of `verb` that run, then
+            of every entry of `verb`, and, for `aggregate`, `time_period`, which is then
+            dropped, duplicates collapsing.
             A `rank` keeps the entries over the one column named, a `growth` every
             growth when none is named and those over the columns named otherwise, and
             an `aggregate` the sum over the columns named, none or one. `share_of`
@@ -207,7 +208,7 @@ def choose(
         if stated.no_sums is not None and verb in ("aggregate", "share_of"):
             return _no_sums(stated.no_sums, verb)
         return _unstated(MOVE_UNSTATED, verb, f"dfo-apis states no {verb} for this frame.")
-    columns = _resolved(by, of_verb, verb=verb)
+    columns = _resolved(by, of_verb, verb=verb, place_level=place_level)
     if isinstance(columns, PickRefusal):
         return columns
     over = f"{verb} over {', '.join(columns)}" if columns else verb
@@ -261,23 +262,40 @@ def _sum(verb: Verb, columns: tuple[str, ...], code: str | None) -> StatedEntry:
 
 
 def _resolved(
-    by: Sequence[str], entries: Sequence[StatedEntry], *, verb: Verb
+    by: Sequence[str], entries: Sequence[StatedEntry], *, verb: Verb, place_level: str | None
 ) -> tuple[str, ...] | PickRefusal:
-    """`by` resolved against the distinct columns of `entries` (`choose`)."""
+    """`by` resolved against the distinct columns of `entries` (`choose`): first those of
+    the entries that run (`_runs`), so a role word whose first candidate only a refused
+    call is over still reaches a runnable call over another, then those of every entry,
+    so a word naming only a refused call gets that call's own refusal."""
     if verb == "share_of" or not by:
         return ()
-    columns = list(dict.fromkeys(column for entry in entries for column in entry.columns or ()))
-    if verb == "aggregate":
-        columns.append(TIME_PERIOD)
+    runnable = _columns([entry for entry in entries if _runs(entry, place_level)], verb=verb)
+    every = _columns(entries, verb=verb)
     resolved: list[str] = []
     for word in by:
-        column = resolve(word, columns)
+        column = resolve(word, runnable)
+        if isinstance(column, PickRefusal):
+            column = resolve(word, every)
         if isinstance(column, PickRefusal):
             return column
         resolved.append(column)
     if verb == "aggregate":
         resolved = [column for column in resolved if column != TIME_PERIOD]
     return tuple(dict.fromkeys(resolved))
+
+
+def _columns(entries: Sequence[StatedEntry], *, verb: Verb) -> list[str]:
+    """The distinct columns `entries` are over, and the period for an `aggregate`."""
+    columns = list(dict.fromkeys(column for entry in entries for column in entry.columns or ()))
+    if verb == "aggregate":
+        columns.append(TIME_PERIOD)
+    return columns
+
+
+def _runs(entry: StatedEntry, place_level: str | None) -> bool:
+    """Whether `entry` runs, or runs once `place_level` settles its stated refusal."""
+    return entry.code is None or (place_level is not None and entry.code == PLACE_LEVELS_MIXED)
 
 
 def _picked(
@@ -290,11 +308,7 @@ def _picked(
 ) -> PickedCall | PickRefusal:
     """The first of `kept` that runs, or that runs once `place_level` settles its stated
     refusal, narrowed to the caller's `window`; or the refusal."""
-    runnable = [
-        entry
-        for entry in kept
-        if entry.code is None or (place_level is not None and entry.code == PLACE_LEVELS_MIXED)
-    ]
+    runnable = [entry for entry in kept if _runs(entry, place_level)]
     for entry in sorted(runnable, key=lambda entry: entry.code is not None):
         narrowed = _narrowed(entry.arguments, *window, strict=verb == "growth")
         if narrowed is not None:

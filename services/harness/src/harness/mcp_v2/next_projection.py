@@ -1,8 +1,8 @@
 """The `Next:` line on `/mcp/v2/`: a frame's moves offered as `run_steps` operations.
 
 A child's result carries the moves its frame admits under `common.next_moves.MOVES_META_KEY`,
-keyed by analysis verb (`common.next_moves.valid_moves`). `v2_moves` offers each as the
-`/mcp/v2/` operation that runs it: `rank`, `growth` and `aggregate` as their macros,
+keyed by analysis verb (`common.next_moves.valid_moves`). `v2_moves` offers each, over
+the frame's move facts, as the `/mcp/v2/` operation that runs it: `rank`, `growth` and `aggregate` as their macros,
 `top_n`, `change_over` and `total_by`, where the macro sends the call, otherwise under
 their own verb; `write_component` as `chart`; and `compare`, `share_of` and `filter`
 under their own names.
@@ -26,14 +26,25 @@ offered; one that fails is dropped with one warning and its operation is named i
 place. Named operations follow the complete calls in the order `valid_moves` names
 verbs (`_NAMED_ORDER`).
 
+The facts a line reads are the facts the macro it offers reads. `get_data`'s line
+renders through `harness.next_line.NextLine` with `fetched_offer`, which reads the
+frame's facts through the macros' own `FactsOf` (`harness.mcp_v2.macros.stated_facts`),
+since the facts the mint response carried can differ from the file's. The read starts
+when the frame's pair is known and runs beside the Jev exchange; the line waits for it
+at most `FACTS_WAIT_S` from its start. Without facts, from a read that fails, times out
+or finds none, every move is offered under its own verb and no macro step is offered.
+`run_steps` renders one line per returned frame through `step_line`, over the facts the
+step's result carried, which `stated_facts` reads first for a frame a step of the plan
+produced. Each line asks Jev once.
+
 Jev reads each move by its analysis verb, so its question about `top_n` is the question
-about `rank`. `get_data`'s line renders through `harness.next_line.NextLine` with
-`v2_offer`, and `run_steps` renders one line per returned frame through `step_line`, so
-Jev runs once per returned frame.
+about `rank`. The facts change how a move is offered and never which verbs the line
+names, so Jev ranks the moves while the facts are read.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Mapping, Sequence
@@ -46,8 +57,8 @@ from common.next_moves import FrameMoves, Move
 from harness.mcp_v2.catalogue import CHART, Catalogue, TopN
 from harness.mcp_v2.macros import expand
 from harness.mcp_v2.stated import PickedCall, StatedEntry, columns_of, menu
-from harness.mcp_v2.steps import RUN_STEPS, CatalogueSource, StepLine, validate_plan
-from harness.next_line import Offer, offered_line
+from harness.mcp_v2.steps import RUN_STEPS, CatalogueSource, FactsOf, StepLine, validate_plan
+from harness.next_line import Offer, Projecting, offered_line
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +66,8 @@ logger = logging.getLogger(__name__)
 SURFACE = "v2"
 # The id a complete call is checked under as a one-step plan.
 _CHECK_ID = "next"
+# The longest `get_data`'s line waits for the frame's move facts, from the read's start.
+FACTS_WAIT_S = 1.0
 
 # The `/mcp/v2/` operation each other verb is offered as. `rank`, `growth` and
 # `aggregate` are offered as their macro or under their own name (`_offered`).
@@ -86,13 +99,16 @@ class ReadyStep(Move):
         return json.dumps(step, separators=(",", ":"), ensure_ascii=False)
 
 
-def v2_moves(carried: FrameMoves, *, catalogue: Catalogue) -> tuple[Move, ...]:
-    """The moves `carried` holds, offered as `/mcp/v2/` operations: the complete calls that pass
-    as a one-step plan, in the order given, then every other operation by name."""
+def v2_moves(
+    carried: FrameMoves, *, facts: MoveFacts | None, catalogue: Catalogue
+) -> tuple[Move, ...]:
+    """The moves `carried` holds, offered as `/mcp/v2/` operations over the frame's move
+    `facts`: the complete calls that pass as a one-step plan, in the order given, then
+    every other operation by name. A macro is offered only as `facts` let it run."""
     complete: list[Move] = []
     named: dict[str, Move] = {}
     for move in carried.offered():
-        projected = _offered(move, carried.facts, catalogue=catalogue)
+        projected = _offered(move, facts, catalogue=catalogue)
         if projected is None:
             continue
         op, arguments = projected
@@ -111,20 +127,49 @@ def v2_moves(carried: FrameMoves, *, catalogue: Catalogue) -> tuple[Move, ...]:
     return (*complete, *(named[verb] for verb in _NAMED_ORDER if verb in named))
 
 
-def v2_offer(catalogue: CatalogueSource) -> Offer:
-    """The `Offer` of `/mcp/v2/`: `v2_moves` over its catalogue
-    (`harness.mcp_v2.catalogue`)."""
+def fetched_offer(catalogue: CatalogueSource, *, facts_of: FactsOf) -> Offer:
+    """The `Offer` of `get_data`'s frame: Jev ranks `v2_moves` without facts while the
+    frame's facts are read through `facts_of`, and the line offers `v2_moves` over what
+    the read returns (`harness.next_line.Projecting`)."""
 
-    async def offer(carried: FrameMoves) -> Sequence[Move]:
-        return v2_moves(carried, catalogue=await catalogue())
+    async def offer(carried: FrameMoves) -> Projecting:
+        listed = await catalogue()
+        frame = carried.frame_ref.model_dump(mode="json")
+
+        async def projected() -> Sequence[Move]:
+            return v2_moves(carried, facts=await _facts_within(facts_of, frame), catalogue=listed)
+
+        return Projecting(
+            asked=v2_moves(carried, facts=None, catalogue=listed),
+            projected=asyncio.create_task(projected()),
+        )
 
     return offer
 
 
+async def _facts_within(facts_of: FactsOf, frame: Mapping[str, str]) -> MoveFacts | None:
+    """The move facts `facts_of` reads over `frame` within `FACTS_WAIT_S`, `None` with
+    one warning when the read fails or runs past it."""
+    try:
+        async with asyncio.timeout(FACTS_WAIT_S):
+            return await facts_of(frame)
+    except Exception as exc:
+        logger.warning(
+            "move facts of %s/%s unread for the line: %s",
+            frame.get("spec_id"),
+            frame.get("content_version"),
+            type(exc).__name__,
+        )
+        return None
+
+
 def step_line(catalogue: CatalogueSource) -> StepLine:
-    """The `Next:` line `run_steps` ends a returned frame's digest with: the line
-    `NextLine` renders for `get_data`, offered by `v2_offer`."""
-    offer = v2_offer(catalogue)
+    """The `Next:` line `run_steps` ends a returned frame's digest with: `v2_moves` over
+    its catalogue (`harness.mcp_v2.catalogue`) and the facts the step's result carried,
+    the facts `stated_facts` reads first for a frame a step of the plan produced."""
+
+    async def offer(carried: FrameMoves) -> Sequence[Move]:
+        return v2_moves(carried, facts=carried.facts, catalogue=await catalogue())
 
     async def line(meta: Mapping[str, Any] | None, goal: object, body: str) -> str | None:
         return await offered_line(

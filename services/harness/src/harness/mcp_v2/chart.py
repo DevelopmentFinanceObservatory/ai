@@ -58,7 +58,7 @@ from pydantic import PrivateAttr
 
 from harness.mcp_v2.catalogue import CHART, CHART_DESCRIPTION, ChartArgs, plain_schema
 from harness.mcp_v2.ops import OpExecutor, OpHandler, OpResult, refused_op
-from harness.mcp_v2.stated import PickedCall, PickRefusal, choose, menu, resolve
+from harness.mcp_v2.stated import PickedCall, PickRefusal, choose, columns_of, menu, resolve
 from harness.mcp_v2.steps import FactsOf, schema_problems
 
 # Each recipe's presentation-mcp member type, one to one.
@@ -359,7 +359,7 @@ def largest_rank(
     if (
         isinstance(picked, PickedCall)
         and picked.left_to_engine is None
-        and picked.arguments.get("rank_by") == [column]
+        and columns_of("rank", picked.arguments) == (column,)
     ):
         return dict(picked.arguments)
     if end is None and single_span:

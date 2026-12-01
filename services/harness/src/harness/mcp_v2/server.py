@@ -4,8 +4,8 @@
 data-mcp, analysis-mcp and presentation-mcp objects `/mcp/` mounts, and lists only
 the tools in `V2_TOOLS`. Its `Next:` line offers a frame's moves as v2 operations,
 complete calls as ready `run_steps` steps (`harness.mcp_v2.next_projection`): after
-`get_data` through the parent's `harness.next_line.NextLine`, and after `run_steps` once
-per returned frame. Both parents draw on one `PublicLimits`, so the instance
+`get_data` through the parent's `harness.next_line.NextLine`, over the facts the macros
+read (`stated_facts`), and after `run_steps` once per returned frame. Both parents draw on one `PublicLimits`, so the instance
 keeps one in-flight cap and one token bucket whichever path a call enters by.
 `harness.server.create_app` mounts it at `MCP_V2_MOUNT_PATH`, before `/mcp`, behind
 the same bearer gate.
@@ -58,7 +58,7 @@ from harness.mcp_v2.catalogue import (
 from harness.mcp_v2.chart import ChartTool, chart_handler
 from harness.mcp_v2.describe import DESCRIBE, DescribeTool
 from harness.mcp_v2.macros import macro_handlers, stated_facts
-from harness.mcp_v2.next_projection import SURFACE, step_line, v2_offer
+from harness.mcp_v2.next_projection import SURFACE, fetched_offer, step_line
 from harness.mcp_v2.ops import ChildExecutor, OpHandler, verb_handler
 from harness.mcp_v2.skill.serve import (
     DfoGetSkill,
@@ -147,7 +147,11 @@ def build_mcp_v2(*, limits: PublicLimits, call_limit_s: float = EXTERNAL_CALL_LI
         limits=limits,
         costs=V2_TOOLS,
         merged_names=_MERGED_NAMES,
-        next_line=lambda _: NextLine(surface=SURFACE, offer=v2_offer(catalogue)),
+        next_line=lambda _: NextLine(
+            surface=SURFACE,
+            offer=fetched_offer(catalogue, facts_of=stated_facts),
+            take_early=True,
+        ),
         call_limit_s=call_limit_s,
         skills_extension=lambda guard: DfoSkillsExtension(skill=skill, guard=guard),
     )

@@ -128,19 +128,29 @@ type FactsOf = Callable[[Mapping[str, str]], Awaitable[MoveFacts | None]]
 
 # The move facts each step of the plan running now stated over the frame it produced,
 # by that frame's pair (`step_facts`), `None` outside a plan.
-_STEP_FACTS: ContextVar[dict[tuple[str, str], MoveFacts] | None] = ContextVar(
+_STEP_FACTS: ContextVar[dict[tuple[str, str], MoveFacts | None] | None] = ContextVar(
     "run_steps_step_facts", default=None
 )
 
 
-def step_facts(frame: Mapping[str, str]) -> MoveFacts | None:
+@dataclass(frozen=True, slots=True)
+class HeldFacts:
+    """The move facts the step that produced a frame stated over it, `None` when it
+    stated none."""
+
+    facts: MoveFacts | None
+
+
+def step_facts(frame: Mapping[str, str]) -> HeldFacts | None:
     """The move facts an earlier step of the plan running now stated over the frame
     `frame` names (`OpResult.facts`), `None` outside a plan or for a frame no step of it
-    produced. A step's op reads them in place of asking dfo-apis."""
+    produced. A step's op reads them in place of asking dfo-apis, a step that stated
+    none included."""
     held = _STEP_FACTS.get()
-    if held is None:
+    pair = (frame.get("spec_id", ""), frame.get("content_version", ""))
+    if held is None or pair not in held:
         return None
-    return held.get((frame.get("spec_id", ""), frame.get("content_version", "")))
+    return HeldFacts(held[pair])
 
 
 type CatalogueSource = Callable[[], Awaitable[Catalogue]]
@@ -465,9 +475,10 @@ async def run_plan(
     """Run `plan`'s steps, each once every step it reads has ended, at most
     `concurrency` at once, until `deadline`. A step still waiting at the deadline, or
     still running then, ends `not_run`. The move facts a step's result states over its
-    frame are held for the later steps' ops (`step_facts`)."""
+    frame, `None` when it states none, are held for the later steps' ops
+    (`step_facts`)."""
     results = {s["id"]: StepResult(id=s["id"], op=s["op"]) for s in plan.steps}
-    held: dict[tuple[str, str], MoveFacts] = {}
+    held: dict[tuple[str, str], MoveFacts | None] = {}
     ended = {s["id"]: asyncio.Event() for s in plan.steps}
     started: set[str] = set()
     gate = asyncio.Semaphore(concurrency)
@@ -495,7 +506,7 @@ async def run_plan(
                     outcome = await handlers[step["op"]](arguments, executor)
             result.result = outcome
             result.state = "ok" if outcome.ok else "refused"
-            if outcome.ok and outcome.frame_ref is not None and outcome.facts is not None:
+            if outcome.ok and outcome.frame_ref is not None:
                 frame = outcome.frame_ref
                 held[(frame["spec_id"], frame["content_version"])] = outcome.facts
         except Exception:

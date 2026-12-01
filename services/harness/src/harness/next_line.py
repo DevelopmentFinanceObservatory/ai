@@ -27,6 +27,12 @@ operation's input schema, and an operation the catalogue lacks left out. `/mcp/v
 offers each move as the `run_steps` operation that runs it
 (`harness.mcp_v2.next_projection`).
 
+An `Offer` whose projection waits on a read returns `Projecting`: Jev ranks the moves
+it can offer at once while the read runs, and the line offers the moves the read
+projects, once both end. Jev scores moves by verb, so the read changes how a move is
+written and never which verbs the line names. `/mcp/v2/`'s `get_data` line reads the
+frame's move facts this way (`harness.mcp_v2.next_projection.fetched_offer`).
+
 `offered_line` renders one line from a result's `_meta`, as `NextLine` does, for a
 caller that renders lines itself, such as `run_steps`, which renders one per returned
 frame.
@@ -74,9 +80,25 @@ logger = logging.getLogger(__name__)
 NEXT_LINE_FAILED = "next_line_failed"
 
 type Catalogue = Callable[[], Awaitable[Mapping[str, Operation]]]
+
+
+@dataclass(frozen=True, kw_only=True)
+class Projecting:
+    """The moves an `Offer` projects from a read that runs beside the Jev exchange.
+
+    Attributes:
+        asked: The moves Jev ranks, asked at once.
+        projected: The moves the line offers, awaited when the line renders. Jev scores
+            moves by verb, so each of them is of a verb among `asked`'s.
+    """
+
+    asked: Sequence[Move]
+    projected: asyncio.Task[Sequence[Move]]
+
+
 # The moves a parent offers for the moves a result carries, in the order its line
-# offers them before Jev reorders them.
-type Offer = Callable[[FrameMoves], Awaitable[Sequence[Move]]]
+# offers them before Jev reorders them, or `Projecting` when a read decides them.
+type Offer = Callable[[FrameMoves], Awaitable[Sequence[Move] | Projecting]]
 
 
 def listed_catalogue(server: FastMCP, *, public: Callable[[Tool], Tool]) -> Catalogue:
@@ -119,11 +141,15 @@ class NextLine(Middleware):
     Args:
         surface: The parent's name for the `next_line` log, such as `mcp`.
         offer: The moves the parent offers for the moves a result carries.
+        take_early: Take a child's moves before it returns even when the line does not
+            ask Jev (`common.next_moves.MovesTaker.take_early`), for an offer whose
+            moves wait on a read (`Projecting`), so the read starts then.
     """
 
-    def __init__(self, *, surface: str, offer: Offer) -> None:
+    def __init__(self, *, surface: str, offer: Offer, take_early: bool = False) -> None:
         self._surface = surface
         self._offer = offer
+        self._take_early = take_early
         # Whether each tool the parent resolved is served by a mounted child.
         self._mounted: dict[str, bool] = {}
 
@@ -141,7 +167,10 @@ class NextLine(Middleware):
         if early is None:
             result = await call_next(context)
         else:
-            with taking_moves(MovesTaker(asks_jev=early.asks_jev(), take=early.take)):
+            taker = MovesTaker(
+                asks_jev=early.asks_jev(), take=early.take, take_early=self._take_early
+            )
+            with taking_moves(taker):
                 try:
                     result = await call_next(context)
                 except BaseException:
@@ -202,7 +231,7 @@ class _EarlyLine:
     # Whether the child handed over moves this line started from, or failed to start
     # from with one warning.
     taken: bool = False
-    pending: PendingLine | None = None
+    pending: _Started | None = None
 
     def asks_jev(self) -> bool:
         """Whether the line asks Jev; `False` when the Jev settings cannot be read,
@@ -285,28 +314,63 @@ async def offered_line(
     return await _finished(pending, tool=tool, surface=surface)
 
 
+@dataclass(kw_only=True)
+class _Started:
+    """A line `_started` started: its pending Jev order, and the moves a `Projecting`
+    offer is still projecting, if any."""
+
+    pending: PendingLine
+    projected: asyncio.Task[Sequence[Move]] | None = None
+
+    async def line(self) -> str | None:
+        """The line, offering the projected moves once their read ends. A projection
+        that fails ends the Jev exchange with the line."""
+        if self.projected is not None:
+            try:
+                self.pending.moves = tuple(await self.projected)
+            except Exception:
+                await self.pending.abandon()
+                raise
+        return await self.pending.line()
+
+    async def abandon(self) -> None:
+        """End the line: stop the read and the Jev exchange (`PendingLine.abandon`)."""
+        if self.projected is not None:
+            self.projected.cancel()
+        await self.pending.abandon()
+
+
 async def _started(
     carried: FrameMoves, *, offer: Offer, goal: object, body: str, tool: str, surface: str
-) -> PendingLine:
+) -> _Started:
     """The line of `carried`'s moves as `offer` offers them, started now, with Jev
     reading `body` (`common.next_moves.start_next_line`)."""
-    return await start_next_line(
-        await offer(carried),
-        goal=goal if isinstance(goal, str) else None,
-        body=body,
-        tool=tool,
-        surface=surface,
-        deadline=current_call_deadline(),
-    )
-
-
-async def _finished(pending: PendingLine, *, tool: str, surface: str) -> str | None:
-    """`pending`'s line, or `None` with one `NEXT_LINE_FAILED` warning on a fault. A
-    call cancelled while the line waits for Jev still ends the line."""
+    offered = await offer(carried)
+    projecting = offered if isinstance(offered, Projecting) else None
+    asked = offered.asked if isinstance(offered, Projecting) else offered
     try:
-        return await pending.line()
+        pending = await start_next_line(
+            asked,
+            goal=goal if isinstance(goal, str) else None,
+            body=body,
+            tool=tool,
+            surface=surface,
+            deadline=current_call_deadline(),
+        )
+    except BaseException:
+        if projecting is not None:
+            projecting.projected.cancel()
+        raise
+    return _Started(pending=pending, projected=None if projecting is None else projecting.projected)
+
+
+async def _finished(started: _Started, *, tool: str, surface: str) -> str | None:
+    """`started`'s line, or `None` with one `NEXT_LINE_FAILED` warning on a fault. A
+    call cancelled while the line waits still ends the line."""
+    try:
+        return await started.line()
     except asyncio.CancelledError:
-        await pending.abandon()
+        await started.abandon()
         raise
     except Exception as exc:
         _log_failed(tool, surface, exc)

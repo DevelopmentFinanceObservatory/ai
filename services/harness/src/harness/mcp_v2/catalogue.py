@@ -290,7 +290,7 @@ class ChangeOver(BaseModel):
     frame_ref: Frame
     window_start: Any = None
     window_end: Any = None
-    by: str | None = Field(default=None, description=_ROLE)
+    by: str | None = Field(default=None, min_length=1, description=_ROLE)
     change: Literal["relative", "absolute"] | None = None
 
 

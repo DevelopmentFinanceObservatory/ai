@@ -82,7 +82,8 @@ async def stated_facts(frame: Mapping[str, str]) -> MoveFacts | None:
     """The move facts over the frame `frame` names, from one source per kind of frame:
 
     - a frame an earlier step of the plan produced: the facts that step's result
-      carried (`harness.mcp_v2.steps.step_facts`), with no call;
+      carried (`harness.mcp_v2.steps.step_facts`), `None` when it carried none, with no
+      call;
     - an `ops_` frame: the `move_facts` of its derived manifest (`DERIVED_ROUTE`), which
       the newest stored analysis answer naming the pair stated;
     - a `spec_` frame: the `move_facts` of the snapshot `artifacts[]` entry
@@ -99,7 +100,7 @@ async def stated_facts(frame: Mapping[str, str]) -> MoveFacts | None:
     frame's, which a public `get_data` does not return, since it always names a
     rendering."""
     if (held := step_facts(frame)) is not None:
-        return held
+        return held.facts
     spec_id, content_version = frame["spec_id"], frame["content_version"]
     if spec_id.startswith("ops_"):
         payload = await _manifest(
@@ -271,7 +272,7 @@ def expand(op: str, args: Mapping[str, Any], facts: MoveFacts | None) -> PickedC
             picked = replace(picked, arguments={**picked.arguments, "limit": limit})
         return picked
     if op == "change_over":
-        by = [args["by"]] if args.get("by") else []
+        by = [] if args.get("by") is None else [args["by"]]
         return choose(stated, verb=verb, by=by, change=args.get("change"), **window)
     return choose(stated, verb=verb, by=args.get("by") or (), place_level=args.get("place_level"))
 

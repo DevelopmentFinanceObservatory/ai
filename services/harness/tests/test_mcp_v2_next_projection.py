@@ -4,6 +4,7 @@ and the plan's `goal`."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections import Counter
@@ -28,9 +29,10 @@ from common.next_moves import (
 )
 from fastmcp import Client
 from harness.combined_mcp import build_combined_mcp
+from harness.mcp_v2 import next_projection
 from harness.mcp_v2.catalogue import MACROS, OPS, Catalogue, read_catalogue
-from harness.mcp_v2.macros import macro_handlers
-from harness.mcp_v2.next_projection import step_line, v2_moves
+from harness.mcp_v2.macros import macro_handlers, stated_facts
+from harness.mcp_v2.next_projection import fetched_offer, step_line, v2_moves
 from harness.mcp_v2.ops import OpExecutor, OpResult
 from harness.mcp_v2.steps import run_steps, validate_plan
 from harness.public_parent import public_tool
@@ -40,7 +42,20 @@ from mcp.types import TextContent
 from .move_facts_cases import move_facts_cases
 from .test_combined_mcp import _NEXT_FRAMES, _recorded_summaries
 from .test_mcp_v2 import _recorded_platform  # noqa: F401  # the autouse fixture
-from .test_mcp_v2_macros import _of, _oracle_runs, _Recorded
+from .test_mcp_v2_macros import (  # noqa: F401  # `apis` and `records` are fixtures
+    DIGEST,
+    ETH,
+    RENDERING,
+    _entry,
+    _of,
+    _oracle_runs,
+    _path,
+    _record,
+    _Recorded,
+    _snapshot_body,
+    apis,
+    records,
+)
 
 TOKEN = "test-token"
 PAIR = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
@@ -204,7 +219,8 @@ async def test_moves_are_offered_as_v2_operations(
     line: list[Any],
     catalogue: Catalogue,
 ) -> None:
-    offered = v2_moves(_carried(moves, _facts(roles, _stated(moves))), catalogue=catalogue)
+    facts = _facts(roles, _stated(moves))
+    offered = v2_moves(_carried(moves, facts), facts=facts, catalogue=catalogue)
 
     assert _parts(tier_one_line(offered)) == line
 
@@ -269,7 +285,7 @@ async def test_a_macro_is_offered_only_where_it_picks_the_call_it_would_send(
     call than the move states or refuses where its verb would run."""
     facts = _facts({PROVIDER: 30, RECIPIENT: 1}, [] if stated is None else [stated], overrides)
 
-    offered_moves = v2_moves(_carried([move], facts), catalogue=catalogue)
+    offered_moves = v2_moves(_carried([move], facts), facts=facts, catalogue=catalogue)
 
     assert [(m.label, m.arguments) for m in offered_moves] == [offered]
 
@@ -305,7 +321,11 @@ async def test_every_ready_step_over_recorded_move_facts_passes_validate_plan(
         assert carried is not None
         stated += sum(move.arguments is not None for move in carried.moves)
         pending = await start_next_line(
-            v2_moves(carried, catalogue=catalogue), goal=None, body="", tool="t", surface="v2"
+            v2_moves(carried, facts=carried.facts, catalogue=catalogue),
+            goal=None,
+            body="",
+            tool="t",
+            surface="v2",
         )
         steps += [part for part in _parts(await pending.line()) if isinstance(part, dict)]
 
@@ -330,7 +350,7 @@ async def test_every_offered_macro_step_sends_a_stated_call_that_runs(
             for call in (carried.facts.stated_calls if carried.facts else ())
             if call.code is None
         ]
-        for move in v2_moves(carried, catalogue=catalogue):
+        for move in v2_moves(carried, facts=carried.facts, catalogue=catalogue):
             if move.label not in MACROS or move.arguments is None:
                 continue
             executor = _Recorded()
@@ -398,7 +418,7 @@ async def test_every_offered_macro_sends_the_stated_call(catalogue: Catalogue) -
             if stated.arguments is None or stated.op not in ("rank", "growth"):
                 continue
             alone = carried.model_copy(update={"moves": (stated,)})
-            [step] = v2_moves(alone, catalogue=catalogue)
+            [step] = v2_moves(alone, facts=carried.facts, catalogue=catalogue)
             if step.label not in MACROS or step.arguments is None:
                 seen[f"{stated.op} as {step.label}"] += 1
                 continue
@@ -408,7 +428,13 @@ async def test_every_offered_macro_sends_the_stated_call(catalogue: Catalogue) -
             seen[step.label] += 1
 
         runs = _oracle_runs(case.payload)
-        for move in v2_moves(carried, catalogue=catalogue):
+        offered = v2_moves(carried, facts=carried.facts, catalogue=catalogue)
+        # Jev ranks the moves offered without facts while `get_data`'s facts are read
+        # (`fetched_offer`), so the facts never change which verbs the line names.
+        unread = v2_moves(carried, facts=None, catalogue=catalogue)
+        if {move.verb for move in unread} != {move.verb for move in offered}:
+            faults.append(("verbs", unread, offered))
+        for move in offered:
             if move.label not in MACROS or move.arguments is not None:
                 continue
             verb = _MACRO_VERB[move.label]
@@ -431,6 +457,110 @@ async def test_every_offered_macro_sends_the_stated_call(catalogue: Catalogue) -
     # `valid_moves` states every growth that runs, so `change_over` is never named.
     named_kinds = ("top_n named", "total_by named")
     assert all(seen[kind] > 0 for kind in (*expected_kinds, *named_kinds)), seen
+
+
+# The facts get_data's mint response carried: a rank and a growth over donors, both run.
+_CARRIED = _facts(
+    {PROVIDER: 30, RECIPIENT: 1},
+    [
+        {"verb": "rank", "arguments": _RANK, "code": None},
+        {"verb": "growth", "arguments": {**_GROWTH, "entity_by": [PROVIDER]}, "code": None},
+    ],
+)
+# The facts the frame's own file states: the rank refuses, the growth runs.
+_FILE = _facts(
+    {PROVIDER: 30, RECIPIENT: 1},
+    [
+        {"verb": "rank", "arguments": _RANK, "code": "rank_ties"},
+        {"verb": "growth", "arguments": {**_GROWTH, "entity_by": [PROVIDER]}, "code": None},
+    ],
+)
+_RAW = [{"op": "growth"}, "aggregate", "compare", "rank", "share_of", "filter", "chart"]
+
+
+@pytest.mark.parametrize(
+    ("record", "file_facts", "offered"),
+    [
+        pytest.param(
+            True,
+            _FILE,
+            ["change_over", "total_by", "compare", "rank", "share_of", "filter", "chart"],
+            id="file-facts-differ-from-the-mint-response",
+        ),
+        pytest.param(False, _FILE, _RAW, id="no-mint-record"),
+        pytest.param(True, None, _RAW, id="no-facts-for-the-file"),
+    ],
+)
+async def test_get_datas_line_offers_only_macros_that_send_the_moves_call_through_stated_facts(
+    # The catalogue's server sets the process's frame store, so it comes before `records`.
+    catalogue: Catalogue,
+    apis: Any,  # noqa: F811  # the fixture imported above
+    records: Any,  # noqa: F811  # the fixture imported above
+    record: bool,
+    file_facts: MoveFacts | None,
+    offered: list[Any],
+) -> None:
+    """`get_data`'s line reads the frame's facts as the macros do (`stated_facts`): each
+    macro step it offers, run through the real handler, sends the move's own call. A
+    frame whose facts cannot be read is offered every move under its own verb."""
+    if record:
+        await records.put_mint_record(_record(RENDERING, DIGEST))
+    apis({_path(ETH): _snapshot_body([_entry(DIGEST, file_facts)])})
+    frame = FrameFacts(frame_ref=FrameRef.model_validate(RENDERING), rows=240, move_facts=_CARRIED)
+    carried = frame_moves(json.loads(json.dumps(moves_meta(frame))))
+    assert carried is not None
+
+    offer = await fetched_offer(_source(catalogue), facts_of=stated_facts)(carried)
+    moves = await offer.projected
+
+    labels = [
+        m.label if m.arguments is None or m.label != "growth" else {"op": "growth"} for m in moves
+    ]
+    assert labels == offered
+    stated = {move.op: dict(move.arguments) for move in carried.moves if move.arguments}
+    for move in moves:
+        if move.label not in MACROS or move.arguments is None:
+            continue
+        executor = _Recorded()
+        handler = macro_handlers(facts_of=stated_facts)[move.label]
+        result = await handler(json.loads(json.dumps(dict(move.arguments))), executor)
+        assert result.ok, result.refusal
+        verb = _MACRO_VERB[move.label]
+        assert executor.calls == [(verb, stated[verb])]
+
+
+async def test_get_datas_line_asks_jev_before_the_facts_read_ends_and_waits_a_bounded_time(
+    monkeypatch: pytest.MonkeyPatch, catalogue: Catalogue
+) -> None:
+    """The facts read starts with the line and Jev's moves are ready before it ends; a
+    read past `FACTS_WAIT_S` offers every move under its own verb."""
+    monkeypatch.setattr(next_projection, "FACTS_WAIT_S", 0.01)
+    release = asyncio.Event()
+    asked: list[Mapping[str, str]] = []
+
+    async def slow(frame: Mapping[str, str]) -> MoveFacts | None:
+        asked.append(frame)
+        await release.wait()
+        return _CARRIED
+
+    frame = FrameFacts(frame_ref=FrameRef.model_validate(PAIR), rows=240, move_facts=_CARRIED)
+    carried = frame_moves(json.loads(json.dumps(moves_meta(frame))))
+    assert carried is not None
+
+    offer = await fetched_offer(_source(catalogue), facts_of=slow)(carried)
+    moves = await offer.projected
+
+    assert asked == [PAIR]
+    assert not release.is_set()
+    assert [m.label for m in offer.asked] == [m.label for m in moves]
+    assert not any(m.label in MACROS and m.arguments is not None for m in moves)
+
+
+def _source(catalogue: Catalogue) -> Any:
+    async def source() -> Catalogue:
+        return catalogue
+
+    return source
 
 
 async def test_the_plan_check_refuses_a_step_a_corrupt_call_would_render(

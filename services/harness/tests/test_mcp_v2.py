@@ -18,7 +18,8 @@ import httpx2
 import pytest
 import tiktoken
 from common import auth as mcp_auth
-from common.materialisation import FrameRef
+from common.materialisation import FrameRef, MintRecord
+from common.materialisation import get_store as get_frame_store
 from common.next_moves import MOVES_META_KEY
 from data_mcp import client_holder, get_data_tool, search_tool
 from data_mcp.client import UpstreamClient
@@ -251,10 +252,14 @@ async def test_a_search_and_a_get_data_run_through_v2(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
+    """`get_data`'s v2 line offers `top_n` from the facts the frame's own file states in
+    dfo-apis' snapshot, read through its mint record, the facts `top_n` itself reads."""
     manifest, frame = _minted_with_a_scalar_rank_by()
     identity = manifest["definition"]["identity"]
     spec_id = manifest["definition"]["spec_id"]
     ref = FrameRef.model_construct(spec_id=spec_id, content_version=manifest["content_version"])
+    snapshot = f"/api/datasets/{spec_id}/{manifest['content_version']}"
+    digest = "sha256:" + "d" * 64
     requested: list[str] = []
 
     async def materialise(**_: Any) -> MaterialisationOutcome:
@@ -267,6 +272,9 @@ async def test_a_search_and_a_get_data_run_through_v2(
             return httpx2.Response(200, json=_CATALOGUE)
         if request.url.path == "/api/datasets":
             return httpx2.Response(200, json=manifest)
+        if request.url.path == snapshot:
+            entry = {"artifact_digest": digest, "move_facts": manifest["move_facts"]}
+            return httpx2.Response(200, json={"artifacts": [entry]})
         return httpx2.Response(404, json={})
 
     monkeypatch.setattr(get_data_tool, "materialise_and_register", materialise)
@@ -282,6 +290,9 @@ async def test_a_search_and_a_get_data_run_through_v2(
             ]
         )
         set_store(store)
+        await get_frame_store().put_mint_record(
+            MintRecord(frame=ref, dataset=ref, options={}, artifact_digest=digest)
+        )
         client_holder.set_client(
             UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
         )
@@ -297,6 +308,7 @@ async def test_a_search_and_a_get_data_run_through_v2(
             client_holder.set_client(None)
 
     assert requested[:2] == ["/api/search/resolve", "/api/datasets"]
+    assert snapshot in requested
     assert searched.content[0].text.startswith(
         "Search read this question as asking what data DFO holds"
     )

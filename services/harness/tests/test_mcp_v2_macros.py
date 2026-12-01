@@ -392,6 +392,13 @@ async def test_top_n_narrows_only_inside_the_stated_window(
             "role_unresolved",
             id="change-over-stated-growth-over-another-side",
         ),
+        pytest.param(
+            "change_over",
+            {"frame_ref": ETH, "by": ""},
+            _facts(),
+            "role_unresolved",
+            id="change-over-empty-side-names-none",
+        ),
     ],
 )
 async def test_a_macro_refuses_a_stated_call_that_refuses_or_is_over_another_side(
@@ -405,6 +412,39 @@ async def test_a_macro_refuses_a_stated_call_that_refuses_or_is_over_another_sid
     assert result.code == code
     assert executor.calls == []
     assert (result.refusal or {})["path"] == op
+
+
+def _two_creditor_ranks(lender_code: str | None) -> MoveFacts:
+    """Facts stating a refused rank over the provider column, the first column a
+    creditor names, and a rank over `lender`, refusing `lender_code`."""
+    window = {"aggregation": "sum", "window_start": "2023", "window_end": "2023"}
+    calls = [
+        {"verb": "rank", "arguments": {"rank_by": [PROVIDER], **window}, "code": "rank_ties"},
+        {"verb": "rank", "arguments": {"rank_by": ["lender"], **window}, "code": lender_code},
+    ]
+    payload = _facts(roles=((PROVIDER, 4), ("lender", 3))).model_dump(mode="json")
+    return MoveFacts.model_validate({**payload, "calls": calls})
+
+
+@pytest.mark.parametrize(
+    ("lender_code", "code", "sent"),
+    [
+        pytest.param(None, None, ["lender"], id="runnable-candidate-over-the-refused-first"),
+        pytest.param("stat_var_unresolved", "rank_ties", [], id="none-runs-first-refusal"),
+    ],
+)
+async def test_a_role_word_reaches_a_runnable_call_over_a_later_candidate(
+    lender_code: str | None, code: str | None, sent: list[str]
+) -> None:
+    """`creditor` names the provider column first and `lender` after it. When only the
+    rank over `lender` runs, `top_n` sends it; when neither runs, the refusal is the
+    first candidate's own."""
+    executor = _Recorded()
+    facts = _two_creditor_ranks(lender_code)
+    result = await _run("top_n", {"frame_ref": ETH, "by": "creditor"}, facts, executor)
+
+    assert result.code == code
+    assert [rank["rank_by"][0] for rank in executor.sent("rank")] == sent
 
 
 @pytest.mark.parametrize(
@@ -1117,16 +1157,22 @@ async def test_a_spec_frame_without_its_mint_record_goes_to_apis_under_a_pair_it
     assert await stated_facts(rendering) is None
 
 
+@pytest.mark.parametrize(
+    ("stated", "state"),
+    [pytest.param(_facts(), "ok", id="stated"), pytest.param(None, "refused", id="none")],
+)
 async def test_filter_then_total_by_reads_the_filter_steps_facts_and_no_snapshot(
-    snapshot: Any, catalogue: Catalogue
+    snapshot: Any, catalogue: Catalogue, stated: MoveFacts | None, state: str
 ) -> None:
+    """A frame an earlier step produced has the facts that step stated, none included:
+    `total_by` reads them and asks dfo-apis for nothing."""
     filtered = _frame(5)
     kept = OpResult(
         op="filter",
         content=[TextContent(type="text", text="filter digest")],
         frame_ref=filtered,
         meta=moves_meta(
-            FrameFacts(frame_ref=FrameRef.model_validate(filtered), rows=4, move_facts=_facts())
+            FrameFacts(frame_ref=FrameRef.model_validate(filtered), rows=4, move_facts=stated)
         ),
         expansion=("filter",),
     )
@@ -1145,11 +1191,12 @@ async def test_filter_then_total_by_reads_the_filter_steps_facts_and_no_snapshot
         executor=executor,
     )
 
-    states = [(s["id"], s["state"]) for s in (result.meta or {})[STEPS_META_KEY]]
-    assert states == [("f", "ok"), ("t", "ok")]
-    assert executor.sent("aggregate") == [
-        {"frame_ref": filtered, "aggregation": "sum", "group_by": ["time_period"]}
-    ]
+    steps = (result.meta or {})[STEPS_META_KEY]
+    assert [(s["id"], s["state"]) for s in steps] == [("f", "ok"), ("t", state)]
+    sums = [{"frame_ref": filtered, "aggregation": "sum", "group_by": ["time_period"]}]
+    assert executor.sent("aggregate") == (sums if stated is not None else [])
+    if stated is None:
+        assert steps[1]["code"] == "facts_unavailable"
     assert fake.paths == []
 
 

@@ -17,7 +17,9 @@ from common.logging import JSON_FIELDS
 from common.next_moves import (
     MOVES_META_KEY,
     NEXT_LINE_LOG,
+    FrameMoves,
     JevSettings,
+    Move,
     Operation,
     identity_operations,
     moves_taker,
@@ -27,7 +29,13 @@ from fastmcp.client.client import CallToolResult
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.base import ToolResult
 from harness import next_line
-from harness.next_line import NEXT_LINE_FAILED, NextLine, catalogue_offer, listed_catalogue
+from harness.next_line import (
+    NEXT_LINE_FAILED,
+    NextLine,
+    Projecting,
+    catalogue_offer,
+    listed_catalogue,
+)
 from mcp import types as mt
 
 FRAME = {
@@ -315,6 +323,57 @@ async def test_only_a_call_entering_a_mounted_child_takes_its_moves_early(
     assert takers == [True, False]
     assert sent == ["label-free"]
     assert _text(mounted).startswith(f"{DIGEST}\n\nNext: ")
+
+
+class _Reading:
+    """A `Projecting` offer whose read waits for `release`: Jev's moves are the moves by
+    name, and the line's are the complete rank as `top_n` once the read ends."""
+
+    def __init__(self) -> None:
+        self.release = asyncio.Event()
+        self.read: asyncio.Task[Any] | None = None
+
+    async def offer(self, carried: FrameMoves) -> Projecting:
+        named = [Move(move.verb) for move in carried.offered()]
+
+        async def projected() -> list[Move]:
+            await self.release.wait()
+            return [Move("rank", {"by": "donor"}, name="top_n"), *named[1:]]
+
+        self.read = asyncio.create_task(projected())
+        return Projecting(asked=named, projected=self.read)
+
+
+@pytest.mark.parametrize("error", [False, True], ids=["answers", "errs"])
+async def test_a_reading_offer_starts_its_read_before_the_child_returns(error: bool) -> None:
+    """With `take_early`, a child hands its moves over before it returns though no goal
+    asks Jev, so the offer's read runs while the child finishes. The line offers what
+    the read projects; a call that errs stops the read."""
+    reading = _Reading()
+    child = FastMCP("child")
+
+    @child.tool
+    async def frame() -> ToolResult:
+        carried = {MOVES_META_KEY: {**MOVES, "digest": "label-free"}}
+        taker = moves_taker()
+        assert taker is not None and not taker.asks_jev and taker.take_early
+        await taker.take(carried)
+        assert reading.read is not None and not reading.read.done()
+        if not error:
+            reading.release.set()
+        return ToolResult(content=DIGEST, meta=carried, is_error=error)
+
+    parent = FastMCP("parent")
+    parent.mount(child)
+    parent.add_middleware(NextLine(surface="v2", offer=reading.offer, take_early=True))
+    result = await _call(parent)
+
+    assert reading.read is not None
+    if error:
+        assert result.is_error
+        assert reading.read.cancelled()
+    else:
+        assert _text(result) == (f'{DIGEST}\n\nNext: top_n(by="donor") · also: compare, filter')
 
 
 async def test_the_listed_catalogue_is_each_tool_as_the_parent_lists_it() -> None:

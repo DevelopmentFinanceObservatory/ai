@@ -194,9 +194,11 @@ def _facts(*calls: dict[str, Any]) -> MoveFacts:
     return MoveFacts.model_validate({"version": 2, "calls": list(calls)})
 
 
-def _stated_rank(*, aggregation: str | None, code: str | None = None) -> dict[str, Any]:
+def _stated_rank(
+    *, aggregation: str | None, code: str | None = None, rank_by: Any = ("financingProvider",)
+) -> dict[str, Any]:
     arguments: dict[str, Any] = {
-        "rank_by": ["financingProvider"],
+        "rank_by": list(rank_by) if isinstance(rank_by, tuple) else rank_by,
         "window_start": "2022",
         "window_end": "2022",
     }
@@ -217,6 +219,12 @@ _AT_LATEST = {"rank_by": _DONORS, "window_start": LATEST, "window_end": LATEST}
             None,
             _stated_rank(aggregation="sum")["arguments"],
             id="stated-sum-at-its-own-end",
+        ),
+        pytest.param(
+            _facts(_stated_rank(aggregation="sum", rank_by="financingProvider")),
+            None,
+            _stated_rank(aggregation="sum", rank_by="financingProvider")["arguments"],
+            id="stated-sum-over-a-string-rank-by",
         ),
         pytest.param(None, None, _AT_LATEST, id="no-facts"),
         pytest.param(
