@@ -1633,13 +1633,24 @@ async def test_publish_refused_by_apis_for_decoded_size_carries_apis_cap(
 
 
 @pytest.mark.parametrize(
-    ("members", "cap"),
-    [({"cap": 0}, 0), ({}, None), ({"cap": True}, None), ({"cap": 5_000}, 5_000)],
-    ids=["zero-cap", "missing-cap", "bool-cap", "cap-above-body"],
+    ("members", "kind", "cap"),
+    [
+        ({"cap": 0}, "publish_body_decoded_bytes", 0),
+        ({}, "publish_body_decoded_bytes", None),
+        ({"cap": True}, "publish_body_decoded_bytes", None),
+        ({"cap": 5_000}, "publish_body_decoded_bytes", 5_000),
+        ({"ceiling_kind": "publish_members_chars", "cap": 1_000}, "publish_members_chars", 1_000),
+        ({"ceiling_kind": "publish_row_chars", "cap": 1_000}, "publish_row_chars", 1_000),
+    ],
+    ids=["zero-cap", "missing-cap", "bool-cap", "cap-above-body", "members-cap", "row-cap"],
 )
 async def test_publish_size_refusal_without_a_usable_cap_falls_back_to_the_generic_refusal(
-    monkeypatch: pytest.MonkeyPatch, members: dict[str, object], cap: int | None
+    monkeypatch: pytest.MonkeyPatch, members: dict[str, object], kind: str, cap: int | None
 ) -> None:
+    """Only `publish_body_decoded_bytes` with a cap below this body's size is apis'
+    whole-body limit, whose remedy is fewer rows. apis' limits on the characters of the
+    members other than rows and of one row have kinds of their own, and keep apis'
+    retry mode: dropping rows shortens neither."""
     handler = _over_ceiling_handler(**members)
 
     with _stub_published_body(monkeypatch, data=bytes(2_000), rows=1):
@@ -1647,7 +1658,8 @@ async def test_publish_size_refusal_without_a_usable_cap_falls_back_to_the_gener
 
     assert isinstance(refused, Refusal)
     assert refused.error == "over_ceiling"
-    assert refused.ceiling == Ceiling(kind="publish_body_decoded_bytes", cap=cap)
+    assert refused.retry == RetryMode.DO_NOT_RETRY
+    assert refused.ceiling == Ceiling(kind=kind, cap=cap)
 
 
 async def test_publish_over_ceiling_result_keeps_the_advice_and_no_retry_merges_the_ceiling(

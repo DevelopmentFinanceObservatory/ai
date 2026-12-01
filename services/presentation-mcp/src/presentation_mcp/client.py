@@ -244,7 +244,10 @@ def _publish_size_refusal(
 
     The limit is apis' `cap`. The size is this client's own `body_bytes`, since apis'
     `count` is only a lower bound. `None` for any other answer, or when `cap` is not a
-    positive integer below `body_bytes`, so the caller keeps the generic refusal.
+    positive integer below `body_bytes`, so the caller keeps the generic refusal. The
+    kind `publish_body_decoded_bytes` names apis' whole-body limit alone; its limits on
+    the characters of the members other than rows and of one row carry kinds of their
+    own, and fewer rows shorten neither, so they keep apis' refusal.
     """
     if (
         exc.code != "over_ceiling"
