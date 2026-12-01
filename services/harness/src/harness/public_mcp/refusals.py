@@ -12,11 +12,14 @@ does not list. The public tool answers with a refusal it builds
   `UNMAPPED` and is logged;
 - `fix.tool`, or `fix.op` for a `run_steps` op, names the public tool or op, and
   `fix.accepted` lists its arguments (`PublicCaller`);
-- the child's `fix` travels as data alone (`public_envelope`): a string with a space in
-  it is prose and is dropped, and so is a string naming a tool `/mcp` does not list
-  (`CHILD_ONLY_TOOLS`); `tool`, `op` and `accepted` are the public tool's own. A
-  `problems` entry keeps its argument and drops its text, and an argument the public
-  tool takes under another name (`PublicCaller.renamed`) is given under that name. A
+- the child's `fix` travels as data alone (`public_envelope`), decided by key: a key
+  in `PROSE_KEYS` holds text the child wrote for its own callers and is dropped, a key
+  in `DATA_KEYS` holds ids, values, candidates, columns, counts or pointers and is kept
+  whole, and a key in neither is dropped and logged. A string at any depth that names a
+  tool `/mcp` does not list as a word (`CHILD_ONLY_TOOLS`) is dropped. `tool`, `op` and
+  `accepted` are the public tool's own. A `problems` entry keeps the argument it names
+  and drops its text, and an argument the public tool takes under another name
+  (`PublicCaller.renamed`) is given under that name. A
   problem, `argument`, `parameter` or `pointer` naming an argument the public tool does
   not take goes under `fix.expanded_call`, the call the public tool sent;
 - a macro takes none of its verb's arguments as its own, so the whole of its verb's
@@ -446,7 +449,165 @@ class PublicCaller:
 
 
 # Keys of a child's `fix` the public tool writes itself.
-_OWN_KEYS = frozenset({"tool", "op", "accepted"})
+OWN_KEYS = frozenset({"tool", "op", "accepted"})
+# Keys of a child's `fix` holding text the child wrote for its own callers, which can
+# name its own tools and calls.
+PROSE_KEYS = frozenset(
+    {"advice", "detail", "hint", "last_poll_error", "message", "reason", "remedy", "restart"}
+)
+# Keys of a child's `fix` holding data a caller corrects a call with: ids, values,
+# candidates and their labels, columns, counts, codes and argument pointers. The
+# children's refusal constructors, the analysis engine's and recorded refusals name
+# these (`test_public_mcp_refusals`); the rest are dfo-apis' own analysis and dataset
+# refusal fields, which reach a verb's or `describe`'s refusal through its child.
+DATA_KEYS = frozenset(
+    {
+        "actual_type",
+        "aggregation",
+        "allow_sparse_breakdowns",
+        "alternatives",
+        "anchor_key",
+        "argument",
+        "available",
+        "axes",
+        "axis",
+        "bound_side",
+        "bound_unit",
+        "breakdown_columns",
+        "candidate_count",
+        "candidates",
+        "cap",
+        "capability_version",
+        "caps",
+        "cause",
+        "ceiling_kind",
+        "cell_count",
+        "code",
+        "column",
+        "columns",
+        "components",
+        "constraint_id",
+        "content_version",
+        "count",
+        "dcids",
+        "definition_id",
+        "denominator",
+        "denominator_by_keys",
+        "denominator_key_count",
+        "denominator_keys",
+        "denominator_periods",
+        "digest",
+        "disambiguation",
+        "distinct_stat_vars",
+        "elapsed_s",
+        "entities",
+        "entity_count",
+        "entity_type",
+        "example_members",
+        "expected",
+        "expected_type",
+        "filters",
+        "floor",
+        "format",
+        "frame_refs",
+        "get_data",
+        "grains",
+        "group_key",
+        "groupby",
+        "groupby_refused",
+        "had_near_matches",
+        "issues",
+        "key",
+        "kind",
+        "last_status",
+        "latest",
+        "left",
+        "left_columns",
+        "left_key_count",
+        "left_keys",
+        "left_member_count",
+        "left_members",
+        "left_stat_var",
+        "limit",
+        "literal",
+        "member_count",
+        "member_kinds",
+        "members",
+        "missing_end",
+        "missing_start",
+        "near_matches",
+        "next_step",
+        "non_finite",
+        "not_held",
+        "numerator",
+        "numerator_by",
+        "numerator_key_count",
+        "numerator_keys",
+        "numerator_periods",
+        "offset",
+        "operation",
+        "operation_id",
+        "operations",
+        "option",
+        "options",
+        "parameter",
+        "partition_by",
+        "path",
+        "period",
+        "periods",
+        "pinned_unit",
+        "place_level",
+        "places",
+        "pointer",
+        "populations",
+        "predicate_kind",
+        "problems",
+        "realised_coverage_fraction",
+        "retry_without",
+        "retryable",
+        "right",
+        "right_columns",
+        "right_key_count",
+        "right_keys",
+        "right_member_count",
+        "right_members",
+        "right_stat_var",
+        "role",
+        "root",
+        "rows_free",
+        "rows_in_flight_max",
+        "rows_requested",
+        "service",
+        "side",
+        "skill_id",
+        "skipped_cell_count",
+        "span",
+        "spec_id",
+        "spec_ids",
+        "started_s_ago",
+        "stat_var",
+        "suggested_window",
+        "suggested_window_entities",
+        "supported",
+        "time_period",
+        "time_periods",
+        "truncated",
+        "types",
+        "unbound_side",
+        "unit",
+        "units",
+        "value",
+        "values",
+        "verb",
+        "waited_s",
+        "whole_class",
+        "whole_total",
+        "window_end",
+        "window_start",
+        "zero_or_sign_crossing_base",
+    }
+)
+_CHILD_ONLY_NAME = re.compile(r"\b(?:" + "|".join(sorted(CHILD_ONLY_TOOLS)) + r")\b")
 # Keys of a child's `fix` naming one of its arguments.
 _ARGUMENT_KEYS = ("argument", "parameter")
 # The envelope keys a public refusal keeps from the child's.
@@ -511,35 +672,38 @@ def _strings(envelope: Mapping[str, Any], key: str) -> list[str]:
 
 
 def _data(child_fix: Mapping[str, Any]) -> dict[str, Any]:
-    """The data of a child's `fix`: every key but the public tool's own, each value
-    `_value` keeps, and each problem as the argument it names."""
+    """The data of a child's `fix`: each `DATA_KEYS` entry whole, less the strings
+    naming a tool `/mcp` does not list (`_unnamed`), and each problem as the argument it
+    names. The public tool's own keys and `PROSE_KEYS` are dropped, and so is a key in
+    neither, which is logged."""
     out: dict[str, Any] = {}
     for key, value in child_fix.items():
-        if key in _OWN_KEYS:
+        if key in OWN_KEYS or key in PROSE_KEYS:
+            continue
+        if key not in DATA_KEYS:
+            logger.warning("refusal fix key %r is neither data nor prose; dropped", key)
             continue
         if key == "problems":
             problems = value if isinstance(value, list) else []
-            kept = [path for path in map(_problem_path, problems) if path is not None]
+            kept = [path for path in map(_problem_path, problems) if path is not None] or None
         else:
-            kept = _value(value)
-        if kept not in (None, [], {}):
+            kept = _unnamed(value)
+        if kept is not None:
             out[key] = kept
     return out
 
 
-def _value(value: Any) -> Any:
-    """`value` with every string that is prose or names a tool `/mcp` does not list
-    taken out, `None` when nothing is left. A string with a space is prose."""
+def _unnamed(value: Any) -> Any:
+    """`value` with every string naming a tool `/mcp` does not list, as a word, taken
+    out at any depth, `None` when nothing is left."""
     if isinstance(value, str):
-        if any(ch.isspace() for ch in value) or value in CHILD_ONLY_TOOLS:
-            return None
-        return value
+        return None if _CHILD_ONLY_NAME.search(value) else value
     if isinstance(value, Mapping):
-        kept = {k: v for k, item in value.items() if (v := _value(item)) not in (None, [], {})}
-        return kept or None
+        kept = {k: v for k, item in value.items() if (v := _unnamed(item)) is not None}
+        return kept if kept or not value else None
     if isinstance(value, list | tuple):
-        kept_items = [v for item in value if (v := _value(item)) is not None]
-        return kept_items or None
+        kept_items = [v for item in value if (v := _unnamed(item)) is not None]
+        return kept_items if kept_items or not value else None
     return value
 
 
@@ -552,7 +716,7 @@ def _problem_path(problem: Any) -> str | None:
         path = problem.split(": ", 1)[0]
     else:
         return None
-    return _value(path) if isinstance(path, str) else None
+    return _unnamed(path) if isinstance(path, str) else None
 
 
 def _place(

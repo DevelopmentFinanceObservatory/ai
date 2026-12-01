@@ -11,7 +11,16 @@ The corpus is the recorded replies the repo holds, each served as `/mcp` serves 
   `include_projection` left at `auto`, whose projection is the one a chart's write
   carries to a host that draws views: as a chart's answer;
 - data-mcp's recorded Search answers (`resolve_*.json`, and `search_climate_finance_weak.json`
-  here), as `search`'s digest (`data_mcp.digest.render_digest`).
+  here), as `search`'s digest on `/mcp` (`data_mcp.digest.render_digest` with
+  `harness.public_parent.PUBLIC_SOURCES_POINTER`, as `shape_result` renders it);
+- the recorded mint manifests (data-mcp's `mint_composite_kenya_education.json` and
+  `mint_crs_health_every_party.json`, and `mint_manifest_*.json` here), as `get_data`'s
+  digest (`data_mcp.get_data_digest.render_get_data_digest`);
+- dfo-apis' recorded problem documents, parsed as data-mcp's client parses them: the
+  datasets service's (data-mcp's `failed_operation_problems.json`) as `get_data` and
+  `export_data` refuse them, and Search's (data-mcp's `resubmit_scope_switch.json` and
+  `share_wholes_through_search.json` here) as `search` refuses them. `/mcp` passes these
+  three tools' refusals whole (`shape_result`).
 
 A name counts where a refusal's `fix.tool` or `fix.op` holds it, at any depth, where a
 refusal's text holds it as a word, and where a success's text puts it in backticks.
@@ -25,14 +34,23 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
+from common.materialisation import FrameRef
+from data_mcp.client import UpstreamClient
 from data_mcp.digest import render_digest
+from data_mcp.export_data_tool import _refusal as export_refusal
+from data_mcp.get_data_digest import render_get_data_digest
+from data_mcp.manifest import strip_manifest
+from data_mcp.settings import Settings
+from data_mcp.tool_errors import from_upstream_error, to_tool_result
 from fastmcp.tools.base import ToolResult
 from harness.combined_mcp import CHILDREN
 from harness.public_mcp.catalogue import CHART, OPS, TOOL_ORDER
 from harness.public_mcp.chart import CHART_SCHEMA, CHART_TOOL, in_public_words
 from harness.public_mcp.describe import CALLER as DESCRIBE_CALLER
 from harness.public_mcp.ops import OpResult, op_result, public_refusal
+from harness.public_parent import PUBLIC_SOURCES_POINTER, shape_result
 from mcp.types import TextContent
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
 
@@ -101,11 +119,89 @@ def _corpus() -> Iterator[tuple[str, OpResult]]:
     searches = sorted(_DATA_FIXTURES.glob("resolve_*.json"))
     searches.append(_FIXTURES / "search_climate_finance_weak.json")
     for path in searches:
-        digest = render_digest(json.loads(path.read_text()))
+        digest = render_digest(json.loads(path.read_text()), sources_pointer=PUBLIC_SOURCES_POINTER)
         yield (
             f"{path.name} as search",
             OpResult(op="search", content=[TextContent(type="text", text=digest)]),
         )
+    for name, manifest in _mint_manifests():
+        digest = render_get_data_digest(
+            manifest=manifest,
+            frame_ref=FrameRef.model_construct(
+                spec_id=manifest.definition.spec_id if manifest.definition else "",
+                content_version=manifest.content_version,
+            ),
+            entity_labels={},
+            dropped_roles=[],
+        )
+        yield (
+            f"{name} as get_data",
+            OpResult(op="get_data", content=[TextContent(type="text", text=digest)]),
+        )
+    for name, problem in _problems(_DATA_FIXTURES / "failed_operation_problems.json"):
+        error = _parsed(problem)
+        yield (
+            f"{name} as get_data",
+            _passed("get_data", from_upstream_error(error, tool="get_data")),
+        )
+        exported = export_refusal(error, frame=_EXPORTED, export_format="csv")
+        yield f"{name} as export_data", _passed("export_data", exported)
+    for name, problem in _search_problems():
+        yield (
+            f"{name} as search",
+            _passed("search", from_upstream_error(_parsed(problem), tool="search")),
+        )
+
+
+_EXPORTED = {
+    "spec_id": "spec_00000000000000000000000000000000",
+    "content_version": "cv_00000000000000000000000000000000",
+}
+
+
+def _mint_manifests() -> Iterator[tuple[str, Any]]:
+    every_party = json.loads((_DATA_FIXTURES / "mint_crs_health_every_party.json").read_text())
+    payloads = {
+        "mint_composite_kenya_education": json.loads(
+            (_DATA_FIXTURES / "mint_composite_kenya_education.json").read_text()
+        ),
+        **{f"mint_crs_health_every_party[{k}]": v["manifest"] for k, v in every_party.items()},
+        "mint_manifest_recent_years": json.loads(
+            (_FIXTURES / "mint_manifest_recent_years.json").read_text()
+        ),
+        "mint_manifest_donor_open_axis": json.loads(
+            (_FIXTURES / "mint_manifest_donor_open_axis.json").read_text()
+        )["manifest"],
+    }
+    for name, payload in payloads.items():
+        yield name, strip_manifest(payload)
+
+
+def _problems(path: Path) -> Iterator[tuple[str, Mapping[str, Any]]]:
+    for case, bodies in json.loads(path.read_text()).items():
+        for stage, body in bodies.items():
+            yield f"{path.stem}[{case}.{stage}]", body
+
+
+def _search_problems() -> Iterator[tuple[str, Mapping[str, Any]]]:
+    switch = json.loads((_DATA_FIXTURES / "resubmit_scope_switch.json").read_text())
+    yield "resubmit_scope_switch", switch["refusal"]
+    wholes = json.loads((_FIXTURES / "share_wholes_through_search.json").read_text())
+    for case, answers in wholes.items():
+        if isinstance(answers, Mapping) and "refused" in answers:
+            yield f"share_wholes_through_search[{case}]", answers["refused"]
+
+
+def _parsed(problem: Mapping[str, Any]) -> Any:
+    """`problem` as data-mcp's client reads it off a response (`UpstreamError`)."""
+    client = UpstreamClient(settings=Settings())
+    response = httpx2.Response(problem["status"], json=dict(problem))
+    return client._to_upstream_error(response)
+
+
+def _passed(tool: str, refusal: Any) -> OpResult:
+    """`refusal` as `/mcp` serves `tool`'s refusal: whole (`shape_result`)."""
+    return op_result(tool, shape_result(to_tool_result(refusal), tool=None))
 
 
 def _fix_names(node: Any) -> Iterator[str]:

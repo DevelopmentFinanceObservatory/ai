@@ -15,6 +15,12 @@ constructors where it does not:
   registry's codes for the platform routes it calls, which it passes through;
 - every child tool: the refusals `ChildExecutor` builds itself, and, for a tool taking a
   frame, the refusal of a bare `spec_` id dfo-apis would not register.
+
+Each key a child's refusal `fix` can carry is classed as data or prose
+(`refusals.DATA_KEYS`, `refusals.PROSE_KEYS`). The keys are enumerated from every dict
+the children's sources, and the analysis engine's that dfo-apis' runner refuses with,
+build as a `fix` or as a `context` merged into one, and from every refusal envelope the
+repo's recorded fixtures hold.
 """
 
 from __future__ import annotations
@@ -26,10 +32,15 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+import analysis_mcp
+import data_mcp
+import dfo_analysis_engine
+import httpx2
 import presentation_mcp
 import pytest
-from analysis_mcp.runner_client import RUNNER_CODES
+from analysis_mcp.runner_client import RUNNER_CODES, refusal_for
 from analysis_mcp.tool_errors import ToolErrorCode as AnalysisCode
+from analysis_mcp.tool_errors import to_tool_result as analysis_result
 from common.refusal import REFUSAL_META_KEY, RetryMode
 from common.refusal_result import refusal_result
 from data_mcp.tool_errors import ToolErrorCode as DataCode
@@ -48,11 +59,14 @@ from harness.public_mcp.catalogue import (
 )
 from harness.public_mcp.chart import CHART_TOOL
 from harness.public_mcp.describe import describe_ref
-from harness.public_mcp.ops import OpResult, op_result, public_refusal, refused_op
+from harness.public_mcp.ops import OpResult, op_result, public_refusal, refused_op, verb_handler
 from harness.public_mcp.refusals import (
     CHILD_ONLY_TOOLS,
+    DATA_KEYS,
     DATA_TOOLS,
+    OWN_KEYS,
     PRESENTATION_TOOLS,
+    PROSE_KEYS,
     PUBLIC_REFUSALS,
     UNMAPPED,
     public_message,
@@ -119,6 +133,157 @@ def _emitted() -> dict[str, set[str]]:
         **dict.fromkeys(VERBS, analysis),
         **dict.fromkeys(PRESENTATION_TOOLS, presentation),
     }
+
+
+_SERVICES = Path(__file__).resolve().parents[2]
+# The names a refusal's `fix` is built under.
+_FIX_NAMES = frozenset({"fix", "context"})
+
+
+def _module_strings(trees: list[ast.Module]) -> dict[str, str]:
+    """Every module-level string constant in `trees`, by name, so a key written as a
+    constant reads as its value."""
+    return {
+        target.id: node.value.value
+        for tree in trees
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+
+
+def _dict_keys(node: ast.AST, strings: Mapping[str, str]) -> set[str]:
+    """The keys of the dict `node` builds, those it unpacks included."""
+    if isinstance(node, ast.BinOp):
+        return _dict_keys(node.left, strings) | _dict_keys(node.right, strings)
+    if isinstance(node, ast.IfExp):
+        return _dict_keys(node.body, strings) | _dict_keys(node.orelse, strings)
+    if not isinstance(node, ast.Dict):
+        return set()
+    keys: set[str] = set()
+    for key, value in zip(node.keys, node.values, strict=True):
+        if key is None:
+            keys |= _dict_keys(value, strings)
+        elif isinstance(key, ast.Constant) and isinstance(key.value, str):
+            keys.add(key.value)
+        elif isinstance(key, ast.Name) and key.id in strings:
+            keys.add(strings[key.id])
+    return keys
+
+
+def _source_fix_keys() -> set[str]:
+    """Every key the sources build a refusal `fix` with: a dict passed as `fix=` or
+    `context=`, assigned to `fix` or `context`, or stored as `fix[key]`."""
+    roots = [Path(module.__file__).parent for module in (data_mcp, analysis_mcp, presentation_mcp)]
+    roots.append(Path(dfo_analysis_engine.__file__).parent)
+    trees = [ast.parse(path.read_text()) for root in roots for path in root.rglob("*.py")]
+    trees.append(ast.parse((Path(public_mcp.__file__).parent / "ops.py").read_text()))
+    strings = _module_strings(trees)
+    keys: set[str] = set()
+    for tree in trees:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.keyword) and node.arg in _FIX_NAMES:
+                keys |= _dict_keys(node.value, strings)
+            elif isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None:
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                if any(isinstance(t, ast.Name) and t.id in _FIX_NAMES for t in targets):
+                    keys |= _dict_keys(node.value, strings)
+            elif (
+                isinstance(node, ast.Subscript)
+                and isinstance(node.ctx, ast.Store)
+                and isinstance(node.value, ast.Name)
+                and node.value.id in _FIX_NAMES
+                and isinstance(node.slice, ast.Constant)
+                and isinstance(node.slice.value, str)
+            ):
+                keys.add(node.slice.value)
+    return keys
+
+
+def _envelopes(node: Any) -> list[Mapping[str, Any]]:
+    """Every refusal envelope, `{code, fix, ...}`, `node` holds at any depth, a JSON
+    string or a refusal text's last line included."""
+    if isinstance(node, Mapping):
+        own = (
+            [node]
+            if isinstance(node.get("code"), str) and isinstance(node.get("fix"), Mapping)
+            else []
+        )
+        return own + [found for value in node.values() for found in _envelopes(value)]
+    if isinstance(node, list):
+        return [found for value in node for found in _envelopes(value)]
+    if isinstance(node, str) and '"fix"' in node:
+        for text in (node, node.rstrip().rpartition("\n\n")[2]):
+            try:
+                return _envelopes(json.loads(text))
+            except ValueError:
+                continue
+    return []
+
+
+def _recorded_envelopes() -> list[Mapping[str, Any]]:
+    paths = sorted(_SERVICES.glob("*/tests/**/*.json"))
+    return [found for path in paths for found in _envelopes(json.loads(path.read_text()))]
+
+
+def test_every_fix_key_a_child_writes_is_data_or_prose() -> None:
+    written = _source_fix_keys()
+    recorded = {key for envelope in _recorded_envelopes() for key in envelope["fix"]}
+
+    assert {"detail", "candidates", "columns", "disambiguation"} <= written
+    assert {"available", "suggested_window"} <= recorded
+    assert set() == DATA_KEYS & PROSE_KEYS
+    assert sorted((written | recorded) - DATA_KEYS - PROSE_KEYS - OWN_KEYS) == []
+
+
+def _recorded_runner_refusals() -> list[tuple[str, httpx2.Response]]:
+    """Each refusal dfo-apis' runner answered in the recorded replies, with the verb
+    the request ran."""
+    found = []
+    for path in sorted(_SERVICES.glob("*/tests/fixtures/runner_replies.json")):
+        for key, reply in json.loads(path.read_text()).items():
+            route, _, body = key.partition(" ")
+            if route != "/api/datasets/analysis" or not isinstance(reply, Mapping):
+                continue
+            if reply.get("status", 200) < 400 or not isinstance(reply.get("body"), Mapping):
+                continue
+            verb = json.loads(body)["tree"]["verb"]
+            found.append((verb, httpx2.Response(reply["status"], json=reply["body"])))
+    return found
+
+
+async def test_a_verb_keeps_the_data_of_each_recorded_runner_refusal() -> None:
+    """Every data key of the refusal analysis-mcp makes of a recorded runner refusal
+    reaches the op's public refusal whole, labels with spaces in them included, unless
+    it names a tool `/mcp` does not list; its prose does not. A runner verb `/mcp` runs
+    no op of, such as `quotient_of`, is served as `rank`: the op names the message, not
+    the data."""
+    names = re.compile(r"\b(?:" + "|".join(sorted(CHILD_ONLY_TOOLS)) + r")\b")
+    kept: dict[str, Any] = {}
+    dropped: set[str] = set()
+    recorded = _recorded_runner_refusals()
+    for verb, response in recorded:
+        child = analysis_result(await refusal_for(response, refs_by_root={}))
+        op = verb if verb in VERBS else "rank"
+        served = await verb_handler(op)({}, _Answering(child))
+        child_fix = (child.structured_content or {})["fix"]
+        public_fix = (served.refusal or {})["fix"]
+        for key, value in child_fix.items():
+            if key in PROSE_KEYS or names.search(json.dumps(value)):
+                assert key not in public_fix or public_fix[key] != value, (verb, key)
+                dropped.add(key)
+            elif key in DATA_KEYS and key != "problems":
+                assert public_fix[key] == value, (verb, key)
+                kept[key] = value
+
+    assert len(recorded) >= 10
+    labels = [c["label"] for c in kept["disambiguation"]["candidates"]]
+    assert any(" " in label for label in labels)
+    assert {"available", "suggested_window", "distinct_stat_vars"} <= kept.keys()
+    assert {"reason", "verb"} <= dropped
 
 
 def test_the_enumeration_reads_every_source() -> None:
@@ -286,17 +451,22 @@ def test_a_refusal_drawn_as_a_view_is_read_from_its_envelope() -> None:
     assert (refused.meta or {})[REFUSAL_META_KEY]["code"] == served.code
 
 
-def test_a_childs_prose_and_unlisted_names_stay_out_of_the_public_fix() -> None:
+def test_a_childs_fix_keeps_its_data_whole_and_drops_its_prose() -> None:
+    """Data keys travel whole, a label with spaces in it included; prose keys, keys of
+    neither kind and a value naming a tool `/mcp` does not list do not."""
+    candidates = [{"ref": "country/GBR", "label": "United Kingdom"}]
     refused = refused_op(
         "rank",
-        code="role_ambiguous",
+        code="entity_ambiguous",
         retry_mode=RetryMode.CORRECT_AND_RETRY,
         message="Call describe_frame for the columns.",
         fix={
             "tool": "rank",
             "detail": "call describe_frame first",
             "columns": ["donor", "recipient"],
-            "next": "describe_frame",
+            "candidates": candidates,
+            "next_step": "describe_frame",
+            "unclassified": "kept nowhere",
         },
     )
 
@@ -306,6 +476,7 @@ def test_a_childs_prose_and_unlisted_names_stay_out_of_the_public_fix() -> None:
         "tool": "chart",
         "accepted": list(CHART_TOOL.accepted or ()),
         "columns": ["donor", "recipient"],
+        "candidates": candidates,
     }
     assert "describe_frame" not in served.text
 
