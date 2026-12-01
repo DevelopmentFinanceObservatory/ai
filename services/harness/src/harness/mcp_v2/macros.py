@@ -15,9 +15,10 @@ takes an earlier step's facts from its result and any other frame's from dfo-api
   the stated growth's. A root of several StatVars is read summed by dfo-apis before the
   growth (its summed read), which refuses `rollup_not_summable` where the sum does not
   hold, so the macro sends no sum of its own.
-- `total_by` runs one `aggregate` sum, the sum the facts state codes for (`sum_all`
-  for `group_by=["time_period"]`, `MoveRole.sum_over` for `[role, "time_period"]`),
-  grouped by its sides and, with `per_period`, the period.
+- `total_by` runs one `aggregate` sum per period, grouped by at most one side, and
+  only the grouping the facts state runs: `sum_all` null for `group_by=["time_period"]`,
+  the side's `MoveRole.sum_over` null for `[side, "time_period"]`. The facts state their
+  codes for `aggregation="sum"` and no other, so that is the aggregation it sends.
 - `share_of_total` runs one `share_of` of the part over its side's whole. An explicit
   `whole_frame_ref` is the whole. Otherwise the macro reads the frame's dimensions
   (`describe_frame`): when its side marks a whole total (`{side}_party_kind` `total`
@@ -27,12 +28,15 @@ takes an earlier step's facts from its result and any other frame's from dfo-api
   `share_of` sums a side. The digest's last line names the divisor.
 
 `total_by` and `share_of_total` sum across entities, so each runs only on a frame whose
-facts state `additive_across_entities` true, and `share_of_total` also only when the
-sum over every role runs (`sum_all` null). A frame whose facts cannot be read, such as a
-derived frame no stored analysis answer states facts for, refuses `facts_unavailable`;
-facts that leave additivity unstated refuse `sum_unstated`; and facts stating the
-values do not add refuse `sum_not_additive`, each before any verb runs. The first two
-name the verb to call directly.
+facts state `additive_across_entities` true and were checked (`checked` true), and
+only where the facts state that the sum runs: `total_by` its grouping's code, as above,
+and `share_of_total` the sum over every role (`sum_all` null). A frame whose facts
+cannot be read, such as a derived frame no stored analysis answer states facts for,
+refuses `facts_unavailable`; facts that leave additivity, the checks or the grouping's
+sum unstated refuse `sum_unstated`; facts stating the values do not add refuse
+`sum_not_additive`; and a stated sum code that refuses is the macro's refusal, each
+before any verb runs. `facts_unavailable` and `sum_unstated` name the verb to call
+directly.
 
 Each result's `expansion` names the tools the macro ran, in order. A verb's refusal is
 the macro's, with the verb's code, retry mode and fix, the macro's own arguments under
@@ -50,7 +54,7 @@ from typing import Any
 
 from common.call_limit import current_call_deadline
 from common.materialisation.holder import frame_mint_record
-from common.move_facts import MoveFacts, StatedCall
+from common.move_facts import UNREAD_CODE, MoveFacts, StatedCall
 from common.refusal import RetryMode
 from data_mcp import client_holder
 from data_mcp.errors import UpstreamError
@@ -315,7 +319,43 @@ def _sums(facts: MoveFacts | None, exp: _Expansion, *, verb: str) -> MoveFacts:
             "shares, so a total of them means nothing.",
             {},
         )
+    if facts.checked is not True:
+        raise exp.refuse(
+            "sum_unstated",
+            "dfo-apis did not check which sums run over this frame, so it sums nothing. "
+            f"Call {verb} directly, where the call states the sum it makes.",
+            {"op": verb},
+        )
     return facts
+
+
+def _stated_sum(facts: MoveFacts, sides: Sequence[str], exp: _Expansion, *, verb: str) -> None:
+    """Return when the facts state that a sum grouped by `sides` and the period runs:
+    `sum_all` null with no side, the side's `MoveRole.sum_over` null with one. Raise the
+    refusal otherwise: `sum_unstated` for a grouping no fact states, such as two sides,
+    and the stated code for a sum that refuses."""
+    code: str | None = UNREAD_CODE
+    if not sides:
+        code = facts.sum_all
+    elif len(sides) == 1:
+        role = next((r for r in facts.roles or () if r.column == sides[0]), None)
+        code = UNREAD_CODE if role is None else role.sum_over
+    if code is None:
+        return
+    grouping = ", ".join([*sides, TIME_PERIOD])
+    if code == UNREAD_CODE:
+        raise exp.refuse(
+            "sum_unstated",
+            f"dfo-apis states no fact on whether a sum grouped by {grouping} runs over "
+            f"this frame, so it sums nothing. Call {verb} directly, where the call states "
+            "the sum it makes.",
+            {"op": verb},
+        )
+    raise exp.refuse(
+        code,
+        f"dfo-apis states that a sum over this frame grouped by {grouping} refuses {code}.",
+        {},
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -369,11 +409,14 @@ async def change_over(args: Mapping[str, Any], exp: _Expansion, facts_of: FactsO
 async def total_by(args: Mapping[str, Any], exp: _Expansion, facts_of: FactsOf) -> OpResult:
     frame = args["frame_ref"]
     facts = _sums(await facts_of(frame), exp, verb="aggregate")
-    group_by = [_column(word, facts, exp) for word in args.get("by") or ()]
-    if args.get("per_period", True):
-        group_by.append(TIME_PERIOD)
+    sides = [_column(word, facts, exp) for word in args.get("by") or ()]
+    _stated_sum(facts, sides, exp, verb="aggregate")
     aggregate = _maybe(
-        {"frame_ref": dict(frame), "aggregation": STATED_SUM, "group_by": group_by},
+        {
+            "frame_ref": dict(frame),
+            "aggregation": STATED_SUM,
+            "group_by": [*sides, TIME_PERIOD],
+        },
         place_level=args.get("place_level"),
     )
     return exp.done(await exp.run("aggregate", aggregate))
@@ -382,13 +425,7 @@ async def total_by(args: Mapping[str, Any], exp: _Expansion, facts_of: FactsOf) 
 async def share_of_total(args: Mapping[str, Any], exp: _Expansion, facts_of: FactsOf) -> OpResult:
     frame = dict(args["frame_ref"])
     facts = _sums(await facts_of(frame), exp, verb="share_of")
-    if facts.checked is True and facts.sum_all is not None:
-        raise exp.refuse(
-            facts.sum_all,
-            "dfo-apis states that a sum over this frame's entities refuses "
-            f"{facts.sum_all}, so it holds no whole to take a share of.",
-            {},
-        )
+    _stated_sum(facts, (), exp, verb="share_of")
     part = args["part"]
     if not isinstance(part, Mapping) or len(part) != 1:
         raise exp.refuse(

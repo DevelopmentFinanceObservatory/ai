@@ -30,8 +30,9 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from analysis_mcp.result import IMPLEMENTATION_VERSIONS
 from common.move_facts import MoveFacts
-from common.next_moves import MOVES_META_KEY, frame_moves
+from common.next_moves import frame_moves
 from common.refusal import (
     REFUSAL_META_KEY,
     RetryMode,
@@ -177,7 +178,7 @@ class ChildExecutor:
 def op_result(op: str, result: ToolResult) -> OpResult:
     """`result`, a child tool's answer to the call `op` sent, as an `OpResult` whose
     `expansion` is `(op,)`. A refusal's envelope is its `structuredContent`; a success's
-    frame is the one its moves name (`common.next_moves.MOVES_META_KEY`)."""
+    frame is the pair an analysis verb's `structuredContent` names (`_frame_of`)."""
     if result.is_error:
         envelope = dict(result.structured_content or {})
         if "code" not in envelope:
@@ -189,7 +190,7 @@ def op_result(op: str, result: ToolResult) -> OpResult:
     return OpResult(
         op=op,
         content=result.content,
-        frame_ref=_frame_of(result),
+        frame_ref=_frame_of(op, result),
         meta=result.meta,
         structured_content=result.structured_content,
         expansion=(op,),
@@ -213,9 +214,15 @@ def verb_handler(verb: str) -> OpHandler:
     return handler
 
 
-def _frame_of(result: ToolResult) -> Mapping[str, str] | None:
-    moves = (result.meta or {}).get(MOVES_META_KEY)
-    frame = moves.get("frame_ref") if isinstance(moves, dict) else None
-    if isinstance(frame, dict) and {"spec_id", "content_version"} <= frame.keys():
-        return {"spec_id": frame["spec_id"], "content_version": frame["content_version"]}
+def _frame_of(op: str, result: ToolResult) -> Mapping[str, str] | None:
+    """The frame an analysis verb produced: the `{spec_id, content_version}` pair its
+    `structuredContent` (`analysis_mcp.result.VerbResult`) names. `None` for every other
+    tool, whose result produces no frame. The moves `_meta` only feeds the `Next:` line,
+    so a result without it still names its frame."""
+    if op not in IMPLEMENTATION_VERSIONS:
+        return None
+    structured = result.structured_content or {}
+    spec_id, content_version = structured.get("spec_id"), structured.get("content_version")
+    if isinstance(spec_id, str) and isinstance(content_version, str):
+        return {"spec_id": spec_id, "content_version": content_version}
     return None

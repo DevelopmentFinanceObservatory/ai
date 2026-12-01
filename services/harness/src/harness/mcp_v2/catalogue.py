@@ -9,9 +9,8 @@ The seven analysis verbs take their schemas from the mounted children's tools as
 `harness.public_parent.public_tool` lists them, less `goal`, so the catalogue cannot
 drift from the server a step finally calls. The macros (`top_n`, `share_of_total`,
 `change_over`, `total_by`) and the chart recipes exist only here, so pydantic models
-below declare them. Signatures, the op enum, the `run_steps` description and the
-server instructions are generated from those schemas at startup; nothing in a
-signature is typed by hand.
+below declare them. Signatures, the op enum and the `run_steps` description are
+generated from those schemas at startup; nothing in a signature is typed by hand.
 """
 
 import json
@@ -53,10 +52,10 @@ GLOSS = {
     "growth": "change between two periods, per entity",
     "compare": "difference or sum of two slices, per period",
     "join": "put two results side by side on shared keys and period",
-    "top_n": "the n largest on one side, summed over the window",
+    "top_n": "the n largest on one side over the window, as the frame's stated rank reads it",
     "share_of_total": "part's share of the whole of one side, per period",
     "change_over": "growth over a window, totalling StatVars first when needed",
-    "total_by": "sum per group and period",
+    "total_by": "sum per period, by at most one side",
     CHART: "as the chart tool",
 }
 
@@ -237,7 +236,7 @@ _ROLE = "a role word (donor, recipient, creditor, debtor, place) or a column the
 
 
 class TopN(BaseModel):
-    """The n largest on one side, summed over the window."""
+    """The n largest on one side over the window, as the frame's stated rank reads it."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -274,13 +273,12 @@ class ChangeOver(BaseModel):
 
 
 class TotalBy(BaseModel):
-    """A sum per group and period."""
+    """A sum per period, by at most one side, where the frame's facts state it runs."""
 
     model_config = ConfigDict(extra="forbid")
 
     frame_ref: Frame
     by: list[str] | None = Field(default=None, description=_ROLE)
-    per_period: bool = True
     place_level: Any = None
 
 
@@ -405,18 +403,6 @@ RUN_STEPS_HEAD = (
     + " Ops, with named args:"
 )
 
-INSTRUCTIONS = (
-    "DFO serves development-finance data: aid, debt, investment and economic indicators "
-    "from the OECD, World Bank, IMF and others. Work in this order: search, get_data, "
-    "run_steps, chart, cite the source a result names. Every id comes from a result. "
-    "get_skill('dfo') explains digests, frames and recipes.\n\n"
-    "search returns spec_ids; get_data turns one into a frame whose digest gives coverage, "
-    "statistics and source, and names the operations and recipes that apply to it next. "
-    "run_steps runs analysis over frames and returns new ones; chart draws one; describe "
-    "explains any id, frame, component or operation; export_data gives a file. A refusal "
-    "names its code, every problem with its path, and the call that fixes it."
-)
-
 # The most graph ids one `describe` call takes.
 MAX_DESCRIBE_IDS = 8
 
@@ -454,9 +440,6 @@ DESCRIBE_SCHEMA: dict[str, Any] = {
         },
     },
 }
-
-_READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}
-_PASSTHROUGH_DESCRIPTION_WORDS = 30
 
 
 @dataclass(frozen=True)
@@ -543,39 +526,6 @@ class Catalogue:
             },
         }
 
-    def instructions(self) -> str:
-        return INSTRUCTIONS
-
-    def tools_list(self) -> list[dict[str, Any]]:
-        """The seven S2 tools as `tools/list` carries them: the mounted tools with
-        trimmed schemas and one-sentence descriptions, `run_steps`, `chart` and
-        `describe` as declared here."""
-        listed: dict[str, dict[str, Any]] = {
-            name: _listed(tool) for name, tool in self.tools.items()
-        }
-        listed["run_steps"] = {
-            "name": "run_steps",
-            "title": "Run analysis steps",
-            "description": self.run_steps_description(),
-            "inputSchema": self.run_steps_schema(),
-            "annotations": dict(_READ_ONLY),
-        }
-        listed[CHART] = {
-            "name": CHART,
-            "title": "Chart a frame",
-            "description": CHART_DESCRIPTION,
-            "inputSchema": self.schemas[CHART],
-            "annotations": {**_READ_ONLY, "readOnlyHint": False},
-        }
-        listed[DESCRIBE] = {
-            "name": DESCRIBE,
-            "title": "Describe a reference",
-            "description": DESCRIBE_DESCRIPTION,
-            "inputSchema": DESCRIBE_SCHEMA,
-            "annotations": dict(_READ_ONLY),
-        }
-        return [listed[name] for name in TOOL_ORDER]
-
 
 async def read_catalogue(combined: FastMCP, *, shape: Callable[[Tool], Tool]) -> Catalogue:
     """The catalogue over every tool `combined` mounts, each as `shape` lists it.
@@ -606,21 +556,6 @@ def _place_levels(schemas: Mapping[str, dict[str, Any]]) -> list[str]:
         if len(prop.get("enum", ())) >= _PLACE_LEVEL_MIN_VALUES:
             return list(prop["enum"])
     raise ValueError("no mounted tool lists a place_level enum")
-
-
-def _listed(tool: Tool) -> dict[str, Any]:
-    annotations = (
-        tool.annotations.model_dump(mode="json", by_alias=True, exclude_none=True)
-        if tool.annotations
-        else dict(_READ_ONLY)
-    )
-    return {
-        "name": tool.name,
-        "title": tool.title or tool.name,
-        "description": first_sentence(tool.description or "", cap=_PASSTHROUGH_DESCRIPTION_WORDS),
-        "inputSchema": trim(tool.parameters),
-        "annotations": annotations,
-    }
 
 
 def compact_json(value: Sequence[Any] | Mapping[str, Any] | str) -> str:

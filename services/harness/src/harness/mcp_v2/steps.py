@@ -3,7 +3,8 @@
 A plan is a list of at most `MAX_STEPS` steps, each `{id, op, args}`, an optional
 `return`, the ids of the steps whose whole digest the answer carries (the last step by
 default), and an optional `goal`, what the user wants to find out, which orders the
-`Next:` line of each returned frame and reaches no op. A step's `args` take no `goal`:
+`Next:` line of each returned frame and reaches no op. A `goal` inside a step's `args`,
+or beside its `op`, is advice no op reads, so it is dropped before the step is checked:
 every op's schema leaves it out.
 
 A step reads a frame through a frame argument (`FRAME_ARGUMENTS`): either an earlier
@@ -235,7 +236,10 @@ def _checked_step(
     all_ids: set[str],
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     where = f"steps[{index}]"
+    sent = {key: value for key, value in sent.items() if key != GOAL}
     step_id, op, args = sent.get("id"), sent.get("op"), sent.get("args")
+    if isinstance(args, dict):
+        args = {key: value for key, value in args.items() if key != GOAL}
     step: dict[str, Any] = {"id": step_id, "op": op, "args": args, "_frames": {}}
     problems: list[dict[str, Any]] = [
         {"path": f"{where}.{key}", "problem": "a step is {id, op, args}"}
@@ -297,7 +301,7 @@ def _frame_argument(
     if not isinstance(value, dict):
         return None, "is neither an earlier step's id nor a frame a result returned"
     spec_id, content_version = value.get("spec_id"), value.get("content_version")
-    if spec_id in earlier | later:
+    if isinstance(spec_id, str) and spec_id in earlier | later:
         return None, (
             f"a step id is passed as a plain string: frame_ref={spec_id!r}, not {{spec_id: ...}}"
         )

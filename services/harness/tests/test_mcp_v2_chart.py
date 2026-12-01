@@ -20,7 +20,7 @@ from common.next_moves import MOVES_META_KEY
 from fastmcp import Client
 from fastmcp.tools.base import ToolResult
 from harness.combined_mcp import build_combined_mcp
-from harness.mcp_v2.catalogue import CHART, Catalogue, read_catalogue
+from harness.mcp_v2.catalogue import CHART, DESCRIBE_SCHEMA, Catalogue, read_catalogue
 from harness.mcp_v2.chart import ChartTool, chart_handler, run_chart
 from harness.mcp_v2.describe import describe_ref
 from harness.mcp_v2.ops import OpResult, op_result, verb_handler
@@ -106,24 +106,27 @@ class _Replay:
     """An executor answering each call from the recorded replies, and from `extra`.
 
     The recordings come from `/mcp/`, whose parent strips the moves `_meta` a child
-    writes and renders the frame into the digest's text, so a recorded success carries
-    its frame in `_meta` again, read from that text, as the child in process writes it.
+    writes and renders the frame into the digest's text, and records no verb's
+    `structuredContent`. A recorded success carries its frame again, read from that
+    text, in its moves `_meta` and, for a verb, as its `structuredContent`'s pair, as
+    the child in process writes them.
     """
 
     def __init__(self, extra: Mapping[str, ToolResult] | None = None) -> None:
         self.replies: dict[str, ToolResult] = dict(extra or {})
         for reply in _REPLIES:
             text = "\n".join(block["text"] for block in reply["content"])
-            meta = None
+            meta, structured = None, reply["structured"]
             if not reply["is_error"] and (found := _HANDLE.findall(text)):
                 spec_id, content_version = found[-1]
                 frame = {"spec_id": spec_id, "content_version": content_version}
                 meta = {MOVES_META_KEY: {"frame_ref": frame, "moves": []}}
+                structured = structured or frame
             self.replies.setdefault(
                 _key(reply["tool"], reply["arguments"]),
                 ToolResult(
                     content=[TextContent(type="text", text=b["text"]) for b in reply["content"]],
-                    structured_content=reply["structured"],
+                    structured_content=structured,
                     meta=meta,
                     is_error=reply["is_error"],
                 ),
@@ -422,6 +425,7 @@ async def test_a_chart_step_reads_the_facts_an_earlier_step_stated(catalogue: Ca
     facts = _facts(_stated_rank(aggregation="sum"))
     kept = ToolResult(
         content=[TextContent(type="text", text="filter: kept every row.")],
+        structured_content=KEN_ALL,
         meta={
             MOVES_META_KEY: {
                 "frame_ref": KEN_ALL,
@@ -586,7 +590,7 @@ async def test_describe_of_an_unknown_op_names_every_op(catalogue: Catalogue) ->
     assert (result.refusal or {})["fix"]["ops"] == list(catalogue.ops)
 
 
-async def test_v2_serves_its_own_describe_and_chart(catalogue: Catalogue) -> None:
+async def test_v2_serves_its_own_describe_and_chart() -> None:
     """`/mcp/v2/` answers `describe` itself, in place of data-mcp's, and checks a
     chart's arguments against the recipe schema before any child call."""
     parent = build_mcp_v2(limits=PublicLimits.from_settings(Settings(mcp_api_token=TOKEN)))
@@ -604,9 +608,7 @@ async def test_v2_serves_its_own_describe_and_chart(catalogue: Catalogue) -> Non
     ]
     assert listed("chart").meta["ui"] == APP_META["ui"]
     assert APP_META["ui"]["resourceUri"].startswith("ui://")
-    assert {t["name"]: t["inputSchema"] for t in catalogue.tools_list()}["describe"] == listed(
-        "describe"
-    ).input_schema
+    assert listed("describe").input_schema == DESCRIBE_SCHEMA
     assert described.is_error is False
     assert described.content[0].text.startswith("top_n(")
     assert charted.is_error is True

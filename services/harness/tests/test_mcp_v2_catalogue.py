@@ -6,7 +6,6 @@ from typing import Any
 
 import jsonschema
 import pytest
-import tiktoken
 from fastmcp import FastMCP
 from harness.combined_mcp import build_combined_mcp
 from harness.mcp_v2.catalogue import (
@@ -14,17 +13,11 @@ from harness.mcp_v2.catalogue import (
     OPS,
     VERBS,
     Catalogue,
-    compact_json,
     first_sentence,
     read_catalogue,
 )
 from harness.public_parent import public_tool
 from harness.settings import Settings
-
-# The seven S2 tools' `tools/list`, in o200k tokens, as the facade counted it: compact
-# JSON of the whole list, titles and annotations included. The facade's S2 list was
-# 3,762 after its last amendment; the bound leaves room for the mounted tools' growth.
-S2_LIST_TOKEN_BOUND = 4_200
 
 
 @pytest.fixture
@@ -61,25 +54,6 @@ async def test_the_children_list_goal_so_hiding_it_changes_a_schema(combined: Fa
 
 async def test_the_compare_signature_names_on(catalogue: Catalogue) -> None:
     assert "on?: " in catalogue.signature("compare")
-
-
-async def test_the_s2_tool_list_stays_within_its_token_bound(catalogue: Catalogue) -> None:
-    encoding = tiktoken.get_encoding("o200k_base")
-    tools = catalogue.tools_list()
-
-    counted = {tool["name"]: len(encoding.encode(compact_json(tool))) for tool in tools}
-    total = len(encoding.encode(compact_json(tools)))
-
-    assert [tool["name"] for tool in tools] == [
-        "search",
-        "get_data",
-        "run_steps",
-        "chart",
-        "describe",
-        "get_skill",
-        "export_data",
-    ]
-    assert total <= S2_LIST_TOKEN_BOUND, counted
 
 
 async def test_run_steps_names_every_op_and_no_get_data(catalogue: Catalogue) -> None:

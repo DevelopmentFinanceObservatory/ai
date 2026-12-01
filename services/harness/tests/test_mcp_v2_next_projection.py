@@ -335,33 +335,50 @@ def _line_head(frame: Mapping[str, str]) -> str:
         pytest.param({"goal": "top donors"}, [], id="once-on-run-steps"),
         pytest.param({"goal": None}, [], id="null"),
         pytest.param({"goal": 3}, ["goal"], id="not-a-string"),
-        pytest.param(
-            {
-                "steps": [
-                    {
-                        "id": "s1",
-                        "op": "top_n",
-                        "args": {"frame_ref": PAIR, "by": PROVIDER, "goal": "x"},
-                    }
-                ]
-            },
-            ["steps[0].args"],
-            id="in-a-steps-args",
-        ),
-        pytest.param(
-            {"steps": [{"id": "s1", "op": "filter", "goal": "x", "args": {"frame_ref": PAIR}}]},
-            ["steps[0].goal"],
-            id="beside-a-steps-op",
-        ),
     ],
 )
-async def test_goal_is_taken_once_on_run_steps_and_refused_anywhere_else(
+async def test_goal_is_taken_once_on_run_steps(
     plan: dict[str, Any], paths: list[str], catalogue: Catalogue
 ) -> None:
     steps = [{"id": "s1", "op": "filter", "args": {"frame_ref": PAIR}}]
     _, problems = validate_plan({"steps": steps, **plan}, catalogue=catalogue, ops=OPS)
 
     assert [problem["path"] for problem in problems] == paths
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        pytest.param(
+            {"id": "s1", "op": "filter", "args": {"frame_ref": PAIR, "goal": "x"}},
+            id="in-a-steps-args",
+        ),
+        pytest.param(
+            {"id": "s1", "op": "filter", "goal": "x", "args": {"frame_ref": PAIR}},
+            id="beside-a-steps-op",
+        ),
+    ],
+)
+async def test_a_goal_on_a_step_is_ignored_and_the_plan_runs(
+    step: dict[str, Any], catalogue: Catalogue
+) -> None:
+    sent: list[Mapping[str, Any]] = []
+
+    async def handler(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+        sent.append(arguments)
+        return OpResult(
+            op="filter",
+            content=[TextContent(type="text", text="filter digest")],
+            frame_ref=PAIR,
+            expansion=("filter",),
+        )
+
+    result = await run_steps(
+        {"steps": [step]}, catalogue=catalogue, handlers={"filter": handler}, executor=_Framed()
+    )
+
+    assert result.is_error is False, result.content
+    assert sent == [{"frame_ref": PAIR}]
 
 
 async def test_run_steps_lists_goal_once_and_no_op_takes_it(catalogue: Catalogue) -> None:

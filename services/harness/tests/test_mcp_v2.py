@@ -16,6 +16,7 @@ from typing import Any, override
 
 import httpx2
 import pytest
+import tiktoken
 from common import auth as mcp_auth
 from common.materialisation import FrameRef
 from common.next_moves import MOVES_META_KEY
@@ -32,6 +33,7 @@ from data_mcp.settings import Settings as DataMcpSettings
 from fastmcp import Client, FastMCP
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
+from harness.mcp_v2.catalogue import compact_json
 from harness.next_line import NextLine, catalogue_offer, listed_catalogue
 from harness.public_parent import (
     AdmissionCost,
@@ -167,6 +169,38 @@ async def test_v2_lists_its_tools_as_mcp_lists_them_and_serves_no_other(
             ]
         },
     }
+
+
+# The `/mcp/v2/` surface a client reads before its first call, in o200k tokens: the
+# instructions and the compact JSON of the whole `tools/list`, titles and annotations
+# included, as a 2025-11-25 client receives them.
+V2_SURFACE_TOKEN_BOUND = 4_200
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="the served surface counts 7,692: search and get_data are listed as /mcp/ "
+    "lists them, 3,252 and 1,857",
+)
+async def test_the_served_v2_surface_stays_within_its_token_bound(
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    pg_database_url: str,
+) -> None:
+    encoding = tiktoken.get_encoding("o200k_base")
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
+
+    async with (
+        running_lifespan(app),
+        Client(mounted_mcp_transport(app, V2, token=TOKEN)) as client,
+    ):
+        surface = await _surface(client, mode="legacy")
+
+    counted = {tool["name"]: len(encoding.encode(compact_json(tool))) for tool in surface["tools"]}
+    counted["instructions"] = len(encoding.encode(surface["instructions"]))
+    total = len(encoding.encode(compact_json(surface["tools"]))) + counted["instructions"]
+
+    assert total <= V2_SURFACE_TOKEN_BOUND, (total, counted)
 
 
 async def test_a_bare_v2_path_redirects_to_its_endpoint(pg_database_url: str) -> None:

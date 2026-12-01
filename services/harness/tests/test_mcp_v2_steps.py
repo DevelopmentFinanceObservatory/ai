@@ -185,6 +185,7 @@ async def test_every_problem_comes_back_and_nothing_runs(catalogue: Catalogue) -
         ("ops_" + "2" * 32, "ops_" + "2" * 32 + " alone names no frame"),
         ({"spec_id": "a"}, "a step id is passed as a plain string"),
         ({**PAIR, "content_version": "cv_x"}, "is not a {spec_id, content_version} frame"),
+        ({**PAIR, "spec_id": ["a"]}, "is not a {spec_id, content_version} frame"),
     ],
 )
 async def test_a_frame_no_result_returned_whole_is_refused_in_a_plan(
