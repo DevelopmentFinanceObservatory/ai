@@ -17523,6 +17523,450 @@
     },
     "retry_after": null
   },
+  "/api/datasets/analysis {\"latest\":false,\"tree\":{\"arguments\":{\"aggregation\":\"sum\",\"group_by\":[\"reporter\",\"time_period\"]},\"inputs\":{\"data\":{\"content_version\":\"cv_fdf343db22646eac2d6e30d8cac9a5f9\",\"rendering\":{\"columns\":[],\"without_party_totals\":false},\"spec_id\":\"spec_fdf343db22646eac2d6e30d8cac9a5f9\"}},\"verb\":\"aggregate\"}}": {
+    "status": 200,
+    "body": {
+      "status": "ready",
+      "ref": {
+        "format_version": 2,
+        "members": [
+          {
+            "parts": [],
+            "sentence": "Computed by DFO: aggregate.",
+            "spec": {
+              "spec_id": "ops_3bdfea1d7209ee423fbd5a68ff1883d6",
+              "recipe": {
+                "normal_form_hash": "rnf_cbd2be9339b73049652062c29253d648",
+                "replay_key": "rpk_d4ca838525091cf42559b21bd001b1dc"
+              }
+            },
+            "content_version": "ocv_9186202a9ef77fe080338894893627eb",
+            "output_digest": "out_538218bf9e7644c31b8bbf4341a1453a",
+            "roots": [
+              {
+                "spec_id": "spec_fdf343db22646eac2d6e30d8cac9a5f9",
+                "content_version": "cv_fdf343db22646eac2d6e30d8cac9a5f9",
+                "rendering": {
+                  "format": "parquet",
+                  "bundle": false,
+                  "layout": "frame"
+                }
+              }
+            ],
+            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "resolved_periods": [],
+            "artifact": {
+              "digest": "sha256:e22ce1622688515f48ec631fba439e92912480dc8f4eb78db6c1c0e7dc6df8e8",
+              "rendering": {
+                "format": "parquet",
+                "bundle": false,
+                "layout": "frame"
+              }
+            }
+          }
+        ]
+      },
+      "frame_content_version": "cv_cb7ed9a5ed070c6cd3319b09186872e5",
+      "output_digest": "out_538218bf9e7644c31b8bbf4341a1453a",
+      "summary": {
+        "verb": "aggregate",
+        "spec_id": "ops_3bdfea1d7209ee423fbd5a68ff1883d6",
+        "content_version": "ocv_9186202a9ef77fe080338894893627eb",
+        "frame_content_version": "cv_cb7ed9a5ed070c6cd3319b09186872e5",
+        "rows": 15,
+        "role_keys": [
+          "reporter"
+        ],
+        "stat_var_count": 1,
+        "dropped_key_count": 0,
+        "right_dropped_key_count": 0,
+        "ranked_before_limit": null,
+        "exclusions": [],
+        "time": {
+          "kind": "observation"
+        },
+        "move_facts": {
+          "version": 2,
+          "rows": 15,
+          "periods": {
+            "count": 3,
+            "first": "2021",
+            "last": "2023",
+            "complete_through": "2023"
+          },
+          "units": 1,
+          "stat_vars": 1,
+          "facets_uniform": true,
+          "additive_across_entities": null,
+          "dimensionless": null,
+          "ordinal": false,
+          "composed_unit": false,
+          "summed_read": null,
+          "sum_all": null,
+          "roles": [
+            {
+              "column": "reporter",
+              "count": 5,
+              "sum_over": null
+            }
+          ],
+          "calls": [
+            {
+              "verb": "rank",
+              "arguments": {
+                "rank_by": [
+                  "reporter"
+                ],
+                "window_start": "2023",
+                "window_end": "2023"
+              },
+              "code": null
+            },
+            {
+              "verb": "growth",
+              "arguments": {
+                "window_start": "2021",
+                "window_end": "2023",
+                "entity_by": [
+                  "reporter"
+                ],
+                "change": "absolute"
+              },
+              "code": null
+            }
+          ]
+        },
+        "parameters": {
+          "aggregation": "sum",
+          "group_by": [
+            "reporter",
+            "time_period"
+          ],
+          "unit": null
+        },
+        "execution_identity": {
+          "engine_version": "0.9.1",
+          "frame_grammar_version": "1.3.0",
+          "reduction_policy_version": "0.3.0"
+        },
+        "derived": null,
+        "bounded": {
+          "resolved_unit": "dcid:USDollar",
+          "facet_selections": [],
+          "facet_selections_count": 0,
+          "warnings": [],
+          "realised_coverage_fraction": 1.0,
+          "skipped_cell_count": 0,
+          "expected_cell_count": 15,
+          "present_cell_count": 15,
+          "group_summaries": [
+            {
+              "group_key": [
+                [
+                  "reporter",
+                  "dcid:DEU"
+                ],
+                [
+                  "time_period",
+                  "2021"
+                ]
+              ],
+              "value": 33269000000.0,
+              "row_count": 1,
+              "time_period_min": "2021",
+              "time_period_max": "2021",
+              "value_period": null
+            },
+            {
+              "group_key": [
+                [
+                  "reporter",
+                  "dcid:DEU"
+                ],
+                [
+                  "time_period",
+                  "2022"
+                ]
+              ],
+              "value": 35037000000.0,
+              "row_count": 1,
+              "time_period_min": "2022",
+              "time_period_max": "2022",
+              "value_period": null
+            },
+            {
+              "group_key": [
+                [
+                  "reporter",
+                  "dcid:DEU"
+                ],
+                [
+                  "time_period",
+                  "2023"
+                ]
+              ],
+              "value": 36680000000.0,
+              "row_count": 1,
+              "time_period_min": "2023",
+              "time_period_max": "2023",
+              "value_period": null
+            },
+            {
+              "group_key": [
+                [
+                  "reporter",
+                  "dcid:FRA"
+                ],
+                [
+                  "time_period",
+                  "2021"
+                ]
+              ],
+              "value": 15476000000.0,
+              "row_count": 1,
+              "time_period_min": "2021",
+              "time_period_max": "2021",
+              "value_period": null
+            },
+            {
+              "group_key": [
+                [
+                  "reporter",
+                  "dcid:FRA"
+                ],
+                [
+                  "time_period",
+                  "2022"
+                ]
+              ],
+              "value": 15942000000.0,
+              "row_count": 1,
+              "time_period_min": "2022",
+              "time_period_max": "2022",
+              "value_period": null
+            },
+            {
+              "group_key": [
+                [
+                  "reporter",
+                  "dcid:FRA"
+                ],
+                [
+                  "time_period",
+                  "2023"
+                ]
+              ],
+              "value": 15366000000.0,
+              "row_count": 1,
+              "time_period_min": "2023",
+              "time_period_max": "2023",
+              "value_period": null
+            },
+            {
+              "group_key": [
+                [
+                  "reporter",
+                  "dcid:GBR"
+                ],
+                [
+                  "time_period",
+                  "2021"
+                ]
+              ],
+              "value": 15688000000.0,
+              "row_count": 1,
+              "time_period_min": "2021",
+              "time_period_max": "2021",
+              "value_period": null
+            },
+            {
+              "group_key": [
+                [
+                  "reporter",
+                  "dcid:GBR"
+                ],
+                [
+                  "time_period",
+                  "2022"
+                ]
+              ],
+              "value": 15694000000.0,
+              "row_count": 1,
+              "time_period_min": "2022",
+              "time_period_max": "2022",
+              "value_period": null
+            },
+            {
+              "group_key": [
+                [
+                  "reporter",
+                  "dcid:GBR"
+                ],
+                [
+                  "time_period",
+                  "2023"
+                ]
+              ],
+              "value": 19073000000.0,
+              "row_count": 1,
+              "time_period_min": "2023",
+              "time_period_max": "2023",
+              "value_period": null
+            },
+            {
+              "group_key": [
+                [
+                  "reporter",
+                  "dcid:JPN"
+                ],
+                [
+                  "time_period",
+                  "2021"
+                ]
+              ],
+              "value": 17631000000.0,
+              "row_count": 1,
+              "time_period_min": "2021",
+              "time_period_max": "2021",
+              "value_period": null
+            },
+            {
+              "group_key": [
+                [
+                  "reporter",
+                  "dcid:JPN"
+                ],
+                [
+                  "time_period",
+                  "2022"
+                ]
+              ],
+              "value": 17463000000.0,
+              "row_count": 1,
+              "time_period_min": "2022",
+              "time_period_max": "2022",
+              "value_period": null
+            },
+            {
+              "group_key": [
+                [
+                  "reporter",
+                  "dcid:JPN"
+                ],
+                [
+                  "time_period",
+                  "2023"
+                ]
+              ],
+              "value": 19640000000.0,
+              "row_count": 1,
+              "time_period_min": "2023",
+              "time_period_max": "2023",
+              "value_period": null
+            },
+            {
+              "group_key": [
+                [
+                  "reporter",
+                  "dcid:USA"
+                ],
+                [
+                  "time_period",
+                  "2021"
+                ]
+              ],
+              "value": 47805000000.0,
+              "row_count": 1,
+              "time_period_min": "2021",
+              "time_period_max": "2021",
+              "value_period": null
+            },
+            {
+              "group_key": [
+                [
+                  "reporter",
+                  "dcid:USA"
+                ],
+                [
+                  "time_period",
+                  "2022"
+                ]
+              ],
+              "value": 55303000000.0,
+              "row_count": 1,
+              "time_period_min": "2022",
+              "time_period_max": "2022",
+              "value_period": null
+            },
+            {
+              "group_key": [
+                [
+                  "reporter",
+                  "dcid:USA"
+                ],
+                [
+                  "time_period",
+                  "2023"
+                ]
+              ],
+              "value": 63575000000.0,
+              "row_count": 1,
+              "time_period_min": "2023",
+              "time_period_max": "2023",
+              "value_period": null
+            }
+          ],
+          "group_summary_count": 15,
+          "collapsed_periods": [
+            "2021",
+            "2022",
+            "2023"
+          ],
+          "collapsed_periods_count": 3,
+          "period_label": null,
+          "entity_count": 5,
+          "period_entities": [
+            [
+              "2021",
+              5
+            ],
+            [
+              "2022",
+              5
+            ],
+            [
+              "2023",
+              5
+            ]
+          ],
+          "period_entities_count": 3,
+          "pooled_parties": [],
+          "pooled_parties_count": 0
+        },
+        "list_cap": 20,
+        "named_cap": 5,
+        "period_cap": 100
+      },
+      "rows": 15,
+      "role_keys": [
+        "reporter"
+      ],
+      "stat_var_count": 1,
+      "exclusions": [],
+      "time": {
+        "kind": "observation"
+      },
+      "execution_identity": {
+        "engine_version": "0.9.1",
+        "frame_grammar_version": "1.3.0",
+        "reduction_policy_version": "0.3.0"
+      },
+      "resolved_periods": [],
+      "derived_roots": [],
+      "stat_vars_summed": []
+    },
+    "retry_after": null
+  },
   "/api/datasets/analysis {\"latest\":false,\"tree\":{\"arguments\":{\"aggregation\":\"sum\",\"group_by\":[\"reporter\"]},\"inputs\":{\"data\":{\"content_version\":\"cv_fdf343db22646eac2d6e30d8cac9a5f9\",\"rendering\":{\"columns\":[],\"without_party_totals\":false},\"spec_id\":\"spec_fdf343db22646eac2d6e30d8cac9a5f9\"}},\"verb\":\"aggregate\"}}": {
     "status": 200,
     "body": {

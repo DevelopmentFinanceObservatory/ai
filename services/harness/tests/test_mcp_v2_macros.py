@@ -750,11 +750,6 @@ async def test_total_by_over_a_derived_frame_whose_manifest_states_none_refuses_
     assert requested == [_path(WHOLE, derived=True)]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="fixtures/runner_replies.json records no reply to an aggregate sum grouped "
-    "by reporter and time_period; record one with runner_record/record.py",
-)
 async def test_total_by_runs_through_v2_on_the_recorded_runner(
     snapshot: Any,
     running_lifespan: Callable[..., Any],
