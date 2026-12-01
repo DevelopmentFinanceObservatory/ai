@@ -4,7 +4,7 @@
 as `catalogue.DESCRIBE_SCHEMA` declares it. `describe_ref` sends a
 reference to the tool that explains it:
 
-- `op:<name>`: the operation's signature and full input schema from the S2 catalogue
+- `op:<name>`: the operation's signature and full input schema from the catalogue
   (`harness.mcp_v2.catalogue.Catalogue`), answered here.
 - `skill:<id>`, or `skill:<id>/<path>` for one file of it: data-mcp's `get_skill`.
 - `sources`: data-mcp's `sources`, the catalogue of what DFO holds; `provenance/...`:

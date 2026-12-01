@@ -2,7 +2,7 @@
 
 `build_mcp_v2` builds a public parent (`harness.public_parent`) over the very
 data-mcp, analysis-mcp and presentation-mcp objects `/mcp/` mounts, and lists only
-the tools in `V2_TOOLS`. Its `Next:` line offers a frame's moves as S2 operations,
+the tools in `V2_TOOLS`. Its `Next:` line offers a frame's moves as v2 operations,
 complete calls as ready `run_steps` steps (`harness.mcp_v2.next_projection`): after
 `get_data` through the parent's `harness.next_line.NextLine`, and after `run_steps` once
 per returned frame. Both parents draw on one `PublicLimits`, so the instance
@@ -14,7 +14,7 @@ The parent registers `run_steps` (`harness.mcp_v2.steps`), `chart`
 (`harness.mcp_v2.chart`) and `describe` (`harness.mcp_v2.describe`) itself; its
 `describe` takes the place of data-mcp's, which its mount renames out of the listing. Their child calls run in process on the
 mounted children through a `harness.mcp_v2.ops.ChildExecutor`, and `run_steps`' listing
-reads the S2 catalogue (`harness.mcp_v2.catalogue`) over the children's tools as
+reads the catalogue (`harness.mcp_v2.catalogue`) over the children's tools as
 `public_tool` lists them, once, on first use.
 
 The parent lists `search`, `get_data`, `get_skill` and `export_data` shorter than
@@ -190,7 +190,7 @@ def _hide_data_mcp_describe(parent: FastMCP) -> None:
 
 
 def _catalogue_once() -> Callable[[], Awaitable[Catalogue]]:
-    """The S2 catalogue over the mounted children's tools as `public_tool` lists them,
+    """The catalogue over the mounted children's tools as `public_tool` lists them,
     read on first use, once every child has its tools, and kept."""
     read: Catalogue | None = None
 

@@ -153,7 +153,7 @@ _RANK = {"rank_by": [PROVIDER], "aggregation": "sum", "window_start": "2023", "w
         ),
     ],
 )
-async def test_moves_are_offered_as_s2_operations(
+async def test_moves_are_offered_as_v2_operations(
     roles: Mapping[str, int],
     moves: list[tuple[str, dict[str, Any] | None]],
     line: list[Any],

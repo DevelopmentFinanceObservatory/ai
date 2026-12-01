@@ -13,7 +13,7 @@ call states `aggregation` only when the frame's move facts state a `rank` over t
 same column that runs with one (`rank_aggregation`); with no stated sum it states
 none, so a chart never sums values the facts do not say add up.
 
-The S2 layer keeps no chart state, so any instance can serve a revise. A revise reads
+The `/mcp/v2/` parent keeps no chart state, so any instance can serve a revise. A revise reads
 the stored component through `describe_component` and works from its stored intent:
 
 - A change of title, window, compare or show sends `write_component` a merge patch

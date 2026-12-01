@@ -1,6 +1,6 @@
 """Serve the `dfo` skill on `/mcp/v2/` beside the Skills API's skills.
 
-The skill is built from the S2 catalogue and the Skills API's listing
+The skill is built from the `/mcp/v2/` catalogue and the Skills API's listing
 (`generate.build_skill`) on first use and kept, as the catalogue is. The listing is the
 one `skills/list` reads (`data_mcp.skills_client.fetch_skill_list`). When the Skills API
 cannot answer it, the read is served the skill without its source-skill index and logs

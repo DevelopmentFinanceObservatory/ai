@@ -1,4 +1,4 @@
-"""Build the `dfo` skill from its prose templates and the S2 catalogue.
+"""Build the `dfo` skill from its prose templates and the `/mcp/v2/` catalogue.
 
 The templates (`template/SKILL.md.in`, `template/references/operations.md.in`) hold the
 prose. Every part that states the surface is generated from the code that serves it,

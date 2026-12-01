@@ -15,7 +15,7 @@ as the step's `frame_ref`, which moves into `args` when `args` names none.
 
 `validate_plan` checks every step before any runs and reports every problem at once,
 each with its path: ids, ops, references and frames, and each step's `args` against its
-op's schema in the S2 catalogue (`harness.mcp_v2.catalogue.Catalogue.op_schema`). A plan
+op's schema in the catalogue (`harness.mcp_v2.catalogue.Catalogue.op_schema`). A plan
 never fetches: `get_data` is no op, and a frame passed without its `content_version` is
 refused, since a bare `spec_` id would fetch inside the plan and a bare `ops_` id names
 no frame on its own. A content version is a hash only a result returns, so a pair that

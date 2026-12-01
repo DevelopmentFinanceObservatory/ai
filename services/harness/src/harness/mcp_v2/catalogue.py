@@ -1,7 +1,7 @@
-"""The S2 catalogue: every operation a `run_steps` plan can name, its schema and
+"""The `/mcp/v2/` catalogue: every operation a `run_steps` plan can name, its schema and
 signature, and the text a client reads.
 
-S2 lists seven tools: `search`, `get_data`, `run_steps`, `chart`, `describe`,
+`/mcp/v2/` lists seven tools: `search`, `get_data`, `run_steps`, `chart`, `describe`,
 `get_skill` and `export_data`. `run_steps` carries the analysis operations behind one
 step list instead of one tool each.
 
@@ -34,7 +34,7 @@ DESCRIBE = "describe"
 # returned and never mints one.
 OPS = (*VERBS, *MACROS, CHART)
 
-# The tools S2 lists besides `run_steps`, `chart` and `describe`, which mount as the
+# The tools `/mcp/v2/` lists besides `run_steps`, `chart` and `describe`, which mount as the
 # children serve them.
 PASSTHROUGH_TOOLS = ("search", "get_data", "get_skill", "export_data")
 TOOL_ORDER = ("search", "get_data", "run_steps", CHART, DESCRIBE, "get_skill", "export_data")
@@ -305,7 +305,6 @@ class TotalBy(BaseModel):
 
 
 type Recipe = Literal["trend", "ranked_bar", "headline", "table"]
-CHART_RECIPES: tuple[str, ...] = ("trend", "ranked_bar", "headline", "table")
 
 
 class ChartWindow(BaseModel):
@@ -466,7 +465,7 @@ DESCRIBE_SCHEMA: dict[str, Any] = {
 
 @dataclass(frozen=True)
 class Catalogue:
-    """The S2 operations and tools, read from the mounted children at startup.
+    """The `/mcp/v2/` operations and tools, read from the mounted children at startup.
 
     Build it with `from_public_tools` over the tools `public_tool` lists, or with
     `read_catalogue` over the combined server."""

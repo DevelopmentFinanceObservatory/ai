@@ -1,6 +1,6 @@
 """The operations a `run_steps` plan runs, and the executor each one runs through.
 
-A step names an op of the S2 catalogue (`harness.mcp_v2.catalogue.OPS`) and its
+A step names an op of the catalogue (`harness.mcp_v2.catalogue.OPS`) and its
 arguments, with every frame argument already resolved to the `{spec_id,
 content_version}` pair a result returned. An `OpHandler` runs one op. An analysis
 verb's handler sends one call to the child tool of the same name; a macro's sends

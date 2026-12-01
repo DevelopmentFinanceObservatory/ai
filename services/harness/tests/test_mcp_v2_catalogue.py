@@ -1,4 +1,4 @@
-"""The S2 catalogue (`harness.mcp_v2.catalogue`), read from the combined server's
+"""The `/mcp/v2/` catalogue (`harness.mcp_v2.catalogue`), read from the combined server's
 mounted children as `public_tool` lists them."""
 
 import copy

@@ -2881,9 +2881,10 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
         {"outcome": "ArtifactRefusalError", "uri": "dfo://artifact", **common},
     ]
     assert all(re.fullmatch(r"[0-9a-f]{32}", fields["trace_id"]) for fields in call_fields)
-    # The dfo-infra log parser (infra/stacks/telemetry/sql/parse_mcp_line.sql, `mcp_line`)
-    # reads these lines into mcp_daily. A line it does not match counts as `unparsed`.
-    # The pattern is copied from that file, with BigQuery's `r'...'` quoting removed.
+    # dfo-analytics' `dbt/models/staging/stg_mcp_calls.sql` (`mcp_line`) reads these lines
+    # into mcp_daily, and `stg_mcp_call_lines.sql` reads their fields one by one. A line
+    # `mcp_line` does not match counts as `unparsed`. The pattern is copied from
+    # stg_mcp_calls.sql, with BigQuery's `r'...'` quoting removed.
     mcp_line = re.compile(
         r'(?s)^combined mcp (?:call (tool=(?:[A-Za-z0-9_.-]+|"(?:[^"\\]|\\.)*")|resource|resource_list) outcome=(.*?) revision=\S* caller=(.*?) trace_id=\S*|(initialize) outcome=(.*?) revision=\S* caller=(.*?)) client=(None|"(?:[^"\\]|\\.)*") client_version=.*$'
     )

@@ -1,4 +1,4 @@
-"""The `dfo` skill (`harness.mcp_v2.skill`): generated from the S2 catalogue and served
+"""The `dfo` skill (`harness.mcp_v2.skill`): generated from the catalogue and served
 on `/mcp/v2/` alone."""
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ async def test_every_worked_plan_the_skill_prints_validates(
 async def test_a_plan_reading_a_bare_spec_id_would_fail_the_same_check(
     catalogue: Catalogue, bundle: SkillBundle
 ) -> None:
-    """The check above can fail: the plan the prototype printed, a bare `spec_` id in
+    """The check above can fail: the first plan the skill prints, a bare `spec_` id in
     `frame_ref`, refuses."""
     plan = _printed_plans(bundle)[0]
     plan["steps"][0]["args"]["frame_ref"] = plan["steps"][0]["args"]["frame_ref"]["spec_id"]

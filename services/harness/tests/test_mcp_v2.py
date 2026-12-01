@@ -304,7 +304,7 @@ async def test_a_search_and_a_get_data_run_through_v2(
     assert spec_id in fetched.content[0].text
     # Each answer is shaped as `/mcp/` shapes it: the digest, no structured content.
     assert (searched.structured_content, fetched.structured_content) == (None, None)
-    # `/mcp/` offers the frame's moves as analysis tools, v2 as S2 operations. Neither
+    # `/mcp/` offers the frame's moves as analysis tools, v2 as `run_steps` operations. Neither
     # parent passes the moves on.
     assert fetched_on_mcp.content[0].text.rpartition("\n\n")[2] == (
         "Next: rank, share_of, filter, write_component"
