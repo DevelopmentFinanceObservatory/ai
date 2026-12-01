@@ -34,13 +34,6 @@ from common.materialisation import (
     MaterialisationTrace,
     set_store,
 )
-from common.place_type import (
-    PARTY_ROLES,
-    class_column,
-    kind_column,
-    type_column,
-    whole_column,
-)
 from common.row_budget import RowBudget
 from compiler.evidence import EvidenceIssueCode, check_evidence, evidence_from_source
 from compiler.sources import source_from_spec_block
@@ -49,6 +42,13 @@ from data_mcp.catalogue_counts import COUNTS_UNAVAILABLE
 from data_mcp.frame_materialisation import KIND_COLUMNS, frame_ref_for
 from data_mcp.search_tool import MAX_PARTS, MAX_RAW_QUERY_CHARS, SearchContext
 from data_mcp.tool_errors import ToolErrorCode
+from dfo_analysis_engine.place_type import (
+    PARTY_ROLES,
+    class_column,
+    kind_column,
+    type_column,
+    whole_column,
+)
 from dfo_frame_grammar import Frame, FrameError
 from harness import chart_binding, derived_frames, orchestrator_tools, planner_adapter
 from harness.chart_binding import (

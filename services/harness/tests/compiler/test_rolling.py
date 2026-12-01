@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from analysis_mcp.op_spec import FilterOpSpec, GrowthOpSpec, RankOpSpec, with_anchor_key
 from analysis_mcp.server import mcp as analysis_mcp
+from compiler import rolling as compiler_rolling
 from compiler.capabilities import CAPABILITIES, schema_drift
 from compiler.compile import CompileIssueCode, CompileResult, compile_plan
 from compiler.frame_columns import (
@@ -29,15 +30,20 @@ from compiler.rolling import (
     AnchorGroup,
     PopulationsDifferError,
     RollingBound,
+    Root,
     anchor_groups,
     is_rolling,
     resolved_arguments,
     rolling_bounds,
+    step_populations,
 )
 from compiler.shapes import shapes_for
 from compiler.sources import member_digest, source_from_spec_block
 from compiler.surface import McpSurface, ToolSchema
 from data_mcp.server import mcp as data_mcp
+from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.refusal import Refusal as EngineRefusal
+from dfo_analysis_engine.rolling import anchor_populations
 from planner.operations import (
     AggregateOperation,
     CompareOperation,
@@ -87,6 +93,8 @@ from planner.records import (
 )
 from planner.shapes import FIXED, EndDrift, PeriodDrift, StartDrift
 from planner.workflow import (
+    ArtifactKind,
+    Binding,
     OpenAxis,
     OpenEntityAxis,
     ResolvedEntity,
@@ -1028,6 +1036,36 @@ def test_chains_that_keep_no_series_of_a_retrieval_leave_no_population(
     assert result.issues[0].requirement_id == "annual_debt_service"
 
 
+def test_a_walk_the_engine_refuses_leaves_no_population(
+    build: Compile,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    wide_source: SourceFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A refusal of the engine's walk is reported on the plan's first rolling step, as
+    a fault of the compiler, which no revision of the plan repairs, and compiles no workflow."""
+
+    def refuse(*args: Any, **kwargs: Any) -> Any:
+        del args, kwargs
+        raise AnalysisRefused(EngineRefusal.op_spec_invalid(detail="a predicate is no object"))
+
+    monkeypatch.setattr(compiler_rolling, "anchor_populations", refuse)
+    newest_req, newest = _newest_year_pair()
+
+    result = build(
+        [requirement(period_end_open=True), newest_req],
+        [_retrieve(), newest],
+        terminal=["newest"],
+        decisions=[decision()],
+        discovered={"annual_debt_service": wide_source()},
+    )
+
+    assert _codes(result) == [CompileIssueCode.ROLLING_STEPS_REFUSED]
+    assert result.issues[0].operation_id == "newest"
+    assert result.workflow is None
+
+
 def test_rolling_steps_carrying_different_populations_are_a_fault(
     build: Compile, decision: DecisionFactory, requirement: RequirementFactory
 ) -> None:
@@ -1308,3 +1346,71 @@ def test_a_respelled_population_is_put_back_in_canonical_order() -> None:
     }
     assert isinstance(bound, dict) and isinstance(bindings := bound["bindings"], dict)
     assert list(bindings) == ["financingProvider", "financingRecipient"]
+
+
+_AID = "spec_" + "a" * 32
+_GNI = "spec_" + "b" * 32
+_REPORTER_COLUMNS = frozenset({"stat_var", "reporter", "time_period", "value", "unit"})
+_FRAME = Binding(from_step="placeholder", output=ArtifactKind.FRAME_REF)
+
+
+def test_a_narrowing_above_a_compare_holds_on_the_side_its_output_takes_its_columns_from() -> None:
+    """A filter above a `compare` narrows the compare's output, whose columns are its
+    right side's (`dfo_analysis_engine.engine.paired.DATA_SIDE`). The other side keeps
+    only what crosses the compare's keys, and an unkeyed compare passes nothing. The
+    compiler's populations are those of the tree a stored recipe states for the steps."""
+    predicate = {"kind": "category_match", "column": "reporter", "values": ["dcid:USA"]}
+    rolling = {"window_end": {"anchor": "latest", "offset": 0, "rule": "half1"}}
+    written: dict[str, tuple[dict[str, Any], dict[str, Binding]]] = {
+        "aid": ({}, {}),
+        "gni": ({}, {}),
+        "compared": (
+            {},
+            {
+                "frame_ref": _FRAME.model_copy(update={"from_step": "aid"}),
+                "right_frame_ref": _FRAME.model_copy(update={"from_step": "gni"}),
+            },
+        ),
+        "kept": (
+            {"predicates": [predicate]},
+            {"frame_ref": _FRAME.model_copy(update={"from_step": "compared"})},
+        ),
+        "grown": (
+            {"rolling": rolling},
+            {"frame_ref": _FRAME.model_copy(update={"from_step": "kept"})},
+        ),
+    }
+    roots = {
+        "aid": Root(spec_id=_AID, columns=_REPORTER_COLUMNS, named={}),
+        "gni": Root(spec_id=_GNI, columns=_REPORTER_COLUMNS, named={}),
+    }
+    verbs = {"compared": "compare", "kept": "filter", "grown": "growth"}
+    frame_slots = {
+        "compared": ["frame_ref", "right_frame_ref"],
+        "kept": ["frame_ref"],
+        "grown": ["frame_ref"],
+    }
+
+    compiled = step_populations(
+        written, terminal=["grown"], roots=roots, verbs=verbs, frame_slots=frame_slots
+    )
+
+    def stored(step_id: str) -> dict[str, Any]:
+        if step_id in roots:
+            return {"root": list(roots).index(step_id)}
+        arguments, bindings = written[step_id]
+        return {
+            "op_spec": {"verb": verbs[step_id], "parameters": arguments},
+            "inputs": {slot: stored(binding.from_step) for slot, binding in bindings.items()},
+        }
+
+    recipe = anchor_populations(
+        stored("grown"),
+        [{"dataset": {"spec_id": _AID}}, {"dataset": {"spec_id": _GNI}}],
+        root_columns=[_REPORTER_COLUMNS, _REPORTER_COLUMNS],
+    )
+    assert compiled == {"grown": recipe}
+    assert recipe == [
+        {"spec_id": _AID, "bindings": {}},
+        {"spec_id": _GNI, "bindings": {"reporter": ["dcid:USA"]}},
+    ]

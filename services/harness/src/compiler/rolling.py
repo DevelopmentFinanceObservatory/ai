@@ -29,7 +29,7 @@ literals rewritten from the period, and the key. `rolling_bounds` lists those
 literals.
 
 `step_populations` builds each group's population from the arguments the
-compiler wrote (`common.rolling.anchor_populations`): one entry for each chain
+compiler wrote (`dfo_analysis_engine.rolling.anchor_populations`): one entry for each chain
 from a terminal step down to a retrieval that passes through a rolling step,
 narrowed by the filters and entity bindings on the way and by the entities the
 retrieval's requirement names. Every rolling step of one group carries the same
@@ -45,7 +45,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from common.rolling import anchor_populations, canonical_populations
+from dfo_analysis_engine.rolling import anchor_populations, canonical_populations
 from dfo_frame_grammar import ANCHOR_RULE, shift_period
 from planner.plan import anchored_over, reached, rolling_groups
 from planner.records import RelativePeriod, RollingWindow
@@ -59,6 +59,7 @@ from compiler.frame_columns import FRAME_PARAMETER, ROLLING_PARAMETER, rolling_p
 ANCHOR_KEY_PARAMETER = "anchor_key"
 _WINDOW_BOUNDS = ("window_start", "window_end")
 _PREDICATES = "predicates"
+_FILTER = "filter"
 
 
 class PopulationsDifferError(RuntimeError):
@@ -168,6 +169,7 @@ def step_populations(
     *,
     terminal: Sequence[str],
     roots: Mapping[str, Root],
+    verbs: Mapping[str, str],
     frame_slots: Mapping[str, Collection[str]],
 ) -> dict[str, list[dict[str, Any]]]:
     """The population of each rolling step, from the arguments written for the
@@ -178,15 +180,21 @@ def step_populations(
             rolling step's arguments hold `rolling`, with no population yet.
         terminal: The workflow's terminal steps. Every step feeds one.
         roots: Each retrieval step, by step id.
+        verbs: Each other step's verb, its tool's name. A two-sided verb's
+            output takes its columns from one side (`right_frame_ref` for a
+            `compare`), and the populations read that side by its verb, as
+            they read a stored recipe's tree.
         frame_slots: Each other step's frame parameters, bound or not. A
             two-sided verb reads `frame_ref` on both sides when its second
             frame parameter is left out.
 
     Raises:
-        common.rolling.PopulationEmptyError: The bindings on one chain keep no
+        dfo_analysis_engine.rolling.PopulationEmptyError: The bindings on one chain keep no
             series of a retrieval.
-        common.rolling.PopulationLevelColumnMissingError: A place-level filter
+        dfo_analysis_engine.rolling.PopulationLevelColumnMissingError: A place-level filter
             reads a retrieval that carries no place types.
+        dfo_analysis_engine.refusal.AnalysisRefused: `op_spec_invalid`, for a predicate
+            in `written` that is no object.
     """
     index = {step_id: position for position, step_id in enumerate(roots)}
 
@@ -194,7 +202,10 @@ def step_populations(
         if step_id not in index:
             arguments, bindings = written[step_id]
             return {
-                "op_spec": {"parameters": {**dict.fromkeys(frame_slots[step_id]), **arguments}},
+                "op_spec": {
+                    "verb": verbs[step_id],
+                    "parameters": {**dict.fromkeys(frame_slots[step_id]), **arguments},
+                },
                 "inputs": {
                     parameter: node(binding.from_step) for parameter, binding in bindings.items()
                 },
@@ -211,7 +222,7 @@ def step_populations(
             for column, refs in named.items()
         ]
         return {
-            "op_spec": {"parameters": {_PREDICATES: predicates}},
+            "op_spec": {"verb": _FILTER, "parameters": {_PREDICATES: predicates}},
             "inputs": {FRAME_PARAMETER: root},
         }
 

@@ -46,8 +46,8 @@ from enum import Enum, auto
 from functools import partial
 from typing import Any
 
-from common.place_type import enrichment_columns
-from common.rolling import canonical_populations
+from dfo_analysis_engine.place_type import enrichment_columns
+from dfo_analysis_engine.rolling import canonical_populations
 from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, normalize_role_keys
 from planner.workflow import ToolId
 from pydantic import JsonValue
@@ -63,7 +63,7 @@ FRAME_PARAMETER = "frame_ref"
 ROLLING_PARAMETER = "rolling"
 _POPULATION = "population"
 # The member of a pairing population holding the populations of its two sides
-# (`common.rolling`).
+# (`dfo_analysis_engine.rolling`).
 _PAIR = "pair"
 # The members of one population that are keyed by column name.
 _POPULATION_COLUMN_MEMBERS = ("bindings", "levels")
@@ -340,7 +340,7 @@ def bound_populations(
     against those frames, whichever frame the step carrying it is bound to.
     A pairing's sides are bound the same way, and each of its keys against
     the frames that key is read from (`_key_frames`). The result is in the
-    canonical spelling and order (`common.rolling.canonical_populations`),
+    canonical spelling and order (`dfo_analysis_engine.rolling.canonical_populations`),
     which depend on the column names.
 
     Args:
@@ -461,7 +461,7 @@ def bound_role_keys(
     Every other verb's output role columns are the ones its arguments name,
     which the compiler predicted as `expected` in its own spelling; each is
     spelled the way `frame` spells it. A verb keeps each of those roles'
-    enrichment columns (`common.place_type.enrichment_columns`: its type, and a
+    enrichment columns (`dfo_analysis_engine.place_type.enrichment_columns`: its type, and a
     party's kind, class and whole columns) that its input carries
     (`dfo_analysis_engine.engine.common.frame_keeping_role_types`), so the keys
     take them too when `input_role_keys` holds them. With neither known,

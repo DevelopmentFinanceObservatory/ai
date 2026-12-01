@@ -54,7 +54,6 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal, NamedTuple, Protocol, get_args, overload
 
 import rfc8785
-from common.hashed_fields import HASHED_WHEN_SET, revision_content
 from compiler.sources import (
     named_by_part,
     open_side_column,
@@ -64,6 +63,7 @@ from compiler.sources import (
 from data_mcp.definition_store import IdentityMismatch
 from data_mcp.definition_writes import IdentityUnusable, caller_definition, windowed_identity
 from data_mcp.scope import ChoiceProvenance, ScopeAxis
+from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET, revision_content
 from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, WholeAxis
 from pydantic import Field, ValidationError, field_validator, model_validator
 
@@ -5661,7 +5661,7 @@ def plan_revision(plan: Plan) -> str:
     translation, workflow, version -- and leaves out `status`,
     `approved_revision` and `approved_at`, so approving a revision does not
     change the value that was approved. A `HASHED_WHEN_SET` field enters once it holds
-    something other than its default (`common.hashed_fields.revision_content`), so
+    something other than its default (`dfo_analysis_engine.hashed_fields.revision_content`), so
     a plan saved without the field keeps its revision. Canonical JSON
     (RFC 8785) under SHA-256, the same discipline the data services use for
     their own identities.

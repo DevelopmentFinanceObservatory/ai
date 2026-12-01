@@ -64,10 +64,6 @@ from common.breakdown_labels import CellLabels, label_cells
 from common.held_note import held_lines
 from common.materialisation import PERMANENT_STORE_ERRORS, FrameExpired, FrameRef
 from common.materialisation import get_store as get_frame_store
-from common.place_type import (
-    TYPED_ROLES,
-    enrichment_role,
-)
 from common.row_budget import RowBudgetExhausted, row_budget
 from compiler.sources import (
     default_reading,
@@ -78,6 +74,7 @@ from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.get_data_tool import Breakdown, GetDataScope
 from data_mcp.search_tool import MAX_RAW_QUERY_CHARS, SearchContext, SearchPart
 from data_mcp.tool_errors import ToolErrorCode
+from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role
 from dfo_frame_grammar import FrameError
 from dfo_frame_grammar.grammar import TimeGrain
 from dfo_frame_grammar.rolling import RollingError

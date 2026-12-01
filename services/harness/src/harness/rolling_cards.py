@@ -26,7 +26,7 @@ A create (an intent with a `frame_ref` and no `component_id`):
 3. A selection that keeps nothing leaves the write as it is: the card draws the
    frame its recipe describes, whose latest period was taken over the roots the
    recipe names, its stored `anchor_roots` included, and a refresh takes it over
-   them again. Otherwise `common.rolling.anchor_populations` builds the card's
+   them again. Otherwise `dfo_analysis_engine.rolling.anchor_populations` builds the card's
    populations from the recipe's tree, that selection, and the column names of
    each root frame the tree reads. A card whose populations cannot be built is
    refused `rolling_replay_refused`.
@@ -107,22 +107,19 @@ from common.materialisation import (
     get_store,
 )
 from common.recipe import recipe_migration
-from common.rolling import (
-    PairingKeysUnstatedError,
-    PopulationEmptyError,
-    PopulationLevelColumnMissingError,
+from common.rolling import read_roots
+from common.row_budget import RowBudgetExhausted, row_budget
+from compiler.surface import ToolSurfaceUnavailableError
+from dfo_analysis_engine.rolling import (
     anchor_populations,
     canonical_populations,
     flat_populations,
-    read_roots,
 )
-from common.row_budget import RowBudgetExhausted, row_budget
-from compiler.surface import ToolSurfaceUnavailableError
 from pydantic import ValidationError
 
 from harness.conversation import shared_work_context
 from harness.derived_frames import derived_recipe
-from harness.recipe_replay import Pending, Refused, Replayed
+from harness.recipe_replay import Pending, Refused, Replayed, refusing_walk
 from harness.tool_contracts import HarnessCode, harness_refusal
 
 __all__ = [
@@ -413,11 +410,34 @@ class _Withheld:
         return CardWithheld(self.refusal, held_for_s=self.held_for_s)
 
 
+def _walk_withheld(exc: Exception, fault: bool) -> CardWithheld:
+    """`rolling_replay_refused` for an engine walk of a stored recipe that raised
+    `exc` (`harness.recipe_replay.refusing_walk`)."""
+    return _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc, engine_fault=fault)
+
+
 def _withheld(
-    code: HarnessCode, message: str, cause: object, *, held_for_s: float = WITHHELD_FOR_S
+    code: HarnessCode,
+    message: str,
+    cause: object,
+    *,
+    held_for_s: float = WITHHELD_FOR_S,
+    engine_fault: bool = False,
 ) -> CardWithheld:
-    """The refusal `code` with `message`, the cause logged beside it."""
-    logger.warning("a card on a rolling frame was withheld as %s: %s", code, cause)
+    """The refusal `code` with `message`, the cause logged beside it. `engine_fault`
+    marks an exception out of the engine's walk other than its typed refusals, which
+    a stored tree the engine cannot read or an engine fault can both raise, and logs
+    it at error."""
+    if engine_fault:
+        logger.error(
+            "a card on a rolling frame was withheld as %s: the engine's walk raised "
+            "%r, an engine fault or unreadable stored tree",
+            code,
+            cause,
+            exc_info=cause if isinstance(cause, BaseException) else None,
+        )
+    else:
+        logger.warning("a card on a rolling frame was withheld as %s: %s", code, cause)
     return CardWithheld(harness_refusal(code=code, message=message), held_for_s=held_for_s)
 
 
@@ -567,7 +587,8 @@ class RollingCards:
                 frame's recipe that may succeed if tried again (`DerivedUnread` with
                 `retryable`), so whether the frame rolls is not known, and
                 `rolling_replay_refused` for a recipe whose tree rolls and that
-                carries no anchor, which dfo-apis' runner never stores.
+                carries no anchor, which dfo-apis' runner never stores, or whose
+                tree the engine cannot read.
         """
         if not str(ref.get("spec_id", "")).startswith(_DERIVED_PREFIX):
             return None
@@ -593,22 +614,25 @@ class RollingCards:
             # Not kept, because dfo-apis may hold the missing part on a later read.
             _log_no_recipe(frame, exc)
             return None
-        # A tree with no rolling op-spec carries no population.
-        populations = _rolling_populations(recipe["tree"])
         found: RollingFrame | _Withheld | None = None
-        if populations and recipe["anchor"] is None:
-            refused = _withheld(
-                HarnessCode.ROLLING_REPLAY_REFUSED,
-                _REFUSED_MESSAGE,
-                f"the rolling recipe of {frame.spec_id} at {frame.content_version} has no anchor",
-            )
-            found = _Withheld(refusal=refused.refusal, held_for_s=refused.held_for_s)
-        elif populations:
-            found = RollingFrame(
-                ref=frame,
-                recipe=recipe,
-                populations=populations,
-            )
+        try:
+            with refusing_walk(_walk_withheld):
+                # A tree with no rolling op-spec carries no population.
+                populations = _rolling_populations(recipe["tree"])
+        except CardWithheld as withheld:
+            # Kept like any refusal of the frame, for a migrated recipe (`_settled`).
+            found = _Withheld(refusal=withheld.refusal, held_for_s=withheld.held_for_s)
+        else:
+            if populations and recipe["anchor"] is None:
+                refused = _withheld(
+                    HarnessCode.ROLLING_REPLAY_REFUSED,
+                    _REFUSED_MESSAGE,
+                    f"the rolling recipe of {frame.spec_id} at {frame.content_version} "
+                    "has no anchor",
+                )
+                found = _Withheld(refusal=refused.refusal, held_for_s=refused.held_for_s)
+            elif populations:
+                found = RollingFrame(ref=frame, recipe=recipe, populations=populations)
         if _settled(recipe):
             self._frames[key] = found
             while len(self._frames) > MAX_FRAMES_KEPT:
@@ -803,19 +827,14 @@ class RollingCards:
     async def _populations(
         self, frame: RollingFrame, *, selection: Mapping[str, list[str]]
     ) -> list[dict[str, Any]]:
-        try:
+        root_columns = await self._columns(frame)
+        with refusing_walk(_walk_withheld):
             return anchor_populations(
                 frame.recipe["tree"],
                 frame.recipe["roots"],
-                root_columns=await self._columns(frame),
+                root_columns=root_columns,
                 selection=selection,
             )
-        except (
-            PopulationEmptyError,
-            PopulationLevelColumnMissingError,
-            PairingKeysUnstatedError,
-        ) as exc:
-            raise _withheld(HarnessCode.ROLLING_REPLAY_REFUSED, _REFUSED_MESSAGE, exc) from exc
 
     async def _columns(self, frame: RollingFrame) -> list[frozenset[str]]:
         """The column names of each root frame of `frame`'s recipe, indexed by root

@@ -31,9 +31,10 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import Any, Literal, NamedTuple
 
-from common.place_type import type_column
-from common.rolling import PopulationEmptyError, PopulationLevelColumnMissingError
-from common.unit_refs import PERCENT_UNIT
+from dfo_analysis_engine.place_type import type_column
+from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.rolling import PopulationEmptyError, PopulationLevelColumnMissingError
+from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, normalize_role_keys
 from harness.surface import studio_surface
 from planner.operations import (
@@ -243,6 +244,8 @@ class CompileIssueCode(StrEnum):
     CAPABILITY_SCHEMA_DRIFT = "capability_schema_drift"
     CAPABILITY_UNPINNED = "capability_unpinned"
     ARTIFACT_MISMATCH = "artifact_mismatch"
+    # The engine refused rolling steps the compiler wrote itself (`_Build._populations`).
+    ROLLING_STEPS_REFUSED = "rolling_steps_refused"
     BAD_ARGS = "bad_args"
 
 
@@ -2579,9 +2582,11 @@ class _Build:
         The steps that stand on one newest period carry one population: one
         entry for each chain from a terminal step, through one of them, down
         to a retrieval (`compiler.rolling.step_populations`). `None` when a
-        step has no arguments, which an issue already explains, or when the
-        chains keep no series of a retrieval, reported as
-        `ROLLING_POPULATION_UNUSABLE`.
+        step has no arguments, which an issue already explains, or, reported as
+        `ROLLING_POPULATION_UNUSABLE`, when the chains keep no series of a
+        retrieval. An engine refusal to walk the steps (`AnalysisRefused`) is the
+        compiler's own fault, reported as `ROLLING_STEPS_REFUSED` on the plan's first
+        rolling step.
         """
         if set(written) != set(self.order):
             return None
@@ -2599,12 +2604,14 @@ class _Build:
             for op_id in self.order
             if op_id not in roots
         }
+        verbs = {op_id: self.tools[op_id][0].tool.name for op_id in frame_slots}
         terminal = set(self.translation.terminal)
         try:
             return step_populations(
                 written,
                 terminal=[op_id for op_id in self.order if op_id in terminal],
                 roots=roots,
+                verbs=verbs,
                 frame_slots=frame_slots,
             )
         except (PopulationEmptyError, PopulationLevelColumnMissingError) as exc:
@@ -2618,6 +2625,24 @@ class _Build:
                 f"a period of this plan follows the newest data, and {exc}",
                 operation_id=retrieve.id,
                 requirement_id=retrieve.requirement_id,
+            )
+            return None
+        except AnalysisRefused as exc:
+            # The compiler writes every argument the walk reads, so a refusal is its own
+            # fault, and no revision of the plan repairs it. It names no retrieval, so the
+            # issue names the first rolling step.
+            logger.error("the engine refused the compiled rolling steps: %s", exc)
+            rolling = next(
+                self.operations[op_id]
+                for op_id in self.order
+                if ROLLING_PARAMETER in written[op_id][0]
+            )
+            self._issue(
+                CompileIssueCode.ROLLING_STEPS_REFUSED,
+                "a period of this plan follows the newest data, and the compiler wrote "
+                "steps whose population it cannot state",
+                operation_id=rolling.id,
+                requirement_id=rolling.requirement_id,
             )
             return None
 

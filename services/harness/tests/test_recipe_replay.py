@@ -13,9 +13,10 @@ runner stored from it. The mounted services and data-mcp's real mint are in
 from __future__ import annotations
 
 import copy
+import logging
 import subprocess
 import sys
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from types import SimpleNamespace
 from typing import Any
 
@@ -598,6 +599,31 @@ async def test_a_dataset_joined_beside_a_rolling_step_is_not_read_for_its_period
     assert scene.tools.names == ["resolve_anchor", "filter", "join"]
 
 
+async def test_a_rolling_side_its_op_spec_leaves_out_is_read_for_its_period(
+    scene: Scene,
+) -> None:
+    """dfo-apis' runner stores an op-spec without its frame slots, which its node's
+    `inputs` fill. The rolling filter on the join's right side is walked all the
+    same, so the period is taken over the dataset it reads."""
+    scene.dataset.others[_BESIDE] = Frame.build(
+        role_keys=["reporter"], rows=reporter_rows(FIRST_VALUES, stat_var="dcid:Population")
+    )
+    kept = await scene.since(await scene.root(), spec_ids=[SPEC])
+    beside = await scene.root(spec_id=_BESIDE)
+    _, recipe = await scene.stored(await scene.joined(beside, kept))
+    stored = copy.deepcopy(recipe)
+    parameters = stored["tree"]["op_spec"]["parameters"]
+    del parameters["right_frame_ref"]
+    assert "frame_ref" not in parameters
+    assert "right_frame_ref" in stored["tree"]["inputs"]
+    scene.dataset.move(SECOND_VALUES)
+
+    replayed = await scene.replay(stored)
+
+    assert isinstance(replayed, Replayed), replayed
+    assert [root["spec_id"] for root in scene.tools.arguments("resolve_anchor")["roots"]] == [SPEC]
+
+
 async def test_the_anchor_roots_a_recipe_names_are_the_roots_its_period_is_read_over(
     scene: Scene,
 ) -> None:
@@ -613,6 +639,106 @@ async def test_the_anchor_roots_a_recipe_names_are_the_roots_its_period_is_read_
 
     read = [root["spec_id"] for root in scene.tools.arguments("resolve_anchor")["roots"]]
     assert sorted(read) == sorted([SPEC, _BESIDE])
+
+
+def _drop_anchor_roots(node: dict[str, Any]) -> None:
+    """The runner names the period's roots on a tree it stores, so the engine's walk
+    would never read the malformed op-spec."""
+    node.pop("anchor_roots", None)
+    for child in node.get("inputs", {}).values():
+        _drop_anchor_roots(child)
+
+
+def _predicate_no_object(tree: dict[str, Any]) -> None:
+    tree["inputs"]["frame_ref"]["op_spec"]["parameters"]["predicates"] = ["2021"]
+
+
+def _rolling_offset_missing(tree: dict[str, Any]) -> None:
+    for predicate in tree["inputs"]["frame_ref"]["op_spec"]["parameters"]["predicates"]:
+        predicate["rolling"].pop("offset")
+
+
+def _rolling_offset_a_string(tree: dict[str, Any]) -> None:
+    for predicate in tree["inputs"]["frame_ref"]["op_spec"]["parameters"]["predicates"]:
+        predicate["rolling"]["offset"] = "-1"
+
+
+def _category_match_without_column(tree: dict[str, Any]) -> None:
+    tree["inputs"]["frame_ref"]["op_spec"]["parameters"]["predicates"] = [
+        {"kind": "category_match", "values": ["x"]}
+    ]
+
+
+def _entity_binding_no_mapping(tree: dict[str, Any]) -> None:
+    tree["op_spec"]["parameters"]["left_entity"] = "reporter"
+
+
+def _on_under_a_verb_without_sides(tree: dict[str, Any]) -> None:
+    tree["op_spec"]["verb"] = "join"
+    tree["op_spec"]["parameters"]["on"] = {"reporter": "reporter"}
+
+
+def _on_a_string(tree: dict[str, Any]) -> None:
+    tree["op_spec"]["verb"] = "sum_of"
+    tree["op_spec"]["parameters"]["on"] = "reporter"
+
+
+@pytest.mark.parametrize(
+    ("break_tree", "anchored", "fault"),
+    [
+        (_predicate_no_object, False, False),
+        (_predicate_no_object, True, False),
+        (_rolling_offset_missing, False, False),
+        (_rolling_offset_missing, True, False),
+        (_rolling_offset_a_string, False, False),
+        (_rolling_offset_a_string, True, False),
+        (_category_match_without_column, False, True),
+        (_entity_binding_no_mapping, False, True),
+        (_on_under_a_verb_without_sides, False, True),
+        (_on_a_string, False, True),
+    ],
+    ids=[
+        "predicate-walked",
+        "predicate-anchor-roots",
+        "offset-missing-walked",
+        "offset-missing",
+        "offset-string-walked",
+        "offset-string",
+        "no-column",
+        "entity-no-mapping",
+        "on-join",
+        "sum-of-on-a-string",
+    ],
+)
+async def test_a_stored_tree_the_engine_cannot_walk_is_refused_at_the_anchor(
+    scene: Scene,
+    caplog: pytest.LogCaptureFixture,
+    break_tree: Callable[[dict[str, Any]], None],
+    anchored: bool,
+    fault: bool,
+) -> None:
+    """A predicate that is no object or a rolling reference without an integer offset
+    is refused whichever way the period's roots are found; any other exception the
+    engine's walk of the tree (`dfo_analysis_engine.rolling.rolling_roots`) raises
+    is refused too, logged at error as an engine fault or unreadable stored tree.
+    `op_spec_invalid` comes before any tool is called."""
+    _, recipe = await scene.rolling_beside_fixed()
+    broken = copy.deepcopy(recipe)
+    break_tree(broken["tree"])
+    _drop_anchor_roots(broken["tree"])
+    if anchored:
+        broken["tree"]["anchor_roots"] = [
+            {"frame": root["frame"], "root": index} for index, root in enumerate(recipe["roots"])
+        ]
+
+    with caplog.at_level(logging.ERROR, logger="harness.recipe_replay"):
+        refused = await scene.replay(broken)
+
+    assert isinstance(refused, Refused), refused
+    assert (refused.code, refused.stage) == ("op_spec_invalid", "anchor")
+    assert scene.tools.calls == []
+    errors = [r for r in caplog.records if r.name == "harness.recipe_replay"]
+    assert [r.exc_info is not None for r in errors] == ([True] if fault else [])
 
 
 @pytest.mark.parametrize(

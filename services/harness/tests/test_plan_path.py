@@ -18,12 +18,12 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp.digest import render_rank_digest
-from analysis_mcp.execution_identity import ExecutionIdentity
 from analysis_mcp.summary import EntityRank, RankFacts
 from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
 from compiler.surface import ToolCallResult
 from data_mcp.tool_errors import ToolErrorCode as DataCode
 from data_mcp.tool_errors import ToolRefusal as DataRefusal
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from executor import classify as classify_module
 from executor.ledger import (
     Attempt,

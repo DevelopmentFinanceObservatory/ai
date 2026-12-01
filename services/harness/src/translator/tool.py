@@ -360,6 +360,7 @@ def issue_resolution(code: CompileIssueCode) -> IssueResolution:
             | CompileIssueCode.CAPABILITY_SCHEMA_DRIFT
             | CompileIssueCode.CAPABILITY_UNPINNED
             | CompileIssueCode.ARTIFACT_MISMATCH
+            | CompileIssueCode.ROLLING_STEPS_REFUSED
         ):
             return IssueResolution.INTERNAL
         case _:

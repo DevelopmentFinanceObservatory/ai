@@ -22,16 +22,16 @@ distinct `ExecutionIdentity.canonical_string()` in the tree, sorted. A live refr
 computes the key before it replays: the hash from the stored recipe, the roots'
 current identities, and the identity of the runner's engine
 (`harness.live_refresh`). apis computes the same key for the replays its runner
-stores (`dfo_analysis_engine.recipe.replay_key`).
+stores (`dfo_analysis_engine.recipe.replay_key`, which this module re-exports with
+`root_identity`).
 """
 
 from __future__ import annotations
 
-import hashlib
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any, Literal
 
-import rfc8785
+from dfo_analysis_engine.recipe import replay_key, root_identity
 
 __all__ = [
     "RECIPE_SCHEMA_VERSION",
@@ -43,30 +43,6 @@ __all__ = [
 
 RECIPE_SCHEMA_VERSION = 2
 RECIPE_UNMIGRATED_SCHEMA_VERSION = 1
-
-REPLAY_KEY_IDENTITY_VERSION = "rpk1"
-REPLAY_KEY_PREFIX = "rpk_"
-
-_DIGEST_HEX_LENGTH = 32
-
-
-def _digest(preimage: Mapping[str, Any], *, prefix: str) -> str:
-    return f"{prefix}{hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()[:_DIGEST_HEX_LENGTH]}"
-
-
-def root_identity(dataset: Mapping[str, str], *, enrichment_stamp: str | None) -> dict[str, str]:
-    """A root's identity: the apis `{spec_id, content_version}` its frame was
-    minted from, and the enrichment stamp the frame was named under
-    (`MintRecord.enrichment_stamp`) when it has one. apis keeps a version's
-    `content_version` across a change of party kinds, so the stamp tells apart the
-    frames of one version read before and after such a change. A frame's name also
-    holds the digest of the file it was read from (`common.materialisation.frame_ref_for`),
-    which this identity does not, so two files apis rendered for one version under one
-    stamp share an identity. Without a stamp the identity is the pair alone."""
-    identity = {"spec_id": dataset["spec_id"], "content_version": dataset["content_version"]}
-    if enrichment_stamp is not None:
-        identity["enrichment_stamp"] = enrichment_stamp
-    return identity
 
 
 def recipe_migration(
@@ -86,32 +62,3 @@ def recipe_migration(
     if version != RECIPE_UNMIGRATED_SCHEMA_VERSION:
         return "invalid"
     return "frozen" if "frozen" in recipe else "unmigrated"
-
-
-def replay_key(
-    *,
-    normal_form_hash: str,
-    root_datasets: Sequence[Mapping[str, str]],
-    execution_identities: Iterable[str],
-) -> str:
-    """`rpk_` and 32 hex digits naming one replay of a recipe.
-
-    Args:
-        normal_form_hash: The recipe's `normal_form_hash`.
-        root_datasets: Each root's identity (`root_identity`), in the recipe's
-            `roots` order. A bare `{spec_id, content_version}` is a root with no stamp.
-        execution_identities: The `ExecutionIdentity.canonical_string()` of every
-            frame in the tree. Order and repeats do not matter.
-    """
-    return _digest(
-        {
-            "identity_version": REPLAY_KEY_IDENTITY_VERSION,
-            "normal_form_hash": normal_form_hash,
-            "roots": [
-                root_identity(root, enrichment_stamp=root.get("enrichment_stamp"))
-                for root in root_datasets
-            ],
-            "execution_identities": sorted(set(execution_identities)),
-        },
-        prefix=REPLAY_KEY_PREFIX,
-    )

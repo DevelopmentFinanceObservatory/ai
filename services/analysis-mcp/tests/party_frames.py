@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from common.place_type import class_column, kind_column, whole_column
+from dfo_analysis_engine.place_type import class_column, kind_column, whole_column
 from dfo_frame_grammar import Frame
 
 ODA = "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"

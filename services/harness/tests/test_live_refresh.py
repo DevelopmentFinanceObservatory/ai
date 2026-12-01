@@ -13,7 +13,6 @@ from typing import Any
 
 import httpx2
 import pytest
-from analysis_mcp.execution_identity import ExecutionIdentity
 from common.apis_auth import ApisAuthError, IdTokenProvider
 from common.live_apis import LiveApisClient
 from common.materialisation import FrameRef, MintRecord
@@ -25,6 +24,7 @@ from data_mcp.definition_store import (
 )
 from data_mcp.definition_store import set_store as set_definition_store
 from data_mcp.frame_materialisation import KIND_COLUMNS, frame_ref_for
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from harness import server as server_module

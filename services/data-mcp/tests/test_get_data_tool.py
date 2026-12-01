@@ -31,7 +31,6 @@ from common.materialisation import (
     record_bare_read,
 )
 from common.materialisation import set_store as set_frame_store
-from common.place_type import PARTY_KINDS
 from data_mcp import client_holder, get_data_tool, mint_admission
 from data_mcp.client import UpstreamClient
 from data_mcp.deadline import EXTERNAL_CALL_BUDGET, CallBudget, use_call_budget
@@ -72,6 +71,7 @@ from data_mcp.stat_var_list import (
     STAT_VARS_OMITTED_KEY,
     with_stat_var_list,
 )
+from dfo_analysis_engine.place_type import PARTY_KINDS
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
 from fastmcp import Client
 from fastmcp.client.client import CallToolResult

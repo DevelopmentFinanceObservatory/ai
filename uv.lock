@@ -185,6 +185,7 @@ version = "0.1.0"
 source = { editable = "services/analysis-mcp" }
 dependencies = [
     { name = "common" },
+    { name = "dfo-analysis-engine" },
     { name = "dfo-spec-kit" },
     { name = "dfo-spec-kit-frame-grammar" },
     { name = "fastmcp" },
@@ -196,6 +197,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "common", editable = "packages/common" },
+    { name = "dfo-analysis-engine", git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=33580b611c9fb5f533667cc6ab7552cb86c3a428" },
     { name = "dfo-spec-kit", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b" },
     { name = "dfo-spec-kit-frame-grammar", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fframe-grammar&rev=8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b" },
     { name = "fastmcp", specifier = ">=4.2.6,<5" },
@@ -584,6 +586,7 @@ name = "common"
 version = "0.1.0"
 source = { editable = "packages/common" }
 dependencies = [
+    { name = "dfo-analysis-engine" },
     { name = "dfo-spec-kit-frame-grammar" },
     { name = "fastmcp" },
     { name = "google-cloud-storage" },
@@ -596,6 +599,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "dfo-analysis-engine", git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=33580b611c9fb5f533667cc6ab7552cb86c3a428" },
     { name = "dfo-spec-kit-frame-grammar", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fframe-grammar&rev=8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b" },
     { name = "fastmcp", specifier = ">=4.2.6,<5" },
     { name = "google-cloud-storage", specifier = ">=2.18" },
@@ -731,6 +735,7 @@ version = "0.1.0"
 source = { editable = "services/data-mcp" }
 dependencies = [
     { name = "common" },
+    { name = "dfo-analysis-engine" },
     { name = "dfo-spec-kit" },
     { name = "dfo-spec-kit-frame-grammar" },
     { name = "fastmcp" },
@@ -745,6 +750,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "common", editable = "packages/common" },
+    { name = "dfo-analysis-engine", git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=33580b611c9fb5f533667cc6ab7552cb86c3a428" },
     { name = "dfo-spec-kit", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b" },
     { name = "dfo-spec-kit-frame-grammar", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fframe-grammar&rev=8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b" },
     { name = "fastmcp", specifier = ">=4.2.6,<5" },
@@ -816,12 +822,30 @@ dev = [
 ]
 
 [[package]]
+name = "dfo-analysis-engine"
+version = "0.1.0"
+source = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=33580b611c9fb5f533667cc6ab7552cb86c3a428#33580b611c9fb5f533667cc6ab7552cb86c3a428" }
+dependencies = [
+    { name = "dfo-spec-kit" },
+    { name = "dfo-spec-kit-client-contract" },
+    { name = "dfo-spec-kit-frame-grammar" },
+    { name = "pyarrow" },
+    { name = "pydantic" },
+    { name = "rfc8785" },
+]
+
+[[package]]
 name = "dfo-spec-kit"
 version = "0.2.0"
 source = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b#8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b" }
 dependencies = [
     { name = "rfc8785" },
 ]
+
+[[package]]
+name = "dfo-spec-kit-client-contract"
+version = "0.1.0"
+source = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fclient-contract&rev=8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b#8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b" }
 
 [[package]]
 name = "dfo-spec-kit-frame-grammar"
@@ -1438,6 +1462,7 @@ dependencies = [
     { name = "cloud-sql-python-connector", extra = ["asyncpg"] },
     { name = "common" },
     { name = "data-mcp" },
+    { name = "dfo-analysis-engine" },
     { name = "dfo-spec-kit-frame-grammar" },
     { name = "fastapi" },
     { name = "fastmcp" },
@@ -1468,6 +1493,7 @@ requires-dist = [
     { name = "cloud-sql-python-connector", extras = ["asyncpg"], specifier = ">=1.15" },
     { name = "common", editable = "packages/common" },
     { name = "data-mcp", editable = "services/data-mcp" },
+    { name = "dfo-analysis-engine", git = "https://github.com/DevelopmentFinanceObservatory/apis.git?subdirectory=packages%2Fdfo-analysis-engine&rev=33580b611c9fb5f533667cc6ab7552cb86c3a428" },
     { name = "dfo-spec-kit-frame-grammar", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fframe-grammar&rev=8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b" },
     { name = "fastapi", specifier = ">=0.139.1" },
     { name = "fastmcp", specifier = ">=4.2.6,<5" },
@@ -3278,11 +3304,11 @@ wheels = [
 
 [[package]]
 name = "uncalled-for"
-version = "0.6.2"
+version = "0.6.3"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/a3/60/993a9757dc4a41727351828dc784e66fd467ed81d46cbec25d44cae69657/uncalled_for-0.6.2.tar.gz", hash = "sha256:58835db667a85408c7b6d6ad8dfdd74d7713d3be669b46396ba3d2c6a889242d", size = 73820, upload-time = "2026-11-19T01:15:30.596Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/43/f0/c727ccc161894079aceed3828592e30fb8d73938eae38e41379652e1f466/uncalled_for-0.6.3.tar.gz", hash = "sha256:49aea6916e3f747e086e74694bf0e98dfb6919118fb91f79f9a7e1cdeac595c7", size = 53743, upload-time = "2026-11-29T12:45:00.1Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4e/fb/81dabcc9c8f4200eb5eaa600458978303f1a84ffa5ed356f70bf6c5d1f04/uncalled_for-0.6.2-py3-none-any.whl", hash = "sha256:bcac08897ceb7113b52e6c8070eead4da1610ae23e6e0d0e9f2a6c4bba7905cb", size = 20127, upload-time = "2026-11-19T01:15:29.148Z" },
+    { url = "https://files.pythonhosted.org/packages/4e/f7/781c49ea0c299907f042e52608706a3b9080a0074fe14dcfc62efaada463/uncalled_for-0.6.3-py3-none-any.whl", hash = "sha256:d44a67be315946ff55e75f3dc44baae1ab26834458cbb3efec20f60721e5add4", size = 21183, upload-time = "2026-11-29T12:44:59.028Z" },
 ]
 
 [[package]]

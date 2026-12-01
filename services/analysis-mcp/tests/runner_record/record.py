@@ -3,9 +3,10 @@
     uv run --package analysis_mcp python services/analysis-mcp/tests/runner_record/record.py \\
         <dfo-apis checkout> <scratch dir>
 
-The dfo-apis checkout is a clean tree at the commit to record from
-(`git worktree add --detach <path> <commit>`), since the fixture names that
-commit. Before recording, sync it from its root with
+The dfo-apis checkout is a clean tree at the commit the package's pyproject pins
+`dfo-analysis-engine` at (`git worktree add --detach <path> <commit>`), since the
+fixture names that commit and `test_fixtures` refuses any other. Before recording,
+sync it from its root with
 `uv sync --frozen --extra engine --extra eval --extra datasets --extra graph`
 and export `SEARCH_GRAPH_BASE=https://graph.offline.invalid`, which dfo-apis'
 search config needs to import.

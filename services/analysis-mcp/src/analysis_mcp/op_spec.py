@@ -50,10 +50,10 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Annotated, Literal, NotRequired, Self, TypedDict
 
-from common.hashed_fields import HASHED_WHEN_SET
 from common.materialisation import FrameRef
-from common.place_type import PlaceLevel
-from common.rolling import (
+from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
+from dfo_analysis_engine.place_type import PlaceLevel
+from dfo_analysis_engine.rolling import (
     ANCHOR_KEY_PATTERN,
     canonical_bindings,
     canonical_keys,
@@ -247,12 +247,13 @@ class RootPopulation(BaseModel):
 
 class PairingPopulation(BaseModel):
     """The series a keyed verb (`share_of` with `denominator_by`, `join` with
-    `join_keys`) pairs key by key.
+    `join_keys`, `compare` or `sum_of` with `on`) pairs key by key.
 
-    `pair` holds the populations of the verb's two sides, left then right,
-    each flat or pairing. `keys` maps each key column of the left side's frame
-    to the right side's column holding the same entities, as the verb's own
-    arguments state them (`common.rolling.anchor_populations`).
+    `pair` holds the populations of the verb's two sides, `frame_ref` side
+    first, each flat or pairing. `keys` maps each key column of the `frame_ref`
+    side's frame to the other side's column holding the same entities, as the
+    verb's own arguments state them. A `compare`'s `on` runs the other way, so
+    its keys are `on` turned.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -296,7 +297,7 @@ Population = Annotated[
 
 
 def _canonical_populations(populations: tuple[Population, ...]) -> tuple[Population, ...]:
-    """`populations` in its one spelling (`common.rolling`): flat entries
+    """`populations` in its one spelling: flat entries
     ordered by `spec_id`, then pairings, each by its RFC 8785 bytes, with an
     entry stated twice kept once."""
     keyed = {
@@ -506,8 +507,7 @@ class PlaceLevelPredicate(BaseModel):
     """`column`, a place's type enrichment, names a place at `level`.
 
     Reads a `{role}_type` column such as a frame's `observationAbout_type`
-    column (`Country`,
-    `AdministrativeArea1,State`), by `common.place_type.levels_of`: a place sits
+    column (`Country`, `AdministrativeArea1,State`): a place sits
     at each of its types, except that one carrying a Eurostat NUTS type is not
     at `Country`. `level="Country"` keeps every country and territory and
     leaves out Åland (`nuts/FI2`), whose figures Finland's include.

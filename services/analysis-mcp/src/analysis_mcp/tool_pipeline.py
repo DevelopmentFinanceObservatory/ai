@@ -60,7 +60,7 @@ from analysis_mcp.tool_errors import ToolErrorCode, ToolRefusal, to_tool_result
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection, Mapping
 
-    from common.place_type import PlaceLevel
+    from dfo_analysis_engine.place_type import PlaceLevel
 
     from analysis_mcp.identity import OpSpecVariant
 

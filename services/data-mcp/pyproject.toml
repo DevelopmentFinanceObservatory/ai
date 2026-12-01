@@ -5,6 +5,7 @@ description = "Thin FastMCP wrapper over the apis' Search and Datasets APIs."
 requires-python = ">=3.13"
 dependencies = [
     "common",
+    "dfo-analysis-engine",
     "dfo-spec-kit",
     "dfo-spec-kit-frame-grammar",
     "fastmcp>=4.2.6,<5",
@@ -46,5 +47,6 @@ precision = 2
 
 [tool.uv.sources]
 common = { workspace = true }
+dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "33580b611c9fb5f533667cc6ab7552cb86c3a428", subdirectory = "packages/dfo-analysis-engine" }
 dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b", subdirectory = "python/spec-kit" }
 dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b", subdirectory = "python/frame-grammar" }

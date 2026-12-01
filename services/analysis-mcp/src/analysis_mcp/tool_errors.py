@@ -152,7 +152,7 @@ name.
 `place_levels_mixed` fires when `rank`, an `aggregate` whose `group_by`
 leaves a place column out, or either side of a `share_of` reads a frame
 carrying that column's `{role}_type` enrichment whose several places
-share no level of `common.place_type.PLACE_LEVELS`. The frame names no place, so it holds
+share no level of `dfo_analysis_engine.place_type.PLACE_LEVELS`. The frame names no place, so it holds
 the world, regions, World Bank groups, countries and their subdivisions
 side by side. A type outside `PLACE_LEVELS`, such as `Place`,
 `ProvisionalNode` or `UNGeoRegion`, names no level, so places sharing only
@@ -220,7 +220,9 @@ from typing import Any, Self
 
 from common.echoed_text import truncate_value
 from common.materialisation import FrameRef
-from common.place_type import (
+from common.refusal import SERVICE_FAILURE, RetryMode, internal_error_message
+from common.refusal_result import refusal_result
+from dfo_analysis_engine.place_type import (
     PARTY_ROLES,
     PLACE_LEVELS,
     WHOLE_CELL,
@@ -231,8 +233,6 @@ from common.place_type import (
     levels_of,
     whole_column,
 )
-from common.refusal import SERVICE_FAILURE, RetryMode, internal_error_message
-from common.refusal_result import refusal_result
 from fastmcp.tools import ToolResult
 
 

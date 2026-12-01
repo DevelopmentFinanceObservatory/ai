@@ -7,6 +7,11 @@ dependencies = [
     # The frame grammar `common.materialisation` stores and names frames by
     # (`Frame`, `frame_sha256`, `mint_content_version`).
     "dfo-spec-kit-frame-grammar",
+    # dfo-apis' analysis engine: `common` imports its `rolling`,
+    # `place_type` and `recipe` (`replay_key`, `root_identity`).
+    # Its spec-kit sources pin the services' spec-kit rev, or `uv lock` refuses
+    # the two URLs.
+    "dfo-analysis-engine",
     "fastmcp>=4.2.6,<5",
     "pydantic-settings>=2.0",
     # The durable materialisation store's on-disk `Frame` shape
@@ -63,3 +68,4 @@ precision = 2
 
 [tool.uv.sources]
 dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b", subdirectory = "python/frame-grammar" }
+dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "33580b611c9fb5f533667cc6ab7552cb86c3a428", subdirectory = "packages/dfo-analysis-engine" }

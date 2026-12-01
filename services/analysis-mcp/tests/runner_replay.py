@@ -19,7 +19,9 @@ drives those runs and computes the answers in a dfo-apis checkout.
 
 A replies file holds only what dfo-apis answered, under `recorded_with`: the
 dfo-apis commit the answers came from and the spec-kit commit that commit pins.
-No reply is edited by hand.
+`test_fixtures` refuses a file whose commits are not the engine and spec-kit pins
+in its package's pyproject, so a pin move re-records every reply and no reply is
+edited by hand.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ import base64
 import hashlib
 import json
 import os
+import tomllib
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -66,6 +69,30 @@ def recorded_replies(path: Path = REPLIES_PATH) -> dict[str, Any]:
     replies = json.loads(path.read_text())
     replies.pop(RECORDED_WITH, None)
     return replies
+
+
+def recorded_with(path: Path) -> dict[str, str]:
+    """The revisions the replies at `path` were recorded at: `dfo_apis` and
+    `dfo_spec_kit` commits, or nothing for a file `record.py` did not write."""
+    return json.loads(path.read_text()).get(RECORDED_WITH, {})
+
+
+def _sources(pyproject: Path) -> dict[str, Any]:
+    return tomllib.loads(pyproject.read_text())["tool"]["uv"]["sources"]
+
+
+def engine_pin(pyproject: Path) -> str:
+    """The dfo-apis commit the package at `pyproject` pins its analysis engine at."""
+    return _sources(pyproject)["dfo-analysis-engine"]["rev"]
+
+
+def spec_kit_pins(pyproject: Path) -> set[str]:
+    """The spec-kit commits the package at `pyproject` pins its spec-kit packages at."""
+    return {
+        source["rev"]
+        for source in _sources(pyproject).values()
+        if isinstance(source, dict) and source.get("git", "").endswith("/spec-kit.git")
+    }
 
 
 def _roots(body: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
