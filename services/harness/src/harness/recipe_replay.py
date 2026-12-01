@@ -98,6 +98,7 @@ from common.rolling import read_roots
 from data_mcp.deadline import EXTERNAL_CALL_BUDGET, CallBudget, use_call_budget
 from data_mcp.get_data_tool import RootMint, mint_recorded_root
 from data_mcp.operations import QueuedOperation
+from data_mcp.tool_errors import ToolErrorCode
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.rolling import (
@@ -123,6 +124,7 @@ __all__ = [
     "recipe_refusal",
     "refusal_outcome",
     "replay_recipe",
+    "retried_on_upstream_change",
     "runner_execution_identity",
 ]
 
@@ -137,6 +139,10 @@ RESUME_RETRY_AFTER_S = 1.0
 
 # The wait a `Pending` names for a refusal that says to retry and names no wait.
 BUSY_RETRY_AFTER_S = 2.0
+
+# Calls sent while each answers `upstream_version_changed`, the first included,
+# before the dataset is taken to be moving and the caller waits.
+UPSTREAM_CHANGE_ATTEMPTS = 2
 
 RESOLVE_ANCHOR_TOOL = "resolve_anchor"
 
@@ -894,6 +900,30 @@ async def replay_recipe(
         )
     except _Stopped as stopped:
         return stopped.outcome
+
+
+def _upstream_changed(answer: object) -> bool:
+    """Whether `answer`, a replay's outcome or a mint's, refuses
+    `upstream_version_changed`."""
+    if isinstance(answer, Refused):
+        return answer.code == ToolErrorCode.UPSTREAM_VERSION_CHANGED
+    if isinstance(answer, ToolResult):
+        body = answer.structured_content or {}
+        return body.get("code") == ToolErrorCode.UPSTREAM_VERSION_CHANGED
+    return False
+
+
+async def retried_on_upstream_change[T](attempt: Callable[[int], Awaitable[T]]) -> T | Pending:
+    """The answer of `attempt(n)`, sent for `n` from 0 until an answer does not
+    refuse `upstream_version_changed`, a dataset that moved between a mint and
+    its read. After `UPSTREAM_CHANGE_ATTEMPTS` such refusals the dataset is still
+    moving, and the answer is a wait of `BUSY_RETRY_AFTER_S`. A replay and a
+    root mint sent on their own (`harness.rolling_cards`) share this policy."""
+    for n in range(UPSTREAM_CHANGE_ATTEMPTS):
+        answer = await attempt(n)
+        if not _upstream_changed(answer):
+            return answer
+    return Pending(retry_after_s=BUSY_RETRY_AFTER_S, reason="busy")
 
 
 def minted_root_refusal(record: MintRecord, minted: RootMint) -> Refused | None:
