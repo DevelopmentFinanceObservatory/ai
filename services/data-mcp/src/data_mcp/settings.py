@@ -133,19 +133,24 @@ class Settings(FrameServiceSettings):
 
     `external_mint_concurrency` caps the upstream mints this process holds for
     `get_data` calls under `EXTERNAL_CALL_BUDGET`, the budget the combined server sets
-    for outside callers (`data_mcp.mint_ledger`). A mint is held from its POST until
-    apis answers it, or for apis' 120s synchronous mint timeout when the call
-    stopped waiting first, since apis keeps running the mint, and keeps its slot,
-    after the client leaves. A call past the cap refuses `service_unavailable`. The cap
-    is per process, and the harness runs up to two instances (the infra repository's `ai` service
-    sets `max_instances = 2`), so outside callers can hold up to twice this many of the
-    four mint slots an apis instance has (`mint_max_concurrency`), all of them on one
-    instance at worst. The default of 1 leaves the harness's own calls two slots at that
-    worst case. Each of those mints also takes
-    one of apis' two materialisation slots (`materialise_max_concurrency`) while it
-    rebuilds, so at the worst case one of the harness's own mints waits up to 30s for
-    one (`materialise_wait_seconds`) and is then refused. Calls through the harness's
-    own mount are not counted.
+    for outside callers (`data_mcp.mint_ledger`). A mint is held from its admission
+    until apis answers it, or for apis' 120s synchronous mint timeout when the POST was
+    sent and the call stopped waiting first, since apis keeps running the mint after
+    the client leaves. A call that finds every slot held waits up to 5 s for one
+    (`get_data_tool._MINT_SLOT_WAIT_S`), taking freed slots in arrival order, and
+    otherwise refuses `service_unavailable`. The cap is per process, so a deployment of
+    N harness instances holds at most N times it in outside mints, each one of the four
+    mint slots an apis instance has. At the default of 1 a second mint waits up to that
+    same wait while the held POST is open, and refuses once it is not. Calls through
+    the harness's own mount are not counted.
+
+    `external_mint_waiters` caps the outside calls that wait on a mint at once, per
+    process, whether queued for a slot or joining an open POST of their own request; a
+    call that finds that many waiting refuses `service_unavailable` at once. Each waiting call holds one of the combined server's in-flight slots
+    (`harness.settings.Settings.combined_mcp_max_in_flight`, default 16) for up to the
+    5 s wait, so without a cap one held mint and 15 waiters would refuse every
+    `search`, resource read and skill read for that long. The default of 4 keeps 11 of
+    the 16 slots for other calls while one mint is held.
 
     `search_sends_conversation_context` gates the parsed input's `user_message`
     and `carried_entries`, and is on by default.
@@ -179,6 +184,7 @@ class Settings(FrameServiceSettings):
     )
     operation_poll_interval_s: float = Field(default=2.0, ge=0.5, allow_inf_nan=False)
     external_mint_concurrency: int = Field(default=1, ge=1)
+    external_mint_waiters: int = Field(default=4, ge=0)
     search_sends_conversation_context: bool = Field(
         default=True,
         description=(

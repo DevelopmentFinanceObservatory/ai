@@ -2006,13 +2006,18 @@ _UNSTORED_SPEC = spec_id_for(canonicalize(_UNSTORED_IDENTITY))
 
 class _StalledUpstream:
     """apis holding every request until `release` is set, recording the path of each
-    request whose wait was cancelled. Once released, it answers 400."""
+    request whose wait was cancelled. Once released, it answers 400. It has received
+    each request, so it reports the body written out to the request's trace extension,
+    as httpcore does before it waits for a response."""
 
     def __init__(self) -> None:
         self.release = asyncio.Event()
         self.cancelled: list[str] = []
 
     async def handler(self, request: httpx2.Request) -> httpx2.Response:
+        trace = request.extensions.get("trace")
+        if trace is not None:
+            await trace("http11.send_request_body.complete", {"request": request})
         try:
             await self.release.wait()
         except asyncio.CancelledError:
@@ -2167,6 +2172,82 @@ async def test_a_get_data_mint_stopped_at_the_limit_keeps_its_mint_ledger_slot(
     assert repeated.structured_content is not None
     assert _envelope(repeated)["code"] == "service_unavailable"
     assert _envelope(repeated)["fix"]["spec_id"] == _UNSTORED_SPEC
+
+
+def _unstored_spec(index: int) -> str:
+    """A spec the definition store does not hold, distinct for each `index`."""
+    identity = {**_UNSTORED_IDENTITY, "shape": {"id": f"WaitTestShape{index}", "kind": "stat_var"}}
+    return spec_id_for(canonicalize(identity))
+
+
+@pytest.mark.parametrize("same_request", [False, True], ids=["distinct", "identical"])
+async def test_mint_waiters_leave_in_flight_slots_for_a_search_at_the_default_settings(
+    empty_mint_ledger: MintLedger,
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    same_request: bool,
+) -> None:
+    """At the defaults, 16 calls in flight and one outside mint per process, apis holds
+    one mint POST open while 15 more outside `get_data` calls ask for a mint, each its
+    own or each the held one. Four wait (`EXTERNAL_MINT_WAITERS`), queued for the slot
+    or joining the open POST, and the other 11 refuse at once, so a `search` sent then
+    is admitted and reaches apis."""
+    release = asyncio.Event()
+    paths: list[str] = []
+
+    async def handler(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        if request.url.path == "/api/datasets":
+            trace = request.extensions.get("trace")
+            if trace is not None:
+                await trace("http11.send_request_body.started", {"request": request})
+            await release.wait()
+        return httpx2.Response(400)
+
+    client_holder.set_client(
+        UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
+    )
+    app = _limited_app(call_limit_s=EXTERNAL_CALL_LIMIT_S)
+    try:
+        async with (
+            running_lifespan(app),
+            Client(
+                mounted_mcp_transport(app, "/", token=TOKEN), timeout=_CLIENT_TIMEOUT_S
+            ) as client,
+        ):
+
+            def get_data(index: int) -> asyncio.Task[Any]:
+                return asyncio.create_task(
+                    client.call_tool(
+                        "get_data", {"spec_id": _unstored_spec(index)}, raise_on_error=False
+                    )
+                )
+
+            holding = get_data(0)
+            await _until(lambda: paths == ["/api/datasets"])
+            asking = [get_data(0 if same_request else index) for index in range(1, 16)]
+
+            def waiting_calls() -> int:
+                return len(empty_mint_ledger._queue) + empty_mint_ledger._joining
+
+            await _until(lambda: waiting_calls() + sum(task.done() for task in asking) == 15)
+            waiting = waiting_calls()
+            refused = [task.result() for task in asking if task.done()]
+            searched = await client.call_tool(
+                "search", {"parts": [{"variable": "aid to Kenya"}]}, raise_on_error=False
+            )
+            release.set()
+            await asyncio.gather(holding, *asking)
+    finally:
+        client_holder.set_client(None)
+
+    assert _envelope(searched)["code"] == "upstream_error"
+    assert "/api/search/resolve" in paths
+    assert waiting == 4
+    assert len(refused) == 11
+    assert {_envelope(result)["code"] for result in refused} == {"service_unavailable"}
+    if not same_request:
+        assert {_envelope(result)["fix"].get("waiting_ahead") for result in refused} == {4}
 
 
 class _JumpingClock:

@@ -186,8 +186,10 @@ class Settings(BaseServiceSettings):
     A holder of `MCP_API_TOKEN` can name any caller, so a bucket per caller
     would let one client pass the limit by changing a header. Every caller
     therefore shares, and can exhaust, one limit. A tool call over it refuses `rate_limited`. `search` spends a Gemini
-    call in apis on every request, which is what the bucket protects. The
-    apis mint slots outside `get_data` calls can hold are capped in
+    call in apis on every request, which is what the bucket protects. The defaults,
+    20 a second with a burst of 60, are the values production runs, where about one
+    outside tool call in 900 refuses `rate_limited`, from this bucket or the in-flight
+    cap. The apis mint slots outside `get_data` calls can hold are capped in
     data-mcp, per instance, by `EXTERNAL_MINT_CONCURRENCY`
     (`data_mcp.settings.Settings.external_mint_concurrency`), which counts a
     mint until apis has stopped running it. None of these limits applies
@@ -198,10 +200,14 @@ class Settings(BaseServiceSettings):
     often calls start, and each call can run for up to 45 s
     (`common.call_limit.EXTERNAL_CALL_LIMIT_S`), so without this cap a burst
     of slow calls piles up on one instance, each holding an upstream
-    connection and memory. A call over the cap refuses `rate_limited` at
+    connection. A call over the cap refuses `rate_limited` at
     once rather than queueing, since a queued call would spend its own 45 s
     waiting. The cap is per instance because nothing shares a count across
-    instances, so n instances run up to n times it.
+    instances, so n instances run up to n times it. The default, 16, sits far
+    below the 160 requests Cloud Run sends an instance, and
+    `COMBINED_MCP_MAX_IN_FLIGHT` sets it. Frame memory is bounded apart from it, by the frame row budget (`frame_rows_in_flight_max`), and most
+    calls in flight wait on dfo-apis, so the cap bounds open upstream connections
+    and the work queued on the event loop.
 
     `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the bearer
     `POST /api/studio/refresh` takes (`harness.live_refresh`), and the principal
@@ -227,11 +233,11 @@ class Settings(BaseServiceSettings):
     in-flight cap, per instance, apart from the combined server's, so neither
     kind of traffic uses up the other's allowance. A request over either answers
     `pending` with a wait. The burst of 20 is one live canvas, which holds at
-    most 20 data cards and asks for all of them as it opens. The rate of 2 a
-    second is under half the combined server's 5: the website asks about a card
-    once in 300 s whatever the traffic, so only a `pending` poll repeats sooner.
-    The cap of 8 is half the combined server's 16, since a refresh that replays
-    holds its slot for up to 53 s against a tool call's 45.
+    most 20 data cards and asks for all of them as it opens. The rate is 2 a
+    second because the website asks about a card once in 300 s whatever the
+    traffic, so only a `pending` poll repeats sooner. The cap is 8, half the
+    combined server's default of 16, since a refresh that replays holds its slot for up
+    to 53 s against a tool call's 45.
 
     The `turn_*` and `model_first_chunk_s` fields bound one request (one POST
     to `/api/studio/turn` or `/api/studio/interrupt`) through
@@ -346,8 +352,8 @@ class Settings(BaseServiceSettings):
     # The origin of dfo-apis (`DFO_APIS_URL`).
     dfo_apis_url: str = "http://localhost:8083"
     # The combined server's limits for outside callers; see the class docstring.
-    combined_mcp_requests_per_s: float = Field(default=5.0, gt=0, allow_inf_nan=False)
-    combined_mcp_burst: int = Field(default=20, ge=1)
+    combined_mcp_requests_per_s: float = Field(default=20.0, gt=0, allow_inf_nan=False)
+    combined_mcp_burst: int = Field(default=60, ge=1)
     combined_mcp_max_in_flight: int = Field(default=16, ge=1)
     # The refresh route's credential, deadline, and limits; see the class docstring.
     live_refresh_principal: str | None = None
