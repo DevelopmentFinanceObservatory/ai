@@ -32,7 +32,8 @@ An answer's first line names what was drawn and, after a write, the component_id
 the write_token, so a `run_steps` step line carries both. The `write_component` reply
 follows it. `OpResult.expansion` names the analysis verbs and writes a chart sent,
 in order: `("write_component",)`, or `("rank", "write_component")` after an over-cap
-rank. The `describe_frame` and `describe_component` reads that bind it are left out.
+rank. The `describe_frame` and `describe_component` reads that bind it are left out, and
+a `run_steps` step lists the analysis verbs alone (`harness.public_mcp.steps.account`).
 
 `chart_handler` runs it as a `run_steps` op, and `ChartTool` as the `chart` tool;
 both run their child calls through an `harness.public_mcp.ops.OpExecutor`. The tool
@@ -42,8 +43,16 @@ the chart. `run_steps` declares no view, so a chart step's write asks for the
 projection in full (`include_projection` `full`) and its answer carries the Markdown
 table a host drawing views would otherwise leave out.
 
+Before any child call, the chart refuses with its own code what presentation-mcp would
+refuse in its own words (`_check_ids`): a `frame_ref` `catalogue.frame_pair` does not
+admit, and a `component_id` or `write_token` outside presentation-mcp's patterns. A
+`show` list that names a value missing from the frame's full list of that dimension
+refuses `show_not_in_frame`, and
+one longer than the recipe draws refuses `show_over_cap`, each before the write.
+
 A refusal of a child call is the chart's own (`harness.public_mcp.ops.public_refusal`):
-it names `chart`, the tool or the `run_steps` op, and its arguments. presentation-mcp's
+it names `chart`, the tool or the `run_steps` op, and its arguments, with `fix.argument`
+the chart argument whose value the child refused, where one did. presentation-mcp's
 notice in place of a data table, which names its own read, is put in `/mcp`'s words,
 where `describe` on the component returns the table (`_PUBLIC_NOTICES`).
 """
