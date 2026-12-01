@@ -175,7 +175,7 @@ Refusals use the shared envelope. A CSV or xlsx request over 250,000 rows refuse
 
 ### resolve_definition
 
-The `resolve_definition` tool resolves one identity again through the upstream Search API's `dataset_resubmit` door, so the caller reads Search's own answer for it. A caller passing the Spec's `entity_groups` has them posted beside the identity, so Search names a set a role's places were asked for as again. The harness calls it, on the data-mcp at `DATA_MCP_URL`, for each Search result a Studio turn starts from and for a seed's identity over the years a plan retrieves (`windowed_identity`), and takes every label, sentence and population fact the turn uses from the answer. The combined server outside clients reach leaves it out (`harness.combined_mcp.HARNESS_ONLY_TOOLS`).
+The `resolve_definition` tool resolves one identity again through the upstream Search API's `dataset_resubmit` door, so the caller reads Search's own answer for it. A caller passing the Spec's `entity_groups` has them posted beside the identity, so Search names a set a role's places were asked for as again. The harness calls it, on the data-mcp at `DATA_MCP_URL`, for each Search result a Studio turn starts from and for a seed's identity over the years a plan retrieves (`windowed_identity`), and takes every label, sentence and population fact the turn uses from the answer. The combined server outside clients reach does not list it (`harness.combined_mcp.PUBLIC_TOOLS`).
 
 #### Parameters
 
