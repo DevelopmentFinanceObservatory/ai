@@ -238,12 +238,12 @@ def _publish_body_refusal(
 # `ceiling_kind`. Fewer rows shorten neither.
 _PUBLISH_CHARS_REMEDIES = {
     "publish_members_chars": (
-        "the members this publish names are too long: {count:,} characters, over the "
-        "{cap:,}-character limit. Shorten or reduce the members the publish names."
+        "the members this publish names are too long: at least {count:,} characters, over "
+        "the {cap:,}-character limit. Shorten or reduce the members the publish names."
     ),
     "publish_row_chars": (
-        "one row's values are too long: {count:,} characters, over the {cap:,}-character "
-        "limit. Shorten the longest text values in that row, or split them."
+        "one row's values are too long: at least {count:,} characters, over the "
+        "{cap:,}-character limit. Shorten the longest text values in that row, or split them."
     ),
 }
 
@@ -261,7 +261,7 @@ def _publish_size_refusal(
     The kinds `publish_members_chars` (the JSON length of the members list) and
     `publish_row_chars` (one row's JSON length) count characters, and fewer rows
     shorten neither: each gets its own remedy in `_PUBLISH_CHARS_REMEDIES`, stating
-    apis' `count` and `cap` in characters. The kind is matched exactly. `None` for
+    apis' `count`, a lower bound, and `cap` in characters. The kind is matched exactly. `None` for
     any other kind or code, or when `cap` (and, for the character kinds, `count`) is
     not a positive integer, or `cap` is not below `body_bytes` for the whole-body
     kind, so the caller keeps the generic refusal.

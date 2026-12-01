@@ -1680,7 +1680,7 @@ async def test_publish_character_ceilings_get_their_own_remedy(
     monkeypatch: pytest.MonkeyPatch, kind: str, phrase: str
 ) -> None:
     """The members and one-row character limits name a remedy fewer rows cannot give,
-    and state apis' count and cap in characters."""
+    and state apis' count as a lower bound and the cap in characters."""
     handler = _over_ceiling_handler(ceiling_kind=kind, count=12_000, cap=10_000)
 
     with _stub_published_body(monkeypatch, data=bytes(2_000), rows=1):
@@ -1691,7 +1691,7 @@ async def test_publish_character_ceilings_get_their_own_remedy(
     assert refused.retry == RetryMode.CORRECT_AND_RETRY
     assert refused.ceiling == Ceiling(kind=kind, cap=10_000, count=12_000)
     assert phrase in refused.detail
-    assert "12,000 characters" in refused.detail
+    assert "at least 12,000 characters" in refused.detail
     assert "10,000-character" in refused.detail
     assert "fewer rows" not in refused.detail
 
