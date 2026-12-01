@@ -433,6 +433,7 @@ def _costed_parent(
 
     parent = build_public_parent(
         name="probe",
+        surface="probe",
         instructions="",
         limits=limits,
         costs={"heavy": ToolCost(most=cost)},

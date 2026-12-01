@@ -47,8 +47,9 @@ from analysis_mcp.runner_client import RunnerClient, runner_holder
 from analysis_mcp.summary import VerbSummary
 from analysis_mcp.verbs import FOLLOWS_TREE
 from common import auth as mcp_auth
+from common import next_moves, telemetry
 from common import refusal as refusal_module
-from common import telemetry
+from common.breakdown_labels import CellLabels
 from common.call_limit import EXTERNAL_CALL_LIMIT_S
 from common.logging import JSON_FIELDS, configure_logging
 from common.materialisation import FrameRef, MintRecord
@@ -57,6 +58,7 @@ from common.move_facts import MoveFacts
 from common.next_moves import (
     MOVES_META_KEY,
     FrameFacts,
+    JevSettings,
     jev_settings,
     moves_meta,
     tier_one_line,
@@ -117,6 +119,7 @@ from harness.server import create_app
 from harness.settings import (
     ANALYSIS_MCP_MOUNT_PATH,
     DATA_MCP_MOUNT_PATH,
+    MCP_V2_MOUNT_PATH,
     PRESENTATION_MCP_MOUNT_PATH,
     Settings,
 )
@@ -2692,17 +2695,32 @@ def test_a_refusals_code_sets_its_level(code: str | None, level: str) -> None:
 
 
 @REVISIONS
+@pytest.mark.parametrize(
+    ("path", "surface", "outcomes"),
+    [
+        (COMBINED, "", ("ok", "rendering_not_recorded")),
+        # `/mcp/v2/` lists no `aggregate`, so both calls refuse, and each line ends
+        # with the parent's surface.
+        (f"{MCP_V2_MOUNT_PATH}/", " surface=v2", ("tool_not_found", "tool_not_found")),
+    ],
+    ids=["mcp", "v2"],
+)
 async def test_each_call_through_the_combined_server_is_logged(
     mode: str,
     revision: str,
+    path: str,
+    surface: str,
+    outcomes: tuple[str, str],
     logging_configured: None,
     caplog: pytest.LogCaptureFixture,
     running_lifespan: Callable[..., Any],
     pg_database_url: str,
 ) -> None:
+    """Each line of `/mcp/` keeps the shape dfo-analytics' `stg_mcp_calls.sql` parses,
+    and a `/mcp/v2/` line adds its surface as the last field."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
     transport = StreamableHttpTransport(
-        url=f"http://testserver{COMBINED}",
+        url=f"http://testserver{path}",
         auth=TOKEN,
         headers={"x-dfo-caller": "ip:test", "user-agent": "claude-user/1.0 (+https://claude.ai)"},
         httpx_client_factory=cast(
@@ -2718,7 +2736,9 @@ async def test_each_call_through_the_combined_server_is_logged(
         with caplog.at_level(logging.INFO, logger="harness.combined_mcp"):
             async with Client(transport, mode=mode) as client:
                 await client.call_tool(
-                    "aggregate", {"frame_ref": handles.plain_single_unit, "aggregation": "sum"}
+                    "aggregate",
+                    {"frame_ref": handles.plain_single_unit, "aggregation": "sum"},
+                    raise_on_error=False,
                 )
                 await client.call_tool(
                     "aggregate",
@@ -2726,9 +2746,8 @@ async def test_each_call_through_the_combined_server_is_logged(
                     raise_on_error=False,
                 )
 
-    messages = [
-        record.getMessage() for record in caplog.records if record.name == "harness.combined_mcp"
-    ]
+    records = [record for record in caplog.records if record.name == "harness.combined_mcp"]
+    messages = [record.getMessage() for record in records]
     # fastmcp's own client names itself `mcp` and declares no MCP Apps extension.
     # A 2025-11-25 client says so on initialize alone.
     host = 'client="mcp" client_version="0.1.0" views=undeclared view_mime_types=None'
@@ -2736,7 +2755,8 @@ async def test_each_call_through_the_combined_server_is_logged(
     # log no client, still name it by its whole User-Agent.
     user_agent = 'user_agent="claude-user/1.0 (+https://claude.ai)"'
     initialize = [
-        f"combined mcp initialize outcome=ok revision={revision} caller=ip:test {host} {user_agent}"
+        f"combined mcp initialize outcome=ok revision={revision} caller=ip:test {host} "
+        f"{user_agent}{surface}"
     ]
     unseen = "client=None client_version=None views=unknown view_mime_types=None"
     call_host = unseen if revision == "2025-11-25" else host
@@ -2744,12 +2764,15 @@ async def test_each_call_through_the_combined_server_is_logged(
         *(initialize if revision == "2025-11-25" else []),
         *(
             f"combined mcp call tool=aggregate outcome={outcome} revision={revision} "
-            f"caller=ip:test trace_id=<id> {call_host} {user_agent}"
-            for outcome in ("ok", "rendering_not_recorded")
+            f"caller=ip:test trace_id=<id> {call_host} {user_agent}{surface}"
+            for outcome in outcomes
         ),
     ]
     trace_ids = [re.findall(r"trace_id=([0-9a-f]{32})", message) for message in messages]
     assert trace_ids[-2] != trace_ids[-1]
+    assert getattr(records[-1], JSON_FIELDS).get("surface") == (
+        surface.removeprefix(" surface=") or None
+    )
 
 
 _HEADER_WRITE_TOKEN = "cmw_header" + "7" * 24
@@ -3865,13 +3888,25 @@ async def test_stalled_concurrent_resource_listings_take_slots_one_at_a_time_and
 
 
 def _guarded(
-    handler: Callable[..., Awaitable[Any]], in_flight: public_parent.InFlightSlots
+    handler: Callable[..., Awaitable[Any]],
+    in_flight: public_parent.InFlightSlots,
+    *,
+    surface: str = public_parent.MCP_SURFACE,
 ) -> Callable[..., Awaitable[Any]]:
-    return public_parent._guard_extension_method(handler, method="skills/list", in_flight=in_flight)
+    return public_parent._guard_extension_method(
+        handler, method="skills/list", in_flight=in_flight, surface=surface
+    )
 
 
+@pytest.mark.parametrize(
+    ("surface", "name"),
+    [
+        (public_parent.MCP_SURFACE, "combined mcp skills/list"),
+        ("v2", "combined mcp v2 skills/list"),
+    ],
+)
 async def test_the_guard_runs_the_handler_in_a_request_span_and_an_in_flight_slot(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, surface: str, name: str
 ) -> None:
     spans: list[str] = []
     real_span = public_parent.use_request_span
@@ -3891,10 +3926,10 @@ async def test_the_guard_runs_the_handler_in_a_request_span_and_an_in_flight_slo
         seen.append((list(spans), in_flight.count == 1))
         return {"resultType": "complete"}
 
-    result = await _guarded(handler, in_flight)(None, None)
+    result = await _guarded(handler, in_flight, surface=surface)(None, None)
 
     assert result == {"resultType": "complete"}
-    assert seen == [(["combined mcp skills/list"], True)]
+    assert seen == [([name], True)]
     assert in_flight.count == 0
 
 
@@ -4272,12 +4307,17 @@ def _minted_with_a_scalar_rank_by() -> tuple[dict[str, Any], bytes]:
     return manifest, frame
 
 
-async def test_the_combined_server_renders_a_get_data_line_against_its_listed_schemas(
+async def _get_data_served(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
-) -> None:
+    *,
+    path: str = COMBINED,
+    goal: str | None = None,
+) -> Any:
+    """`get_data` of `_minted_with_a_scalar_rank_by`'s mint, called on the public parent
+    at `path`."""
     manifest, frame = _minted_with_a_scalar_rank_by()
     identity = manifest["definition"]["identity"]
     spec_id = manifest["definition"]["spec_id"]
@@ -4294,6 +4334,9 @@ async def test_the_combined_server_renders_a_get_data_line_against_its_listed_sc
 
     monkeypatch.setattr(get_data_tool, "materialise_and_register", materialise)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
+    arguments: dict[str, Any] = {"spec_id": spec_id}
+    if goal is not None:
+        arguments["goal"] = goal
 
     async with running_lifespan(app):
         store = InMemoryDefinitionStore()
@@ -4309,10 +4352,21 @@ async def test_the_combined_server_renders_a_get_data_line_against_its_listed_sc
             UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
         )
         try:
-            async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
-                result = await client.call_tool("get_data", {"spec_id": spec_id})
+            async with Client(mounted_mcp_transport(app, path, token=TOKEN)) as client:
+                return await client.call_tool("get_data", arguments)
         finally:
             client_holder.set_client(None)
+
+
+async def test_the_combined_server_renders_a_get_data_line_against_its_listed_schemas(
+    monkeypatch: pytest.MonkeyPatch,
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    pg_database_url: str,
+) -> None:
+    result = await _get_data_served(
+        monkeypatch, running_lifespan, mounted_mcp_transport, pg_database_url
+    )
 
     # The public `rank` takes `rank_by` as a list, so the stated scalar one is named.
     line = result.content[0].text.rpartition("\n\n")[2]
@@ -4320,6 +4374,76 @@ async def test_the_combined_server_renders_a_get_data_line_against_its_listed_sc
     assert "rank(" not in line
     assert "rank" in line.removeprefix("Next: ").split(", ")
     assert MOVES_META_KEY not in (result.meta or {})
+
+
+# What the labelled render adds to `get_data`'s digest in
+# `test_jev_reads_the_label_free_get_data_digest_during_the_label_read`.
+_LABELLED = "Labelled cells."
+
+
+@pytest.mark.parametrize("path", [COMBINED, f"{MCP_V2_MOUNT_PATH}/"], ids=["mcp", "v2"])
+async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
+    monkeypatch: pytest.MonkeyPatch,
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    pg_database_url: str,
+    path: str,
+) -> None:
+    """Jev reads the digest `get_data` renders before its breakdown labels, the body
+    data-mcp sent Jev when it rendered the line itself, and the exchange starts while
+    the label read is still waiting: the read does not return until Jev is asked."""
+    reading = asyncio.Event()
+    asked = asyncio.Event()
+    asked_while_reading: list[bool] = []
+    sent: list[dict[str, Any]] = []
+
+    async def labels(*_: Any, **__: Any) -> CellLabels:
+        reading.set()
+        await asyncio.wait_for(asked.wait(), 5)
+        reading.clear()
+        return CellLabels({("stat_var_sector", "sector/x"): "Sector"})
+
+    real_render = get_data_tool.render_get_data_digest
+
+    def render(**kwargs: Any) -> str:
+        digest = real_render(**kwargs)
+        cell_labels = kwargs.get("cell_labels")
+        return f"{digest}\n\n{_LABELLED}" if cell_labels and cell_labels.labels else digest
+
+    def jev(request: httpx2.Request) -> httpx2.Response:
+        asked_while_reading.append(reading.is_set())
+        asked.set()
+        body = json.loads(request.content)
+        sent.append(body)
+        return httpx2.Response(
+            200, json={"answers": {verb: {"noul": 0.5} for verb in body["questions"]}}
+        )
+
+    jev_client = httpx2.AsyncClient(transport=httpx2.MockTransport(jev))
+
+    async def shared() -> httpx2.AsyncClient:
+        return jev_client
+
+    monkeypatch.setattr(next_moves, "_shared_client", shared)
+    monkeypatch.setattr(next_moves, "jev_settings", lambda: JevSettings(dfo_jev_api_key="k"))
+    monkeypatch.setattr(get_data_tool, "_fetch_breakdown_labels", labels)
+    monkeypatch.setattr(get_data_tool, "render_get_data_digest", render)
+    result = await _get_data_served(
+        monkeypatch,
+        running_lifespan,
+        mounted_mcp_transport,
+        pg_database_url,
+        path=path,
+        goal="top donors",
+    )
+
+    digest, _, line = result.content[0].text.rpartition("\n\n")
+    assert line.startswith("Next: ")
+    label_free = digest.removesuffix(f"\n\n{_LABELLED}")
+    assert label_free != digest
+    [body] = sent
+    assert body["state"] == {"user_question": "top donors", "frame_digest": label_free}
+    assert asked_while_reading == [True]
 
 
 # The `Next:` line of every recorded runner reply's result, by fixture and the first 16

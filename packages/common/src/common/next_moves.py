@@ -15,10 +15,11 @@ when a stated rank runs but cannot be completed), then `write_component` by name
 establish is left out.
 
 A service puts the moves in its result's `_meta` under `MOVES_META_KEY`
-(`moves_meta`), `{frame_ref, moves: [{op, arguments}], facts}` with `arguments` `null`
-for a move offered by name and `facts` the move facts the moves were read from, left out
-when dfo-apis states none, and writes no line. The server an outside client calls renders
-the line (`harness.next_line`), so each endpoint offers the moves in its own vocabulary:
+(`moves_meta`), `{frame_ref, moves: [{op, arguments}], facts, digest}` with `arguments`
+`null` for a move offered by name, `facts` the move facts the moves were read from, left
+out when dfo-apis states none, and `digest` the digest Jev reads, left out when Jev reads
+the result's text, and writes no line. The server an outside client calls renders the
+line (`harness.next_line`), so each endpoint offers the moves in its own vocabulary:
 `project(moves, operations)` writes each move under the name the endpoint's catalogue
 gives its operation (`Operation`) and checks each complete call against that
 operation's input schema, read as JSON as a caller parses the call back. A call that
@@ -40,6 +41,12 @@ probability that the move answers the goal.
 Every call renders as `name(argument=<JSON>, ...)`, each value compact JSON, so a
 caller can parse a call back into the arguments it sends.
 
+A service that reads cell labels after its digest renders hands its moves, with the
+digest as it stands before the labels, to the server rendering the line before the read
+starts (`moves_taker`, `MovesTaker.take`), so Jev ranks them during the read. The
+server installs its taker around a call that enters a mounted child (`taking_moves`);
+a call with no taker, such as a `run_steps` step, gets none.
+
 `join` is never offered: it needs a second frame, and only the planner knows which
 other frames a conversation holds.
 """
@@ -47,12 +54,22 @@ other frames a conversation holds.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import logging
 import math
 import time
 import weakref
-from collections.abc import AsyncGenerator, Coroutine, Mapping, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    Awaitable,
+    Callable,
+    Coroutine,
+    Iterator,
+    Mapping,
+    Sequence,
+)
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import cache
 from typing import Annotated, Any, Literal
@@ -349,26 +366,32 @@ class OfferedMove(BaseModel):
 
 class FrameMoves(BaseModel):
     """The `_meta` value under `MOVES_META_KEY`: the frame a result produced, the moves
-    it admits, in tier-one order, and `facts`, the move facts dfo-apis states over the
-    frame, which the moves were read from, `None` when it states none. `facts` lets a
-    later call in the same process, such as a `run_steps` macro over an earlier step's
-    frame, read them without asking dfo-apis again."""
+    it admits, in tier-one order, `facts`, the move facts dfo-apis states over the
+    frame, which the moves were read from, `None` when it states none, and `digest`,
+    the digest Jev reads for the line, `None` when Jev reads the result's own text.
+    `facts` lets a later call in the same process, such as a `run_steps` macro over an
+    earlier step's frame, read them without asking dfo-apis again. `digest` is the
+    digest as it stood before the service read its cell labels or added sentences
+    ahead of it, which is the text Jev reads whether the line starts during that read
+    (`MovesTaker`) or after the call."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     frame_ref: FrameRef
     moves: tuple[OfferedMove, ...]
     facts: Annotated[MoveFacts | None, Field(exclude_if=lambda facts: facts is None)] = None
+    digest: Annotated[str | None, Field(exclude_if=lambda digest: digest is None)] = None
 
     def offered(self) -> tuple[Move, ...]:
         """The moves as `valid_moves` returned them."""
         return tuple(Move(move.op, move.arguments) for move in self.moves)
 
 
-def moves_meta(facts: FrameFacts) -> dict[str, Any]:
+def moves_meta(facts: FrameFacts, *, digest: str | None = None) -> dict[str, Any]:
     """The `_meta` entry naming the moves the frame `facts` describe admit
     (`valid_moves`), for the server an outside client calls to render as its line, with
-    the move facts they were read from (`FrameMoves.facts`)."""
+    the move facts they were read from (`FrameMoves.facts`) and `digest`, the digest
+    Jev reads for the line (`FrameMoves.digest`)."""
     frame_moves = FrameMoves(
         frame_ref=facts.frame_ref,
         moves=tuple(
@@ -379,6 +402,7 @@ def moves_meta(facts: FrameFacts) -> dict[str, Any]:
             for move in valid_moves(facts)
         ),
         facts=facts.move_facts,
+        digest=digest,
     )
     return {MOVES_META_KEY: frame_moves.model_dump(mode="json")}
 
@@ -393,6 +417,56 @@ def frame_moves(meta: Mapping[str, Any] | None) -> FrameMoves | None:
     if meta is None or (value := meta.get(MOVES_META_KEY)) is None:
         return None
     return FrameMoves.model_validate(value)
+
+
+@dataclass(frozen=True, kw_only=True)
+class MovesTaker:
+    """How the server rendering a call's `Next:` line takes the call's moves before the
+    call returns, so the line can start, and Jev rank the moves, while the service
+    finishes its digest.
+
+    Attributes:
+        asks_jev: Whether the line asks Jev for its order (`asks_jev`). A service renders
+            a digest only for Jev to read, such as `get_data`'s label-free one, only
+            when this is set.
+        take: Starts the line from a `moves_meta` entry carrying `digest`. The server
+            takes the first entry of a call and ignores any later one, and an entry
+            without a `digest` leaves the line to start once the call returns.
+    """
+
+    asks_jev: bool
+    take: Callable[[Mapping[str, Any]], Awaitable[None]]
+
+
+_moves_taker: contextvars.ContextVar[MovesTaker | None] = contextvars.ContextVar(
+    "next_moves_taker", default=None
+)
+
+
+def moves_taker() -> MovesTaker | None:
+    """The taker of the server rendering this call's line (`taking_moves`), else `None`."""
+    return _moves_taker.get()
+
+
+@contextmanager
+def taking_moves(taker: MovesTaker) -> Iterator[None]:
+    """Run the block with `taker` as the call's `moves_taker`."""
+    token = _moves_taker.set(taker)
+    try:
+        yield
+    finally:
+        _moves_taker.reset(token)
+
+
+def asks_jev(goal: str | None) -> bool:
+    """Whether a line for `goal` asks Jev for its order: a goal that is not blank and a
+    Jev key (`start_next_line`). The line's other conditions, such as the deadline,
+    are read when it starts.
+
+    Raises:
+        ValidationError: The Jev settings cannot be read.
+    """
+    return normalise_goal(goal) is not None and jev_settings().dfo_jev_api_key is not None
 
 
 def _schema_error(arguments: Mapping[str, object], schema: Mapping[str, Any]) -> str | None:

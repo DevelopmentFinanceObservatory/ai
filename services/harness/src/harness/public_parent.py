@@ -150,8 +150,12 @@ from harness.next_line import NextLine
 from harness.settings import Settings
 
 # Every public parent logs under the logger name `/mcp`'s request lines have always
-# carried, so a reader that selects them by logger keeps finding both parents' lines.
+# carried, so a reader that selects them by logger keeps finding both parents' lines. A
+# line of a parent other than `/mcp/` ends with its `surface` field (`_surface_field`).
 logger = logging.getLogger("harness.combined_mcp")
+
+# The surface name of the parent at `/mcp/` (`build_public_parent`).
+MCP_SURFACE = "mcp"
 
 # How the public list shows and calls each tool whose form differs from its
 # mount's, as each child declares it beside the tool.
@@ -270,6 +274,7 @@ def _skills_api_extension(guard: HandlerGuard) -> ServerExtension:
 def build_public_parent(
     *,
     name: str,
+    surface: str,
     instructions: str,
     limits: PublicLimits,
     costs: Mapping[str, ToolCost],
@@ -280,6 +285,9 @@ def build_public_parent(
 ) -> FastMCP:
     """A public parent named `name` over data-mcp's, analysis-mcp's and
     presentation-mcp's server objects, listing every tool they serve.
+
+    `surface` names the parent in its request, initialize and extension log lines and
+    its span names (`_surface_field`, `_span_name`), such as `MCP_SURFACE` for `/mcp/`.
 
     The caller hides the tools it does not serve, with `disable` and `enable`, since
     presentation-mcp mounts its tools at startup. The parent carries its own
@@ -319,7 +327,7 @@ def build_public_parent(
         parent.mount(child)
     for middleware in (
         _ExternalCallBudget(),
-        _RequestLog(),
+        _RequestLog(surface=surface),
         _InFlightLimit(slots=limits.in_flight, costs=costs),
         _ToolCallRateLimit(bucket=limits.bucket, costs=costs),
         _CallLimit(limit_s=call_limit_s),
@@ -333,7 +341,7 @@ def build_public_parent(
     parent.add_extension(
         skills_extension(
             lambda method, handler: _guard_extension_method(
-                handler, method=method, in_flight=limits.in_flight
+                handler, method=method, in_flight=limits.in_flight, surface=surface
             )
         )
     )
@@ -427,9 +435,10 @@ class _RequestLog(Middleware):
     (`common.caller.current_user_agent`, cut to 256 characters), as a JSON
     string, or `None`. Every request carries it, so it names the client on the
     calls of a stateless session that log no `clientInfo`. The initialize line
-    pairs it with `clientInfo`. It is the last field on both lines, because the
-    log parser in dfo-infra matches `client=` straight after the caller and
-    absorbs everything after `client_version=` as a tail.
+    pairs it with `clientInfo`. It is the last field on both lines of `/mcp/`,
+    and is followed only by `surface` on another parent's (`_surface_field`),
+    because the log parser in dfo-analytics (`stg_mcp_calls.sql`) matches `client=`
+    straight after the caller and absorbs everything after `client_version=` as a tail.
 
     The host fields name the client (`clientInfo`'s name and version) and say
     what it declared about drawing MCP Apps views. `views` is
@@ -465,6 +474,9 @@ class _RequestLog(Middleware):
     that succeeds keeps the default level.
     """
 
+    def __init__(self, *, surface: str) -> None:
+        self._surface = surface
+
     @override
     async def on_initialize(
         self,
@@ -475,10 +487,12 @@ class _RequestLog(Middleware):
         try:
             result = await call_next(context)
         except Exception as exc:
-            _log_initialize(params, outcome=type(exc).__name__, revision=None)
+            _log_initialize(
+                params, outcome=type(exc).__name__, revision=None, surface=self._surface
+            )
             raise
         revision = result.protocol_version if result is not None else None
-        _log_initialize(params, outcome="ok", revision=revision)
+        _log_initialize(params, outcome="ok", revision=revision, surface=self._surface)
         return result
 
     @override
@@ -490,14 +504,21 @@ class _RequestLog(Middleware):
         raw_name = context.message.name[:_CLIENT_TEXT_LIMIT]
         name = _loggable_tool_name(context.message.name)
         subject = f"tool={name}"
-        with use_request_span(f"combined mcp tools/call {name}") as span:
+        surface = self._surface
+        with use_request_span(_span_name(surface, f"tools/call {name}")) as span:
             try:
                 result = await call_next(context)
             except Exception as exc:
-                _log_request(context, subject=subject, outcome=type(exc).__name__, tool=raw_name)
+                _log_request(
+                    context,
+                    subject=subject,
+                    outcome=type(exc).__name__,
+                    surface=surface,
+                    tool=raw_name,
+                )
                 raise
             outcome = _record_refusal(span, result) if result.is_error else "ok"
-            _log_request(context, subject=subject, outcome=outcome, tool=raw_name)
+            _log_request(context, subject=subject, outcome=outcome, surface=surface, tool=raw_name)
             return result
 
     @override
@@ -507,13 +528,20 @@ class _RequestLog(Middleware):
         call_next: CallNext[mt.ReadResourceRequestParams, ResourceResult],
     ) -> ResourceResult:
         uri = loggable_uri(str(context.message.uri))
-        with use_request_span("combined mcp resources/read"):
+        surface = self._surface
+        with use_request_span(_span_name(surface, "resources/read")):
             try:
                 result = await call_next(context)
             except Exception as exc:
-                _log_request(context, subject="resource", outcome=type(exc).__name__, uri=uri)
+                _log_request(
+                    context,
+                    subject="resource",
+                    outcome=type(exc).__name__,
+                    surface=surface,
+                    uri=uri,
+                )
                 raise
-            _log_request(context, subject="resource", outcome="ok", uri=uri)
+            _log_request(context, subject="resource", outcome="ok", surface=surface, uri=uri)
             return result
 
     @override
@@ -522,13 +550,19 @@ class _RequestLog(Middleware):
         context: MiddlewareContext[mt.ListResourcesRequest],
         call_next: CallNext[mt.ListResourcesRequest, Sequence[Resource]],
     ) -> Sequence[Resource]:
-        with use_request_span("combined mcp resources/list"):
+        surface = self._surface
+        with use_request_span(_span_name(surface, "resources/list")):
             try:
                 result = await call_next(context)
             except Exception as exc:
-                _log_request(context, subject="resource_list", outcome=type(exc).__name__)
+                _log_request(
+                    context,
+                    subject="resource_list",
+                    outcome=type(exc).__name__,
+                    surface=surface,
+                )
                 raise
-            _log_request(context, subject="resource_list", outcome="ok")
+            _log_request(context, subject="resource_list", outcome="ok", surface=surface)
             return result
 
 
@@ -597,14 +631,16 @@ def _log_request(
     *,
     subject: str,
     outcome: str,
+    surface: str,
     uri: str | None = None,
     tool: str | None = None,
 ) -> None:
-    """Log one call. The message is the line `parse_mcp_line.sql` reads. The
-    record also carries each key of it as a `JSON_FIELDS` field of the same name,
-    with the value decoded (a string unquoted, an absent value `None`). `tool` is
-    the name cut to `_CLIENT_TEXT_LIMIT` characters. It is `None` outside a tool call,
-    and then the `tool` field is left out."""
+    """Log one call. The message is the line dfo-analytics' `stg_mcp_calls.sql` and
+    `stg_mcp_call_lines.sql` read. The record also carries each key of it as a
+    `JSON_FIELDS` field of the same name, with the value decoded (a string unquoted, an
+    absent value `None`). `tool` is the name cut to `_CLIENT_TEXT_LIMIT` characters. It
+    is `None` outside a tool call, and then the `tool` field is left out. `surface`
+    names the parent (`_surface_field`); a `/mcp/` line carries no `surface` field."""
     fastmcp_context = context.fastmcp_context
     request_context = fastmcp_context.request_context if fastmcp_context else None
     try:
@@ -632,9 +668,10 @@ def _log_request(
         **host,
         **({"uri": uri[:_CLIENT_TEXT_LIMIT]} if uri is not None else {}),
         "user_agent": user_agent,
+        **({} if surface == MCP_SURFACE else {"surface": surface}),
     }
     logger.info(
-        "combined mcp call %s outcome=%s revision=%s caller=%s trace_id=%s %s%s user_agent=%s",
+        "combined mcp call %s outcome=%s revision=%s caller=%s trace_id=%s %s%s user_agent=%s%s",
         subject,
         outcome,
         revision,
@@ -643,17 +680,23 @@ def _log_request(
         _format_host(host),
         f" uri={_client_text(uri)}" if uri is not None else "",
         _user_agent(),
+        _surface_field(surface),
         extra={JSON_FIELDS: fields},
     )
 
 
 def _log_initialize(
-    params: mt.InitializeRequestParams | None, *, outcome: str, revision: str | None
+    params: mt.InitializeRequestParams | None,
+    *,
+    outcome: str,
+    revision: str | None,
+    surface: str,
 ) -> None:
     """Log an initialize request, whose `params` carry a 2025-11-25 client's
-    `clientInfo` and capabilities. `revision` is the one the server answered with."""
+    `clientInfo` and capabilities. `revision` is the one the server answered with, and
+    `surface` the parent it reached (`_surface_field`)."""
     logger.info(
-        "combined mcp initialize outcome=%s revision=%s caller=%s %s user_agent=%s",
+        "combined mcp initialize outcome=%s revision=%s caller=%s %s user_agent=%s%s",
         outcome,
         revision,
         current_caller(),
@@ -662,6 +705,7 @@ def _log_initialize(
             capabilities=params.capabilities if params else None,
         ),
         _user_agent(),
+        _surface_field(surface),
     )
 
 
@@ -707,6 +751,21 @@ def _format_host(host: dict[str, Any]) -> str:
     version = None if host["client_version"] is None else json.dumps(host["client_version"])
     listed = None if host["view_mime_types"] is None else json.dumps(host["view_mime_types"])
     return f"client={name} client_version={version} views={host['views']} view_mime_types={listed}"
+
+
+def _surface_field(surface: str) -> str:
+    """The ` surface=<name>` field a line of the parent `surface` ends with; empty for
+    `MCP_SURFACE`, whose lines keep the shape they had before a second parent shared
+    this logger, so a line without the field reads as `/mcp/`."""
+    return "" if surface == MCP_SURFACE else f" surface={surface}"
+
+
+def _span_name(surface: str, request: str) -> str:
+    """The span name of `request`, such as `tools/call get_data`, on the parent
+    `surface`: `combined mcp <request>` on `/mcp/`, as before a second parent shared
+    the names, and `combined mcp <surface> <request>` on another."""
+    prefix = "combined mcp" if surface == MCP_SURFACE else f"combined mcp {surface}"
+    return f"{prefix} {request}"
 
 
 def _user_agent() -> str | None:
@@ -833,10 +892,11 @@ class _InFlightLimit(Middleware):
 
 
 def _guard_extension_method(
-    handler: ExtensionRequestHandler, *, method: str, in_flight: InFlightSlots
+    handler: ExtensionRequestHandler, *, method: str, in_flight: InFlightSlots, surface: str
 ) -> ExtensionRequestHandler:
-    """`handler` run as middleware runs a resource read: in a request span, in a
-    slot of `in_flight`, and within `_SKILLS_READ_LIMIT_S`.
+    """`handler` run as middleware runs a resource read: in a request span named for
+    `surface` (`_span_name`), in a slot of `in_flight`, and within
+    `_SKILLS_READ_LIMIT_S`. Its warnings end with `surface`'s field (`_surface_field`).
 
     Over the in-flight cap it fails at once with `-32603`, as does a call the
     limit stops. An exception that is not an `MCPError`, which the handler
@@ -845,7 +905,7 @@ def _guard_extension_method(
     """
 
     async def guarded(ctx: ServerRequestContext[Any, Any], params: Any) -> Any:
-        with use_request_span(f"combined mcp {method}"):
+        with use_request_span(_span_name(surface, method)):
             if not in_flight.fits():
                 raise in_flight.refused(retry="Repeat the request")
             with in_flight.slot():
@@ -857,8 +917,8 @@ def _guard_extension_method(
                     raise
                 except Exception as exc:
                     if isinstance(exc, TimeoutError) and limit.expired():
-                        raise _extension_method_stopped(method) from None
-                    log_unexpected_error(logger, f"combined mcp: {method}")
+                        raise _extension_method_stopped(method, surface=surface) from None
+                    log_unexpected_error(logger, f"combined mcp: {method}{_surface_field(surface)}")
                     raise MCPError(
                         code=INTERNAL_ERROR,
                         message="internal_error: " + internal_error_message(subject=method),
@@ -867,8 +927,13 @@ def _guard_extension_method(
     return guarded
 
 
-def _extension_method_stopped(method: str) -> MCPError:
-    logger.warning("combined mcp: %s stopped at the %gs limit", method, _SKILLS_READ_LIMIT_S)
+def _extension_method_stopped(method: str, *, surface: str) -> MCPError:
+    logger.warning(
+        "combined mcp: %s stopped at the %gs limit%s",
+        method,
+        _SKILLS_READ_LIMIT_S,
+        _surface_field(surface),
+    )
     return MCPError(
         code=INTERNAL_ERROR,
         message=(
@@ -1094,8 +1159,9 @@ class _ShapeResults(Middleware):
     `tools/list`.
 
     A TypeScript-SDK client rejects a result without structured content from a tool
-    that declares an output schema, so `tools/list` drops every tool's schema. The
-    parent registers no tool of its own, so every tool it serves is a child's.
+    that declares an output schema, so `tools/list` drops every tool's schema. Both
+    apply to every tool the parent serves: a mounted child's, and a tool the parent
+    registers itself, such as `/mcp/v2/`'s `run_steps`, `chart` and `describe`.
     """
 
     def __init__(self, *, server: FastMCP) -> None:

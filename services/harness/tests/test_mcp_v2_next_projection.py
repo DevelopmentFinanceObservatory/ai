@@ -1,5 +1,5 @@
 """The `Next:` line on `/mcp/v2/` (`harness.mcp_v2.next_projection`): moves offered as
-S2 operations, complete calls as ready `run_steps` steps, one line per returned frame,
+`/mcp/v2/` operations, complete calls as ready `run_steps` steps, one line per returned frame,
 and the plan's `goal`."""
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from common.next_moves import (
 from fastmcp import Client
 from harness.combined_mcp import build_combined_mcp
 from harness.mcp_v2.catalogue import OPS, Catalogue, read_catalogue
-from harness.mcp_v2.next_projection import s2_moves, step_line
+from harness.mcp_v2.next_projection import step_line, v2_moves
 from harness.mcp_v2.ops import OpExecutor, OpResult
 from harness.mcp_v2.steps import run_steps, validate_plan
 from harness.public_parent import public_tool
@@ -159,7 +159,7 @@ async def test_moves_are_offered_as_s2_operations(
     line: list[Any],
     catalogue: Catalogue,
 ) -> None:
-    offered = s2_moves(_carried(moves, _facts(roles, [])), catalogue=catalogue)
+    offered = v2_moves(_carried(moves, _facts(roles, [])), catalogue=catalogue)
 
     assert _parts(tier_one_line(offered)) == line
 
@@ -195,7 +195,7 @@ async def test_every_ready_step_over_recorded_move_facts_passes_validate_plan(
         assert carried is not None
         stated += sum(move.arguments is not None for move in carried.moves)
         pending = await start_next_line(
-            s2_moves(carried, catalogue=catalogue), goal=None, body="", tool="t", surface="v2"
+            v2_moves(carried, catalogue=catalogue), goal=None, body="", tool="t", surface="v2"
         )
         steps += [part for part in _parts(await pending.line()) if isinstance(part, dict)]
 

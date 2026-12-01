@@ -170,7 +170,7 @@ async def _served(result: CallToolResult, *, goal: str | None) -> CallToolResult
     pending = await start_next_line(
         project(carried.offered(), _operations()),
         goal=goal,
-        body=text,
+        body=text if carried.digest is None else carried.digest,
         tool="get_data",
         surface="mcp",
     )
@@ -812,9 +812,9 @@ async def _facts_of(
     built: list[Any] = []
     moves = get_data_tool.moves_meta
 
-    def capture(facts: Any) -> Any:
+    def capture(facts: Any, **kwargs: Any) -> Any:
         built.append(facts)
-        return moves(facts)
+        return moves(facts, **kwargs)
 
     monkeypatch.setattr(get_data_tool, "moves_meta", capture)
     if frame is not None:
