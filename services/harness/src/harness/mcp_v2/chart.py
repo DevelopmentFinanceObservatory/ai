@@ -10,10 +10,11 @@ Each recipe draws at most `CAPS[recipe]` series or bars. When the compare dimens
 holds more values than that and the call names none to draw, the chart draws the
 largest at the window's end, read through one `rank` call limited to the cap. The
 window's end is the one named, else the latest period, which a stated `rank` over the
-same column places at its own window's end, the last complete period. When
-`harness.mcp_v2.stated.pick_stated` picks the stated rank for exactly that year, the
-call is that rank, `aggregation` included (`largest_rank`); otherwise it ranks at that
-end with no `aggregation`, so a chart never sums values the facts do not say add up.
+same column places at its own window's end, the last complete period. When the frame's
+facts state a rank over that column for exactly that year that runs
+(`harness.mcp_v2.stated.choose`), the call is that rank, `aggregation` included
+(`largest_rank`); otherwise it ranks at that end with no `aggregation`, so a chart sums
+no values the facts do not say add up.
 
 The `/mcp/v2/` parent keeps no chart state, so any instance can serve a revise. A revise reads
 the stored component through `describe_component` and works from its stored intent:
@@ -57,8 +58,7 @@ from pydantic import PrivateAttr
 
 from harness.mcp_v2.catalogue import CHART, CHART_DESCRIPTION, ChartArgs, plain_schema
 from harness.mcp_v2.ops import OpExecutor, OpHandler, OpResult, refused_op
-from harness.mcp_v2.roles import ROLE_WORDS
-from harness.mcp_v2.stated import PickedCall, pick_stated
+from harness.mcp_v2.stated import PickedCall, PickRefusal, choose, menu, resolve
 from harness.mcp_v2.steps import FactsOf, schema_problems
 
 # Each recipe's presentation-mcp member type, one to one.
@@ -194,11 +194,9 @@ async def frame_view(frame: Mapping[str, str], executor: OpExecutor) -> FrameVie
 
 def resolve_role(word: str, view: FrameView) -> str:
     """`word`, a column of the frame or a role word naming one, as that column."""
-    if word in view.dimensions:
-        return word
-    for column in ROLE_WORDS.get(word.strip().lower(), ()):
-        if column in view.dimensions:
-            return column
+    column = resolve(word, list(view.dimensions))
+    if not isinstance(column, PickRefusal):
+        return column
     columns = [d for d in view.dimensions if not d.endswith(_DERIVED_SUFFIXES)]
     raise ChartRefusalError(
         "role_unresolved",
@@ -343,13 +341,26 @@ def largest_rank(
     """The arguments, frame and `limit` aside, of the `rank` that reads the largest
     values of `column` at the window's `end`, `None` for the latest period.
 
-    The stated `rank` over `column` that `harness.mcp_v2.stated.pick_stated` picks for
-    the year `end` names, or for its own window when `end` is `None`, is sent as
-    picked. Otherwise the rank states no `aggregation`, at `end`, or at the latest
+    The stated `rank` over `column` the facts select (`harness.mcp_v2.stated.choose`)
+    for the year `end` names, or for its own window when `end` is `None`, is sent as
+    stated. Otherwise the rank states no `aggregation`, at `end`, or at the latest
     period, or, over a frame of one span, with no window.
+
+    That fallback is a rank no fact states, kept on purpose: `chart` is a recipe that
+    picks which series to draw, and its rank only orders them. With no `aggregation` it
+    cannot pool values the facts do not say add up, and the engine refuses it when an
+    entity holds several rows.
     """
-    picked = pick_stated(facts, verb="rank", sides=[column], window_start=end, window_end=end)
-    if isinstance(picked, PickedCall) and picked.left_to_engine is None:
+    picked = None
+    if facts is not None:
+        picked = choose(menu(facts), verb="rank", by=[column], window_start=end, window_end=end)
+    # `column` is already a column of the frame. A rank `choose` reaches by reading it as
+    # a role word ranks another column, and draws none of `column`'s values.
+    if (
+        isinstance(picked, PickedCall)
+        and picked.left_to_engine is None
+        and picked.arguments.get("rank_by") == [column]
+    ):
         return dict(picked.arguments)
     if end is None and single_span:
         return {"rank_by": [column]}

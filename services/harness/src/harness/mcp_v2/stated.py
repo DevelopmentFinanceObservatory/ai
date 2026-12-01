@@ -1,73 +1,91 @@
-"""The stated call a `run_steps` macro or `chart` sends over a frame (`pick_stated`).
+"""The one reader of move facts on `/mcp/v2/`: the calls they state, and the one a
+`run_steps` macro or `chart` sends.
 
 dfo-apis states over a frame (`common.move_facts.MoveFacts`) the `rank` and `growth`
 calls the engine checked, each with every argument but its frame and the refusal code
 that exact call gives, and the refusal code of each `aggregate` sum: `sum_all` for
 `group_by=["time_period"]` and a role's `MoveRole.sum_over` for
-`group_by=[role, "time_period"]`, both with `aggregation="sum"`. `pick_stated` takes the
-facts, an analysis verb and the caller's choices, and returns the stated call that runs
-(`PickedCall`) or the refusal that says why none does (`PickRefusal`). Whether a call
-runs is read through `common.move_verdicts`, which `common.next_moves.valid_moves` reads
-too, so a macro and the frame's `Next:` line read the same facts the same way. The
-macros (`harness.mcp_v2.macros`) and `chart` (`harness.mcp_v2.chart`) send only the call
-it picks, and the `Next:` line on `/mcp/v2/` (`harness.mcp_v2.next_projection`) offers a
-macro only when it picks a call the macro sends.
+`group_by=[role, "time_period"]`, both with `aggregation="sum"`. Every stated thing is a
+whole call.
 
-- `rank`: the stated rank whose `rank_by` is the one side (`rank_call`).
-- `growth`: the stated growth whose `entity_by` is the side alone, or the stated growth
-  whatever its `entity_by` when no side is named; a `change` named keeps only stated
-  growths of that change (`growth_call`). The engine states one growth, over every
-  role holding more than one value.
-- `aggregate`: a sum grouped by at most one side and the period (`sum_verdict`), which
-  `sum_all` states with no side and the side's `sum_over` with one.
-- `share_of`: a `share_of` with no key (`numerator_by`) sums each side into one total
-  per period, pooling every role, which is the sum `sum_all` states (`share_verdict`).
-  The facts state no `share_of` call of their own (`StatedCall.verb`), so `sum_all` is
-  the fact read, over the frame being pooled.
+- `menu` lists those calls (`StatedEntry`), refused ones included: each stated `rank`
+  and `growth` in stated order, then, when the engine checked the facts and they say
+  the values add up, the sum per period, the sum per period of each role, and a
+  `share_of` with no key, which pools every role into one total per period, the sum
+  `sum_all` states. This is the only place a sum's `group_by` is written. Values add up
+  when the frame holds one measure (one StatVar in one unit with uniform facets), no
+  composed unit, no rank positions and no shares, and they are stated additive across
+  entities. A menu with no sums says why (`Menu.no_sums`).
+- `resolve` turns a word into a column, and is the only reader of
+  `harness.mcp_v2.roles.ROLE_WORDS`: a word equal to a column is that column, a role
+  word is its first candidate among the columns, and any other word refuses
+  `role_unresolved`, listing the columns.
+- `choose` selects one entry of a verb with the caller's words and returns its
+  arguments verbatim (`PickedCall`), or the refusal (`PickRefusal`).
 
-`aggregate` and `share_of` sum across entities, so they also need facts stating the
-values add up (one measure, no composed unit, rank positions or shares, and values
-additive across entities) and checked.
+Model input selects an entry. It supplies no argument value but three: a window inside
+the stated one, each bound a calendar year, a bound left out taking the stated one and a
+growth's first year before its last; `place_level`; and a `rank`'s `limit`, which
+`top_n` adds. A growth over a narrower window is one the engine did not check, and the
+engine judges it when it runs. A stated call with no window runs with none, and a window
+named over it matches nothing. `place_level` filters the input to one level of place, so
+the facts over the whole frame do not describe the call that runs: with it, a stated
+`place_levels_mixed`, the refusal that level settles, is left to the engine
+(`PickedCall.left_to_engine`) and the call runs with `place_level` added. Any other
+stated refusal stands.
 
-The caller narrows only what a stated call leaves open: a window inside the stated
-call's own, each bound a calendar year, with a bound left out taking the stated one and
-a growth's first year before its last. A stated call with no window runs with none,
-and a window named over it matches nothing. `place_level` filters the input to one
-level of place, so the facts over the whole frame do not describe the call that runs:
-with it, a stated `place_levels_mixed`, the refusal that level settles, is left to the
-engine (`PickedCall.left_to_engine`) and the call runs with `place_level` added. Any
-other stated refusal stands.
-
-The refusals: `facts_unavailable` with no facts; `move_unstated` for no stated `rank` or
+The refusals: `facts_unavailable` with no facts; `role_unresolved` for a word that names
+none of the columns the verb's entries are over; `move_unstated` for no stated `rank` or
 `growth` matching the choices, a caller window outside the stated one included;
 `sum_unstated` for a sum over unchecked facts, facts leaving unknown whether the values
 add up, or a grouping no fact states; `sum_not_additive` for values stated not to add
-up; and a matching call's or sum's own stated code. `facts_unavailable`, `move_unstated`
-and `sum_unstated` name the verb to call directly (`fix.op`).
+up; and a matching entry's own stated code. `facts_unavailable`, `move_unstated` and
+`sum_unstated` name the verb to call directly (`fix.op`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from common.move_facts import UNREAD_CODE, MoveFacts
-from common.move_verdicts import (
-    MOVE_UNSTATED,
-    PLACE_LEVELS_MIXED,
-    SUM_NOT_ADDITIVE,
-    SUM_UNSTATED,
-    TIME_PERIOD,
-    CallVerdict,
-    SumVerdict,
-    growth_call,
-    rank_call,
-    share_verdict,
-    sum_verdict,
-)
+from pydantic import JsonValue
+
+from harness.mcp_v2.roles import ROLE_WORDS
 
 type Verb = Literal["rank", "growth", "aggregate", "share_of"]
+
+TIME_PERIOD = "time_period"
+ROLE_UNRESOLVED = "role_unresolved"
+MOVE_UNSTATED = "move_unstated"
+SUM_UNSTATED = "sum_unstated"
+SUM_NOT_ADDITIVE = "sum_not_additive"
+# The stated refusal a `place_level` filter can settle.
+PLACE_LEVELS_MIXED = "place_levels_mixed"
+
+_WINDOW = ("window_start", "window_end")
+_YEAR = re.compile(r"[0-9]{4}")
+
+
+@dataclass(frozen=True, kw_only=True)
+class StatedEntry:
+    """One call the facts state over the frame.
+
+    Attributes:
+        verb: The analysis verb.
+        arguments: Every argument but the frame, as stated.
+        code: The stated refusal, `None` when the call runs.
+        columns: The columns the call is over: a rank's `rank_by`, a growth's
+            `entity_by`, a sum's `group_by` less `time_period`; `None` when the stated
+            value is no list of strings.
+    """
+
+    verb: Verb
+    arguments: Mapping[str, JsonValue]
+    code: str | None
+    columns: tuple[str, ...] | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -76,8 +94,8 @@ class PickedCall:
 
     Attributes:
         verb: The analysis verb.
-        arguments: Every argument but the frame, as stated with the caller's narrowing.
-            A `rank` takes its `limit` from the caller on top of these.
+        arguments: Every argument but the frame: a stated entry's, with the caller's
+            window and `place_level`, and a `top_n`'s `limit`.
         left_to_engine: The stated refusal code the caller's `place_level` takes out of
             the facts' reach, so the engine decides; `None` when the stated call runs.
     """
@@ -96,56 +114,117 @@ class PickRefusal:
     fix: dict[str, Any] = field(default_factory=dict)
 
 
-def pick_stated(
-    facts: MoveFacts | None,
+@dataclass(frozen=True, kw_only=True)
+class Menu:
+    """The calls the facts over one frame state (`menu`).
+
+    Attributes:
+        entries: The stated calls, refused ones included, in `menu`'s order.
+        no_sums: Why the menu holds no sum: `sum_not_additive` for values stated not to
+            add up, `sum_unstated` for facts leaving that unknown or unchecked. `None`
+            when it holds them.
+    """
+
+    entries: tuple[StatedEntry, ...]
+    no_sums: PickRefusal | None = None
+
+
+def menu(facts: MoveFacts) -> Menu:
+    """The calls `facts` state over the frame. See the module docstring."""
+    entries = [
+        StatedEntry(
+            verb=call.verb,
+            arguments=dict(call.arguments),
+            code=call.code,
+            columns=_strings(call.arguments.get("rank_by" if call.verb == "rank" else "entity_by")),
+        )
+        for call in facts.stated_calls
+    ]
+    no_sums = _values_refusal(facts)
+    if no_sums is None and facts.checked is not True:
+        no_sums = PickRefusal(
+            code=SUM_UNSTATED, message="dfo-apis did not check which sums run over this frame."
+        )
+    if no_sums is None:
+        entries.append(_sum("aggregate", (), facts.sum_all))
+        entries.extend(
+            _sum("aggregate", (role.column,), role.sum_over) for role in facts.roles or ()
+        )
+        entries.append(_sum("share_of", (), facts.sum_all))
+    return Menu(entries=tuple(entries), no_sums=no_sums)
+
+
+def resolve(word: str, columns: Sequence[str]) -> str | PickRefusal:
+    """The one of `columns` `word` names: itself when it is one, else a role word's first
+    candidate among them (`ROLE_WORDS`), else the `role_unresolved` refusal listing
+    `columns`."""
+    if word in columns:
+        return word
+    for column in ROLE_WORDS.get(word.strip().lower(), ()):
+        if column in columns:
+            return column
+    listed = ", ".join(columns) if columns else "none"
+    return PickRefusal(
+        code=ROLE_UNRESOLVED,
+        message=f"{word!r} names none of the columns this frame's facts state a call over: "
+        f"{listed}.",
+        fix={"columns": list(columns)},
+    )
+
+
+def choose(
+    stated: Menu,
     *,
     verb: Verb,
-    sides: Sequence[str] = (),
+    by: Sequence[str] = (),
+    change: str | None = None,
     window_start: Any = None,
     window_end: Any = None,
-    change: str | None = None,
     place_level: str | None = None,
 ) -> PickedCall | PickRefusal:
-    """The stated call of `verb` that runs over the frame `facts` describe, for the
-    caller's choices, or the refusal.
+    """The entry of `verb` in `stated` the caller's words select, as the call to send,
+    or the refusal.
 
     Args:
-        facts: The move facts over the frame; for `share_of`, the frame whose sum is
-            pooled. `None` when none can be read.
+        stated: The menu of the frame the call is over; for `share_of`, of the frame
+            whose sum is pooled.
         verb: `rank`, `growth`, `aggregate` or `share_of`.
-        sides: The role columns the call is over: one for `rank`, none or one for
-            `growth` and `aggregate`. `share_of` pools every role and reads none.
+        by: The words naming the columns the call is over, each resolved (`resolve`)
+            against the distinct columns of the menu's entries of `verb`, and, for
+            `aggregate`, `time_period`, which is then dropped, duplicates collapsing.
+            A `rank` keeps the entries over the one column named, a `growth` every
+            growth when none is named and those over the columns named otherwise, and
+            an `aggregate` the sum over the columns named, none or one. `share_of`
+            reads none.
+        change: The `growth` change the caller asks for.
         window_start: A calendar year narrowing the stated window's start.
         window_end: A calendar year narrowing the stated window's end.
-        change: The `growth` change the caller asks for.
         place_level: The level of place the call keeps.
     """
-    if facts is None:
-        return facts_unavailable(verb)
-    window = {"window_start": window_start, "window_end": window_end}
-    if verb == "rank":
-        verdict = rank_call(facts, rank_by=list(sides), place_level=place_level, **window)
-        return _picked_call(
-            verdict, verb=verb, side=sides[0] if sides else None, place_level=place_level
-        )
-    if verb == "growth":
-        verdict = growth_call(
-            facts,
-            entity_by=list(sides) or None,
-            change=change,
-            place_level=place_level,
-            **window,
-        )
-        return _picked_call(
-            verdict, verb=verb, side=sides[0] if sides else None, place_level=place_level
-        )
+    of_verb = [entry for entry in stated.entries if entry.verb == verb]
+    if not of_verb:
+        if stated.no_sums is not None and verb in ("aggregate", "share_of"):
+            return _no_sums(stated.no_sums, verb)
+        return _unstated(MOVE_UNSTATED, verb, f"dfo-apis states no {verb} for this frame.")
+    columns = _resolved(by, of_verb, verb=verb)
+    if isinstance(columns, PickRefusal):
+        return columns
+    over = f"{verb} over {', '.join(columns)}" if columns else verb
     if verb == "aggregate":
-        grouping = [*sides, TIME_PERIOD]
-        arguments: dict[str, Any] = {"aggregation": "sum", "group_by": grouping}
-        summed = sum_verdict(facts, group_by=grouping)
-    else:
-        grouping, arguments, summed = [TIME_PERIOD], {}, share_verdict(facts)
-    return _picked_sum(summed, arguments, verb=verb, grouping=grouping, place_level=place_level)
+        over = f"sum grouped by {', '.join([*columns, TIME_PERIOD])}"
+        if len(columns) > 1:
+            return _unstated(
+                SUM_UNSTATED, verb, f"dfo-apis states no fact on whether a {over} runs."
+            )
+    kept = [
+        entry
+        for entry in of_verb
+        if (verb == "share_of" or (verb == "growth" and not columns) or entry.columns == columns)
+        and (change is None or entry.arguments.get("change") == change)
+    ]
+    return _picked(
+        kept, verb=verb, over=over, window=(window_start, window_end), place_level=place_level
+    )
 
 
 def facts_unavailable(verb: Verb) -> PickRefusal:
@@ -157,19 +236,66 @@ def facts_unavailable(verb: Verb) -> PickRefusal:
     )
 
 
-def _picked_call(
-    verdict: CallVerdict, *, verb: Verb, side: str | None, place_level: str | None
+def _strings(value: object) -> tuple[str, ...] | None:
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        return None
+    return tuple(str(item) for item in value)
+
+
+def _sum(verb: Verb, columns: tuple[str, ...], code: str | None) -> StatedEntry:
+    """The sum grouped by `columns` and the period as a menu entry; a `share_of` pools
+    with no argument of its own."""
+    arguments: dict[str, JsonValue] = {}
+    if verb == "aggregate":
+        arguments = {"aggregation": "sum", "group_by": [*columns, TIME_PERIOD]}
+    return StatedEntry(verb=verb, arguments=arguments, code=code, columns=columns)
+
+
+def _resolved(
+    by: Sequence[str], entries: Sequence[StatedEntry], *, verb: Verb
+) -> tuple[str, ...] | PickRefusal:
+    """`by` resolved against the distinct columns of `entries` (`choose`)."""
+    if verb == "share_of" or not by:
+        return ()
+    columns = list(dict.fromkeys(column for entry in entries for column in entry.columns or ()))
+    if verb == "aggregate":
+        columns.append(TIME_PERIOD)
+    resolved: list[str] = []
+    for word in by:
+        column = resolve(word, columns)
+        if isinstance(column, PickRefusal):
+            return column
+        resolved.append(column)
+    if verb == "aggregate":
+        resolved = [column for column in resolved if column != TIME_PERIOD]
+    return tuple(dict.fromkeys(resolved))
+
+
+def _picked(
+    kept: Sequence[StatedEntry],
+    *,
+    verb: Verb,
+    over: str,
+    window: tuple[object, object],
+    place_level: str | None,
 ) -> PickedCall | PickRefusal:
-    """The stated `rank` or `growth` `verdict` names, with `place_level` added, or the
-    refusal."""
-    over = f"{verb} over {side}" if side is not None else verb
-    if verdict.arguments is not None:
-        arguments: dict[str, Any] = dict(verdict.arguments)
-        if place_level is not None:
-            arguments["place_level"] = place_level
-        return PickedCall(verb=verb, arguments=arguments, left_to_engine=verdict.code)
-    if verdict.stated_window is not None:
-        bounds = verdict.stated_window
+    """The first of `kept` that runs, or that runs once `place_level` settles its stated
+    refusal, narrowed to the caller's `window`; or the refusal."""
+    runnable = [
+        entry
+        for entry in kept
+        if entry.code is None or (place_level is not None and entry.code == PLACE_LEVELS_MIXED)
+    ]
+    for entry in sorted(runnable, key=lambda entry: entry.code is not None):
+        narrowed = _narrowed(entry.arguments, *window, strict=verb == "growth")
+        if narrowed is not None:
+            arguments: dict[str, Any] = {**entry.arguments, **narrowed}
+            if place_level is not None:
+                arguments["place_level"] = place_level
+            return PickedCall(verb=verb, arguments=arguments, left_to_engine=entry.code)
+    if runnable:
+        stated = runnable[0].arguments
+        bounds = {key: stated[key] for key in _WINDOW if key in stated}
         span = f"{bounds['window_start']} to {bounds['window_end']}" if bounds else "no window"
         order = " with its first year before its last" if verb == "growth" else ""
         return PickRefusal(
@@ -181,35 +307,124 @@ def _picked_call(
             ),
             fix={"op": verb, **bounds},
         )
-    if verdict.code == MOVE_UNSTATED:
-        return _unstated(MOVE_UNSTATED, verb, f"dfo-apis states no {over} for this frame.")
-    return _stated_refusal(verdict.code or UNREAD_CODE, verb=verb, over=over)
+    if not kept:
+        if verb in ("rank", "growth"):
+            return _unstated(MOVE_UNSTATED, verb, f"dfo-apis states no {over} for this frame.")
+        return _unstated(SUM_UNSTATED, verb, f"dfo-apis states no fact on whether a {over} runs.")
+    code = kept[0].code or UNREAD_CODE
+    if code == UNREAD_CODE and verb in ("aggregate", "share_of"):
+        return _unstated(
+            SUM_UNSTATED, verb, f"dfo-apis states no fact on whether a {over} runs over this frame."
+        )
+    return _stated_refusal(code, verb=verb, over=over)
 
 
-def _picked_sum(
-    verdict: SumVerdict,
-    arguments: dict[str, Any],
-    *,
-    verb: Verb,
-    grouping: Sequence[str],
-    place_level: str | None,
-) -> PickedCall | PickRefusal:
-    """The sum `verdict` lets run, with `place_level` settling a stated
-    `place_levels_mixed`, or the refusal."""
-    code = verdict.code
-    if code == SUM_NOT_ADDITIVE:
-        return PickRefusal(code=code, message=verdict.reason or code)
-    if code in (SUM_UNSTATED, UNREAD_CODE) or not verdict.checked:
-        return _unstated(SUM_UNSTATED, verb, verdict.reason or SUM_UNSTATED)
-    if code is not None and not (place_level is not None and code == PLACE_LEVELS_MIXED):
-        return _stated_refusal(code, verb=verb, over=f"sum grouped by {', '.join(grouping)}")
-    if place_level is not None:
-        arguments = {**arguments, "place_level": place_level}
-    return PickedCall(verb=verb, arguments=arguments, left_to_engine=code)
+def _narrowed(
+    stated: Mapping[str, JsonValue], start: object, end: object, *, strict: bool
+) -> dict[str, JsonValue] | None:
+    """The window the call runs over: the stated one, or the caller's inside it, a bound
+    left out taking the stated one. `None` when the caller's window is not inside it,
+    the stated call has none to narrow, or, `strict`, its first year is not before its
+    last."""
+    if start is None and end is None:
+        return {key: stated[key] for key in _WINDOW if key in stated}
+    if not all(key in stated for key in _WINDOW):
+        return None
+    low, high = _calendar_year(stated["window_start"]), _calendar_year(stated["window_end"])
+    first = low if start is None else _calendar_year(start)
+    last = high if end is None else _calendar_year(end)
+    if low is None or high is None or first is None or last is None:
+        return None
+    if not low <= first <= last <= high or (strict and first == last):
+        return None
+    return {"window_start": str(first), "window_end": str(last)}
+
+
+def _calendar_year(bound: object) -> int | None:
+    """`bound` as a calendar year, `None` for anything else, such as a year relative to
+    the latest, which the facts cannot place."""
+    if isinstance(bound, int) and not isinstance(bound, bool):
+        return bound
+    if isinstance(bound, str) and _YEAR.fullmatch(bound):
+        return int(bound)
+    return None
+
+
+def _values_refusal(facts: MoveFacts) -> PickRefusal | None:
+    """Why no sum runs over values that do not add up, or whose facts leave it unknown;
+    `None` when they add up."""
+    if facts.additive_across_entities is None:
+        return PickRefusal(
+            code=SUM_UNSTATED,
+            message="dfo-apis states no fact on whether this frame's values add up across "
+            "entities.",
+        )
+    measure = (
+        facts.stat_vars,
+        facts.units,
+        facts.facets_uniform,
+        facts.composed_unit,
+        facts.ordinal,
+        facts.dimensionless,
+    )
+    checks = (
+        (
+            facts.additive_across_entities is not True,
+            "This frame's values do not add up across entities, such as rates or shares, "
+            "so a total of them means nothing.",
+        ),
+        (any(fact is None for fact in measure), None),
+        (
+            facts.stat_vars != 1,
+            f"This frame holds {facts.stat_vars} StatVars, so a total across them adds "
+            "different measures.",
+        ),
+        (
+            facts.units != 1,
+            f"This frame holds values in {facts.units} declared units, so a total of them "
+            "adds different units.",
+        ),
+        (
+            facts.facets_uniform is not True,
+            "This frame mixes the values of a facet, so a total of them adds different measures.",
+        ),
+        (
+            facts.composed_unit is not False,
+            "This frame's values are in a composed unit, such as a ratio, so a total of them "
+            "means nothing.",
+        ),
+        (
+            facts.ordinal is not False,
+            "This frame's values are rank positions, so a total of them means nothing.",
+        ),
+        (
+            facts.dimensionless is not False,
+            "This frame's values are shares or rates, so a total of them means nothing.",
+        ),
+    )
+    for fails, reason in checks:
+        if not fails:
+            continue
+        if reason is None:
+            return PickRefusal(
+                code=SUM_UNSTATED,
+                message="dfo-apis states no fact on whether this frame holds one measure "
+                "whose values add up.",
+            )
+        return PickRefusal(code=SUM_NOT_ADDITIVE, message=reason)
+    return None
+
+
+def _no_sums(refusal: PickRefusal, verb: Verb) -> PickRefusal:
+    """The menu's `no_sums` refusal for `verb`: `sum_unstated` names the verb to call
+    directly, and `sum_not_additive` names none, since no verb sums such values."""
+    if refusal.code == SUM_NOT_ADDITIVE:
+        return refusal
+    return _unstated(refusal.code, verb, refusal.message)
 
 
 def _stated_refusal(code: str, *, verb: Verb, over: str) -> PickRefusal:
-    """A stated call's or sum's own refusal `code`."""
+    """A stated entry's own refusal `code`."""
     fix: dict[str, Any] = {"op": verb}
     message = f"dfo-apis states that the {over} over this frame refuses {code}."
     if code == PLACE_LEVELS_MIXED and verb in ("rank", "aggregate"):

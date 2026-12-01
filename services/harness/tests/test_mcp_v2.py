@@ -305,11 +305,12 @@ async def test_a_search_and_a_get_data_run_through_v2(
     # Each answer is shaped as `/mcp/` shapes it: the digest, no structured content.
     assert (searched.structured_content, fetched.structured_content) == (None, None)
     # `/mcp/` offers the frame's moves as analysis tools, v2 as `run_steps` operations. Neither
-    # parent passes the moves on.
+    # parent passes the moves on. The stated rank names its column as a string, no list of
+    # columns, so no `top_n` selects it and v2 names `rank`.
     assert fetched_on_mcp.content[0].text.rpartition("\n\n")[2] == (
         "Next: rank, share_of, filter, write_component"
     )
-    assert fetched.content[0].text.rpartition("\n\n")[2] == "Next: top_n, share_of, filter, chart"
+    assert fetched.content[0].text.rpartition("\n\n")[2] == "Next: rank, share_of, filter, chart"
     assert MOVES_META_KEY not in (fetched.meta or {})
     assert MOVES_META_KEY not in (fetched_on_mcp.meta or {})
 

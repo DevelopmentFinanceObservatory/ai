@@ -1,17 +1,20 @@
-"""The `run_steps` macros (`harness.mcp_v2.macros`): the stated call each picks from
-the frame's move facts (`harness.mcp_v2.stated.pick_stated`), the `share_of_total`
-whole rule, and the path a refusal keeps."""
+"""The `run_steps` macros (`harness.mcp_v2.macros`): the stated call each selects from
+the frame's move facts (`harness.mcp_v2.stated.choose`), the `share_of_total` whole
+rule, the path a refusal keeps, and where `stated_facts` reads the facts."""
 
 from __future__ import annotations
 
 import json
+import logging
+from collections import Counter
 from collections.abc import Callable, Mapping
 from typing import Any
 
 import httpx2
 import pytest
 from analysis_mcp.fixtures import seed_fixture_store
-from common.materialisation import FrameRef, MintRecord, set_store
+from analysis_mcp.runner_tree import root_node
+from common.materialisation import FrameRef, MintRecord, dataset_pair, frame_ref_for, set_store
 from common.materialisation import get_store as get_frame_store
 from common.materialisation.memory_store import InMemoryMaterialisationStore
 from common.move_facts import MoveFacts
@@ -24,6 +27,7 @@ from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
 from harness.combined_mcp import build_combined_mcp
+from harness.mcp_v2 import macros
 from harness.mcp_v2.catalogue import Catalogue, read_catalogue
 from harness.mcp_v2.macros import macro_handlers, stated_facts
 from harness.mcp_v2.ops import OpResult, op_result, refused_op, verb_handler
@@ -33,9 +37,11 @@ from harness.server import create_app
 from harness.settings import Settings
 from mcp.types import TextContent
 
+from .move_facts_cases import move_facts_cases
 from .test_mcp_v2 import V2, _recorded_platform  # noqa: F401  # the autouse fixture
 
 TOKEN = "test-token"
+_LOGGER = logging.getLogger(__name__)
 ETH = {"spec_id": "spec_" + "7" * 32, "content_version": "cv_" + "7" * 32}
 WHOLE = {"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32}
 PROVIDER = "financingProvider"
@@ -154,6 +160,141 @@ async def _run(
 
 
 # ----------------------------------------------------------------------------
+# Every macro sends a stated call that runs, or nothing
+
+
+# The facts that say a sum's values add up, as `_oracle_runs` reads them.
+_ADDS_UP: dict[str, Any] = {
+    "units": 1,
+    "stat_vars": 1,
+    "facets_uniform": True,
+    "composed_unit": False,
+    "ordinal": False,
+    "dimensionless": False,
+    "additive_across_entities": True,
+}
+
+
+def _names_columns(value: object) -> bool:
+    return isinstance(value, str) or (
+        isinstance(value, list) and all(isinstance(column, str) for column in value)
+    )
+
+
+def _reads_true(value: object) -> bool:
+    """Whether a JSON boolean fact reads as true: `true`, or a string a lax boolean reads
+    as true, such as `"yes"`."""
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "on", "t", "true", "y", "yes"}
+    return value is True
+
+
+def _oracle_runs(payload: Mapping[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """The calls the raw facts `payload` state and that run, each as its verb and every
+    argument but the frame, read with no code of `harness.mcp_v2.stated`.
+
+    Facts the engine checked (`checked` absent or reading true) of version 2 state each `calls`
+    entry of verb `rank` or `growth` whose `code` is null, a rank's `rank_by` naming its
+    columns. Checked facts whose values add up (`_ADDS_UP`) state the sum per period
+    when `sum_all` is null, and the sum per period of a role when its `sum_over` is null
+    and every role entry is well formed."""
+    if not _reads_true(payload.get("checked", True)):
+        return []
+    runs: list[tuple[str, dict[str, Any]]] = []
+    version = payload.get("version")
+    calls = payload.get("calls")
+    if type(version) is int and version >= 2 and isinstance(calls, list):
+        for entry in calls:
+            if not isinstance(entry, dict) or "code" not in entry or entry["code"] is not None:
+                continue
+            verb, arguments = entry.get("verb"), entry.get("arguments")
+            if verb not in ("rank", "growth") or not isinstance(arguments, dict):
+                continue
+            if verb == "rank" and not _names_columns(arguments.get("rank_by")):
+                continue
+            runs.append((verb, arguments))
+    if any(
+        type(payload.get(key)) is not type(value) or payload.get(key) != value
+        for key, value in _ADDS_UP.items()
+    ):
+        return runs
+    if "sum_all" in payload and payload["sum_all"] is None:
+        runs.append(("aggregate", {"aggregation": "sum", "group_by": ["time_period"]}))
+    roles = payload.get("roles")
+    if isinstance(roles, list) and all(
+        isinstance(role, dict)
+        and isinstance(role.get("column"), str)
+        and type(role.get("count")) is int
+        for role in roles
+    ):
+        for role in roles:
+            if "sum_over" in role and role["sum_over"] is None:
+                grouping = [role["column"], "time_period"]
+                runs.append(("aggregate", {"aggregation": "sum", "group_by": grouping}))
+    return runs
+
+
+# Role words, the frame's columns, a column also a role word, a column no role names,
+# the period, and a word naming nothing.
+_WORDS = (
+    "donor",
+    "Recipient",
+    "creditor",
+    "lender",
+    PROVIDER,
+    RECIPIENT,
+    "channel",
+    "time_period",
+    "junk",
+)
+# The model's choices each macro is run with: one word, none, duplicates and two sides.
+_CHOICES: dict[str, list[dict[str, Any]]] = {
+    "top_n": [{"by": word} for word in _WORDS],
+    "change_over": [{}, *({"by": word} for word in _WORDS)],
+    "total_by": [
+        {},
+        {"by": []},
+        *({"by": [word]} for word in _WORDS),
+        {"by": ["donor", "donor"]},
+        {"by": ["donor", PROVIDER]},
+        {"by": [PROVIDER, RECIPIENT]},
+        {"by": ["donor", "time_period"]},
+        {"by": ["time_period", "time_period"]},
+    ],
+}
+_MACRO_VERB = {"top_n": "rank", "change_over": "growth", "total_by": "aggregate"}
+
+
+async def test_every_macro_sends_nothing_or_one_stated_call_that_runs() -> None:
+    """Over seeded facts payloads, malformed ones included, `top_n`, `change_over` and
+    `total_by` with no window and no `place_level` either refuse having sent nothing, or
+    send exactly one call that the raw facts state and say runs (`_oracle_runs`)."""
+    faults: list[tuple[str, dict[str, Any], Any]] = []
+    sent: Counter[str] = Counter()
+    for case in move_facts_cases(seed=47, count=600):
+        payload = case.payload
+        facts = MoveFacts.model_validate(payload)
+        runs = _oracle_runs(payload)
+        for op, choices in _CHOICES.items():
+            for choice in choices:
+                executor = _Recorded()
+                await _run(op, {"frame_ref": ETH, **choice}, facts, executor)
+                if not executor.calls:
+                    sent["nothing"] += 1
+                    continue
+                calls = [
+                    (tool, {k: v for k, v in arguments.items() if k not in ("frame_ref", "limit")})
+                    for tool, arguments in executor.calls
+                ]
+                if len(calls) != 1 or calls[0][0] != _MACRO_VERB[op] or calls[0] not in runs:
+                    faults.append((op, choice, calls))
+                sent[op] += 1
+
+    assert faults == [], f"{len(faults)} faults, the first {faults[:3]}"
+    assert all(sent[key] > 0 for key in (*_CHOICES, "nothing")), sent
+
+
+# ----------------------------------------------------------------------------
 # top_n
 
 
@@ -251,7 +392,7 @@ async def test_top_n_narrows_only_inside_the_stated_window(
             "change_over",
             {"frame_ref": ETH, "by": "recipient"},
             _facts(),
-            "move_unstated",
+            "role_unresolved",
             id="change-over-stated-growth-over-another-side",
         ),
     ],
@@ -259,8 +400,8 @@ async def test_top_n_narrows_only_inside_the_stated_window(
 async def test_a_macro_refuses_a_stated_call_that_refuses_or_is_over_another_side(
     op: str, args: dict[str, Any], facts: MoveFacts, code: str
 ) -> None:
-    """A stated call that refuses, or that is over another side, is no call the macro
-    sends."""
+    """A stated call that refuses is no call the macro sends, and a side no stated call
+    of the macro's verb is over names none of the columns the facts state it over."""
     executor = _Recorded()
     result = await _run(op, args, facts, executor)
 
@@ -865,21 +1006,24 @@ def _path(frame: Mapping[str, str], *, derived: bool = False) -> str:
 
 
 @pytest.fixture
-async def minted() -> Any:
-    """A mint record naming the rendering `RENDERING`'s dataset version and file."""
+async def records() -> Any:
+    """A materialisation store of its own, holding no mint record until a test puts one."""
     store = InMemoryMaterialisationStore()
-    await store.put_mint_record(
-        MintRecord(
-            frame=FrameRef.model_validate(RENDERING),
-            dataset=FrameRef.model_validate(ETH),
-            options={"columns": ["financingProvider"]},
-            artifact_digest=DIGEST,
-        )
-    )
     previous = get_frame_store()
     set_store(store)
-    yield
+    yield store
     set_store(previous)
+
+
+def _record(frame: Mapping[str, str], digest: str | None) -> MintRecord:
+    """The mint record of a rendering of `ETH`'s dataset version fetched with columns,
+    read from the file `digest` names."""
+    return MintRecord(
+        frame=FrameRef.model_validate(frame),
+        dataset=FrameRef.model_validate(ETH),
+        options={"columns": ["financingProvider"]},
+        artifact_digest=digest,
+    )
 
 
 @pytest.mark.parametrize("stated", [_facts(), None], ids=["stated", "null"])
@@ -892,49 +1036,88 @@ async def test_stated_facts_of_a_derived_frame_read_its_derived_manifest(
     assert requested == [_path(WHOLE, derived=True)]
 
 
-async def test_stated_facts_of_a_spec_frame_with_no_record_read_the_versions_facts(
-    apis: Any,
-) -> None:
-    requested = apis({_path(ETH): _snapshot_body([_entry(DIGEST, None)], _facts())})
-
-    assert await stated_facts(ETH) == _facts()
-    assert requested == [_path(ETH)]
+_NO_RECORD = "no record"
 
 
 @pytest.mark.parametrize(
-    ("body", "expected"),
+    ("digest", "body", "expected"),
     [
         pytest.param(
-            _snapshot_body([_entry(OTHER_DIGEST, _facts()), _entry(DIGEST, _CUT)]),
-            _CUT,
-            id="files-differ-the-records-file",
-        ),
-        pytest.param(
-            _snapshot_body([_entry(OTHER_DIGEST, None), _entry(DIGEST, None)], _facts()),
-            _facts(),
-            id="older-apis-the-versions-facts",
-        ),
-        pytest.param(
-            _snapshot_body([_entry(OTHER_DIGEST, _facts()), _entry(DIGEST, None)], _facts()),
+            _NO_RECORD,
+            _snapshot_body([_entry(DIGEST, _facts())], _facts()),
             None,
-            id="the-records-file-states-none",
+            id="no-record",
         ),
         pytest.param(
+            None,
+            _snapshot_body([_entry(DIGEST, _facts())], _facts()),
+            None,
+            id="record-names-no-file",
+        ),
+        pytest.param(
+            DIGEST,
             _snapshot_body([_entry(OTHER_DIGEST, _facts())], _facts()),
             None,
-            id="the-records-file-unlisted",
+            id="file-unlisted-though-the-version-states-facts",
+        ),
+        pytest.param(
+            DIGEST,
+            _snapshot_body([_entry(OTHER_DIGEST, _facts()), _entry(DIGEST, None)], _facts()),
+            None,
+            id="file-listed-with-no-facts",
+        ),
+        pytest.param(
+            DIGEST,
+            _snapshot_body([_entry(OTHER_DIGEST, _facts()), _entry(DIGEST, _CUT)], _facts()),
+            _CUT,
+            id="the-records-file-though-another-differs",
         ),
     ],
 )
-async def test_stated_facts_of_a_rendering_read_the_file_its_mint_record_names(
-    apis: Any, minted: None, body: dict[str, Any], expected: MoveFacts | None
+async def test_stated_facts_of_a_spec_frame_read_only_the_file_its_mint_record_names(
+    apis: Any,
+    records: InMemoryMaterialisationStore,
+    digest: str | None,
+    body: dict[str, Any],
+    expected: MoveFacts | None,
 ) -> None:
     """A frame `get_data` fetched with columns is held under a pair apis never stored;
-    its mint record names the dataset version and the file whose facts apply."""
+    its mint record names the dataset version and the file whose facts apply. With no
+    record, or a record naming no file, no snapshot is read, and the version's own
+    `move_facts` are read in no case."""
+    if digest != _NO_RECORD:
+        await records.put_mint_record(_record(RENDERING, digest))
     requested = apis({_path(ETH): body})
 
     assert await stated_facts(RENDERING) == expected
-    assert requested == [_path(ETH)]
+    assert requested == ([_path(ETH)] if digest == DIGEST else [])
+
+
+async def test_a_spec_frame_without_its_mint_record_goes_to_apis_under_a_pair_it_never_stored(
+    records: InMemoryMaterialisationStore,
+) -> None:
+    """A public `get_data` frame is held under a pair of its own: the enrichment columns
+    it names give its `content_version`. Every verb sends it to apis as the dataset pair
+    its mint record names (`holder.dataset_pair`, `runner_tree.root_node`), so without
+    the record no verb can send apis a pair it holds, and `stated_facts` has no facts
+    for a macro to offer."""
+    rendering = frame_ref_for(
+        spec_id=ETH["spec_id"], content_version=ETH["content_version"], columns=(PROVIDER,)
+    ).model_dump()
+    assert rendering != ETH
+
+    root = await root_node(FrameRef.model_validate(rendering))
+    assert isinstance(root, tuple)
+    sent = [
+        await dataset_pair(rendering["spec_id"], rendering["content_version"], logger=_LOGGER),
+        root[1],
+    ]
+    await records.put_mint_record(_record(rendering, DIGEST))
+    held = await dataset_pair(rendering["spec_id"], rendering["content_version"], logger=_LOGGER)
+
+    assert sent == [tuple(rendering.values())] * 2
+    assert held == tuple(ETH.values())
+    assert await stated_facts(rendering) is None
 
 
 async def test_filter_then_total_by_reads_the_filter_steps_facts_and_no_snapshot(
@@ -991,16 +1174,22 @@ async def test_total_by_over_a_derived_frame_whose_manifest_states_none_refuses_
 
 
 async def test_total_by_runs_through_v2_on_the_recorded_runner(
+    monkeypatch: pytest.MonkeyPatch,
     snapshot: Any,
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """`total_by` over a seeded frame whose snapshot states additive values runs its
-    `aggregate` sum in process on analysis-mcp against the recorded runner replies."""
-    snapshot(
-        {"move_facts": _facts(roles=(("reporter", 5),)).model_dump(mode="json")},
-    )
+    """`total_by` over a seeded frame whose file's snapshot entry states additive values
+    runs its `aggregate` sum in process on analysis-mcp against the recorded runner
+    replies. The frame's mint record is read by `stated_facts` alone, so the tree sent
+    to the runner is the one recorded."""
+    fake = snapshot(_snapshot_body([_entry(DIGEST, _facts(roles=(("reporter", 5),)))]))
+
+    async def mint_record(spec_id: str, content_version: str, **_: Any) -> MintRecord:
+        return _record({"spec_id": spec_id, "content_version": content_version}, DIGEST)
+
+    monkeypatch.setattr(macros, "frame_mint_record", mint_record)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with running_lifespan(app):
@@ -1025,3 +1214,4 @@ async def test_total_by_runs_through_v2_on_the_recorded_runner(
         {"id": "tot", "op": "total_by", "state": "ok", "code": None, "expansion": ["aggregate"]}
     ]
     assert result.content[0].text.startswith("run_steps: 1 ok.\n- tot total_by ok: ")
+    assert fake.paths == [_path(ETH)]

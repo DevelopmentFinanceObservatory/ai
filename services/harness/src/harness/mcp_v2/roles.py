@@ -3,7 +3,8 @@
 A model names a side of a flow as a user does, "donor" or "recipient", where the frame
 names it by its column, `financingProvider` or `financingRecipient`. `ROLE_WORDS` maps
 each such word, lower case, to the columns it can name, in the order an op tries them
-against the frame's columns. A word that is no key names a column itself.
+against the frame's columns. `harness.mcp_v2.stated.resolve` reads it: a word equal to
+a column names that column before any role word is read.
 """
 
 ROLE_WORDS: dict[str, tuple[str, ...]] = {

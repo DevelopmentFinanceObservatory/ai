@@ -12,7 +12,7 @@ keyed by analysis verb (`common.next_moves.valid_moves`). `v2_moves` offers each
 - `compare`, `share_of` and `filter` under their own names.
 
 A move is offered as its macro only when the macro runs a call over the frame: the
-stated call the macro picks from the same facts (`harness.mcp_v2.stated.pick_stated`)
+stated call the macro picks from the same facts (`harness.mcp_v2.stated.choose`)
 runs as the macro would send it. A complete call renders as a ready `run_steps` step,
 `{"op":…,"args":{…}}`, so a model pastes it into a plan with an `id`, and is offered as
 its macro only when the call the macro picks is the call the move states, so the step
@@ -41,11 +41,17 @@ from dataclasses import dataclass
 from typing import Any, override
 
 from common.move_facts import MoveFacts
-from common.move_verdicts import columns_of
 from common.next_moves import FrameMoves, Move
 
 from harness.mcp_v2.catalogue import CHART, Catalogue
-from harness.mcp_v2.stated import PickedCall, PickRefusal, Verb, pick_stated
+from harness.mcp_v2.stated import (
+    PickedCall,
+    PickRefusal,
+    Verb,
+    choose,
+    facts_unavailable,
+    menu,
+)
 from harness.mcp_v2.steps import RUN_STEPS, CatalogueSource, StepLine, validate_plan
 from harness.next_line import Offer, offered_line
 
@@ -188,12 +194,22 @@ def _macro_runs(verb: Verb, facts: MoveFacts | None) -> bool:
     if verb == "aggregate":
         sides: list[list[str]] = [[], *([column] for column in roles)]
     elif verb == "rank":
-        stated = [columns_of(call) for call in facts.stated_calls if call.verb == "rank"]
-        sides = [*([column] for column in roles), *(c for c in stated if c and len(c) == 1)]
+        stated = [entry.columns for entry in menu(facts).entries if entry.verb == "rank"]
+        sides = [*([column] for column in roles), *(list(c) for c in stated if c and len(c) == 1)]
     else:
         by = _one_plural_role(facts)
         sides = [] if by is None else [[by]]
-    return any(_runs(pick_stated(facts, verb=verb, sides=side)) for side in sides)
+    return any(_runs(_choose(facts, verb=verb, sides=side)) for side in sides)
+
+
+def _choose(
+    facts: MoveFacts | None, *, verb: Verb, sides: Sequence[str] = (), **choices: Any
+) -> PickedCall | PickRefusal:
+    """The call `choose` selects over the frame `facts` describe, `sides` as its `by`
+    words, or the refusal."""
+    if facts is None:
+        return facts_unavailable(verb)
+    return choose(menu(facts), verb=verb, by=sides, **choices)
 
 
 def _runs(picked: PickedCall | PickRefusal) -> bool:
@@ -213,7 +229,7 @@ def _top_n(rank: Mapping[str, Any], facts: MoveFacts | None) -> dict[str, Any] |
     if "limit" in rank:
         top_n["n"] = rank["limit"]
     top_n.update({key: rank[key] for key in _WINDOW if key in rank})
-    picked = pick_stated(facts, verb="rank", sides=columns, **_window(top_n))
+    picked = _choose(facts, verb="rank", sides=columns, **_window(top_n))
     return top_n if _picks(picked, rank, verb="rank") else None
 
 
@@ -231,7 +247,7 @@ def _change_over(
     change_over["by"] = by
     if "change" in growth:
         change_over["change"] = growth["change"]
-    picked = pick_stated(
+    picked = _choose(
         facts,
         verb="growth",
         sides=[by],
