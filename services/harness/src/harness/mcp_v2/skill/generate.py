@@ -12,12 +12,15 @@ so the skill cannot drift from it:
 - the plan limits, from `harness.mcp_v2.steps` and the `run_steps` schema;
 - the chart recipes, from the `chart` schema's recipe description;
 - the worked plans (`worked_plans`), each a `run_steps` argument object that
-  `harness.mcp_v2.steps.validate_plan` accepts.
+  `harness.mcp_v2.steps.validate_plan` accepts;
+- the source-skill index, one line per skill the Skills API's listing names, as
+  `skills/list` names them (`source_skill_lines`). Without a listing the skill has no
+  index.
 
 A template names each generated part as `{{name}}`. `fill` refuses a template that
 names a part no value fills, or leaves a value unused, so a renamed part fails the
-build. The skill is built once, on its first read, from the catalogue the server reads
-then (`harness.mcp_v2.skill.serve.DfoSkill`).
+build. The skill is built on its first read, from the catalogue the server reads then
+and the Skills API's listing (`harness.mcp_v2.skill.serve.DfoSkill`).
 """
 
 from __future__ import annotations
@@ -25,13 +28,13 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 from importlib import resources
 from typing import Any
 
-from data_mcp.skills_client import SKILL_MAIN_FILE, Skill, SkillFile
+from data_mcp.skills_client import SKILL_MAIN_FILE, Skill, SkillFile, SkillSummary
 
 from harness.mcp_v2.catalogue import (
     CHART,
@@ -42,6 +45,7 @@ from harness.mcp_v2.catalogue import (
     PASSTHROUGH_TOOLS,
     TOOL_ORDER,
     Catalogue,
+    first_sentence,
     signature,
     trim,
 )
@@ -122,12 +126,15 @@ class SkillBundle:
         )
 
 
-def build_skill(catalogue: Catalogue) -> SkillBundle:
-    """The `dfo` skill over `catalogue`.
+def build_skill(
+    catalogue: Catalogue, *, source_skills: Sequence[SkillSummary] | None = None
+) -> SkillBundle:
+    """The `dfo` skill over `catalogue`, indexing `source_skills`; with `None`, the skill
+    has no source-skill index.
 
     Raises `ValueError` when a template and the generated parts disagree, or a worked
     plan's frame placeholder is malformed."""
-    parts = generated_parts(catalogue)
+    parts = generated_parts(catalogue, source_skills=source_skills)
     main = frontmatter_block() + fill(_template(SKILL_MAIN_FILE), parts[SKILL_MAIN_FILE])
     operations = fill(_template(OPERATIONS_FILE), parts[OPERATIONS_FILE])
     return SkillBundle(
@@ -165,8 +172,11 @@ def fill(template: str, values: Mapping[str, str]) -> str:
     return _PART.sub(lambda match: values[match.group(1)], template)
 
 
-def generated_parts(catalogue: Catalogue) -> dict[str, dict[str, str]]:
+def generated_parts(
+    catalogue: Catalogue, *, source_skills: Sequence[SkillSummary] | None = None
+) -> dict[str, dict[str, str]]:
     """Every generated part of each file, by the name its template gives it."""
+    index = source_skill_lines(source_skills or ())
     plans = worked_plans()
     steps_schema = catalogue.run_steps_schema()["properties"]["steps"]
     recipe = catalogue.op_schema(CHART)["properties"]["recipe"]
@@ -175,6 +185,7 @@ def generated_parts(catalogue: Catalogue) -> dict[str, dict[str, str]]:
             "tools": "\n".join(tool_lines(catalogue)),
             "max_steps": str(steps_schema["maxItems"]),
             "ops_table": "\n".join(f"| `{op}` | {gloss} |" for op, gloss in ops_table(catalogue)),
+            "source_skill_index": "\n\n" + "\n".join(index) if index else "",
         },
         OPERATIONS_FILE: {
             "max_steps": str(steps_schema["maxItems"]),
@@ -195,6 +206,20 @@ def generated_parts(catalogue: Catalogue) -> dict[str, dict[str, str]]:
 def ops_table(catalogue: Catalogue) -> list[tuple[str, str]]:
     """The operation table's rows: each op `run_steps` runs, with its gloss."""
     return [(op, GLOSS[op]) for op in catalogue.ops]
+
+
+def source_skill_lines(skills: Sequence[SkillSummary]) -> list[str]:
+    """One line per skill search can name, in listing order: its id and the first
+    sentence of its description."""
+    lines = []
+    for skill in skills:
+        if not skill.searchable:
+            continue
+        description = skill.description
+        lines.append(
+            f"- `{skill.id}`: {first_sentence(description)}" if description else f"- `{skill.id}`"
+        )
+    return lines
 
 
 def tool_lines(catalogue: Catalogue) -> list[str]:

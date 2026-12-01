@@ -65,15 +65,4 @@ A figure in a reply names its measure, basis and unit, its years, and the source
 
 ## Source skills
 
-`search` names the source skills that fit each answer, and `get_skill(skill_id)` loads one. A skill matters when a figure depends on how its source counts. Where a skill and a digest disagree about what DFO holds, the digest is current.
-
-- `oda-dataset-selection`: choosing among DAC1, DAC2A, CRS and the others.
-- `oda-measures`: gross, net, grant equivalent, commitments, constant prices.
-- `oda-concepts`: ODA/GNI and the 0.7% target, Core ODA, donor groups.
-- `oda-channels`: bilateral against multilateral, earmarked funding, channels.
-- `oda-dac1`, `oda-dac2a`, `oda-dac2b`, `oda-crs`, `oda-imputed-multilateral-sectors`: once that dataset answers the question.
-- `debt-concepts`: any public, external or domestic debt question, beside the source skill.
-- `debt-ids`: World Bank International Debt Statistics.
-- `debt-profile`: what a country owes, to whom, and what it pays.
-- `debt-sustainability`: DSA ratings, distress risk, thresholds.
-- `imf-weo`: IMF World Economic Outlook figures and projections.
+`search` names the source skills that fit each answer, and `get_skill(skill_id)` loads one. A skill matters when a figure depends on how its source counts. Where a skill and a digest disagree about what DFO holds, the digest is current.{{source_skill_index}}

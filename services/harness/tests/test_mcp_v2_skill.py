@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 from collections.abc import Callable
 from typing import Any
@@ -23,6 +24,7 @@ from harness.mcp_v2.skill.generate import (
     fill,
     worked_plans,
 )
+from harness.mcp_v2.skill.serve import SOURCE_SKILLS_UNAVAILABLE, DfoSkill, get_dfo_skill
 from harness.mcp_v2.steps import validate_plan
 from harness.public_parent import public_tool
 from harness.server import create_app
@@ -35,6 +37,8 @@ from .test_combined_mcp import (
     _envelope,
     _extension_request,
     _skills_api,
+    _skills_building,
+    _skills_unmounted,
     _skills_upstream,
 )
 from .test_mcp_v2 import COMBINED, V2, _recorded_platform  # noqa: F401  # the autouse fixture
@@ -205,3 +209,46 @@ async def test_every_read_of_the_skill_on_v2_serves_the_same_text(
     assert got["skill"]["frontmatter"]["description"] == DESCRIPTION
     assert "## Worked plans" in operations.text
     assert _envelope(missing)["code"] == "skill_resource_not_found"
+
+
+_INDEX_HEAD = "the digest is current."
+
+
+def _index(loaded: str) -> list[str]:
+    """The source-skill index lines of `get_skill`'s answer for the `dfo` skill."""
+    section = loaded.split(_INDEX_HEAD, 1)[1].split("\n\nFiles in this skill", 1)[0]
+    return section.strip().splitlines()
+
+
+async def _loaded(skill: DfoSkill) -> str:
+    result = await get_dfo_skill(skill, {"skill_id": "dfo"})
+    assert not result.is_error
+    [text, *_] = result.content
+    assert isinstance(text, mt.TextContent)
+    return text.text
+
+
+@pytest.mark.parametrize("outage", [_skills_building, _skills_unmounted])
+async def test_the_source_skill_index_is_the_skills_api_listing_and_an_outage_drops_it(
+    catalogue: Catalogue,
+    outage: Callable[..., Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The index names each skill `skills/list` names, by the first sentence of its
+    description. While the listing is unavailable, each read serves the skill without
+    the index and logs one warning; the next read after it answers has the index."""
+
+    async def read() -> Catalogue:
+        return catalogue
+
+    skill = DfoSkill(catalogue=read)
+    with caplog.at_level(logging.WARNING, logger="harness.mcp_v2.skill.serve"):
+        with _skills_upstream(outage):
+            down = await _loaded(skill)
+        warned = [r.getMessage() for r in caplog.records if r.name.endswith("skill.serve")]
+        with _skills_upstream(_skills_api):
+            up = await _loaded(skill)
+
+    assert warned == [SOURCE_SKILLS_UNAVAILABLE]
+    assert _index(down) == []
+    assert _index(up) == ["- `oda-concepts`: Core ODA concepts."]

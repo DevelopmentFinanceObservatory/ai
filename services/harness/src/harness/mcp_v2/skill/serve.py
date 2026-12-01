@@ -1,7 +1,11 @@
 """Serve the `dfo` skill on `/mcp/v2/` beside the Skills API's skills.
 
-The skill is built from the S2 catalogue (`generate.build_skill`) on first use and
-kept, as the catalogue is. Every way a client reads a skill answers the `dfo` id here
+The skill is built from the S2 catalogue and the Skills API's listing
+(`generate.build_skill`) on first use and kept, as the catalogue is. The listing is the
+one `skills/list` reads (`data_mcp.skills_client.fetch_skill_list`). When the Skills API
+cannot answer it, the read is served the skill without its source-skill index and logs
+one `SOURCE_SKILLS_UNAVAILABLE` warning, and the next read tries the listing again.
+Every way a client reads a skill answers the `dfo` id here
 and passes any other id to data-mcp, which reads apis' Skills API as before:
 
 - `get_skill` (`DfoGetSkill`, a parent middleware): `get_skill(skill_id="dfo")` loads
@@ -19,19 +23,22 @@ Each read logs one `skill.read` line (`data_mcp.skill_read_log`), as data-mcp's 
 
 from __future__ import annotations
 
-import asyncio
 import json
+import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from functools import cache
 from typing import Any, override
 
+from common.logging import JSON_FIELDS
 from data_mcp.get_skill_tool import get_skill as data_mcp_get_skill
 from data_mcp.skill_read_log import log_skill_read
 from data_mcp.skills_client import (
     SKILL_MAIN_FILE,
     Skill,
+    SkillReadRefused,
     check_digest,
     continuation_line,
+    fetch_skill_list,
     offset_refusal,
     page_of,
     skill_entry,
@@ -72,7 +79,12 @@ from harness.mcp_v2.skill.generate import (
     build_skill,
 )
 
+logger = logging.getLogger(__name__)
+
 GET_SKILL = "get_skill"
+# The warning a read logs when the Skills API's listing is unavailable, so the skill it
+# serves has no source-skill index.
+SOURCE_SKILLS_UNAVAILABLE = "dfo_skill_source_skills_unavailable"
 # How long a `skills/list` or `skills/get` caller may keep the `dfo` entry. The skill
 # changes only with a deploy.
 MAX_AGE_S = 300
@@ -82,19 +94,26 @@ type CatalogueSource = Callable[[], Awaitable[Catalogue]]
 
 
 class DfoSkill:
-    """The `dfo` skill over the catalogue `catalogue` reads, built on first use and
-    kept."""
+    """The `dfo` skill over the catalogue `catalogue` reads and the Skills API's
+    listing, built on first use and kept once the listing has answered."""
 
     def __init__(self, *, catalogue: CatalogueSource) -> None:
         self._catalogue = catalogue
         self._built: SkillBundle | None = None
-        self._lock = asyncio.Lock()
 
     async def bundle(self) -> SkillBundle:
-        if self._built is None:
-            async with self._lock:
-                if self._built is None:
-                    self._built = build_skill(await self._catalogue())
+        if self._built is not None:
+            return self._built
+        catalogue = await self._catalogue()
+        try:
+            listed = await fetch_skill_list()
+        except SkillReadRefused as refused:
+            logger.warning(
+                SOURCE_SKILLS_UNAVAILABLE,
+                extra={JSON_FIELDS: {"skill_id": SKILL_ID, "code": refused.refusal.code}},
+            )
+            return build_skill(catalogue)
+        self._built = build_skill(catalogue, source_skills=listed.value.skills)
         return self._built
 
     async def skill(self) -> Skill:
