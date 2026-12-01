@@ -62,6 +62,15 @@ from harness.public_parent import public_arguments, register_bare_specs
 logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True)
+class OpWarning:
+    """A caveat an op's result states: its `code`, and the sentence saying what it
+    covers, `None` where the result states the code alone."""
+
+    code: str
+    detail: str | None = None
+
+
 @dataclass(frozen=True, kw_only=True)
 class OpResult:
     """What one op answered.
@@ -82,6 +91,9 @@ class OpResult:
         structured_content: The `structuredContent` a success carried, such as an MCP
             App view's layout.
         expansion: The child tools the op ran, in the order it ran them.
+        warnings: The caveats a success states: an analysis verb's structured
+            `warnings` (`op_result`), and a chart's caveats on the card it wrote
+            (`harness.public_mcp.chart`).
     """
 
     op: str
@@ -93,6 +105,7 @@ class OpResult:
     meta: Mapping[str, Any] | None = None
     structured_content: Mapping[str, Any] | None = None
     expansion: tuple[str, ...] = ()
+    warnings: tuple[OpWarning, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -230,6 +243,20 @@ def op_result(op: str, result: ToolResult) -> OpResult:
         meta=result.meta,
         structured_content=result.structured_content,
         expansion=(op,),
+        warnings=_stated_warnings(result.structured_content),
+    )
+
+
+def _stated_warnings(structured: Mapping[str, Any] | None) -> tuple[OpWarning, ...]:
+    """The codes of the `warnings` a child's `structuredContent` states, as an analysis
+    verb's answer states them."""
+    stated = (structured or {}).get("warnings")
+    if not isinstance(stated, list):
+        return ()
+    return tuple(
+        OpWarning(code=str(warning["code"]))
+        for warning in stated
+        if isinstance(warning, Mapping) and "code" in warning
     )
 
 

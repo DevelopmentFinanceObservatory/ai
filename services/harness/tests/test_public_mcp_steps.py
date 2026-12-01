@@ -22,7 +22,7 @@ from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
 from harness.combined_mcp import CHILDREN, build_combined_mcp
 from harness.public_mcp.catalogue import Catalogue, read_catalogue
-from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, refused_op
+from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, op_result, refused_op
 from harness.public_mcp.steps import STEPS_META_KEY, plan_cost, run_steps, validate_plan
 from harness.public_parent import AdmissionCost, PublicLimits, public_tool
 from harness.server import create_app
@@ -93,12 +93,16 @@ class _Held:
                     message=f"{step} refused.",
                     fix={},
                 )
-            return OpResult(
-                op="filter",
-                content=[TextContent(type="text", text=f"{step} digest")],
-                structured_content={"warnings": [{"code": "reporters_summed"}]},
-                frame_ref=_frame_of(step),
-                expansion=("filter",),
+            # Built as a verb's answer is (`op_result`), which reads its warnings.
+            return op_result(
+                "filter",
+                ToolResult(
+                    content=[TextContent(type="text", text=f"{step} digest")],
+                    structured_content={
+                        **_frame_of(step),
+                        "warnings": [{"code": "reporters_summed"}],
+                    },
+                ),
             )
 
         return handle
@@ -377,10 +381,11 @@ async def test_a_refused_step_skips_its_readers_and_the_rest_run(catalogue: Cata
 
 
 async def test_steps_the_deadline_cuts_are_not_run_and_finished_ones_return(
-    catalogue: Catalogue,
+    catalogue: Catalogue, caplog: pytest.LogCaptureFixture
 ) -> None:
     """`b` starts as the clock passes the deadline, and `a` ends after it. `b`, still
-    running then, and `c`, never started, end `not_run`, and `a`'s digest returns."""
+    running then, and `c`, never started, end `not_run`, and `a`'s digest returns. The
+    call answers, so the cut is logged as an error, once."""
     now = [0.0]
     deadline = CallDeadline.after(42.0, clock=lambda: now[0])
     held = _Held("abc")
@@ -396,7 +401,7 @@ async def test_steps_the_deadline_cuts_are_not_run_and_finished_ones_return(
         "return": ["a", "b"],
     }
 
-    with use_call_deadline(deadline):
+    with use_call_deadline(deadline), caplog.at_level(logging.WARNING):
         result = await run_steps(
             plan,
             catalogue=_NoteSchema.of(catalogue),
@@ -404,6 +409,9 @@ async def test_steps_the_deadline_cuts_are_not_run_and_finished_ones_return(
             executor=_NoExecutor(),
         )
 
+    assert [r.levelno for r in caplog.records if "deadline cut" in r.getMessage()] == [
+        logging.ERROR
+    ]
     assert held.started == ["a", "b"]
     states = {s["id"]: s["state"] for s in (result.meta or {})[STEPS_META_KEY]}
     assert states == {"a": "ok", "b": "not_run", "c": "not_run"}
@@ -427,11 +435,12 @@ async def test_a_step_the_plan_does_not_return_carries_its_caveats_on_its_line(
     async def compare(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
         step = arguments["note"]
         digest = f"compare: 1 row\n\n{result_warnings_block([caveat])}\n\nframe reference: x"
-        return OpResult(
-            op="filter",
-            content=[TextContent(type="text", text=digest)],
-            structured_content={"warnings": [{"code": "reporters_summed"}]},
-            frame_ref=_frame_of(step),
+        return op_result(
+            "filter",
+            ToolResult(
+                content=[TextContent(type="text", text=digest)],
+                structured_content={**_frame_of(step), "warnings": [{"code": "reporters_summed"}]},
+            ),
         )
 
     plan = {"steps": [_step("a", PAIR), _step("b", "a")], "return": ["b"]}
@@ -494,17 +503,19 @@ async def test_a_cancelled_plan_starts_no_step_after_it_ends(
     assert held.running == 0
 
 
-@pytest.mark.parametrize("ending", ["refused", "deadline"])
+@pytest.mark.parametrize(("ending", "steps"), [("refused", 2), ("deadline", 2), ("deadline", 1)])
 async def test_a_plan_no_step_of_which_ends_ok_refuses_with_retry_guidance(
-    ending: str, catalogue: Catalogue, caplog: pytest.LogCaptureFixture
+    ending: str, steps: int, catalogue: Catalogue, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A plan none of whose steps ends `ok` answers a refusal like every other: a code,
-    a retry mode, a message and a fix, beside the steps. One the deadline cut is logged
-    as an error."""
+    a retry mode, a message and a fix, beside the steps. A plan the deadline cut whole
+    is told to send fewer steps, or, of one step, to narrow it or send it again later.
+    Its `steps_not_run` is recorded as an error on the call's span, so the line naming
+    the cut steps is a warning and the cut is an error once."""
     held = _Held("ab", refuse=frozenset({"a"}))
     for event in held.release.values():
         event.set()
-    plan = {"steps": [_step("a", PAIR), _step("b", "a")]}
+    plan = {"steps": [_step("a", PAIR), _step("b", "a")][:steps]}
     now = [0.0]
     deadline = CallDeadline.after(42.0 if ending == "refused" else 0.0, clock=lambda: now[0])
 
@@ -522,9 +533,13 @@ async def test_a_plan_no_step_of_which_ends_ok_refuses_with_retry_guidance(
     assert envelope["retry_mode"] == RetryMode.CORRECT_AND_RETRY
     assert envelope["message"]
     assert isinstance(envelope["fix"], dict)
-    assert [s["id"] for s in envelope["steps"]] == ["a", "b"]
-    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
-    assert bool(errors) is (ending == "deadline")
+    assert [s["id"] for s in envelope["steps"]] == ["a", "b"][:steps]
+    if ending == "deadline":
+        assert envelope["fix"] == ({"step": "a"} if steps == 1 else {"steps": "fewer"})
+        assert ("fewer steps" in envelope["message"]) is (steps > 1)
+    assert [r.levelno for r in caplog.records if r.levelno >= logging.WARNING] == (
+        [logging.WARNING] if ending == "deadline" else []
+    )
 
 
 # ----------------------------------------------------------------------------

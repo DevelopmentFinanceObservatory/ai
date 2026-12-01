@@ -41,8 +41,8 @@ with a `StepLine` (one line, and one Jev exchange, per returned frame, the facts
 behind them shared and bounded by `plan_reads`), and, when a step did not end `ok`, the
 envelope of the steps that did not as the last line, each with its refusal's code, retry
 mode and `fix`, which names the op (`fix.op`) and lists its arguments (`fix.accepted`).
-A step that ran and is not returned names its warning codes and the caveats its digest
-lists on its line. A plan no step of which ended `ok` refuses with the retry mode,
+A step that ran and is not returned names its warning codes on its line, with the
+caveats its digest lists or, for a chart, the caveats its card states. A plan no step of which ended `ok` refuses with the retry mode,
 message and `fix` of its first refused step, or with its own when the deadline cut
 every step. `_meta["dfo/steps"]` lists every step as `{id, op,
 state, code, expansion}` for hosts and the eval, `expansion` naming the analysis verbs
@@ -604,7 +604,11 @@ async def run_plan(
                 else "the call's deadline passed before it started"
             )
     if cut:
-        logger.error(
+        # A plan no step of which ended `ok` or refused answers `steps_not_run`, whose
+        # span the parent records as an `ERROR`; this line names the steps, once.
+        whole = not any(r.state in ("ok", "refused") for r in results.values())
+        logger.log(
+            logging.WARNING if whole else logging.ERROR,
             "run_steps: the call's deadline cut %d of %d step(s): %s",
             len(cut),
             len(results),
@@ -676,7 +680,11 @@ def render_plan(
     failed = not any(r.state == "ok" for r in results)
     envelope = None
     if code is not None:
-        guidance = _plan_guidance(refused[0], refusals[refused[0].id]) if refused else _NOT_RUN
+        guidance = (
+            _plan_guidance(refused[0], refusals[refused[0].id])
+            if refused
+            else _not_run_guidance(results)
+        )
         envelope = {
             "code": code,
             **(guidance if failed else {}),
@@ -695,15 +703,29 @@ def render_plan(
     )
 
 
-# The retry guidance of a plan the deadline cut before any step ended `ok`.
-_NOT_RUN: dict[str, Any] = {
-    "retry_mode": RetryMode.CORRECT_AND_RETRY.value,
-    "message": (
-        "run_steps: the call's deadline passed before any step finished. Send fewer steps "
-        "per call, passing the frames earlier calls returned, or narrow each step's frame."
-    ),
-    "fix": {"steps": "fewer"},
-}
+def _not_run_guidance(results: Sequence[StepResult]) -> dict[str, Any]:
+    """The retry guidance of a plan the deadline cut before any step ended `ok`. A plan
+    of several steps can send fewer per call; a plan of one step can only narrow its
+    frame, or be sent again once the services behind it answer faster."""
+    if len(results) == 1:
+        [result] = results
+        return {
+            "retry_mode": RetryMode.CORRECT_AND_RETRY.value,
+            "message": (
+                f"run_steps: the call's deadline passed before its one step, {result.id}, "
+                "finished. Narrow that step's frame, or send the plan again later."
+            ),
+            "fix": {"step": result.id},
+        }
+    return {
+        "retry_mode": RetryMode.CORRECT_AND_RETRY.value,
+        "message": (
+            "run_steps: the call's deadline passed before any step finished. Send fewer "
+            "steps per call, passing the frames earlier calls returned, or narrow each "
+            "step's frame."
+        ),
+        "fix": {"steps": "fewer"},
+    }
 
 
 def _plan_guidance(result: StepResult, refusal: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -771,11 +793,16 @@ def _step_line(
     index: int, result: StepResult, refusal: Mapping[str, Any] | None, *, returned: bool
 ) -> str:
     """One step's line: how it ended, and for a step that ran its lead (`_lead`), with
-    the caveats its digest lists when the answer does not carry that digest."""
+    the caveats its digest lists and those its warnings state in words when the answer
+    does not carry that digest."""
     outcome = result.result
     if result.state == "ok" and outcome is not None:
         line = f"- {result.id} {result.op} ok: {_lead(outcome)}"
-        if not returned and (caveats := result_warnings(outcome.text)):
+        caveats = [
+            *result_warnings(outcome.text),
+            *(f"{w.code}: {w.detail}" for w in outcome.warnings if w.detail),
+        ]
+        if not returned and caveats:
             shown = " | ".join(caveats[:_CAVEATS_SHOWN])
             more = len(caveats) - _CAVEATS_SHOWN
             line += f" · caveats: {shown}" + (f" (+{more} more)" if more > 0 else "")
@@ -787,17 +814,14 @@ def _step_line(
 
 
 def _lead(outcome: OpResult) -> str:
-    """A finished step's line: its digest's first line, its frame, and the codes of its structured warnings."""
+    """A finished step's line: its digest's first line, its frame, and the codes of its
+    warnings (`harness.public_mcp.ops.OpResult.warnings`)."""
     text = outcome.text
     parts = [text.strip().split("\n", 1)[0][:_LEAD_CHARS]]
     if outcome.frame_ref is not None:
         frame = outcome.frame_ref
         parts.append(f"spec_id={frame['spec_id']}, content_version={frame['content_version']}")
-    codes = [
-        str(warning["code"])
-        for warning in (outcome.structured_content or {}).get("warnings") or ()
-        if isinstance(warning, Mapping) and "code" in warning
-    ]
+    codes = list(dict.fromkeys(warning.code for warning in outcome.warnings))
     if codes:
         parts.append(f"warnings: {', '.join(codes)}")
     return " · ".join(part for part in parts if part)
