@@ -1,42 +1,32 @@
 """The four `run_steps` macros, each a handler that runs analysis verbs in order.
 
-A macro writes the verb calls a model gets wrong by hand, and takes every argument
-that decides a number from the move facts dfo-apis states over its frame
-(`common.move_facts.MoveFacts`), read through a `FactsOf` such as `stated_facts`, which
-takes an earlier step's facts from its result and any other frame's from dfo-apis:
+A macro is a named way to pick one call the engine stated over its frame and that runs.
+It reads the move facts dfo-apis states over the frame (`common.move_facts.MoveFacts`)
+through a `FactsOf` such as `stated_facts`, which takes an earlier step's facts from its
+result and any other frame's from dfo-apis, and sends only the call
+`harness.mcp_v2.stated.pick_stated` picks from them for the macro's verb and the
+model's choices. Facts that cannot be read refuse `facts_unavailable`, naming the verb
+to call directly, and every refusal `pick_stated` gives is the macro's, raised before
+the call it guards. Only `share_of_total` runs tools first, to find the frame that
+divides.
 
-- `top_n` runs the stated `rank` of its side (`MoveFacts.stated_calls`): the call's
-  `aggregation` and window, with `limit` set to `n`. A window the model names replaces
-  the stated one. A side with no stated rank gets no `aggregation`, so the engine ranks
-  one row per entity or refuses; with no window named it ranks the latest period, or
-  the one span a frame of span rows holds.
-- `change_over` runs one `growth` over the window the model names. The side is `by`
-  when named, else the stated growth's `entity_by`, and `change` is the model's, else
-  the stated growth's. A root of several StatVars is read summed by dfo-apis before the
-  growth (its summed read), which refuses `rollup_not_summable` where the sum does not
-  hold, so the macro sends no sum of its own.
-- `total_by` runs one `aggregate` sum per period, grouped by at most one side, and
-  only the grouping the facts state runs: `sum_all` null for `group_by=["time_period"]`,
-  the side's `MoveRole.sum_over` null for `[side, "time_period"]`. The facts state their
-  codes for `aggregation="sum"` and no other, so that is the aggregation it sends.
-- `share_of_total` runs one `share_of` of the part over its side's whole. An explicit
-  `whole_frame_ref` is the whole. Otherwise the macro reads the frame's dimensions
-  (`describe_frame`): when its side marks a whole total (`{side}_party_kind` `total`
-  and `{side}_party_whole` `true`), a `filter` keeps those rows; one whole total is the
-  denominator frame, and several refuse `whole_ambiguous`, listing them. With none, the
-  whole is the sum of the side's parties and residuals, group totals left out, as
-  `share_of` sums a side. The digest's last line names the divisor.
-
-`total_by` and `share_of_total` sum across entities, so each runs only on a frame whose
-facts state `additive_across_entities` true and were checked (`checked` true), and
-only where the facts state that the sum runs: `total_by` its grouping's code, as above,
-and `share_of_total` the sum over every role (`sum_all` null). A frame whose facts
-cannot be read, such as a derived frame no stored analysis answer states facts for,
-refuses `facts_unavailable`; facts that leave additivity, the checks or the grouping's
-sum unstated refuse `sum_unstated`; facts stating the values do not add refuse
-`sum_not_additive`; and a stated sum code that refuses is the macro's refusal, each
-before any verb runs. `facts_unavailable` and `sum_unstated` name the verb to call
-directly.
+- `top_n` runs the stated `rank` over its `by` side, with `limit` set to `n`. A window
+  the model names narrows the stated one, and `place_level` keeps one level of place.
+- `change_over` runs the stated `growth` over its `by` side, or the stated growth when
+  no side is named, of the model's `change` when named. A window the model names
+  narrows the stated one. A root of several StatVars is read summed by dfo-apis before
+  the growth (its summed read), so the macro sends no sum of its own.
+- `total_by` runs the `aggregate` sum the facts state runs, grouped by at most one side
+  and the period, with `place_level` when named.
+- `share_of_total` runs one `share_of` of the part over its side's whole, keyed by the
+  frame's other role when it has one. An explicit `whole_frame_ref` is the whole, and
+  its own facts state whether its sum runs. Otherwise the macro reads the frame's
+  dimensions (`describe_frame`): when its side marks a whole total (`{side}_party_kind`
+  `total` and `{side}_party_whole` `true`), a `filter` keeps those rows; one whole total
+  is the denominator frame, its facts the ones read, and several refuse
+  `whole_ambiguous`, listing them. With none, the whole is the sum of the side's
+  parties and residuals, group totals left out, as `share_of` sums a side, and the
+  frame's own facts are read. The digest's last line names the divisor.
 
 Each result's `expansion` names the tools the macro ran, in order. A verb's refusal is
 the macro's, with the verb's code, retry mode and fix, the macro's own arguments under
@@ -54,7 +44,7 @@ from typing import Any
 
 from common.call_limit import current_call_deadline
 from common.materialisation.holder import frame_mint_record
-from common.move_facts import UNREAD_CODE, MoveFacts, StatedCall
+from common.move_facts import MoveFacts
 from common.refusal import RetryMode
 from data_mcp import client_holder
 from data_mcp.errors import UpstreamError
@@ -64,16 +54,10 @@ from pydantic import BaseModel, ValidationError
 from harness.mcp_v2.catalogue import ChangeOver, ShareOfTotal, TopN, TotalBy
 from harness.mcp_v2.ops import OpExecutor, OpHandler, OpResult, refused_op
 from harness.mcp_v2.roles import ROLE_WORDS
+from harness.mcp_v2.stated import PickedCall, PickRefusal, Verb, facts_unavailable, pick_stated
 from harness.mcp_v2.steps import FactsOf, step_facts
 
 logger = logging.getLogger(__name__)
-
-# The aggregation the facts' sum codes are stated for: `MoveFacts.sum_all` and
-# `MoveRole.sum_over` are the codes of an `aggregate` with `aggregation="sum"`.
-STATED_SUM = "sum"
-# The window a ranking reads when neither the model nor the facts name one.
-LATEST = {"anchor": "latest", "offset": 0}
-TIME_PERIOD = "time_period"
 
 # dfo-apis' snapshot of one dataset version, which states the move facts of each file
 # it lists and, when they agree, of the version.
@@ -248,11 +232,11 @@ class _Expansion:
         return list(_SCHEMAS[self.op].model_fields)
 
 
-def _column(word: str, facts: MoveFacts | None, exp: _Expansion) -> str:
+def _column(word: str, facts: MoveFacts, exp: _Expansion) -> str:
     """The column `word` names: a role word's first column among the frame's stated
     roles, the word itself when it is a stated role or no role word, and a role word's
     one column when the roles are not stated."""
-    roles = [role.column for role in facts.roles] if facts and facts.roles else None
+    roles = [role.column for role in facts.roles] if facts.roles else None
     candidates = ROLE_WORDS.get(word.lower())
     if candidates is None or (roles is not None and word in roles):
         return word
@@ -274,88 +258,27 @@ def _column(word: str, facts: MoveFacts | None, exp: _Expansion) -> str:
     )
 
 
-def _stated(facts: MoveFacts | None, verb: str) -> list[StatedCall]:
-    return [call for call in (facts.stated_calls if facts else ()) if call.verb == verb]
+def _picked(picked: PickedCall | PickRefusal, exp: _Expansion) -> dict[str, Any]:
+    """The arguments of the stated call `pick_stated` picked, or its refusal raised as
+    the macro's."""
+    if isinstance(picked, PickRefusal):
+        raise _refused(picked, exp)
+    return picked.arguments
 
 
-def _ranks(call: StatedCall, column: str) -> bool:
-    rank_by = call.arguments.get("rank_by")
-    return rank_by in ([column], column)
+def _refused(refusal: PickRefusal, exp: _Expansion) -> _RefusedError:
+    return exp.refuse(refusal.code, refusal.message, refusal.fix)
 
 
-def _single_span(facts: MoveFacts | None) -> bool:
-    """Whether every row covers one span period, such as 2015/2022."""
-    periods = facts.periods if facts else None
-    return bool(periods and periods.count == 1 and periods.first and "/" in periods.first)
-
-
-def _maybe(arguments: dict[str, Any], **extra: Any) -> dict[str, Any]:
-    return {**arguments, **{k: v for k, v in extra.items() if v is not None}}
-
-
-def _sums(facts: MoveFacts | None, exp: _Expansion, *, verb: str) -> MoveFacts:
-    """`facts` when they state a sum across entities is a total, else the refusal.
-    `verb` is the analysis verb a model can call itself in the macro's place."""
+async def _read(
+    frame: Mapping[str, str], facts_of: FactsOf, exp: _Expansion, *, verb: Verb
+) -> MoveFacts:
+    """The move facts over `frame`, or the `facts_unavailable` refusal naming `verb`,
+    raised before any role word is read against no roles."""
+    facts = await facts_of(frame)
     if facts is None:
-        raise exp.refuse(
-            "facts_unavailable",
-            "No move facts can be read for this frame, so whether its values add up "
-            f"across entities is unknown and it sums nothing. Call {verb} directly, "
-            "where the call states the sum it makes.",
-            {"op": verb},
-        )
-    if facts.additive_across_entities is None:
-        raise exp.refuse(
-            "sum_unstated",
-            "dfo-apis states no fact on whether this frame's values add up across "
-            f"entities, so it sums nothing. Call {verb} directly, where the call states "
-            "the sum it makes.",
-            {"op": verb},
-        )
-    if facts.additive_across_entities is not True:
-        raise exp.refuse(
-            "sum_not_additive",
-            "This frame's values do not add up across entities, such as rates or "
-            "shares, so a total of them means nothing.",
-            {},
-        )
-    if facts.checked is not True:
-        raise exp.refuse(
-            "sum_unstated",
-            "dfo-apis did not check which sums run over this frame, so it sums nothing. "
-            f"Call {verb} directly, where the call states the sum it makes.",
-            {"op": verb},
-        )
+        raise _refused(facts_unavailable(verb), exp)
     return facts
-
-
-def _stated_sum(facts: MoveFacts, sides: Sequence[str], exp: _Expansion, *, verb: str) -> None:
-    """Return when the facts state that a sum grouped by `sides` and the period runs:
-    `sum_all` null with no side, the side's `MoveRole.sum_over` null with one. Raise the
-    refusal otherwise: `sum_unstated` for a grouping no fact states, such as two sides,
-    and the stated code for a sum that refuses."""
-    code: str | None = UNREAD_CODE
-    if not sides:
-        code = facts.sum_all
-    elif len(sides) == 1:
-        role = next((r for r in facts.roles or () if r.column == sides[0]), None)
-        code = UNREAD_CODE if role is None else role.sum_over
-    if code is None:
-        return
-    grouping = ", ".join([*sides, TIME_PERIOD])
-    if code == UNREAD_CODE:
-        raise exp.refuse(
-            "sum_unstated",
-            f"dfo-apis states no fact on whether a sum grouped by {grouping} runs over "
-            f"this frame, so it sums nothing. Call {verb} directly, where the call states "
-            "the sum it makes.",
-            {"op": verb},
-        )
-    raise exp.refuse(
-        code,
-        f"dfo-apis states that a sum over this frame grouped by {grouping} refuses {code}.",
-        {},
-    )
 
 
 # ----------------------------------------------------------------------------
@@ -364,68 +287,48 @@ def _stated_sum(facts: MoveFacts, sides: Sequence[str], exp: _Expansion, *, verb
 
 async def top_n(args: Mapping[str, Any], exp: _Expansion, facts_of: FactsOf) -> OpResult:
     frame = args["frame_ref"]
-    facts = await facts_of(frame)
-    column = _column(args["by"], facts, exp)
-    stated = next((c for c in _stated(facts, "rank") if _ranks(c, column)), None)
-    start, end = args.get("window_start"), args.get("window_end")
-    window: dict[str, Any] = {}
-    if start is not None or end is not None:
-        window = {"window_start": start or end, "window_end": end or start}
-    elif stated is not None:
-        window = {k: stated.arguments[k] for k in ("window_start", "window_end")}
-    elif not _single_span(facts):
-        window = {"window_start": LATEST, "window_end": LATEST}
-    rank = _maybe(
-        {"frame_ref": dict(frame), "rank_by": [column]},
-        aggregation=stated.arguments.get("aggregation") if stated else None,
-        **window,
-        limit=int(args.get("n", 10)),
+    facts = await _read(frame, facts_of, exp, verb="rank")
+    side = _column(args["by"], facts, exp)
+    picked = pick_stated(
+        facts,
+        verb="rank",
+        sides=[side],
+        window_start=args.get("window_start"),
+        window_end=args.get("window_end"),
         place_level=args.get("place_level"),
     )
+    rank = {"frame_ref": dict(frame), **_picked(picked, exp), "limit": int(args.get("n", 10))}
     return exp.done(await exp.run("rank", rank))
 
 
 async def change_over(args: Mapping[str, Any], exp: _Expansion, facts_of: FactsOf) -> OpResult:
     frame = args["frame_ref"]
-    facts = await facts_of(frame)
-    stated = next(iter(_stated(facts, "growth")), None)
-    entity_by = (
-        [_column(args["by"], facts, exp)]
-        if args.get("by")
-        else (stated.arguments.get("entity_by") if stated else None)
+    facts = await _read(frame, facts_of, exp, verb="growth")
+    sides = [_column(args["by"], facts, exp)] if args.get("by") else []
+    picked = pick_stated(
+        facts,
+        verb="growth",
+        sides=sides,
+        window_start=args.get("window_start"),
+        window_end=args.get("window_end"),
+        change=args.get("change"),
     )
-    growth = _maybe(
-        {
-            "frame_ref": dict(frame),
-            "window_start": args["window_start"],
-            "window_end": args["window_end"],
-        },
-        entity_by=entity_by,
-        change=args.get("change") or (stated.arguments.get("change") if stated else None),
-    )
+    growth = {"frame_ref": dict(frame), **_picked(picked, exp)}
     return exp.done(await exp.run("growth", growth))
 
 
 async def total_by(args: Mapping[str, Any], exp: _Expansion, facts_of: FactsOf) -> OpResult:
     frame = args["frame_ref"]
-    facts = _sums(await facts_of(frame), exp, verb="aggregate")
+    facts = await _read(frame, facts_of, exp, verb="aggregate")
     sides = [_column(word, facts, exp) for word in args.get("by") or ()]
-    _stated_sum(facts, sides, exp, verb="aggregate")
-    aggregate = _maybe(
-        {
-            "frame_ref": dict(frame),
-            "aggregation": STATED_SUM,
-            "group_by": [*sides, TIME_PERIOD],
-        },
-        place_level=args.get("place_level"),
-    )
+    picked = pick_stated(facts, verb="aggregate", sides=sides, place_level=args.get("place_level"))
+    aggregate = {"frame_ref": dict(frame), **_picked(picked, exp)}
     return exp.done(await exp.run("aggregate", aggregate))
 
 
 async def share_of_total(args: Mapping[str, Any], exp: _Expansion, facts_of: FactsOf) -> OpResult:
     frame = dict(args["frame_ref"])
-    facts = _sums(await facts_of(frame), exp, verb="share_of")
-    _stated_sum(facts, (), exp, verb="share_of")
+    facts = await _read(frame, facts_of, exp, verb="share_of")
     part = args["part"]
     if not isinstance(part, Mapping) or len(part) != 1:
         raise exp.refuse(
@@ -442,9 +345,11 @@ async def share_of_total(args: Mapping[str, Any], exp: _Expansion, facts_of: Fac
     share = {"frame_ref": frame, "numerator_entity": {side: member}}
     whole = args.get("whole_frame_ref")
     if whole is not None:
-        result = await exp.run("share_of", {**share, "denominator_frame_ref": dict(whole)})
+        whole_facts = await facts_of(dict(whole))
+        keys = _picked(pick_stated(whole_facts, verb="share_of", sides=[side]), exp)
+        result = await exp.run("share_of", {**share, **keys, "denominator_frame_ref": dict(whole)})
         return exp.done(result, divisor=f"the frame given as whole_frame_ref, {whole['spec_id']}.")
-    wholes, whole_frame = await _whole_totals(frame, side, exp)
+    wholes, kept = await _whole_totals(frame, side, exp)
     if len(wholes) > 1:
         raise exp.refuse(
             "whole_ambiguous",
@@ -453,10 +358,14 @@ async def share_of_total(args: Mapping[str, Any], exp: _Expansion, facts_of: Fac
             "whole_frame_ref.",
             {"wholes": wholes},
         )
-    if wholes and whole_frame is not None:
-        result = await exp.run("share_of", {**share, "denominator_frame_ref": whole_frame})
+    if wholes and kept is not None and kept.frame_ref is not None:
+        whole_frame = dict(kept.frame_ref)
+        whole_facts = kept.facts if kept.facts is not None else await facts_of(whole_frame)
+        keys = _picked(pick_stated(whole_facts, verb="share_of", sides=[side]), exp)
+        result = await exp.run("share_of", {**share, **keys, "denominator_frame_ref": whole_frame})
         return exp.done(result, divisor=f"{wholes[0]}, the whole total of {side}.")
-    result = await exp.run("share_of", share)
+    keys = _picked(pick_stated(facts, verb="share_of", sides=[side]), exp)
+    result = await exp.run("share_of", {**share, **keys})
     return exp.done(
         result,
         divisor=f"the sum of the frame's {side} parties and residuals, group totals "
@@ -466,10 +375,10 @@ async def share_of_total(args: Mapping[str, Any], exp: _Expansion, facts_of: Fac
 
 async def _whole_totals(
     frame: Mapping[str, str], side: str, exp: _Expansion
-) -> tuple[list[str], Mapping[str, str] | None]:
+) -> tuple[list[str], OpResult | None]:
     """The whole totals `side` holds, `{side}_party_kind` `total` and
-    `{side}_party_whole` `true`, and the frame keeping only their rows; none when the
-    frame marks no whole total on that side."""
+    `{side}_party_whole` `true`, and the `filter` result keeping only their rows; none
+    when the frame marks no whole total on that side."""
     view = _json(await exp.run("describe_frame", {"frame_ref": dict(frame)}))
     dimensions = {d.get("name"): d for d in view.get("dimensions") or () if isinstance(d, dict)}
     marked = dimensions.get(f"{side}_party_whole") or {}
@@ -490,7 +399,7 @@ async def _whole_totals(
     listed = _json(
         await exp.run("describe_frame", {"frame_ref": dict(kept.frame_ref), "dimension": side})
     )
-    return [str(value) for value in listed.get("values") or ()], kept.frame_ref
+    return [str(value) for value in listed.get("values") or ()], kept
 
 
 def _json(result: OpResult) -> dict[str, Any]:

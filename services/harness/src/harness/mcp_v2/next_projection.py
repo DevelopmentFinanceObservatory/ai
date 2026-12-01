@@ -12,7 +12,10 @@ keyed by analysis verb (`common.next_moves.valid_moves`). `v2_moves` offers each
 - `compare`, `share_of` and `filter` under their own names.
 
 A complete call renders as a ready `run_steps` step, `{"op":…,"args":{…}}`, so a model
-pastes it into a plan with an `id`. Each is checked as a one-step plan (`validate_plan`)
+pastes it into a plan with an `id`. A macro step is offered only when the stated call
+its macro picks from the same facts (`harness.mcp_v2.stated.pick_stated`) is the call
+the move states, so the step runs that call; otherwise the move is offered as its
+macro's name. Each is checked as a one-step plan (`validate_plan`)
 before it is offered; one that fails is dropped with one warning and its operation is
 named in its place. A call whose arguments the operation cannot state, such as a rank
 over two columns, is named too. Named operations follow the complete calls in the order
@@ -36,6 +39,7 @@ from common.move_facts import MoveFacts
 from common.next_moves import FrameMoves, Move
 
 from harness.mcp_v2.catalogue import CHART, Catalogue
+from harness.mcp_v2.stated import PickedCall, PickRefusal, Verb, pick_stated
 from harness.mcp_v2.steps import RUN_STEPS, CatalogueSource, StepLine, validate_plan
 from harness.next_line import Offer, offered_line
 
@@ -135,12 +139,12 @@ def _projected(
     stated as a call of it; `None` for an operation `/mcp/v2/` does not run."""
     arguments = None if move.arguments is None else dict(move.arguments)
     if move.verb == "rank":
-        return "top_n", None if arguments is None else _top_n(arguments)
+        return "top_n", None if arguments is None else _top_n(arguments, facts)
     if move.verb == "growth":
         by = _one_plural_role(facts)
         if arguments is None:
             return ("growth" if by is None else "change_over"), None
-        if by is not None and (change_over := _change_over(arguments, by)) is not None:
+        if by is not None and (change_over := _change_over(arguments, by, facts)) is not None:
             return "change_over", change_over
         return "growth", arguments
     op = _V2_OP.get(move.verb)
@@ -149,11 +153,11 @@ def _projected(
     return op, arguments
 
 
-def _top_n(rank: Mapping[str, Any]) -> dict[str, Any] | None:
+def _top_n(rank: Mapping[str, Any], facts: MoveFacts | None) -> dict[str, Any] | None:
     """The `top_n` call restating the stated `rank`: its one ranked column as `by`, its
-    `limit` as `n`, and its window. `top_n` reads the stated rank's `aggregation` itself.
-    `None` when the call ranks other than one column or holds an argument `top_n` does
-    not state."""
+    `limit` as `n`, and its window. `None` when the call ranks other than one column,
+    holds an argument `top_n` does not state, or is not the rank `top_n` picks from
+    `facts` (`_picks`)."""
     rank_by = rank.get("rank_by")
     columns = [rank_by] if isinstance(rank_by, str) else rank_by
     if not rank.keys() <= _RANK_ARGUMENTS or not isinstance(columns, list) or len(columns) != 1:
@@ -162,19 +166,46 @@ def _top_n(rank: Mapping[str, Any]) -> dict[str, Any] | None:
     if "limit" in rank:
         top_n["n"] = rank["limit"]
     top_n.update({key: rank[key] for key in _WINDOW if key in rank})
-    return top_n
+    picked = pick_stated(facts, verb="rank", sides=columns, **_window(top_n))
+    return top_n if _picks(picked, rank, verb="rank") else None
 
 
-def _change_over(growth: Mapping[str, Any], by: str) -> dict[str, Any] | None:
+def _change_over(
+    growth: Mapping[str, Any], by: str, facts: MoveFacts | None
+) -> dict[str, Any] | None:
     """The `change_over` call restating the stated `growth` grouped by `by` alone, or
-    `None` when it groups otherwise or holds an argument `change_over` does not state."""
+    `None` when it groups otherwise, holds an argument `change_over` does not state, or
+    is not the growth `change_over` picks from `facts` (`_picks`)."""
     if not growth.keys() <= _GROWTH_ARGUMENTS or growth.get("entity_by") != [by]:
         return None
     change_over: dict[str, Any] = {key: growth[key] for key in ("frame_ref", *_WINDOW)}
     change_over["by"] = by
     if "change" in growth:
         change_over["change"] = growth["change"]
-    return change_over
+    picked = pick_stated(
+        facts,
+        verb="growth",
+        sides=[by],
+        change=change_over.get("change"),
+        **_window(change_over),
+    )
+    return change_over if _picks(picked, growth, verb="growth") else None
+
+
+def _window(step: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: step[key] for key in _WINDOW if key in step}
+
+
+def _picks(picked: PickedCall | PickRefusal, call: Mapping[str, Any], *, verb: Verb) -> bool:
+    """Whether `picked` is the stated `verb` call `call` states, its frame and `limit`
+    aside: the call the macro sends for the step that restates `call`."""
+    stated = {key: value for key, value in call.items() if key not in ("frame_ref", "limit")}
+    return (
+        isinstance(picked, PickedCall)
+        and picked.verb == verb
+        and picked.left_to_engine is None
+        and picked.arguments == stated
+    )
 
 
 def _one_plural_role(facts: MoveFacts | None) -> str | None:

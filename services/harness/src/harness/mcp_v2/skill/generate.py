@@ -275,7 +275,6 @@ def worked_plans() -> dict[str, dict[str, Any]]:
     all_donors = example_frame("oda-all-donors-kenya")
     donors = example_frame("oda-donors-kenya")
     africa = example_frame("oda-africa-members")
-    latest = {"anchor": "latest", "offset": 0}
     return {
         "share": {
             "steps": [
@@ -289,16 +288,7 @@ def worked_plans() -> dict[str, dict[str, Any]]:
                         "whole_frame_ref": all_donors,
                     },
                 },
-                {
-                    "id": "g",
-                    "op": "change_over",
-                    "args": {
-                        "frame_ref": "s",
-                        "window_start": "2015",
-                        "window_end": latest,
-                        "change": "absolute",
-                    },
-                },
+                {"id": "g", "op": "change_over", "args": {"frame_ref": "s", "change": "absolute"}},
                 {
                     "id": "c",
                     "op": CHART,
@@ -331,11 +321,7 @@ def worked_plans() -> dict[str, dict[str, Any]]:
         "total": {
             "steps": [
                 {"id": "y", "op": "total_by", "args": {"frame_ref": africa}},
-                {
-                    "id": "g",
-                    "op": "change_over",
-                    "args": {"frame_ref": "y", "window_start": "2015", "window_end": latest},
-                },
+                {"id": "g", "op": "change_over", "args": {"frame_ref": "y"}},
             ],
             "return": ["y", "g"],
         },

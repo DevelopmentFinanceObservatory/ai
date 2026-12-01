@@ -1,6 +1,6 @@
-"""The `run_steps` macros (`harness.mcp_v2.macros`): the verb calls each expands to,
-taken from the frame's stated move facts, the `share_of_total` whole rule, and the
-path a refusal keeps."""
+"""The `run_steps` macros (`harness.mcp_v2.macros`): the stated call each picks from
+the frame's move facts (`harness.mcp_v2.stated.pick_stated`), the `share_of_total`
+whole rule, and the path a refusal keeps."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
 from harness.combined_mcp import build_combined_mcp
 from harness.mcp_v2.catalogue import Catalogue, read_catalogue
-from harness.mcp_v2.macros import LATEST, macro_handlers, stated_facts
+from harness.mcp_v2.macros import macro_handlers, stated_facts
 from harness.mcp_v2.ops import OpResult, op_result, refused_op, verb_handler
 from harness.mcp_v2.steps import STEPS_META_KEY, run_steps
 from harness.public_parent import public_tool
@@ -40,6 +40,7 @@ ETH = {"spec_id": "spec_" + "7" * 32, "content_version": "cv_" + "7" * 32}
 WHOLE = {"spec_id": "ops_" + "9" * 32, "content_version": "ocv_" + "9" * 32}
 PROVIDER = "financingProvider"
 RECIPIENT = "financingRecipient"
+SHARE_ARGS = {"frame_ref": ETH, "part": {"donor": "country/USA"}, "over": "donor"}
 
 
 def _facts(
@@ -51,36 +52,39 @@ def _facts(
     roles: tuple[tuple[str, int], ...] = ((PROVIDER, 30), (RECIPIENT, 1)),
     stat_vars: int = 1,
     periods: tuple[int, str, str] = (9, "2015", "2023"),
+    rank_code: str | None = None,
+    growth_code: str | None = None,
+    growth: bool = True,
+    windowed: bool = True,
 ) -> MoveFacts:
     """Move facts as dfo-apis states them, with the calls the engine states: a `rank`
-    per role summing only when `additive`, and one `growth`."""
+    per role summing only when `additive` and refusing `rank_code`, and, with `growth`,
+    one `growth` over every role holding more than one value refusing `growth_code`.
+    Unless `windowed`, the rank states no window, as over a frame of one span."""
     count, first, last = periods
     rank_sum = {"aggregation": "sum"} if additive else {}
+    window = {"window_start": last, "window_end": last} if windowed else {}
     calls = [
         {
             "verb": "rank",
-            "arguments": {
-                "rank_by": [column],
-                **rank_sum,
-                "window_start": last,
-                "window_end": last,
-            },
-            "code": None,
+            "arguments": {"rank_by": [column], **rank_sum, **window},
+            "code": rank_code,
         }
         for column, _ in roles
     ]
-    calls.append(
-        {
-            "verb": "growth",
-            "arguments": {
-                "window_start": first,
-                "window_end": last,
-                "entity_by": [column for column, n in roles if n > 1],
-                "change": "relative",
-            },
-            "code": None,
-        }
-    )
+    if growth:
+        calls.append(
+            {
+                "verb": "growth",
+                "arguments": {
+                    "window_start": first,
+                    "window_end": last,
+                    "entity_by": [column for column, n in roles if n > 1],
+                    "change": "relative",
+                },
+                "code": growth_code,
+            }
+        )
     return MoveFacts.model_validate(
         {
             "version": 2,
@@ -174,33 +178,133 @@ async def test_top_n_is_the_stated_rank_and_sums_only_additive_values(additive: 
     ]
 
 
-async def test_top_n_without_stated_facts_ranks_the_latest_period_reducing_nothing() -> None:
+@pytest.mark.parametrize(
+    ("op", "args", "verb"),
+    [
+        ("top_n", {"frame_ref": ETH, "by": "donor", "n": 5}, "rank"),
+        ("change_over", {"frame_ref": ETH, "by": "donor"}, "growth"),
+        ("total_by", {"frame_ref": ETH}, "aggregate"),
+        ("share_of_total", SHARE_ARGS, "share_of"),
+    ],
+)
+async def test_every_macro_without_facts_refuses_naming_its_verb_and_sends_nothing(
+    op: str, args: dict[str, Any], verb: str
+) -> None:
+    """A frame whose facts cannot be read states no call, so no macro sends one, even
+    `top_n`, which would otherwise rank without the stated aggregation."""
     executor = _Recorded()
-    await _run("top_n", {"frame_ref": ETH, "by": "donor", "n": 5}, None, executor)
+    result = await _run(op, args, None, executor)
 
-    assert executor.sent("rank") == [
-        {
-            "frame_ref": ETH,
-            "rank_by": [PROVIDER],
-            "window_start": LATEST,
-            "window_end": LATEST,
-            "limit": 5,
+    assert result.code == "facts_unavailable"
+    assert (result.refusal or {})["fix"]["op"] == verb
+    assert executor.calls == []
+
+
+@pytest.mark.parametrize(
+    ("window", "sent", "code"),
+    [
+        ({}, ("2023", "2023"), None),
+        ({"window_start": "2023", "window_end": "2023"}, ("2023", "2023"), None),
+        ({"window_end": 2023}, ("2023", "2023"), None),
+        ({"window_start": "2018", "window_end": "2022"}, None, "sum_unstated"),
+        ({"window_start": {"anchor": "latest", "offset": 0}}, None, "sum_unstated"),
+    ],
+)
+async def test_top_n_narrows_only_inside_the_stated_window(
+    window: dict[str, Any], sent: tuple[str, str] | None, code: str | None
+) -> None:
+    executor = _Recorded()
+    result = await _run("top_n", {"frame_ref": ETH, "by": PROVIDER, **window}, _facts(), executor)
+
+    assert result.code == code
+    if sent is None:
+        assert executor.calls == []
+        assert (result.refusal or {})["fix"] == {
+            "op": "rank",
+            "window_start": "2023",
+            "window_end": "2023",
+            "accepted": ["frame_ref", "by", "n", "window_start", "window_end", "place_level"],
         }
-    ]
+    else:
+        [rank] = executor.sent("rank")
+        assert (rank["window_start"], rank["window_end"], rank["aggregation"]) == (*sent, "sum")
 
 
-async def test_top_n_takes_the_named_window_and_keeps_the_stated_aggregation() -> None:
+@pytest.mark.parametrize(
+    ("op", "args", "facts", "code"),
+    [
+        pytest.param(
+            "top_n",
+            {"frame_ref": ETH, "by": "donor"},
+            _facts(rank_code="stat_var_unresolved"),
+            "stat_var_unresolved",
+            id="top-n-stated-rank-refuses",
+        ),
+        pytest.param(
+            "change_over",
+            {"frame_ref": ETH, "by": "donor"},
+            _facts(growth_code="growth_gap_year"),
+            "growth_gap_year",
+            id="change-over-stated-growth-refuses",
+        ),
+        pytest.param(
+            "change_over",
+            {"frame_ref": ETH, "by": "recipient"},
+            _facts(),
+            "sum_unstated",
+            id="change-over-stated-growth-over-another-side",
+        ),
+    ],
+)
+async def test_a_macro_refuses_a_stated_call_that_refuses_or_is_over_another_side(
+    op: str, args: dict[str, Any], facts: MoveFacts, code: str
+) -> None:
+    """A stated call that refuses, or that is over another side, is no call the macro
+    sends."""
     executor = _Recorded()
-    args = {"frame_ref": ETH, "by": PROVIDER, "window_start": "2018", "window_end": "2022"}
-    await _run("top_n", args, _facts(), executor)
+    result = await _run(op, args, facts, executor)
 
-    [rank] = executor.sent("rank")
-    assert (rank["window_start"], rank["window_end"], rank["aggregation"]) == (
-        "2018",
-        "2022",
-        "sum",
+    assert result.code == code
+    assert executor.calls == []
+    assert (result.refusal or {})["path"] == op
+
+
+@pytest.mark.parametrize(
+    ("window", "code"),
+    [({}, None), ({"window_start": "2023", "window_end": "2023"}, "sum_unstated")],
+)
+async def test_top_n_over_a_stated_rank_with_no_window_runs_with_none(
+    window: dict[str, Any], code: str | None
+) -> None:
+    executor = _Recorded()
+    facts = _facts(windowed=False)
+    result = await _run("top_n", {"frame_ref": ETH, "by": PROVIDER, **window}, facts, executor)
+
+    assert result.code == code
+    expected = [{"frame_ref": ETH, "rank_by": [PROVIDER], "aggregation": "sum", "limit": 10}]
+    assert executor.sent("rank") == (expected if code is None else [])
+
+
+@pytest.mark.parametrize(
+    ("place_level", "rank_code", "code", "sent_level"),
+    [
+        ("Country", "place_levels_mixed", None, "Country"),
+        (None, "place_levels_mixed", "place_levels_mixed", None),
+        ("Country", "stat_var_unresolved", "stat_var_unresolved", None),
+        ("Country", None, None, "Country"),
+    ],
+)
+async def test_top_n_place_level_leaves_a_stated_mixed_levels_refusal_to_the_engine(
+    place_level: str | None, rank_code: str, code: str | None, sent_level: str | None
+) -> None:
+    executor = _Recorded()
+    args = {"frame_ref": ETH, "by": PROVIDER, "place_level": place_level}
+    result = await _run("top_n", args, _facts(rank_code=rank_code), executor)
+
+    assert result.code == code
+    assert [rank.get("place_level") for rank in executor.sent("rank")] == (
+        [] if code else [sent_level]
     )
-    assert rank["limit"] == 10
 
 
 # ----------------------------------------------------------------------------
@@ -209,7 +313,7 @@ async def test_top_n_takes_the_named_window_and_keeps_the_stated_aggregation() -
 
 async def test_change_over_single_series_is_the_stated_growth_over_the_named_window() -> None:
     executor = _Recorded()
-    args = {"frame_ref": ETH, "window_start": "2015", "window_end": "2022", "change": "absolute"}
+    args = {"frame_ref": ETH, "window_start": "2016", "window_end": "2022"}
     result = await _run("change_over", args, _facts(roles=((PROVIDER, 1),)), executor)
 
     assert result.expansion == ("growth",)
@@ -218,13 +322,43 @@ async def test_change_over_single_series_is_the_stated_growth_over_the_named_win
             "growth",
             {
                 "frame_ref": ETH,
-                "window_start": "2015",
+                "window_start": "2016",
                 "window_end": "2022",
                 "entity_by": [],
-                "change": "absolute",
+                "change": "relative",
             },
         )
     ]
+
+
+@pytest.mark.parametrize(
+    ("args", "facts", "entity_by", "code"),
+    [
+        pytest.param({}, _facts(), [PROVIDER], None, id="no-by-the-stated-growth"),
+        pytest.param({"window_end": "2024"}, _facts(), None, "sum_unstated", id="past-the-span"),
+        pytest.param({"change": "absolute"}, _facts(), None, "sum_unstated", id="unstated-change"),
+        pytest.param(
+            {"by": "donor"},
+            _facts(roles=((PROVIDER, 30), (RECIPIENT, 12))),
+            None,
+            "sum_unstated",
+            id="by-one-of-two-plural-roles",
+        ),
+        pytest.param({}, _facts(growth=False), None, "sum_unstated", id="no-stated-growth"),
+    ],
+)
+async def test_change_over_runs_only_the_stated_growth(
+    args: dict[str, Any], facts: MoveFacts, entity_by: list[str] | None, code: str | None
+) -> None:
+    """A growth whose rows under each entity span another plural role, or over the
+    whole frame as one entity, is no growth the engine stated."""
+    executor = _Recorded()
+    result = await _run("change_over", {"frame_ref": ETH, **args}, facts, executor)
+
+    assert result.code == code
+    assert [growth["entity_by"] for growth in executor.sent("growth")] == (
+        [] if entity_by is None else [entity_by]
+    )
 
 
 async def test_change_over_of_several_stat_vars_sends_one_growth_and_no_sum() -> None:
@@ -324,6 +458,39 @@ async def test_total_by_groups_by_one_side_only_where_its_stated_sum_runs(
         assert (result.refusal or {})["path"] == "total_by"
 
 
+@pytest.mark.parametrize(
+    ("place_level", "sum_all", "code"),
+    [
+        ("Country", "place_levels_mixed", None),
+        (None, "place_levels_mixed", "place_levels_mixed"),
+        ("Country", "unit_heterogeneous", "unit_heterogeneous"),
+    ],
+)
+async def test_total_by_place_level_leaves_a_stated_mixed_levels_refusal_to_the_engine(
+    place_level: str | None, sum_all: str, code: str | None
+) -> None:
+    """`place_level` filters the input to one level, so the whole frame's
+    `place_levels_mixed` does not describe the sum that runs; the engine decides."""
+    executor = _Recorded()
+    args = {"frame_ref": ETH, "place_level": place_level}
+    result = await _run("total_by", args, _facts(sum_all=sum_all), executor)
+
+    assert result.code == code
+    if code is None:
+        assert executor.sent("aggregate") == [
+            {
+                "frame_ref": ETH,
+                "aggregation": "sum",
+                "group_by": ["time_period"],
+                "place_level": "Country",
+            }
+        ]
+    else:
+        assert executor.calls == []
+        if code == "place_levels_mixed":
+            assert (result.refusal or {})["fix"]["parameter"] == "place_level"
+
+
 # ----------------------------------------------------------------------------
 # share_of_total
 
@@ -351,7 +518,10 @@ def _share_executor(wholes: list[str] | None) -> _Recorded:
     )
 
 
-SHARE = {"frame_ref": ETH, "part": {"donor": "country/USA"}, "over": "donor"}
+SHARE = SHARE_ARGS
+# The keys a share over the provider side takes on a frame whose other role is the
+# recipient.
+BY_RECIPIENT = {"numerator_by": [RECIPIENT], "denominator_by": {RECIPIENT: RECIPIENT}}
 
 
 async def test_share_of_total_divides_by_the_one_whole_total_filtered_into_its_own_frame() -> None:
@@ -371,6 +541,7 @@ async def test_share_of_total_divides_by_the_one_whole_total_filtered_into_its_o
         {
             "frame_ref": ETH,
             "numerator_entity": {PROVIDER: "country/USA"},
+            **BY_RECIPIENT,
             "denominator_frame_ref": filtered,
         }
     ]
@@ -423,7 +594,7 @@ async def test_share_of_total_without_a_whole_total_divides_by_parties_and_resid
 
     assert result.expansion == ("describe_frame", "share_of")
     assert executor.sent("share_of") == [
-        {"frame_ref": ETH, "numerator_entity": {PROVIDER: "country/USA"}}
+        {"frame_ref": ETH, "numerator_entity": {PROVIDER: "country/USA"}, **BY_RECIPIENT}
     ]
     assert "Divisor: the sum of the frame's financingProvider parties and residuals" in result.text
 
@@ -434,26 +605,66 @@ async def test_share_of_total_takes_an_explicit_whole_over_any_in_the_frame() ->
 
     assert result.ok
     assert result.expansion == ("share_of",)
-    assert executor.sent("share_of")[0]["denominator_frame_ref"] == WHOLE
+    assert executor.sent("share_of") == [
+        {
+            "frame_ref": ETH,
+            "numerator_entity": {PROVIDER: "country/USA"},
+            **BY_RECIPIENT,
+            "denominator_frame_ref": WHOLE,
+        }
+    ]
     assert f"Divisor: the frame given as whole_frame_ref, {WHOLE['spec_id']}." in result.text
 
 
 @pytest.mark.parametrize(
-    ("facts", "code"),
+    ("facts", "code", "keys"),
     [
-        (_facts(additive=False), "sum_not_additive"),
-        (_facts(sum_all="unit_heterogeneous"), "unit_heterogeneous"),
-        (_facts(checked=False), "sum_unstated"),
-        (None, "facts_unavailable"),
+        (_facts(additive=False), "sum_not_additive", None),
+        (_facts(checked=False), "sum_unstated", None),
+        (_facts(sum_over="unit_heterogeneous"), "unit_heterogeneous", None),
+        (_facts(sum_all="unit_heterogeneous"), None, BY_RECIPIENT),
+        (_facts(roles=((PROVIDER, 30),), sum_all="unit_heterogeneous"), "unit_heterogeneous", None),
+        (_facts(roles=((PROVIDER, 30),)), None, {}),
+        (
+            _facts(roles=((PROVIDER, 30), (RECIPIENT, 12), ("sector", 4))),
+            "sum_unstated",
+            None,
+        ),
     ],
 )
-async def test_share_of_total_is_guarded_by_sum_all_and_additivity(
-    facts: MoveFacts | None, code: str
+async def test_share_of_total_is_guarded_by_the_sum_over_its_other_roles(
+    facts: MoveFacts, code: str | None, keys: dict[str, Any] | None
 ) -> None:
+    """`share_of` sums the side grouped by the frame's other role and the period: that
+    role's `sum_over` states it, `sum_all` only when the side is the frame's one role,
+    and nothing when two other roles remain."""
     executor = _share_executor(None)
     result = await _run("share_of_total", SHARE, facts, executor)
 
     assert result.code == code
+    if keys is None:
+        assert executor.sent("share_of") == []
+    else:
+        assert executor.sent("share_of") == [
+            {"frame_ref": ETH, "numerator_entity": {PROVIDER: "country/USA"}, **keys}
+        ]
+
+
+async def test_share_of_total_reads_an_explicit_wholes_own_facts() -> None:
+    """The whole's sum divides, so its own facts decide whether it runs, whatever the
+    part's say."""
+    read: list[Mapping[str, str]] = []
+
+    async def facts_of(frame: Mapping[str, str]) -> MoveFacts:
+        read.append(dict(frame))
+        return _facts(sum_over="place_levels_mixed") if frame == WHOLE else _facts()
+
+    executor = _Recorded()
+    handler = macro_handlers(facts_of=facts_of)["share_of_total"]
+    result = await handler({**SHARE, "whole_frame_ref": WHOLE}, executor)
+
+    assert result.code == "place_levels_mixed"
+    assert read == [ETH, WHOLE]
     assert executor.calls == []
 
 

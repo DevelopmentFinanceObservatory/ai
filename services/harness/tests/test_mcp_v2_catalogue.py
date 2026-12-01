@@ -82,7 +82,8 @@ async def test_a_macro_takes_its_window_and_place_level_from_the_live_schemas(
     [
         ("top_n", {"frame_ref": "ops_" + "0" * 32, "by": "recipient", "n": 5}, True),
         ("top_n", {"frame_ref": "ops_" + "0" * 32, "by": "recipient", "limit": 5}, False),
-        ("change_over", {"frame_ref": "ops_" + "0" * 32, "window_start": "2019"}, False),
+        ("change_over", {"frame_ref": "ops_" + "0" * 32, "window_start": "2019"}, True),
+        ("change_over", {"window_start": "2019", "window_end": "2022"}, False),
         ("total_by", {"frame_ref": {"spec_id": "spec_x"}, "by": ["donor"]}, True),
     ],
 )

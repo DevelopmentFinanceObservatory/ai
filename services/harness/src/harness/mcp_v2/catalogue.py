@@ -272,7 +272,7 @@ class TopN(BaseModel):
 
 
 class ShareOfTotal(BaseModel):
-    """A part's share of the whole of one side, per period."""
+    """A part's share of the whole of one side, per period and value of the other role."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -283,13 +283,13 @@ class ShareOfTotal(BaseModel):
 
 
 class ChangeOver(BaseModel):
-    """Growth over a window, totalling StatVars first when needed."""
+    """The growth the frame's facts state, over their window or a narrower one."""
 
     model_config = ConfigDict(extra="forbid")
 
     frame_ref: Frame
-    window_start: Any
-    window_end: Any
+    window_start: Any = None
+    window_end: Any = None
     by: str | None = Field(default=None, description=_ROLE)
     change: Literal["relative", "absolute"] | None = None
 

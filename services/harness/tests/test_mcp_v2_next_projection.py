@@ -27,7 +27,8 @@ from common.next_moves import (
 )
 from fastmcp import Client
 from harness.combined_mcp import build_combined_mcp
-from harness.mcp_v2.catalogue import OPS, Catalogue, read_catalogue
+from harness.mcp_v2.catalogue import MACROS, OPS, Catalogue, read_catalogue
+from harness.mcp_v2.macros import macro_handlers
 from harness.mcp_v2.next_projection import step_line, v2_moves
 from harness.mcp_v2.ops import OpExecutor, OpResult
 from harness.mcp_v2.steps import run_steps, validate_plan
@@ -37,6 +38,7 @@ from mcp.types import TextContent
 
 from .test_combined_mcp import _NEXT_FRAMES, _recorded_summaries
 from .test_mcp_v2 import _recorded_platform  # noqa: F401  # the autouse fixture
+from .test_mcp_v2_macros import _of, _Recorded
 
 TOKEN = "test-token"
 PAIR = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
@@ -68,6 +70,20 @@ def _facts(roles: Mapping[str, int], calls: list[dict[str, Any]]) -> MoveFacts:
             "calls": calls,
         }
     )
+
+
+def _stated(moves: list[tuple[str, dict[str, Any] | None]]) -> list[dict[str, Any]]:
+    """The stated calls `valid_moves` read each complete `rank` and `growth` move from:
+    its arguments but the frame and the rank's `limit`, running."""
+    return [
+        {
+            "verb": op,
+            "arguments": {k: v for k, v in arguments.items() if k not in ("frame_ref", "limit")},
+            "code": None,
+        }
+        for op, arguments in moves
+        if op in ("rank", "growth") and arguments is not None
+    ]
 
 
 def _carried(moves: list[tuple[str, dict[str, Any] | None]], facts: MoveFacts) -> FrameMoves:
@@ -159,9 +175,47 @@ async def test_moves_are_offered_as_v2_operations(
     line: list[Any],
     catalogue: Catalogue,
 ) -> None:
-    offered = v2_moves(_carried(moves, _facts(roles, [])), catalogue=catalogue)
+    offered = v2_moves(_carried(moves, _facts(roles, _stated(moves))), catalogue=catalogue)
 
     assert _parts(tier_one_line(offered)) == line
+
+
+@pytest.mark.parametrize(
+    ("move", "stated"),
+    [
+        pytest.param(
+            ("rank", {"frame_ref": PAIR, **_RANK, "limit": 10}),
+            {"verb": "rank", "arguments": {**_RANK, "aggregation": "mean"}, "code": None},
+            id="rank-of-another-aggregation",
+        ),
+        pytest.param(
+            ("rank", {"frame_ref": PAIR, **_RANK, "limit": 10}),
+            {"verb": "rank", "arguments": _RANK, "code": "place_levels_mixed"},
+            id="rank-that-refuses",
+        ),
+        pytest.param(
+            ("growth", {"frame_ref": PAIR, **_GROWTH, "entity_by": [PROVIDER]}),
+            {
+                "verb": "growth",
+                "arguments": {**_GROWTH, "entity_by": [PROVIDER], "change": "absolute"},
+                "code": None,
+            },
+            id="growth-of-another-change",
+        ),
+    ],
+)
+async def test_a_macro_step_is_offered_only_when_its_macro_picks_the_moves_call(
+    move: tuple[str, dict[str, Any]], stated: dict[str, Any], catalogue: Catalogue
+) -> None:
+    """A move whose call is not the one its macro would pick from the same facts is
+    named, so no offered step runs another call than the move states."""
+    carried = _carried([move], _facts({PROVIDER: 30, RECIPIENT: 1}, [stated]))
+
+    offered = v2_moves(carried, catalogue=catalogue)
+
+    assert [(m.label, m.arguments) for m in offered] == [
+        ("top_n" if move[0] == "rank" else "growth", None if move[0] == "rank" else move[1])
+    ]
 
 
 def _parts(line: str | None) -> list[Any]:
@@ -204,6 +258,37 @@ async def test_every_ready_step_over_recorded_move_facts_passes_validate_plan(
         assert problems == [], step
     assert len(steps) == stated > 10
     assert {step["op"] for step in steps} >= {"top_n", "change_over"}
+
+
+async def test_every_offered_macro_step_sends_a_stated_call_that_runs(
+    catalogue: Catalogue,
+) -> None:
+    """Over every recorded frame, the call each offered macro step's macro sends, its
+    frame and `limit` aside, is a call the engine stated over that frame and says runs."""
+    sent: list[str] = []
+    for facts in _recorded_facts():
+        carried = frame_moves(json.loads(json.dumps(moves_meta(facts))))
+        assert carried is not None
+        runs = [
+            (call.verb, call.arguments)
+            for call in (carried.facts.stated_calls if carried.facts else ())
+            if call.code is None
+        ]
+        for move in v2_moves(carried, catalogue=catalogue):
+            if move.label not in MACROS or move.arguments is None:
+                continue
+            executor = _Recorded()
+            handler = macro_handlers(facts_of=_of(carried.facts))[move.label]
+            result = await handler(json.loads(json.dumps(dict(move.arguments))), executor)
+
+            assert result.ok, result.refusal
+            [(verb, arguments)] = executor.calls
+            call = {k: v for k, v in arguments.items() if k not in ("frame_ref", "limit")}
+            assert (verb, call) in runs, (move.label, call)
+            sent.append(move.label)
+
+    assert len(sent) > 10
+    assert set(sent) == {"top_n", "change_over"}
 
 
 async def test_the_plan_check_refuses_a_step_a_corrupt_call_would_render(
