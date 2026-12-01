@@ -90,8 +90,11 @@ replay at its hard stop holds the replay's series as a replay that ran past its
 hard stop does. A replay keeps its own frame or refusal, so one that ends after
 its cards stopped waiting still serves the next card. A column read that was
 refused or ran past its hard stop is held the same way, for `WITHHELD_FOR_S`,
-so the cards on that frame mint no root again until the hold lapses; a read
-that ended pending is tried again by the next card.
+so the cards on that frame mint no root again until the hold lapses. A root
+whose dataset moved between its mint and its read is minted once more, as a
+replay is replayed once more, and a read whose root moved on both mints is held
+for the wait a replay that ends so names. Any other read that ended pending is
+tried again by the next card.
 
 Whether a frame rolls is read from its recipe alone (`RollingCards.frame`). The
 recipe is the one dfo-apis' analysis runner stored with the frame. A recipe at
@@ -158,6 +161,7 @@ from harness.recipe_replay import (
     recipe_refusal,
     refusal_outcome,
     refusing_walk,
+    retried_on_upstream_change,
 )
 from harness.tool_contracts import HarnessCode, harness_refusal
 
@@ -437,6 +441,12 @@ class CardWithheld(Exception):  # noqa: N818 -- a control-flow signal carrying a
         super().__init__(refusal["message"])
 
 
+class _StillMoving(CardWithheld):
+    """A root's dataset moved on every mint of it the retry allowed
+    (`harness.recipe_replay.retried_on_upstream_change`). Its frame is held for
+    `held_for_s`, as a replay that ends the same way holds its series."""
+
+
 @dataclass(frozen=True, kw_only=True)
 class _Withheld:
     """A kept `CardWithheld`, as data, so no raised exception and the frames its
@@ -509,6 +519,30 @@ _FrameKey = tuple[str, str]
 _ReplayKey = tuple[str, str, bytes]
 
 
+def _replay_key(
+    frame: RollingFrame, populations: list[dict[str, Any]], *, minted: list[RootMint | None]
+) -> _ReplayKey:
+    """What a replay of `frame`'s recipe over `populations` is kept under: the
+    frame's pair, the populations, and the dataset version of each root minted
+    for the replay under another version than its record names, by the root's
+    index. A root read from the store, or minted under its recorded version,
+    holds the data the recipe names, which the frame's pair stands for, so a
+    card that reads its columns kept (`_columns`) shares the replay of one that
+    minted it. A root minted under another version holds other data, so its
+    replay is another replay."""
+    roots = frame.recipe["roots"]
+    moved = {
+        str(index): root.dataset.model_dump()
+        for index, root in enumerate(minted)
+        if root is not None and root.dataset != FrameRef.model_validate(roots[index]["dataset"])
+    }
+    return (
+        frame.ref.spec_id,
+        frame.ref.content_version,
+        rfc8785.dumps({"populations": populations, "moved_roots": moved}),
+    )
+
+
 async def _recipe_of(frame: FrameRef) -> dict[str, Any]:
     """The recipe dfo-apis' analysis runner stored with the derived frame `frame`
     (`harness.derived_frames.derived_recipe`).
@@ -578,10 +612,10 @@ class RollingCards:
 
     It remembers three things, each bounded. What a frame pair is, rolling or
     not, for `MAX_FRAMES_KEPT` pairs whose recipe is migrated. The frame a
-    recipe replayed to for given populations when it was last replayed in this
-    process, for `MAX_REPLAYS_KEPT` replays: a hit writes the card on that frame
-    with no call, and a miss replays. And each replay that gave no frame, for the wait
-    its `CardWithheld` carries.
+    recipe replayed to for given populations and root versions (`_replay_key`)
+    when it was last replayed in this process, for `MAX_REPLAYS_KEPT` replays: a
+    hit writes the card on that frame with no call, and a miss replays. And each
+    replay that gave no frame, for the wait its `CardWithheld` carries.
     """
 
     def __init__(
@@ -874,7 +908,7 @@ class RollingCards:
         populations = self._populations(frame, selection=selection, root_columns=root_columns)
         if populations == frame.populations:
             return frame.ref
-        key = (frame.ref.spec_id, frame.ref.content_version, rfc8785.dumps(populations))
+        key = _replay_key(frame, populations, minted=minted)
         if key in self._replayed:
             self._replayed.move_to_end(key)
             return self._replayed[key]
@@ -966,10 +1000,11 @@ class RollingCards:
 
         The names are kept for the frame when its recipe is migrated (`_settled`)
         and no root was minted under another version of its dataset than its
-        record names. A read that was refused,
-        or ran past its hard stop, holds the frame for `WITHHELD_FOR_S`, so no
-        card on it sends the same mints again until the hold lapses; a read that
-        ended pending is tried again by the next card.
+        record names. A read that was refused, or ran past its hard stop, holds
+        the frame for `WITHHELD_FOR_S`, so no card on it sends the same mints
+        again until the hold lapses. A read whose root moved on every mint the
+        retry allowed (`_StillMoving`) holds it for the wait that names. Any
+        other read that ended pending is tried again by the next card.
 
         Raises:
             CardWithheld: A root cannot be read (`_read_root`), the read ran past
@@ -980,7 +1015,9 @@ class RollingCards:
             async with asyncio.timeout(deadline.remaining() + _HARD_STOP_GRACE_S):
                 columns, minted, current = await self._read_roots(frame, deadline=deadline)
         except CardWithheld as withheld:
-            if withheld.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED:
+            if withheld.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED or isinstance(
+                withheld, _StillMoving
+            ):
                 self._hold(self._unread, key, withheld)
             raise
         except TimeoutError as exc:
@@ -1024,6 +1061,7 @@ class RollingCards:
                 if (
                     refused is not None
                     or withheld.refusal["code"] != HarnessCode.ROLLING_REPLAY_PENDING
+                    or isinstance(withheld, _StillMoving)
                 ):
                     raise
                 pending.append(str(roots[index].get("dataset", {}).get("spec_id")))
@@ -1100,14 +1138,30 @@ class RollingCards:
         return held, root_mint, root_mint.dataset == record.dataset
 
     async def _mint(self, record: MintRecord, deadline: CallDeadline) -> RootMint:
-        """The root `record` describes, minted again inside `deadline`.
+        """The root `record` describes, minted again inside `deadline`. A mint
+        refused for a dataset that moved since is sent again as a replay's is
+        (`harness.recipe_replay.retried_on_upstream_change`).
 
         Raises:
             CardWithheld: The mint was queued or refused, or names another
                 dataset (`harness.recipe_replay.minted_root_refusal`).
+            _StillMoving: The dataset moved on every mint the retry allowed.
         """
         with use_call_budget(EXTERNAL_CALL_BUDGET):
-            minted = await self._mint_root(record, deadline=deadline)
+            minted = await retried_on_upstream_change(
+                lambda _: self._mint_root(record, deadline=deadline)
+            )
+        if isinstance(minted, Pending):
+            # The dataset moved on every mint the retry allowed, as a replay's
+            # does before the same wait.
+            raise _StillMoving(
+                _withheld(
+                    HarnessCode.ROLLING_REPLAY_PENDING,
+                    _PENDING_MESSAGE,
+                    f"{record.dataset.spec_id} moved on each mint",
+                ).refusal,
+                held_for_s=minted.retry_after_s,
+            )
         # Not kept: the next card sends the same mint, which apis answers from
         # the operation it holds.
         if isinstance(minted, QueuedOperation):

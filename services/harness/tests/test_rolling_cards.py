@@ -59,7 +59,13 @@ from dfo_frame_grammar import Frame
 from fastmcp.tools import ToolResult
 from harness import derived_frames, rolling_cards
 from harness.conversation import current_caller_turn, current_conversation_id, current_turn_id
-from harness.recipe_replay import RESUME_RETRY_AFTER_S, Pending, Refused, Replayed
+from harness.recipe_replay import (
+    BUSY_RETRY_AFTER_S,
+    RESUME_RETRY_AFTER_S,
+    Pending,
+    Refused,
+    Replayed,
+)
 from harness.rolling_cards import (
     CARD_REPLAY_DEADLINE_S,
     WITHHELD_FOR_S,
@@ -839,6 +845,111 @@ async def test_a_root_minted_under_another_identity_keeps_no_columns(
             await _admit(cards, card)
         assert withheld.value.refusal["code"] == code
     assert len(sent) == mints
+
+
+def _values_from(start: float) -> dict[str, dict[str, float]]:
+    """Each reporter's values from 2019 to 2023, rising from a multiple of `start`."""
+    return {
+        reporter: yearly(range(2019, 2024), start=start * (index + 1))
+        for index, reporter in enumerate(REPORTERS)
+    }
+
+
+class _ReplayedPerRoot:
+    """A replay that gives a frame of its own for each version of the root it is
+    handed minted, as dfo-apis' runner gives another frame for other data."""
+
+    def __init__(self) -> None:
+        self.versions: list[str] = []
+
+    async def __call__(
+        self,
+        recipe: Mapping[str, Any],
+        *,
+        deadline: CallDeadline,
+        surface: str,
+        populations: Sequence[Mapping[str, Any]],
+        minted: Sequence[RootMint | None],
+    ) -> Replayed | Pending | Refused:
+        del recipe, deadline, surface, populations
+        (root,) = minted
+        assert root is not None
+        version = root.dataset.content_version
+        self.versions.append(version)
+        digit = "0123456789abcdef"[len(self.versions)]
+        return Replayed(
+            frame=FrameRef(spec_id="ops_" + digit * 32, content_version="ocv_" + version[-32:]),
+            recipe={},
+        )
+
+
+async def test_a_card_whose_root_mints_another_version_is_not_served_an_earlier_replay(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each card on a frame whose dataset has moved on mints its root again, and
+    is written on the replay over the version that mint gave."""
+    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
+    replays = _ReplayedPerRoot()
+    cards = RollingCards(replay=replays, mint_root=scene.dataset)
+    card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
+
+    written: list[Mapping[str, Any]] = []
+    for start in (150.0, 170.0):
+        scene.dataset.move(_values_from(start))
+        written.append((await _admit(cards, card))["frame_ref"])
+
+    assert len(scene.dataset.minted) == 2
+    assert len(set(replays.versions)) == 2
+    assert written[0] != written[1]
+    assert written[1]["content_version"].endswith(replays.versions[1][-32:])
+
+
+def _upstream_changed() -> ToolResult:
+    return ToolResult(
+        content="moved",
+        structured_content={
+            "code": "upstream_version_changed",
+            "retry_mode": "refresh_then_retry",
+            "message": "the dataset moved between the mint and its read",
+        },
+    )
+
+
+async def test_a_root_whose_dataset_moved_during_its_mint_is_minted_once_more(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A mint refused `upstream_version_changed` is sent again at once, as a replay
+    is, and the card is written on the second mint with no hold."""
+    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
+    scene.dataset.answers = [_upstream_changed()]
+    cards = RollingCards(replay=_ReplayedOnce(), mint_root=scene.dataset, clock=Clock())
+    card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
+
+    assert (await _admit(cards, card))["frame_ref"] == _REPLAYED.model_dump()
+    assert len(scene.dataset.minted) == 2
+    # Nothing is held: the next card on the frame is written too.
+    assert (await _admit(cards, card))["frame_ref"] == _REPLAYED.model_dump()
+
+
+async def test_a_root_whose_dataset_moves_on_every_mint_holds_its_frame_for_a_short_wait(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Once the retry is used up the frame is held for the wait a replay that ends
+    the same way names, which is far shorter than the hold of a refusal."""
+    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
+    scene.dataset.answers = [_upstream_changed(), _upstream_changed()]
+    clock = Clock()
+    cards = RollingCards(replay=_ReplayedOnce(), mint_root=scene.dataset, clock=clock)
+    card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
+
+    for _ in range(2):
+        with pytest.raises(CardWithheld) as withheld:
+            await _admit(cards, card)
+        assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
+        assert len(scene.dataset.minted) == 2
+    clock.now = BUSY_RETRY_AFTER_S
+    assert (await _admit(cards, card))["frame_ref"] == _REPLAYED.model_dump()
+    assert len(scene.dataset.minted) == 3
 
 
 async def _unrecorded_root(scene: Scene) -> tuple[FrameRef, dict[str, Any]]:

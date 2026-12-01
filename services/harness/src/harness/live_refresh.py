@@ -87,7 +87,6 @@ from common.telemetry import EventLevel, use_request_span
 from compiler.surface import McpSurface, ToolSurfaceUnavailableError
 from data_mcp.frame_materialisation import requests_kinds
 from data_mcp.get_data_tool import RootMint
-from data_mcp.tool_errors import ToolErrorCode
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 from fastmcp.server.middleware.rate_limiting import TokenBucketRateLimiter
@@ -98,7 +97,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from harness.agents import build_tool_surface
 from harness.auth import live_refresh_admits
 from harness.recipe_replay import (
-    BUSY_RETRY_AFTER_S,
     RESUME_RETRY_AFTER_S,
     CallTool,
     Pending,
@@ -106,6 +104,7 @@ from harness.recipe_replay import (
     Replayed,
     ToolAnswer,
     replay_recipe,
+    retried_on_upstream_change,
     runner_execution_identity,
 )
 from harness.settings import LIVE_REFRESH_HARD_STOP_GRACE_S, Settings
@@ -737,18 +736,21 @@ class LiveRefresh:
 
         A dataset that moved between a root's mint and its fetch refuses
         `upstream_version_changed`. The replay runs once more, minting every root,
-        and a second such refusal is a wait. `populations` replaces the populations
-        a rolling recipe recorded, and `minted` holds the roots the caller minted
-        for this replay (`harness.recipe_replay.replay_recipe`). A caller outside the
-        route draws on neither its token bucket nor its in-flight cap.
+        and a second such refusal is a wait
+        (`harness.recipe_replay.retried_on_upstream_change`). `populations`
+        replaces the populations a rolling recipe recorded, and `minted` holds the
+        roots the caller minted for this replay (`harness.recipe_replay.replay_recipe`).
+        A caller outside the route draws on neither its token bucket nor its
+        in-flight cap.
 
         Raises:
             LiveApisNotConfigured: The datasets principal is unset.
             LiveApisError: An apis service call the replayer does not turn into an outcome.
             ToolSurfaceUnavailableError: An analysis tool call did not complete.
         """
-        for given in (minted, ()):
-            outcome = await self._replay_recipe(
+
+        async def attempt(n: int) -> Replayed | Pending | Refused:
+            return await self._replay_recipe(
                 recipe,
                 deadline=deadline,
                 call_tool=self._call_tool,
@@ -756,14 +758,10 @@ class LiveRefresh:
                 apis=self._apis,
                 surface=surface,
                 populations=populations,
-                minted=given,
+                minted=minted if n == 0 else (),
             )
-            if not (
-                isinstance(outcome, Refused)
-                and outcome.code == ToolErrorCode.UPSTREAM_VERSION_CHANGED
-            ):
-                return outcome
-        return Pending(retry_after_s=BUSY_RETRY_AFTER_S, reason="busy")
+
+        return await retried_on_upstream_change(attempt)
 
 
 def build_live_refresh(*, settings: Settings) -> LiveRefresh:
