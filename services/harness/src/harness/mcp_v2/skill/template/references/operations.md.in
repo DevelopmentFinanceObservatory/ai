@@ -1,0 +1,114 @@
+# DFO operations
+
+Arguments, plan rules and worked plans for `run_steps`, with the calls before and after it. Ids in the examples stand for the ones your own results print. Column names come from the frame: `financingProvider` and `financingRecipient` on a flow frame (aid, debt), `observationAbout` on a place frame (GDP, population), plus `time_period`, `stat_var` and `unit`. `describe` on a frame lists its dimensions and values.
+
+## search
+
+`search` takes `parts`, one per measure, each in the user's words:
+
+- `variable`: what is measured. Gross, net, commitments or "including imputed multilateral" go here when the user said them.
+- `entities`: `{text, role?}` per place or party, `role` as spoken: `from`, `donor`, `creditor` for the giving side; `to`, `recipient`, `debtor` for the receiving side. `members: true` asks for each member of a set ("African countries" is `{text: "Africa", members: true}`). `name` or `dcid`, never both, separates two places written alike.
+- `time`: `"2020"`, `"2015 to 2024"`, `"since 2015"`, `"between 2015 and the latest"` or `"latest"`.
+- `unit`: only a unit the user stated, such as `"constant 2023 US dollars"`.
+- `open_roles`: a side listed member by member, such as `["donor"]` for "which donors". A total across a side sends none and names the population as an entity ("all donors").
+- `operations`: `{verb, phrase, over?}`, such as `{"verb": "rank", "phrase": "top 5 donors", "over": "origin"}`.
+- `separate: true` on each part of a comparison, so search does not merge parts that differ in one place or category.
+
+Leave `parts` out and send `raw_query` to have search read one question itself.
+
+## get_data
+
+`get_data(spec_id, scope?, stat_vars?, breakdown?)` returns the frame a plan reads.
+
+- `scope.entities`, `scope.window` and `scope.facets` each replace that whole member. To add Ghana beside Togo with France as provider, send `{"provider": ["France"], "recipient": ["Togo", "Ghana"]}`.
+- `scope.window`: `{"kind": "range", "start_year": 2015, "end_year": 2024}`, with `"include": ["partial"]` or `["projected"]` for held-back years the user asked about.
+- `stat_vars`: `"separate"` (default) keeps one series per StatVar; `"sum"` totals the family.
+- `breakdown`: `{"code_system": "crsPurpose", "level": 0}` rolls a CRS family up to the ten sector groups.
+
+## Plans
+
+```
+run_steps {"steps": [{"id": ..., "op": ..., "args": {...}}, ...], "return": [...]}
+```
+
+- At most {{max_steps}} steps. An `id` matches `{{step_id_pattern}}`.
+- A frame argument (`{{frame_arguments}}`) is an earlier step's id, or a `{spec_id, content_version}` pair a `get_data` or analysis result printed. A step reads only earlier steps. `get_data` is no op: fetch each frame with the `get_data` tool first.
+- `chart`'s `show` takes a list of values to draw, or a frame whose members to draw, such as a `top_n` step's id.
+- Every step is checked before any runs. `steps_invalid` lists every problem with its path, such as `steps[2].args.rank_by`, and the full schema of the first failing operations. Nothing runs.
+- Steps run as their references allow, {{concurrency}} at a time, within {{deadline_s}} seconds. Each ends `ok`, `refused`, `skipped` (a step it reads ended `refused`, `skipped` or `not_run`; the reason names which) or `not_run` (the time ran out). Steps that read no failed step still run. Nothing is retried: resend the steps that failed, pointing at the frames the others printed.
+- The reply has one line per step with its frame, then the full digest and `Next:` line of each `return` step (the last step when `return` is left out).
+
+## Operations
+
+```
+{{signatures}}
+```
+
+{{types}}
+
+A step's `args` take the names its signature lists; a wrong name refuses `steps_invalid` with its path. The macros take a column name or a role word for `by`, `over` and the key of `part`:
+
+{{role_words}}
+
+A word the frame has no column for refuses `role_unresolved` with the frame's columns.
+
+- `top_n` ranks the `by` side over the window (the latest period by default) and keeps the top `n`. Group totals such as DAC Countries Total are left out and counted as exclusions.
+- `share_of_total` divides the `part` by the whole of the `over` side, per period. `part` names one party, and its role must name the same column as `over`. With `whole_frame_ref`, the whole is that frame, such as the "all donors" published total. Without it, the whole is the side's published whole total where the frame holds one, else the sum of its members with group totals left out, which differs from the published total; the digest's last line names the divisor.
+- `change_over` is one `growth` over the window, per `by` value. Several StatVars are summed per period first.
+- `total_by` is a `sum` that keeps `time_period` in the grouping unless `per_period` is false. Over a frame of each African country this is the sum of the members, which differs from the source's own Africa total.
+- `total_by` and `share_of_total` sum across entities, so they run only where the frame's facts say its values add up. Otherwise they refuse, and where the facts are missing the refusal names the verb to call instead.
+- `growth`: `relative` (default) is the percentage change, `absolute` the difference in the input's unit, which over a share is percentage points. A frame whose rows hold a span (`2018/2022`), such as a `rank` result, refuses `derived_input_unusable`; run `growth` on the frame before it.
+- `share_of` within one frame binds the sides with `numerator_entity` and `denominator_entity`, such as `{"financingProvider": "country/DEU"}`. Across two units it refuses and names `operation: "quotient"`.
+- `filter` predicates: `ordered_threshold` (`column`, `op` of `gt`, `gte`, `lt`, `lte`, `eq`, `ne`, `value`), `category_match` (`column`, `values`) and `place_level` (`column`, `level`). `category_match` on `unit` narrows a frame of mixed units.
+- A `unit_heterogeneous` refusal lists `fix.units`; pass one as the verb's `unit` (or `numerator_unit`, `left_unit`).
+
+## Worked plans
+
+### Share of the published total, and its change
+
+Search the numerator and the whole as two parts, so each binds its own total:
+
+```json
+{"parts": [
+  {"variable": "ODA", "entities": [{"text": "Germany", "role": "from"}, {"text": "Kenya", "role": "to"}], "time": "since 2015", "separate": true},
+  {"variable": "ODA", "entities": [{"text": "all donors", "role": "from"}, {"text": "Kenya", "role": "to"}], "time": "since 2015", "separate": true}
+]}
+```
+
+`get_data` each `spec_id`. Each digest prints a frame. Then `run_steps` with:
+
+```json
+{{plan_share}}
+```
+
+`change: "absolute"` over a share gives percentage points. Germany's frame holds bilateral flows by default, so the reply says "Germany's bilateral net ODA as a share of net ODA from all donors".
+
+### Top donors
+
+Search `{"variable": "ODA", "entities": [{"text": "Kenya", "role": "to"}], "open_roles": ["donor"], "operations": [{"verb": "rank", "phrase": "top 5 donors", "over": "origin"}]}`, `get_data` the `spec_id`, then:
+
+```json
+{{plan_top}}
+```
+
+`show: "t"` draws the members the ranking kept.
+
+### Total per year, and its growth
+
+Search with `{"text": "Africa", "members": true}` as the recipient, `get_data` the `spec_id`, then:
+
+```json
+{{plan_total}}
+```
+
+On a frame with no place named, add `"place_level": "Country"` to `total_by`.
+
+## chart
+
+`chart` draws a frame from a recipe. {{recipes}} The server binds every dimension except `compare`. With no `show` it draws the largest at the latest period and says how many of how many. `window` takes `{start, end}`.
+
+To edit, send `component_id`, `write_token` and only the fields that change; an edit of title, window, compare or members patches the same component. A new `frame_ref` or a recipe of another type draws a new component from the stored one with the changes applied, and the reply gives a new `component_id` and `write_token`; later edits use those.
+
+## describe
+
+`describe` takes one reference: a dcid (or a list of up to {{describe_ids}}), a frame's `spec_` or `ops_` id (with `dimension` or `query` to list values), a `cmp_` component (with `revision`), a dataset ref such as `provenance/OECDDAC2A`, `"sources"` for the catalogue, `"skill:<id>"` for a skill, or `"op:<name>"` for an operation's signature and full schema.

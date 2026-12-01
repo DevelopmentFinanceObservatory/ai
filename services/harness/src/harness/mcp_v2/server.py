@@ -16,6 +16,11 @@ The parent registers `run_steps` (`harness.mcp_v2.steps`), `chart`
 mounted children through a `harness.mcp_v2.ops.ChildExecutor`, and `run_steps`' listing
 reads the S2 catalogue (`harness.mcp_v2.catalogue`) over the children's tools as
 `public_tool` lists them, once, on first use.
+
+The parent serves the `dfo` skill (`harness.mcp_v2.skill`), generated from that
+catalogue: through `get_skill`, `describe("skill:dfo")`, the `skill://dfo/...`
+resources and the Skills over MCP extension. Every other skill id reads the Skills API
+as on `/mcp/`, which has no `dfo` skill.
 """
 
 from __future__ import annotations
@@ -37,6 +42,13 @@ from harness.mcp_v2.describe import DESCRIBE, DescribeTool
 from harness.mcp_v2.macros import macro_handlers, stated_facts
 from harness.mcp_v2.next_projection import SURFACE, s2_offer, step_line
 from harness.mcp_v2.ops import ChildExecutor, OpHandler, verb_handler
+from harness.mcp_v2.skill.serve import (
+    DfoGetSkill,
+    DfoSkill,
+    DfoSkillExecutor,
+    DfoSkillResources,
+    DfoSkillsExtension,
+)
 from harness.mcp_v2.steps import RUN_STEPS, RUN_STEPS_COST, RunStepsListing, RunStepsTool
 from harness.next_line import NextLine
 from harness.public_parent import (
@@ -58,8 +70,9 @@ MCP_V2_INSTRUCTIONS = (
     "with its source. `run_steps` runs a short plan of analysis steps over the frames "
     "`get_data` returns, and `chart` draws a frame as a chart, table or headline card. "
     "`describe` explains any id a result names, or an operation. `export_data` turns a frame into a CSV, Excel, Parquet or zip file "
-    "and returns a lasting link to it. A `search` result can list skills: `get_skill` "
-    "loads one, or a file it lists."
+    "and returns a lasting link to it. `get_skill` loads the dfo skill, which shows how "
+    "these tools fit together, with worked plans. A `search` result can list other "
+    "skills: `get_skill` loads one, or a file it lists."
 )
 
 # Every tool the server lists, with its admission cost.
@@ -99,6 +112,7 @@ def build_mcp_v2(*, limits: PublicLimits, call_limit_s: float = EXTERNAL_CALL_LI
     it. Call `common.auth.apply_gate` on the result before building its app.
     """
     catalogue = _catalogue_once()
+    skill = DfoSkill(catalogue=catalogue)
     parent = build_public_parent(
         name=MCP_V2_NAME,
         instructions=MCP_V2_INSTRUCTIONS,
@@ -107,6 +121,7 @@ def build_mcp_v2(*, limits: PublicLimits, call_limit_s: float = EXTERNAL_CALL_LI
         merged_names=_MERGED_NAMES,
         next_line=lambda _: NextLine(surface=SURFACE, offer=s2_offer(catalogue)),
         call_limit_s=call_limit_s,
+        skills_extension=lambda guard: DfoSkillsExtension(skill=skill, guard=guard),
     )
     executor = ChildExecutor(servers=_CHILDREN)
     parent.add_tool(
@@ -118,9 +133,15 @@ def build_mcp_v2(*, limits: PublicLimits, call_limit_s: float = EXTERNAL_CALL_LI
         )
     )
     parent.add_tool(ChartTool.build(executor=executor, facts_of=stated_facts))
-    parent.add_tool(DescribeTool.build(catalogue=catalogue, executor=executor))
+    parent.add_tool(
+        DescribeTool.build(
+            catalogue=catalogue, executor=DfoSkillExecutor(skill=skill, inner=executor)
+        )
+    )
     _hide_data_mcp_describe(parent)
     parent.add_middleware(RunStepsListing(catalogue=catalogue))
+    parent.add_middleware(DfoGetSkill(skill=skill))
+    parent.add_transform(DfoSkillResources(skill=skill))
     # An allowlist, since presentation-mcp mounts its tools at startup.
     parent.disable(components={"tool"})
     parent.enable(names=set(V2_TOOLS), components={"tool"})
