@@ -34,6 +34,7 @@ from typing import Any, override
 from common.refusal import RetryMode
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import TextContent, ToolAnnotations
+from presentation_mcp.client import COMPONENT_ID_PATTERN
 from pydantic import PrivateAttr
 
 from harness.public_mcp.catalogue import (
@@ -43,7 +44,6 @@ from harness.public_mcp.catalogue import (
     Catalogue,
     compact_json,
 )
-from harness.public_mcp.chart import COMPONENT_ID
 from harness.public_mcp.ops import (
     OpExecutor,
     OpResult,
@@ -74,7 +74,7 @@ async def describe_ref(
     if (
         isinstance(ref, str)
         and ref.startswith(COMPONENT_PREFIX)
-        and not COMPONENT_ID.fullmatch(ref)
+        and not COMPONENT_ID_PATTERN.fullmatch(ref)
     ):
         return refused_op(
             DESCRIBE,

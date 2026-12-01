@@ -61,6 +61,7 @@ from common.move_facts import MoveFacts
 from common.refusal import RetryMode
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import ContentBlock, TextContent, ToolAnnotations
+from presentation_mcp.client import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
 from presentation_mcp.projection import ROWLESS_NOTICE, UNKNOWN_HOST_ROWLESS_NOTICE
 from presentation_mcp.server import APP_META
 from pydantic import PrivateAttr
@@ -70,7 +71,9 @@ from harness.public_mcp.catalogue import (
     CHART,
     CHART_DESCRIPTION,
     RECIPE_CAPS,
+    Catalogue,
     ChartArgs,
+    frame_pair,
     plain_schema,
 )
 from harness.public_mcp.ops import (
@@ -82,7 +85,7 @@ from harness.public_mcp.ops import (
     refused_op,
 )
 from harness.public_mcp.stated import PickedCall, PickRefusal, choose, columns_of, menu, resolve
-from harness.public_mcp.steps import FactsOf, schema_problems
+from harness.public_mcp.steps import CatalogueSource, FactsOf, schema_problems
 
 # Each recipe's presentation-mcp member type, one to one.
 MEMBER = {
@@ -104,6 +107,8 @@ _TIME_WORDS = frozenset({"time_period", "time", "period", "periods", "year", "ye
 # Columns the frame derives from a role, and columns that name no series.
 _DERIVED_SUFFIXES = ("_type", "_party_class", "_party_kind", "_party_whole", "_party_total")
 _NON_SERIES = frozenset({"provenance", "measurementMethod"})
+# The most values of a dimension a refusal lists.
+_LISTED_VALUES = 10
 _COMPONENT = re.compile(r"\bcmp_[A-Za-z0-9_-]{1,64}\b")
 _TOKEN = re.compile(r"\bcmw_[A-Za-z0-9_-]{1,64}\b")
 _WRITE = "write_component"
@@ -113,8 +118,6 @@ _RECREATED = {
     "frame": "a revise cannot change a chart's frame_ref",
     "type": "a revise cannot change a chart's type",
 }
-# A component id as presentation-mcp takes it.
-COMPONENT_ID = re.compile(r"^cmp_[A-Za-z0-9_-]{1,64}$")
 # presentation-mcp's notices in place of a data table a view host draws, each with the
 # words for `/mcp`, where `describe` on the component returns the table.
 _PUBLIC_NOTICES = {
@@ -489,23 +492,55 @@ async def run_chart(
     """
     run = _Run(executor=executor, facts_of=facts_of, projection=projection)
     try:
+        _check_ids(arguments)
         if arguments.get("component_id"):
             result = await _revise(arguments, run)
         else:
-            frame = _pair(arguments.get("frame_ref"))
-            if frame is None:
-                raise ChartRefusalError(
-                    "frame_invalid",
-                    "A new chart needs frame_ref: the {spec_id, content_version} pair a "
-                    "get_data or analysis result returned.",
-                    {"argument": "frame_ref"},
-                )
-            result = await _create(arguments, frame, run)
+            result = await _create(arguments, _checked_pair(arguments.get("frame_ref")), run)
     except ChartRefusalError as refusal:
         result = run.refused(refusal)
     except _ChildRefusedError as refused:
         result = run.child_refused(refused.result, argument=refused.argument)
     return result
+
+
+def _check_ids(arguments: Mapping[str, Any]) -> None:
+    """Refuse, before any child call, an id the children would refuse: a frame that is
+    no `{spec_id, content_version}` pair a result returned (`catalogue.frame_pair`), as
+    `frame_ref` or as `show`, or a `component_id` or `write_token` presentation-mcp's
+    patterns do not admit. A new chart needs `frame_ref`, and a revise its
+    `write_token`.
+
+    Raises:
+        ChartRefusalError: The first such argument.
+    """
+    component_id = arguments.get("component_id")
+    if arguments.get("frame_ref") is not None or not component_id:
+        _checked_pair(arguments.get("frame_ref"))
+    if isinstance(arguments.get("show"), Mapping):
+        _checked_pair(arguments["show"], argument="show")
+    if not component_id:
+        return
+    if not COMPONENT_ID_PATTERN.fullmatch(component_id):
+        raise ChartRefusalError(
+            "component_invalid",
+            "component_id is the cmp_ id a chart's reply returned.",
+            {"argument": "component_id"},
+        )
+    write_token = arguments.get("write_token")
+    if not write_token:
+        raise ChartRefusalError(
+            "write_token_missing",
+            f"Revising {component_id} needs the write_token its create returned. Without "
+            "it, create a new chart with frame_ref and recipe.",
+            {"argument": "write_token"},
+        )
+    if not WRITE_TOKEN_PATTERN.fullmatch(write_token):
+        raise ChartRefusalError(
+            "write_token_invalid",
+            "write_token is the cmw_ token the chart's create returned.",
+            {"argument": "write_token"},
+        )
 
 
 def in_public_words(block: ContentBlock) -> ContentBlock:
@@ -572,8 +607,19 @@ async def _members(
     run: _Run,
 ) -> tuple[list[str], str]:
     """The values of `compare` to draw, and a note on how they were chosen."""
+    dim = view.dimensions[compare]
+    cap = _cap(view, recipe=recipe)
     if isinstance(show, list):
-        return [str(v) for v in show], ""
+        values = [str(v) for v in show]
+        missing = [value for value in values if value not in dim.values]
+        if missing and not dim.truncated:
+            raise ChartRefusalError(
+                "show_not_in_frame",
+                f"The frame holds no {compare} {', '.join(missing[:3])}. show names values "
+                f"of {compare} the frame holds; fix lists the first of them.",
+                {"argument": "show", "values": dim.values[:_LISTED_VALUES]},
+            )
+        return _within_cap(values, compare=compare, recipe=recipe, cap=cap), ""
     if isinstance(show, dict):
         ranked = await frame_view(
             _checked_pair(show, argument="show"), run.executor, argument="show"
@@ -584,20 +630,36 @@ async def _members(
                 f"The show frame has no {compare} column.",
                 {"columns": list(ranked.dimensions)},
             )
-        return ranked.dimensions[compare].values, ""
+        values = ranked.dimensions[compare].values
+        return _within_cap(values, compare=compare, recipe=recipe, cap=cap), ""
     if show is not None:
         raise ChartRefusalError(
             "show_invalid",
             "show lists the values of compare to draw, such as the members a ranked result lists.",
             {"argument": "show"},
         )
-    dim = view.dimensions[compare]
-    cap = _cap(view, recipe=recipe)
     if dim.total_count <= cap and not dim.truncated:
         return dim.values, ""
     return await _largest(view, compare, cap=cap, window=window, run=run), (
         f"Drew the {cap} largest of {dim.total_count} {compare} at the window's end."
     )
+
+
+def _within_cap(values: list[str], *, compare: str, recipe: str, cap: int) -> list[str]:
+    """`values`, the values of `compare` the call names, when `recipe` draws them all.
+
+    Raises:
+        ChartRefusalError: They hold more distinct values than `cap`.
+    """
+    count = len(set(values))
+    if count > cap:
+        raise ChartRefusalError(
+            "show_over_cap",
+            f"A {recipe} draws at most {cap} values of {compare}, and show names {count}. "
+            "Name fewer, or leave show out to draw the largest.",
+            {"argument": "show", "cap": cap},
+        )
+    return values
 
 
 def _cap(view: FrameView, *, recipe: str) -> int:
@@ -644,20 +706,7 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     """Read the stored component and patch it, or create a new one when the frame or the
     type changes."""
     component_id = str(arguments["component_id"])
-    if not COMPONENT_ID.fullmatch(component_id):
-        raise ChartRefusalError(
-            "component_invalid",
-            "component_id is the cmp_ id a chart's reply returned.",
-            {"argument": "component_id"},
-        )
-    write_token = arguments.get("write_token")
-    if not write_token:
-        raise ChartRefusalError(
-            "write_token_missing",
-            f"Revising {component_id} needs the write_token its create returned. Without "
-            "it, create a new chart with frame_ref and recipe.",
-            {"argument": "write_token"},
-        )
+    write_token = arguments["write_token"]
     read = await run.call(
         "describe_component", {"component_id": component_id, "include_projection": "none"}
     )
@@ -665,15 +714,15 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
         return run.answer("", read)
     stored = _stored_intent(read)
     stored_recipe = RECIPE_OF.get(str(stored.get("type"))) if stored else None
-    if stored is None or stored_recipe is None or _pair(stored.get("frame_ref")) is None:
+    stored_frame = _stored_pair(stored.get("frame_ref")) if stored else None
+    if stored is None or stored_recipe is None or stored_frame is None:
         raise ChartRefusalError(
             "component_not_a_chart",
             f"{component_id} holds no chart a recipe drew; create one with frame_ref and recipe.",
             {"component_id": component_id},
         )
-    stored_frame = _checked_pair(stored["frame_ref"], argument="frame_ref")
     stored_compare, stored_show = _stored_series(stored)
-    frame = _pair(arguments.get("frame_ref")) or stored_frame
+    frame = frame_pair(arguments.get("frame_ref")) or stored_frame
     recipe = arguments.get("recipe") or stored_recipe
     if frame != stored_frame or MEMBER[recipe] != stored["type"]:
         why = "frame" if frame != stored_frame else "type"
@@ -753,22 +802,20 @@ def _stored_series(stored: Mapping[str, Any]) -> tuple[str | None, list[str] | N
     return None, None
 
 
-def _pair(value: Any) -> dict[str, str] | None:
-    """`value` as a `{spec_id, content_version}` pair, `None` when it is no whole pair."""
-    if (
-        isinstance(value, Mapping)
-        and isinstance(value.get("spec_id"), str)
-        and isinstance(value.get("content_version"), str)
-    ):
-        return {"spec_id": value["spec_id"], "content_version": value["content_version"]}
-    return None
+def _stored_pair(value: Any) -> dict[str, str] | None:
+    """The `{spec_id, content_version}` pair a stored intent's `frame_ref` names, `None`
+    when it names none."""
+    if not isinstance(value, Mapping):
+        return None
+    return frame_pair({key: value.get(key) for key in ("spec_id", "content_version")})
 
 
-def _checked_pair(value: Any, *, argument: str) -> dict[str, str]:
-    if (pair := _pair(value)) is None:
+def _checked_pair(value: Any, *, argument: str = "frame_ref") -> dict[str, str]:
+    if (pair := frame_pair(value)) is None:
         raise ChartRefusalError(
             "frame_invalid",
-            f"{argument} is the {{spec_id, content_version}} pair a result returned.",
+            f"{argument} is the {{spec_id, content_version}} pair a get_data or analysis "
+            "result returned.",
             {"argument": argument},
         )
     return pair
@@ -807,9 +854,12 @@ class ChartTool(Tool):
 
     _executor: OpExecutor = PrivateAttr()
     _facts_of: FactsOf = PrivateAttr()
+    _catalogue: CatalogueSource = PrivateAttr()
 
     @classmethod
-    def build(cls, *, executor: OpExecutor, facts_of: FactsOf) -> ChartTool:
+    def build(
+        cls, *, executor: OpExecutor, facts_of: FactsOf, catalogue: CatalogueSource
+    ) -> ChartTool:
         tool = cls(
             name=CHART,
             title="Chart a frame",
@@ -825,18 +875,20 @@ class ChartTool(Tool):
         )
         tool._executor = executor
         tool._facts_of = facts_of
+        tool._catalogue = catalogue
         return tool
 
     @override
     async def run(self, arguments: dict[str, Any]) -> ToolResult:
-        if problems := schema_problems(CHART_SCHEMA, arguments, prefix="chart"):
+        catalogue: Catalogue = await self._catalogue()
+        if problems := schema_problems(catalogue.op_schema(CHART), arguments, prefix="chart"):
             lines = "; ".join(f"{p['path']}: {p['problem']}" for p in problems)
             result = refused_op(
                 CHART,
                 code="request_invalid",
                 retry_mode=RetryMode.CORRECT_AND_RETRY,
                 message=f"The arguments to chart do not match its input schema: {lines}",
-                fix={"problems": problems, "accepted": list(CHART_SCHEMA["properties"])},
+                fix={"problems": problems},
             )
         else:
             result = await run_chart(arguments, self._executor, facts_of=self._facts_of)

@@ -9,7 +9,15 @@ from typing import Any
 import pytest
 from dfo_frame_grammar.grammar import UnitRequest
 from dfo_frame_grammar.rolling import RollingError
-from harness.chart_binding import TopMembers, comparable_members, top_members
+from harness.chart_binding import (
+    MAX_SERIES_PER_COMPONENT,
+    MAX_TABLE_ROWS,
+    TopMembers,
+    chart_draws,
+    comparable_members,
+    periods_covered,
+    top_members,
+)
 
 KENYA = {"financingRecipient": "country/KEN"}
 
@@ -232,3 +240,30 @@ def test_comparable_members_keeps_the_places_at_the_level_most_share() -> None:
         "country/HKG",
     }
     assert comparable_members({"wb/LMY": "ProvisionalNode"}, dimension="observationAbout") == set()
+
+
+# Each coverage a frame's view can state, with the periods a table of it draws rows at;
+# `None` for one no `time_period` spells or of mixed grains.
+COVERAGES = [
+    pytest.param(["2015", "2020"], 6, id="years"),
+    pytest.param(["2015-01", "2020-06"], 66, id="months"),
+    pytest.param(["2015", "2020-06"], None, id="mixed-grains"),
+    pytest.param(["2020-Q1", "2021-Q4"], None, id="quarters"),
+    pytest.param(["abc", "def"], None, id="no-period"),
+    pytest.param(["2015/2020", "2015/2020"], 1, id="span"),
+    pytest.param(None, 1, id="none"),
+]
+
+
+@pytest.mark.parametrize(("coverage", "periods"), COVERAGES)
+def test_periods_covered_counts_what_it_can_read_and_states_none_for_the_rest(
+    coverage: list[str] | None, periods: int | None
+) -> None:
+    """A table's limit is an integer over any coverage, the platform judging the rows
+    of one whose periods cannot be counted."""
+    view = {"coverage": coverage}
+
+    assert periods_covered(view) == periods
+    draws = chart_draws(type_="table", view=view)
+    most = MAX_SERIES_PER_COMPONENT
+    assert draws == (most if periods is None else min(most, MAX_TABLE_ROWS // periods))

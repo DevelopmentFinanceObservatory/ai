@@ -31,7 +31,7 @@ import re
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import httpx2
 import presentation_mcp
@@ -44,11 +44,12 @@ from common.refusal_result import refusal_result
 from data_mcp.tool_errors import ToolErrorCode as DataCode
 from data_mcp.tool_errors import ToolRefusal
 from dfo_spec_kit.registry import REGISTRY
-from fastmcp import FastMCP
+from fastmcp import Client, FastMCP
 from fastmcp.tools.base import ToolResult
 from harness import public_mcp
-from harness.combined_mcp import CHILDREN
+from harness.combined_mcp import CHILDREN, build_combined_mcp
 from harness.public_mcp.catalogue import (
+    CHART,
     OPS,
     TOOL_ORDER,
     VERBS,
@@ -58,7 +59,14 @@ from harness.public_mcp.catalogue import (
 from harness.public_mcp.chart import ChartTool, chart_handler
 from harness.public_mcp.describe import DescribeTool
 from harness.public_mcp.macros import macro_handlers
-from harness.public_mcp.ops import ChildExecutor, OpResult, op_result, public_refusal, verb_handler
+from harness.public_mcp.ops import (
+    ChildExecutor,
+    OpExecutor,
+    OpResult,
+    op_result,
+    public_refusal,
+    verb_handler,
+)
 from harness.public_mcp.refusals import (
     DATA_TOOLS,
     PRESENTATION_TOOLS,
@@ -67,11 +75,14 @@ from harness.public_mcp.refusals import (
     UNMAPPED,
     ChildRefusal,
 )
-from harness.public_mcp.steps import STEPS_META_KEY, run_steps
+from harness.public_mcp.steps import STEPS_META_KEY, run_steps, schema_problems
 from harness.public_parent import public_tool
+from harness.settings import Settings
 from mcp.types import TextContent
+from presentation_mcp import server as presentation_server
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_SHAPES
 
+from .test_combined_mcp import _RECORDED_RELEASE, _StubPlatform
 from .test_public_mcp_macros import _facts
 
 # The platform routes presentation-mcp calls, as the code registry names them.
@@ -269,8 +280,21 @@ def test_a_row_carries_data_exactly_when_its_message_says_fix_lists_it() -> None
 
 
 @pytest.fixture
-async def catalogue() -> Catalogue:
-    return await read_catalogue(CHILDREN, shape=public_tool)
+async def catalogue(monkeypatch: pytest.MonkeyPatch) -> Catalogue:
+    """The catalogue as `/mcp` reads it once every child has its tools, presentation-mcp's
+    assembled from its recorded release."""
+    release = json.loads(_RECORDED_RELEASE.read_text())
+
+    class _RecordedPlatform(_StubPlatform):
+        @override
+        async def release(self) -> dict[str, Any]:
+            return release
+
+    monkeypatch.setattr(presentation_server, "PlatformAssembler", _RecordedPlatform)
+    async with Client(build_combined_mcp(settings=Settings(mcp_api_token="t"))):
+        read = await read_catalogue(CHILDREN, shape=public_tool)
+    assert set(read.child_schemas) == {*DATA_TOOLS, *PRESENTATION_TOOLS}
+    return read
 
 
 class _Answering:
@@ -471,19 +495,29 @@ _VERB_ARGS: dict[str, dict[str, Any]] = {
 
 class _Scripted:
     """An executor answering the call at `refuse_at` with `refusal` and every other
-    call with the next of `successes`, recording each tool called."""
+    call with the next of `successes`, recording each tool called. Each call must fit
+    the listed schema of the child tool it names (`Catalogue.child_schema`, or a verb's
+    op schema), as the public tools build them to."""
 
     def __init__(
-        self, successes: Sequence[tuple[str, ToolResult]], *, refuse_at: int, refusal: ToolResult
+        self,
+        successes: Sequence[tuple[str, ToolResult]],
+        *,
+        refuse_at: int,
+        refusal: ToolResult,
+        catalogue: Catalogue,
     ) -> None:
         self.successes = successes
         self.refuse_at = refuse_at
         self.refusal = refusal
+        self.catalogue = catalogue
         self.calls: list[str] = []
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
         index = len(self.calls)
         self.calls.append(tool)
+        schema = self.catalogue.child_schema(tool) or self.catalogue.op_schema(tool)
+        assert schema_problems(schema, dict(arguments), prefix=tool) == [], arguments
         if index == self.refuse_at:
             return op_result(tool, self.refusal)
         expected, success = self.successes[index]
@@ -495,11 +529,11 @@ async def _no_facts(frame: Mapping[str, str]) -> None:
     return None
 
 
-type _Serve = Callable[[_Scripted, Catalogue], Awaitable[ToolResult]]
+type _Serve = Callable[[OpExecutor, Catalogue], Awaitable[ToolResult]]
 
 
 def _steps(plan: Mapping[str, Any]) -> _Serve:
-    async def serve(executor: _Scripted, catalogue: Catalogue) -> ToolResult:
+    async def serve(executor: OpExecutor, catalogue: Catalogue) -> ToolResult:
         facts = _macro_facts()
 
         async def facts_of(frame: Mapping[str, str]) -> Any:
@@ -520,14 +554,18 @@ def _step(op: str, args: Mapping[str, Any]) -> _Serve:
 
 
 def _chart_tool(args: Mapping[str, Any]) -> _Serve:
-    async def serve(executor: _Scripted, catalogue: Catalogue) -> ToolResult:
-        return await ChartTool.build(executor=executor, facts_of=_no_facts).run(dict(args))
+    async def serve(executor: OpExecutor, catalogue: Catalogue) -> ToolResult:
+        async def source() -> Catalogue:
+            return catalogue
+
+        tool = ChartTool.build(executor=executor, facts_of=_no_facts, catalogue=source)
+        return await tool.run(dict(args))
 
     return serve
 
 
 def _describe_tool(ref: Any) -> _Serve:
-    async def serve(executor: _Scripted, catalogue: Catalogue) -> ToolResult:
+    async def serve(executor: OpExecutor, catalogue: Catalogue) -> ToolResult:
         async def source() -> Catalogue:
             return catalogue
 
@@ -704,7 +742,9 @@ async def test_a_public_refusal_depends_only_on_the_childs_code_mode_and_row_dat
                         mode=modes[number % len(modes)],
                         names=child_only_names,
                     )
-                    executor = _Scripted(calls, refuse_at=index, refusal=refusal)
+                    executor = _Scripted(
+                        calls, refuse_at=index, refusal=refusal, catalogue=catalogue
+                    )
                     wire = _wire(await serve(executor, catalogue))
                     assert executor.calls[index:] == [tool], (index, executor.calls)
                     _assert_steps_name_ops_alone(wire)
@@ -723,3 +763,119 @@ async def test_a_public_refusal_depends_only_on_the_childs_code_mode_and_row_dat
     assert served > 0
     channels = Counter(channel for *_, channel in differing)
     assert differing == [], (dict(channels), differing[:5])
+
+
+# ----------------------------------------------------------------------------
+# Refused before any child call
+
+# A value of each JSON type, the first a schema refuses standing for a wrong type.
+_WRONG_TYPES: tuple[Any, ...] = (12345.5, "x", ["x"], {"x": 1}, True)
+
+
+def _mutations(schema: Mapping[str, Any], valid: Mapping[str, Any]) -> list[tuple[str, dict]]:
+    """Each call `valid` becomes with one fault the schema refuses: a required argument
+    dropped, an unknown one added, and, per property, a wrong type, a value outside its
+    enum and one item over its `maxItems`."""
+    properties = schema.get("properties", {})
+    candidates: list[tuple[str, dict[str, Any]]] = [
+        (f"without {key}", {k: v for k, v in valid.items() if k != key})
+        for key in schema.get("required", [])
+    ]
+    candidates.append(("an unknown argument", {**valid, "unknown_argument": 1}))
+    for key, prop in properties.items():
+        wrong = next(
+            (
+                value
+                for value in _WRONG_TYPES
+                if schema_problems(schema, {**valid, key: value}, prefix="")
+            ),
+            None,
+        )
+        if wrong is not None:
+            candidates.append((f"{key} of a wrong type", {**valid, key: wrong}))
+        if "enum" in prop:
+            candidates.append((f"{key} outside its enum", {**valid, key: "not_a_value"}))
+        if "maxItems" in prop:
+            candidates.append(
+                (f"{key} over its maxItems", {**valid, key: ["x"] * (prop["maxItems"] + 1)})
+            )
+    return [(name, call) for name, call in candidates if schema_problems(schema, call, prefix="")]
+
+
+class _Refusing:
+    """An executor that records each call and answers none."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        self.calls.append(tool)
+        raise AssertionError(f"{tool} was called")
+
+
+_STEP_ARGS: dict[str, dict[str, Any]] = {
+    **_VERB_ARGS,
+    "top_n": {"frame_ref": _PAIR, "by": "donor"},
+    "change_over": {"frame_ref": _PAIR},
+    "total_by": {"frame_ref": _PAIR},
+    "share_of_total": _SHARE_ARGS,
+    "chart": _CREATE_ARGS,
+}
+_CHART_ARGS = {
+    "frame_ref": _PAIR,
+    "recipe": "trend",
+    "compare": "donor",
+    "show": ["country/USA"],
+    "window": {"start": "2015", "end": "2020"},
+    "title": "Aid",
+}
+# The chart calls its own checks refuse past its schema, with the code each answers.
+_CHART_ID_FAULTS = [
+    ({"frame_ref": {"spec_id": "spec_1", "content_version": "cv_1"}}, "frame_invalid"),
+    ({"frame_ref": _PAIR, "show": {"spec_id": "ops_1", "content_version": "x"}}, "frame_invalid"),
+    ({"component_id": "cmp_ bad id", "write_token": _TOKEN}, "component_invalid"),
+    ({"component_id": _COMPONENT}, "write_token_missing"),
+    ({"component_id": _COMPONENT, "write_token": "token"}, "write_token_invalid"),
+    ({"frame_ref": _PAIR, "window": {"start": "2015-01"}}, "request_invalid"),
+    ({"frame_ref": _PAIR, "window": {"end": {"anchor": "latest", "offset": 1}}}, "request_invalid"),
+]
+
+
+async def test_each_run_steps_op_refuses_a_faulty_call_before_any_child_call(
+    catalogue: Catalogue,
+) -> None:
+    refused: dict[str, int] = {}
+    for op, valid in _STEP_ARGS.items():
+        assert schema_problems(catalogue.op_schema(op), valid, prefix="") == [], op
+        for name, call in _mutations(catalogue.op_schema(op), valid):
+            executor = _Refusing()
+            result = await _step(op, call)(executor, catalogue)
+            assert (result.structured_content or {}).get("code") == "steps_invalid", (op, name)
+            assert executor.calls == [], (op, name)
+            refused[op] = refused.get(op, 0) + 1
+
+    assert set(refused) == set(_STEP_ARGS)
+    assert min(refused.values()) >= 3
+
+
+async def test_chart_refuses_a_faulty_call_with_its_own_code_before_any_child_call(
+    catalogue: Catalogue,
+) -> None:
+    faults = [
+        *(
+            (call, "request_invalid")
+            for _, call in _mutations(catalogue.op_schema(CHART), _CHART_ARGS)
+        ),
+        *_CHART_ID_FAULTS,
+    ]
+    for call, code in faults:
+        executor = _Refusing()
+        result = await _chart_tool(call)(executor, catalogue)
+        assert (result.structured_content or {}).get("code") == code, call
+        assert (result.structured_content or {})["fix"]["tool"] == CHART, call
+        assert executor.calls == [], call
+        stepped = await _step(CHART, call)(executor, catalogue)
+        assert stepped.is_error, call
+        assert executor.calls == [], call
+
+    assert len(faults) >= 12

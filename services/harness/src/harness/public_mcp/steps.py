@@ -80,7 +80,7 @@ from mcp import types as mt
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import PrivateAttr
 
-from harness.public_mcp.catalogue import VERBS, Catalogue, discriminator, trim
+from harness.public_mcp.catalogue import VERBS, Catalogue, discriminator, frame_pair, trim
 from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, public_refusal, refused_op
 from harness.public_mcp.refusals import stamped
 from harness.public_parent import AdmissionCost, ToolCost
@@ -109,8 +109,6 @@ FRAME_ARGUMENTS = (
 _VALUES_OR_FRAME = frozenset({"show"})
 
 _STEP_ID = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
-_SPEC_ID = re.compile(r"^(?:spec|ops)_[0-9a-f]{32}$")
-_CONTENT_VERSION = re.compile(r"^(?:cv|ocv)_[0-9a-f]{32}$")
 _STEP_KEYS = frozenset({"id", "op", "args", "frame_ref"})
 GOAL = "goal"
 _PLAN_KEYS = frozenset({"steps", "return", GOAL})
@@ -330,14 +328,8 @@ def _frame_argument(
             "a frame without its content_version would fetch inside the plan; call get_data "
             "and pass the frame it returns"
         )
-    if (
-        value.keys() == {"spec_id", "content_version"}
-        and isinstance(spec_id, str)
-        and isinstance(content_version, str)
-        and _SPEC_ID.match(spec_id)
-        and _CONTENT_VERSION.match(content_version)
-    ):
-        return {"spec_id": spec_id, "content_version": content_version}, None
+    if (pair := frame_pair(value)) is not None:
+        return pair, None
     return None, "is not a {spec_id, content_version} frame a result returned"
 
 

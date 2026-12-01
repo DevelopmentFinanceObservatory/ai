@@ -178,7 +178,7 @@ def build_combined_mcp(
             line=step_line(catalogue, facts_of=stated_facts),
         )
     )
-    parent.add_tool(ChartTool.build(executor=executor, facts_of=stated_facts))
+    parent.add_tool(ChartTool.build(executor=executor, facts_of=stated_facts, catalogue=catalogue))
     parent.add_tool(
         DescribeTool.build(
             catalogue=catalogue, executor=DfoSkillExecutor(skill=skill, inner=executor)

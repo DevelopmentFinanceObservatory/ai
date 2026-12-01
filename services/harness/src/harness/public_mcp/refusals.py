@@ -40,14 +40,9 @@ from typing import Any, Literal
 
 from common.refusal import RetryMode
 
-from harness.public_mcp.catalogue import VERBS
+from harness.public_mcp.catalogue import DATA_TOOLS, PRESENTATION_TOOLS, VERBS
 
 logger = logging.getLogger(__name__)
-
-# The data-mcp tools `describe` sends a reference to.
-DATA_TOOLS = ("describe", "get_skill", "sources")
-# The presentation-mcp tools `chart` and `describe` call.
-PRESENTATION_TOOLS = ("describe_frame", "describe_component", "write_component")
 
 # The message of a child refusal whose code the table does not hold.
 UNMAPPED = "{name} could not complete this call. The code names why."

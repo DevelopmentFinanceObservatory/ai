@@ -16,7 +16,7 @@ generated from those schemas at startup; nothing in a signature is typed by hand
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, Self
 
 from common.next_moves import GOAL_DESCRIPTION
@@ -38,6 +38,32 @@ OPS = (*VERBS, *MACROS, CHART)
 # The tools `/mcp` lists besides `run_steps`, `chart` and `describe`, which mount as the
 # children serve them.
 PASSTHROUGH_TOOLS = ("search", "get_data", "get_skill", "export_data")
+# The data-mcp tools `describe` sends a reference to.
+DATA_TOOLS = ("describe", "get_skill", "sources")
+# The presentation-mcp tools `chart` and `describe` call.
+PRESENTATION_TOOLS = ("describe_frame", "describe_component", "write_component")
+
+# A frame's ids, as a result returns them.
+SPEC_ID = re.compile(r"^(?:spec|ops)_[0-9a-f]{32}$")
+CONTENT_VERSION = re.compile(r"^(?:cv|ocv)_[0-9a-f]{32}$")
+
+
+def frame_pair(value: Any) -> dict[str, str] | None:
+    """`value` as the `{spec_id, content_version}` pair a result returned, `None` when
+    it is anything else: other keys, or an id no result spells."""
+    if not isinstance(value, Mapping) or value.keys() != {"spec_id", "content_version"}:
+        return None
+    spec_id, content_version = value["spec_id"], value["content_version"]
+    if (
+        isinstance(spec_id, str)
+        and isinstance(content_version, str)
+        and SPEC_ID.match(spec_id)
+        and CONTENT_VERSION.match(content_version)
+    ):
+        return {"spec_id": spec_id, "content_version": content_version}
+    return None
+
+
 TOOL_ORDER = ("search", "get_data", "run_steps", CHART, DESCRIBE, "get_skill", "export_data")
 
 # What the user wants to find out, which a plan states once, beside its steps; it orders
@@ -495,6 +521,9 @@ class Catalogue:
 
     schemas: Mapping[str, dict[str, Any]]
     tools: Mapping[str, Tool]
+    # The listed input schema of each child tool `chart` and `describe` call, which the
+    # call each builds is checked against; a tool the children did not list is absent.
+    child_schemas: Mapping[str, dict[str, Any]] = field(default_factory=dict)
 
     @classmethod
     def from_public_tools(cls, tools: Iterable[Tool]) -> Self:
@@ -507,8 +536,16 @@ class Catalogue:
         live = {name: schemas[verb] for name, verb in _LIVE_FRAGMENTS.items()}
         for macro, model in _MACRO_MODELS.items():
             schemas[macro] = _with_live_fragments(plain_schema(model), live)
-        schemas[CHART] = plain_schema(ChartArgs)
-        return cls(schemas=schemas, tools={n: by_name[n] for n in PASSTHROUGH_TOOLS})
+        schemas[CHART] = _chart_schema(live)
+        return cls(
+            schemas=schemas,
+            tools={n: by_name[n] for n in PASSTHROUGH_TOOLS},
+            child_schemas={
+                name: by_name[name].parameters
+                for name in (*DATA_TOOLS, *PRESENTATION_TOOLS)
+                if name in by_name
+            },
+        )
 
     @property
     def ops(self) -> tuple[str, ...]:
@@ -518,6 +555,11 @@ class Catalogue:
     def op_schema(self, op: str) -> dict[str, Any]:
         """The schema a step's `args` are checked against and a refusal shows."""
         return self.schemas[op]
+
+    def child_schema(self, tool: str) -> dict[str, Any] | None:
+        """The listed input schema of the child tool `tool`, `None` when the children
+        listed none, as presentation-mcp lists none when it starts degraded."""
+        return self.child_schemas.get(tool)
 
     def signature(self, op: str) -> str:
         schema = self.schemas[op]
@@ -580,6 +622,23 @@ async def read_catalogue(
     child has its tools."""
     tools = [tool for child in children for tool in await child.list_tools(run_middleware=False)]
     return Catalogue.from_public_tools(shape(tool) for tool in tools)
+
+
+def _chart_schema(live: Mapping[str, dict[str, Any]]) -> dict[str, Any]:
+    """`ChartArgs`' schema with its window's `start` and `end` the live `growth`
+    `window_start` and `window_end` fragments, which `describe("op:chart")` shows and
+    a chart is checked against. The listed `CHART_SCHEMA` keeps the plain form."""
+    schema = plain_schema(ChartArgs)
+    window = schema["properties"]["window"]
+    bounds = {
+        "start": live["window_start"]["properties"]["window_start"],
+        "end": live["window_end"]["properties"]["window_end"],
+    }
+    properties = {**window["properties"], **bounds}
+    return {
+        **schema,
+        "properties": {**schema["properties"], "window": {**window, "properties": properties}},
+    }
 
 
 def _with_live_fragments(

@@ -11,15 +11,18 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
 from common.move_facts import MoveFacts
 from common.next_moves import MOVES_META_KEY
+from common.refusal import RetryMode
+from common.refusal_result import refusal_result
 from fastmcp import Client
 from fastmcp.tools.base import ToolResult
+from harness.chart_binding import chart_draws
 from harness.combined_mcp import CHILDREN, HANDLERS, build_combined_mcp
 from harness.public_mcp.catalogue import CHART, DESCRIBE_SCHEMA, Catalogue, read_catalogue
 from harness.public_mcp.chart import ChartTool, chart_handler, run_chart
@@ -30,6 +33,8 @@ from harness.public_parent import public_tool, shape_result
 from harness.settings import Settings
 from mcp.types import TextContent
 from presentation_mcp.server import APP_META
+
+from .test_chart_binding import COVERAGES
 
 TOKEN = "test-token"
 _FIXTURES = Path(__file__).parent / "fixtures"
@@ -357,6 +362,127 @@ async def test_a_new_chart_without_a_whole_frame_pair_is_refused_before_any_call
 
 
 # ----------------------------------------------------------------------------
+# What a chart draws, and a rank that refuses
+
+_MEMBERS = [f"country/C{n:02d}" for n in range(30)]
+_RANKED = {"spec_id": "ops_" + "5" * 32, "content_version": "ocv_" + "5" * 32}
+
+
+def _view(values: list[str], *, coverage: list[str] | None, truncated: bool = False) -> ToolResult:
+    """`describe_frame`'s view of a frame of one StatVar over `values` donors."""
+    view = {
+        "dimensions": [
+            {
+                "name": "financingProvider",
+                "values": values,
+                "total_count": len(values) + (10 if truncated else 0),
+                "truncated": truncated,
+            },
+            {"name": "stat_var", "values": [ODA], "total_count": 1},
+        ],
+        "coverage": coverage,
+        "series_count": len(values),
+    }
+    return ToolResult(content=[TextContent(type="text", text=json.dumps(view))])
+
+
+class _Answers:
+    """An executor answering each call to a tool with the next of its `answers`,
+    recording each call."""
+
+    def __init__(self, **answers: list[ToolResult]) -> None:
+        self.answers = answers
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        self.calls.append((tool, dict(arguments)))
+        return op_result(tool, self.answers[tool].pop(0))
+
+    def tools(self) -> list[str]:
+        return [tool for tool, _ in self.calls]
+
+
+_WROTE = ToolResult(content=[TextContent(type="text", text="Table (`cmp_1`, revision 1).")])
+
+
+@pytest.mark.parametrize(("coverage", "periods"), COVERAGES)
+async def test_a_table_over_any_coverage_ranks_the_most_it_draws(
+    coverage: list[str] | None, periods: int | None
+) -> None:
+    """A table's limit is an integer however the frame states its periods, so a
+    coverage of quarters or of mixed grains ranks and draws rather than failing."""
+    ranked = ToolResult(content=[TextContent(type="text", text="rank")], structured_content=_RANKED)
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS, coverage=coverage), _view(_MEMBERS[:5], coverage=coverage)],
+        rank=[ranked],
+        write_component=[_WROTE],
+    )
+
+    result = await run_chart({"frame_ref": DEU, "recipe": "table"}, executor)
+
+    assert result.ok, result.refusal
+    [(_, rank)] = [call for call in executor.calls if call[0] == "rank"]
+    assert rank["limit"] == chart_draws(type_="table", view={"coverage": coverage})
+
+
+@pytest.mark.parametrize(
+    ("show", "truncated", "code"),
+    [
+        pytest.param(_MEMBERS[:9], False, "show_over_cap", id="over-the-cap"),
+        pytest.param(["country/ZZZ"], False, "show_not_in_frame", id="outside-the-frame"),
+        pytest.param(["country/ZZZ"], True, None, id="outside-a-truncated-listing"),
+    ],
+)
+async def test_a_chart_refuses_a_show_it_cannot_draw_before_writing(
+    show: list[str], truncated: bool, code: str | None
+) -> None:
+    """A trend draws at most its cap of values, each a value of the compare dimension
+    the frame holds; a dimension listed only in part cannot be checked, so the write
+    judges it."""
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:20], coverage=["2015", "2020"], truncated=truncated)],
+        write_component=[_WROTE],
+    )
+
+    result = await run_chart({"frame_ref": DEU, "recipe": "trend", "show": show}, executor)
+
+    assert result.code == code
+    assert ("write_component" in executor.tools()) is (code is None)
+    if code == "show_over_cap":
+        assert (result.refusal or {})["fix"] == {"argument": "show", "cap": 8}
+    if code == "show_not_in_frame":
+        assert (result.refusal or {})["fix"] == {"argument": "show", "values": _MEMBERS[:10]}
+
+
+@pytest.mark.parametrize("mode", list(RetryMode))
+async def test_a_refused_over_cap_rank_keeps_its_retry_mode_unless_the_call_can_be_corrected(
+    mode: RetryMode,
+) -> None:
+    """A rank a caller can correct is answered `chart_rank_refused`, naming `show` and
+    the rank's code; a busy or lost rank keeps its own code, retry mode and wait."""
+    retry_after_s = 5.0 if mode == RetryMode.RETRY_AFTER_DELAY else None
+    refused = refusal_result(
+        code="service_unavailable",
+        retry_mode=mode,
+        message="rank is busy.",
+        fix={},
+        retry_after_s=retry_after_s,
+    )
+    executor = _Answers(describe_frame=[_view(_MEMBERS, coverage=["2015", "2020"])], rank=[refused])
+
+    result = await run_chart({"frame_ref": DEU, "recipe": "trend"}, executor)
+
+    envelope = result.refusal or {}
+    if mode == RetryMode.CORRECT_AND_RETRY:
+        assert (envelope["code"], envelope["retry_mode"]) == ("chart_rank_refused", mode)
+        assert envelope["fix"] == {"argument": "show", "cause": "service_unavailable"}
+    else:
+        assert (envelope["code"], envelope["retry_mode"]) == ("service_unavailable", mode)
+        assert envelope.get("retry_after_s") == retry_after_s
+    assert executor.tools() == ["describe_frame", "rank"]
+
+
+# ----------------------------------------------------------------------------
 # Revising, with no chart state held
 
 
@@ -512,6 +638,13 @@ async def _no_facts(frame: Mapping[str, str]) -> MoveFacts | None:
     return None
 
 
+def _source(catalogue: Catalogue) -> Callable[[], Awaitable[Catalogue]]:
+    async def source() -> Catalogue:
+        return catalogue
+
+    return source
+
+
 async def test_a_chart_step_reads_the_facts_an_earlier_step_stated(catalogue: Catalogue) -> None:
     """`chart` reads move facts through `stated_facts`, as the macros do, so an
     over-cap rank on an earlier step's frame states the sum that step's facts state,
@@ -585,7 +718,7 @@ async def test_a_chart_step_reads_show_from_an_earlier_step_or_as_listed(
     assert [arguments["show"] for arguments in sent] == [TOP_FIVE, ["country/DEU"]]
 
 
-async def test_a_chart_answers_with_the_view_write_component_draws() -> None:
+async def test_a_chart_answers_with_the_view_write_component_draws(catalogue: Catalogue) -> None:
     """A chart's answer carries the write's `structuredContent` and `_meta`, and the
     public parent passes both, since `chart` declares write_component's view."""
     replay = _Replay()
@@ -595,7 +728,7 @@ async def test_a_chart_answers_with_the_view_write_component_draws() -> None:
     replay.replies[key] = ToolResult(
         content=recorded.content, structured_content=recorded.structured_content, meta=view_state
     )
-    tool = ChartTool.build(executor=replay, facts_of=_no_facts)
+    tool = ChartTool.build(executor=replay, facts_of=_no_facts, catalogue=_source(catalogue))
 
     answered = shape_result(
         await tool.run({"frame_ref": DEU, "recipe": "trend", "title": "Germany's ODA to Kenya"}),

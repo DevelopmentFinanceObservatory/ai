@@ -20,13 +20,21 @@ from dfo_analysis_engine.place_type import (
     levels_of,
     type_column,
 )
-from dfo_frame_grammar import Frame, array_kernel, scalar_kernel, unit_cells, unit_codes
+from dfo_frame_grammar import (
+    Frame,
+    FrameError,
+    array_kernel,
+    scalar_kernel,
+    unit_cells,
+    unit_codes,
+)
 from dfo_frame_grammar.grammar import (
     FACET_IDENTITY_COLUMNS,
     STATUS_COLUMN,
     TIME_PERIOD_COLUMN,
     UNIT_COLUMN,
     VALUE_COLUMN,
+    parse_time_period,
 )
 from dfo_frame_grammar.rolling import latest_anchor
 
@@ -70,22 +78,40 @@ def _plural_dimension_names(view: dict[str, Any]) -> set[str]:
     }
 
 
-def periods_covered(view: Mapping[str, Any]) -> int:
+def periods_covered(view: Mapping[str, Any]) -> int | None:
     """The periods a table of a frame with `view` draws rows at: every period
     from the first to the last the frame covers, gaps included, as apis
     binds a table's window. A day counts as up to 31 a month, so the count
-    errs high, never low. A span frame (`2020/2024`) has one period."""
+    errs high, never low. A span frame (`2020/2024`) has one period, and so
+    does a view stating no coverage. `None` for a coverage it cannot count:
+    a bound no `time_period` spells (`dfo_frame_grammar.parse_time_period`),
+    such as `2020-Q1`, a span beside a point, or two points of different
+    grains."""
     coverage = view.get("coverage") or []
-    if len(coverage) != 2 or "/" in coverage[0]:
+    if len(coverage) != 2:
         return 1
-    first, last = ([int(part) for part in bound.split("-")] for bound in coverage)
-    years = last[0] - first[0]
-    if len(first) == len(last) == 1:
+    try:
+        first, last = (parse_time_period(str(bound)) for bound in coverage)
+    except FrameError:
+        return None
+    spans = [period.start != period.end for period in (first, last)]
+    if all(spans):
+        return 1
+    if any(spans) or len(first.start) != len(last.start):
+        return None
+    return _periods_between(first.start, last.start)
+
+
+def _periods_between(first: str, last: str) -> int:
+    """The periods from `first` to `last`, two points of one grain, both counted."""
+    start, end = ([int(part) for part in bound.split("-")] for bound in (first, last))
+    years = end[0] - start[0]
+    if len(start) == 1:
         return years + 1
-    months = years * 12 + last[1] - first[1]
-    if len(first) == len(last) == 2:
+    months = years * 12 + end[1] - start[1]
+    if len(start) == 2:
         return months + 1
-    return months * 31 + last[-1] - first[-1] + 1
+    return months * 31 + end[-1] - start[-1] + 1
 
 
 def unsplit_facets(view: Mapping[str, Any]) -> frozenset[str]:
@@ -107,11 +133,13 @@ def chart_draws(*, type_: str, view: Mapping[str, Any]) -> int:
     """The most members of one dimension a `type_` chart of a frame with
     `view` draws: `LINE_CHART_MAX_VALUES` lines, `MAX_SERIES_PER_COMPONENT`
     bars or table series, and for a table no more than fit `MAX_TABLE_ROWS`
-    over the periods it covers (`periods_covered`)."""
+    over the periods it covers (`periods_covered`). A table over periods it
+    cannot count draws `MAX_SERIES_PER_COMPONENT`, and the platform judges its
+    rows."""
     if type_ == "line_chart":
         return LINE_CHART_MAX_VALUES
-    if type_ == "table":
-        return max(1, min(MAX_SERIES_PER_COMPONENT, MAX_TABLE_ROWS // periods_covered(view)))
+    if type_ == "table" and (periods := periods_covered(view)) is not None:
+        return max(1, min(MAX_SERIES_PER_COMPONENT, MAX_TABLE_ROWS // periods))
     return MAX_SERIES_PER_COMPONENT
 
 
