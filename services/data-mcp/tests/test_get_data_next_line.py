@@ -1,17 +1,16 @@
-"""The `Next:` line `get_data` appends to its digest, over recorded manifests. A test that
-needs stated move facts takes them from the pinned engine over the frame it serves
-(`_engine_facts`)."""
+"""The `Next:` line of the moves `get_data` puts in its result's `_meta`, over recorded
+manifests, rendered as the `/mcp` parent renders it (`common.next_moves.start_offered_line`
+over each listed tool under its own name, `_served`). A test that needs stated move facts
+takes them from the pinned engine over the frame it serves (`_engine_facts`)."""
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 import copy
 import io
 import json
 import logging
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
@@ -23,11 +22,14 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 from common import next_moves
-from common.breakdown_labels import NO_LABELS, CellLabels
-from common.call_limit import CallDeadline
-from common.logging import JSON_FIELDS
-from common.next_moves import JevSettings, jev_settings
-from common.public_shape import set_public_schemas
+from common.next_moves import (
+    MOVES_META_KEY,
+    JevSettings,
+    Operation,
+    identity_operations,
+    jev_settings,
+    start_offered_line,
+)
 from data_mcp import get_data_tool
 from data_mcp.definition_store import StoredDefinition, canonicalize, spec_id_for
 from data_mcp.frame_materialisation import (
@@ -41,6 +43,7 @@ from data_mcp.mint_admission import BACKGROUND_OUTCOME_KEY
 from dfo_analysis_engine import calls as engine_calls
 from dfo_analysis_engine.place_type import UNTYPED
 from fastmcp.client.client import CallToolResult
+from mcp.types import TextContent
 
 from .net_guard import no_network  # noqa: F401 -- imported for its autouse fixture
 from .test_client import text_of
@@ -133,16 +136,6 @@ def _stub_materialise_and_register(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising())
 
 
-@pytest.fixture(autouse=True)
-def _public_schemas() -> Iterator[None]:
-    """Each verb's input schema recorded as the harness records the combined list's
-    (`harness.combined_mcp.lists_public_schemas`). analysis-mcp's pinned definitions
-    stand in for the public ones, which only leave out arguments no stated call names."""
-    set_public_schemas({name: tool["inputSchema"] for name, tool in _ANALYSIS_TOOL_SCHEMAS.items()})
-    yield
-    set_public_schemas(None)
-
-
 async def _get_data(manifest: Mapping[str, Any], **arguments: object) -> CallToolResult:
     """`get_data` against a mint answering `manifest`, a recorded one."""
     identity = manifest["definition"]["identity"]
@@ -161,7 +154,23 @@ async def _get_data(manifest: Mapping[str, Any], **arguments: object) -> CallToo
         handler, _StubStore(stored), {"spec_id": stored.spec_id, **arguments}
     )
     assert result.is_error is False, result.structured_content
-    return result
+    goal = arguments.get("goal")
+    return await _served(result, goal=goal if isinstance(goal, str) else None)
+
+
+async def _served(result: CallToolResult, *, goal: str | None) -> CallToolResult:
+    """`result` with the `Next:` line of the moves its `_meta` carries appended to its
+    digest, as the `/mcp` parent appends it (`harness.next_line`)."""
+    text = text_of(result)
+    pending = await start_offered_line(
+        result.meta, operations=_operations(), goal=goal, body=text, tool="get_data", surface="mcp"
+    )
+    line = None if pending is None else await pending.line()
+    if line is None:
+        return result
+    return replace(
+        result, content=[TextContent(type="text", text=f"{text}\n\n{line}"), *result.content[1:]]
+    )
 
 
 # The line each recorded frame ends with, `{ref}` standing for its frame reference as the
@@ -218,9 +227,7 @@ async def test_a_goal_reorders_the_line_and_appears_nowhere_in_the_result(
         return client
 
     monkeypatch.setattr(next_moves, "_shared_client", shared)
-    monkeypatch.setattr(
-        get_data_tool, "jev_settings", lambda: JevSettings(dfo_jev_api_key="test-key")
-    )
+    monkeypatch.setattr(next_moves, "jev_settings", lambda: JevSettings(dfo_jev_api_key="test-key"))
     plain = await _get_data(manifest)
     asked = await _get_data(manifest, goal=goal)
 
@@ -235,7 +242,7 @@ async def test_a_goal_reorders_the_line_and_appears_nowhere_in_the_result(
     assert asked.structured_content == plain.structured_content
 
 
-async def test_a_background_mint_builds_and_logs_no_next_line(
+async def test_a_background_mint_carries_no_moves(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     manifest = _MANIFESTS["kenya-education-composite"]
@@ -257,25 +264,8 @@ async def test_a_background_mint_builds_and_logs_no_next_line(
         )
 
     assert (result.structured_content or {}).get(BACKGROUND_OUTCOME_KEY) == "minted"
+    assert MOVES_META_KEY not in (result.meta or {})
     assert not [r for r in caplog.records if r.getMessage() == next_moves.NEXT_LINE_LOG]
-
-
-async def test_the_next_line_waits_within_the_calls_deadline(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    seen: list[CallDeadline | None] = []
-    started = get_data_tool.start_next_line
-
-    async def recording(*args: Any, deadline: CallDeadline | None, **kwargs: Any) -> Any:
-        seen.append(deadline)
-        return await started(*args, deadline=deadline, **kwargs)
-
-    monkeypatch.setattr(get_data_tool, "start_next_line", recording)
-    await _get_data(_MANIFESTS["crs-health-every-party"], goal="top recipients")
-
-    [deadline] = seen
-    assert deadline is not None
-    assert deadline.remaining() > 0
 
 
 def _engine_facts(
@@ -544,54 +534,6 @@ async def test_a_growth_with_no_entity_at_both_ends_is_left_out(
     assert "growth(frame_ref=" in spanning
 
 
-async def test_jev_ranks_the_line_while_the_breakdown_labels_are_read(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """Jev's answer and the label read each take 0.3 s on the line's clock, longer
-    together than the 0.4 s wait, and the line still takes Jev's order: the exchange
-    starts before the read and the two overlap."""
-    manifest, frame = _every_party_over([2024, 2025], provider="country/AUT")
-    now = [100.0]
-    monkeypatch.setattr(next_moves, "_clock", lambda: now[0])
-    reading = asyncio.Event()
-    asked = asyncio.Event()
-    read_done = asyncio.Event()
-    asked_while_reading: list[bool] = []
-
-    async def labels(*args: Any, **kwargs: Any) -> Any:
-        reading.set()
-        await asyncio.wait_for(asked.wait(), 5)
-        reading.clear()
-        read_done.set()
-        return NO_LABELS
-
-    async def jev(request: httpx2.Request) -> httpx2.Response:
-        asked_while_reading.append(reading.is_set())
-        asked.set()
-        await asyncio.wait_for(read_done.wait(), 5)
-        now[0] = 100.3
-        questions = json.loads(request.content)["questions"]
-        return httpx2.Response(200, json={"answers": {verb: {"noul": 0.5} for verb in questions}})
-
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(jev))
-
-    async def shared() -> httpx2.AsyncClient:
-        return client
-
-    monkeypatch.setattr(next_moves, "_shared_client", shared)
-    monkeypatch.setattr(get_data_tool, "_fetch_breakdown_labels", labels)
-    monkeypatch.setattr(
-        get_data_tool, "jev_settings", lambda: JevSettings(dfo_jev_api_key="test-key")
-    )
-    monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising(frame))
-    with caplog.at_level(logging.INFO, logger=next_moves.logger.name):
-        await _get_data(manifest, goal="top recipients")
-
-    [record] = [r for r in caplog.records if r.getMessage() == next_moves.NEXT_LINE_LOG]
-    assert asked_while_reading == [True]
-    assert getattr(record, JSON_FIELDS)["tier"] == 2
-
-
 async def test_a_sub_annual_frame_names_no_year(monkeypatch: pytest.MonkeyPatch) -> None:
     manifest, frame = _every_party_over([2025])
     table = pq.read_table(io.BytesIO(frame))
@@ -642,73 +584,6 @@ async def test_a_degraded_frame_gets_no_next_line(monkeypatch: pytest.MonkeyPatc
     assert "Next: " not in text
 
 
-def _asking_jev(monkeypatch: pytest.MonkeyPatch, jev: Any) -> None:
-    """Give `get_data` a Jev key and answer each Jev request with `jev`."""
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(jev))
-
-    async def shared() -> httpx2.AsyncClient:
-        return client
-
-    monkeypatch.setattr(next_moves, "_shared_client", shared)
-    monkeypatch.setattr(
-        get_data_tool, "jev_settings", lambda: JevSettings(dfo_jev_api_key="test-key")
-    )
-
-
-def _scoring(request: httpx2.Request) -> httpx2.Response:
-    questions = json.loads(request.content)["questions"]
-    return httpx2.Response(200, json={"answers": {verb: {"noul": 0.5} for verb in questions}})
-
-
-@pytest.mark.parametrize(
-    ("asks_jev", "degraded", "labelled", "renders"),
-    [
-        (False, False, False, 1),
-        (False, False, True, 1),
-        (True, False, False, 1),
-        (True, False, True, 2),
-        (True, True, False, 1),
-    ],
-    ids=[
-        "unlabelled",
-        "labelled",
-        "jev-unlabelled",
-        "jev-labelled-is-rendered-again",
-        "jev-degraded",
-    ],
-)
-async def test_the_digest_renders_twice_only_when_labels_change_it(
-    monkeypatch: pytest.MonkeyPatch,
-    asks_jev: bool,
-    degraded: bool,
-    labelled: bool,
-    renders: int,
-) -> None:
-    # A label-free digest is rendered only for Jev to read, so only a line that asks Jev
-    # renders the digest before the labels are read.
-    calls: list[object] = []
-    real = get_data_tool.render_get_data_digest
-
-    def counting(**kwargs: Any) -> str:
-        calls.append(kwargs.get("cell_labels"))
-        return real(**kwargs)
-
-    async def labels(*args: Any, **kwargs: Any) -> CellLabels:
-        return CellLabels({("stat_var_sector", "sector/x"): "Sector"}) if labelled else NO_LABELS
-
-    monkeypatch.setattr(get_data_tool, "render_get_data_digest", counting)
-    monkeypatch.setattr(get_data_tool, "_fetch_breakdown_labels", labels)
-    monkeypatch.setattr(
-        get_data_tool, "materialise_and_register", _materialising(_KINDS_FRAME, degraded=degraded)
-    )
-    if asks_jev:
-        _asking_jev(monkeypatch, _scoring)
-
-    await _get_data(_EVERY_PARTY["kinds"]["manifest"], goal="top recipients")
-
-    assert len(calls) == renders
-
-
 async def test_a_fault_building_the_line_leaves_the_call_answering_without_it(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -718,37 +593,18 @@ async def test_a_fault_building_the_line_leaves_the_call_answering_without_it(
     def broken(_facts: object) -> None:
         raise TypeError("facts")
 
-    monkeypatch.setattr(get_data_tool, "valid_moves", broken)
+    monkeypatch.setattr(get_data_tool, "moves_meta", broken)
     with caplog.at_level(logging.WARNING, logger=get_data_tool.logger.name):
         faulted = await _get_data(manifest)
 
     assert text_of(faulted) == text_of(plain).rsplit("\n\n", 1)[0]
     assert faulted.structured_content == plain.structured_content
+    assert MOVES_META_KEY not in (faulted.meta or {})
     warnings = [r for r in caplog.records if r.getMessage() == get_data_tool.NEXT_LINE_FAILED]
     assert len(warnings) == 1 and warnings[0].levelno == logging.WARNING
 
 
-async def test_a_fault_reading_the_jev_settings_leaves_the_call_answering_without_a_line(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    manifest = _EVERY_PARTY["kinds"]["manifest"]
-    plain = await _get_data(manifest, goal="top recipients")
-
-    def broken() -> None:
-        raise RuntimeError("settings")
-
-    monkeypatch.setattr(get_data_tool, "jev_settings", broken)
-    with caplog.at_level(logging.WARNING, logger=get_data_tool.logger.name):
-        faulted = await _get_data(manifest, goal="top recipients")
-
-    assert faulted.is_error is False
-    assert "Next:" not in text_of(faulted)
-    assert faulted.structured_content == plain.structured_content
-    warnings = [r for r in caplog.records if r.getMessage() == get_data_tool.NEXT_LINE_FAILED]
-    assert len(warnings) == 1
-
-
-async def test_a_digest_that_cannot_render_starts_no_line_and_logs_no_failure(
+async def test_a_digest_that_cannot_render_carries_no_moves_and_logs_no_failure(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     def unusable(**_: object) -> str:
@@ -772,6 +628,7 @@ async def test_a_digest_that_cannot_render_starts_no_line_and_logs_no_failure(
         result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
     assert result.is_error
+    assert MOVES_META_KEY not in (result.meta or {})
     assert not [r for r in caplog.records if r.getMessage() == get_data_tool.NEXT_LINE_FAILED]
 
 
@@ -788,69 +645,6 @@ async def test_a_frame_of_two_provenances_offers_no_sum_rank_or_growth(
     line = await _line_of(monkeypatch, _stating(manifest, mixed, partial=[]), mixed)
 
     assert line == "Next: compare, filter, write_component"
-
-
-async def _never_answers(request: httpx2.Request) -> httpx2.Response:
-    await asyncio.Event().wait()
-    raise AssertionError("the exchange is cancelled before it answers")
-
-
-@pytest.mark.parametrize("ending", ["refusal", "raise", "cancel"])
-async def test_a_call_that_ends_before_its_line_renders_ends_the_line(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, ending: str
-) -> None:
-    """The Jev exchange starts before the label read, so a call that refuses at the
-    labelled render, raises in the label read or is cancelled during it still logs its
-    line, `abandoned`, and frees the exchange's in-flight slot."""
-    reading = asyncio.Event()
-
-    async def labels(*args: Any, **kwargs: Any) -> CellLabels:
-        reading.set()
-        if ending == "raise":
-            raise RuntimeError("labels")
-        if ending == "cancel":
-            await asyncio.Event().wait()
-        return CellLabels({("stat_var_sector", "sector/x"): "Sector"})
-
-    real = get_data_tool.render_get_data_digest
-
-    def unrenderable_with_labels(**kwargs: Any) -> str:
-        if kwargs.get("cell_labels") is not None:
-            raise ValueError("labelled render")
-        return real(**kwargs)
-
-    _asking_jev(monkeypatch, _never_answers)
-    monkeypatch.setattr(get_data_tool, "_fetch_breakdown_labels", labels)
-    monkeypatch.setattr(get_data_tool, "render_get_data_digest", unrenderable_with_labels)
-    manifest = _MANIFESTS["kenya-education-composite"]
-    stored = StoredDefinition(
-        spec_id=manifest["definition"]["spec_id"],
-        schema_version=1,
-        canonical_bytes=canonicalize(manifest["definition"]["identity"]),
-    )
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json=copy.deepcopy(dict(manifest)))
-
-    with caplog.at_level(logging.INFO, logger=next_moves.logger.name):
-        call = asyncio.create_task(
-            _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id, "goal": "x"})
-        )
-        await asyncio.wait_for(reading.wait(), 5)
-        if ending == "cancel":
-            call.cancel()
-        with (
-            pytest.raises(asyncio.CancelledError)
-            if ending == "cancel"
-            else contextlib.nullcontext()
-        ):
-            result = await call
-            assert result.is_error
-        await asyncio.sleep(0.01)
-
-    [record] = [r for r in caplog.records if r.getMessage() == next_moves.NEXT_LINE_LOG]
-    assert getattr(record, JSON_FIELDS)["fallback"] == "abandoned"
-    assert not next_moves._exchanges
 
 
 async def test_a_breakdown_line_calls_the_breakdown_frame_with_its_stated_facts(
@@ -886,8 +680,11 @@ async def test_a_breakdown_line_calls_the_breakdown_frame_with_its_stated_facts(
             return httpx2.Response(200, json=copy.deepcopy(manifest))
         return httpx2.Response(404, json={})
 
-    result = await _call_get_data(
-        handler, _StubStore(stored), {"spec_id": spec_id, "breakdown": _SECTOR_BREAKDOWN}
+    result = await _served(
+        await _call_get_data(
+            handler, _StubStore(stored), {"spec_id": spec_id, "breakdown": _SECTOR_BREAKDOWN}
+        ),
+        goal=None,
     )
 
     assert result.is_error is False, result.structured_content
@@ -938,27 +735,6 @@ async def test_a_stated_call_that_fails_its_public_schema_is_named_with_one_warn
     assert [r.levelno for r in warned] == [logging.WARNING] * 2
 
 
-async def test_with_no_public_schemas_recorded_the_stated_calls_render(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    # A standalone data-mcp lists no combined server, so a scalar `rank_by` the engine
-    # stated still renders as its call.
-    set_public_schemas(None)
-    rank, growth = copy.deepcopy(MOVE_FACTS["calls"])
-    rank["arguments"]["rank_by"] = "financingProvider"
-    manifest = {
-        **copy.deepcopy(_EVERY_PARTY["kinds"]["manifest"]),
-        "move_facts": {**MOVE_FACTS, "calls": [rank, growth]},
-    }
-
-    with caplog.at_level(logging.WARNING, logger="common.next_moves"):
-        line = await _line_of(monkeypatch, manifest, _KINDS_FRAME)
-
-    assert [name for name, _ in _complete_calls(line)] == ["rank", "growth"]
-    assert 'rank_by="financingProvider"' in line
-    assert [r for r in caplog.records if r.name == "common.next_moves"] == []
-
-
 # The tool schemas the rendered calls run against. These are analysis-mcp's pinned
 # definitions, which its `test_server` holds equal to what the server registers.
 _ANALYSIS_TOOL_SCHEMAS = json.loads(
@@ -975,6 +751,16 @@ _ANALYSIS_TOOL_SCHEMAS = json.loads(
 async def _tool_schemas() -> dict[str, Mapping[str, Any]]:
     """Each rendered call's input schema, as analysis-mcp pins it."""
     return {name: tool["inputSchema"] for name, tool in _ANALYSIS_TOOL_SCHEMAS.items()}
+
+
+def _operations() -> dict[str, Operation]:
+    """The `/mcp` catalogue: each verb under its own name with its input schema. analysis-mcp's
+    pinned definitions stand in for the public ones, which only leave out arguments no
+    stated call names, and `write_component`, offered only by name, takes any object."""
+    return identity_operations(
+        {name: tool["inputSchema"] for name, tool in _ANALYSIS_TOOL_SCHEMAS.items()}
+        | {"write_component": {"type": "object"}}
+    )
 
 
 def _complete_calls(line: str) -> list[tuple[str, dict[str, Any]]]:
@@ -1015,13 +801,13 @@ async def _facts_of(
 ) -> list[Any]:
     """The `FrameFacts` `get_data` builds for `manifest` read with `frame`."""
     built: list[Any] = []
-    moves = get_data_tool.valid_moves
+    moves = get_data_tool.moves_meta
 
     def capture(facts: Any) -> Any:
         built.append(facts)
         return moves(facts)
 
-    monkeypatch.setattr(get_data_tool, "valid_moves", capture)
+    monkeypatch.setattr(get_data_tool, "moves_meta", capture)
     if frame is not None:
         monkeypatch.setattr(get_data_tool, "materialise_and_register", _materialising(frame))
     await _get_data(manifest)

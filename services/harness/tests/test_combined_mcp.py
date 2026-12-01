@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import dataclasses
+import hashlib
 import importlib.metadata
 import json
 import logging
@@ -53,8 +54,15 @@ from common.logging import JSON_FIELDS, configure_logging
 from common.materialisation import FrameRef, MintRecord
 from common.materialisation import get_store as get_frame_store
 from common.move_facts import MoveFacts
-from common.next_moves import FrameFacts, jev_settings, tier_one_line, valid_moves
-from common.public_shape import public_schemas
+from common.next_moves import (
+    MOVES_META_KEY,
+    FrameFacts,
+    jev_settings,
+    moves_meta,
+    start_offered_line,
+    tier_one_line,
+    valid_moves,
+)
 from common.refusal import internal_error_message, refusal_meta
 from common.uri_redaction import UriRedactingExporter
 from data_mcp import (
@@ -106,6 +114,7 @@ from harness.combined_mcp import (
     children_start_once,
     combined_http_app,
 )
+from harness.next_line import listed_catalogue
 from harness.server import create_app
 from harness.settings import (
     ANALYSIS_MCP_MOUNT_PATH,
@@ -430,10 +439,17 @@ async def test_a_success_through_the_combined_server_carries_only_the_digest(
                 results.append(await client.call_tool("aggregate", arguments))
     direct, combined = results
 
+    # The child writes the digest and its moves; the combined server adds the line.
     assert direct.structured_content is not None
+    assert MOVES_META_KEY in (direct.meta or {})
     assert combined.is_error is False
     assert combined.structured_content is None
-    assert combined.content == direct.content
+    assert MOVES_META_KEY not in (combined.meta or {})
+    [direct_text], [combined_text] = direct.content, combined.content
+    assert isinstance(direct_text, mt.TextContent) and isinstance(combined_text, mt.TextContent)
+    body, _, line = combined_text.text.rpartition("\n\n")
+    assert body == direct_text.text
+    assert line.startswith("Next: ")
 
 
 async def test_a_tool_a_child_adds_is_shaped_without_being_named(
@@ -4257,7 +4273,7 @@ def _minted_with_a_scalar_rank_by() -> tuple[dict[str, Any], bytes]:
     return manifest, frame
 
 
-async def test_startup_records_the_public_schemas_and_a_get_data_line_checks_against_them(
+async def test_the_combined_server_renders_a_get_data_line_against_its_listed_schemas(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
@@ -4295,18 +4311,69 @@ async def test_startup_records_the_public_schemas_and_a_get_data_line_checks_aga
         )
         try:
             async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
-                listed = await client.list_tools()
-                recorded = public_schemas()
                 result = await client.call_tool("get_data", {"spec_id": spec_id})
         finally:
             client_holder.set_client(None)
 
-    assert recorded == {tool.name: tool.input_schema for tool in listed}
+    # The public `rank` takes `rank_by` as a list, so the stated scalar one is named.
     line = result.content[0].text.rpartition("\n\n")[2]
     assert line.startswith("Next: ")
     assert "rank(" not in line
     assert "rank" in line.removeprefix("Next: ").split(", ")
-    assert public_schemas() is None
+    assert MOVES_META_KEY not in (result.meta or {})
+
+
+# The `Next:` line of every recorded runner reply's result, by fixture and the first 16
+# hex digits of the reply key's SHA-256, as data-mcp and analysis-mcp wrote it into their
+# own digests before the combined server rendered it.
+_RECORDED_LINES = json.loads(
+    (Path(__file__).parent / "fixtures" / "next_lines_recorded.json").read_text()
+)
+_REPLY_FIXTURES = {
+    "analysis-mcp": _ANALYSIS_REPLIES,
+    "harness": Path(__file__).parent / "fixtures" / "runner_replies.json",
+}
+
+
+async def test_the_combined_servers_catalogue_renders_every_recorded_line_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each recorded result's moves, carried in `_meta` and read back after a JSON trip,
+    render through the combined server's own catalogue to the line the services wrote."""
+    release = json.loads(_RECORDED_RELEASE.read_text())
+
+    class _RecordedPlatform(_StubPlatform):
+        @override
+        async def release(self) -> dict[str, Any]:
+            return release
+
+    monkeypatch.setattr(presentation_server, "PlatformAssembler", _RecordedPlatform)
+    combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
+    rendered: dict[str, dict[str, str | None]] = {}
+    async with Client(combined):
+        operations = await listed_catalogue(combined, public=combined_mcp.public_tool)()
+        for fixture, path in _REPLY_FIXTURES.items():
+            replies = json.loads(path.read_text())
+            replies.pop("recorded_with", None)
+            for key, reply in replies.items():
+                body = reply.get("body")
+                if not (isinstance(body, dict) and "summary" in body):
+                    continue
+                facts = output_shape(VerbSummary.parse(body["summary"]))
+                pending = await start_offered_line(
+                    json.loads(json.dumps(moves_meta(facts))),
+                    operations=operations,
+                    goal=None,
+                    body="",
+                    tool="t",
+                    surface="mcp",
+                )
+                assert pending is not None
+                digest = hashlib.sha256(key.encode()).hexdigest()[:16]
+                rendered.setdefault(fixture, {})[digest] = await pending.line()
+
+    assert rendered == _RECORDED_LINES
+    assert sum("(" in (line or "") for lines in rendered.values() for line in lines.values()) > 80
 
 
 def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

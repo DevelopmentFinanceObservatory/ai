@@ -40,6 +40,9 @@ callers goes. `build_combined_mcp` adds it outermost first:
   `EXTERNAL_CALL_LIMIT_S`, 45 s, and a resource listing, which reads the
   skill catalogue upstream (`data_mcp.skills_resources`), at
   `_SKILLS_READ_LIMIT_S`, 10 s.
+- `harness.next_line.NextLine` appends the `Next:` line of the moves a
+  result's `_meta` carries, offered as this parent lists each tool, and drops
+  them from `_meta`.
 - `_ShapeResults` drops `structuredContent` and `search`'s envelope in
   `_meta` from successful results of tools that declare no MCP App view,
   and `outputSchema` from `tools/list`.
@@ -105,7 +108,7 @@ from common.caller import MCP_CLIENT_NAME_LIMIT, current_caller, current_user_ag
 from common.echoed_text import truncate_value
 from common.logging import JSON_FIELDS
 from common.materialisation import get_store as get_frame_store
-from common.public_shape import PublicShape, set_public_schemas
+from common.public_shape import PublicShape
 from common.refusal import (
     REFUSAL_META_KEY,
     RetryMode,
@@ -147,6 +150,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import BaseRoute
 from starlette.types import Lifespan, StatelessLifespan
 
+from harness.next_line import NextLine, listed_catalogue
 from harness.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -282,6 +286,7 @@ def build_combined_mcp(
             calls_per_s=settings.combined_mcp_requests_per_s, burst=settings.combined_mcp_burst
         ),
         _CallLimit(limit_s=call_limit_s),
+        NextLine(surface="mcp", catalogue=listed_catalogue(combined, public=public_tool)),
         _ShapeResults(server=combined),
         _RefuseRaisedErrors(server=combined),
         _PublicArguments(),
@@ -1312,23 +1317,3 @@ def children_start_once[AppT](lifespan: Lifespan[AppT]) -> StatelessLifespan[App
             yield
 
     return checked
-
-
-def lists_public_schemas[AppT](combined: FastMCP) -> StatelessLifespan[AppT]:
-    """A lifespan that records each tool `combined` lists, by name, with its input schema
-    as `public_tool` lists it (`common.public_shape.set_public_schemas`), and clears the
-    record at shutdown. A `Next:` line served in this process checks its calls against
-    these (`common.next_moves.within_schemas`).
-
-    Enter it after `combined`'s own lifespan, once every mounted child has its tools."""
-
-    @asynccontextmanager
-    async def recorded(app: AppT) -> AsyncIterator[None]:
-        tools = await combined.list_tools(run_middleware=False)
-        set_public_schemas({tool.name: public_tool(tool).parameters for tool in tools})
-        try:
-            yield
-        finally:
-            set_public_schemas(None)
-
-    return recorded

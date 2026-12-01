@@ -1,7 +1,8 @@
-"""The `Next:` line data-mcp and analysis-mcp append to a frame's digest.
+"""The `Next:` line a public endpoint appends to a frame's digest.
 
-One module builds the moves for both services, so the two digests cannot disagree
-about which moves a frame admits or how each one is written.
+One module builds the moves for data-mcp and analysis-mcp and renders them for every
+endpoint, so no two results disagree about which moves a frame admits or how each one
+is written.
 
 `valid_moves(facts)` takes what a service knows about the frame it just produced
 (`FrameFacts`: its reference, its row count and the move facts dfo-apis states over it,
@@ -13,13 +14,19 @@ when a stated rank runs but cannot be completed), then `write_component` by name
 `growth` appears only as complete calls. A move whose validity the facts cannot
 establish is left out.
 
-`within_schemas(moves)` checks each complete call against its tool's public input
-schema (`common.public_shape.public_schemas`) before the line renders: a call that
-fails it is dropped with one warning and its verb is named in its place, `growth`
-included. A process that records no public schemas keeps every call.
+A service puts the moves in its result's `_meta` under `MOVES_META_KEY`
+(`moves_meta`), `{frame_ref, moves: [{op, arguments}]}` with `arguments` `null` for a
+move offered by name, and writes no line. The server an outside client calls renders
+the line (`harness.next_line`), so each endpoint offers the moves in its own vocabulary:
+`project(moves, operations)` writes each move under the name the endpoint's catalogue
+gives its operation (`Operation`) and checks each complete call against that
+operation's input schema, read as JSON as a caller parses the call back. A call that
+fails it is dropped with one warning and its operation is named in its place, `growth`
+included. An operation the catalogue lacks is not offered. `start_offered_line` does
+both from the `_meta` value and starts the line.
 
 `tier_one_line(moves)` renders the line in the order given: every move up to the
-`MAX_CALLS`-th complete call in its own form, a call when complete and the bare verb
+`MAX_CALLS`-th complete call in its own form, a call when complete and the bare name
 otherwise, then `also:` and every other move by name. `next_line(moves, goal=...,
 body=...)` asks Jev to reorder the moves for the user's `goal` first, within
 `JEV_TIMEOUT_S` or what the call's deadline leaves if less, and falls back to the
@@ -30,7 +37,7 @@ sent to Jev and written nowhere else, logs included. The logs name the two order
 one (the fixed order) and tier two (Jev's order). Jev scores each move as a noul, its
 probability that the move answers the goal.
 
-Every call renders as `verb(name=<JSON>, ...)`, each value compact JSON, so a
+Every call renders as `name(argument=<JSON>, ...)`, each value compact JSON, so a
 caller can parse a call back into the arguments it sends.
 
 `join` is never offered: it needs a second frame, and only the planner knows which
@@ -52,14 +59,13 @@ from typing import Any, Literal
 
 import httpx2
 from jsonschema import Draft202012Validator
-from pydantic import SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from common.call_limit import CallDeadline
 from common.logging import JSON_FIELDS
 from common.materialisation import FrameRef
 from common.move_facts import MoveFacts, MoveRole, StatedCall
-from common.public_shape import public_schemas
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +73,8 @@ logger = logging.getLogger(__name__)
 NEXT_LINE_PREFIX = "Next: "
 # The message of the one log line `next_line` writes per call.
 NEXT_LINE_LOG = "next_line"
+# The `_meta` key a service's result carries its frame's moves under (`moves_meta`).
+MOVES_META_KEY = "org.one.dfo/moves"
 
 # How `get_data` and every frame-producing verb describe their `goal` parameter.
 GOAL_DESCRIPTION = "What the user wants to find out."
@@ -175,27 +183,36 @@ class FrameFacts:
 
 @dataclass(frozen=True)
 class Move:
-    """One move on a frame: a verb, and its arguments when the facts fill them all.
+    """One move on a frame: an operation, and its arguments when the facts fill them all.
 
     Attributes:
-        verb: The public tool name.
+        verb: The operation, which `valid_moves` names by its analysis verb or
+            `write_component`.
         arguments: The call's arguments in the order they render. `None` for a move
             offered by name only.
+        name: The name the line writes the move under (`project`); the operation when
+            `None`.
     """
 
     verb: str
     arguments: Mapping[str, object] | None = field(default=None, compare=False)
+    name: str | None = field(default=None, compare=False)
 
     @property
     def complete(self) -> bool:
         return self.arguments is not None
 
+    @property
+    def label(self) -> str:
+        """The name the line writes the move under."""
+        return self.verb if self.name is None else self.name
+
     def render(self) -> str:
-        """The call as `verb(name=<JSON>, ...)`, or the bare verb for a named move."""
+        """The call as `name(argument=<JSON>, ...)`, or the bare name for a named move."""
         if self.arguments is None:
-            return self.verb
+            return self.label
         args = ", ".join(f"{name}={_json(value)}" for name, value in self.arguments.items())
-        return f"{self.verb}({args})"
+        return f"{self.label}({args})"
 
 
 def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
@@ -272,30 +289,104 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     return _in_order(complete, named)
 
 
-def within_schemas(moves: Sequence[Move]) -> tuple[Move, ...]:
-    """`moves` with each complete call checked against its tool's input schema as the
-    combined server lists it (`common.public_shape.public_schemas`), read as JSON as a
-    caller parses the call back. A call that fails it, or whose tool the list lacks, is
-    dropped with one warning, and its verb is named, in catalogue order after the calls
-    that pass. Named moves are kept. With no schemas recorded, `moves` are kept as they
-    are, since the engine checked every stated call."""
-    schemas = public_schemas()
-    if schemas is None:
-        return tuple(moves)
+@dataclass(frozen=True, kw_only=True)
+class Operation:
+    """How one endpoint offers an operation.
+
+    Attributes:
+        name: The name the endpoint's line writes the operation under.
+        schema: The input schema a complete call of it must pass, as the endpoint lists it.
+    """
+
+    name: str
+    schema: Mapping[str, Any]
+
+
+def identity_operations(schemas: Mapping[str, Mapping[str, Any]]) -> dict[str, Operation]:
+    """The catalogue of an endpoint that lists each operation as a tool of its own name:
+    every listed tool, by name, with its listed input schema."""
+    return {name: Operation(name=name, schema=schema) for name, schema in schemas.items()}
+
+
+def project(moves: Sequence[Move], operations: Mapping[str, Operation]) -> tuple[Move, ...]:
+    """`moves` as the endpoint whose catalogue is `operations` offers them: each move
+    named as its operation's `Operation.name`, and each complete call checked against
+    its operation's input schema, read as JSON as a caller parses the call back. A call
+    that fails it is dropped with one warning, and its operation is named, in catalogue
+    order after the calls that pass. A move whose operation `operations` lacks is left
+    out, since the endpoint cannot run it."""
     complete: list[Move] = []
     named: dict[str, Move] = {}
     for move in moves:
-        if move.arguments is None:
-            named[move.verb] = move
+        operation = operations.get(move.verb)
+        if operation is None:
             continue
-        schema = schemas.get(move.verb)
-        error = "no input schema" if schema is None else _schema_error(move.arguments, schema)
+        if move.arguments is None:
+            named[move.verb] = Move(move.verb, name=operation.name)
+            continue
+        error = _schema_error(move.arguments, operation.schema)
         if error is None:
-            complete.append(move)
+            complete.append(Move(move.verb, move.arguments, name=operation.name))
         else:
-            logger.warning("a stated %s call fails its tool schema (%s); named", move.verb, error)
-            named.setdefault(move.verb, Move(move.verb))
+            logger.warning(
+                "a stated %s call fails its %s schema (%s); named",
+                move.verb,
+                operation.name,
+                error,
+            )
+            named.setdefault(move.verb, Move(move.verb, name=operation.name))
     return _in_order(complete, named)
+
+
+class OfferedMove(BaseModel):
+    """One move as a service's result `_meta` carries it."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: str
+    arguments: dict[str, Any] | None
+
+
+class FrameMoves(BaseModel):
+    """The `_meta` value under `MOVES_META_KEY`: the frame a result produced and the
+    moves it admits, in tier-one order."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    frame_ref: FrameRef
+    moves: tuple[OfferedMove, ...]
+
+    def offered(self) -> tuple[Move, ...]:
+        """The moves as `valid_moves` returned them."""
+        return tuple(Move(move.op, move.arguments) for move in self.moves)
+
+
+def moves_meta(facts: FrameFacts) -> dict[str, Any]:
+    """The `_meta` entry naming the moves the frame `facts` describe admit
+    (`valid_moves`), for the server an outside client calls to render as its line."""
+    frame_moves = FrameMoves(
+        frame_ref=facts.frame_ref,
+        moves=tuple(
+            OfferedMove(
+                op=move.verb,
+                arguments=None if move.arguments is None else dict(move.arguments),
+            )
+            for move in valid_moves(facts)
+        ),
+    )
+    return {MOVES_META_KEY: frame_moves.model_dump(mode="json")}
+
+
+def frame_moves(meta: Mapping[str, Any] | None) -> FrameMoves | None:
+    """The moves a result's `_meta` carries (`moves_meta`), or `None` when it carries
+    none.
+
+    Raises:
+        ValidationError: The entry does not hold the shape `moves_meta` writes.
+    """
+    if meta is None or (value := meta.get(MOVES_META_KEY)) is None:
+        return None
+    return FrameMoves.model_validate(value)
 
 
 def _schema_error(arguments: Mapping[str, object], schema: Mapping[str, Any]) -> str | None:
@@ -348,8 +439,8 @@ def tier_one_line(moves: Sequence[Move]) -> str | None:
         return None
     calls = [index for index, move in enumerate(moves) if move.complete][:MAX_CALLS]
     head = moves[: calls[-1] + 1] if calls else ()
-    parts = [move.render() if index in calls else move.verb for index, move in enumerate(head)]
-    rest = [move.verb for move in moves[len(head) :]]
+    parts = [move.render() if index in calls else move.label for index, move in enumerate(head)]
+    rest = [move.label for move in moves[len(head) :]]
     if rest:
         parts.append(f"also: {', '.join(rest)}" if head else ", ".join(rest))
     return NEXT_LINE_PREFIX + _SEPARATOR.join(parts)
@@ -369,6 +460,7 @@ async def next_line(
     goal: str | None,
     body: str,
     tool: str,
+    surface: str,
     client: httpx2.AsyncClient | None = None,
     settings: JevSettings | None = None,
     timeout_s: float = JEV_TIMEOUT_S,
@@ -381,6 +473,7 @@ async def next_line(
         goal=goal,
         body=body,
         tool=tool,
+        surface=surface,
         client=client,
         settings=settings,
         timeout_s=timeout_s,
@@ -395,6 +488,7 @@ async def start_next_line(
     goal: str | None,
     body: str,
     tool: str,
+    surface: str,
     client: httpx2.AsyncClient | None = None,
     settings: JevSettings | None = None,
     timeout_s: float = JEV_TIMEOUT_S,
@@ -409,10 +503,12 @@ async def start_next_line(
     outstanding in the process. Every Jev failure gives `tier_one_line(moves)`.
 
     Args:
-        moves: `valid_moves`' answer for the frame.
+        moves: `valid_moves`' answer for the frame, as the endpoint offers them
+            (`project`).
         goal: The caller's `goal` argument, as sent.
         body: The digest the line follows, which Jev reads as the frame.
         tool: The tool the line belongs to, for the log.
+        surface: The endpoint the line is rendered for, for the log.
         client: The client Jev is called through; the process's shared one when
             `None`.
         settings: Where the Jev key comes from; `jev_settings()` when `None`.
@@ -425,6 +521,7 @@ async def start_next_line(
     pending = PendingLine(
         moves=tuple(moves),
         tool=tool,
+        surface=surface,
         question=question,
         goal_chars=0 if goal is None else len(goal.strip()),
     )
@@ -463,6 +560,42 @@ async def start_next_line(
     return pending
 
 
+async def start_offered_line(
+    meta: Mapping[str, Any] | None,
+    *,
+    operations: Mapping[str, Operation],
+    goal: str | None,
+    body: str,
+    tool: str,
+    surface: str,
+    client: httpx2.AsyncClient | None = None,
+    settings: JevSettings | None = None,
+    deadline: CallDeadline | None = None,
+) -> PendingLine | None:
+    """Start the `Next:` line of the moves a result's `_meta` carries (`frame_moves`),
+    offered as the endpoint whose catalogue is `operations` offers them (`project`);
+    `None` when the result carries no moves. The other arguments are
+    `start_next_line`'s.
+
+    Raises:
+        pydantic.ValidationError: The `_meta` entry does not hold the shape
+            `moves_meta` writes.
+    """
+    carried = frame_moves(meta)
+    if carried is None:
+        return None
+    return await start_next_line(
+        project(carried.offered(), operations),
+        goal=goal,
+        body=body,
+        tool=tool,
+        surface=surface,
+        client=client,
+        settings=settings,
+        deadline=deadline,
+    )
+
+
 def _new_connect_timer() -> _ConnectTimer:
     return _ConnectTimer()
 
@@ -471,14 +604,16 @@ def _new_connect_timer() -> _ConnectTimer:
 class PendingLine:
     """A `Next:` line `start_next_line` started, with the Jev exchange it runs, if any.
 
-    `line` renders it once, writing one `NEXT_LINE_LOG` line with `tool`, whether a goal
-    came and its length, the tier that rendered, the reason when that was tier one,
-    Jev's latency, the part of it spent opening a connection (`connect_ms`, `None`
-    when the call reused one), and on tier two the highest score Jev gave a move. No
-    moves give no line and no log."""
+    `line` renders it once, writing one `NEXT_LINE_LOG` line with `tool`, the endpoint
+    (`surface`), whether a goal came and its length, the tier that rendered, the reason
+    when that was tier one, Jev's latency, the part of it spent opening a connection
+    (`connect_ms`, `None` when the call reused one), the moves' names in the order the
+    line offers them (`offered`), and on tier two Jev's score for each of them in that
+    order (`scores`) and the highest (`top_score`). No moves give no line and no log."""
 
     moves: tuple[Move, ...]
     tool: str
+    surface: str
     question: str | None
     goal_chars: int
     fallback: Fallback | None = None
@@ -513,6 +648,7 @@ class PendingLine:
         status: int | None = None
         jev_ms: float | None = None
         top_score: float | None = None
+        offered_scores: list[float] | None = None
         if self.exchange is not None and self.started is not None:
             assert self.wait_until is not None
             try:
@@ -537,6 +673,7 @@ class PendingLine:
                 else:
                     ordered = sorted(self.moves, key=lambda move: -scores[move.verb])
                     top_score = round(max(scores.values()), 3)
+                    offered_scores = [round(scores[move.verb], 3) for move in ordered]
             # The exchange's own length, from its start to when it ended; one still
             # running is cut at the end of the wait. A caller that renders late does not
             # stretch it.
@@ -544,6 +681,7 @@ class PendingLine:
             jev_ms = round((ended - self.started) * 1000, 1)
         fields: dict[str, object] = {
             "tool": self.tool,
+            "surface": self.surface,
             "goal_present": self.question is not None,
             "goal_chars": self.goal_chars,
             "tier": 1 if fallback else 2,
@@ -552,6 +690,8 @@ class PendingLine:
             "connect_ms": self.connect.ms(),
             "moves": len(self.moves),
             "top_score": top_score,
+            "offered": [move.label for move in ordered],
+            "scores": offered_scores,
         }
         if error is not None:
             fields["error"] = error
