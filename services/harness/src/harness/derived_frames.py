@@ -11,8 +11,10 @@ harness reader of a verb's result reads it from dfo-apis
 - `derived_file` is the frame's rows as its Parquet file, with whether its
   values are rank positions (`holds_rank_positions`). `make_charts` ranks it
   and checks a select against it (`harness.orchestrator_tools`).
+- `derived_warnings` is the warnings dfo-apis serves with the frame's manifest,
+  which `harness.mcp_client.McpExecutor` adds to a card drawn from the frame.
 
-Both raise `analysis_mcp.runner_client.DerivedUnread` for a frame dfo-apis does
+All three raise `analysis_mcp.runner_client.DerivedUnread` for a frame dfo-apis does
 not serve.
 """
 
@@ -26,11 +28,16 @@ from typing import Any
 import pyarrow.parquet as pq
 from analysis_mcp.runner_client import read_derived_file, read_derived_manifest
 from common.materialisation import FrameRef
-from common.recipe import RECIPE_SCHEMA_VERSION
 from data_mcp.frame_materialisation import frame_from_parquet_bytes
 from dfo_frame_grammar import Frame
 
-__all__ = ["DerivedFile", "derived_file", "derived_recipe", "holds_rank_positions"]
+__all__ = [
+    "DerivedFile",
+    "derived_file",
+    "derived_recipe",
+    "derived_warnings",
+    "holds_rank_positions",
+]
 
 _RANK = "rank"
 
@@ -52,16 +59,14 @@ class DerivedFile:
         whole file."""
         return frame_from_parquet_bytes(self.data, composed_units=True)
 
-    def rows(self) -> list[dict[str, Any]]:
-        """Every row of `frame`, each as a mapping, as the store's frames give them."""
-        frame = self.frame()
-        return [dict(zip(frame.columns, row, strict=True)) for row in frame.rows]
-
 
 async def derived_recipe(ref: FrameRef) -> dict[str, Any] | None:
     """The recipe the runner stored for `ref`, in the form apis' publish door
     stores a recipe (`common.recipe`), which is its manifest's `recipe` with the
     manifest's `anchor` and `left_out`. `None` for a frame stored without a recipe.
+    Its `schema_version` is the one the manifest's recipe states, and none when it
+    states none: only dfo-apis marks a recipe canonical
+    (`common.recipe.recipe_migration`).
 
     A derived node of the tree is `{frame, op_spec, inputs}` and a root node
     `{frame, root}`, with `root` an index into `roots` (`common.recipe`).
@@ -72,13 +77,28 @@ async def derived_recipe(ref: FrameRef) -> dict[str, Any] | None:
         return None
     left_out = manifest.get("left_out")
     return {
-        "schema_version": RECIPE_SCHEMA_VERSION,
         **recipe,
         "anchor": manifest.get("anchor"),
         "left_out": None
         if left_out is None
         else {"series": left_out, "complete": manifest.get("left_out_complete") is not False},
     }
+
+
+async def derived_warnings(ref: FrameRef) -> list[dict[str, Any]]:
+    """The warnings dfo-apis serves in the manifest of the derived frame `ref`
+    (`DerivedManifest.warnings`, such as `reporters_summed`), read under the serving
+    release's overlap policy, each `{code, severity, message}` as served. An entry
+    that is no JSON object is left out. Empty when the manifest states none.
+
+    Raises:
+        DerivedUnread: dfo-apis serves no such frame, or the read failed.
+    """
+    manifest = await read_derived_manifest(ref)
+    entries = manifest.get("warnings")
+    if not isinstance(entries, list):
+        return []
+    return [dict(entry) for entry in entries if isinstance(entry, Mapping)]
 
 
 def holds_rank_positions(tree: Mapping[str, Any]) -> bool:

@@ -11,7 +11,15 @@ name: Deploy production
 on:
   push:
     branches: [main]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      recipe_gate_override:
+        description: >-
+          Type the environment's name (production) to deploy without the
+          recipe gate, after running dfo-apis' reference gate job by hand.
+        required: false
+        type: string
+        default: ""
 
 concurrency:
   group: deploy-production-ai
@@ -25,4 +33,5 @@ jobs:
     uses: ./.github/workflows/build-deploy.yml
     with:
       environment: production
+      recipe_gate_override: ${{ inputs.recipe_gate_override || '' }}
     secrets: inherit

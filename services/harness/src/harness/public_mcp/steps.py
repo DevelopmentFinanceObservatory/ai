@@ -1,0 +1,815 @@
+"""`run_steps`: check a whole plan of ops, then run it in dependency order.
+
+A plan is a list of at most `MAX_STEPS` steps, each `{id, op, args}`, an optional
+`return`, the ids of the steps whose whole digest the answer carries (the last step by
+default), and an optional `goal`, what the user wants to find out, which orders the
+`Next:` line of each returned frame and reaches no op. A `goal` that is no string is
+advice no line can read, so it is dropped. A `goal` inside a step's `args`,
+or beside its `op`, is advice no op reads, so it is dropped before the step is checked:
+every op's schema leaves it out.
+
+A step reads a frame through a frame argument (`FRAME_ARGUMENTS`): either an earlier
+step's id or the `{spec_id, content_version}` pair a result returned; a `chart` step's
+`show` may instead list the values to draw. A frame argument may also sit beside `op`
+as the step's `frame_ref`, which moves into `args` when `args` names none.
+
+`validate_plan` checks every step before any runs and reports every problem at once,
+each with its path: ids, ops, references and frames, and each step's `args` against its
+op's schema in the catalogue (`harness.public_mcp.catalogue.Catalogue.op_schema`). A plan
+never fetches: `get_data` is no op, and a frame passed without its `content_version` is
+refused, since a bare `spec_` id would fetch inside the plan and a bare `ops_` id names
+no frame on its own. A content version is a hash only a result returns, so a pair that
+carries one names a frame `get_data` or an op already produced.
+
+Validation makes no shape decision: whether an op runs on a frame is the engine's call,
+and an op's own refusal comes back on its step's line and in the envelope. A plan with any problem
+refuses whole, `steps_invalid` (`steps_invalid`), and runs nothing.
+
+`run_plan` runs the steps as their references allow, at most `CONCURRENCY` at once,
+under the call's deadline (`common.call_limit.current_call_deadline`), which each op
+reads to bound its own work. Each step ends in one `StepState`: `ok`, `refused`,
+`skipped` when a step it reads did not end `ok`, or `not_run` when the deadline passed
+before it started or while it ran. Independent steps keep running when one refuses,
+and the steps that finished return whatever the deadline cut. Nothing is retried.
+
+`render_plan` writes the answer: one line per step, the whole digest of each returned
+step that ran, followed by the `Next:` line of the frame it returned when the plan runs
+with a `StepLine` (one line, and one Jev exchange, per returned frame), and, when a
+step did not end `ok`, the envelope of the steps that did not as the last line, each
+with its refusal's code, retry mode and `fix`, which names the op (`fix.op`) and lists
+its arguments (`fix.accepted`). `_meta["dfo/steps"]` lists every step as `{id, op,
+state, code, expansion}` for hosts and the eval, `expansion` naming the analysis verbs
+the step ran.
+
+A plan holds `min(CONCURRENCY, steps)` in-flight slots and draws one token per step
+(`RUN_STEPS_COST`), admitted whole before it runs. Its ops run in process through an
+`harness.public_mcp.ops.OpExecutor`, so none is charged again.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+from collections.abc import Awaitable, Callable, Collection, Coroutine, Mapping, Sequence
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from typing import Any, Literal, override
+
+from common.call_limit import (
+    EXTERNAL_CALL_LIMIT_S,
+    EXTERNAL_CALL_MARGIN_S,
+    CallDeadline,
+    current_call_deadline,
+    use_call_deadline,
+)
+from common.move_facts import MoveFacts
+from common.refusal import (
+    RetryMode,
+    internal_error_message,
+    log_unexpected_error,
+    refusal_meta,
+)
+from common.refusal_result import refusal_result
+from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
+from fastmcp.tools.base import Tool, ToolResult
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import ValidationError as SchemaError
+from mcp import types as mt
+from mcp.types import TextContent, ToolAnnotations
+from pydantic import PrivateAttr
+
+from harness.public_mcp.catalogue import VERBS, Catalogue, discriminator, frame_pair, trim
+from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, public_refusal, refused_op
+from harness.public_mcp.refusals import stamped
+from harness.public_parent import AdmissionCost, ToolCost
+
+logger = logging.getLogger(__name__)
+
+RUN_STEPS = "run_steps"
+MAX_STEPS = 12
+# How many steps run at once, which is also the most in-flight slots a plan holds.
+CONCURRENCY = 2
+# The deadline of a plan run with none set, as the public parent sets one: the call
+# limit less the margin a refusal needs to reach the caller.
+DEFAULT_DEADLINE_S = EXTERNAL_CALL_LIMIT_S - EXTERNAL_CALL_MARGIN_S
+# The `_meta` key listing every step's account.
+STEPS_META_KEY = "dfo/steps"
+# The arguments that name a frame, in any op. `chart`'s `show` names one too, the
+# ranked result whose members it draws, or lists the values to draw (`_VALUES_OR_FRAME`).
+FRAME_ARGUMENTS = (
+    "frame_ref",
+    "right_frame_ref",
+    "denominator_frame_ref",
+    "whole_frame_ref",
+    "show",
+)
+# The frame arguments a list of values may stand in for, which passes as it is.
+_VALUES_OR_FRAME = frozenset({"show"})
+
+_STEP_ID = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
+_STEP_KEYS = frozenset({"id", "op", "args", "frame_ref"})
+GOAL = "goal"
+# The keys a plan takes, in the order a `steps_invalid` refusal's `fix.accepted` lists.
+_PLAN_KEYS = ("steps", "return", GOAL)
+# What a resolved frame argument is checked as, so a step reference passes its op's
+# schema.
+_PLACEHOLDER = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
+# The longest problem text, step line lead and refusal message an answer carries.
+_PROBLEM_CHARS = 300
+_LEAD_CHARS = 200
+# How many failing ops' schemas a `steps_invalid` refusal shows.
+_SCHEMAS_SHOWN = 2
+
+type StepState = Literal["ok", "refused", "skipped", "not_run"]
+_STATES: tuple[StepState, ...] = ("ok", "refused", "skipped", "not_run")
+
+# The move facts over the frame a pair names, `None` when unknown. The macros and
+# `chart` both read them through `harness.public_mcp.macros.stated_facts`.
+type FactsOf = Callable[[Mapping[str, str]], Awaitable[MoveFacts | None]]
+
+# The move facts each step of the plan running now stated over the frame it produced,
+# by that frame's pair (`step_facts`), `None` outside a plan.
+_STEP_FACTS: ContextVar[dict[tuple[str, str], MoveFacts | None] | None] = ContextVar(
+    "run_steps_step_facts", default=None
+)
+
+
+@dataclass(frozen=True, slots=True)
+class HeldFacts:
+    """The move facts the step that produced a frame stated over it, `None` when it
+    stated none."""
+
+    facts: MoveFacts | None
+
+
+def step_facts(frame: Mapping[str, str]) -> HeldFacts | None:
+    """The move facts an earlier step of the plan running now stated over the frame
+    `frame` names (`OpResult.facts`), `None` outside a plan or for a frame no step of it
+    produced. A step's op reads them in place of asking dfo-apis, a step that stated
+    none included."""
+    held = _STEP_FACTS.get()
+    pair = (frame.get("spec_id", ""), frame.get("content_version", ""))
+    if held is None or pair not in held:
+        return None
+    return HeldFacts(held[pair])
+
+
+type CatalogueSource = Callable[[], Awaitable[Catalogue]]
+
+# The `Next:` line of one returned step's frame: its result's `_meta`, the plan's
+# `goal` as sent and its digest, to the line or `None`
+# (`harness.public_mcp.next_projection.step_line`).
+type StepLine = Callable[[Mapping[str, Any] | None, object, str], Coroutine[Any, Any, str | None]]
+
+
+def plan_cost(arguments: Mapping[str, Any]) -> AdmissionCost:
+    """A plan's admission cost: `min(CONCURRENCY, steps)` slots and one token per step,
+    counting a plan that is no list of steps as one and one longer than `MAX_STEPS` as
+    `MAX_STEPS`, since validation refuses both."""
+    steps = arguments.get("steps")
+    count = min(max(len(steps), 1), MAX_STEPS) if isinstance(steps, list) else 1
+    return AdmissionCost(slots=min(CONCURRENCY, count), tokens=count)
+
+
+RUN_STEPS_COST = ToolCost(most=AdmissionCost(slots=CONCURRENCY, tokens=MAX_STEPS), of=plan_cost)
+
+
+# ----------------------------------------------------------------------------
+# Validation
+
+
+@dataclass(frozen=True)
+class StepRef:
+    """A frame argument naming an earlier step's output."""
+
+    step: str
+
+
+type FrameArgument = Mapping[str, str] | StepRef
+
+
+@dataclass
+class Plan:
+    """A checked plan: its steps, with each step's frame arguments moved into `args`,
+    the ids each step reads, and each frame argument as a pair or a `StepRef`."""
+
+    steps: list[dict[str, Any]] = field(default_factory=list)
+    deps: list[set[str]] = field(default_factory=list)
+    frames: list[dict[str, FrameArgument]] = field(default_factory=list)
+    returns: list[str] = field(default_factory=list)
+
+
+def _goal(arguments: Mapping[str, Any]) -> str | None:
+    """The plan's `goal`, `None` when it sends none or sends one that is no string,
+    which is advice and is dropped."""
+    goal = arguments.get(GOAL)
+    return goal if isinstance(goal, str) else None
+
+
+def validate_plan(
+    arguments: Mapping[str, Any], *, catalogue: Catalogue, ops: Collection[str]
+) -> tuple[Plan, list[dict[str, Any]]]:
+    """`arguments` as a `Plan`, and every problem found in them, each a `{path,
+    problem}` with the `op` of the step it is in. `ops` are the ops this server runs."""
+    problems: list[dict[str, Any]] = [
+        {"path": key, "problem": f"run_steps takes {', '.join(sorted(_PLAN_KEYS))}"}
+        for key in arguments
+        if key not in _PLAN_KEYS
+    ]
+    sent_steps = arguments.get("steps")
+    steps: list[dict[str, Any]] = (
+        [s for s in sent_steps if isinstance(s, dict)] if isinstance(sent_steps, list) else []
+    )
+    if not steps or len(steps) != len(sent_steps or ()):
+        problems.append({"path": "steps", "problem": "steps is a list of {id, op, args}"})
+        return Plan(), problems
+    if len(steps) > MAX_STEPS:
+        problems.append({"path": "steps", "problem": f"{len(steps)} steps; at most {MAX_STEPS}"})
+    plan = Plan()
+    all_ids = {step_id for step in steps if isinstance(step_id := step.get("id"), str)}
+    seen: set[str] = set()
+    for index, sent in enumerate(steps):
+        step, step_problems = _checked_step(
+            index, sent, catalogue=catalogue, ops=ops, earlier=seen, all_ids=all_ids
+        )
+        problems.extend(step_problems)
+        plan.steps.append(step)
+        plan.frames.append(step.pop("_frames"))
+        plan.deps.append({f.step for f in plan.frames[-1].values() if isinstance(f, StepRef)})
+        if isinstance(step["id"], str):
+            seen.add(step["id"])
+    plan.returns, return_problems = _returns(arguments.get("return"), steps)
+    problems.extend(return_problems)
+    return plan, problems
+
+
+def _checked_step(
+    index: int,
+    sent: Mapping[str, Any],
+    *,
+    catalogue: Catalogue,
+    ops: Collection[str],
+    earlier: set[str],
+    all_ids: set[str],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    where = f"steps[{index}]"
+    sent = {key: value for key, value in sent.items() if key != GOAL}
+    step_id, op, args = sent.get("id"), sent.get("op"), sent.get("args")
+    if isinstance(args, dict):
+        args = {key: value for key, value in args.items() if key != GOAL}
+    step: dict[str, Any] = {"id": step_id, "op": op, "args": args, "_frames": {}}
+    problems: list[dict[str, Any]] = [
+        {"path": f"{where}.{key}", "problem": "a step is {id, op, args}"}
+        for key in sent
+        if key not in _STEP_KEYS
+    ]
+    if not isinstance(step_id, str) or not _STEP_ID.match(step_id):
+        problems.append(
+            {"path": f"{where}.id", "problem": "an id is a-z then up to 15 of a-z, 0-9, _"}
+        )
+    elif step_id in earlier:
+        problems.append({"path": f"{where}.id", "problem": f"duplicate id {step_id!r}"})
+    if op == "get_data":
+        problems.append(
+            {
+                "path": f"{where}.op",
+                "op": op,
+                "problem": "get_data does not run inside a plan: call the get_data tool, read "
+                "its digest, then pass the frame it returns to the steps",
+            }
+        )
+        return step, problems
+    if not isinstance(op, str) or op not in ops:
+        problems.append({"path": f"{where}.op", "problem": f"{op!r} is not an op this server runs"})
+        return step, problems
+    if args is None and "frame_ref" in sent:
+        args = {}
+    if not isinstance(args, dict):
+        problems.append({"path": f"{where}.args", "op": op, "problem": "args is an object"})
+        return step, problems
+    if "frame_ref" in sent and "frame_ref" not in args:
+        args = {"frame_ref": sent["frame_ref"], **args}
+    step["args"] = args
+    later = all_ids - earlier - {step_id}
+    checked = dict(args)
+    for key in FRAME_ARGUMENTS:
+        if key not in args or (key in _VALUES_OR_FRAME and isinstance(args[key], list)):
+            continue
+        # The schema reads a placeholder pair, so a frame argument's problem is told once.
+        checked[key] = dict(_PLACEHOLDER)
+        resolved, problem = _frame_argument(args[key], earlier=earlier, later=later)
+        if problem is not None:
+            problems.append({"path": f"{where}.args.{key}", "op": op, "problem": problem})
+        elif resolved is not None:
+            step["_frames"][key] = resolved
+    problems.extend(
+        {**problem, "op": op}
+        for problem in schema_problems(catalogue.op_schema(op), checked, prefix=f"{where}.args")
+    )
+    return step, problems
+
+
+def _frame_argument(
+    value: Any, *, earlier: set[str], later: set[str]
+) -> tuple[FrameArgument | None, str | None]:
+    """A frame argument as a pair or a `StepRef`, or the problem with it."""
+    if isinstance(value, str):
+        return _named_frame(value, earlier=earlier, later=later)
+    if not isinstance(value, dict):
+        return None, "is neither an earlier step's id nor a frame a result returned"
+    spec_id, content_version = value.get("spec_id"), value.get("content_version")
+    if isinstance(spec_id, str) and spec_id in earlier | later:
+        return None, (
+            f"a step id is passed as a plain string: frame_ref={spec_id!r}, not {{spec_id: ...}}"
+        )
+    if isinstance(spec_id, str) and content_version is None:
+        return None, (
+            "a frame without its content_version would fetch inside the plan; call get_data "
+            "and pass the frame it returns"
+        )
+    if (pair := frame_pair(value)) is not None:
+        return pair, None
+    return None, "is not a {spec_id, content_version} frame a result returned"
+
+
+def _named_frame(
+    value: str, *, earlier: set[str], later: set[str]
+) -> tuple[StepRef | None, str | None]:
+    """A frame argument given as a string: an earlier step's id, or the problem."""
+    if value in earlier:
+        return StepRef(value), None
+    if value in later:
+        return None, f"names step {value!r}, which comes later; a step reads only earlier steps"
+    if value.startswith("spec_"):
+        problem = (
+            f"{value} alone would fetch inside the plan; call get_data(spec_id={value!r}), "
+            "read its digest, then pass the {spec_id, content_version} frame it returns"
+        )
+    elif value.startswith("ops_"):
+        problem = f"{value} alone names no frame; pass its whole {{spec_id, content_version}}"
+    else:
+        problem = "is neither an earlier step's id nor a frame a result returned"
+    return None, problem
+
+
+def _returns(
+    value: Any, steps: Sequence[Mapping[str, Any]]
+) -> tuple[list[str], list[dict[str, Any]]]:
+    ids = [step.get("id") for step in steps]
+    if value is None:
+        last = ids[-1]
+        return ([last] if isinstance(last, str) else []), []
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        return [], [{"path": "return", "problem": "return is a list of step ids"}]
+    unknown = [v for v in value if v not in ids]
+    if unknown:
+        return [], [{"path": "return", "problem": f"names no step: {', '.join(unknown)}"}]
+    return [v for v in value if isinstance(v, str)], []
+
+
+def schema_problems(schema: Mapping[str, Any], args: Any, *, prefix: str) -> list[dict[str, str]]:
+    """Every Draft 2020-12 error of `args` against `schema`, each as `{path, problem}`
+    under `prefix`. A missing required argument's path names it. A value matching none
+    of a discriminated union's forms is reported against the form its discriminator
+    names, or as an unknown discriminator value."""
+    problems = []
+    errors = Draft202012Validator(schema).iter_errors(args)
+    for error in sorted(errors, key=lambda e: [str(part) for part in e.path]):
+        path = prefix + "".join(
+            f"[{part}]" if isinstance(part, int) else f".{part}" for part in error.path
+        )
+        message = error.message
+        if error.validator in ("anyOf", "oneOf") and error.context:
+            path, message = _form_problem(error, path)
+        if error.validator == "required" and isinstance(error.instance, dict):
+            missing = [k for k in error.validator_value if k not in error.instance]
+            if missing:
+                path += f".{missing[0]}"
+        problems.append({"path": path, "problem": message[:_PROBLEM_CHARS]})
+    return problems
+
+
+def _form_problem(error: SchemaError, path: str) -> tuple[str, str]:
+    found = discriminator(error.validator_value)
+    instance = error.instance
+    if found and isinstance(instance, dict):
+        name, values = found
+        given = instance.get(name)
+        if given is not None and given not in values:
+            return f"{path}.{name}", f"{name} must be one of {'|'.join(values)}; got {given!r}"
+        if given in values:
+            branch = values.index(given)
+            own = [e for e in error.context or () if e.relative_schema_path[0] == branch]
+            if own:
+                first = min(own, key=lambda e: len(list(e.path)))
+                return path, f"with {name}={given!r}: {first.message}"
+    best = min(error.context or (), key=lambda e: len(list(e.path)))
+    message = f"matches none of its forms; nearest: {best.message}"
+    if found:
+        message += f"; {found[0]} is one of {'|'.join(found[1])}"
+    return path, message
+
+
+def steps_invalid(problems: list[dict[str, Any]], catalogue: Catalogue) -> ToolResult:
+    """The `steps_invalid` refusal of a plan: every problem with its path and its op's
+    signature, and the schemas of the first `_SCHEMAS_SHOWN` failing ops."""
+    failing: list[str] = []
+    for problem in problems:
+        op = problem.get("op")
+        if isinstance(op, str) and op in catalogue.schemas:
+            problem["signature"] = catalogue.signature(op)
+            if op not in failing:
+                failing.append(op)
+    lines = "\n".join(f"{p['path']}: {p['problem']}" for p in problems)
+    fix = {
+        "problems": problems,
+        "schemas": {op: trim(catalogue.op_schema(op)) for op in failing[:_SCHEMAS_SHOWN]},
+    }
+    return refusal_result(
+        code="steps_invalid",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+        message=f"The plan was not run: {len(problems)} problem(s).\n{lines}",
+        fix=stamped({"fix": fix}, kind="tool", name=RUN_STEPS, accepted=_PLAN_KEYS)["fix"],
+    )
+
+
+# ----------------------------------------------------------------------------
+# Execution
+
+
+@dataclass
+class StepResult:
+    """How one step ended: its state, the op's result once it ran, and why a step that
+    did not run did not."""
+
+    id: str
+    op: str
+    state: StepState = "not_run"
+    result: OpResult | None = None
+    reason: str = ""
+
+    def account(self) -> dict[str, Any]:
+        """The step as `_meta["dfo/steps"]` lists it: its `expansion` names the
+        analysis verbs it ran, and leaves out the reads and writes, which are no ops."""
+        result = self.result
+        return {
+            "id": self.id,
+            "op": self.op,
+            "state": self.state,
+            "code": None if result is None else result.code,
+            "expansion": [] if result is None else [t for t in result.expansion if t in VERBS],
+        }
+
+
+async def run_plan(
+    plan: Plan,
+    *,
+    handlers: Mapping[str, OpHandler],
+    executor: OpExecutor,
+    deadline: CallDeadline,
+    concurrency: int = CONCURRENCY,
+) -> list[StepResult]:
+    """Run `plan`'s steps, each once every step it reads has ended, at most
+    `concurrency` at once, until `deadline`. A step still waiting at the deadline, or
+    still running then, ends `not_run`. The move facts a step's result states over its
+    frame, `None` when it states none, are held for the later steps' ops
+    (`step_facts`)."""
+    results = {s["id"]: StepResult(id=s["id"], op=s["op"]) for s in plan.steps}
+    held: dict[tuple[str, str], MoveFacts | None] = {}
+    ended = {s["id"]: asyncio.Event() for s in plan.steps}
+    started: set[str] = set()
+    gate = asyncio.Semaphore(concurrency)
+
+    async def run_step(index: int) -> None:
+        step = plan.steps[index]
+        result = results[step["id"]]
+        try:
+            for dep in sorted(plan.deps[index]):
+                await ended[dep].wait()
+            blocked = [d for d in sorted(plan.deps[index]) if results[d].state != "ok"]
+            if blocked:
+                result.state = "skipped"
+                result.reason = "reads " + ", ".join(f"{d} ({results[d].state})" for d in blocked)
+                return
+            async with gate:
+                if deadline.remaining() <= 0:
+                    result.reason = "the call's deadline passed before it started"
+                    return
+                started.add(result.id)
+                arguments = _resolved(step, plan.frames[index], results)
+                if isinstance(arguments, OpResult):
+                    outcome = arguments
+                else:
+                    outcome = await handlers[step["op"]](arguments, executor)
+            result.result = outcome
+            result.state = "ok" if outcome.ok else "refused"
+            if outcome.ok and outcome.frame_ref is not None:
+                frame = outcome.frame_ref
+                held[(frame["spec_id"], frame["content_version"])] = outcome.facts
+        except Exception:
+            log_unexpected_error(logger, f"run_steps: step {result.id}")
+            result.result = refused_op(
+                result.op,
+                code="internal_error",
+                retry_mode=RetryMode.DO_NOT_RETRY,
+                message=internal_error_message(subject=result.op),
+                fix={"step": result.id},
+            )
+            result.state = "refused"
+        finally:
+            ended[step["id"]].set()
+
+    # Each step's task copies the context it is created in, so every step reads `held`.
+    token = _STEP_FACTS.set(held)
+    try:
+        pending = {asyncio.create_task(run_step(i)) for i in range(len(plan.steps))}
+    finally:
+        _STEP_FACTS.reset(token)
+    while pending and (remaining := deadline.remaining()) > 0:
+        _, pending = await asyncio.wait(
+            pending, timeout=remaining, return_when=asyncio.FIRST_COMPLETED
+        )
+    for task in pending:
+        task.cancel()
+    await asyncio.gather(*pending, return_exceptions=True)
+    for result in results.values():
+        if result.state == "not_run" and not result.reason:
+            result.reason = (
+                "the call's deadline passed before it finished"
+                if result.id in started
+                else "the call's deadline passed before it started"
+            )
+    return [results[s["id"]] for s in plan.steps]
+
+
+def _resolved(
+    step: Mapping[str, Any], frames: Mapping[str, FrameArgument], results: Mapping[str, StepResult]
+) -> dict[str, Any] | OpResult:
+    """`step`'s arguments with each frame argument as a pair, or the refusal of a step
+    that reads one which produced no frame."""
+    arguments = dict(step["args"])
+    for key, frame in frames.items():
+        if not isinstance(frame, StepRef):
+            arguments[key] = dict(frame)
+            continue
+        read = results[frame.step].result
+        if read is None or read.frame_ref is None:
+            return refused_op(
+                step["op"],
+                code="step_has_no_frame",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
+                message=f"{frame.step} returned no frame for {key} to read.",
+                fix={"step": frame.step},
+            )
+        arguments[key] = dict(read.frame_ref)
+    return arguments
+
+
+# ----------------------------------------------------------------------------
+# The answer
+
+
+def render_plan(
+    plan: Plan,
+    results: Sequence[StepResult],
+    *,
+    catalogue: Catalogue,
+    next_of: Mapping[str, str] | None = None,
+) -> ToolResult:
+    """The answer to a plan that ran: a line per step, the whole digest of each
+    returned step that ran, each followed by its `Next:` line in `next_of`, by step id,
+    and, when a step did not end `ok`, the envelope naming each such step as the last
+    line. A step's refusal is its op's own (`_public_refusal`)."""
+    next_of = next_of or {}
+    refusals = {result.id: _public_refusal(result, catalogue) for result in results}
+    counts = {state: sum(r.state == state for r in results) for state in _STATES}
+    head = "run_steps: " + ", ".join(f"{n} {state}" for state, n in counts.items() if n) + "."
+    lines = [
+        head,
+        *(_step_line(index, result, refusals[result.id]) for index, result in enumerate(results)),
+    ]
+    blocks = ["\n".join(lines)]
+    blocks.extend(
+        f"[{step}] {outcome.op}:\n{outcome.text}"
+        + (f"\n\n{next_of[step]}" if step in next_of else "")
+        for step, outcome in _returned(plan, results)
+    )
+    refused = [r for r in results if r.state == "refused"]
+    code = _code_of(refused[0]) if refused else None
+    if code is None and any(r.state != "ok" for r in results):
+        code = "steps_not_run"
+    envelope = None
+    if code is not None:
+        envelope = {
+            "code": code,
+            "steps": [_summary(r, refusals[r.id]) for r in results if r.state != "ok"],
+        }
+        blocks.append(json.dumps(envelope, separators=(",", ":"), ensure_ascii=False))
+    failed = not any(r.state == "ok" for r in results)
+    meta: dict[str, Any] = {STEPS_META_KEY: [r.account() for r in results]}
+    if failed and code is not None:
+        upstream = _upstream_code_of(refused[0]) if refused else None
+        meta.update(refusal_meta(code=code, upstream_code=upstream))
+    return ToolResult(
+        content=[TextContent(type="text", text="\n\n".join(blocks))],
+        structured_content=envelope if failed else None,
+        meta=meta,
+        is_error=failed,
+    )
+
+
+def _returned(plan: Plan, results: Sequence[StepResult]) -> list[tuple[str, OpResult]]:
+    """The steps whose whole digest the answer carries, returned and ended `ok`, each
+    as its id and result."""
+    return [
+        (result.id, result.result)
+        for result in results
+        if result.id in plan.returns and result.state == "ok" and result.result is not None
+    ]
+
+
+async def next_lines(
+    plan: Plan, results: Sequence[StepResult], *, line: StepLine, goal: object
+) -> dict[str, str]:
+    """The `Next:` line of each returned step's frame, by step id, all rendered at
+    once, so Jev runs once per returned frame and the lines wait for it together."""
+    async with asyncio.TaskGroup() as group:
+        tasks = {
+            step: group.create_task(line(outcome.meta, goal, outcome.text))
+            for step, outcome in _returned(plan, results)
+        }
+    return {step: rendered for step, task in tasks.items() if (rendered := task.result())}
+
+
+def _public_refusal(result: StepResult, catalogue: Catalogue) -> dict[str, Any] | None:
+    """The refusal a step that refused answers: its op's own, a child's converted
+    (`harness.public_mcp.ops.public_refusal`), naming the op and its arguments
+    (`harness.public_mcp.refusals.stamped`); `None` for a step that did not refuse."""
+    outcome = result.result
+    if outcome is None or outcome.ok:
+        return None
+    converted = public_refusal(outcome, name=result.op)
+    accepted = (
+        list(catalogue.op_schema(result.op)["properties"]) if result.op in catalogue.schemas else []
+    )
+    return stamped(converted.refusal or {}, kind="op", name=result.op, accepted=accepted)
+
+
+def _step_line(index: int, result: StepResult, refusal: Mapping[str, Any] | None) -> str:
+    outcome = result.result
+    if result.state == "ok" and outcome is not None:
+        return f"- {result.id} {result.op} ok: {_lead(outcome)}"
+    if result.state == "refused" and outcome is not None:
+        message = str((refusal or {}).get("message") or "")[:_PROBLEM_CHARS]
+        return f"- {result.id} {result.op} refused ({outcome.code}) at steps[{index}]: {message}"
+    return f"- {result.id} {result.op} {result.state}: {result.reason}"
+
+
+def _lead(outcome: OpResult) -> str:
+    """A finished step's line: its digest's first line, its frame, and its warnings."""
+    text = outcome.text
+    parts = [text.strip().split("\n", 1)[0][:_LEAD_CHARS]]
+    if outcome.frame_ref is not None:
+        frame = outcome.frame_ref
+        parts.append(f"spec_id={frame['spec_id']}, content_version={frame['content_version']}")
+    parts += [line.strip() for line in text.splitlines() if line.strip().startswith("Warning")]
+    return " · ".join(part for part in parts if part)
+
+
+def _code_of(result: StepResult) -> str:
+    return (result.result.code if result.result is not None else None) or "internal_error"
+
+
+def _upstream_code_of(result: StepResult) -> str | None:
+    """The upstream service's own code the step's refusal names, if any."""
+    outcome = result.result
+    if outcome is None:
+        return None
+    if outcome.upstream_code is not None:
+        return outcome.upstream_code
+    return outcome.child.upstream_code if outcome.child is not None else None
+
+
+def _summary(result: StepResult, refusal: Mapping[str, Any] | None) -> dict[str, Any]:
+    """A step that did not end `ok`, for the envelope, with its refusal's code, retry
+    mode, `retry_after_s` and `fix`."""
+    out: dict[str, Any] = {"id": result.id, "op": result.op, "state": result.state}
+    if refusal:
+        out.update(
+            {
+                k: refusal[k]
+                for k in ("code", "retry_mode", "retry_after_s", "fix")
+                if refusal.get(k) is not None
+            }
+        )
+    if result.reason:
+        out["reason"] = result.reason
+    return out
+
+
+# ----------------------------------------------------------------------------
+# The tool
+
+
+async def run_steps(
+    arguments: Mapping[str, Any],
+    *,
+    catalogue: Catalogue,
+    handlers: Mapping[str, OpHandler],
+    executor: OpExecutor,
+    line: StepLine | None = None,
+) -> ToolResult:
+    """Check the plan `arguments` hold, and run it when it has no problem, under the
+    call's deadline or, for a call with none, a `DEFAULT_DEADLINE_S` one. With `line`,
+    each returned frame's digest ends with its `Next:` line, ordered for the plan's
+    `goal`."""
+    plan, problems = validate_plan(arguments, catalogue=catalogue, ops=handlers.keys())
+    if problems:
+        return steps_invalid(problems, catalogue)
+    deadline = current_call_deadline() or CallDeadline.after(DEFAULT_DEADLINE_S)
+    with use_call_deadline(deadline):
+        results = await run_plan(plan, handlers=handlers, executor=executor, deadline=deadline)
+        lines = (
+            {}
+            if line is None
+            else await next_lines(plan, results, line=line, goal=_goal(arguments))
+        )
+    return render_plan(plan, results, catalogue=catalogue, next_of=lines)
+
+
+class RunStepsTool(Tool):
+    """The `run_steps` tool. Its description and input schema come from the catalogue,
+    which `RunStepsListing` writes into each listing, since the catalogue is read from
+    the mounted children once they have their tools."""
+
+    _catalogue: CatalogueSource = PrivateAttr()
+    _handlers: Mapping[str, OpHandler] = PrivateAttr()
+    _executor: OpExecutor = PrivateAttr()
+    _line: StepLine | None = PrivateAttr(default=None)
+
+    @classmethod
+    def build(
+        cls,
+        *,
+        catalogue: CatalogueSource,
+        handlers: Mapping[str, OpHandler],
+        executor: OpExecutor,
+        line: StepLine | None = None,
+    ) -> RunStepsTool:
+        """The tool, running `handlers`' ops through `executor`, reading the
+        catalogue from `catalogue`, and ending each returned frame's digest with the
+        `Next:` line `line` renders."""
+        tool = cls(
+            name=RUN_STEPS,
+            title="Run analysis steps",
+            description="",
+            parameters={"type": "object"},
+            annotations=ToolAnnotations(
+                title="Run analysis steps",
+                readOnlyHint=False,
+                destructiveHint=False,
+                openWorldHint=False,
+            ),
+        )
+        tool._catalogue = catalogue
+        tool._handlers = handlers
+        tool._executor = executor
+        tool._line = line
+        return tool
+
+    @override
+    async def run(self, arguments: dict[str, Any]) -> ToolResult:
+        return await run_steps(
+            arguments,
+            catalogue=await self._catalogue(),
+            handlers=self._handlers,
+            executor=self._executor,
+            line=self._line,
+        )
+
+
+class RunStepsListing(Middleware):
+    """Lists `run_steps` with the catalogue's description and input schema."""
+
+    def __init__(self, *, catalogue: CatalogueSource) -> None:
+        self._catalogue = catalogue
+
+    @override
+    async def on_list_tools(
+        self,
+        context: MiddlewareContext[mt.ListToolsRequest],
+        call_next: CallNext[mt.ListToolsRequest, Sequence[Tool]],
+    ) -> Sequence[Tool]:
+        tools = await call_next(context)
+        if not any(tool.name == RUN_STEPS for tool in tools):
+            return tools
+        catalogue = await self._catalogue()
+        listed = {
+            "description": catalogue.run_steps_description(),
+            "parameters": catalogue.run_steps_schema(),
+        }
+        return [
+            tool.model_copy(update=listed) if tool.name == RUN_STEPS else tool for tool in tools
+        ]

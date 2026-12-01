@@ -1,25 +1,27 @@
 """`harness.recipe_replay`: a stored recipe computed again on newer data.
 
-The verbs are analysis-mcp's in-process verbs, replayed from what they stored
-(`stored_verbs`), behind a double that counts each call, so the frames, traces and
-pairs are the ones those verbs stored. The mint is
-`Dataset`, which registers a dataset's current frame as data-mcp's mint does.
-apis is `FakeApis` behind `httpx2.MockTransport`, and the publisher is
-presentation-mcp's `PlatformAssembler.publish_frame` over it. The mounted
-services and data-mcp's real mint are in `test_recipe_replay_integration.py`.
+The verbs are analysis-mcp's registered tools (`analysis_mcp.verbs`), computing on
+dfo-apis' analysis runner replayed from its recorded answers (`conftest.runner`),
+behind a double that counts each call. The mint is `Dataset`, which registers a
+dataset's current frame as data-mcp's mint does, under the version its canonical
+frame names, so two tests holding different rows never send one request. apis is
+`FakeApis` behind `httpx2.MockTransport`, which reads the recipe of each frame the
+runner stored from it. The mounted services and data-mcp's real mint are in
+`test_recipe_replay_integration.py`.
 """
 
 from __future__ import annotations
 
 import copy
-import dataclasses
+import logging
 import subprocess
 import sys
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from analysis_mcp import verbs
 from common.call_limit import CallDeadline
 from common.caller import (
     CALLER_PRINCIPAL_HEADER,
@@ -31,7 +33,6 @@ from common.caller import (
     set_supplied_turn,
     vouched_caller_headers,
 )
-from common.live_apis import DatasetVersion
 from common.materialisation import (
     FrameRef,
     InMemoryMaterialisationStore,
@@ -40,19 +41,14 @@ from common.materialisation import (
     normal_groupby,
     set_store,
 )
-from common.recipe import build_recipe, replay_key
-from common.row_budget import RowBudget
 from compiler.caller_clients import CallerTurn, caller_transport
 from data_mcp.frame_materialisation import (
-    KIND_COLUMNS,
     WITHOUT_PARTY_TOTALS,
     frame_ref_for,
-    replayed_mint_options,
 )
 from data_mcp.get_data_tool import RootMint
-from data_mcp.mint_recovery import recover_mint_record
 from data_mcp.operations import QueuedOperation
-from dfo_frame_grammar import Frame
+from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
 from fastmcp.tools import ToolResult
 from harness.conversation import current_caller_turn, current_conversation_id, current_turn_id
 from harness.recipe_replay import Pending, Refused, Replayed, replay_recipe
@@ -66,15 +62,18 @@ from .replay_support import (
     SECOND_VALUES,
     SPEC,
     FakeApis,
-    pair,
-    problem,
     reporter_frame,
     reporter_rows,
     yearly,
 )
-from .stored_verbs import EXECUTION_IDENTITY, filter_verb, growth, join, resolve_anchor
+from .runner_frames import result_table
 
-_TOOLS = {"filter": filter_verb, "growth": growth, "join": join, "resolve_anchor": resolve_anchor}
+_TOOLS = {
+    "filter": verbs.filter_verb,
+    "growth": verbs.growth,
+    "join": verbs.join,
+    "resolve_anchor": verbs.resolve_anchor,
+}
 # A second dataset, minted from the same frame as `SPEC`.
 _BESIDE = "spec_" + "b" * 32
 # Keeps the last two years to the latest.
@@ -86,8 +85,6 @@ _SINCE = {
 }
 _KEPT = ["dcid:FRA", "dcid:GBR"]
 _GROUPBY = {"by": ["reporter"], "op": "sum"}
-# A definition's identity naming a flow's origin.
-_FLOW_IDENTITY = {"entities": {"origin": ["country/FRA"]}}
 _BUSY = SimpleNamespace(
     is_error=True,
     structured_content={
@@ -130,9 +127,8 @@ class Dataset:
     its groupby by, and writes its mint record. `answers` are returned first, one for each call. `others`
     holds the frame of any other dataset, by spec id. With `names_groupby` off, a
     groupby mint registers under the version's own pair, as data-mcp did before
-    `frame_ref_for` named a groupby. With `sorts_by` off, a groupby mint is sent, named
-    and recorded with `by` in the order the record holds, as data-mcp did before it
-    sorted `by`. A mint with `without_party_totals` names the cut in its pair. With an
+    `frame_ref_for` named a groupby. With `sorts_by` off, a groupby mint is recorded with
+    `by` in the order the record holds, as data-mcp did before it sorted `by`. A mint with `without_party_totals` names the cut in its pair. With an
     `enrichment_stamp`, a mint also names its columns and the stamp in its pair and keeps
     the stamp in its record, as data-mcp does for a flow root minted with kinds. With an
     `artifact_digest`, a mint other than the default rendering also names its columns and
@@ -148,6 +144,8 @@ class Dataset:
         self.content_version = FIRST
         self.frame: Frame = reporter_frame(FIRST_VALUES)
         self.minted: list[MintRecord] = []
+        # Every mint record this mint wrote, in order.
+        self.records: list[MintRecord] = []
         self.answers: list[QueuedOperation | ToolResult] = []
         self.others: dict[str, Frame] = {}
 
@@ -174,7 +172,6 @@ class Dataset:
             without_party_totals=options.get(WITHOUT_PARTY_TOTALS) is True,
             enrichment_stamp=self.enrichment_stamp,
             artifact_digest=self.artifact_digest,
-            keep_by_order=True,
         )
         trace = MaterialisationTrace(
             upstream_trace={
@@ -189,23 +186,27 @@ class Dataset:
         frame = self.others.get(ref.spec_id, self.frame)
         await self._store.put(ref, frame=frame, trace=trace, writer="test")
         count = len(set(frame.table.column("stat_var").to_pylist()))
-        await self._store.put_mint_record(
-            MintRecord(
-                frame=ref,
-                dataset=dataset,
-                options=options,
-                scope=record.scope,
-                stat_var_count=count,
-                enrichment_stamp=self.enrichment_stamp,
-                artifact_digest=None if ref == dataset else self.artifact_digest,
-            )
+        written = MintRecord(
+            frame=ref,
+            dataset=dataset,
+            options=options,
+            scope=record.scope,
+            stat_var_count=count,
+            enrichment_stamp=self.enrichment_stamp,
+            artifact_digest=None if ref == dataset else self.artifact_digest,
         )
-        return RootMint(frame=ref, dataset=dataset, options=options, stat_var_count=count)
+        await self._store.put_mint_record(written)
+        self.records.append(written)
+        return RootMint(frame=ref, dataset=dataset)
 
-    def move(self, values: Mapping[str, Mapping[str, float]], *, to: str = SECOND) -> None:
+    def move(self, values: Mapping[str, Mapping[str, float]]) -> None:
         """Serve `values` as the dataset's next version."""
-        self.content_version = to
-        self.frame = reporter_frame(values)
+        self.serve(reporter_frame(values))
+
+    def serve(self, frame: Frame) -> None:
+        """Serve `frame` as the dataset's next version, named by its canonical bytes."""
+        self.content_version = mint_content_version(frame_sha256=frame_sha256(frame))
+        self.frame = frame
 
 
 class Clock:
@@ -232,17 +233,14 @@ def _ref(result: ToolResult) -> FrameRef:
 
 
 class Scene:
-    """One dataset, the tools, apis, and a recipe published from the first version."""
+    """One dataset, the tools, apis, and a recipe the runner stored from the first
+    version."""
 
-    def __init__(self, store: InMemoryMaterialisationStore) -> None:
+    def __init__(self, store: InMemoryMaterialisationStore, runner: Any) -> None:
         self.store = store
         self.dataset = Dataset(store)
         self.tools = Tools()
-        self.apis = FakeApis()
-        # The verbs are analysis-mcp's in-process functions, so apis names their engine.
-        self.apis.execution_identity = dataclasses.asdict(EXECUTION_IDENTITY)
-        self.assembler = self.apis.assembler()
-        self.budget = RowBudget(max_rows=100_000)
+        self.apis = FakeApis(runner)
 
     async def root(self, options: Mapping[str, Any] = OPTIONS, *, spec_id: str = SPEC) -> FrameRef:
         placeholder = FrameRef(spec_id=spec_id, content_version=FIRST)
@@ -255,16 +253,16 @@ class Scene:
         return minted.frame
 
     async def fixed(self, options: Mapping[str, Any] = OPTIONS) -> tuple[FrameRef, dict[str, Any]]:
-        """A filter to two reporters, then their growth from 2019 to 2022, published."""
+        """A filter to two reporters, then their growth from 2019 to 2022."""
         kept = _ref(
-            await filter_verb(
+            await verbs.filter_verb(
                 frame_ref=(await self.root(options)).model_dump(),
                 predicates=[{"kind": "category_match", "column": "reporter", "values": _KEPT}],
             )
         )
-        return await self._published(
+        return await self.stored(
             _ref(
-                await growth(
+                await verbs.growth(
                     frame_ref=kept.model_dump(),
                     window_start="2019",
                     window_end="2022",
@@ -276,15 +274,15 @@ class Scene:
     async def rolling(
         self, options: Mapping[str, Any] = OPTIONS
     ) -> tuple[FrameRef, dict[str, Any]]:
-        """The growth of every reporter over the three years to the latest, published."""
+        """The growth of every reporter over the three years to the latest."""
         root = await self.root(options)
         populations = [{"spec_id": SPEC, "bindings": {}}]
-        anchor = await resolve_anchor(populations=populations, roots=[root.model_dump()])
+        anchor = await verbs.resolve_anchor(populations=populations, roots=[root.model_dump()])
         assert anchor.structured_content is not None
         assert anchor.structured_content["period"] == "2022"
-        return await self._published(
+        return await self.stored(
             _ref(
-                await growth(
+                await verbs.growth(
                     frame_ref=root.model_dump(),
                     window_start="2019",
                     window_end="2022",
@@ -304,10 +302,12 @@ class Scene:
         `spec_ids` hold, as a rolling filter."""
         populations = [{"spec_id": spec_id, "bindings": {}} for spec_id in spec_ids]
         roots = [(await self.root(spec_id=spec_id)).model_dump() for spec_id in spec_ids]
-        anchor = (await resolve_anchor(populations=populations, roots=roots)).structured_content
+        anchor = (
+            await verbs.resolve_anchor(populations=populations, roots=roots)
+        ).structured_content
         assert anchor is not None
         return _ref(
-            await filter_verb(
+            await verbs.filter_verb(
                 frame_ref=root.model_dump(),
                 predicates=[{**_SINCE, "value": str(int(anchor["period"]) - 1)}],
                 rolling={"population": populations},
@@ -320,7 +320,7 @@ class Scene:
     ) -> FrameRef:
         """`left` joined with `right` on `join_keys`, auto-detected when empty."""
         return _ref(
-            await join(
+            await verbs.join(
                 frame_ref=left.model_dump(),
                 right_frame_ref=right.model_dump(),
                 join_keys=tuple(join_keys),
@@ -328,21 +328,33 @@ class Scene:
         )
 
     async def rolling_beside_fixed(self) -> tuple[FrameRef, dict[str, Any]]:
-        """A rolling filter on `SPEC` joined with the whole of `_BESIDE`, published."""
+        """A rolling filter on `SPEC` joined with the whole of `_BESIDE`."""
         self.dataset.others[_BESIDE] = Frame.build(
             role_keys=["reporter"], rows=reporter_rows(FIRST_VALUES, stat_var="dcid:Population")
         )
         kept = await self.since(await self.root(), spec_ids=[SPEC])
         beside = await self.root(spec_id=_BESIDE)
-        return await self._published(await self.joined(kept, beside))
+        return await self.stored(await self.joined(kept, beside))
 
-    async def _published(self, ref: FrameRef) -> tuple[FrameRef, dict[str, Any]]:
-        recipe = await build_recipe(ref, store=self.store)
-        published = await self.assembler.publish_frame(
-            spec_id=ref.spec_id, content_version=ref.content_version, recipe=recipe
-        )
-        assert published is True
+    async def stored(self, ref: FrameRef) -> tuple[FrameRef, dict[str, Any]]:
+        """`ref` and the recipe the runner stored with it."""
+        recipe = await self.apis.held_recipe((ref.spec_id, ref.content_version))
+        assert recipe is not None
         return ref, recipe
+
+    def published_from_the_store(self, recipe: Mapping[str, Any]) -> dict[str, Any]:
+        """`recipe` as one published from the store before the runner held it: each
+        root is the whole mint record the store holds for it, with the StatVar count,
+        the enrichment stamp and the file digest the runner's recipes leave out."""
+        roots = [
+            next(
+                held
+                for held in self.dataset.records
+                if held.dataset.model_dump() == root["dataset"] and held.options == root["options"]
+            ).model_dump(mode="json")
+            for root in recipe["roots"]
+        ]
+        return {**recipe, "roots": roots}
 
     async def replay(
         self, recipe: Mapping[str, Any], **arguments: Any
@@ -355,55 +367,24 @@ class Scene:
                     "call_tool": self.tools,
                     "store": self.store,
                     "apis": client,
-                    "publish": self.assembler.publish_frame,
-                    "row_budget": self.budget,
                     "mint_root": self.dataset,
                     "surface": "studio",
                     **arguments,
                 },
             )
 
-    def growth_of(self, frame: FrameRef) -> dict[str, float]:
-        """Each reporter's value in the rows apis holds for `frame`."""
-        return {row["reporter"]: row["value"] for row in self.apis.frames[pair(frame)]}
-
-
-def _minting_kinds(dataset: Dataset) -> Any:
-    """`dataset`'s mint behind data-mcp's mapping of recorded options for a flow
-    root, as `mint_recorded_root` applies it."""
-
-    async def mint(
-        record: MintRecord, *, deadline: CallDeadline
-    ) -> RootMint | QueuedOperation | ToolResult:
-        options = replayed_mint_options(record.options, identity=_FLOW_IDENTITY)
-        return await dataset(record.model_copy(update={"options": options}), deadline=deadline)
-
-    return mint
-
-
-class _Unrecorded:
-    """`store` as it reads for a root registered before mint records: it holds no
-    mint record."""
-
-    def __init__(self, store: InMemoryMaterialisationStore) -> None:
-        self._store = store
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._store, name)
-
-    async def get_mint_record(self, ref: FrameRef) -> MintRecord | None:
-        del ref
-        return None
+    async def growth_of(self, frame: FrameRef) -> dict[str, float]:
+        """Each reporter's value in the rows the runner stored for `frame`."""
+        rows = (await result_table(frame)).to_pylist()
+        return {row["reporter"]: row["value"] for row in rows}
 
 
 @pytest.fixture
-async def scene(store: InMemoryMaterialisationStore) -> AsyncIterator[Scene]:
-    made = Scene(store)
-    yield made
-    await made.assembler.aclose()
+def scene(store: InMemoryMaterialisationStore, runner: Any) -> Scene:
+    return Scene(store, runner)
 
 
-async def test_a_replay_on_moved_data_publishes_the_new_frame_under_the_same_normal_form(
+async def test_a_replay_on_moved_data_gives_the_new_frame_under_the_same_normal_form(
     scene: Scene,
 ) -> None:
     original, recipe = await scene.fixed()
@@ -413,15 +394,15 @@ async def test_a_replay_on_moved_data_publishes_the_new_frame_under_the_same_nor
 
     assert isinstance(replayed, Replayed), replayed
     assert replayed.frame != original
-    assert replayed.newly_published is True
     assert replayed.normal_form_changed is False
     assert replayed.recipe["normal_form_hash"] == recipe["normal_form_hash"]
     assert replayed.recipe["replay_key"] != recipe["replay_key"]
     assert replayed.recipe["roots"][0]["dataset"] == {"spec_id": SPEC, "content_version": SECOND}
-    assert scene.apis.recipes[pair(replayed.frame)] == replayed.recipe
     # 2019 to 2022 is 100 to 130 in the first version and 150 to 180 in the second.
-    assert scene.growth_of(original) == pytest.approx({"dcid:FRA": 0.3, "dcid:GBR": 0.15})
-    assert scene.growth_of(replayed.frame) == pytest.approx({"dcid:FRA": 0.2, "dcid:GBR": 0.1})
+    assert await scene.growth_of(original) == pytest.approx({"dcid:FRA": 0.3, "dcid:GBR": 0.15})
+    assert await scene.growth_of(replayed.frame) == pytest.approx(
+        {"dcid:FRA": 0.2, "dcid:GBR": 0.1}
+    )
     # The root is minted as recorded, and a tree of fixed periods resolves no anchor.
     assert scene.dataset.minted == [MintRecord.model_validate(recipe["roots"][0])]
     assert scene.tools.names == ["filter", "growth"]
@@ -498,44 +479,6 @@ async def test_a_replays_verbs_name_no_caller_or_turn_of_the_request_that_starte
 @pytest.mark.parametrize(
     "recorded",
     [
-        OPTIONS | {"columns": ["financingProvider_type", "financingRecipient_type"]},
-        OPTIONS | {"columns": ["kind"]},
-        OPTIONS | {"columns": ["party_kind"]},
-        OPTIONS,
-    ],
-    ids=["flow-party-types", "flow-retired-kind", "flow-kind-alone", "flow-no-columns"],
-)
-async def test_a_flow_root_minted_with_kinds_keeps_the_stored_normal_form(
-    scene: Scene, recorded: dict[str, Any]
-) -> None:
-    _, recipe = await scene.fixed(recorded)
-    scene.dataset.move(SECOND_VALUES)
-
-    replayed = await scene.replay(recipe, mint_root=_minting_kinds(scene.dataset))
-
-    assert isinstance(replayed, Replayed), replayed
-    (minted,) = scene.dataset.minted
-    assert minted.options == OPTIONS | {
-        "columns": ["financingProvider_type", "financingRecipient_type", *KIND_COLUMNS]
-    }
-    current = FrameRef(spec_id=SPEC, content_version=SECOND)
-    held = await scene.store.get_mint_record(current)
-    assert held is not None
-    assert held.options == minted.options
-    assert replayed.normal_form_changed is False
-    assert replayed.recipe["normal_form_hash"] == recipe["normal_form_hash"]
-    assert replayed.recipe["roots"][0]["options"] == recorded
-    # The key a live refresh looks the replay up by, from the stored recipe.
-    assert replayed.recipe["replay_key"] == replay_key(
-        normal_form_hash=recipe["normal_form_hash"],
-        root_datasets=[current.model_dump()],
-        execution_identities=[EXECUTION_IDENTITY.canonical_string()],
-    )
-
-
-@pytest.mark.parametrize(
-    "recorded",
-    [
         OPTIONS | {"without_party_totals": True},
         OPTIONS | {"groupby": _GROUPBY, "without_party_totals": True},
     ],
@@ -552,53 +495,26 @@ async def test_a_root_minted_without_party_totals_is_minted_with_the_option_agai
     replayed = await scene.replay(recipe)
 
     assert isinstance(replayed, Replayed), replayed
-    (minted,) = scene.dataset.minted
-    assert minted.options == recorded
+    # The mint request is the recorded record as it stands: its options, with
+    # `without_party_totals` and the groupby, reach the mint unchanged.
+    assert scene.dataset.minted == [MintRecord.model_validate(recipe["roots"][0])]
     (root,) = replayed.recipe["roots"]
-    assert (
-        root["frame"]
-        == frame_ref_for(
-            spec_id=SPEC,
-            content_version=SECOND,
-            groupby=recorded.get("groupby"),
-            without_party_totals=True,
-        ).model_dump()
-    )
+    assert root["dataset"] == {"spec_id": SPEC, "content_version": SECOND}
     assert root["options"] == recorded
+    assert root["frame"] != recipe["roots"][0]["frame"]
     assert replayed.normal_form_changed is False
     assert replayed.recipe["normal_form_hash"] == recipe["normal_form_hash"]
     assert replayed.frame != original
 
 
-async def test_a_second_replay_calls_no_verb_and_publishes_nothing(scene: Scene) -> None:
-    _, recipe = await scene.fixed()
-    scene.dataset.move(SECOND_VALUES)
-    first = await scene.replay(recipe)
-    calls, posts = len(scene.tools.calls), len(scene.apis.published())
-
-    second = await scene.replay(recipe)
-
-    assert isinstance(first, Replayed)
-    assert isinstance(second, Replayed)
-    assert (second.frame, second.recipe) == (first.frame, first.recipe)
-    assert second.newly_published is False
-    assert len(scene.tools.calls) == calls
-    assert len(scene.apis.published()) == posts
-    # Every root is minted on every replay, moved or not.
-    assert len(scene.dataset.minted) == 2
-
-
-async def test_a_replay_of_unmoved_data_names_the_frame_already_published(scene: Scene) -> None:
+async def test_a_replay_of_unmoved_data_names_the_frame_already_computed(scene: Scene) -> None:
     original, recipe = await scene.fixed()
-    posts = len(scene.apis.published())
 
     replayed = await scene.replay(recipe)
 
     assert isinstance(replayed, Replayed)
     assert replayed.frame == original
-    assert replayed.newly_published is False
-    assert scene.tools.calls == []
-    assert len(scene.apis.published()) == posts
+    assert replayed.recipe == recipe
 
 
 async def test_a_root_with_a_member_this_build_does_not_know_is_replayed(scene: Scene) -> None:
@@ -613,27 +529,11 @@ async def test_a_root_with_a_member_this_build_does_not_know_is_replayed(scene: 
     assert replayed.frame == original
 
 
-async def test_without_an_execution_identity_from_dfo_apis_every_verb_is_called(
-    scene: Scene,
-) -> None:
-    """An apis whose capabilities name no runner identity: no pair is predicted, so
-    the frames the store holds are computed again."""
-    original, recipe = await scene.fixed()
-    scene.apis.execution_identity = None
-
-    replayed = await scene.replay(recipe)
-
-    assert isinstance(replayed, Replayed)
-    assert replayed.frame == original
-    assert scene.tools.names == ["filter", "growth"]
-
-
-async def test_a_replay_past_its_deadline_is_pending_and_the_next_call_skips_what_finished(
+async def test_a_replay_past_its_deadline_is_pending_and_the_next_call_finishes(
     scene: Scene,
 ) -> None:
     _, recipe = await scene.fixed()
     scene.dataset.move(SECOND_VALUES)
-    posts = len(scene.apis.published())
     clock = Clock()
 
     def run_out(name: str) -> None:
@@ -644,14 +544,11 @@ async def test_a_replay_past_its_deadline_is_pending_and_the_next_call_skips_wha
 
     assert stopped == Pending(retry_after_s=1.0, reason="deadline")
     assert scene.tools.names == ["filter"]
-    assert len(scene.apis.published()) == posts
 
     scene.tools.after = None
     resumed = await scene.replay(recipe, deadline=CallDeadline(expires_at=500.0, clock=clock))
 
     assert isinstance(resumed, Replayed)
-    # The filter finished before the deadline and is not called again.
-    assert scene.tools.names == ["filter", "growth"]
 
 
 async def test_a_queued_root_mint_is_pending_and_no_verb_runs(scene: Scene) -> None:
@@ -675,14 +572,12 @@ async def test_a_verbs_refusal_on_current_data_is_returned_under_its_code(scene:
     _, recipe = await scene.fixed()
     # No reporter holds 2019 any more, so the recorded window has no start.
     scene.dataset.move({reporter: yearly(range(2020, 2024), start=1.0) for reporter in REPORTERS})
-    posts = len(scene.apis.published())
 
     refused = await scene.replay(recipe)
 
     assert isinstance(refused, Refused)
     assert (refused.code, refused.stage) == ("growth_gap_year", "verb")
     assert scene.tools.names == ["filter", "growth"]
-    assert len(scene.apis.published()) == posts
 
 
 async def test_a_refusal_that_names_a_wait_is_pending(scene: Scene) -> None:
@@ -691,38 +586,6 @@ async def test_a_refusal_that_names_a_wait_is_pending(scene: Scene) -> None:
     scene.tools.answers["growth"] = _BUSY
 
     assert await scene.replay(recipe) == Pending(retry_after_s=4.0, reason="busy")
-
-
-async def test_rows_the_refresh_budget_has_no_room_for_are_pending_and_nothing_is_published(
-    scene: Scene,
-) -> None:
-    _, recipe = await scene.fixed()
-    scene.dataset.move(SECOND_VALUES)
-    posts = len(scene.apis.published())
-
-    # Another replay holds the whole budget, and gives it back.
-    with scene.budget.claim(scene.budget.max_rows):
-        assert await scene.replay(recipe) == Pending(retry_after_s=2.0, reason="row_budget")
-        assert len(scene.apis.published()) == posts
-    assert isinstance(await scene.replay(recipe), Replayed)
-
-
-async def test_rows_past_the_whole_refresh_budget_are_refused_for_good_at_the_publish(
-    scene: Scene,
-) -> None:
-    """No later call could claim them, so the replay must not answer `Pending`. The
-    verbs compute on dfo-apis' analysis runner and claim no rows, so they run."""
-    _, recipe = await scene.fixed()
-    scene.dataset.move(SECOND_VALUES)
-    scene.budget = RowBudget(max_rows=1)
-    posts = len(scene.apis.published())
-
-    refused = await scene.replay(recipe)
-
-    assert isinstance(refused, Refused), refused
-    assert (refused.code, refused.stage) == ("rows_over_refresh_budget", "publish")
-    assert scene.tools.calls != []
-    assert len(scene.apis.published()) == posts
 
 
 async def test_a_dataset_joined_beside_a_rolling_step_is_not_read_for_its_period(
@@ -736,6 +599,31 @@ async def test_a_dataset_joined_beside_a_rolling_step_is_not_read_for_its_period
     assert isinstance(replayed, Replayed), replayed
     assert [root["spec_id"] for root in scene.tools.arguments("resolve_anchor")["roots"]] == [SPEC]
     assert scene.tools.names == ["resolve_anchor", "filter", "join"]
+
+
+async def test_a_rolling_side_its_op_spec_leaves_out_is_read_for_its_period(
+    scene: Scene,
+) -> None:
+    """dfo-apis' runner stores an op-spec without its frame slots, which its node's
+    `inputs` fill. The rolling filter on the join's right side is walked all the
+    same, so the period is taken over the dataset it reads."""
+    scene.dataset.others[_BESIDE] = Frame.build(
+        role_keys=["reporter"], rows=reporter_rows(FIRST_VALUES, stat_var="dcid:Population")
+    )
+    kept = await scene.since(await scene.root(), spec_ids=[SPEC])
+    beside = await scene.root(spec_id=_BESIDE)
+    _, recipe = await scene.stored(await scene.joined(beside, kept))
+    stored = copy.deepcopy(recipe)
+    parameters = stored["tree"]["op_spec"]["parameters"]
+    del parameters["right_frame_ref"]
+    assert "frame_ref" not in parameters
+    assert "right_frame_ref" in stored["tree"]["inputs"]
+    scene.dataset.move(SECOND_VALUES)
+
+    replayed = await scene.replay(stored)
+
+    assert isinstance(replayed, Replayed), replayed
+    assert [root["spec_id"] for root in scene.tools.arguments("resolve_anchor")["roots"]] == [SPEC]
 
 
 async def test_the_anchor_roots_a_recipe_names_are_the_roots_its_period_is_read_over(
@@ -755,175 +643,182 @@ async def test_the_anchor_roots_a_recipe_names_are_the_roots_its_period_is_read_
     assert sorted(read) == sorted([SPEC, _BESIDE])
 
 
-async def test_a_root_recorded_with_one_stat_var_that_now_holds_two_is_refused(
-    scene: Scene,
-) -> None:
-    _, recipe = await scene.fixed()
-    scene.dataset.content_version = SECOND
-    scene.dataset.frame = Frame.build(
-        role_keys=["reporter"],
-        rows=reporter_rows(SECOND_VALUES) + reporter_rows(SECOND_VALUES, stat_var="dcid:Other"),
-    )
-    unknown = copy.deepcopy(recipe)
-    unknown["roots"][0]["stat_var_count"] = None
-
-    refused = await scene.replay(recipe)
-    calls = len(scene.tools.calls)
-    uncounted = await scene.replay(unknown)
-
-    assert recipe["roots"][0]["stat_var_count"] == 1
-    assert isinstance(refused, Refused)
-    assert (refused.code, refused.stage) == ("root_rendering_ambiguous", "mint")
-    assert calls == 0
-    # A record with no count is replayed as recorded, so the verbs are reached.
-    assert getattr(uncounted, "code", None) != "root_rendering_ambiguous"
-    assert len(scene.tools.calls) > 0
+def _drop_anchor_roots(node: dict[str, Any]) -> None:
+    """The runner names the period's roots on a tree it stores, so the engine's walk
+    would never read the malformed op-spec."""
+    node.pop("anchor_roots", None)
+    for child in node.get("inputs", {}).values():
+        _drop_anchor_roots(child)
 
 
-@pytest.mark.parametrize("stamp_kept", [True, False], ids=["stamp-kept", "stamp-dropped"])
-async def test_a_kind_column_sum_registered_under_a_salted_pair_is_recognised_as_the_sum(
-    scene: Scene, stamp_kept: bool
-) -> None:
-    """Its pair names the groupby, the columns and the enrichment stamp, so the record
-    must hand the stamp back to `frame_ref_for` to be seen as the sum. Without it the
-    pair is not reproduced and the root reads as unsummed once a second StatVar
-    contributes."""
-    scene.dataset.enrichment_stamp = "stamp-a"
-    options = OPTIONS | {"groupby": _GROUPBY, "columns": ["party_kind"]}
-    _, recipe = await scene.fixed(options)
-    scene.dataset.content_version = SECOND
-    scene.dataset.frame = Frame.build(
-        role_keys=["reporter"],
-        rows=reporter_rows(SECOND_VALUES) + reporter_rows(SECOND_VALUES, stat_var="dcid:Other"),
-    )
-    (root,) = recipe["roots"]
-    assert root["enrichment_stamp"] == "stamp-a"
-    if not stamp_kept:
-        del root["enrichment_stamp"]
-
-    outcome = await scene.replay(recipe)
-
-    # The fake frame holds two StatVars, so a verb refuses it later; the mint stage is
-    # what this test reads.
-    assert isinstance(outcome, Refused)
-    assert (outcome.stage == "mint") is (not stamp_kept)
-    assert (outcome.code == "root_rendering_ambiguous") is (not stamp_kept)
+def _predicate_no_object(tree: dict[str, Any]) -> None:
+    tree["inputs"]["frame_ref"]["op_spec"]["parameters"]["predicates"] = ["2021"]
 
 
-@pytest.mark.parametrize("digest_kept", [True, False], ids=["digest-kept", "digest-dropped"])
-async def test_a_sum_registered_under_a_pair_naming_its_files_digest_is_recognised_as_the_sum(
-    scene: Scene, digest_kept: bool
-) -> None:
-    """A root whose pair names the groupby and the digest of the file it was read from
-    must hand the digest back to `frame_ref_for` to be seen as the sum. Without it the
-    pair is not reproduced and the root reads as unsummed once a second StatVar
-    contributes."""
-    digest = "sha256:" + "d" * 64
-    _, recipe = await scene.fixed(OPTIONS | {"groupby": _GROUPBY})
-    (root,) = recipe["roots"]
-    root["frame"] = frame_ref_for(
-        spec_id=root["dataset"]["spec_id"],
-        content_version=root["dataset"]["content_version"],
-        groupby=_GROUPBY,
-        artifact_digest=digest,
-    ).model_dump()
-    if digest_kept:
-        root["artifact_digest"] = digest
-    scene.dataset.content_version = SECOND
-    scene.dataset.frame = Frame.build(
-        role_keys=["reporter"],
-        rows=reporter_rows(SECOND_VALUES) + reporter_rows(SECOND_VALUES, stat_var="dcid:Other"),
-    )
-    # A root past the mint stage reaches the verb, which answers busy.
-    scene.tools.answers["filter"] = _BUSY
-
-    outcome = await scene.replay(recipe)
-
-    ambiguous = isinstance(outcome, Refused) and outcome.code == "root_rendering_ambiguous"
-    assert ambiguous is (not digest_kept)
-    assert isinstance(outcome, Pending) is digest_kept
+def _rolling_offset_missing(tree: dict[str, Any]) -> None:
+    for predicate in tree["inputs"]["frame_ref"]["op_spec"]["parameters"]["predicates"]:
+        predicate["rolling"].pop("offset")
 
 
-async def test_a_recovered_one_stat_var_sum_that_now_holds_two_is_refused(scene: Scene) -> None:
-    """A `groupby` sum over one StatVar registered under the raw version's own pair,
-    as data-mcp registered one before `frame_ref_for` named a groupby, cannot be told
-    from the unsummed frame by recovery. It keeps the held frame's count, which the
-    replay refuses on once a second StatVar contributes."""
-    scene.dataset.names_groupby = False
-    root = await scene.root(OPTIONS | {"groupby": _GROUPBY})
-    kept = _ref(
-        await filter_verb(
-            frame_ref=root.model_dump(),
-            predicates=[{"kind": "category_match", "column": "reporter", "values": _KEPT}],
-        )
-    )
+def _rolling_offset_a_string(tree: dict[str, Any]) -> None:
+    for predicate in tree["inputs"]["frame_ref"]["op_spec"]["parameters"]["predicates"]:
+        predicate["rolling"]["offset"] = "-1"
 
-    async def versions(*, spec_id: str) -> list[DatasetVersion]:
-        assert spec_id == SPEC
-        return [DatasetVersion(root.content_version, None, "plain", None)]
 
-    async def recover(ref: FrameRef) -> MintRecord:
-        return await recover_mint_record(ref, dataset_versions=versions, store=scene.store)
+def _category_match_without_column(tree: dict[str, Any]) -> None:
+    tree["inputs"]["frame_ref"]["op_spec"]["parameters"]["predicates"] = [
+        {"kind": "category_match", "values": ["x"]}
+    ]
 
-    recipe = await build_recipe(kept, store=_Unrecorded(scene.store), recover=recover)
-    assert await scene.assembler.publish_frame(
-        spec_id=kept.spec_id, content_version=kept.content_version, recipe=recipe
-    )
-    scene.dataset.content_version = SECOND
-    scene.dataset.frame = Frame.build(
-        role_keys=["reporter"],
-        rows=reporter_rows(SECOND_VALUES) + reporter_rows(SECOND_VALUES, stat_var="dcid:Other"),
-    )
 
-    refused = await scene.replay(recipe)
+def _entity_binding_no_mapping(tree: dict[str, Any]) -> None:
+    tree["op_spec"]["parameters"]["left_entity"] = "reporter"
 
-    assert (recipe["roots"][0]["options"], recipe["roots"][0]["stat_var_count"]) == (OPTIONS, 1)
-    assert isinstance(refused, Refused), refused
-    assert (refused.code, refused.stage) == ("root_rendering_ambiguous", "mint")
-    assert scene.tools.calls == []
+
+def _on_under_a_verb_without_sides(tree: dict[str, Any]) -> None:
+    tree["op_spec"]["verb"] = "join"
+    tree["op_spec"]["parameters"]["on"] = {"reporter": "reporter"}
+
+
+def _on_a_string(tree: dict[str, Any]) -> None:
+    tree["op_spec"]["verb"] = "sum_of"
+    tree["op_spec"]["parameters"]["on"] = "reporter"
 
 
 @pytest.mark.parametrize(
-    ("recorded_base", "names_groupby", "ambiguous"),
-    [(None, False, True), ("cv_" + "9" * 32, False, False), (None, True, False)],
+    ("break_tree", "anchored", "fault"),
+    [
+        (_predicate_no_object, False, False),
+        (_predicate_no_object, True, False),
+        (_rolling_offset_missing, False, False),
+        (_rolling_offset_missing, True, False),
+        (_rolling_offset_a_string, False, False),
+        (_rolling_offset_a_string, True, False),
+        (_category_match_without_column, False, True),
+        (_entity_binding_no_mapping, False, True),
+        (_on_under_a_verb_without_sides, False, True),
+        (_on_a_string, False, True),
+    ],
     ids=[
-        "recorded-under-a-raw-version",
-        "recorded-as-a-collapse",
-        "recorded-under-the-pair-naming-its-groupby",
+        "predicate-walked",
+        "predicate-anchor-roots",
+        "offset-missing-walked",
+        "offset-missing",
+        "offset-string-walked",
+        "offset-string",
+        "no-column",
+        "entity-no-mapping",
+        "on-join",
+        "sum-of-on-a-string",
     ],
 )
-async def test_a_summed_root_that_comes_back_as_a_collapse_is_refused_unless_recorded_as_one(
-    scene: Scene, recorded_base: str | None, names_groupby: bool, ambiguous: bool
+async def test_a_stored_tree_the_engine_cannot_walk_is_refused_at_the_anchor(
+    scene: Scene,
+    caplog: pytest.LogCaptureFixture,
+    break_tree: Callable[[dict[str, Any]], None],
+    anchored: bool,
+    fault: bool,
 ) -> None:
-    """A sum registered under its raw version's own pair shared it with the unsummed
-    frame, so its record cannot say which it was. One registered under the pair
-    naming its groupby was the sum, whatever version it comes back under."""
-    scene.dataset.names_groupby = names_groupby
-    _, recipe = await scene.fixed(OPTIONS | {"groupby": _GROUPBY})
-    scene.dataset.move(SECOND_VALUES)
-    scene.apis.versions[SPEC] = [
-        {
-            "content_version": SECOND,
-            "base_content_version": "cv_" + "8" * 32,
-            "rendering": "groupby",
-            "groupby": _GROUPBY,
-        },
-        {
-            "content_version": FIRST,
-            "base_content_version": recorded_base,
-            "rendering": "plain" if recorded_base is None else "groupby",
-            "groupby": None if recorded_base is None else _GROUPBY,
-        },
+    """A predicate that is no object or a rolling reference without an integer offset
+    is refused whichever way the period's roots are found; any other exception the
+    engine's walk of the tree (`dfo_analysis_engine.rolling.rolling_roots`) raises
+    is refused too, logged at error as an engine fault or unreadable stored tree.
+    `op_spec_invalid` comes before any tool is called."""
+    _, recipe = await scene.rolling_beside_fixed()
+    broken = copy.deepcopy(recipe)
+    break_tree(broken["tree"])
+    _drop_anchor_roots(broken["tree"])
+    if anchored:
+        broken["tree"]["anchor_roots"] = [
+            {"frame": root["frame"], "root": index} for index, root in enumerate(recipe["roots"])
+        ]
+
+    with caplog.at_level(logging.ERROR, logger="harness.recipe_replay"):
+        refused = await scene.replay(broken)
+
+    assert isinstance(refused, Refused), refused
+    assert (refused.code, refused.stage) == ("op_spec_invalid", "anchor")
+    assert scene.tools.calls == []
+    errors = [r for r in caplog.records if r.name == "harness.recipe_replay"]
+    assert [r.exc_info is not None for r in errors] == ([True] if fault else [])
+
+
+@pytest.mark.parametrize(
+    ("version", "frozen", "code"),
+    [
+        (1, False, "recipe_not_migrated"),
+        (None, False, "recipe_not_migrated"),
+        (1, True, "recipe_frozen"),
+        (2, False, None),
+        (2, True, None),
+        (3, False, "recipe_invalid"),
+    ],
+    ids=["unmigrated", "unversioned", "frozen", "canonical", "canonical-marked", "unknown"],
+)
+async def test_a_recipe_replays_only_in_the_canonical_form_the_migration_writes(
+    scene: Scene, version: int | None, frozen: bool, code: str | None
+) -> None:
+    """dfo-apis writes `schema_version` 2 on a recipe its write path or its migration
+    sweep made canonical. A stored row below it, versioned 1 or not at all, waits on
+    the migration, unless its owner accepted it as one the migration cannot settle
+    (the `frozen` member), which no retry clears. Any other version is no recipe this
+    build reads. All three refuse before any mint, and a canonical recipe replays
+    whatever else its body holds."""
+    _, recipe = await scene.fixed()
+    stored = {key: value for key, value in recipe.items() if key != "schema_version"}
+    if version is not None:
+        stored["schema_version"] = version
+    if frozen:
+        stored["frozen"] = "root_not_read"
+    scene.dataset.minted.clear()
+
+    outcome = await scene.replay(stored)
+
+    if code is None:
+        assert isinstance(outcome, Replayed), outcome
+        return
+    assert isinstance(outcome, Refused)
+    assert (outcome.code, outcome.stage) == (code, "recipe")
+    assert scene.dataset.minted == []
+
+
+@pytest.mark.parametrize(
+    ("marks", "expected"),
+    [
+        ((True, False), "ambiguous"),
+        (("true", False), "ambiguous"),
+        ((1, False), "ambiguous"),
+        ((False, False), "replays"),
+    ],
+    ids=["one-marked-true", "marked-the-string-true", "marked-1", "all-false"],
+)
+async def test_a_recipe_with_a_root_marked_shared_never_replays(
+    scene: Scene, marks: tuple[object, object], expected: str
+) -> None:
+    """A root dfo-apis' recipe migration marked `rendering_shared` true may have been
+    the sum or the unsummed read, and a replay could only restate its recorded
+    options, so the recipe refuses before any mint and its card keeps its last frame.
+    Copies all marked false replay, and so does the recipe the runner stores for the
+    replay."""
+    _, recipe = await scene.rolling_beside_fixed()
+    published = scene.published_from_the_store(recipe)
+    published["roots"] = [
+        root | {"rendering_shared": mark}
+        for root, mark in zip(published["roots"], marks, strict=True)
     ]
+    scene.dataset.move(SECOND_VALUES)
+    scene.dataset.minted.clear()
 
-    outcome = await scene.replay(recipe)
+    outcome = await scene.replay(published)
 
-    if ambiguous:
-        assert isinstance(outcome, Refused)
-        assert (outcome.code, outcome.stage) == ("root_rendering_ambiguous", "mint")
-        assert scene.tools.calls == []
-    else:
-        assert isinstance(outcome, Replayed)
+    if expected == "replays":
+        assert isinstance(outcome, Replayed), outcome
+        assert isinstance(await scene.replay(outcome.recipe), Replayed)
+        return
+    assert isinstance(outcome, Refused)
+    assert (outcome.code, outcome.stage) == ("root_rendering_ambiguous", "recipe")
+    assert scene.dataset.minted == []
+    assert scene.tools.calls == []
 
 
 @pytest.mark.parametrize(
@@ -932,37 +827,31 @@ async def test_a_summed_root_that_comes_back_as_a_collapse_is_refused_unless_rec
         (OPTIONS | {"groupby": _GROUPBY, WITHOUT_PARTY_TOTALS: True}, True),
         (OPTIONS | {"groupby": {"by": ["time_period", "reporter"], "op": "sum"}}, False),
     ],
-    ids=["flow-breakdown-with-the-cut", "breakdown-named-before-by-was-sorted"],
+    ids=["flow-breakdown-with-the-cut", "by-unsorted"],
 )
-async def test_a_sum_under_the_pair_naming_its_groupby_replays_when_it_comes_back_as_a_collapse(
+async def test_a_sum_replays_with_the_options_the_runner_stored_after_its_dataset_moves(
     scene: Scene, recorded: dict[str, Any], sorted_when_recorded: bool
 ) -> None:
-    """The record's pair names its cut, and `by` in the order it was named with, so the
-    replay sees the sum and keeps the stored recipe's normal form, whatever versions
-    apis lists."""
+    """The runner stores a root with `by` sorted however the mint named it, and the
+    replay mints the root with the options the runner stored, so it keeps the stored
+    recipe's normal form."""
     scene.dataset.sorts_by = sorted_when_recorded
     _, recipe = await scene.fixed(recorded)
     scene.dataset.sorts_by = True
     scene.dataset.move(SECOND_VALUES)
-    scene.apis.versions[SPEC] = [
-        {
-            "content_version": SECOND,
-            "base_content_version": "cv_" + "8" * 32,
-            "rendering": "groupby",
-            "groupby": normal_groupby(recorded["groupby"]),
-        },
-        {"content_version": FIRST, "base_content_version": None, "rendering": "plain"},
-    ]
 
     replayed = await scene.replay(recipe)
 
     assert isinstance(replayed, Replayed), replayed
+    (stored,) = recipe["roots"]
+    assert [minted.options for minted in scene.dataset.minted] == [stored["options"]]
     (root,) = replayed.recipe["roots"]
-    assert root["options"] == recorded
+    assert root["options"] == stored["options"]
+    assert replayed.recipe["normal_form_hash"] == recipe["normal_form_hash"]
     assert replayed.normal_form_changed is False
 
 
-async def test_a_replay_whose_normal_form_moved_is_refused_and_nothing_is_published(
+async def test_a_replay_whose_normal_form_moved_is_refused(
     scene: Scene,
 ) -> None:
     _, recipe = await scene.fixed()
@@ -973,53 +862,11 @@ async def test_a_replay_whose_normal_form_moved_is_refused_and_nothing_is_publis
     await scene.store.put_mint_record(
         MintRecord(frame=current, dataset=current, options=OPTIONS | {"groupby": _GROUPBY})
     )
-    posts = len(scene.apis.published())
 
     refused = await scene.replay(recipe)
 
     assert isinstance(refused, Refused)
-    assert (refused.code, refused.stage) == ("recipe_normal_form_changed", "publish")
-    assert len(scene.apis.published()) == posts
-
-
-async def test_a_frame_another_card_published_under_another_normal_form_is_refused(
-    scene: Scene,
-) -> None:
-    _, recipe = await scene.fixed(
-        OPTIONS | {"columns": ["financingProvider_type", "financingRecipient_type"]}
-    )
-    scene.dataset.move(SECOND_VALUES)
-
-    async def unpublished(**_: Any) -> bool:
-        return True
-
-    # A card made on the new version with kinds computes the same frame, and
-    # publishes it first under the recipe its own mint records give.
-    computed = await scene.replay(
-        recipe, mint_root=_minting_kinds(scene.dataset), publish=unpublished
-    )
-    assert isinstance(computed, Replayed), computed
-    _, fresh = await scene._published(computed.frame)
-    assert fresh["normal_form_hash"] != recipe["normal_form_hash"]
-
-    refused = await scene.replay(recipe, mint_root=_minting_kinds(scene.dataset))
-
-    assert isinstance(refused, Refused), refused
-    assert (refused.code, refused.stage) == ("recipe_normal_form_changed", "publish")
-    assert fresh["normal_form_hash"] in refused.detail
-    assert recipe["normal_form_hash"] in refused.detail
-    assert scene.apis.recipes[pair(computed.frame)] == fresh
-
-
-async def test_a_publish_refusal_is_returned_under_the_doors_code(scene: Scene) -> None:
-    _, recipe = await scene.fixed()
-    scene.dataset.move(SECOND_VALUES)
-    scene.apis.publish_answer = problem(400, "request_invalid")
-
-    refused = await scene.replay(recipe)
-
-    assert isinstance(refused, Refused)
-    assert (refused.code, refused.stage) == ("request_invalid", "publish")
+    assert (refused.code, refused.stage) == ("recipe_normal_form_changed", "recipe")
 
 
 async def test_replacement_populations_go_on_every_rolling_call_and_change_the_normal_form(
@@ -1045,6 +892,65 @@ async def test_replacement_populations_go_on_every_rolling_call_and_change_the_n
     assert called["rolling"]["population"] == canonical
     assert (called["window_start"], called["window_end"]) == ("2020", "2023")
     assert called["anchor_key"].startswith("rak_")
+
+
+@pytest.mark.parametrize("replaced", [False, True], ids=["stored-anchor", "replacement"])
+async def test_replacement_populations_mint_only_the_roots_the_tree_reads(
+    scene: Scene, replaced: bool
+) -> None:
+    """A stored anchor may name a root the tree never reads, such as another dataset
+    of a plan's shared anchor. The stored anchor's period is taken over it, so a
+    replay with the stored populations mints it, and its mint refusal ends the
+    replay. Replacement populations take the period over the roots the tree reads,
+    so that root is not minted and cannot end the replay."""
+    _, recipe = await scene.rolling()
+    anchored = copy.deepcopy(recipe)
+    (root,) = anchored["roots"]
+    elsewhere = {"spec_id": _BESIDE, "content_version": FIRST}
+    anchored["roots"].append({**root, "dataset": elsewhere, "frame": elsewhere})
+    anchored["tree"]["anchor_roots"] = [
+        {"frame": entry["frame"], "root": index} for index, entry in enumerate(anchored["roots"])
+    ]
+    minted: list[str] = []
+
+    async def mint(record: MintRecord, *, deadline: CallDeadline) -> Any:
+        minted.append(record.dataset.spec_id)
+        if record.dataset.spec_id == _BESIDE:
+            return ToolResult(
+                content=[],
+                structured_content={"code": "dataset_not_found", "message": "gone"},
+            )
+        return await scene.dataset(record, deadline=deadline)
+
+    populations = [{"spec_id": SPEC, "bindings": {}}] if replaced else None
+    outcome = await scene.replay(anchored, mint_root=mint, populations=populations)
+
+    if replaced:
+        assert isinstance(outcome, Replayed), outcome
+        assert minted == [SPEC]
+    else:
+        assert isinstance(outcome, Refused)
+        assert (outcome.code, outcome.stage) == ("dataset_not_found", "mint")
+        assert minted == [SPEC, _BESIDE]
+
+
+@pytest.mark.parametrize("where", ["tree", "anchor-roots"])
+async def test_a_recipe_naming_a_root_index_its_roots_do_not_hold_is_refused(
+    scene: Scene, where: str
+) -> None:
+    _, recipe = await scene.rolling()
+    broken = copy.deepcopy(recipe)
+    if where == "tree":
+        broken["tree"]["inputs"]["frame_ref"] = {"root": 1}
+    else:
+        broken["tree"]["anchor_roots"] = [{"frame": recipe["roots"][0]["frame"], "root": 1}]
+    scene.dataset.minted.clear()
+
+    refused = await scene.replay(broken)
+
+    assert isinstance(refused, Refused)
+    assert (refused.code, refused.stage) == ("recipe_invalid", "recipe")
+    assert scene.dataset.minted == []
 
 
 async def test_replacement_populations_for_a_recipe_of_fixed_periods_are_refused(
@@ -1081,11 +987,11 @@ async def test_rolling_op_specs_that_carry_different_populations_are_refused(
 @pytest.mark.parametrize(
     "recipe",
     [
-        {"schema_version": 2, "tree": {"op_spec": {}}, "roots": []},
-        {"schema_version": 1, "tree": {"frame": {}, "root": 0}, "roots": []},
-        {"schema_version": 1, "tree": {"op_spec": {}}, "roots": [{"frame": "nope"}]},
+        {"schema_version": 3, "tree": {"op_spec": {}}, "roots": []},
+        {"schema_version": 2, "tree": {"frame": {}, "root": 0}, "roots": []},
+        {"schema_version": 2, "tree": {"op_spec": {}}, "roots": [{"frame": "nope"}]},
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "tree": {"op_spec": {}},
             "roots": [
                 {

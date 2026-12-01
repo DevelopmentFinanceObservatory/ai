@@ -19,7 +19,6 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.hashed_fields import revision_content
 from compiler.sources import source_from_spec_block, wire_groups
 from data_mcp import client_holder
 from data_mcp.client import UpstreamClient
@@ -32,6 +31,7 @@ from data_mcp.definition_store import (
 from data_mcp.definition_store import set_store as set_definition_store
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
+from dfo_analysis_engine.hashed_fields import revision_content
 from executor.ledger import InMemoryRunLedger
 from fastmcp import Client
 from harness.graph.state import ORCHESTRATOR_SEARCHES_KEY, ORCHESTRATOR_SPECS_KEY

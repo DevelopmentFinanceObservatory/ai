@@ -29,7 +29,7 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any
 
 import mcp.types as mt
@@ -45,6 +45,7 @@ from common.materialisation import (
     store_is_set,
 )
 from common.mcp_telemetry import LangfuseSessionMiddleware, LangfuseToolIoMiddleware
+from common.next_moves import aclose_jev_client
 from common.public_shape import PublicShape
 from common.refusal import log_unexpected_error
 from common.telemetry import init_telemetry
@@ -148,15 +149,17 @@ async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
 
     The store serves `get_data`'s mint records, which name each root the
     runner reads, and `resolve_anchor`'s anchor records. The runner client
-    (`runner_client.runner_holder`) is closed on shutdown too.
+    (`runner_client.runner_holder`) and the Jev client (`common.next_moves`) are closed
+    on shutdown too.
     """
     if not store_is_set():
         set_store(await _build_store(Settings()))
-    try:
+    # Callbacks run last-in first, so each close runs even when an earlier one raises.
+    async with AsyncExitStack() as closers:
+        closers.push_async_callback(aclose_store)
+        closers.push_async_callback(aclose_jev_client)
+        closers.push_async_callback(runner_holder.aclose)
         yield
-    finally:
-        await runner_holder.aclose()
-        await aclose_store()
 
 
 mcp = FastMCP(name="analysis-mcp", lifespan=_lifespan, auth=BearerTokenVerifier())
@@ -221,8 +224,8 @@ mcp.add_tool(
 )
 
 
-# The public form of each tool the combined server lists differently from this
-# mount (`common.public_shape`). A rolling call needs `resolve_anchor`'s
+# The public form of each verb, as `/mcp`'s `run_steps` lists it as an op and calls
+# it, where it differs from this mount (`common.public_shape`). A rolling call needs `resolve_anchor`'s
 # `anchor_key`, and only the harness calls `resolve_anchor`. Every public verb lets
 # a derived input's rolling years follow the call's tree, and rebuilds a frame the
 # runner no longer holds.

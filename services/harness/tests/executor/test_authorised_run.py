@@ -75,6 +75,7 @@ from .conftest import (
     SPEC_POPULATION,
     ScriptedSurface,
     ok,
+    with_raw_schema_pins,
 )
 
 PlanFactory = Callable[..., Plan]
@@ -289,6 +290,71 @@ async def test_a_run_that_died_before_publishing_publishes_once_when_carried_on(
     assert run is not None and run.status is RunStatus.COMPLETED
     # Carried on again until a hand-back delivers its result.
     assert await alive.unfinished() == (run,)
+
+
+@pytest.mark.parametrize(
+    ("aggregate_update", "refusal"),
+    [({}, None), ({"parameters": {"type": "object"}}, RefusalKind.SURFACE_CHANGED)],
+    ids=["unchanged", "changed"],
+)
+async def test_a_run_stored_with_raw_schema_pins_carries_on_against_unchanged_tools(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    aggregate_update: dict[str, Any],
+    refusal: RefusalKind | None,
+) -> None:
+    """A run admitted before pins went structural stores the whole-schema
+    hashes in its submission, and carrying it on reads them from there."""
+    plan = approved_plan()
+    legacy = with_raw_schema_pins(plan, real_schemas)
+    assert legacy.workflow is not None and plan.workflow is not None
+    submission = _submission(legacy)
+    now = datetime.now(UTC)
+    approval = _approval(legacy, submission.source_policy(), expires_at=now + HOUR)
+    alive = InMemoryRunLedger()
+    admitted = await alive.admit(
+        RunRecord(
+            run_id="run_" + "b" * 32,
+            idempotency_key=idempotency_key(caller="u", conversation_id="c", task="t"),
+            submission_digest=submission_digest(
+                submission=submission, source_policy=approval.source_policy
+            ),
+            authorisation=approval,
+            status=RunStatus.ADMITTED,
+            admitted_at=now,
+        ),
+        submission=submission_content(submission),
+    )
+    left = admitted.run
+    stored = await alive.submission(left.run_id)
+    assert isinstance(stored, dict)
+    assert (
+        [step["input_schema_hash"] for step in stored["workflow"]["steps"]]
+        == [step.input_schema_hash for step in legacy.workflow.steps]
+        != [step.input_schema_hash for step in plan.workflow.steps]
+    )
+    schemas = [
+        schema.model_copy(update=aggregate_update) if schema.name == "aggregate" else schema
+        for schema in real_schemas
+    ]
+    surface = _surface(schemas, manifest())
+
+    outcome = await _resume(
+        left,
+        ledger=alive,
+        surface=surface,
+        publisher=_Publisher(FramePublished(replay_key=REPLAY_KEY)),
+    )
+
+    if refusal is None:
+        assert isinstance(outcome, Accepted), outcome
+        assert _tools(surface) == ["get_data", "aggregate"]
+    else:
+        assert isinstance(outcome, Refused)
+        assert outcome.refusal is refusal
+        assert outcome.step_id == "totals"
+        assert surface.calls == []
 
 
 async def test_a_recipe_that_cannot_be_built_fails_the_run_without_a_retry(

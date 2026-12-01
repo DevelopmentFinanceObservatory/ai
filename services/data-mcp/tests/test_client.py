@@ -1,7 +1,11 @@
 import asyncio
+import contextlib
 import json
+import logging
+import socket
+import struct
 import time
-from collections.abc import Awaitable, Callable, Coroutine, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterator, Mapping
 
 import httpx2
 import pytest
@@ -14,6 +18,7 @@ from common.caller import (
     SURFACE_HEADER,
     USER_AGENT_HEADER,
 )
+from common.logging import JSON_FIELDS
 from data_mcp.client import (
     _PROBE_TIMEOUT_S,
     DATASETS_PREFIX,
@@ -1221,3 +1226,218 @@ async def test_stream_link_names_the_caller_to_dfo_apis_and_not_to_the_signed_ur
 
     assert seen[-1].url.host == "storage.test"
     assert [_identity(request) for request in seen] == [sent, {}]
+
+
+# `on_sent` over a real socket: httpx's own transport and httpcore, with no stub.
+
+
+async def _read_request(reader: asyncio.StreamReader) -> None:
+    """Read one whole HTTP/1.1 request, its body sized by `Content-Length`."""
+    head = await reader.readuntil(b"\r\n\r\n")
+    length = next(
+        (
+            int(line.split(b":", 1)[1])
+            for line in head.split(b"\r\n")
+            if line.lower().startswith(b"content-length:")
+        ),
+        0,
+    )
+    await reader.readexactly(length)
+
+
+@contextlib.asynccontextmanager
+async def _silent_server() -> AsyncIterator[tuple[int, asyncio.Event]]:
+    """A local HTTP server that reads each whole request and never answers. Yields its
+    port and an event set once a request body has arrived."""
+    received = asyncio.Event()
+    writers: list[asyncio.StreamWriter] = []
+
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        writers.append(writer)
+        await _read_request(reader)
+        received.set()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    try:
+        yield port, received
+    finally:
+        for writer in writers:
+            writer.close()
+        server.close()
+
+
+@contextlib.contextmanager
+def _refusing_port() -> Iterator[int]:
+    """A local port held by a bound socket that never listens, so every connection to
+    it is refused and no other test can take the port while it is held."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as held:
+        held.bind(("127.0.0.1", 0))
+        yield held.getsockname()[1]
+
+
+async def _post_reporting_sent(port: int, *, timeout: float, sent: list[str]) -> httpx2.Response:
+    settings = _settings(
+        dfo_apis_url=f"http://127.0.0.1:{port}",
+        upstream_connect_timeout_s=0.5,
+        upstream_read_timeout_s=timeout,
+    )
+    async with UpstreamClient(settings=settings) as client:
+        return await client.request(
+            "POST",
+            "/api/datasets",
+            route="/api/datasets",
+            json={"input": {"spec_id": "spec_" + "a" * 32}},
+            retry=False,
+            timeout=timeout,
+            on_sent=lambda: sent.append("sent"),
+        )
+
+
+async def test_on_sent_fires_once_the_body_is_written_and_a_read_times_out() -> None:
+    sent: list[str] = []
+    async with asyncio.timeout(5.0), _silent_server() as (port, received):
+        with pytest.raises(UpstreamTransportError):
+            await _post_reporting_sent(port, timeout=0.3, sent=sent)
+
+    assert received.is_set()
+    assert sent == ["sent"]
+
+
+async def test_on_sent_has_fired_when_a_call_is_cancelled_after_the_body_is_written() -> None:
+    sent: list[str] = []
+    async with asyncio.timeout(5.0), _silent_server() as (port, received):
+        posting = asyncio.create_task(_post_reporting_sent(port, timeout=30.0, sent=sent))
+        await received.wait()
+        posting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await posting
+
+    assert sent == ["sent"]
+
+
+async def test_on_sent_never_fires_when_the_connection_is_refused() -> None:
+    sent: list[str] = []
+    with _refusing_port() as port:
+        async with asyncio.timeout(5.0):
+            with pytest.raises(UpstreamTransportError):
+                await _post_reporting_sent(port, timeout=0.3, sent=sent)
+
+    assert sent == []
+
+
+_OK = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"
+
+
+@contextlib.asynccontextmanager
+async def _server_dropping_idle_connections(*, reset: bool) -> AsyncIterator[tuple[int, list[int]]]:
+    """A local HTTP/1.1 server that answers the first request on each connection 200
+    and keeps the connection alive, then reads the next request on it whole and closes
+    the connection with no answer, as a server does that drops an idle keep-alive
+    connection just as a request is written onto it. `reset` closes with a TCP reset,
+    and otherwise with a FIN. Yields its port and the requests each connection read."""
+    requests_read: list[int] = []
+    writers: list[asyncio.StreamWriter] = []
+
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        writers.append(writer)
+        requests_read.append(0)
+        connection = len(requests_read) - 1
+        await _read_request(reader)
+        requests_read[connection] += 1
+        writer.write(_OK)
+        await writer.drain()
+        with contextlib.suppress(asyncio.IncompleteReadError):
+            await _read_request(reader)
+            requests_read[connection] += 1
+        if reset:
+            writer.get_extra_info("socket").setsockopt(
+                socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)
+            )
+            writer.transport.abort()
+        else:
+            writer.close()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    try:
+        yield server.sockets[0].getsockname()[1], requests_read
+    finally:
+        for writer in writers:
+            writer.close()
+        server.close()
+
+
+async def test_a_retried_get_on_a_dropped_pooled_connection_logs_no_unanswered_body(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Only a request that reports its body sent (`on_sent`) is counted by the
+    `upstream.body_unanswered` line, which is the mint case. A GET the server dropped
+    is retried on a new connection and logs nothing."""
+    caplog.set_level(logging.WARNING, logger="data_mcp.client")
+    async with (
+        asyncio.timeout(5.0),
+        _server_dropping_idle_connections(reset=False) as (port, requests_read),
+    ):
+        settings = _settings(dfo_apis_url=f"http://127.0.0.1:{port}")
+        async with UpstreamClient(settings=settings) as client:
+            await client.request("GET", "/api/datasets/warm", route="/api/datasets/{id}")
+            response = await client.request("GET", "/api/datasets/next", route="/api/datasets/{id}")
+
+    assert response.status_code == 200
+    assert requests_read[0] == 2
+    assert [
+        record
+        for record in caplog.records
+        if record.name == "data_mcp.client" and hasattr(record, JSON_FIELDS)
+    ] == []
+
+
+@pytest.mark.parametrize(
+    ("reset", "error"),
+    [(False, "RemoteProtocolError"), (True, "ReadError")],
+    ids=["fin", "reset"],
+)
+async def test_a_post_onto_a_pooled_connection_the_server_dropped_counts_as_sent_and_is_logged(
+    caplog: pytest.LogCaptureFixture, reset: bool, error: str
+) -> None:
+    """A body written onto a reused keep-alive connection the server then closes, with
+    no response byte, may have reached apis, so `on_sent` reports it and the mint keeps
+    its slot. The POST is not sent again, and one `upstream.body_unanswered` line names
+    the reused connection, so the case can be counted."""
+    caplog.set_level(logging.WARNING, logger="data_mcp.client")
+    sent: list[str] = []
+    async with (
+        asyncio.timeout(5.0),
+        _server_dropping_idle_connections(reset=reset) as (
+            port,
+            requests_read,
+        ),
+    ):
+        settings = _settings(dfo_apis_url=f"http://127.0.0.1:{port}")
+        async with UpstreamClient(settings=settings) as client:
+            await client.request("GET", "/api/datasets/warm", route="/api/datasets/{id}")
+            with pytest.raises(UpstreamTransportError):
+                await client.request(
+                    "POST",
+                    "/api/datasets",
+                    route="/api/datasets",
+                    json={"input": {"spec_id": "spec_" + "a" * 32}},
+                    retry=False,
+                    on_sent=lambda: sent.append("sent"),
+                )
+
+    assert requests_read == [2]
+    assert sent == ["sent"]
+    assert [
+        getattr(record, JSON_FIELDS)
+        for record in caplog.records
+        if record.name == "data_mcp.client" and hasattr(record, JSON_FIELDS)
+    ] == [
+        {
+            "event": "upstream.body_unanswered",
+            "method": "POST",
+            "route": "/api/datasets",
+            "reused_connection": True,
+            "error": error,
+        }
+    ]

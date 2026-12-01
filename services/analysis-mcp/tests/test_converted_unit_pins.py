@@ -26,7 +26,14 @@ from engine_identity import EXECUTION_IDENTITY
 from fastmcp import Client
 from runner_replay import ReplayedRunner, frame_digest, request_key
 
-EUR_CONSTANT = {"currency": "EUR", "prices": "constant", "base_year": 2020}
+# A constant-price cell names whose prices deflated it, as every conversion
+# writes it, and dfo-apis refuses a constant-price pin that names no basis.
+EUR_CONSTANT = {
+    "currency": "EUR",
+    "prices": "constant",
+    "base_year": 2020,
+    "deflation_basis": "donor",
+}
 USD_CURRENT = {"currency": "USD", "prices": "current"}
 EUR_PER_KM = {"numerator": EUR_CONSTANT, "denominator": "dcid:SquareKilometer"}
 USD_PER_PERSON = {"numerator": "dcid:USDollar", "denominator": {"stat_var": "dcid:Count_Person"}}
@@ -286,9 +293,10 @@ async def test_a_converted_pin_absent_from_the_frame_refuses_with_pinnable_candi
     assert refusal["fix"]["units"] == [EUR_CONSTANT, USD_CURRENT]
     assert refusal["message"] == (
         "unit='converted to current prices, pounds sterling' is not one of the units this "
-        "frame declares: ['converted to constant 2020 prices, euros', 'converted to current "
-        "prices, US dollars']. Retry with `unit` set to one of these values: "
-        '{"currency": "EUR", "prices": "constant", "base_year": 2020}, '
+        "frame declares: ['converted to constant 2020 prices, euros, donor prices', "
+        "'converted to current prices, US dollars']. Retry with `unit` set to one of these "
+        'values: {"currency": "EUR", "prices": "constant", "base_year": 2020, '
+        '"deflation_basis": "donor"}, '
         '{"currency": "USD", "prices": "current"}.'
     )
 

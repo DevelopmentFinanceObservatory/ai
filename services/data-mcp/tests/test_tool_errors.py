@@ -10,7 +10,7 @@ from typing import Any
 import httpx2
 import jsonschema
 import pytest
-from common.refusal import SERVICE_FAILURE
+from common.refusal import REFUSAL_META_KEY, SERVICE_FAILURE
 from data_mcp import server
 from data_mcp.errors import UpstreamError, UpstreamSurfaceUnavailable, UpstreamTransportError
 from data_mcp.tool_errors import (
@@ -790,7 +790,7 @@ async def test_request_invalid_maps_and_surfaces_the_pointer() -> None:
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["parts.0.variable_text: because"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown"],
+        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
     }
     assert "/parts/0/variable_text" in refusal.message
 
@@ -837,7 +837,7 @@ async def test_request_invalid_without_a_pointer_still_names_the_detail() -> Non
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["because"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown"],
+        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
     }
     assert "because" in refusal.message
 
@@ -865,7 +865,7 @@ async def test_invalid_role_ref_maps_to_request_invalid_with_the_role() -> None:
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["scope.entities.recipient: because"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown"],
+        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
     }
     assert "recipient" in refusal.message
     assert "recipient" in refusal.message
@@ -886,7 +886,7 @@ async def test_role_incompatible_maps_to_request_invalid_with_the_role() -> None
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["scope.entities.donor: because"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown"],
+        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
     }
     assert "donor" in refusal.message
 
@@ -992,7 +992,7 @@ def test_request_invalid_with_role_names_it_in_the_fix_and_message() -> None:
     assert refusal.fix == {
         "tool": "get_data",
         "problems": ["scope.entities.country: not an accepted role"],
-        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown"],
+        "accepted": ["spec_id", "scope", "stat_vars", "without_party_totals", "breakdown", "goal"],
     }
     assert "country" in refusal.message
 
@@ -1760,15 +1760,52 @@ def test_mint_still_running_names_the_mint_and_the_wait() -> None:
     assert refusal.message.endswith("Retry after 80.0s.")
 
 
+def test_mint_not_sent_is_a_short_retry_for_a_mint_that_never_started() -> None:
+    refusal = ToolRefusal.mint_not_sent(spec_id="spec_" + "a" * 32, retry_after_s=5.0)
+
+    assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
+    assert refusal.retry_mode is RetryMode.RETRY_AFTER_DELAY
+    assert refusal.retry_after_s == 5.0
+    assert refusal.fix == {"service": "dfo-apis", "spec_id": "spec_" + "a" * 32}
+
+
+def test_mint_slots_full_names_the_calls_waiting_ahead() -> None:
+    refusal = ToolRefusal.mint_slots_full(limit=2, retry_after_s=1.0, waiting_ahead=3)
+
+    assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
+    assert refusal.retry_after_s == 1.0
+    assert refusal.fix == {
+        "service": "dfo-apis",
+        "limit": 2,
+        "post_open": False,
+        "waiting_ahead": 3,
+    }
+
+
 def test_mint_slots_full_names_the_limit_and_the_wait() -> None:
     refusal = ToolRefusal.mint_slots_full(limit=1, retry_after_s=0.5)
 
     assert refusal.code is ToolErrorCode.SERVICE_UNAVAILABLE
     assert refusal.retry_mode is RetryMode.RETRY_AFTER_DELAY
     assert refusal.retry_after_s == 0.5
-    assert refusal.fix == {"service": "dfo-apis", "limit": 1}
+    assert refusal.fix == {"service": "dfo-apis", "limit": 1, "post_open": False}
     assert "as it allows at once (1)" in refusal.message
     assert refusal.message.endswith("Retry after 0.5s.")
+
+
+def test_mint_slots_full_with_a_post_open_says_a_mint_is_in_flight() -> None:
+    refusal = ToolRefusal.mint_slots_full(
+        limit=1, retry_after_s=0.5, waiting_ahead=2, post_open=True
+    )
+
+    assert refusal.fix == {
+        "service": "dfo-apis",
+        "limit": 1,
+        "post_open": True,
+        "waiting_ahead": 2,
+    }
+    assert "in flight" in refusal.message
+    assert "got no answer" not in refusal.message
 
 
 def test_operation_still_processing_words_each_last_reported_status() -> None:
@@ -1952,6 +1989,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
         "get_data",
         {"spec_id": _SPEC, "elapsed_s": 1.0, "retry_after_s": 1.0, "waits_out_sync_mint": True},
     ),
+    "mint_not_sent": ("get_data", {"spec_id": _SPEC, "retry_after_s": 5.0}),
     "mint_joined_unanswered": (
         "get_data",
         {"spec_id": _SPEC, "waited_s": 1.0, "retry_after_s": 1.0},
@@ -2073,3 +2111,43 @@ async def test_tool_arguments_lists_each_tools_public_arguments() -> None:
     assert {name: tuple(schema["properties"]) for name, schema in schemas.items()} == dict(
         TOOL_ARGUMENTS
     )
+
+
+# 14. `to_tool_result` passes the refusal's own fields, `capability_version` among them.
+@pytest.mark.parametrize(
+    ("capability_version", "extra"),
+    [("v2", {"capability_version": "v2"}), (None, {})],
+    ids=["set", "unset"],
+)
+def test_to_tool_result_carries_capability_version_in_structured_content_alone_and_only_when_set(
+    capability_version: str | None, extra: dict[str, Any]
+) -> None:
+    result = to_tool_result(
+        ToolRefusal(
+            code=ToolErrorCode.SERVICE_UNAVAILABLE,
+            message="m",
+            fix={},
+            retry_after_s=2.5,
+            upstream_code="u_1",
+            capability_version=capability_version,
+        ),
+        preamble="Resolved two of three.",
+    )
+
+    assert result.content[0].text == (
+        "Resolved two of three.\n\nm\n\n"
+        '{"code":"service_unavailable","retry_mode":"retry_after_delay",'
+        '"fix":{},"retry_after_s":2.5}'
+    )
+    assert result.structured_content == {
+        "code": "service_unavailable",
+        "retry_mode": "retry_after_delay",
+        "message": "m",
+        "fix": {},
+        "retry_after_s": 2.5,
+        "upstream_code": "u_1",
+        **extra,
+    }
+    assert result.meta == {
+        REFUSAL_META_KEY: {"code": "service_unavailable", "upstream_code": "u_1"}
+    }

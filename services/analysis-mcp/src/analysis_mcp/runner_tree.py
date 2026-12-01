@@ -49,7 +49,7 @@ later call naming the frame pair reads the same root as the call that named it.
 `place_level` puts a `filter` step keeping the places at that level under the
 verb, on each input, so the call computes the tree an explicit `filter` call and
 the verb over its result would, and gets its ids. The step's predicate reads the
-`{role}_type` column of the first typed role (`common.place_type.TYPED_ROLES`)
+`{role}_type` column of the first typed role (`dfo_analysis_engine.place_type.TYPED_ROLES`)
 the side keys by (`_place_role`), a rank's `partition_by` after its `rank_by`
 (`_side_keys`), else of `observationAbout`, the one place role
 whose mixed levels refuse `place_levels_mixed`. A frame without that column
@@ -93,7 +93,7 @@ from common.materialisation import (
     unread_options,
     write_mint_record,
 )
-from common.place_type import PLACE_ROLE, TYPED_ROLES, PlaceLevel, type_column
+from dfo_analysis_engine.place_type import PLACE_ROLE, TYPED_ROLES, PlaceLevel, type_column
 from pydantic import ValidationError
 
 from analysis_mcp.identity import OpSpecVariant
@@ -130,7 +130,11 @@ _FRAME_SLOTS = frozenset({"verb", "frame_ref", *_SECOND_SLOT.values()})
 
 # Arguments a tree states only when set, so a call that leaves them at their default
 # sends the tree it sent before they existed, and the runner reads the default.
-_SENT_WHEN_SET: Mapping[str, object] = {"partition_by": (), "allow_sparse_breakdowns": False}
+_SENT_WHEN_SET: Mapping[str, object] = {
+    "partition_by": (),
+    "allow_sparse_breakdowns": False,
+    "on": {},
+}
 
 # The content_version a bare `spec_id` argument is held under until the runner reads
 # the Spec (`newest_ref`). It names no version: `verb_tree` sends the Spec root in

@@ -43,7 +43,6 @@ from data_mcp.frame_materialisation import (
     MaterialisationOutcome,
     frame_ref_for,
     materialise_and_register,
-    named_groupbys,
 )
 from data_mcp.manifest import Manifest, strip_manifest
 from data_mcp.settings import Settings
@@ -891,14 +890,6 @@ async def test_a_malformed_manifest_spec_id_refuses_rather_than_raising() -> Non
 _SUM_GROUPBY: dict[str, object] = {"by": ["time_period", "crsPurpose"], "op": "sum"}
 
 
-def _as_recorded(options: dict[str, object]) -> dict[str, object]:
-    """`options` as a mint record keeps them: with `groupby.by` sorted, as apis records it."""
-    groupby = options.get("groupby")
-    if not isinstance(groupby, dict):
-        return options
-    return options | {"groupby": groupby | {"by": sorted(groupby["by"])}}
-
-
 _SUM_SIBLING_RENDERING: dict[str, object] = {
     "bundle": False,
     "format": "parquet",
@@ -970,7 +961,7 @@ async def test_the_fetched_artifact_is_the_one_whose_rendering_the_mint_requeste
     assert await get_frame_store().get_mint_record(ref) == MintRecord(
         frame=ref,
         dataset=_FRAME_REF,
-        options=_as_recorded(options),
+        options=options,
         stat_var_count=1,
         artifact_digest=digests[requested_at],
     )
@@ -2462,45 +2453,6 @@ def test_a_partys_class_and_whole_cells_pass_through_and_an_empty_class_reads_un
     }
 
 
-@pytest.mark.parametrize(
-    "identity",
-    [{"entities": {"origin": ["country/FRA"]}}, {"entities": {"recipient": ["country/KEN"]}}, None],
-    ids=["flow", "place", "unheld"],
-)
-@pytest.mark.parametrize(
-    "recorded",
-    (*frame_materialisation.TYPE_COLUMN_SELECTIONS, ("kind",), ("party_kind",), KIND_COLUMNS),
-    ids="+".join,
-)
-def test_a_replayed_selection_asks_a_flow_root_for_kinds(
-    recorded: tuple[str, ...], identity: dict[str, Any] | None
-) -> None:
-    options = {"format": "parquet", "bundle": False, "layout": "frame"}
-    if recorded:
-        options["columns"] = list(recorded)
-
-    replayed = frame_materialisation.replayed_mint_options(options, identity=identity)
-
-    flow_root = identity is not None and "origin" in identity["entities"]
-    expected = [column for column in recorded if column not in {"kind", *KIND_COLUMNS}]
-    if flow_root:
-        expected.extend(
-            column
-            for column in frame_materialisation.FLOW_ENRICHMENT_COLUMNS
-            if column not in expected
-        )
-        assert replayed == options | {"columns": expected}
-    elif recorded:
-        if any(
-            column in {"kind", *frame_materialisation.FLOW_ENRICHMENT_COLUMNS}
-            for column in recorded
-        ):
-            expected.extend(KIND_COLUMNS)
-        assert replayed == options | {"columns": expected}
-    else:
-        assert replayed == options
-
-
 def test_a_place_type_column_of_nulls_reads_untyped() -> None:
     nulls = pa.array([None] * len(_EVERY_PLACE_ROWS), type=pa.string())
     frame = frame_materialisation.frame_from_parquet_bytes(_every_place_parquet(nulls))
@@ -2597,7 +2549,7 @@ def test_a_columns_only_pair_keeps_the_recorded_derivation(
     columns: tuple[str, ...], recorded: str
 ) -> None:
     """Recorded from the derivation before `frame_ref_for` took a groupby: stored
-    typed frames and `mint_recovery`'s matching of recorded selections depend on it."""
+    typed frames depend on it."""
     ref = frame_ref_for(spec_id=_SPEC_ID, content_version="cv_" + "2" * 32, columns=columns)
 
     assert ref == FrameRef(spec_id=_SPEC_ID, content_version=recorded)
@@ -2626,51 +2578,6 @@ def test_a_groupby_names_a_frame_apart_from_the_plain_and_the_typed_pair() -> No
         ).hexdigest()[:32]
     )
     assert len({ref.content_version for ref in (_FRAME_REF, summed, summed_typed, typed)}) == 4
-    # The pair of a frame registered before `by` was sorted names the order sent.
-    assert (
-        frame_ref_for(
-            spec_id=_SPEC_ID,
-            content_version=_CONTENT_VERSION,
-            groupby=_SUM_GROUPBY,
-            keep_by_order=True,
-        ).content_version
-        == "cv_"
-        + hashlib.sha256(
-            b'{"columns":[],"content_version":"'
-            + _CONTENT_VERSION.encode()
-            + b'","groupby":{"by":["time_period","crsPurpose"],"op":"sum"}}'
-        ).hexdigest()[:32]
-    )
-
-
-@pytest.mark.parametrize(
-    ("by", "orders"),
-    [
-        (
-            ["time_period", "crsPurpose"],
-            [["crsPurpose", "time_period"], ["time_period", "crsPurpose"]],
-        ),
-        (
-            ["b", "a", "c"],
-            [
-                ["a", "b", "c"],
-                ["b", "a", "c"],
-                ["b", "c", "a"],
-                ["a", "c", "b"],
-                ["c", "b", "a"],
-                ["c", "a", "b"],
-            ],
-        ),
-        (["e", "d", "c", "b", "a"], [["a", "b", "c", "d", "e"], ["e", "d", "c", "b", "a"]]),
-    ],
-    ids=["two-axes", "three-axes-every-order", "five-axes-sorted-and-recorded"],
-)
-def test_a_groupby_is_named_in_its_sorted_and_recorded_order_and_every_order_of_a_short_by(
-    by: list[str], orders: list[list[str]]
-) -> None:
-    assert named_groupbys({"by": by, "op": "sum"}) == tuple(
-        {"by": order, "op": "sum"} for order in orders
-    )
 
 
 @pytest.mark.parametrize(
@@ -2804,6 +2711,60 @@ async def test_a_manifest_without_a_stamp_keeps_todays_ref_and_a_record_without_
     assert record is not None
     assert record.enrichment_stamp is None
     assert b"enrichment_stamp" not in encode_mint_record(record)
+
+
+@pytest.mark.parametrize(
+    ("sent", "rendered"),
+    [
+        (["time_period", "stat_var"], ["stat_var", "time_period"]),
+        (["stat_var", "time_period"], ["time_period", "stat_var"]),
+    ],
+    ids=["unsorted-sent-sorted-rendered", "sorted-sent-unsorted-rendered"],
+)
+def test_a_groupby_artifact_is_matched_whatever_order_its_by_was_rendered_in(
+    sent: list[str], rendered: list[str]
+) -> None:
+    """Two orders of one `by` sum the same rows under one pair, so the artifact apis
+    rendered under either order is the requested one."""
+    digest = "sha256:" + "5" * 64
+    manifest = _manifest(renderings={digest: _OPTIONS | {"groupby": {"by": rendered, "op": "sum"}}})
+
+    selected = frame_materialisation.select_requested_artifact(
+        manifest, options=_OPTIONS | {"groupby": {"by": sent, "op": "sum"}}
+    )
+
+    assert selected is not None
+    assert selected.artifact_digest == digest
+
+
+async def test_a_groupby_mint_records_its_options_as_sent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """apis renders a mint under its options as sent, `groupby.by` in the order given,
+    so the record keeps that order beside the digest of the artifact it names. The
+    frame's pair names `by` sorted (`frame_ref_for`)."""
+    blob = _parquet_bytes()
+
+    async def fake_fetch(**_: Any) -> bytes:
+        return blob
+
+    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    store = InMemoryMaterialisationStore()
+    set_frame_store(store)
+    unsorted = _OPTIONS | {"groupby": {"by": ["time_period", "stat_var"], "op": "sum"}}
+
+    outcome = await materialise_and_register(
+        options=unsorted,
+        manifest=_manifest(renderings={_digest_for(blob): unsorted}),
+        settings=_settings(),
+        writer="tester",
+    )
+
+    assert outcome.frame_ref is not None
+    record = await store.get_mint_record(outcome.frame_ref)
+    assert record is not None
+    assert record.options == unsorted
+    assert record.artifact_digest == _digest_for(blob)
 
 
 async def test_a_frame_is_named_under_the_stamp_of_the_artifact_it_is_read_from(
@@ -3182,7 +3143,7 @@ async def test_a_groupby_mint_registers_its_rendering_under_the_pair_naming_it(
     assert await get_frame_store().get_mint_record(expected) == MintRecord(
         frame=expected,
         dataset=_FRAME_REF,
-        options=_as_recorded(_SUM_SIBLING_RENDERING),
+        options=_SUM_SIBLING_RENDERING,
         stat_var_count=1,
         artifact_digest=_digest_for(summed),
     )
@@ -3249,3 +3210,28 @@ async def test_a_kinds_request_needs_the_kinds_of_every_flow_party_role_within_t
     assert result.refusal is not None
     assert result.refusal.code.value == outcome
     assert await store.list_frames() == []
+
+
+def test_a_frame_naming_its_reporting_organisations_reads_with_its_own_roles() -> None:
+    """An apis frame of a declared dataset carries `reporting_organisation`, the member
+    provenance that reported each row, null where a value folds several. It is a grammar
+    column outside the grain, so the frame reads back with the frame's own role keys."""
+    frame = Frame.build(
+        role_keys=["observationAbout"],
+        rows=[
+            {
+                "stat_var": "dcid:Test",
+                "observationAbout": "country/FRA",
+                "time_period": period,
+                "value": value,
+                "reporting_organisation": reporter,
+            }
+            for period, value, reporter in (("2020", 1.5, "provenance/North"), ("2021", 2.5, None))
+        ],
+    )
+
+    read = frame_materialisation.frame_from_parquet_bytes(frame_to_parquet_bytes(frame))
+
+    assert frame_materialisation.observed_shape(read) == (("observationAbout",), 1)
+    reporter = read.columns.index("reporting_organisation")
+    assert [row[reporter] for row in read.rows] == ["provenance/North", None]

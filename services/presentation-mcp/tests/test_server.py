@@ -45,7 +45,6 @@ from common.materialisation import FrameRef, InMemoryMaterialisationStore, MintR
 from common.materialisation import content_version as content_version_module
 from common.mcp_telemetry import LOOPBACK_SCOPE_KEY
 from common.refusal import REFUSAL_META_KEY, internal_error_message, refusal_text
-from common.row_budget import RowBudgetExhausted
 from fastmcp import Client
 from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE, ResourceCSP
 from fastmcp.client.client import CallToolResult
@@ -2649,19 +2648,6 @@ _REFUSAL_SAMPLES: dict[str, tuple[str, Callable[[], Refusal | Awaitable[Refusal]
         "describe_frame",
         lambda: client_module._rendering_not_recorded("spec_1", "cv_1"),
     ),
-    "publish-body": (
-        "write_component",
-        lambda: client_module._publish_body_refusal(
-            body_bytes=100, rows=10, ceiling=50, ceiling_kind="publish_body_bytes", what="gzip"
-        ),
-    ),
-    "publish-not-configured": ("write_component", lambda: client_module._PUBLISH_NOT_CONFIGURED),
-    "row-budget": (
-        "write_component",
-        lambda: client_module._row_budget_refusal(
-            RowBudgetExhausted(requested=10, free=1, max_rows=5)
-        ),
-    ),
     "safety-net": ("describe_frame", _safety_net_refusal),
     "transport": (
         "describe_frame",
@@ -2777,3 +2763,77 @@ async def test_a_presentation_fix_names_only_arguments_and_values_its_tool_accep
             field, separator, _ = problem.partition(": ")
             if separator and " " not in field:
                 assert field.split(".")[0] in properties, (sample, problem)
+
+
+@pytest.mark.parametrize(
+    ("refusal", "view", "text", "structured", "meta"),
+    [
+        pytest.param(
+            Refusal(
+                error="over_ceiling",
+                retry=RetryMode.DO_NOT_RETRY,
+                detail="the detail é",
+                fix={"values": [1, 2]},
+                pointer="/body",
+            ),
+            None,
+            'The detail é.\n\n{"code":"over_ceiling","retry_mode":"do_not_retry",'
+            '"fix":{"values":[1,2],"pointer":"/body"}}',
+            {
+                "code": "over_ceiling",
+                "retry_mode": "do_not_retry",
+                "message": "The detail é.",
+                "fix": {"values": [1, 2], "pointer": "/body"},
+            },
+            {"detail": "the detail é", "advice": None, "values": {"values": [1, 2]}},
+            id="plain",
+        ),
+        pytest.param(
+            Refusal(
+                error="resource_exhausted",
+                retry=RetryMode.RETRY_AFTER_DELAY,
+                detail="d",
+                retry_after_s=4.0,
+                limit_name="MAX_LINE_CHART_SERIES",
+            ),
+            None,
+            'D.\n\n{"code":"resource_exhausted","retry_mode":"retry_after_delay",'
+            '"fix":{},"retry_after_s":4.0}',
+            {
+                "code": "resource_exhausted",
+                "retry_mode": "retry_after_delay",
+                "message": "D.",
+                "fix": {},
+                "retry_after_s": 4.0,
+            },
+            {
+                "detail": "d",
+                "advice": None,
+                "values": None,
+                "limit_name": "MAX_LINE_CHART_SERIES",
+            },
+            id="delay",
+        ),
+        pytest.param(
+            Refusal(error="over_ceiling", retry=RetryMode.DO_NOT_RETRY, detail="d"),
+            {"kind": "view", "n": 1},
+            'D.\n\n{"code":"over_ceiling","retry_mode":"do_not_retry","fix":{}}',
+            {"kind": "view", "n": 1},
+            {"detail": "d", "advice": None, "values": None},
+            id="view",
+        ),
+    ],
+)
+def test_refusal_result_renders_each_branch(
+    refusal: Refusal,
+    view: dict[str, Any] | None,
+    text: str,
+    structured: dict[str, Any],
+    meta: dict[str, Any],
+) -> None:
+    result = server._refusal_result(refusal, tool="write_tool", view=view)
+
+    assert result.is_error is True
+    assert result.content[0].text == text
+    assert result.structured_content == structured
+    assert result.meta == {REFUSAL_META_KEY: {"code": refusal.error, **meta}}

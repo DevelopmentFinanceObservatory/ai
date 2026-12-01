@@ -17,8 +17,8 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from common.hashed_fields import HASHED_WHEN_SET
-from common.place_type import PartyClass
+from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
+from dfo_analysis_engine.place_type import PartyClass
 from pydantic import Field, JsonValue, model_validator
 
 from planner.records import (
@@ -82,7 +82,7 @@ class ResolvedGroup(StrictModel):
     `total` is the party the dataset publishes as the set's own total
     (`GroupOfSeven`, `DACAfrica`) when the role binds that one party; `None`
     when the role binds the set's members, one entity each. `whole_of` names
-    the classes of party (`common.place_type.PartyClass`) the bound total holds
+    the classes of party (`dfo_analysis_engine.place_type.PartyClass`) the bound total holds
     in full, or all the totals of a union read as one population ("all donors
     including private"), whose `total` is `None`; empty for any other set.
     `side_classes` names the classes of party, totals aside, the source publishes
@@ -504,10 +504,13 @@ class SelectedSource(StrictModel):
 class WorkflowStep(StrictModel):
     """One tool call, with its literal arguments and its bindings kept apart.
 
-    `input_schema_hash` is the hash of the tool's argument schema this step
-    was compiled against, so the executor can tell when the tool has changed
-    underneath an approved plan. `output_schema_hash` is the same, for the
-    tool's declared output schema, when it declares one.
+    `input_schema_hash` is the structural hash (`compiler.surface.schema_hash`)
+    of the tool's argument schema this step was compiled against, so the
+    executor can tell when the tool has changed underneath an approved plan.
+    `output_schema_hash` is the same, for the tool's declared output schema,
+    when it declares one. A plan compiled before pins went structural holds
+    the hash of the whole schema instead, which the executor still accepts
+    against an unchanged schema (`compiler.surface.schema_matches_pin`).
 
     `expected_role_keys` is the compiler's own prediction of this step's
     output role columns, sorted the way `Frame.build` itself sorts role keys.

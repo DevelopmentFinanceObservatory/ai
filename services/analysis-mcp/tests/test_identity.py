@@ -8,7 +8,6 @@ import json
 from pathlib import Path
 
 import pytest
-from analysis_mcp.execution_identity import ExecutionIdentity
 from analysis_mcp.identity import (
     OP_SPEC_HASH_PATTERN,
     TOOLKIT_CONTENT_VERSION_PATTERN,
@@ -29,7 +28,7 @@ from analysis_mcp.op_spec import (
     ShareOfOpSpec,
 )
 from common.materialisation import FrameRef
-from common.recipe import normal_form
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from engine_identity import EXECUTION_IDENTITY
 from pydantic import ValidationError
 
@@ -303,48 +302,6 @@ class TestRollingOpSpecHashVectors:
         assert [names for names in names_by_hash.values() if len(names) > 1] == [
             {"growth-rolling-end-two-roots", "growth-rolling-population-respelled"}
         ]
-
-    @pytest.mark.parametrize(
-        ("name", "moved"),
-        [
-            ("growth-rolling-end", {"window_end": "2025"}),
-            ("growth-rolling-both-ends", {"window_start": "2020", "window_end": "2025"}),
-            ("rank-rolling-window", {"window_start": "2020", "window_end": "2025"}),
-        ],
-    )
-    def test_a_rolling_window_keeps_its_recipe_normal_form_when_the_latest_period_moves(
-        self, name: str, moved: dict[str, str]
-    ) -> None:
-        op_spec = _ROLLING_POSITIVE[name]["op_spec"]
-        twin = {key: value for key, value in op_spec.items() if key != "rolling"}
-
-        assert _normal_form_of({**op_spec, **moved}) == _normal_form_of(op_spec)
-        assert _normal_form_of({**twin, **moved}) != _normal_form_of(twin)
-
-    def test_a_rolling_predicate_keeps_its_recipe_normal_form_when_the_latest_period_moves(
-        self,
-    ) -> None:
-        def at(vector: str, period: str) -> dict[str, object]:
-            op_spec = _ROLLING_POSITIVE[vector]["op_spec"]
-            predicates = [
-                {**predicate, "value": period}
-                if predicate["column"] == "time_period"
-                else predicate
-                for predicate in op_spec["predicates"]
-            ]
-            return {**op_spec, "predicates": predicates}
-
-        rolling = "filter-one-rolling-predicate"
-        assert _normal_form_of(at(rolling, "2020")) == _normal_form_of(at(rolling, "2019"))
-        fixed = "filter-fixed-predicates"
-        assert _normal_form_of(at(fixed, "2020")) != _normal_form_of(at(fixed, "2019"))
-
-
-def _normal_form_of(op_spec: dict[str, object]) -> dict[str, object]:
-    """The recipe normal form of one verb call over a dataset root."""
-    canonical = json.loads(canonicalize_op_spec(OpSpecAdapter.validate_python(op_spec)))
-    tree = {"op_spec": canonical, "inputs": {"frame_ref": {"root": 0}}}
-    return normal_form(tree, [{"dataset": {"spec_id": "spec_" + "a" * 32}, "options": {}}])
 
 
 def test_an_unset_rank_limit_stays_out_of_the_preimage_and_a_set_one_enters() -> None:

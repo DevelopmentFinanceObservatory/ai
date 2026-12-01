@@ -17,8 +17,6 @@ on the wire.
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import gzip
 import json
 import logging
 import random
@@ -62,16 +60,14 @@ from common.materialisation import (
     record_bare_read,
     write_mint_record,
 )
-from common.row_budget import ROW_BUDGET_RETRY_AFTER_S, RowBudgetExhausted
 from opentelemetry import trace
 from pydantic import ValidationError
 
 from presentation_mcp.errors import PlatformError, PlatformTransportError
-from presentation_mcp.frame_publish import PublishBody, PublishBodyNotBuildable, publish_body_for
 from presentation_mcp.platform_contract import (
     FRAME_NOTE_KEY,
     Caller,
-    NormalFormConflict,
+    Ceiling,
     Refusal,
     RetryMode,
     WriteReply,
@@ -88,51 +84,16 @@ _FRAME_ROUTE = "/api/presentation/frames/{spec_id}/{content_version}"
 # `content_version` beside the pair route's body.
 _SPEC_FRAME_ROUTE = "/api/presentation/frames/{spec_id}"
 _RELEASE_ROUTE = "/api/presentation/release"
-# apis' own `datasets_api` surface, not `presentation_api`. See
-# `_ensure_published_pair`'s own docstring for why this client calls it.
-_PUBLISH_ROUTE = "/api/datasets/frames/publish"
 
 # These match apis' presentation path-parameter checks. They deliberately
 # admit well-formed unknown ids so the platform, rather than this client,
 # decides whether a referenced component or frame exists.
-_COMPONENT_ID_PATTERN = re.compile(r"^cmp_[A-Za-z0-9_-]{1,64}$")
-_WRITE_TOKEN_PATTERN = re.compile(r"^cmw_[A-Za-z0-9_-]{1,64}$")
+COMPONENT_ID_PATTERN = re.compile(r"^cmp_[A-Za-z0-9_-]{1,64}$")
+WRITE_TOKEN_PATTERN = re.compile(r"^cmw_[A-Za-z0-9_-]{1,64}$")
 _SPEC_ID_PATTERN = re.compile(r"^(?:spec|ops)_[a-z0-9]{1,64}$")
 _CONTENT_VERSION_PATTERN = re.compile(r"^(?:cv|ocv)_[a-z0-9]{1,64}$")
 
-# The largest request Cloud Run admits, measured on the wire. apis serves
-# HTTP/1, and Cloud Run rejects an HTTP/1 request over 32 MiB with a bare 413
-# before apis sees it. The publish body is gzipped, so this bounds the
-# compressed bytes; `_publish_pair` refuses a larger one locally, with the figures.
-_PUBLISH_BODY_CEILING_BYTES = 32 * 1024 * 1024
-
-# The apis service's `MAX_PUBLISH_BODY_BYTES`: the most bytes its publish door decodes
-# from a gzipped body. `_publish_pair` refuses an uncompressed body over it, so
-# the door never refuses for size a body this client sends.
-_PUBLISH_DECODED_BODY_CEILING_BYTES = 129_000_000
-
-# Level 1 compresses a 52 MiB body in about 0.23 s; higher levels cost more
-# time for a small gain on JSON this repetitive.
-_PUBLISH_GZIP_LEVEL = 1
-
-# The `constraint_id` values of the 409 `publish_conflict` apis answers when a
-# publish carries a recipe that disagrees with the recipes it holds: the pair has a
-# recipe with another normal form or another replay key, or another frame holds
-# this replay key. apis records the frame before it compares recipes, so the
-# pair is published either way and keeps the recipe apis already holds for it,
-# if any (`_publish_pair`).
-_NORMAL_FORM_CONFLICT = "recipe_requires_matching_normal_form_hash"
-_RECIPE_CONFLICT_CONSTRAINTS = frozenset(
-    {
-        _NORMAL_FORM_CONFLICT,
-        "recipe_requires_matching_replay_key",
-        "replay_key_requires_one_frame",
-    }
-)
-
-# Sent on the three calls whose apis route reads it: the publish call
-# (`_ensure_published_pair`'s POST to `_PUBLISH_ROUTE`, which
-# `datasets_api.doors.publish` authorizes by it), and a first-party component
+# Sent on the two calls whose apis route reads it, a first-party component
 # create and revise. apis spends one unit of a per-caller daily card allowance
 # on each create and revise, and exempts a principal holding the publish grant,
 # so Studio's conversations, which share the harness's one address, spend
@@ -186,7 +147,7 @@ def _component_id_refusal(component_id: str) -> Refusal | None:
     catches empty ids and strings that would alter the route, so neither call
     ever reaches the platform with an invalid component id.
     """
-    if _COMPONENT_ID_PATTERN.fullmatch(component_id):
+    if COMPONENT_ID_PATTERN.fullmatch(component_id):
         return None
     return Refusal(
         error="request_invalid",
@@ -199,7 +160,7 @@ def _component_id_refusal(component_id: str) -> Refusal | None:
 def _write_token_refusal(write_token: str) -> Refusal | None:
     """A local refusal for a malformed `write_token`, which would otherwise
     reach the wire as a header value."""
-    if _WRITE_TOKEN_PATTERN.fullmatch(write_token):
+    if WRITE_TOKEN_PATTERN.fullmatch(write_token):
         return None
     return Refusal(
         error="request_invalid",
@@ -207,110 +168,6 @@ def _write_token_refusal(write_token: str) -> Refusal | None:
         detail="write_token must be the token this component's create returned.",
         fix=_WRITE_REFUSED_FIX,
         pointer="/write_token",
-    )
-
-
-def _publish_body_refusal(
-    *, body_bytes: int, rows: int, ceiling: int, ceiling_kind: str, what: str
-) -> Refusal:
-    """The refusal for a publish body over one of its two byte ceilings.
-
-    `publish_body_bytes` bounds the gzipped bytes on the wire
-    (`_PUBLISH_BODY_CEILING_BYTES`) and `publish_body_decoded_bytes` bounds the
-    uncompressed JSON (`_PUBLISH_DECODED_BODY_CEILING_BYTES`); `what` names the
-    measured bytes in the message. The figures come from this frame's own body:
-    its bytes a row, in the same unit as `body_bytes`, and the rows of that
-    shape that fit under `ceiling`.
-    """
-    bytes_per_row = body_bytes / max(rows, 1)
-    fitting_rows = int(ceiling / bytes_per_row)
-    return Refusal(
-        error="over_ceiling",
-        retry=RetryMode.CORRECT_AND_RETRY,
-        detail=(
-            f"This frame is too large to publish to the platform: its {rows:,} rows encode to "
-            f"{body_bytes:,} {what} bytes, over the {ceiling:,}-byte limit. "
-            f"At {bytes_per_row:,.0f} bytes a row, about {fitting_rows:,} rows of this shape "
-            "fit. Narrow the frame to fewer rows."
-        ),
-        fix={
-            "ceiling_kind": ceiling_kind,
-            "body_bytes": body_bytes,
-            "ceiling": ceiling,
-        },
-    )
-
-
-async def _gzipped_publish_body(published: PublishBody) -> bytes | Refusal:
-    """The gzipped publish body, or the refusal for a body over either ceiling.
-
-    Compressed once, so every retry resends the same bytes. Off the event loop:
-    compressing a large body takes a fraction of a second and would stall every
-    call this instance serves. Run through the body's row claim, so a cancelled
-    publish leaves the rows held until the compression thread ends.
-    """
-    if len(published.data) > _PUBLISH_DECODED_BODY_CEILING_BYTES:
-        return _publish_body_refusal(
-            body_bytes=len(published.data),
-            rows=published.rows,
-            ceiling=_PUBLISH_DECODED_BODY_CEILING_BYTES,
-            ceiling_kind="publish_body_decoded_bytes",
-            what="uncompressed",
-        )
-    body = await published.hold_through(
-        asyncio.to_thread(gzip.compress, published.data, _PUBLISH_GZIP_LEVEL, mtime=0)
-    )
-    if len(body) > _PUBLISH_BODY_CEILING_BYTES:
-        return _publish_body_refusal(
-            body_bytes=len(body),
-            rows=published.rows,
-            ceiling=_PUBLISH_BODY_CEILING_BYTES,
-            ceiling_kind="publish_body_bytes",
-            what="compressed",
-        )
-    return body
-
-
-# What a publish answers when this process was given no principal to publish as.
-_PUBLISH_NOT_CONFIGURED = Refusal(
-    error="publish_not_configured",
-    retry=RetryMode.DO_NOT_RETRY,
-    detail=(
-        "This deployment has no datasets_first_party_principal "
-        "configured, so it cannot publish this frame to the platform."
-    ),
-)
-
-
-def _version_created(response: httpx2.Response) -> bool:
-    """Whether the publish door's answer says this call recorded the version:
-    its `published.created`. An answer that states neither way reads as recorded."""
-    try:
-        body = response.json()
-    except ValueError:
-        return True
-    published = body.get("published") if isinstance(body, Mapping) else None
-    return not isinstance(published, Mapping) or published.get("created") is not False
-
-
-def _row_budget_refusal(exc: RowBudgetExhausted) -> Refusal:
-    """The refusal for a publish whose frame rows the process's frame row
-    budget (`common.row_budget`) has no room for."""
-    return Refusal(
-        error="service_unavailable",
-        retry=RetryMode.RETRY_AFTER_DELAY,
-        detail=(
-            "This server is already working on as many frame rows as its memory allows at "
-            f"once ({exc.max_rows:,}). This frame has {exc.requested:,} rows and "
-            f"{exc.free:,} are free. Retry after {ROW_BUDGET_RETRY_AFTER_S:.1f}s."
-        ),
-        fix={
-            "service": "presentation-mcp",
-            "rows_requested": exc.requested,
-            "rows_free": exc.free,
-            "rows_in_flight_max": exc.max_rows,
-        },
-        retry_after_s=ROW_BUDGET_RETRY_AFTER_S,
     )
 
 
@@ -574,11 +431,16 @@ def _parse_problem_json(body: bytes) -> dict[str, Any] | None:
     return parsed
 
 
-def _limit_name(problem: Mapping[str, Any]) -> str | None:
-    """The limit a problem names, read from its `limit_name` member, which dfo-apis
-    writes on a `resource_exhausted` refusal. `None` for a body without it."""
-    limit = problem.get("limit_name")
-    return limit if isinstance(limit, str) and limit else None
+def _str_member(problem: Mapping[str, Any], name: str) -> str | None:
+    """The non-empty string member `name` of `problem`, else `None`."""
+    value = problem.get(name)
+    return value if isinstance(value, str) and value else None
+
+
+def _int_member(problem: Mapping[str, Any], name: str) -> int | None:
+    """The integer member `name` of `problem`, else `None`."""
+    value = problem.get(name)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def _cause_code(problem: Mapping[str, Any]) -> str | None:
@@ -673,7 +535,6 @@ class PlatformAssembler:
             if settings.dfo_caller_principal is None
             else settings.dfo_caller_principal.get_secret_value()
         )
-        self._max_frame_rows = settings.max_frame_rows
         self._auth = auth
         self._sleep = sleep
         self._client = httpx2.AsyncClient(
@@ -704,20 +565,6 @@ class PlatformAssembler:
         # call, so this is populated in practice by the time a refusal needs
         # to compose a retry mode.
         self._retry_modes: dict[str, RetryMode] = {}
-        # `(spec_id, content_version)` pairs this process has already
-        # published successfully -- see `_ensure_published_pair`'s own
-        # docstring for why a per-process memo, not a stronger cache, is the
-        # right amount of idempotency here. One `PlatformAssembler` lives
-        # for the whole process (the server lifespan builds exactly one),
-        # so this is a plain instance set, not a holder of its own.
-        self._published: set[tuple[str, str]] = set()
-        # One `asyncio.Lock` per pair ever seen, single-flighting concurrent
-        # first publishes of the same pair onto one network call instead of
-        # each racing its own (`_ensure_published_pair`'s own docstring).
-        # Never pruned, same as `_published` above: both grow with the
-        # number of distinct pairs this process ever publishes, not with
-        # call volume.
-        self._publish_locks: dict[tuple[str, str], asyncio.Lock] = {}
 
     async def __aenter__(self) -> Self:
         return self
@@ -768,14 +615,7 @@ class PlatformAssembler:
             and not _resolves_alone(spec_id)
         ):
             return _frame_ref_incomplete(spec_id)
-        # Publish before create: `create_component` never validates
-        # `intent["frame_ref"]` locally beyond that (see `_presentable`'s own
-        # docstring), so this is the only chance to publish an analysis-mcp
-        # result before the platform's own `ops_unsupported` refusal would
-        # otherwise answer for it.
         presentable = await self._presentable(intent)
-        if isinstance(presentable, Refusal):
-            return presentable
         try:
             response = await self._post_create(presentable, write_token=write_token, caller=caller)
         except PlatformError as exc:
@@ -1014,13 +854,7 @@ class PlatformAssembler:
         refusal = _component_id_refusal(component_id) or _write_token_refusal(write_token)
         if refusal is not None:
             return refusal
-        # Same reasoning as `create_component`'s own publish hook: a patch
-        # naming a new `frame_ref` is never locally validated either, so
-        # publish it before it reaches the platform.
-        presentable = await self._presentable(patch)
-        if isinstance(presentable, Refusal):
-            return presentable
-        patch = presentable
+        patch = await self._presentable(patch)
         path = _COMPONENT_ROUTE.format(component_id=component_id)
         try:
             response = await self.request(
@@ -1074,11 +908,6 @@ class PlatformAssembler:
         platform_spec_id, platform_content_version = await self._platform_pair(
             spec_id, content_version
         )
-        publish_refusal = await self._ensure_published_pair(
-            platform_spec_id, platform_content_version
-        )
-        if publish_refusal is not None:
-            return publish_refusal
         path = _FRAME_ROUTE.format(
             spec_id=platform_spec_id, content_version=platform_content_version
         )
@@ -1270,6 +1099,9 @@ class PlatformAssembler:
             fix=fix,
             pointer=exc.pointer,
             limit_name=exc.limit_name,
+            ceiling=Ceiling(kind=exc.ceiling_kind, cap=exc.cap, count=exc.count)
+            if exc.ceiling_kind
+            else None,
         )
 
     def _occurrence_retry_mode(self, exc: PlatformError) -> RetryMode:
@@ -1296,10 +1128,10 @@ class PlatformAssembler:
         """
         return self._retry_modes.get(code, RetryMode.RETRY_AFTER_DELAY)
 
-    async def _presentable(self, body: Mapping[str, Any]) -> Mapping[str, Any] | Refusal:
+    async def _presentable(self, body: Mapping[str, Any]) -> Mapping[str, Any]:
         """`body` (an intent or a patch) with its `frame_ref` turned into the
-        pair the platform holds and published when it needs publishing --
-        `create_component`/`revise_component`'s own hook. Unlike
+        pair the platform holds -- `create_component`/`revise_component`'s own
+        hook. Unlike
         `get_frame_view`'s own `frame_ref` argument, the one under `body` is
         never locally validated at all (`platform_contract.py`'s own
         docstring: intents and patches stay opaque to this client, `frame_ref`
@@ -1318,11 +1150,6 @@ class PlatformAssembler:
         platform_spec_id, platform_content_version = await self._platform_pair(
             spec_id, content_version
         )
-        publish_refusal = await self._ensure_published_pair(
-            platform_spec_id, platform_content_version
-        )
-        if publish_refusal is not None:
-            return publish_refusal
         if (platform_spec_id, platform_content_version) == (spec_id, content_version):
             return body
         return {
@@ -1344,201 +1171,6 @@ class PlatformAssembler:
         """
         return await dataset_pair(spec_id, content_version, logger=logger)
 
-    async def _ensure_published_pair(self, spec_id: str, content_version: str) -> Refusal | None:
-        """Ensure `{spec_id, content_version}` is published to apis'
-        `datasets_api` surface before the caller's own platform request
-        that needs it, when it needs publishing at all.
-
-        A `spec_`-prefixed pair is left alone: it names a Datasets
-        snapshot, already resolvable through the platform's ordinary
-        mint/pin path, and posting it to the publish door (`ops_`-only on
-        the wire) would just be refused. An `ops_`/`ocv_` pair analysis-mcp's
-        verbs return is one dfo-apis' analysis runner computed and
-        published itself, so apis holds it already and the shared store holds
-        nothing to publish. A pair an earlier in-process analysis-mcp wrote to
-        the shared store is published from there when this process has a
-        principal. Without one, the caller's own platform call proceeds and
-        apis answers for the pair.
-
-        Memoised per process in `self._published`: a repeat call for a pair
-        already published this process's lifetime is a same-request no-op,
-        never a second network call -- the route is idempotent server-side
-        too (a second publish of identical bytes is safe), but a session
-        that both describes and then writes the same ref in one turn is the
-        common case this memo is for, and skipping the call outright there
-        is cheaper than relying on the server's own dedup. Scoped to this
-        process: a second `PlatformAssembler` (this server restarted, or one
-        day horizontally scaled) republishes once, which is exactly as safe.
-        Single-flighted per pair via `self._publish_locks`, so two concurrent
-        first calls for the same pair still publish it only once, rather than
-        each racing to build a body and post it before the other records the
-        memo above.
-
-        Returns a `Refusal` only when publishing was needed and failed; the
-        caller's own platform call proceeds either way otherwise. See
-        `frame_publish.publish_body_for` for what "cannot be published"
-        means before any network call, and this method's own `except
-        PlatformError` branch for what it means after one.
-        """
-        if not spec_id.startswith("ops_"):
-            return None
-        key = (spec_id, content_version)
-        if key in self._published:
-            return None
-
-        if self._publish_principal is None:
-            # Nothing can be published without a principal, and a runner's
-            # pair needs no publishing, since the platform answers for the pair.
-            return None
-
-        # Single-flighted per pair: concurrent first callers for the same
-        # pair await the same lock rather than each building a body and
-        # posting it independently. The route tolerates the redundant POSTs
-        # this would otherwise cause (idempotent server-side), so this is a
-        # load/latency fix, not a correctness one -- see this method's own
-        # docstring.
-        lock = self._publish_locks.setdefault(key, asyncio.Lock())
-        async with lock:
-            if key in self._published:
-                # Someone else already won this pair's publish while this
-                # call waited on the lock above.
-                return None
-            published = await self._publish_pair(spec_id=spec_id, content_version=content_version)
-            return published if isinstance(published, Refusal) else None
-
-    async def publish_frame(
-        self, *, spec_id: str, content_version: str, recipe: Mapping[str, Any]
-    ) -> bool | Refusal | NormalFormConflict:
-        """Publish the derived frame `{spec_id, content_version}` to apis
-        with `recipe`, for a caller that writes no component.
-
-        This is the publish `_ensure_published_pair` runs ahead of a component
-        write, with the caller's recipe in the body in place of one built here.
-        It posts whether or not this process has published the pair before,
-        since an earlier publish may have carried no recipe, and apis
-        answers a repeat with the version it holds. It takes the pair's publish
-        lock, and a success is remembered as `_ensure_published_pair`'s is.
-
-        Returns:
-            `True` when apis recorded the version with this call, and `False`
-            when it already held it, including when it kept another recipe of the
-            same normal form for the pair. A `NormalFormConflict` when it kept a
-            recipe of another normal form, so no card of `recipe` is drawn on the
-            frame. A `Refusal` when nothing
-            was published: no principal is configured, the store holds no frame
-            under the pair, the body cannot be built or is over a ceiling, or
-            apis refused it.
-        """
-        if self._publish_principal is None:
-            return _PUBLISH_NOT_CONFIGURED
-        lock = self._publish_locks.setdefault((spec_id, content_version), asyncio.Lock())
-        async with lock:
-            published = await self._publish_pair(
-                spec_id=spec_id, content_version=content_version, recipe=recipe
-            )
-        if published is None:
-            return Refusal(
-                error="request_invalid",
-                retry=RetryMode.DO_NOT_RETRY,
-                detail=(
-                    "Publishing this frame to the platform failed: no frame is held "
-                    f"for {spec_id!r}/{content_version!r}."
-                ),
-            )
-        return published
-
-    async def _publish_pair(
-        self, *, spec_id: str, content_version: str, recipe: Mapping[str, Any] | None = None
-    ) -> bool | Refusal | NormalFormConflict | None:
-        """Build and post the publish-door body for `(spec_id, content_version)`,
-        called under the pair's publish lock once a principal is known to be
-        configured. `_ensure_published_pair` and `publish_frame` are its callers;
-        see their docstrings for what each makes of the answer.
-
-        The body carries `recipe`, or without one the frame's recipe when one
-        can be built (`frame_publish.publish_body_for`). A 409 that names a
-        recipe conflict (`_RECIPE_CONFLICT_CONSTRAINTS`) means the frame is
-        published and apis kept the recipe it held, so it is logged at
-        warning with the pair and the publish stands.
-
-        Returns:
-            Whether apis recorded the version with this call (`published
-            .created` of its answer, and `False` on a recipe conflict), a
-            `NormalFormConflict` when the recipe it kept has another normal form,
-            `None` when the store holds nothing to publish under the pair, or the
-            `Refusal` of a publish that failed.
-        """
-        created: bool | NormalFormConflict = False
-        async with contextlib.AsyncExitStack() as stack:
-            try:
-                published = await stack.enter_async_context(
-                    publish_body_for(
-                        spec_id=spec_id,
-                        content_version=content_version,
-                        max_frame_rows=self._max_frame_rows,
-                        recipe=recipe,
-                    )
-                )
-            except PublishBodyNotBuildable as exc:
-                if not exc.refuse_locally:
-                    # Nothing (yet) to publish from this process's own view of
-                    # the store -- not a publish failure. `_ensure_published_pair`
-                    # proceeds to its caller's own platform call unmodified and
-                    # lets the platform, the one party that knows whether the ref
-                    # has ever resolved anywhere, answer -- honestly
-                    # `ops_unsupported` if it never has.
-                    return None
-                return Refusal(
-                    error="request_invalid",
-                    retry=RetryMode.DO_NOT_RETRY,
-                    detail=f"Publishing this frame to the platform failed: {exc}",
-                )
-            except RowBudgetExhausted as exc:
-                return _row_budget_refusal(exc)
-
-            body = await _gzipped_publish_body(published)
-            if isinstance(body, Refusal):
-                return body
-
-            # Inside `publish_body_for`'s block, so the frame's row claim stays held
-            # while the encoded body is in memory for the request.
-            try:
-                response = await self.request(
-                    "POST",
-                    _PUBLISH_ROUTE,
-                    route=_PUBLISH_ROUTE,
-                    content=body,
-                    principal=self._publish_principal,
-                    headers={"Content-Type": "application/json", "Content-Encoding": "gzip"},
-                )
-                created = _version_created(response)
-            except PlatformError as exc:
-                if (
-                    exc.code != "publish_conflict"
-                    or exc.constraint_id not in _RECIPE_CONFLICT_CONSTRAINTS
-                ):
-                    # Honest about which call failed: `_refusal` alone would read
-                    # as a refusal of the caller's own request (the create/revise/
-                    # describe call), when what actually failed is the publish this
-                    # method ran ahead of it. Same code and retry mode either way --
-                    # the apis service's publish door and its ordinary presentation surface
-                    # already share one code vocabulary (`request_invalid`,
-                    # `service_unavailable`, ...), just the detail text is reworded.
-                    base = self._refusal(exc)
-                    return replace(
-                        base, detail=f"Publishing this frame to the platform failed: {base.detail}"
-                    )
-                logger.warning(
-                    "published %s/%s, and dfo-apis kept another recipe: %s",
-                    spec_id,
-                    content_version,
-                    exc.constraint_id,
-                )
-                if exc.constraint_id == _NORMAL_FORM_CONFLICT:
-                    created = NormalFormConflict(detail=exc.detail or exc.constraint_id)
-        self._published.add((spec_id, content_version))
-        return created
-
     async def request(
         self,
         method: str,
@@ -1546,9 +1178,7 @@ class PlatformAssembler:
         *,
         route: str,
         json: Any | None = None,
-        content: bytes | None = None,
         params: Mapping[str, Any] | None = None,
-        principal: str | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> httpx2.Response:
         """Issue one apis presentation call, retried within a wall-clock budget.
@@ -1562,15 +1192,11 @@ class PlatformAssembler:
                 from `path` because it lands on the span as `url.template`,
                 which bounds span cardinality.
             json: JSON request body.
-            content: An already-encoded request body, sent as is on every
-                attempt. The publish call sends its body this way.
             params: Query parameters.
-            principal: The `x-dfo-principal` header value, or `None` to send
-                none at all. Set on the publish call only; a component create
-                and revise send theirs through `headers`
-                (`_card_write_headers`). `PRINCIPAL_HEADER`'s comment says why.
-            headers: Further request headers, sent on every attempt.
-                `revise_component` sends `WRITE_TOKEN_HEADER` here.
+            headers: Further request headers, sent on every attempt. A component
+                create and revise send their principal here
+                (`_card_write_headers`), and `revise_component` sends
+                `WRITE_TOKEN_HEADER`.
 
         Returns:
             The 2xx `httpx2.Response`.
@@ -1584,8 +1210,6 @@ class PlatformAssembler:
             request_headers = dict(await self._auth()) if self._auth else {}
         except ApisAuthError as exc:
             raise PlatformTransportError(detail=f"no dfo-apis ID token: {exc}") from exc
-        if principal is not None:
-            request_headers[PRINCIPAL_HEADER] = principal
         request_headers.update(headers or {})
         call_budget_s = max(self._retry_budget_s, self._read_timeout_s)
 
@@ -1613,7 +1237,6 @@ class PlatformAssembler:
                                 method,
                                 path,
                                 json=json,
-                                content=content,
                                 params=params,
                                 headers=request_headers,
                                 timeout=min(self._read_timeout_s, remaining),
@@ -1666,7 +1289,6 @@ class PlatformAssembler:
         path: str,
         *,
         json: Any | None,
-        content: bytes | None,
         params: Mapping[str, Any] | None,
         headers: Mapping[str, str],
         timeout: float,
@@ -1682,7 +1304,6 @@ class PlatformAssembler:
                 method,
                 path,
                 json=json,
-                content=content,
                 params=params,
                 headers=headers,
                 timeout=self._attempt_timeout(timeout),
@@ -1711,6 +1332,7 @@ class PlatformAssembler:
                 code=None,
                 retryable=response.status_code >= 500,
             )
+        over_ceiling = problem.get("code") == "over_ceiling"
         return PlatformError(
             status=response.status_code,
             code=problem.get("code"),
@@ -1723,7 +1345,10 @@ class PlatformAssembler:
             truncated=bool(problem.get("truncated", False)),
             trace_id=problem.get("trace_id"),
             cause_code=_cause_code(problem),
-            limit_name=_limit_name(problem),
+            limit_name=_str_member(problem, "limit_name"),
+            ceiling_kind=_str_member(problem, "ceiling_kind") if over_ceiling else None,
+            cap=_int_member(problem, "cap") if over_ceiling else None,
+            count=_int_member(problem, "count") if over_ceiling else None,
             retry_mode=problem.get("retry_mode")
             if isinstance(problem.get("retry_mode"), str)
             else None,
@@ -1733,8 +1358,7 @@ class PlatformAssembler:
         """Whether `error` is eligible for another attempt.
 
         Every call this client makes is safe to repeat: a read changes nothing,
-        a revise merges the same patch into the same stored intent, a publish
-        is idempotent server-side, and a create carries its own write token, so
+        a revise merges the same patch into the same stored intent, and a create carries its own write token, so
         the platform answers a repeat with the draft the first attempt stored.
         A transport error is therefore always eligible, and so is a received
         5xx that reports `retryable: true` (a platform `timeout` 504 can arrive

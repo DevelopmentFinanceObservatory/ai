@@ -46,7 +46,7 @@ Returns a `ToolResult` with the following items.
 - When the resolve door answers with a `catalogue` or `declined` `kind`, the digest is one statement of search's reading and carries no part blocks: a `catalogue` answer means the question asked what DFO holds (the `sources` tool answers that), a `declined` answer means it is out of scope or asks for a judgement rather than for data. Each names the country the question named, when it named one. The structured content then carries `kind`, an empty `parts`, the `scope` and, for `declined`, the `reason`. A body with no `kind` is a resolution, as every body was before.
 - `_meta["org.one.dfo/search_envelope"]` holding the full JSON response envelope from the upstream resolution door, after its definitions were stored. Calling code reads the envelope there. A host keeps `_meta` out of a model's context. The combined server at `/mcp/` drops the envelope and the structured content before a result reaches an outside client.
 
-A refusal keeps its own structured content, the teaching payload `code`, `retry_mode`, `message` and `fix`, and carries no envelope. A `default_facet_undefined` or `facet_not_available` refusal carries apis' `detail` and its `issues` in `fix`, each with its axis, alternatives, and own `code` and `detail`; `default_facet_undefined` adds `retryable` and, from `get_data`, the `spec_id` and `entities` it was minting. Its `retry_mode` is `retry_after_delay` when apis marks it retryable, `correct_and_retry` when an issue lists alternatives, and `do_not_retry` otherwise.
+A refusal keeps its own structured content, the teaching payload `code`, `retry_mode`, `message` and `fix`, and carries no envelope. `upstream_code`, `retry_after_s` and `capability_version` appear in it only when set. A `default_facet_undefined` or `facet_not_available` refusal carries apis' `detail` and its `issues` in `fix`, each with its axis, alternatives, and own `code` and `detail`; `default_facet_undefined` adds `retryable` and, from `get_data`, the `spec_id` and `entities` it was minting. Its `retry_mode` is `retry_after_delay` when apis marks it retryable, `correct_and_retry` when an issue lists alternatives, and `do_not_retry` otherwise.
 
 ### get_data
 
@@ -94,7 +94,7 @@ The `get_skill` tool loads one skill a `search` result named, by id, or with `pa
 
 #### Parameters
 
-- `skill_id`: String of lower-case letters and digits in hyphen-separated words, at most 64 characters, as named in a search result's skills list.
+- `skill_id`: String of lower-case letters and digits in hyphen-separated words, at most 64 characters, as named in a search result.
 - `path`: Optional. A file's bundle-relative path exactly as listed, such as `references/core-oda.md`, or `SKILL.md`. Left out, the tool loads the skill.
 - `offset`: Where a page of the file at `path` starts, in characters. Defaults to 0. Past 0 without a `path` refuses `request_invalid` at `/path`.
 - `digest`: The file digest a previous page's closing line names. Required when `offset` is past 0.
@@ -105,7 +105,7 @@ Returns a `ToolResult` with the following items.
 
 - Without `path`, text content with the first page of the skill's `SKILL.md` verbatim, front matter included, then its other files with their sizes and the `get_skill` call that reads one. A `SKILL.md` past 32,000 characters stops at a line break, with a closing line naming the `get_skill` call, with `path` `SKILL.md`, that reads the rest.
 - One `resource_link` block per file after `SKILL.md`, at `skill://{skill_id}/{path}`.
-- Structured content holding the skill's SEP-2640 entry: `uri` (`skill://{skill_id}/SKILL.md`), `frontmatter`, and `resources` as the full manifest of `uri`, `digest` and `size`.
+- Structured content holding the skill's SEP-2640 entry: `uri` (`skill://{skill_id}/SKILL.md`), `frontmatter`, and `resources` as the full manifest of `uri`, `digest` and `size`. A skill whose front matter FastMCP cannot parse returns no structured content.
 - With `path`, text content with one page of the file, and no `resource_link` blocks. A page holds at most 32,000 characters from `offset` and ends at the last line break in its second half, or at 32,000 characters when there is none. A page that stops short of the end closes with a line naming the exact next call, with its `offset` and `digest="sha256:…"`. The digest sits in the text because the combined server strips structured content.
 - With `path`, structured content `{uri, path, size, digest, offset, next_offset}`, with `next_offset` null on the last page.
 
@@ -175,7 +175,7 @@ Refusals use the shared envelope. A CSV or xlsx request over 250,000 rows refuse
 
 ### resolve_definition
 
-The `resolve_definition` tool resolves one identity again through the upstream Search API's `dataset_resubmit` door, so the caller reads Search's own answer for it. A caller passing the Spec's `entity_groups` has them posted beside the identity, so Search names a set a role's places were asked for as again. The harness calls it, on the data-mcp at `DATA_MCP_URL`, for each Search result a Studio turn starts from and for a seed's identity over the years a plan retrieves (`windowed_identity`), and takes every label, sentence and population fact the turn uses from the answer. The combined server outside clients reach leaves it out (`harness.combined_mcp.HARNESS_ONLY_TOOLS`).
+The `resolve_definition` tool resolves one identity again through the upstream Search API's `dataset_resubmit` door, so the caller reads Search's own answer for it. A caller passing the Spec's `entity_groups` has them posted beside the identity, so Search names a set a role's places were asked for as again. The harness calls it, on the data-mcp at `DATA_MCP_URL`, for each Search result a Studio turn starts from and for a seed's identity over the years a plan retrieves (`windowed_identity`), and takes every label, sentence and population fact the turn uses from the answer. The combined server outside clients reach does not list it (`harness.combined_mcp.PUBLIC_TOOLS`).
 
 #### Parameters
 
@@ -222,7 +222,7 @@ Returns a JSON document with the following fields.
 - `skill://{skill_id}/_manifest`: JSON `{"skill": id, "files": [{"path", "size", "hash"}]}`, where `hash` is the Skills API's file digest.
 - `skill://{skill_id}/{path*}`: one file of the skill, a URI template listed by `resources/templates/list`.
 
-`resources/list` names the `SKILL.md` and `_manifest` resources of each skill search can name, the ones the Skills API list marks `attached` and not `excluded`. A direct read serves any skill by id. Each read carries the media type the Skills API reports for the file.
+`resources/list` names the `SKILL.md` and `_manifest` resources of each skill `skills/list` names (`data_mcp.skills_client.listed_skills`): one whose front matter marks it for every conversation with `metadata: {dfo-advertised: "true"}` (`data_mcp.skills_client.SkillSummary.advertised`) and which FastMCP can parse. Hosts such as Claude keep every listed skill's name and description in the model's context, so a model learns of any other skill when a `search` result names it. A direct read, or a read through the template, serves any skill by id, advertised or not. Each read carries the media type the Skills API reports for the file.
 
 A failed read raises a resource error written as `<code>: <prose>`, with the codes listed under "Skill refusals". A `resources/list` whose Skills API read fails lists no skills and logs why.
 
@@ -230,12 +230,14 @@ A failed read raises a resource error written as `<code>: <prose>`, with the cod
 
 `data_mcp.skills_extension.SkillsExtension` implements the Skills over MCP extension (SEP-2640, `io.modelcontextprotocol/skills`) with two methods.
 
-- `skills/list`: returns the same skills `resources/list` names, as SEP-2640 entries, from one read of `GET /api/skills`.
-- `skills/get`: takes `{"uri": "skill://{skill_id}/SKILL.md"}` and returns that skill's entry under `skill`. It serves any skill by id.
+- `skills/list`: returns each skill `data_mcp.skills_client.listed_skills` names, an advertised skill whose front matter `listed_skill_entry` accepts, as SEP-2640 entries, from one read of `GET /api/skills`. Each entry's front matter comes from the list entry's `frontmatter_text`, the `SKILL.md` front matter block verbatim. FastMCP's `Client.list_skills` refuses the whole list over one entry it cannot validate, so a skill whose `frontmatter_text` is null, does not parse, fails FastMCP's `SkillFrontmatter` rules, or names a skill other than its id is left out, and warned of once per skill id and reason in the process.
+- `skills/get`: takes `{"uri": "skill://{skill_id}/SKILL.md"}` and returns that skill's entry under `skill`, from one read of `GET /api/skills/{skill_id}`. It serves any skill by id.
 
-Both results carry `resultType: "complete"`, `ttlMs` (the Skills API's `Cache-Control: max-age`, in milliseconds), and `cacheScope: "public"`. The extension's settings are empty. A host reads a listed file with `resources/read` against the `skill://` resources, so the digests it checks are the Skills API's own.
+Each entry's `frontmatter`, on both methods and in the `get_skill` tool's structured content, is the skill's `SKILL.md` front matter parsed as FastMCP's `Client.read_skill` parses it (the whole file on `skills/get` and `get_skill`, the list door's front matter block on `skills/list`), so `version: 1.10` reads the number `1.1` and `dfo-advertised: true` the boolean `true`, where the Skills API serves the strings `"1.10"` and `"true"`. `read_skill` refuses a skill whose entry front matter differs from its own parse of the file. A `SKILL.md` whose front matter block FastMCP cannot parse (a YAML date, a description past 1,024 characters, a `name` other than the id, no block) builds no entry: `skills/get` fails for it with `-32603` and `upstream_error`, and `get_skill` returns its text and file links with no structured content. Each is warned of once per skill id and reason in the process. One leading byte order mark is ignored when the block is cut, as FastMCP decodes `SKILL.md` as `utf-8-sig`.
 
-A malformed URI or an unknown skill fails with `-32602`. Every other failure, an unmounted Skills API or an index still building among them, fails with `-32603`. The message reads `<code>: <prose>`, as a resource error does, so `skill_not_found: No skill has the id 'x'.` answers an unknown skill.
+Both results carry `resultType: "complete"`, `ttlMs` (the `Cache-Control: max-age` of the Skills API door read, in milliseconds), and `cacheScope: "public"`. The extension's settings are empty. A host reads a listed file with `resources/read` against the `skill://` resources, so the digests it checks are the Skills API's own.
+
+On `skills/get` a malformed URI or an unknown skill fails with `-32602`. Every other failure, every `skills/list` failure included, an unmounted Skills API or an index still building among them, fails with `-32603`. The message reads `<code>: <prose>`, as a resource error does, so `skill_not_found: No skill has the id 'x'.` answers an unknown skill.
 
 A mounted server's extensions do not reach the server that mounts it, so the harness registers the extension on the combined server at `/mcp/` (`harness.combined_mcp`). That server wraps each method in its request span, its in-flight cap, and a time limit.
 
@@ -267,7 +269,7 @@ Both backends are wrapped with `CachingDefinitionStore`, which maintains an in-m
 - `DIRECT_CALL_BUDGET`, the default: a 165 s deadline (`Settings.get_data_deadline_s`) and a 125 s mint cap, which outlasts apis' 120 s synchronous mint timeout, so a synchronous mint always answers inside it.
 - `EXTERNAL_CALL_BUDGET`: the harness's combined server (`/mcp/`) sets this for every tool call. Its 42 s deadline ends 3 s before the combined server stops any call at 45 s (`EXTERNAL_CALL_LIMIT_S`, `EXTERNAL_CALL_MARGIN_S`), so `get_data`'s own refusal arrives first. Its 32 s mint cap falls short of apis' 120 s synchronous mint timeout: a mint that runs longer refuses `service_unavailable` and keeps running upstream, and a large mint that apis moves to a background operation refuses `operation_still_processing`, which a repeat call with the same arguments picks up.
 
-`data_mcp.mint_ledger.MintLedger` holds one entry per mint POST sent under a budget whose mint cap falls short of apis' synchronous mint timeout, from the POST until apis answers or the timeout passes, whichever comes first. It refuses a mint while it already holds `external_mint_concurrency` others, and refuses a repeat of a mint it still holds rather than starting the same work twice. `external_mint_concurrency` (default 1) is per process; an outside caller can hold that many mint slots per harness instance.
+`data_mcp.mint_ledger.MintLedger` holds one entry per mint POST under a budget whose mint cap falls short of apis' synchronous mint timeout, from the call's admission until apis answers, or until the timeout passes from the moment the write of the POST's body began, whichever comes first. A POST that failed before that write began reached nothing in apis, so its entry is released at once and the call refuses `mint_not_sent` with a 5 s wait. While it holds `external_mint_concurrency` others, a mint waits up to 5 s for a slot (`get_data_tool._MINT_SLOT_WAIT_S`) while a slot can free in that time, because a held POST is still open or a held mint's window ends, and is refused otherwise. Waiting mints take freed slots in the order they arrived, and a mint registers its POST for other calls to join only once it has a slot, and a call waiting for a slot joins a POST of the same request that opens meanwhile. A repeat of a mint it still holds is refused at once, since a second POST would start the same work twice. `external_mint_concurrency` (default 1, set with `EXTERNAL_MINT_CONCURRENCY`) is per process, so N harness instances hold at most N x `EXTERNAL_MINT_CONCURRENCY` outside mints. Each is one of the four mint slots an apis instance has. At 1, a second mint waits up to 5 s while the held POST is open and is refused once that POST ends unanswered, since no slot can then free in time. The 5 s is one wait per call, which a POST it joined and that was never sent does not restart. At most `external_mint_waiters` calls wait at once (default 4, set with `EXTERNAL_MINT_WAITERS`), counting calls queued for a slot and calls joining an open POST of their own request, and a call behind them is refused at once, since each waiting call holds one of the combined server's 16 in-flight slots.
 
 ## Configuration
 
@@ -288,6 +290,7 @@ Settings load from environment variables using `data_mcp.settings.Settings`.
 | `GET_DATA_DEADLINE_S`                | `165.0`                 | Wall-clock deadline for a `get_data` call under `DIRECT_CALL_BUDGET`          |
 | `OPERATION_POLL_INTERVAL_S`          | `2.0`                   | Fallback wait between operation poll attempts                                 |
 | `EXTERNAL_MINT_CONCURRENCY`          | `1`                     | Mint slots one process holds for outside callers under `EXTERNAL_CALL_BUDGET` |
+| `EXTERNAL_MINT_WAITERS`              | `4`                     | Outside calls one process lets wait on a mint at once, queued or joining      |
 | `DFO_SITE_ORIGIN`                    | `None`                  | Public site origin for artifact and export links; required on Cloud Run       |
 | `DFO_CALLER_PRINCIPAL`               | `None`                  | Secret sent beside an `ip:`, `user:` or `conversation:` caller to dfo-apis    |
 | `PORT`                               | `8080`                  | Port for the streamable HTTP transport                                        |

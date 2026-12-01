@@ -234,6 +234,7 @@ from compiler.surface import (
     UnhashableSchemaError,
     deliver_progress,
     note_spec_use,
+    schema_matches_pin,
     step_budget,
     transient,
 )
@@ -269,6 +270,7 @@ from executor.artifacts import (
     declared_ranked_before_limit,
     declared_shape,
     declared_stat_vars_summed,
+    declared_warnings,
     extract_frame_ref,
     manifest_frame_ref,
     parse_manifest,
@@ -334,7 +336,9 @@ from executor.outcomes import (
     RunOutcome,
     StepRecord,
     outcome_from_json,
+    step_warnings,
     summed_reads,
+    with_step_warnings,
     with_summed_reads,
 )
 
@@ -1136,6 +1140,7 @@ async def _compute(
             results,
             outcome=outcome.model_dump(mode="json"),
             stat_vars_summed=summed_reads(outcome),
+            warnings=step_warnings(outcome),
         ),
     )
     return run, outcome
@@ -1143,14 +1148,17 @@ async def _compute(
 
 def _recorded_outcome(run: RunRecord, *, workflow: Workflow) -> RunOutcome:
     """The outcome `run` holds, with the roots its steps read summed
-    (`RunRecord.stat_vars_summed`), its frames by terminal step in
+    (`RunRecord.stat_vars_summed`) and the warnings they raised
+    (`RunRecord.warnings`), its frames by terminal step in
     `workflow`'s terminal order, the order the run produced them in. A store
     may hand a JSON object back in another key order (Postgres `jsonb` does)."""
 
     def ordered(frames: Mapping[str, FrameRef]) -> dict[str, FrameRef]:
         return {step: frames[step] for step in workflow.terminal_steps if step in frames}
 
-    outcome = with_summed_reads(outcome_from_json(run.outcome), run.stat_vars_summed)
+    outcome = with_step_warnings(
+        with_summed_reads(outcome_from_json(run.outcome), run.stat_vars_summed), run.warnings
+    )
     if isinstance(outcome, Accepted):
         return outcome.model_copy(update={"results": ordered(outcome.results)})
     also_stopped = tuple(
@@ -1202,6 +1210,7 @@ async def _failed(
             reason,
             outcome=outcome.model_dump(mode="json"),
             stat_vars_summed=summed_reads(outcome),
+            warnings=step_warnings(outcome),
         ),
     )
     return outcome
@@ -2094,8 +2103,8 @@ class _Run:
                 step_id=step_id,
             )
         try:
-            input_hash = schema.input_schema_hash
-            output_hash = schema.output_schema_hash
+            same_input = schema_matches_pin(schema.parameters, input_schema_hash)
+            same_output = schema_matches_pin(schema.output_schema, output_schema_hash)
         except UnhashableSchemaError as exc:
             raise self._refused(
                 RefusalKind.SURFACE_CHANGED,
@@ -2103,14 +2112,14 @@ class _Run:
                 f"one the plan was compiled against: {exc}",
                 step_id=step_id,
             ) from exc
-        if input_hash != input_schema_hash:
+        if not same_input:
             raise self._refused(
                 RefusalKind.SURFACE_CHANGED,
                 f"{tool.name!r} takes different arguments than the plan was compiled "
                 "against; the plan needs compiling and approving again",
                 step_id=step_id,
             )
-        if output_hash != output_schema_hash:
+        if not same_output:
             raise self._refused(
                 RefusalKind.SURFACE_CHANGED,
                 f"{tool.name!r} declares a different output schema than the plan was "
@@ -2485,6 +2494,11 @@ class _Run:
                         right_dropped_key_count=self.dropped_key_counts[step.id][1],
                         ranked_before_limit=self.ranked_before_limit[step.id],
                         stat_vars_summed=declared_stat_vars_summed(result.structured_content),
+                        warnings=(
+                            ()
+                            if self._retrieves(step)
+                            else declared_warnings(result.structured_content)
+                        ),
                     )
                     evidence = (
                         await self._check_evidence(step, result)

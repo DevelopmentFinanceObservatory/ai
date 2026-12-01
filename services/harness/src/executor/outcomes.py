@@ -10,7 +10,7 @@ check said.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
@@ -22,6 +22,7 @@ from planner.workflow import ToolId
 from pydantic import Field, JsonValue, TypeAdapter
 
 from executor.classify import (
+    OPERATOR_GATED_CODES,
     Disposition,
     ExecutorCode,
     ToolFailure,
@@ -107,6 +108,26 @@ class SummedRead(StrictModel):
     count: int = Field(ge=1)
 
 
+class AnalysisWarning(StrictModel):
+    """A warning an analysis call's answer raised (`analysis_mcp.result
+    .AnalysisWarning`): its `code`, `severity` and `message`, kept as the call
+    stated them, a code this harness does not name included.
+    `reporters_summed` says a value adds the rows of two or more reporting
+    organisations whose accounts may overlap."""
+
+    code: str
+    severity: str
+    message: str
+
+
+def unique_warnings(warnings: Iterable[AnalysisWarning]) -> tuple[AnalysisWarning, ...]:
+    """`warnings` with each code kept once, at its first place."""
+    kept: dict[str, AnalysisWarning] = {}
+    for warning in warnings:
+        kept.setdefault(warning.code, warning)
+    return tuple(kept.values())
+
+
 class StepRecord(StrictModel):
     """One step that ran: what it called, how many attempts it took, what it produced.
 
@@ -118,9 +139,12 @@ class StepRecord(StrictModel):
     the frame. `dropped_key_count` and `right_dropped_key_count` are how many
     keys of its first and second input the call declared it left out of its
     result (`executor.artifacts.declared_dropped_key_counts`): the numerator
-    keys a keyed `quotient_of` or `share_of` found nothing to divide by, and
-    each side's entities a `join` matched in no period. Both are 0 for every
-    other call, and `right_dropped_key_count` for every call but a `join`.
+    keys a keyed `quotient_of` or `share_of` found nothing to divide by,
+    each side's entities a `join` matched in no period, and each side's
+    members a `compare` or `sum_of` with `on` found no partner or shared
+    period for. Both are 0 for every other call, and
+    `right_dropped_key_count` for every call but a `join` or a paired
+    `compare` or `sum_of`.
     `ranked_before_limit` is how many entries a `rank` call ranked before its
     `limit` cut them (`executor.artifacts.declared_ranked_before_limit`),
     `None` when the call set no limit.
@@ -130,6 +154,10 @@ class StepRecord(StrictModel):
     since a harness that predates it validates the outcome with
     `extra="forbid"`, and the ledger keeps it beside the outcome
     (`summed_reads`, `executor.ledger.RunRecord.stat_vars_summed`).
+    `warnings` are the warnings the call's answer raised
+    (`executor.artifacts.declared_warnings`), each code once, which a stored
+    outcome leaves out for the same reason and the ledger keeps beside it
+    (`step_warnings`, `executor.ledger.RunRecord.warnings`).
 
     `frame_ref` is the pair later steps read the frame by. `manifest_ref` is
     the manifest's own pair for a `get_data` step whose `frame_ref` differs
@@ -150,6 +178,7 @@ class StepRecord(StrictModel):
     right_dropped_key_count: int = Field(default=0, ge=0)
     ranked_before_limit: int | None = Field(default=None, ge=0)
     stat_vars_summed: tuple[SummedRead, ...] = Field(default=(), exclude=True)
+    warnings: tuple[AnalysisWarning, ...] = Field(default=(), exclude=True)
 
     @property
     def presented_ref(self) -> FrameRef:
@@ -349,6 +378,36 @@ def with_summed_reads[Outcome: Accepted | MethodChoiceNeeded | Refused | Redisco
     )
 
 
+def step_warnings(
+    outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded,
+) -> dict[str, tuple[AnalysisWarning, ...]]:
+    """The warnings each finished step of `outcome`'s run raised
+    (`StepRecord.warnings`), by step id, for every step that raised one. A
+    stored outcome leaves them out, so the ledger keeps them beside it
+    (`executor.ledger.RunRecord.warnings`)."""
+    steps = outcome.steps if isinstance(outcome, Accepted) else outcome.completed
+    return {step.step_id: step.warnings for step in steps if step.warnings}
+
+
+def with_step_warnings[Outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded](
+    outcome: Outcome, warnings: Mapping[str, tuple[AnalysisWarning, ...]]
+) -> Outcome:
+    """`outcome` with each finished step's warnings put back from `warnings`
+    (`step_warnings`)."""
+    if not warnings:
+        return outcome
+    name = "steps" if isinstance(outcome, Accepted) else "completed"
+    steps: tuple[StepRecord, ...] = getattr(outcome, name)
+    return outcome.model_copy(
+        update={
+            name: tuple(
+                step.model_copy(update={"warnings": warnings.get(step.step_id, ())})
+                for step in steps
+            )
+        }
+    )
+
+
 def load_outcome(
     state: SessionState,
 ) -> Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded | None:
@@ -444,7 +503,8 @@ def stop_cause(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> Sto
 
     A method choice and a source to discover again are the data's, which a
     plan settles with the user. A stop carrying a tool's refusal is transient
-    when the tool says waiting helps (`classify_refusal`), the harness's when
+    when the tool says waiting helps (`classify_refusal`) or when only an
+    operator's step clears it (`OPERATOR_GATED_CODES`), the harness's when
     the code says the harness wrote the call wrong or a server failed of
     itself (`is_harness_fault`), and the data's otherwise. A transport stop
     is transient when a later attempt can get past it (`Refused.retryable`)
@@ -458,7 +518,7 @@ def stop_cause(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> Sto
         if permanent_transport_stop(outcome):
             return StopCause.HARNESS
         return STOP_CAUSES[outcome.refusal]
-    if classify_refusal(failure) is Disposition.RETRY_LATER:
+    if failure.code in OPERATOR_GATED_CODES or classify_refusal(failure) is Disposition.RETRY_LATER:
         return StopCause.TRANSIENT
     if is_harness_fault(failure):
         return StopCause.HARNESS

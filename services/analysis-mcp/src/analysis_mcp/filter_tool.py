@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from common.rolling import ANCHOR_KEY_PATTERN
+from dfo_analysis_engine.rolling import ANCHOR_KEY_PATTERN
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
@@ -87,8 +87,7 @@ async def filter_verb(
     (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`). A `category_match` tests a column's
     own string cell against a closed set of values. This includes the
     `unit` column itself. A `place_level` reads a place's types, such as
-    a frame's `observationAbout_type` column,
-    by `common.place_type.levels_of`: a frame that names no place holds
+    a frame's `observationAbout_type` column: a frame that names no place holds
     every level of place, and `place_level` on it with `"Country"` keeps
     the countries. A `category_match` on `unit` is an ordinary way
     to narrow a heterogeneous-unit frame down to one unit, since filter

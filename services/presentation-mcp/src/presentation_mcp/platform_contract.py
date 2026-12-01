@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Protocol
 
+from common.refusal import RetryMode
+
 # The tool result `_meta` key under which write_component and
 # describe_component carry the platform's resolved revision to clients. MCP
 # hosts keep `_meta` out of the model's context.
@@ -25,6 +27,12 @@ RESOLVED_PAYLOAD_META_KEY = "org.one.dfo/resolved_payload"
 # describe_component result carries the values its view binds. The renderer
 # page merges them into the view's state (`theme.renderer_html`).
 VIEW_STATE_META_KEY = "org.one.dfo/view_state"
+
+# The tool result `_meta` key under which `/mcp`'s `describe` carries the view shell a
+# component's read returned in `structuredContent`, which `/mcp` drops from a tool
+# that declares no view. The renderer page draws it when a re-read's result has no
+# view of its own (`theme.renderer_html`).
+VIEW_SHELL_META_KEY = "org.one.dfo/view_shell"
 
 # The key under which a describe_frame view or a create's reply names the
 # version its frame_ref asked for and the one built in its place, when the
@@ -40,13 +48,16 @@ class Caller(StrEnum):
     FIRST_PARTY = "first_party"
 
 
-class RetryMode(StrEnum):
-    """How the calling model should react to a `Refusal`."""
+@dataclass(frozen=True, kw_only=True)
+class Ceiling:
+    """The limit an `over_ceiling` refusal crossed: `kind`, the unit the limit counts
+    (`rows`, `publish_body_bytes`, ...), `cap`, the limit in that unit, and `count`,
+    the size that went over it. `cap` and `count` are `None` when the platform states
+    neither."""
 
-    CORRECT_AND_RETRY = "correct_and_retry"
-    REFRESH_THEN_RETRY = "refresh_then_retry"
-    RETRY_AFTER_DELAY = "retry_after_delay"
-    DO_NOT_RETRY = "do_not_retry"
+    kind: str
+    cap: int | None = None
+    count: int | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -73,16 +84,9 @@ class Refusal:
     # The limit a `resource_exhausted` refusal names, such as `MAX_LINE_CHART_SERIES`,
     # so a caller tells one limit from another without reading `detail`.
     limit_name: str | None = None
-
-
-@dataclass(frozen=True, kw_only=True)
-class NormalFormConflict:
-    """A publish apis answered `recipe_requires_matching_normal_form_hash`: it
-    holds the pair under a recipe with another `normal_form_hash` and kept that
-    recipe. The frame is published, and apis draws a card of the sent recipe on
-    it under no render. `detail` is apis' own."""
-
-    detail: str
+    # The ceiling an `over_ceiling` refusal crossed. It is a fact of the call that
+    # went over, which a corrected call cannot set, so it stays out of `fix`.
+    ceiling: Ceiling | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

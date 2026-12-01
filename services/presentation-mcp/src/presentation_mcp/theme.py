@@ -22,7 +22,11 @@ of about 470 bytes that loads `renderer.js` and `renderer.css` from jsDelivr,
 pinned to the installed prefab-ui version, plus the inline hydration script in
 `view_hydration.js`, which repairs each tool result the host sends, merges
 the data it carries in its `_meta` into the view's state, and re-reads a
-component whose result arrived with no view, or draws a notice. A view therefore
+component whose result arrived with no view, or draws a notice. The re-read calls
+the tool that reads a component on the surface the page was read from: this
+mount's `describe_component` (`OWN_REREAD`), or `/mcp`'s `describe`
+(`PUBLIC_REREAD`, `renderer_html(base_url, public=True)`), whose reply carries the
+view's shell in `_meta` under `VIEW_SHELL_META_KEY`. A view therefore
 needs jsDelivr reachable from its iframe. `renderer_csp` declares that origin, from Prefab's own
 `get_renderer_csp(mode="cdn")`, beside the font and theme origins.
 
@@ -58,7 +62,7 @@ from prefab_ui.app import PrefabApp
 from prefab_ui.components import Component
 from prefab_ui.renderer import get_renderer_csp, get_renderer_html
 
-from presentation_mcp.platform_contract import VIEW_STATE_META_KEY
+from presentation_mcp.platform_contract import VIEW_SHELL_META_KEY, VIEW_STATE_META_KEY
 
 _FONT_ORIGINS = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]
 
@@ -363,8 +367,19 @@ def themed_app(view: Component, *, base_url: str, state: dict[str, Any] | None =
 # the script's config object.
 _CONFIG_PLACEHOLDER = "__DFO_CONFIG__"
 
-# How long the view waits for its own describe_component re-read before it
-# draws the notice. The public server's `_CallLimit` (`harness.combined_mcp`)
+# The call the view's page reads a stored component with: the tool, the argument
+# that takes the component id, and the arguments sent beside it and its revision. On
+# this mount it is `describe_component`, asking for no Markdown table; on `/mcp` it is
+# `describe`, which takes the id as `ref` and lists `describe_component` under no
+# name.
+OWN_REREAD: dict[str, Any] = {
+    "tool": "describe_component",
+    "id": "component_id",
+    "extra": {"include_projection": "none"},
+}
+PUBLIC_REREAD: dict[str, Any] = {"tool": "describe", "id": "ref", "extra": {}}
+
+# How long the view waits for its own re-read before it draws the notice. The public server's `_CallLimit` (`harness.public_parent`)
 # stops every call from an outside client at `EXTERNAL_CALL_LIMIT_S`, 45 s
 # (`common.call_limit`), so a reply comes before this or not at all.
 _REREAD_DEADLINE_MS = 60_000
@@ -385,15 +400,17 @@ def _hydration_source() -> str:
 _HYDRATION_SOURCE = _hydration_source()
 
 
-def _hydration_config(base_url: str) -> dict[str, Any]:
-    """The config `view_hydration.js` reads. Its notice shell names the
-    stylesheet under `base_url`."""
+def _hydration_config(base_url: str, *, public: bool = False) -> dict[str, Any]:
+    """The config `view_hydration.js` reads, its re-read the public surface's
+    (`PUBLIC_REREAD`) when `public` is set, else this mount's (`OWN_REREAD`). Its
+    notice shell names the stylesheet under `base_url`."""
     # `app_view` imports this module for `themed_app`.
     from presentation_mcp.app_view import notice_view  # noqa: PLC0415 -- breaks an import cycle
 
     return {
         "viewStateKey": VIEW_STATE_META_KEY,
-        "rereadTool": "describe_component",
+        "viewShellKey": VIEW_SHELL_META_KEY,
+        "reread": PUBLIC_REREAD if public else OWN_REREAD,
         "rereadDeadlineMs": _REREAD_DEADLINE_MS,
         "notice": notice_view(_HYDRATION_NOTICE, base_url=base_url),
     }
@@ -426,20 +443,23 @@ def _with_hydration_script(page: str, script: str) -> str:
 
 
 @functools.cache
-def renderer_html(base_url: str) -> str:
+def renderer_html(base_url: str, *, public: bool = False) -> str:
     """Prefab's CDN renderer page, which loads `renderer.js` and `renderer.css`
     from jsDelivr at the installed prefab-ui version, with the hydration
-    script ahead of Prefab's first script. The script's
-    notice names the theme stylesheet under `base_url`."""
-    script = _hydration_script(_hydration_config(base_url))
+    script ahead of Prefab's first script. The script's notice names the theme
+    stylesheet under `base_url`, and its re-read calls `/mcp`'s `describe` when
+    `public` is set, else this mount's `describe_component`."""
+    script = _hydration_script(_hydration_config(base_url, public=public))
     return _with_hydration_script(get_renderer_html(mode="cdn"), script)
 
 
 def renderer_uri(base_url: str) -> str:
     """The renderer resource's URI, named by a hash of Prefab's version,
-    `renderer_csp(base_url)`, and the page `renderer_html(base_url)` returns,
-    so a host that caches UI resources by URI fetches a changed page or CSP.
+    `renderer_csp(base_url)`, and both pages `renderer_html(base_url)` returns,
+    this mount's and the public one, so a host that caches UI resources by URI
+    fetches a changed page or CSP.
     """
     csp = json.dumps(renderer_csp(base_url), sort_keys=True)
-    content = f"{version('prefab-ui')}\n{csp}\n{renderer_html(base_url)}".encode()
+    pages = f"{renderer_html(base_url)}\n{renderer_html(base_url, public=True)}"
+    content = f"{version('prefab-ui')}\n{csp}\n{pages}".encode()
     return f"ui://presentation-mcp/renderer-{hashlib.sha256(content).hexdigest()[:8]}.html"

@@ -34,10 +34,10 @@ from common.held_note import (
     held_period_facts,
     held_period_notes,
 )
-from common.place_type import FLOW_ROLE_COLUMNS
 from compiler.evidence import read_unit_currency, read_unit_dcid
 from compiler.sources import PROVIDER_ACCOUNT, block_concept_label, stat_var_count, warning_code
 from data_mcp.scope import ChoiceOrigin, ScopeAxis, ScopeEntry, TextOrigin
+from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS
 from executor.classify import RECOVERABLE_SPEC_CODES
 from executor.ledger import RunStatus
 from planner.parties import PARTY_ROLES, column_party_roles, party_role

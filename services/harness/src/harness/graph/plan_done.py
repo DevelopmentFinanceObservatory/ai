@@ -91,8 +91,9 @@ _PLAN_RECORD_CHARS = 2_000
 # Lines of a step summary addressed to a tool caller handling frame references
 # by hand: the frame reference and execution identity a digest ends with, and
 # the note on a mint that ran as a queued operation, by the prefixes their
-# renderers write them with. The orchestrator charts the frames `plan_done`
-# registers under ids and fetches by a step's spec_id.
+# renderers write them with.
+# The orchestrator charts the frames `plan_done` registers under ids and
+# fetches by a step's spec_id.
 _SUMMARY_NOISE = (
     get_data_digest.FRAME_REFERENCE_PREFIX,
     get_data_digest.OPERATION_POLL_PREFIX,

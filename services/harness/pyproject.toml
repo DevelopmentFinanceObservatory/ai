@@ -12,11 +12,14 @@ dependencies = [
     "cloud-sql-python-connector[asyncpg]>=1.15",
     "common",
     "data_mcp",
+    # dfo-apis' analysis engine: the harness imports its `rolling`, `place_type`,
+    # `hashed_fields`, `unit_refs`, `refusal` and `execution_identity`.
+    "dfo-analysis-engine",
     # `compiler.compile` reads the frame grammar's column names, and
     # `compiler.evidence` runs its Arrow kernels over the series-statistics table.
     "dfo-spec-kit-frame-grammar",
     "fastapi>=0.139.1",
-    "fastmcp>=4.1.2,<5",
+    "fastmcp>=4.2.6,<5",
     # The planner's Pydantic AI runner.
     "pydantic-ai-slim[google]==2.66.0",
     # harness.langfuse_export loads observation rows into BigQuery.
@@ -93,5 +96,6 @@ dev = [
 analysis_mcp = { workspace = true }
 common = { workspace = true }
 data_mcp = { workspace = true }
-dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "6d0ab227bf0703637b8df1963cc3410078fb3ab0", subdirectory = "python/frame-grammar" }
+dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "33580b611c9fb5f533667cc6ab7552cb86c3a428", subdirectory = "packages/dfo-analysis-engine" }
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b", subdirectory = "python/frame-grammar" }
 presentation_mcp = { workspace = true }

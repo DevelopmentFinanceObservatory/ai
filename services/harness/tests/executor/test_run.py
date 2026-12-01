@@ -45,6 +45,7 @@ from data_mcp.manifest import strip_manifest
 from data_mcp.series_statistics import SERIES_STATISTICS_ARROW_SCHEMA
 from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.stat_var_list import STAT_VARS_OMITTED_KEY
+from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from executor.classify import BACKOFF_SECONDS, MAX_RETRY_AFTER_SECONDS, retry_delay
 from executor.completion import FramePublished, ResultPublisher
 from executor.ledger import Attempt, InMemoryRunLedger, RunChange, RunRecord
@@ -70,6 +71,8 @@ from executor.run import (
     execute_approved_plan,
     step_budget_s,
 )
+from harness.graph.plan_done import _user_sentence
+from harness.sentences import failure_sentence
 from planner.operations import (
     AggregateOperation,
     GroupBy,
@@ -112,6 +115,7 @@ from .conftest import (
     ok,
     refusal,
     runner_refused,
+    with_raw_schema_pins,
 )
 
 PlanFactory = Callable[..., Plan]
@@ -258,6 +262,55 @@ async def test_a_tool_whose_schema_changed_since_compiling_stops_the_run_before_
     surface = _surface(narrowed, manifest())
 
     outcome = await _run(approved_plan(), surface=surface, sleep=_Sleeps())
+
+    assert isinstance(outcome, Refused)
+    assert outcome.refusal is RefusalKind.SURFACE_CHANGED
+    assert outcome.step_id == "totals"
+    assert surface.calls == []
+
+
+async def test_a_plan_pinning_raw_schema_hashes_runs_against_the_same_schemas(
+    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
+) -> None:
+    plan = approved_plan()
+    legacy = with_raw_schema_pins(plan, real_schemas)
+    assert plan.workflow is not None and legacy.workflow is not None
+    # The served schemas carry prose, so the raw pins differ from the structural ones.
+    assert {s.input_schema_hash for s in legacy.workflow.steps}.isdisjoint(
+        {s.input_schema_hash for s in plan.workflow.steps}
+    )
+    surface = _surface(real_schemas, manifest())
+
+    outcome = await _run(legacy, surface=surface, sleep=_Sleeps())
+
+    assert isinstance(outcome, Accepted), outcome
+    assert [name for name, _ in surface.calls] == ["get_data", "aggregate"]
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        lambda _: {"parameters": {"type": "object"}},
+        lambda _: {"output_schema": {"type": "object", "properties": {"x": {}}}},
+        # A raw pin cannot tell a reworded description from a structural change.
+        lambda schema: {"parameters": {**schema.parameters, "description": "reworded"}},
+    ],
+    ids=["parameters", "output_schema", "parameter_prose"],
+)
+async def test_a_plan_pinning_raw_schema_hashes_refuses_a_changed_schema(
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    update: Callable[[ToolSchema], dict[str, Any]],
+) -> None:
+    legacy = with_raw_schema_pins(approved_plan(), real_schemas)
+    drifted = [
+        schema.model_copy(update=update(schema)) if schema.name == "aggregate" else schema
+        for schema in real_schemas
+    ]
+    surface = _surface(drifted, manifest())
+
+    outcome = await _run(legacy, surface=surface, sleep=_Sleeps())
 
     assert isinstance(outcome, Refused)
     assert outcome.refusal is RefusalKind.SURFACE_CHANGED
@@ -897,6 +950,28 @@ async def test_a_runner_upstream_version_change_on_an_analysis_step_is_posted_on
     assert sleeps.delays == [0.0]
 
 
+async def test_an_unmigrated_recipe_stops_at_its_first_refusal_and_says_why(
+    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
+) -> None:
+    """dfo-apis answers `recipe_not_migrated` as `retry_after_delay` with an hour's
+    Retry-After, which only an operator's step outlasts, so no wait comes first."""
+    refused = await runner_refused(
+        status=503, code="recipe_not_migrated", title="Recipe Not Migrated", retry_after=3600
+    )
+    assert (refused.structured_content or {})["retry_after_s"] == 3600
+    surface = _surface(real_schemas, manifest(), aggregate=[refused])
+    sleeps = _Sleeps()
+
+    outcome = await _run(approved_plan(), surface=surface, sleep=sleeps)
+
+    assert isinstance(outcome, Refused), outcome
+    assert [tool for tool, _ in surface.calls] == ["get_data", "aggregate"]
+    assert sleeps.delays == []
+    assert _user_sentence(failed_step(outcome)) == failure_sentence(
+        "recipe_not_migrated", "retry_after_delay"
+    )
+
+
 async def _definition_not_held() -> ToolCallResult:
     return refusal(
         "definition_not_held",
@@ -1348,23 +1423,43 @@ async def test_a_refusal_the_tool_says_not_to_retry_stops_the_run_at_once(
     assert len(surface.calls) == 2
 
 
+_BREAKDOWN_LABEL = EngineRefusal.breakdown_label_ambiguous(
+    column="stat_var_crsPurpose",
+    value="education",
+    candidates=[
+        {"dcid": "CRSPurposeCode11110", "label": "education"},
+        {"dcid": "CRSPurposeCode11120", "label": "education"},
+    ],
+)
+
+
+@pytest.mark.parametrize(
+    ("code", "fix"),
+    [
+        (
+            "unit_heterogeneous",
+            {"candidates": [{"id": "usd", "label": "US dollars"}, {"id": "eur", "label": "Euro"}]},
+        ),
+        (_BREAKDOWN_LABEL.code.value, dict(_BREAKDOWN_LABEL.fix)),
+    ],
+    ids=["unit", "breakdown-label"],
+)
 async def test_a_refusal_carrying_a_choice_goes_back_to_the_planner_with_the_candidates(
-    approved_plan: PlanFactory, manifest: ManifestFactory, real_schemas: list[ToolSchema]
+    approved_plan: PlanFactory,
+    manifest: ManifestFactory,
+    real_schemas: list[ToolSchema],
+    code: str,
+    fix: dict[str, Any],
 ) -> None:
-    candidates = [{"id": "usd", "label": "US dollars"}, {"id": "eur", "label": "Euro"}]
     surface = _surface(
-        real_schemas,
-        manifest(),
-        aggregate=[
-            refusal("unit_heterogeneous", "correct_and_retry", fix={"candidates": candidates})
-        ],
+        real_schemas, manifest(), aggregate=[refusal(code, "correct_and_retry", fix=fix)]
     )
 
     outcome = await _run(approved_plan(), surface=surface, sleep=_Sleeps())
 
     assert isinstance(outcome, MethodChoiceNeeded)
-    assert (outcome.step_id, outcome.code) == ("totals", "unit_heterogeneous")
-    assert outcome.candidates == candidates
+    assert (outcome.step_id, outcome.code) == ("totals", code)
+    assert outcome.candidates == fix["candidates"]
     assert [step.step_id for step in outcome.completed] == ["debt"]
 
 

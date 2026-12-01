@@ -41,15 +41,15 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Annotated, Any
 
 from common.materialisation import AnchorRecord, FrameRef, get_store
-from common.place_type import (
+from dfo_analysis_engine.place_type import (
     PARTY_ROLES,
     TYPED_ROLES,
     PlaceLevel,
     enrichment_role,
     type_column,
 )
-from common.rolling import canonical_roots
-from common.unit_refs import PERCENT_UNIT
+from dfo_analysis_engine.rolling import canonical_roots
+from dfo_analysis_engine.unit_refs import PERCENT_UNIT
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
@@ -77,6 +77,7 @@ from analysis_mcp.op_spec import (
     ShareOfOpSpec,
     SumOfOpSpec,
     Verb,
+    compare_op_spec,
     with_anchor_key,
 )
 from analysis_mcp.runner_client import find_anchor
@@ -252,8 +253,8 @@ def _on_runner(
     place_level_description: str | None = None,
 ) -> Tool:
     """The registered tool for the signature `signed`. It keeps that function's
-    signature and docstring, with `FOLLOWS_TREE` and `REBUILD_LOST_FRAMES` added, builds its op-spec
-    with `build` from the bound arguments, and computes it on the runner. `refine`
+    signature and docstring, with `FOLLOWS_TREE` and `REBUILD_LOST_FRAMES` added,
+    builds its op-spec with `build` from the bound arguments, and computes it on the runner. `refine`
     rewrites a runner refusal given the call's arguments. `place_level_description`,
     when given, adds `place_level` to the signature with that description."""
     signature = inspect.signature(signed)
@@ -329,23 +330,26 @@ def _aggregate(a: Arguments) -> AggregateOpSpec:
     )
 
 
-def _slice_pair[T: CompareOpSpec | SumOfOpSpec](op_spec: type[T]) -> Callable[[Arguments], T]:
-    def build(a: Arguments) -> T:
-        return op_spec(
-            frame_ref=a["frame_ref"],
-            right_frame_ref=a["right_frame_ref"],
-            left_entity=_or_empty(a["left_entity"], {}),
-            right_entity=_or_empty(a["right_entity"], {}),
-            left_unit=a["left_unit"],
-            right_unit=a["right_unit"],
-        )
+def _slice_pair_fields(a: Arguments) -> dict[str, Any]:
+    """The `_SlicePairOpSpec` fields a `compare` or `sum_of` call's arguments state."""
+    return {
+        "frame_ref": a["frame_ref"],
+        "right_frame_ref": a["right_frame_ref"],
+        "left_entity": _or_empty(a["left_entity"], {}),
+        "right_entity": _or_empty(a["right_entity"], {}),
+        "left_unit": a["left_unit"],
+        "right_unit": a["right_unit"],
+        "on": a["on"],
+    }
 
-    return build
+
+def _sum_of(a: Arguments) -> SumOfOpSpec:
+    return SumOfOpSpec(**_slice_pair_fields(a))
 
 
 def _compare(a: Arguments) -> CompareOpSpec | SumOfOpSpec:
-    """`compare`'s op-spec, or `sum_of`'s under `operation="sum"`."""
-    return _slice_pair(SumOfOpSpec if a["operation"] == "sum" else CompareOpSpec)(a)
+    """`compare`'s op-spec, or `sum_of`'s under `operation="sum"` (`compare_op_spec`)."""
+    return compare_op_spec({**_slice_pair_fields(a), "operation": a["operation"]})
 
 
 def _growth(a: Arguments) -> GrowthOpSpec:
@@ -457,7 +461,7 @@ share_of = _on_runner(
 )
 join = _on_runner(join_tool.join, _join)
 filter_verb = _on_runner(filter_tool.filter_verb, _filter)
-sum_of = _on_runner(sum_of_tool.sum_of, _slice_pair(SumOfOpSpec))
+sum_of = _on_runner(sum_of_tool.sum_of, _sum_of)
 quotient_of = _on_runner(quotient_of_tool.quotient_of, _two_sided(QuotientOfOpSpec))
 
 

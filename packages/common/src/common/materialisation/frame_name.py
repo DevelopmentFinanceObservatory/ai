@@ -16,10 +16,10 @@ from typing import Any
 import rfc8785
 
 from common.materialisation.frame_ref import FrameRef
-from common.materialisation.mint_record import groupby_axes, normal_groupby
+from common.materialisation.mint_record import normal_groupby
 
 # The bare tokens apis expands to a `{column}_{token}` column for every party column a flow
-# table has: the party's kind, class and whole-population mark (`common.place_type`).
+# table has: the party's kind, class and whole-population mark (`dfo_analysis_engine.place_type`).
 KIND_COLUMNS: tuple[str, ...] = ("party_kind", "party_class", "party_whole")
 
 # The mint option that asks apis for a flow frame without the group totals of the
@@ -43,7 +43,6 @@ def frame_ref_for(
     without_party_totals: bool = False,
     enrichment_stamp: str | None = None,
     artifact_digest: str | None = None,
-    keep_by_order: bool = False,
 ) -> FrameRef:
     """The frame reference of the frame a mint names as `{spec_id, content_version}`,
     minted with `options.columns` set to `columns`, `options.groupby` to `groupby` and
@@ -87,10 +86,6 @@ def frame_ref_for(
     frame under its base's version, and a recipe replaying the frame read with the cut
     replays the cut, so the frame is named apart from the one read without it.
 
-    `keep_by_order` names `groupby` with `by` in the order it holds, the pair of a frame
-    registered before this function sorted `by`
-    (`data_mcp.frame_materialisation.named_groupbys`).
-
     Raises:
         ValueError: When `spec_id` and `content_version` do not fit `FrameRef`'s pair
             shape (`pydantic.ValidationError`), or `groupby`'s `by` is no list of axis
@@ -101,9 +96,7 @@ def frame_ref_for(
         return ref
     preimage: dict[str, Any] = {"columns": sorted(columns), "content_version": content_version}
     if groupby is not None:
-        preimage["groupby"] = (
-            {**groupby, "by": groupby_axes(groupby)} if keep_by_order else normal_groupby(groupby)
-        )
+        preimage["groupby"] = normal_groupby(groupby)
     if without_party_totals:
         preimage[WITHOUT_PARTY_TOTALS] = True
     if enrichment_stamp is not None and requests_kinds(columns):

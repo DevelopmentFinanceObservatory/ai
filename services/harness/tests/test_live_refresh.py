@@ -13,22 +13,20 @@ from typing import Any
 
 import httpx2
 import pytest
-from analysis_mcp.execution_identity import ExecutionIdentity
 from common.apis_auth import ApisAuthError, IdTokenProvider
 from common.call_limit import CallDeadline
 from common.live_apis import LiveApisClient
 from common.materialisation import FrameRef, MintRecord
 from common.recipe import replay_key, root_identity
-from common.row_budget import RowBudget, row_budget
 from compiler.surface import ToolSurfaceUnavailableError
 from data_mcp.definition_store import (
-    DefinitionStoreUnavailable,
     InMemoryDefinitionStore,
     StoredDefinition,
 )
 from data_mcp.definition_store import set_store as set_definition_store
 from data_mcp.frame_materialisation import KIND_COLUMNS, frame_ref_for
 from data_mcp.get_data_tool import RootMint
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from harness import server as server_module
@@ -47,7 +45,6 @@ from harness.settings import (
     LIVE_REFRESH_DEADLINE_MAX_S,
     Settings,
 )
-from presentation_mcp.client import PlatformAssembler
 
 from .live_refresh_support import (
     CARD,
@@ -94,7 +91,7 @@ def recipe_of(frame: Pair, *datasets: str) -> dict[str, Any]:
         for spec_id in datasets or (SPEC,)
     ]
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "normal_form_hash": NORMAL_FORM,
         "replay_key": f"rpk_of_{frame[0]}",
         "execution_identity": "engine|grammar|reduction",
@@ -118,7 +115,6 @@ class Replayer:
             Replayed(
                 frame=FrameRef(spec_id=REPLAYED[0], content_version=REPLAYED[1]),
                 recipe={},
-                newly_published=True,
             )
         ]
         self.entered = 0
@@ -163,14 +159,9 @@ def service_over(fake: RecordedApis, replayer: Replayer, **overrides: Any) -> Li
     async def no_tool(**_: Any) -> Any:
         raise AssertionError("the replayer double calls no tool")
 
-    async def no_publish(**_: Any) -> bool:
-        raise AssertionError("the replayer double publishes nothing")
-
     options: dict[str, Any] = {
         "apis": fake.client(),
         "call_tool": no_tool,
-        "publish": no_publish,
-        "row_budget": RowBudget(max_rows=1_000),
         "deadline_s": 30.0,
         "requests_per_s": 100.0,
         "burst": 100,
@@ -405,6 +396,13 @@ def card_whose_recipe_has_no_mint_record(apis: RecordedApis) -> str:
     return CARD
 
 
+def card_whose_unmigrated_recipe_has_no_mint_record(apis: RecordedApis) -> str:
+    """A row dfo-apis' recipe migration has not reached, whose root names no dataset:
+    the migration, and not the root's shape, is what it waits on."""
+    apis.recipes[STORED] |= {"schema_version": 1, "roots": [{"spec_id": SPEC}]}
+    return CARD
+
+
 def card_whose_recipe_has_no_normal_form(apis: RecordedApis) -> str:
     del apis.recipes[STORED]["normal_form_hash"]
     return CARD
@@ -419,6 +417,7 @@ def card_whose_recipe_has_no_normal_form(apis: RecordedApis) -> str:
         (card_without_a_recipe, "recipe_missing"),
         (card_whose_recipe_has_no_mint_record, "recipe_invalid"),
         (card_whose_recipe_has_no_normal_form, "recipe_invalid"),
+        (card_whose_unmigrated_recipe_has_no_mint_record, "recipe_not_migrated"),
     ],
 )
 async def test_a_card_that_cannot_be_replayed_is_refused_before_any_root_is_asked_about(
@@ -451,6 +450,83 @@ async def test_a_card_whose_roots_carry_a_member_this_build_does_not_know_is_che
         response = await refresh(client)
 
     assert (response.status_code, response.json()) == (200, {"status": "current"})
+
+
+@pytest.mark.parametrize(
+    ("version", "frozen", "code"),
+    [
+        (1, False, "recipe_not_migrated"),
+        (None, False, "recipe_not_migrated"),
+        (1, True, "recipe_frozen"),
+        (2, False, None),
+        (2, True, None),
+        (3, False, "recipe_invalid"),
+    ],
+    ids=["unmigrated", "unversioned", "frozen", "canonical", "canonical-marked", "unknown"],
+)
+@pytest.mark.parametrize("held", [False, True], ids=["roots-stand", "replay-held"])
+async def test_a_card_refreshes_only_on_a_recipe_in_the_canonical_form(
+    apis: RecordedApis, version: int | None, frozen: bool, code: str | None, held: bool
+) -> None:
+    """dfo-apis writes `schema_version` 2 on a recipe its write path or its migration
+    sweep made canonical. A row below it, versioned 1 or not at all, may hold a root
+    whose request does not say the party kinds it reads, such as a flow root
+    recorded with `columns: []`, so it refuses `recipe_not_migrated`, which a retry
+    clears once the migration has run, even while its pair stands or apis holds its
+    replay. A version 1 row whose owner accepted it as one the migration cannot
+    settle (the `frozen` member) refuses `recipe_frozen`, which no retry clears.
+    Any other version is no recipe this build reads."""
+    recipe = apis.recipes[STORED]
+    del recipe["schema_version"]
+    if version is not None:
+        recipe["schema_version"] = version
+    if frozen:
+        recipe["frozen"] = "root_not_read"
+    if held:
+        apis.versions[SPEC] = listed((SECOND, None), (FIRST, None))
+        key = replay_key(
+            normal_form_hash=NORMAL_FORM,
+            root_datasets=[{"spec_id": SPEC, "content_version": SECOND}],
+            execution_identities=[RUNNER_IDENTITY],
+        )
+        apis.recipes[REPLAYED] = recipe_of(REPLAYED) | {"replay_key": key}
+    else:
+        apis.heads = {SPEC: FIRST}
+    replayer = Replayer(apis)
+    async with client_of(service_over(apis, replayer)) as client:
+        response = await refresh(client)
+
+    assert replayer.entered == 0
+    if code is not None:
+        assert_refused(response, code)
+        assert apis.calls("/frames/refresh") == []
+    elif held:
+        assert response.json() == {"status": "redrawn", "render": RECORDED_RENDER}
+    else:
+        assert (response.status_code, response.json()) == (200, {"status": "current"})
+
+
+async def test_a_card_with_a_root_marked_shared_keeps_drawing_the_replay_apis_holds(
+    apis: RecordedApis,
+) -> None:
+    """A root dfo-apis' recipe migration marked `rendering_shared` true never replays
+    (`recipe_replay`), and its card keeps drawing the replay apis holds."""
+    (root,) = apis.recipes[STORED]["roots"]
+    root["rendering_shared"] = True
+    apis.versions[SPEC] = listed((SECOND, None), (FIRST, None))
+    key = replay_key(
+        normal_form_hash=NORMAL_FORM,
+        root_datasets=[{"spec_id": SPEC, "content_version": SECOND}],
+        execution_identities=[RUNNER_IDENTITY],
+    )
+    apis.recipes[REPLAYED] = recipe_of(REPLAYED) | {"replay_key": key}
+    replayer = Replayer(apis)
+    async with client_of(service_over(apis, replayer)) as client:
+        response = await refresh(client)
+
+    assert response.json() == {"status": "redrawn", "render": RECORDED_RENDER}
+    assert apis.rendered_on() == [REPLAYED]
+    assert replayer.entered == 0
 
 
 async def test_a_card_whose_roots_are_all_current_stands_and_nothing_else_is_asked(
@@ -495,10 +571,10 @@ async def test_a_rebuilding_root_answers_pending_with_the_longest_wait(apis: Rec
 
 
 async def test_a_frame_already_replayed_from_these_root_versions_is_rendered_without_a_replay(
-    apis: RecordedApis, unavailable_definition: SuspendingDefinitionStore
+    apis: RecordedApis, flow_definition: SuspendingDefinitionStore
 ) -> None:
-    # The root records neither columns nor a stamp, and its version lists no stamp, so
-    # its pair names it whatever its definition says, and the store is not read.
+    # The root records neither columns nor a stamp, so its replay mints it as recorded,
+    # without kinds, and its pair names it.
     apis.versions[SPEC] = listed((SECOND, None), (FIRST, None))
     key = replay_key(
         normal_form_hash=NORMAL_FORM,
@@ -516,7 +592,7 @@ async def test_a_frame_already_replayed_from_these_root_versions_is_rendered_wit
     ]
     assert apis.rendered_on() == [REPLAYED]
     assert replayer.entered == 0
-    assert unavailable_definition.reads == []
+    assert flow_definition.reads == []
 
 
 async def test_without_an_execution_identity_from_dfo_apis_no_replay_is_looked_up(
@@ -628,8 +704,8 @@ def kind_recipe(
     frame: Pair, *, content_version: str, stamp: str | None, keyed: bool = False
 ) -> dict[str, Any]:
     """A recipe of `frame` whose root records the kind columns and `stamp`, the stamp of
-    the kind file its mint read. `keyed` gives it the replay key a replay's publish
-    names it under (`common.recipe.build_recipe`), for a recipe a replay publishes."""
+    the kind file its mint read. `keyed` gives it the replay key the runner stores a
+    replay under (`common.recipe.replay_key`), for a recipe a replay gives."""
     recipe = recipe_of(frame)
     recipe["roots"][0] |= {
         "frame": frame_ref_for(
@@ -662,7 +738,6 @@ def replaying(apis: RecordedApis, recipe: dict[str, Any]) -> Replayer:
         Replayed(
             frame=FrameRef(spec_id=REPLAYED[0], content_version=REPLAYED[1]),
             recipe=recipe,
-            newly_published=True,
         ),
     )
 
@@ -777,8 +852,7 @@ async def test_a_stamped_root_whose_version_lists_no_stamp_is_replayed_once_and_
 
 class SuspendingDefinitionStore(InMemoryDefinitionStore):
     """A definition store whose read suspends, as `GcsDefinitionStore.get` does in
-    `asyncio.to_thread`, so the read's timeout can fire. `reads` lists the
-    `spec_id` of every read."""
+    `asyncio.to_thread`. `reads` lists the `spec_id` of every read."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -792,10 +866,8 @@ class SuspendingDefinitionStore(InMemoryDefinitionStore):
 
 @pytest.fixture
 def flow_definition() -> Iterator[SuspendingDefinitionStore]:
-    """The definition store holding `SPEC` as a flow dataset, so a replay mints its
-    root with party kinds (`data_mcp.frame_materialisation.replayed_mint_options`).
-    Its read suspends, so a refresh that reads it under too small a share of its
-    deadline answers `pending`."""
+    """The definition store holding `SPEC` as a flow dataset. A replay mints a root
+    with its recorded options whatever its definition says, so a refresh reads none."""
     held = SuspendingDefinitionStore()
     identity = {"entities": {"origin": ["country/FRA"]}}
     asyncio.run(
@@ -812,28 +884,11 @@ def flow_definition() -> Iterator[SuspendingDefinitionStore]:
     set_definition_store(None)
 
 
-class UnavailableDefinitionStore(SuspendingDefinitionStore):
-    """A definition store that is down: every read raises."""
-
-    async def get(self, spec_id: str, *, schema_version: int) -> StoredDefinition | None:
-        self.reads.append(spec_id)
-        raise DefinitionStoreUnavailable("the definition store is down")
-
-
-@pytest.fixture
-def unavailable_definition() -> Iterator[SuspendingDefinitionStore]:
-    """The definition store as down, so a refresh that reads a definition is refused."""
-    held = UnavailableDefinitionStore()
-    set_definition_store(held)
-    yield held
-    set_definition_store(None)
-
-
 def replayed_under(stamp: str, *, content_version: str = FIRST) -> dict[str, Any]:
-    """The recipe a replay of `recipe_of(STORED)` publishes when its flow root mints
+    """The recipe a replay of `recipe_of(STORED)` gives when its flow root mints
     `content_version` with party kinds under `stamp`: the root states its recorded
     options and the stamp its mint record holds, and the key names the stamp
-    (`common.recipe.build_recipe`)."""
+    (`common.recipe.replay_key`)."""
     root = MintRecord(
         frame=frame_ref_for(
             spec_id=SPEC,
@@ -857,35 +912,33 @@ def replayed_under(stamp: str, *, content_version: str = FIRST) -> dict[str, Any
     return recipe_of(REPLAYED) | {"replay_key": key, "roots": [root.model_dump(mode="json")]}
 
 
-async def test_a_flow_root_recorded_without_kinds_stands_until_its_dataset_moves(
+async def test_a_flow_root_recorded_without_kinds_is_looked_up_under_its_pair_alone(
     apis: RecordedApis, flow_definition: SuspendingDefinitionStore
 ) -> None:
+    """A replay mints a root with its recorded options, so a flow root recorded with
+    neither columns nor a stamp mints no kinds and is named by its pair alone, though
+    its current version lists a stamp. Its definition is never read."""
     apis.heads[SPEC] = FIRST
     apis.versions[SPEC] = listed((SECOND, "stamp-new"), (FIRST, "stamp-new"))
     apis.enrichment_stamp = "stamp-new"
-    replayed = replayed_under("stamp-new", content_version=SECOND)
+    key = replay_key(
+        normal_form_hash=NORMAL_FORM,
+        root_datasets=[{"spec_id": SPEC, "content_version": SECOND}],
+        execution_identities=[RUNNER_IDENTITY],
+    )
     replayer = Replayer(apis)
     async with client_of(service_over(apis, replayer)) as client:
         standing = await refresh(client)
-        assert flow_definition.reads == []
         apis.heads[SPEC] = SECOND
-        first = await refresh(client)
-        apis.recipes[REPLAYED] = replayed
-        again = await refresh(client)
-        apis.store_card(FrameRef(spec_id=REPLAYED[0], content_version=REPLAYED[1]))
-        on_replayed = await refresh(client)
+        moved = await refresh(client)
 
     assert standing.json() == {"status": "current"}
-    # Read on the two refreshes that replay or look up a replay key, and not once the
-    # card's root records its stamp.
-    assert flow_definition.reads == [SPEC, SPEC]
-    assert [first.json()["status"], again.json()["status"]] == ["redrawn", "redrawn"]
-    assert on_replayed.json() == {"status": "current"}
-    assert replayer.entered == 1
-    assert [request.url.path for request in apis.calls("/recipes/replays/")] == 2 * [
-        f"/api/datasets/recipes/replays/{replayed['replay_key']}"
+    assert moved.json()["status"] == "redrawn"
+    assert [request.url.path for request in apis.calls("/recipes/replays/")] == [
+        f"/api/datasets/recipes/replays/{key}"
     ]
-    assert apis.rendered_on() == [REPLAYED, REPLAYED]
+    assert replayer.entered == 1
+    assert flow_definition.reads == []
 
 
 async def test_a_replay_published_under_another_key_is_logged(
@@ -897,7 +950,6 @@ async def test_a_replay_published_under_another_key_is_logged(
         Replayed(
             frame=FrameRef(spec_id=REPLAYED[0], content_version=REPLAYED[1]),
             recipe=published,
-            newly_published=True,
         ),
     )
     with caplog.at_level(logging.WARNING, logger="harness.live_refresh"):
@@ -926,7 +978,7 @@ async def test_a_replayed_card_is_rendered_on_the_new_frame(apis: RecordedApis) 
     assert replayer.surfaces == ["website"]
 
 
-@pytest.mark.parametrize("reason", ["mint_queued", "deadline", "row_budget", "busy"])
+@pytest.mark.parametrize("reason", ["mint_queued", "deadline", "busy"])
 async def test_a_replay_that_has_not_finished_answers_pending_with_its_wait(
     apis: RecordedApis, reason: Any
 ) -> None:
@@ -967,7 +1019,6 @@ async def test_a_dataset_that_moves_under_a_replay_is_replayed_once_more_then_wa
     done = Replayed(
         frame=FrameRef(spec_id=REPLAYED[0], content_version=REPLAYED[1]),
         recipe={},
-        newly_published=True,
     )
     replayer = Replayer(apis, *[moved] * outcomes, done)
     async with client_of(service_over(apis, replayer)) as client:
@@ -985,7 +1036,7 @@ async def test_root_mints_a_caller_hands_in_stand_for_the_first_replays_alone(
     moved = Refused(code="upstream_version_changed", detail="moved", stage="mint")
     replayer = Replayer(apis, moved, Pending(retry_after_s=1.0, reason="busy"))
     root = FrameRef(spec_id=SPEC, content_version=FIRST)
-    minted = [RootMint(frame=root, dataset=root, options={}, stat_var_count=1)]
+    minted = [RootMint(frame=root, dataset=root)]
 
     await service_over(apis, replayer).replay(
         {}, deadline=CallDeadline.after(30.0), surface="studio", minted=minted
@@ -1198,17 +1249,6 @@ async def test_concurrent_requests_for_one_card_share_one_replay(apis: RecordedA
 # --- the service built from settings --------------------------------------------
 
 
-async def test_the_served_refresh_has_a_row_budget_and_a_publisher_of_its_own() -> None:
-    service = build_live_refresh(settings=SETTINGS)
-    try:
-        assert service.row_budget is not row_budget()
-        assert service.row_budget.max_rows == SETTINGS.live_refresh_rows_in_flight_max
-        assert service.row_budget.max_rows < row_budget().max_rows
-        assert getattr(service.publish, "__self__", None).__class__ is PlatformAssembler
-    finally:
-        await service.aclose()
-
-
 async def test_on_cloud_run_both_dfo_apis_clients_share_one_id_token_provider(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1227,16 +1267,5 @@ async def test_on_cloud_run_both_dfo_apis_clients_share_one_id_token_provider(
         auth = service._apis._auth
         assert isinstance(auth, IdTokenProvider)
         assert auth.audience == "https://dfo-dev-apis-abc123.a.run.app"
-        assembler = getattr(service.publish, "__self__", None)
-        assert isinstance(assembler, PlatformAssembler)
-        assert str(assembler._client.base_url).rstrip("/") == (
-            "https://dfo-dev-apis-abc123.a.run.app"
-        )
-        assert assembler._auth is auth
     finally:
         await service.aclose()
-
-
-def test_a_refresh_row_budget_too_small_for_one_full_frame_fails_at_startup() -> None:
-    with pytest.raises(ValueError, match="LIVE_REFRESH_ROWS_IN_FLIGHT_MAX"):
-        build_live_refresh(settings=Settings(live_refresh_rows_in_flight_max=249_999))

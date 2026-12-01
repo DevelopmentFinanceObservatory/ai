@@ -9,7 +9,7 @@ from typing import Any
 import httpx2
 import pytest
 from common.apis_auth import ApisAuthError
-from data_mcp import skill_read_log
+from data_mcp import skill_read_log, skills_client
 from data_mcp.server import mcp
 from data_mcp.skills_client import PAGE_CHARS
 from fastmcp.client.client import CallToolResult
@@ -77,9 +77,11 @@ async def test_the_structured_result_is_the_sep_2640_skill_entry() -> None:
     result = await _get_skill(serving_skill())
 
     body = skill_body()
+    # The entry's front matter is SKILL.md's own, parsed as YAML, so the Skills API's
+    # `"1.10"` becomes the number `1.1`.
     assert result.structured_content == {
         "uri": "skill://oda-concepts/SKILL.md",
-        "frontmatter": body["frontmatter"],
+        "frontmatter": {**body["frontmatter"], "version": 1.1},
         "resources": [
             {
                 "uri": f"skill://oda-concepts/{entry['path']}",
@@ -91,6 +93,41 @@ async def test_the_structured_result_is_the_sep_2640_skill_entry() -> None:
     }
 
 
+@pytest.mark.parametrize(
+    "content_text",
+    [
+        "# ODA concepts\n\nNo front matter.\n",
+        "---\nname: oda-concepts\ndescription: x\ndate: 2026-11-30\n---\n\n# ODA concepts\n",
+        "---\nname: other\ndescription: x\n---\n\n# ODA concepts\n",
+        "---\nname: oda-concepts\ndescription: " + "x" * 1025 + "\n---\n\n# ODA concepts\n",
+    ],
+    ids=["no-front-matter", "yaml-date", "other-name", "long-description"],
+)
+async def test_a_skill_md_fastmcp_cannot_read_still_returns_its_text_without_structured_content(
+    content_text: str,
+) -> None:
+    result = await _get_skill(serving_skill(content_text=content_text))
+
+    assert not result.is_error
+    assert text_of(result).startswith(content_text.rstrip("\n"))
+    assert result.structured_content is None
+
+
+async def test_an_unreadable_entry_warns_once_naming_the_tool_and_that_the_text_is_served(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    skills_client._warned_unreadable_entries.clear()
+    handler = serving_skill(content_text="# ODA concepts\n\nNo front matter.\n")
+
+    with caplog.at_level(logging.WARNING, logger="data_mcp.skills_client"):
+        await _get_skill(handler)
+        await _get_skill(handler)
+
+    [record] = [r for r in caplog.records if r.name == "data_mcp.skills_client"]
+    assert isinstance(record.args, tuple)
+    assert record.args[:3] == (SKILL_ID, "get_skill", "it serves its text without an entry")
+
+
 async def test_a_skill_with_no_other_files_renders_skill_md_alone() -> None:
     result = await _get_skill(serving_skill(references={}))
 
@@ -100,7 +137,10 @@ async def test_a_skill_with_no_other_files_renders_skill_md_alone() -> None:
 
 async def test_a_long_skill_md_returns_its_first_page_naming_the_next_call() -> None:
     line = "x" * 99 + "\n"
-    content_text = line * (PAGE_CHARS // len(line) + 50)
+    head = "---\nname: oda-concepts\ndescription: x\n"
+    # A YAML comment pads the front matter to whole 100-character lines.
+    comment = "#" + "x" * (-(len(head) + 6) % 100) + "\n"
+    content_text = head + comment + "---\n" + line * (PAGE_CHARS // len(line) + 50)
 
     result = await _get_skill(serving_skill(content_text=content_text, references={}))
 

@@ -39,7 +39,8 @@ import logging
 from enum import StrEnum
 from typing import Annotated, Any, Literal, TypedDict, cast, get_args
 
-from common.place_type import PartyClass
+from common.refusal import RetryMode
+from dfo_analysis_engine.place_type import PartyClass
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -193,13 +194,6 @@ class ErrorCode(StrEnum):
     RATE_LIMITED = "rate_limited"
     CANCELLED = "cancelled"
     CAPABILITY_UNAVAILABLE = "capability_unavailable"
-
-
-class RetryMode(StrEnum):
-    CORRECT_AND_RETRY = "correct_and_retry"
-    REFRESH_THEN_RETRY = "refresh_then_retry"
-    RETRY_AFTER_DELAY = "retry_after_delay"
-    DO_NOT_RETRY = "do_not_retry"
 
 
 class ToolError(_WireModel):
@@ -671,7 +665,7 @@ MAX_SEED_GROUP_LABEL_CHARS = 120
 
 
 # The most classes a whole total's `whole_of` or its side's `side_classes` names: every
-# `common.place_type.PartyClass`.
+# `dfo_analysis_engine.place_type.PartyClass`.
 MAX_SEED_PARTY_CLASSES = len(get_args(PartyClass))
 
 # The most members a set's `members` lists, and residual labels its `left_out` names,

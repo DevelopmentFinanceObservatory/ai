@@ -63,7 +63,8 @@ class FrameIntegrityError(Exception):
     a `do_not_retry` refusal naming the reference -- retrying the identical
     reference reaches the identical wrong object. Distinct from
     `FrameTooLarge`: that names bytes that are exactly what `put` wrote,
-    just over a size-shaped ceiling this store enforces before decoding."""
+    just over a size-shaped ceiling this store enforces before decoding.
+    The identical pair fails again, so it is in `PERMANENT_STORE_ERRORS`."""
 
     def __init__(self, ref: FrameRef, *, reason: str) -> None:
         self.ref = ref
@@ -81,12 +82,17 @@ class FrameTooLarge(Exception):  # noqa: N818 -- named for the refusal it maps t
     simply too large for this store's contract to serve back, so a caller
     sees this as the retryable `frame_too_large` refusal: a narrower
     `frame_ref` can succeed, unlike `FrameIntegrityError`'s `do_not_retry`.
+    The identical pair fails again, so it is in `PERMANENT_STORE_ERRORS`.
     """
 
     def __init__(self, ref: FrameRef, *, reason: str) -> None:
         self.ref = ref
         self.reason = reason
         super().__init__(f"frame too large: {ref.spec_id}, {ref.content_version}: {reason}")
+
+
+# The store errors the identical pair meets on every read, so a caller need not read it again.
+PERMANENT_STORE_ERRORS: tuple[type[Exception], ...] = (FrameIntegrityError, FrameTooLarge)
 
 
 class FrameExpired(Exception):  # noqa: N818 -- named for the refusal it maps to, not a generic "Error"

@@ -17,7 +17,7 @@ keeps no member list (`stat_vars` and `stat_var_truncated` dropped, the one
 StatVar it bound stated as `served_count`), with the revisions recomputed.
 `fixtures/revision_base_fields.json` lists every field of every model a plan
 holds at that commit, less the two dropped, the base revision format. A field
-outside that list carries `common.hashed_fields.HASHED_WHEN_SET`, which keeps it
+outside that list carries `dfo_analysis_engine.hashed_fields.HASHED_WHEN_SET`, which keeps it
 out of the hash while it holds its default.
 """
 
@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from common.hashed_fields import HASHED_WHEN_SET, revision_content
+from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET, revision_content
 from planner.plan import (
     AskBreakdown,
     ComparisonRequirement,

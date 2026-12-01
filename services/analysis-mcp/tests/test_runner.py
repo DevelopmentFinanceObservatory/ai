@@ -9,7 +9,8 @@ import functools
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -38,9 +39,39 @@ from common.materialisation import (
     rendering,
     set_store,
 )
+from common.move_facts import MoveFacts
+from common.next_moves import (
+    MOVES_META_KEY,
+    NEXT_LINE_PREFIX,
+    frame_moves,
+    jev_settings,
+    start_next_line,
+)
 from common.refusal import SERVICE_FAILURE
+from dfo_analysis_engine.calls import CarriedFacts, admit, build_op_spec, call_verb
+from dfo_client_contract.analysis_summary import BOUNDED_MEMBER, bound_summary
+from dfo_frame_grammar import Frame
 from fastmcp.server.http import set_http_request
-from runner_replay import REPLIES_PATH
+from fastmcp.tools import ToolResult
+from mcp.types import TextContent
+from paired_frames import (
+    AID,
+    GDP,
+    ON,
+    PLACE,
+    PROVIDER,
+    RECIPIENT,
+    UK,
+    US,
+    WIDE,
+    donors,
+    frame,
+    recorded_summary,
+)
+from pydantic import ValidationError
+from runner_record.bounded_summaries import CASES as BOUNDED_CASES
+from runner_record.bounded_summaries import _root_ref
+from runner_replay import recorded_replies
 from starlette.requests import Request
 
 _SPEC = "spec_" + "1" * 32
@@ -109,9 +140,46 @@ def _install(
     return runner
 
 
+# The runner's `fix` for a pairing that matched no member, and the fix the tools
+# state for it, whose names are no tool's arguments.
+_UNPAIRED = {
+    "left_keys": [{"donor": "France"}],
+    "right_keys": [{"provider": "Japan"}],
+    "left_key_count": 1,
+    "right_key_count": 1,
+}
+_UNPAIRED_FIX = {
+    "left_members": [{"donor": "France"}],
+    "right_members": [{"provider": "Japan"}],
+    "left_member_count": 1,
+    "right_member_count": 1,
+}
+
+
 def _problem(status: int, code: str, *, fix: object = None, **extra: object) -> httpx2.Response:
     body = {"code": code, "detail": f"{code} detail", "retryable": False, "fix": fix, **extra}
     return httpx2.Response(status, json=body)
+
+
+async def _served(result: ToolResult, *, goal: str | None = None) -> ToolResult:
+    """`result` with the `Next:` line of the moves its `_meta` carries appended to its
+    digest, each move under the verb that names it. The `/mcp` parent offers the same
+    moves as `run_steps` operations (`harness.public_mcp.next_projection`)."""
+    [first, *rest] = result.content
+    assert isinstance(first, TextContent)
+    carried = frame_moves(result.meta)
+    if carried is None:
+        return result
+    pending = await start_next_line(carried.offered(), goal=goal, body=first.text, tool="t")
+    line = await pending.line()
+    if line is None:
+        return result
+    return ToolResult(
+        content=[TextContent(type="text", text=f"{first.text}\n\n{line}"), *rest],
+        structured_content=result.structured_content,
+        meta=result.meta,
+        is_error=result.is_error,
+    )
 
 
 @pytest.fixture
@@ -122,16 +190,17 @@ def store() -> Iterator[InMemoryMaterialisationStore]:
     set_store(None)
 
 
-def _recorded_ready(verb: str | None = None) -> dict[str, Any]:
+def _recorded_ready(verb: str | None = None, *, resolved: bool = False) -> dict[str, Any]:
     """A 200 body dfo-apis' runner gave, for a call of `verb` when given, from the
-    recorded replies."""
-    replies = json.loads(REPLIES_PATH.read_text())
+    recorded replies; with `resolved`, one that resolved a relative period."""
+    replies = recorded_replies()
     return next(
         reply["body"]
         for key, reply in replies.items()
         if reply["status"] == 200
         and key.startswith("/api/datasets/analysis {")
         and verb in (None, reply["body"]["summary"]["verb"])
+        and (reply["body"].get("resolved_periods") or not resolved)
     )
 
 
@@ -259,7 +328,7 @@ async def test_a_rolling_call_sends_its_op_spec_and_its_anchor_records_roots(
             "rendering": {"without_party_totals": False, "columns": ["observationAbout_type"]},
         },
     ]
-    ready = _reading(_recorded_ready("growth"), _FRAME, _OTHER_DATASET)
+    ready = _reading(_recorded_ready("growth", resolved=True), _FRAME, _OTHER_DATASET)
 
     def answer(body: dict[str, Any]) -> httpx2.Response:
         sent = sorted(body.get("anchor_roots", ()), key=lambda root: root["spec_id"])
@@ -611,14 +680,243 @@ async def test_a_ready_answer_replies_with_its_summarys_verb_result_and_digest(
 ) -> None:
     body = _recorded_ready()
     _install(httpx2.Response(200, json=body))
-    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+    result = await _served(await verbs.aggregate(frame_ref=_FRAME, aggregation="sum"))
 
     summary = VerbSummary.parse(body["summary"])
     assert result.is_error is False
     assert result.structured_content == summary.verb_result().model_dump(mode="json")
-    text = result.content[0].text
+    text, _, line = result.content[0].text.rpartition("\n\n")
+    assert line.startswith(NEXT_LINE_PREFIX)
     assert text.endswith(f"execution_identity: {summary.execution_identity.canonical_string()}")
     assert f"spec_id={summary.spec_id}, content_version={summary.content_version}" in text
+
+
+async def test_a_failure_building_the_moves_leaves_the_reply_and_logs_one_warning(
+    store: InMemoryMaterialisationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _install(httpx2.Response(200, json=_recorded_ready()))
+    with_moves = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+
+    def broken(*_: object) -> None:
+        raise ValueError("facts")
+
+    monkeypatch.setattr(tool_pipeline, "output_shape", broken)
+    with caplog.at_level(logging.WARNING, logger=tool_pipeline.logger.name):
+        result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+
+    assert result.is_error is False
+    assert MOVES_META_KEY in (with_moves.meta or {})
+    assert MOVES_META_KEY not in (result.meta or {})
+    assert result.content == with_moves.content
+    assert result.structured_content == with_moves.structured_content
+    assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1
+
+
+async def test_the_runner_clients_reply_carries_the_stated_complete_period(
+    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = _recorded_ready()
+    body = {
+        **body,
+        "summary": {**body["summary"], "move_facts": {"periods": {"complete_through": "2022"}}},
+    }
+    _install(httpx2.Response(200, json=body))
+    seen: list[VerbSummary] = []
+    shaped = tool_pipeline.output_shape
+
+    def recording(summary: VerbSummary) -> Any:
+        seen.append(summary)
+        return shaped(summary)
+
+    monkeypatch.setattr(tool_pipeline, "output_shape", recording)
+    await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+
+    [summary] = seen
+    assert summary.move_facts is not None
+    assert summary.move_facts.periods.complete_through == "2022"
+
+
+# A per-period rank dfo-apis computed, 26 donors in each of 2019 to 2021: a full summary
+# as a runner from before the bound states it.
+_FULL_RANK = json.loads(
+    (Path(__file__).resolve().parent / "fixtures" / "bounded_summaries.json").read_text()
+)["rank_per_period"]
+
+
+def _engine_move_facts(
+    verb: str, frames: Mapping[str, Frame], parameters: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The move facts the pinned engine states over the result of `verb` over `frames`,
+    by slot, with `parameters`: each root additive, not dimensionless and complete
+    through its last period."""
+    refs = {slot: _root_ref(index + 1, frame) for index, (slot, frame) in enumerate(frames.items())}
+    inputs = {
+        slot: admit(
+            frame,
+            content_version=refs[slot]["content_version"],
+            carried=CarriedFacts(
+                additive_across_entities=True,
+                dimensionless=False,
+                complete_through=max(frame.table.column("time_period").to_pylist()),
+            ),
+        )
+        for slot, frame in frames.items()
+    }
+    verb_call = call_verb(build_op_spec({**parameters, **refs, "verb": verb}), inputs)
+    return verb_call.shape.model_dump(mode="json")["move_facts"]
+
+
+def _rank_per_period_facts() -> dict[str, Any]:
+    verb, case = BOUNDED_CASES["rank_per_period"]
+    return _engine_move_facts(verb, *case())
+
+
+def _donor_compare_facts() -> dict[str, Any]:
+    """The facts over the recorded compare of the United States against the United
+    Kingdom, paired by recipient (`paired_frames.donors`)."""
+    return _engine_move_facts(
+        "compare",
+        {"frame_ref": donors()},
+        {
+            "on": {RECIPIENT: RECIPIENT},
+            "left_entity": {PROVIDER: US},
+            "right_entity": {PROVIDER: UK},
+        },
+    )
+
+
+def _wide_compare_facts() -> dict[str, Any]:
+    """The facts over the recorded compare of aid and GDP over 40 members in 12 years
+    (`paired_frames.WIDE`)."""
+    aid, gdp = frame(AID, RECIPIENT, WIDE[0]), frame(GDP, PLACE, WIDE[1])
+    return _engine_move_facts("compare", {"frame_ref": gdp, "right_frame_ref": aid}, {"on": ON})
+
+
+def _rank_call() -> Awaitable[Any]:
+    return verbs.rank(frame_ref=_FRAME, rank_by=["reporter"], per_period=True)
+
+
+def _paired_call() -> Awaitable[Any]:
+    return verbs.compare(frame_ref=_FRAME, right_frame_ref=_DERIVED, on=ON)
+
+
+@pytest.mark.parametrize(
+    ("summary", "facts", "call", "opening", "line"),
+    [
+        (
+            _FULL_RANK,
+            _rank_per_period_facts,
+            _rank_call,
+            "rank: reporter by (raw value), window (no window), per_period=True",
+            (
+                'Next: growth(frame_ref={ref}, window_start="2019", window_end="2021", '
+                'entity_by=["reporter"], change="absolute") · also: compare, filter, write_component'
+            ),
+        ),
+        (
+            bound_summary(_FULL_RANK),
+            _rank_per_period_facts,
+            _rank_call,
+            "rank: reporter by (raw value), window (no window), per_period=True",
+            (
+                'Next: growth(frame_ref={ref}, window_start="2019", window_end="2021", '
+                'entity_by=["reporter"], change="absolute") · also: compare, filter, write_component'
+            ),
+        ),
+        (
+            recorded_summary("compare", members=2),
+            _donor_compare_facts,
+            _paired_call,
+            "compare: 2 paired member(s), 4 (member, period) cell(s)",
+            (
+                'Next: growth(frame_ref={ref}, window_start="2021", window_end="2022", '
+                'entity_by=["financingRecipient"], change="relative") · '
+                "also: aggregate, compare, filter, write_component"
+            ),
+        ),
+        (
+            recorded_summary("compare", members=40),
+            _wide_compare_facts,
+            _paired_call,
+            "compare: 40 paired member(s), 480 (member, period) cell(s)",
+            (
+                'Next: growth(frame_ref={ref}, window_start="2011", window_end="2022", '
+                'entity_by=["financingRecipient"], change="relative") · '
+                "also: aggregate, compare, filter, write_component"
+            ),
+        ),
+    ],
+    ids=["full", "stamped", "paired", "paired-past-the-cap"],
+)
+async def test_each_summary_shape_renders_its_digest_and_ends_in_its_next_line(
+    store: InMemoryMaterialisationStore,
+    summary: dict[str, Any],
+    facts: Callable[[], dict[str, Any]],
+    call: Callable[[], Awaitable[Any]],
+    opening: str,
+    line: str,
+) -> None:
+    """A full summary, the same summary bounded and stamped as dfo-apis states it, and
+    a paired one each reach a digest ending in the `Next:` line of the move facts the
+    pinned engine states over their result. The full and stamped rank render one reply.
+    Its values are rank positions, so the engine refuses the rank and states an absolute
+    growth. A paired result of 4 cells counts its 2 members; one of 480 shows `LIST_CAP`
+    cells and counts none."""
+    _install(
+        httpx2.Response(
+            200, json={**_recorded_ready(), "summary": {**summary, "move_facts": facts()}}
+        )
+    )
+
+    result = await _served(await call())
+
+    assert result.is_error is False
+    text = result.content[0].text
+    body, _, rendered = text.rpartition("\n\n")
+    assert opening in body.split("\n\n")[0]
+    assert body.endswith(
+        f"execution_identity: {VerbSummary.parse(summary).execution_identity.canonical_string()}"
+    )
+    ref = json.dumps(
+        {"spec_id": summary["spec_id"], "content_version": summary["content_version"]},
+        separators=(",", ":"),
+    )
+    assert rendered == line.format(ref=ref)
+
+
+async def test_a_full_and_a_stamped_summary_give_one_reply(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    replies = []
+    for summary in (_FULL_RANK, bound_summary(_FULL_RANK)):
+        _install(httpx2.Response(200, json={**_recorded_ready(), "summary": summary}))
+        replies.append(await _rank_call())
+    full, stamped = replies
+    assert BOUNDED_MEMBER not in _FULL_RANK
+    assert full.content[0].text == stamped.content[0].text
+    assert full.structured_content == stamped.structured_content
+
+
+async def test_the_moves_meta_carries_the_facts_the_summary_states(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """The result's moves carry the move facts the summary states, so a later op in the
+    same process reads them without asking dfo-apis."""
+    facts = _donor_compare_facts()
+    summary = recorded_summary("compare", members=2)
+    _install(
+        httpx2.Response(
+            200, json={**_recorded_ready(), "summary": {**summary, "move_facts": facts}}
+        )
+    )
+
+    result = await _paired_call()
+
+    carried = frame_moves(result.meta)
+    assert carried is not None
+    assert carried.facts == MoveFacts.model_validate(facts)
 
 
 async def test_the_statvars_a_summed_read_added_up_reach_the_result_and_the_digest(
@@ -629,14 +927,111 @@ async def test_the_statvars_a_summed_read_added_up_reach_the_result_and_the_dige
         httpx2.Response(200, json={**_recorded_ready("aggregate"), "stat_vars_summed": summed})
     )
 
-    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+    result = await _served(await verbs.aggregate(frame_ref=_FRAME, aggregation="sum"))
 
     assert result.is_error is False, result.content
     assert result.structured_content is not None
     assert result.structured_content["stat_vars_summed"] == summed
-    head, _, identity = result.content[0].text.rpartition("\n\n")
+    body, _, line = result.content[0].text.rpartition("\n\n")
+    assert line.startswith(NEXT_LINE_PREFIX)
+    head, _, identity = body.rpartition("\n\n")
     assert head.endswith(f"summed: {_SPEC}, {_DATASET_CV} added up over 1,598 StatVars.")
     assert identity.startswith("frame reference:")
+
+
+# A `reporters_summed` warning as dfo-apis' analysis answer states it.
+_REPORTERS_SUMMED = {
+    "code": "reporters_summed",
+    "severity": "warn",
+    "message": "This figure adds up transactions that several reporting organisations report.",
+}
+
+
+@pytest.mark.parametrize(
+    ("verb", "call"),
+    [
+        # The final operation sums.
+        ("aggregate", lambda: verbs.aggregate(frame_ref=_FRAME, aggregation="sum")),
+        # The final operation sums nothing: the input root's or an inner step's sum warned.
+        (
+            "growth",
+            lambda: verbs.growth(frame_ref=_FRAME, window_start="2020", window_end="2021"),
+        ),
+        ("rank", lambda: verbs.rank(frame_ref=_FRAME, rank_by=["donor"])),
+        (
+            "share_of",
+            lambda: verbs.share_of(frame_ref=_FRAME, denominator_frame_ref=_OTHER_FRAME),
+        ),
+        (
+            "quotient_of",
+            lambda: verbs.share_of(
+                frame_ref=_FRAME, denominator_frame_ref=_OTHER_FRAME, operation="quotient"
+            ),
+        ),
+        (
+            "sum_of",
+            lambda: verbs.compare(frame_ref=_FRAME, right_frame_ref=_OTHER_FRAME, operation="sum"),
+        ),
+    ],
+    ids=["aggregate", "growth", "rank", "share_of", "quotient_of", "sum_of"],
+)
+async def test_a_warning_raised_for_the_answer_reaches_the_result_and_the_digests_top(
+    store: InMemoryMaterialisationStore, verb: str, call: Callable[[], Any]
+) -> None:
+    """The answer's `warnings` hold whichever step they were raised in, so every
+    verb's result carries them, and its digest names them after its heading."""
+    _install(httpx2.Response(200, json={**_recorded_ready(verb), "warnings": [_REPORTERS_SUMMED]}))
+
+    result = await call()
+
+    assert result.is_error is False, result.content
+    assert result.structured_content is not None
+    assert [warning["code"] for warning in result.structured_content["warnings"]] == [
+        "reporters_summed"
+    ]
+    sections = result.content[0].text.split("\n\n")
+    assert "reporters_summed" in sections[1]
+    assert sum("reporters_summed" in section for section in sections) == 1
+
+
+async def test_a_warning_code_this_service_does_not_name_is_kept(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    added = {"code": "a_code_the_catalogue_adds", "severity": "info", "message": "Added."}
+    _install(
+        httpx2.Response(
+            200, json={**_recorded_ready("aggregate"), "warnings": [added, _REPORTERS_SUMMED]}
+        )
+    )
+
+    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+
+    assert result.structured_content is not None
+    assert [warning["code"] for warning in result.structured_content["warnings"]] == [
+        "a_code_the_catalogue_adds",
+        "reporters_summed",
+    ]
+    text = result.content[0].text
+    assert "a_code_the_catalogue_adds" in text
+    assert "reporters_summed" in text
+
+
+async def test_an_answer_whose_warnings_do_not_fit_refuses_as_outside_the_contract(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    _install(
+        httpx2.Response(
+            200, json={**_recorded_ready("aggregate"), "warnings": [{"code": "reporters_summed"}]}
+        )
+    )
+
+    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+
+    assert result.structured_content is not None
+    assert (result.structured_content["code"], result.structured_content["upstream_code"]) == (
+        "upstream_error",
+        "response_invalid",
+    )
 
 
 # A CRS purpose code as dfo-apis' `POST /api/graph/nodes` answers it.
@@ -661,14 +1056,14 @@ def _aggregate_by_purpose() -> dict[str, Any]:
     """A recorded aggregate answer grouped by the two `_CELLS`."""
     body = _recorded_ready("aggregate")
     summary = body["summary"]
-    groups = summary["result"]["group_summaries"]
+    groups = summary["bounded"]["group_summaries"]
     keyed = [
         {**group, "group_key": [[_BREAKDOWN, cell]]}
         for group, cell in zip(groups, _CELLS, strict=True)
     ]
     parameters = {**summary["parameters"], "group_by": [_BREAKDOWN]}
-    result = {**summary["result"], "group_summaries": keyed}
-    return {**body, "summary": {**summary, "parameters": parameters, "result": result}}
+    result = {**summary["bounded"], "group_summaries": keyed}
+    return {**body, "summary": {**summary, "parameters": parameters, "bounded": result}}
 
 
 def _rank_excluding_purposes() -> dict[str, Any]:
@@ -683,23 +1078,23 @@ def _rank_excluding_purposes() -> dict[str, Any]:
 def _compare_of_purposes() -> dict[str, Any]:
     """A recorded compare answer of one StatVar across the two `_CELLS`, `agriculture`
     on the left."""
-    replies = json.loads(REPLIES_PATH.read_text())
+    replies = recorded_replies()
     body = next(
         reply["body"]
         for key, reply in replies.items()
         if reply["status"] == 200
         and key.startswith("/api/datasets/analysis {")
         and reply["body"]["summary"]["verb"] == "compare"
-        and reply["body"]["summary"]["result"]["left_entities"].keys() == {"donor"}
-        and reply["body"]["summary"]["result"]["right_entities"].keys() == {"donor"}
+        and reply["body"]["summary"]["bounded"]["left_entities"].keys() == {"donor"}
+        and reply["body"]["summary"]["bounded"]["right_entities"].keys() == {"donor"}
     )
     summary = body["summary"]
     result = {
-        **summary["result"],
+        **summary["bounded"],
         "left_entities": {_BREAKDOWN: _CELLS[1]},
         "right_entities": {_BREAKDOWN: _CELLS[0]},
     }
-    return {**body, "summary": {**summary, "exclusions": [], "result": result}}
+    return {**body, "summary": {**summary, "exclusions": [], "bounded": result}}
 
 
 @pytest.mark.parametrize(
@@ -723,7 +1118,7 @@ def _compare_of_purposes() -> dict[str, Any]:
         pytest.param(
             _compare_of_purposes,
             lambda: verbs.compare(frame_ref=_FRAME, right_frame_ref=_DERIVED),
-            [f", {_PEACE} (CRSPurposeCode15220) minus agriculture"],
+            [f", {_BREAKDOWN}={_PEACE} (CRSPurposeCode15220) minus {_BREAKDOWN}=agriculture"],
             id="compare difference",
         ),
     ],
@@ -784,9 +1179,9 @@ def _count_renders(monkeypatch: pytest.MonkeyPatch) -> list[None]:
     renders: list[None] = []
     render = digest._render_summary_digest
 
-    def counted(summary: VerbSummary, *, heading: str | None) -> str:
+    def counted(summary: VerbSummary, *, heading: str | None, **rest: bool) -> str:
         renders.append(None)
-        return render(summary, heading=heading)
+        return render(summary, heading=heading, **rest)
 
     monkeypatch.setattr(digest, "_render_summary_digest", counted)
     return renders
@@ -870,26 +1265,49 @@ async def test_a_summary_without_a_parameter_its_digest_reads_refuses_naming_it(
     assert f"parameters.{field}" in structured["fix"]["detail"]
 
 
+async def test_a_summary_with_a_malformed_partition_by_refuses_naming_it(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    body = _recorded_ready("rank")
+    summary = body["summary"]
+    parameters = {**summary["parameters"], "partition_by": [["destination"]]}
+    stated = {**summary, "parameters": parameters}
+    _install(httpx2.Response(200, json={**body, "summary": stated}))
+
+    result = await verbs.rank(frame_ref=_FRAME, rank_by=["donor"])
+
+    structured = result.structured_content
+    assert structured is not None
+    assert (structured["code"], structured["upstream_code"]) == (
+        "upstream_error",
+        "response_invalid",
+    )
+    with pytest.raises(ValidationError) as refused:
+        VerbSummary.parse(stated)
+    assert refused.value.errors()[0]["loc"][:2] == ("parameters", "partition_by")
+
+
+# Full summaries of a dfo-apis that stated them whole (`test_bounded_summaries`).
+_FULL_SUMMARIES_PATH = Path(__file__).resolve().parent / "fixtures" / "bounded_summaries.json"
+
+
 @pytest.mark.parametrize(
-    ("verb", "entries", "count", "value"),
-    [
-        ("join", "matched_keys", "matched_key_count", "left_value"),
-        ("filter", "kept_row_summaries", "kept_row_summary_count", "value"),
-    ],
+    ("verb", "entries", "value"),
+    [("join", "matched_keys", "left_value"), ("filter", "kept_row_summaries", "value")],
 )
 def test_a_summary_holds_only_the_entries_its_digest_shows(
-    verb: str, entries: str, count: str, value: str
+    verb: str, entries: str, value: str
 ) -> None:
-    summary = _recorded_ready(verb)["summary"]
+    summary = json.loads(_FULL_SUMMARIES_PATH.read_text())[verb]
     entry = summary["result"][entries][0]
     listed = [{**entry, value: float(index)} for index in range(LIST_CAP * 5)]
 
     parsed = VerbSummary.parse({**summary, "result": {**summary["result"], entries: listed}})
 
     held = getattr(parsed.result, entries)
-    assert getattr(parsed.result, count) == LIST_CAP * 5
+    assert held.count == LIST_CAP * 5
     # The largest values, in the order the runner listed them.
-    assert [getattr(item, value) for item in held] == [
+    assert [getattr(item, value) for item in held.shown] == [
         float(index) for index in range(LIST_CAP * 4, LIST_CAP * 5)
     ]
     assert f"{LIST_CAP * 5} " in render_summary_digest(parsed)
@@ -1033,15 +1451,35 @@ async def test_the_caller_is_named_beside_the_principal(
             {"kind": SERVICE_FAILURE},
         ),
         (
+            _problem(422, "compare_no_key_matched", fix=_UNPAIRED, retry_mode="correct_and_retry"),
+            "compare_no_key_matched",
+            "correct_and_retry",
+            _UNPAIRED_FIX,
+        ),
+        (
             _problem(
                 422,
-                "compare_no_key_matched",
+                "quotient_of_no_key_matched",
                 fix={"on": {"donor": "donor"}},
                 retry_mode="correct_and_retry",
             ),
-            "compare_no_key_matched",
+            "quotient_of_no_key_matched",
             "correct_and_retry",
             {"on": {"donor": "donor"}},
+        ),
+        # A pairing that matched no member is one this service defines, so it is
+        # correctable whether or not the runner states a mode.
+        (
+            _problem(422, "compare_no_key_matched", fix=_UNPAIRED),
+            "compare_no_key_matched",
+            "correct_and_retry",
+            _UNPAIRED_FIX,
+        ),
+        (
+            _problem(422, "sum_of_no_key_matched", fix=_UNPAIRED),
+            "sum_of_no_key_matched",
+            "correct_and_retry",
+            _UNPAIRED_FIX,
         ),
         (
             _problem(422, "a_code_no_registry_holds", fix={"x": 1}, retry_mode="correct_and_retry"),
@@ -1104,7 +1542,10 @@ async def test_the_caller_is_named_beside_the_principal(
         "pending",
         "registry-code",
         "retryable-registry-code",
+        "compare-no-key-matched",
         "code-this-service-defines-no-factory-for",
+        "compare-no-key-matched-no-mode",
+        "sum_of-no-key-matched-no-mode",
         "code-no-registry-holds",
         "code-no-registry-holds-5xx",
         "unheld-retry-mode",
@@ -1131,6 +1572,48 @@ async def test_each_runner_answer_maps_to_its_refusal(
     assert (structured["code"], structured["retry_mode"]) == (code, retry_mode)
     if fix is not None:
         assert structured["fix"] == fix
+
+
+@pytest.mark.parametrize(
+    ("call", "code"),
+    [
+        (
+            lambda: verbs.compare(
+                frame_ref=_FRAME, right_frame_ref=_OTHER_FRAME, on={"donor": "provider"}
+            ),
+            "compare_no_key_matched",
+        ),
+        (
+            lambda: verbs.compare(
+                frame_ref=_FRAME,
+                right_frame_ref=_OTHER_FRAME,
+                operation="sum",
+                on={"donor": "provider"},
+            ),
+            "sum_of_no_key_matched",
+        ),
+        (
+            lambda: verbs.sum_of(
+                frame_ref=_FRAME, right_frame_ref=_OTHER_FRAME, on={"donor": "provider"}
+            ),
+            "sum_of_no_key_matched",
+        ),
+    ],
+    ids=["compare", "compare-sum", "sum_of"],
+)
+async def test_a_pairing_that_matched_no_member_states_on_from_the_left_side(
+    store: InMemoryMaterialisationStore, call: Callable[[], Any], code: str
+) -> None:
+    # The runner's message maps `on` from its `data` side, a difference's right
+    # side; both tools take `on` from the left side's columns.
+    _install(_problem(422, code, fix=_UNPAIRED))
+
+    structured = (await call()).structured_content
+
+    assert structured is not None
+    assert (structured["code"], structured["fix"]) == (code, _UNPAIRED_FIX)
+    message = structured["message"]
+    assert message.index("left-side column") < message.index("right-side column")
 
 
 @pytest.mark.parametrize("code", ["snapshot_not_found", "recipe_not_found", "artifact_expired"])
@@ -1185,7 +1668,7 @@ async def test_a_derived_input_with_no_recipe_refuses_by_whether_it_follows_the_
 async def test_an_input_whose_manifest_cannot_be_read_is_not_named_as_computed_again(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    ready = _recorded_ready("growth")
+    ready = _recorded_ready("growth", resolved=True)
     assert ready["resolved_periods"]
 
     def answer(body: dict[str, Any]) -> httpx2.Response:
@@ -1780,7 +2263,7 @@ async def test_a_lost_frame_whose_record_read_fails_refuses_retryably() -> None:
 async def test_an_input_whose_year_cannot_be_read_is_named_as_unconfirmed(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    ready = _recorded_ready("growth")
+    ready = _recorded_ready("growth", resolved=True)
     assert ready["resolved_periods"]
 
     def answer(body: dict[str, Any]) -> httpx2.Response:
@@ -1801,7 +2284,7 @@ async def test_a_rebuilt_input_the_tree_recomputed_is_named_by_its_replayed_pair
     store: InMemoryMaterialisationStore,
 ) -> None:
     lost_root = {"spec_id": _SPEC, "content_version": _DATASET_CV}
-    ready = _recorded_ready("growth")
+    ready = _recorded_ready("growth", resolved=True)
     assert ready["resolved_periods"]
     replayed_manifest = {
         "anchor": {"period": "1999"},
@@ -2031,10 +2514,9 @@ async def test_a_derived_input_whose_replay_cannot_run_yet_refuses_with_its_dela
     ("replays", "code", "retry_mode"),
     [
         (
-            [
-                _problem(503, "upstream_version_changed", retryable=True),
-                httpx2.Response(200, json=_ready_as(_REPLAYED)),
-            ],
+            # None is the recorded answer `_ready_as(_REPLAYED)`, read when the test
+            # runs: a recording run collects this module before any reply is held.
+            [_problem(503, "upstream_version_changed", retryable=True), None],
             None,
             None,
         ),
@@ -2048,14 +2530,15 @@ async def test_a_derived_input_whose_replay_cannot_run_yet_refuses_with_its_dela
 )
 async def test_a_replay_the_upstream_refreshed_under_is_run_once_more(
     store: InMemoryMaterialisationStore,
-    replays: list[httpx2.Response],
+    replays: list[httpx2.Response | None],
     code: str | None,
     retry_mode: str | None,
 ) -> None:
     """A replay reads its roots at their newest versions, so a second replay reads
     the refreshed data; one that refuses again answers with the runner's refusal."""
     lost_root = {"spec_id": _SPEC, "content_version": _DATASET_CV}
-    answers = iter(replays)
+    ready = httpx2.Response(200, json=_ready_as(_REPLAYED))
+    answers = iter(ready if reply is None else reply for reply in replays)
 
     def answer(body: dict[str, Any]) -> httpx2.Response:
         if body["latest"]:
@@ -2081,10 +2564,8 @@ async def test_a_replay_the_upstream_refreshed_under_is_run_once_more(
     [
         (
             True,
-            [
-                _problem(503, "upstream_version_changed", retryable=True),
-                httpx2.Response(200, json=_recorded_ready("aggregate")),
-            ],
+            # None is the recorded aggregate answer, read when the test runs.
+            [_problem(503, "upstream_version_changed", retryable=True), None],
             2,
             None,
         ),
@@ -2107,14 +2588,15 @@ async def test_a_replay_the_upstream_refreshed_under_is_run_once_more(
 async def test_a_public_call_the_upstream_refreshed_under_is_sent_once_more(
     store: InMemoryMaterialisationStore,
     public: bool,
-    answers: list[httpx2.Response],
+    answers: list[httpx2.Response | None],
     posts: int,
     code: str | None,
 ) -> None:
     """A bare Spec read while its source refreshed reads the refreshed version when sent
     again at once, so a public call sends it once more and answers a second refusal as
     the runner wrote it."""
-    replies = iter(answers)
+    ready = httpx2.Response(200, json=_recorded_ready("aggregate"))
+    replies = iter(ready if reply is None else reply for reply in answers)
 
     def answer(body: dict[str, Any]) -> httpx2.Response:
         # The answer's manifest, read to record the Spec read, is not held.
@@ -2838,3 +3320,11 @@ async def test_resolve_anchor_asks_the_anchor_route_and_stores_the_record(
     record = await store.get_anchor_record(structured["anchor_key"])
     assert record is not None
     assert record.period == "2022"
+
+
+def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / ".env").write_text("DFO_JEV_API_KEY=live-key\n")
+    monkeypatch.chdir(tmp_path)
+    jev_settings.cache_clear()
+
+    assert jev_settings().dfo_jev_api_key is None

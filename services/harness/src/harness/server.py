@@ -45,7 +45,7 @@ from starlette.websockets import WebSocketClose
 
 from harness import __version__
 from harness.agents import build_tool_surface
-from harness.combined_mcp import build_combined_mcp, children_start_once, combined_http_app
+from harness.combined_mcp import build_combined_mcp
 from harness.db.adk_archive import PREFIX, archive_state, ledger_resolves, live_adk_tables
 from harness.db.cutover_gates import LAPSED_LEDGER_LEASES
 from harness.db.engine import DatabaseHandle, build_database
@@ -60,6 +60,7 @@ from harness.mcp_client import McpExecutor, McpResolver
 from harness.orchestrator_tools import build_orchestrator_tools
 from harness.planner_adapter import content_on_spans
 from harness.provenance import ProvenanceStore
+from harness.public_parent import children_start_once, public_http_app
 from harness.run_ledger import StudioRunLedger
 from harness.settings import (
     ANALYSIS_MCP_MOUNT_PATH,
@@ -526,8 +527,8 @@ def create_app(
     A fourth mount at `COMBINED_MCP_MOUNT_PATH` serves the combined server
     (`harness.combined_mcp`) to outside MCP clients: one FastMCP parent over
     the same three objects. The harness's own clients keep calling the
-    per-server mounts, which answer only loopback clients beyond their
-    public paths (`_loopback_only`).
+    per-server mounts, which answer only loopback clients beyond their public
+    paths (`_loopback_only`).
 
     Each mounted FastMCP app owns a `StreamableHTTPSessionManager` that only
     starts inside that app's own lifespan. `combine_lifespans` runs the
@@ -572,7 +573,7 @@ def create_app(
     data_mcp_app = data_mcp.http_app(transport="streamable-http")
     analysis_mcp_app = analysis_mcp.http_app(transport="streamable-http")
     presentation_mcp_app = presentation_mcp.http_app(transport="streamable-http")
-    combined_mcp_app = combined_http_app(combined_mcp)
+    combined_mcp_app = public_http_app(combined_mcp)
 
     app = FastAPI(
         title=SERVICE_NAME,
@@ -649,7 +650,6 @@ def create_app(
         provenance=provenance,
         card_lineages=store,
         card_replay=live_refresh.replay,
-        dataset_versions=live_refresh.dataset_versions,
     )
     # Each card's retrievals, sent before approval through the executor's
     # own `get_data` clients, as many at once as a run's steps.

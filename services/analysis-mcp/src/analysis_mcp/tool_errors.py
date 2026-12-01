@@ -1,6 +1,6 @@
 """Tool-facing refusal grammar, following `data_mcp.tool_errors`'s shape: a
-`StrEnum` code, a `StrEnum` retry mode, a frozen kw-only `ToolRefusal` with
-one classmethod factory per code, and `to_tool_result` to render one.
+`StrEnum` code, the shared `common.refusal.RetryMode`, a frozen kw-only `ToolRefusal`
+with one classmethod factory per code, and `to_tool_result` to render one.
 
 The verbs and `resolve_anchor` compute in dfo-apis' analysis runner
 (`runner_client`), which refuses with the engine's own codes, retry modes and
@@ -66,6 +66,13 @@ already) or `operation_stat_var` (rows with no unit under a `sum_of`
 result's own stat_var, which nothing names). A quotient whose keys pair but
 share no period reuses `comparison_periods_disjoint` under the labels
 `numerator` and `denominator`.
+
+`compare_no_key_matched` and `sum_of_no_key_matched` are the same refusal
+for a `compare` or `sum_of` with `on`: no member of one side has a partner
+on the other. `fix` samples each side's members under its own column names
+(`left_members`, `right_members`) and counts them, and the message states
+`on` from the left side to the right, as both tools take it. A pairing whose
+members match but share no period refuses `comparison_periods_disjoint`.
 
 `composed_unit_sum_unsupported` fires when a verb is asked to add values in
 a composed unit, the unit a `quotient_of` result carries: `aggregate` and
@@ -152,7 +159,7 @@ name.
 `place_levels_mixed` fires when `rank`, an `aggregate` whose `group_by`
 leaves a place column out, or either side of a `share_of` reads a frame
 carrying that column's `{role}_type` enrichment whose several places
-share no level of `common.place_type.PLACE_LEVELS`. The frame names no place, so it holds
+share no level of `dfo_analysis_engine.place_type.PLACE_LEVELS`. The frame names no place, so it holds
 the world, regions, World Bank groups, countries and their subdivisions
 side by side. A type outside `PLACE_LEVELS`, such as `Place`,
 `ProvisionalNode` or `UNGeoRegion`, names no level, so places sharing only
@@ -220,7 +227,9 @@ from typing import Any, Self
 
 from common.echoed_text import truncate_value
 from common.materialisation import FrameRef
-from common.place_type import (
+from common.refusal import SERVICE_FAILURE, RetryMode, internal_error_message
+from common.refusal_result import refusal_result
+from dfo_analysis_engine.place_type import (
     PARTY_ROLES,
     PLACE_LEVELS,
     WHOLE_CELL,
@@ -231,19 +240,7 @@ from common.place_type import (
     levels_of,
     whole_column,
 )
-from common.refusal import SERVICE_FAILURE, internal_error_message, refusal_meta, refusal_text
 from fastmcp.tools import ToolResult
-
-
-class RetryMode(StrEnum):
-    """How a caller should react to a `ToolRefusal`, distinct from the code that caused it."""
-
-    CORRECT_AND_RETRY = "correct_and_retry"
-    RETRY_AFTER_DELAY = "retry_after_delay"
-    DO_NOT_RETRY = "do_not_retry"
-    # The data the call read changed upstream: find it again, then retry. Only a
-    # runner refusal takes it (`runner_client._FIXED_MODES`).
-    REFRESH_THEN_RETRY = "refresh_then_retry"
 
 
 class ToolErrorCode(StrEnum):
@@ -276,6 +273,8 @@ class ToolErrorCode(StrEnum):
     SHARE_OF_KEY_UNMATCHED = "share_of_key_unmatched"
     QUOTIENT_OF_ZERO_DENOMINATOR = "quotient_of_zero_denominator"
     QUOTIENT_OF_NO_KEY_MATCHED = "quotient_of_no_key_matched"
+    COMPARE_NO_KEY_MATCHED = "compare_no_key_matched"
+    SUM_OF_NO_KEY_MATCHED = "sum_of_no_key_matched"
     QUOTIENT_OF_SIDE_UNIT_UNSUPPORTED = "quotient_of_side_unit_unsupported"
     COMPOSED_UNIT_SUM_UNSUPPORTED = "composed_unit_sum_unsupported"
     JOIN_OUTPUT_COLLISION = "join_output_collision"
@@ -311,6 +310,9 @@ class ToolErrorCode(StrEnum):
 # once the wait it names has passed.
 # Every other code names something a caller can change (a different
 # frame_ref, a supported aggregation, a narrower group_by, a unit pin).
+# `RetryMode.REFRESH_THEN_RETRY` (the data the call read changed upstream: find
+# it again, then retry) is absent from this table. Only a runner refusal takes
+# it (`runner_client._FIXED_MODES`).
 _RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.OP_SPEC_INVALID: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.STAT_VAR_UNRESOLVED: RetryMode.CORRECT_AND_RETRY,
@@ -339,6 +341,8 @@ _RETRY_MODE_BY_CODE: dict[ToolErrorCode, RetryMode] = {
     ToolErrorCode.SHARE_OF_KEY_UNMATCHED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.QUOTIENT_OF_ZERO_DENOMINATOR: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.QUOTIENT_OF_NO_KEY_MATCHED: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.COMPARE_NO_KEY_MATCHED: RetryMode.CORRECT_AND_RETRY,
+    ToolErrorCode.SUM_OF_NO_KEY_MATCHED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.QUOTIENT_OF_SIDE_UNIT_UNSUPPORTED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.COMPOSED_UNIT_SUM_UNSUPPORTED: RetryMode.CORRECT_AND_RETRY,
     ToolErrorCode.JOIN_OUTPUT_COLLISION: RetryMode.CORRECT_AND_RETRY,
@@ -376,6 +380,9 @@ _NOT_REBUILT = (
     "(spec_...) to register it again and pass the frame_ref it returns; for an ops_ result, "
     "repeat the verb calls that made it."
 )
+
+# How many of each side's members a no-key-matched refusal names.
+_PAIRED_KEY_SAMPLE = 5
 
 # The level a `place_levels_mixed` fix names first when the places sit at it.
 _COUNTRY_LEVEL = "Country"
@@ -606,6 +613,39 @@ class ToolRefusal:
                 "operation": "quotient",
                 "numerator": numerator_unit,
                 "denominator": denominator_unit,
+            },
+        )
+
+    @classmethod
+    def paired_no_key_matched(cls, *, code: ToolErrorCode, fix: Mapping[str, Any]) -> Self:
+        """The runner's `compare_no_key_matched` or `sum_of_no_key_matched` (`code`),
+        written from its `fix` in the terms of the `compare` and `sum_of` tools: both
+        take `on` from the left side's columns to the right side's, while the
+        runner's message names its `data` side, which is a difference's right side.
+        The runner's `fix` holds `left_keys` and `right_keys`, a sample of each
+        side's members under its own column names, and `left_key_count` and
+        `right_key_count`, how many each side holds. This `fix` names them
+        `left_members`, `right_members`, `left_member_count` and
+        `right_member_count`, since `right_keys` is an argument of `join`."""
+        left = list(fix.get("left_keys") or ())[:_PAIRED_KEY_SAMPLE]
+        right = list(fix.get("right_keys") or ())[:_PAIRED_KEY_SAMPLE]
+        left_count = fix.get("left_key_count", len(left))
+        right_count = fix.get("right_key_count", len(right))
+        return cls(
+            code=code,
+            message=(
+                f"None of the left side's {left_count} member(s) pairs with any of the "
+                f"right side's {right_count}. Left members include {json.dumps(left)}; "
+                f"right members include {json.dumps(right)}. on maps each left-side "
+                "column (frame_ref) to the right-side column (right_frame_ref) holding "
+                'the same entities, {"<left column>": "<right column>"}. Retry with that '
+                "mapping, or with frames (or entity bindings) that hold the same entities."
+            ),
+            fix={
+                "left_members": left,
+                "right_members": right,
+                "left_member_count": left_count,
+                "right_member_count": right_count,
             },
         )
 
@@ -929,28 +969,16 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
     `structured_content` also carries `upstream_code` when set, and `meta` is
     `common.refusal.refusal_meta` of `code` and `upstream_code`.
     """
-    return ToolResult(
-        content=refusal_text(
-            message=refusal.message,
-            code=str(refusal.code),
-            retry_mode=refusal.retry_mode.value,
-            fix=refusal.fix,
-            retry_after_s=refusal.retry_after_s,
-            preamble=preamble,
-        ),
-        structured_content={
-            "code": str(refusal.code),
-            "retry_mode": refusal.retry_mode.value,
-            # `refusal.message` itself, not just `content`: a caller that
-            # reads `structured_content` alone (`executor.classify.
-            # parse_tool_failure`, reading the raw MCP payload rather than
-            # this module's own `content` text) needs the same prose a
-            # human reader of `content` gets, preamble aside.
-            "message": refusal.message,
-            "fix": refusal.fix,
-        }
-        | ({} if refusal.retry_after_s is None else {"retry_after_s": refusal.retry_after_s})
-        | ({} if refusal.upstream_code is None else {"upstream_code": refusal.upstream_code}),
-        meta=refusal_meta(code=str(refusal.code), upstream_code=refusal.upstream_code),
-        is_error=True,
+    return refusal_result(
+        code=str(refusal.code),
+        retry_mode=refusal.retry_mode,
+        # `structured_content` carries `refusal.message` too: a caller that
+        # reads it alone (`executor.classify.parse_tool_failure`, reading
+        # the raw MCP payload) needs the prose a reader of `content` gets,
+        # preamble aside.
+        message=refusal.message,
+        fix=refusal.fix,
+        retry_after_s=refusal.retry_after_s,
+        upstream_code=refusal.upstream_code,
+        preamble=preamble,
     )
