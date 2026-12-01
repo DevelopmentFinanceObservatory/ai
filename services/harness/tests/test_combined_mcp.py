@@ -796,14 +796,15 @@ async def test_the_rate_limit_counts_tool_calls_alone(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """A bucket of one admits one tool call after any number of other requests.
-    A session DELETE never reaches middleware."""
+    """A bucket of twelve, the least `/mcp/v2/`'s `run_steps` builds with, admits
+    twelve tool calls after any number of other requests. A session DELETE never
+    reaches middleware."""
     app = create_app(
         settings=Settings(
             database_url=pg_database_url,
             mcp_api_token=TOKEN,
             combined_mcp_requests_per_s=0.001,
-            combined_mcp_burst=1,
+            combined_mcp_burst=12,
         )
     )
     arguments = {"frame_ref": UNHELD_FRAME, "aggregation": "sum"}
@@ -819,10 +820,12 @@ async def test_the_rate_limit_counts_tool_calls_alone(
             await client.read_resource(presentation_server._RENDERER_URI)
             if mode == "legacy":  # the 2026-07-28 revision has no ping
                 await client.ping()
-        admitted = await client.call_tool("aggregate", arguments, raise_on_error=False)
+        admitted = [
+            await client.call_tool("aggregate", arguments, raise_on_error=False) for _ in range(12)
+        ]
         refused = await client.call_tool("aggregate", arguments, raise_on_error=False)
 
-    assert _envelope(admitted)["code"] == "rendering_not_recorded"
+    assert {_envelope(answer)["code"] for answer in admitted} == {"rendering_not_recorded"}
     assert _envelope(refused)["code"] == "rate_limited"
 
 
@@ -1839,14 +1842,14 @@ async def test_a_tool_call_over_the_rate_limit_refuses_in_the_envelope(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """A bucket of two that refills once in 1000 s admits two tool calls. The
-    direct mount is not limited."""
+    """A bucket of twelve, the least `/mcp/v2/`'s `run_steps` builds with, that
+    refills once in 1000 s admits twelve tool calls. The direct mount is not limited."""
     app = create_app(
         settings=Settings(
             database_url=pg_database_url,
             mcp_api_token=TOKEN,
             combined_mcp_requests_per_s=0.001,
-            combined_mcp_burst=2,
+            combined_mcp_burst=12,
         )
     )
     arguments = {"frame_ref": UNHELD_FRAME, "aggregation": "sum"}
@@ -1856,7 +1859,7 @@ async def test_a_tool_call_over_the_rate_limit_refuses_in_the_envelope(
             assert client.protocol_version == revision
             results = [
                 await client.call_tool("aggregate", arguments, raise_on_error=False)
-                for _ in range(3)
+                for _ in range(13)
             ]
         async with Client(mounted_mcp_transport(app, DIRECT[1], token=TOKEN), mode=mode) as client:
             direct = await client.call_tool("aggregate", arguments, raise_on_error=False)

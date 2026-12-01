@@ -123,7 +123,7 @@ async def test_mcp_lists_and_announces_what_it_did_before_v2(
 
 
 @REVISIONS
-async def test_v2_lists_its_four_tools_as_mcp_lists_them_and_serves_no_other(
+async def test_v2_lists_its_tools_as_mcp_lists_them_and_serves_no_other(
     mode: str,
     revision: str,
     running_lifespan: Callable[..., Any],
@@ -143,14 +143,18 @@ async def test_v2_lists_its_four_tools_as_mcp_lists_them_and_serves_no_other(
             combined = await _surface(client, mode=mode)
 
     listed = [tool["name"] for tool in v2["tools"]]
-    assert sorted(listed) == ["export_data", "get_data", "get_skill", "search"]
+    assert sorted(listed) == ["export_data", "get_data", "get_skill", "run_steps", "search"]
+    # Every tool but `run_steps`, which only v2 serves, is listed as `/mcp/` lists it.
     combined_tools = {tool["name"]: tool for tool in combined["tools"]}
-    assert v2["tools"] == [combined_tools[name] for name in listed]
+    shared = [name for name in listed if name != "run_steps"]
+    assert [tool for tool in v2["tools"] if tool["name"] != "run_steps"] == [
+        combined_tools[name] for name in shared
+    ]
     assert set(re.findall(r"`(\w+)`", v2["instructions"])) == set(listed)
     assert _envelope(hidden) == {
         "code": "tool_not_found",
         "retry_mode": "correct_and_retry",
-        "fix": {"tools": ["export_data", "get_data", "get_skill", "search"]},
+        "fix": {"tools": ["export_data", "get_data", "get_skill", "run_steps", "search"]},
     }
 
 
@@ -269,7 +273,7 @@ async def test_v2_offers_a_move_only_as_a_tool_it_lists() -> None:
         assert pending is not None
         line = await pending.line()
 
-    assert sorted(operations) == ["export_data", "get_data", "get_skill", "search"]
+    assert sorted(operations) == ["export_data", "get_data", "get_skill", "run_steps", "search"]
     assert line is not None
     assert re.findall(r"(\w+)\(", line) == ["export_data"]
     assert "rank" not in line and "write_component" not in line
@@ -301,10 +305,11 @@ async def test_one_in_flight_cap_covers_both_parents(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
+    """Two calls on one parent fill a cap of two, the least `run_steps` builds with."""
     started, release = held_searches
     app = create_app(
         settings=Settings(
-            database_url=pg_database_url, mcp_api_token=TOKEN, combined_mcp_max_in_flight=1
+            database_url=pg_database_url, mcp_api_token=TOKEN, combined_mcp_max_in_flight=2
         )
     )
     search = {"parts": [{"variable": "aid"}]}
@@ -316,19 +321,22 @@ async def test_one_in_flight_cap_covers_both_parents(
             mounted_mcp_transport(app, refused, token=TOKEN), timeout=_CLIENT_TIMEOUT_S
         ) as second,
     ):
-        held = asyncio.create_task(first.call_tool("search", search, raise_on_error=False))
-        await _until(lambda: len(started) == 1)
+        held = [
+            asyncio.create_task(first.call_tool("search", search, raise_on_error=False))
+            for _ in range(2)
+        ]
+        await _until(lambda: len(started) == 2)
         answer = await second.call_tool("search", search, raise_on_error=False)
         release.set()
-        await held
+        await asyncio.gather(*held)
 
     assert _envelope(answer) == {
         "code": "rate_limited",
         "retry_mode": "retry_after_delay",
-        "fix": {"max_in_flight": 1},
+        "fix": {"max_in_flight": 2},
         "retry_after_s": 5.0,
     }
-    assert len(started) == 1
+    assert len(started) == 2
 
 
 async def test_one_token_bucket_covers_both_parents(
@@ -336,26 +344,30 @@ async def test_one_token_bucket_covers_both_parents(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """A bucket of two that refills once in 1000 s admits one call on each parent."""
+    """A bucket of twelve, the least `run_steps` builds with, that refills once in
+    1000 s admits six calls on each parent, alternating, and then none on either."""
     app = create_app(
         settings=Settings(
             database_url=pg_database_url,
             mcp_api_token=TOKEN,
             combined_mcp_requests_per_s=0.001,
-            combined_mcp_burst=2,
+            combined_mcp_burst=12,
         )
     )
 
     codes = []
     async with running_lifespan(app):
-        for path in (COMBINED, V2, COMBINED, V2):
-            async with Client(mounted_mcp_transport(app, path, token=TOKEN)) as client:
-                result = await client.call_tool(
+        clients = {
+            path: Client(mounted_mcp_transport(app, path, token=TOKEN)) for path in (COMBINED, V2)
+        }
+        async with clients[COMBINED], clients[V2]:
+            for path in (COMBINED, V2) * 7:
+                result = await clients[path].call_tool(
                     "get_data", CONTRADICTORY_GET_DATA, raise_on_error=False
                 )
                 codes.append(_envelope(result)["code"])
 
-    assert codes == ["request_invalid", "request_invalid", "rate_limited", "rate_limited"]
+    assert codes == ["request_invalid"] * 12 + ["rate_limited"] * 2
 
 
 def _no_catalogue_line(parent: FastMCP) -> NextLine:
