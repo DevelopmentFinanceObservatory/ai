@@ -13,7 +13,9 @@ The axes:
 - `version`: absent, 1 (the earlier form, which states no calls) or 2.
 - `checked`: absent (checked), false, or malformed.
 - `roles`: absent, malformed, one plural role, two roles with one plural, two plural, or
-  a role whose column is also a role word (`creditor`).
+  a role whose column is also a role word (`creditor`). Calls over a frame whose roles
+  are absent or malformed range over `financingProvider` and `creditor`, a column that
+  is also a role word naming other columns too.
 - `measure`: the facts a sum needs all good, one left unknown, one stating a value that
   blocks a sum, or one malformed.
 - `sum_all` and each role's `sum_over`: null (runs), a refusal code, or absent.
@@ -127,7 +129,8 @@ def _case(rng: random.Random) -> MoveFactsCase:
     if axes["checked"] == "false":
         payload["checked"] = False
     elif axes["checked"] == "malformed":
-        payload["checked"] = "yes"
+        # A value lax parsing refuses: `"yes"` would read as true.
+        payload["checked"] = "unknown"
 
     measure = dict(_MEASURE)
     one = rng.choice(sorted(measure))
@@ -151,7 +154,7 @@ def _case(rng: random.Random) -> MoveFactsCase:
         "complete_through": THROUGH,
     }
 
-    columns = [DONORS]
+    columns = [DONORS, CREDITOR]
     stated_roles = _ROLES.get(axes["roles"])
     if axes["roles"] == "malformed":
         payload["roles"] = stated_roles

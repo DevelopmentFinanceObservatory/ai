@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
@@ -36,9 +37,10 @@ from harness.public_parent import public_tool
 from harness.settings import Settings
 from mcp.types import TextContent
 
+from .move_facts_cases import move_facts_cases
 from .test_combined_mcp import _NEXT_FRAMES, _recorded_summaries
 from .test_mcp_v2 import _recorded_platform  # noqa: F401  # the autouse fixture
-from .test_mcp_v2_macros import _of, _Recorded
+from .test_mcp_v2_macros import _of, _oracle_runs, _Recorded
 
 TOKEN = "test-token"
 PAIR = {"spec_id": "ops_" + "1" * 32, "content_version": "ocv_" + "1" * 32}
@@ -180,7 +182,18 @@ _RANK = {"rank_by": [PROVIDER], "aggregation": "sum", "window_start": "2023", "w
         pytest.param(
             {PROVIDER: 30},
             [("rank", {"frame_ref": PAIR, **_RANK, "window_start": {"anchor": "soon"}})],
-            ["top_n"],
+            ["rank"],
+            id="window-top-n-cannot-place-named",
+        ),
+        pytest.param(
+            {PROVIDER: 30},
+            [
+                (
+                    "growth",
+                    {"frame_ref": PAIR, **_GROWTH, "entity_by": [PROVIDER], "change": "ratio"},
+                )
+            ],
+            ["change_over"],
             id="call-failing-the-plan-named",
         ),
     ],
@@ -332,6 +345,92 @@ async def test_every_offered_macro_step_sends_a_stated_call_that_runs(
 
     assert len(sent) > 10
     assert set(sent) == {"top_n", "change_over"}
+
+
+# The analysis verb each macro the line offers sends.
+_MACRO_VERB = {"top_n": "rank", "change_over": "growth", "total_by": "aggregate"}
+
+
+def _restating(verb: str, call: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The macro arguments, frame aside, that name the raw stated `call` of `verb`: a
+    rank's or growth's one column as `by`, with the rank's `limit` as `n`, the growth's
+    `change` and the stated window; a sum's grouping less the period. `None` for a call
+    over other than one column."""
+    if verb == "aggregate":
+        return {"by": [column for column in call["group_by"] if column != "time_period"]}
+    column = call.get("rank_by" if verb == "rank" else "entity_by")
+    if isinstance(column, list) and len(column) == 1:
+        column = column[0]
+    if not isinstance(column, str):
+        return None
+    restating: dict[str, Any] = {"by": column}
+    if verb == "rank" and "limit" in call:
+        restating["n"] = call["limit"]
+    if verb == "growth" and "change" in call:
+        restating["change"] = call["change"]
+    return restating | {key: call[key] for key in ("window_start", "window_end") if key in call}
+
+
+async def _sent(op: str, args: Mapping[str, Any], facts: MoveFacts | None) -> list[Any]:
+    """The calls the macro `op`'s handler sends for `args`, read as JSON as a model pastes
+    them."""
+    executor = _Recorded()
+    handler = macro_handlers(facts_of=_of(facts))[op]
+    await handler(json.loads(json.dumps(dict(args))), executor)
+    return executor.calls
+
+
+async def test_every_offered_macro_sends_the_stated_call(catalogue: Catalogue) -> None:
+    """Over seeded facts payloads, malformed ones included, each macro step the line
+    offers for a complete move, run through the macro's handler, sends exactly that
+    move's call. Each macro the line names sends, from the arguments that name it, some
+    call the raw facts state and say runs (`_oracle_runs`), a rank's with `top_n`'s
+    default `limit`."""
+    faults: list[tuple[str, Any, Any]] = []
+    seen: Counter[str] = Counter()
+    for case in move_facts_cases(seed=48, count=2000):
+        facts = MoveFacts.model_validate(case.payload)
+        frame = FrameFacts(frame_ref=FrameRef.model_validate(PAIR), rows=240, move_facts=facts)
+        carried = frame_moves(json.loads(json.dumps(moves_meta(frame))))
+        assert carried is not None
+
+        for stated in carried.moves:
+            if stated.arguments is None or stated.op not in ("rank", "growth"):
+                continue
+            alone = carried.model_copy(update={"moves": (stated,)})
+            [step] = v2_moves(alone, catalogue=catalogue)
+            if step.label not in MACROS or step.arguments is None:
+                seen[f"{stated.op} as {step.label}"] += 1
+                continue
+            sent = await _sent(step.label, step.arguments, carried.facts)
+            if sent != [(stated.op, dict(stated.arguments))]:
+                faults.append((step.label, step.arguments, sent))
+            seen[step.label] += 1
+
+        runs = _oracle_runs(case.payload)
+        for move in v2_moves(carried, catalogue=catalogue):
+            if move.label not in MACROS or move.arguments is not None:
+                continue
+            verb = _MACRO_VERB[move.label]
+            sends = False
+            for run_verb, call in runs:
+                restating = _restating(run_verb, call) if run_verb == verb else None
+                if restating is None:
+                    continue
+                expected = {"frame_ref": PAIR, **call}
+                if verb == "rank":
+                    expected.setdefault("limit", 10)
+                sent = await _sent(move.label, {"frame_ref": PAIR, **restating}, carried.facts)
+                sends = sends or sent == [(verb, expected)]
+            if not sends:
+                faults.append((move.label, None, runs))
+            seen[f"{move.label} named"] += 1
+
+    assert faults == [], f"{len(faults)} faults, the first {faults[:3]}"
+    expected_kinds = ("top_n", "change_over", "growth as growth", "rank as rank")
+    # `valid_moves` states every growth that runs, so `change_over` is never named.
+    named_kinds = ("top_n named", "total_by named")
+    assert all(seen[kind] > 0 for kind in (*expected_kinds, *named_kinds)), seen
 
 
 async def test_the_plan_check_refuses_a_step_a_corrupt_call_would_render(

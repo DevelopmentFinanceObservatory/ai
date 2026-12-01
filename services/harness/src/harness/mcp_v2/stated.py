@@ -66,6 +66,8 @@ SUM_NOT_ADDITIVE = "sum_not_additive"
 PLACE_LEVELS_MIXED = "place_levels_mixed"
 
 _WINDOW = ("window_start", "window_end")
+# The argument naming the columns a stated call of each verb is over.
+_COLUMNS_ARGUMENT = {"rank": "rank_by", "growth": "entity_by"}
 _YEAR = re.compile(r"[0-9]{4}")
 
 
@@ -77,9 +79,8 @@ class StatedEntry:
         verb: The analysis verb.
         arguments: Every argument but the frame, as stated.
         code: The stated refusal, `None` when the call runs.
-        columns: The columns the call is over: a rank's `rank_by`, a growth's
-            `entity_by`, a sum's `group_by` less `time_period`; `None` when the stated
-            value is no list of strings.
+        columns: The columns the call is over (`columns_of`), and a sum's `group_by`
+            less `time_period`.
     """
 
     verb: Verb
@@ -136,7 +137,7 @@ def menu(facts: MoveFacts) -> Menu:
             verb=call.verb,
             arguments=dict(call.arguments),
             code=call.code,
-            columns=_strings(call.arguments.get("rank_by" if call.verb == "rank" else "entity_by")),
+            columns=columns_of(call.verb, call.arguments),
         )
         for call in facts.stated_calls
     ]
@@ -236,7 +237,15 @@ def facts_unavailable(verb: Verb) -> PickRefusal:
     )
 
 
-def _strings(value: object) -> tuple[str, ...] | None:
+def columns_of(verb: str, arguments: Mapping[str, object]) -> tuple[str, ...] | None:
+    """The columns a stated `rank` or `growth` is over: its `rank_by` or `entity_by`, a
+    single column name counting as one column. `None` for any other verb or value.
+
+    A call stating its column as a string is still sent with the string, as stated."""
+    key = _COLUMNS_ARGUMENT.get(verb)
+    value = None if key is None else arguments.get(key)
+    if isinstance(value, str):
+        return (value,)
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
         return None
     return tuple(str(item) for item in value)
