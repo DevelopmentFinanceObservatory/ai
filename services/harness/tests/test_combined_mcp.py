@@ -3153,13 +3153,16 @@ async def test_a_client_supplied_tool_name_cannot_forge_a_log_field(
         ("conversation:" + "c" * 32, "conversation:" + "c" * 32),
         ('x trace_id=0 client="forged"', r'"x\u0020trace_id=0\u0020client=\"forged\""'),
         ("x trace_id=0 client=None", r'"x\u0020trace_id=0\u0020client=None"'),
+        pytest.param("ip:" + "a" * 300, "ip:" + "a" * 125, id="long-token"),
+        pytest.param("x " + "a" * 300, '"x\\u0020' + "a" * 126 + '"', id="long-text"),
     ],
 )
 async def test_a_caller_header_cannot_forge_a_log_field(
     caller: str, logged: str, logging_configured: None, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A plain caller is logged bare, and any other `x-dfo-caller` value as a JSON
-    string, so the line's `trace_id` and `client` are the server's own."""
+    string, so the line's `trace_id` and `client` are the server's own. Either is cut
+    to 128 characters first."""
     with supplied_caller(caller), caplog.at_level(logging.INFO, logger="harness.combined_mcp"):
         async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
             await client.call_tool("summarise", {}, raise_on_error=False)
@@ -3171,7 +3174,7 @@ async def test_a_caller_header_cannot_forge_a_log_field(
     ]
     assert f" caller={logged} trace_id=" in line
     assert line.count(" client=") == line.count(" trace_id=") == 1
-    assert logged == caller or json.loads(logged) == caller
+    assert logged == caller[:128] or json.loads(logged) == caller[:128]
 
 
 @pytest.mark.parametrize(

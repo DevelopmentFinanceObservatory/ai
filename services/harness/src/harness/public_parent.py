@@ -764,10 +764,14 @@ def _client_text(text: str) -> str:
 
 
 def _loggable_caller(caller: str | None) -> str | None:
-    """`caller` bare when it is a plain token, such as `ip:...` or `conversation:...`,
-    and otherwise as a JSON string with its spaces escaped, since a client sets the
-    header and the log parser splits fields at ` trace_id=` and ` client=`."""
-    if caller is None or _CALLER_TOKEN.fullmatch(caller):
+    """`caller`, cut to `_CLIENT_TEXT_LIMIT` characters, bare when it is a plain token,
+    such as `ip:...` or `conversation:...`, and otherwise as a JSON string with its
+    spaces escaped, since a client sets the header and the log parser splits fields at
+    ` trace_id=` and ` client=`."""
+    if caller is None:
+        return None
+    caller = caller[:_CLIENT_TEXT_LIMIT]
+    if _CALLER_TOKEN.fullmatch(caller):
         return caller
     return json.dumps(caller).replace(" ", "\\u0020")
 
