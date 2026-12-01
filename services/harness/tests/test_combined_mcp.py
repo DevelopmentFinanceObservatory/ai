@@ -549,6 +549,7 @@ async def test_every_listed_tool_has_a_title_and_explicit_annotations(
     assert {t.name for t in tools if t.annotations.read_only_hint is False} == {
         "chart",
         "export_data",
+        "run_steps",
     }
     assert not {t.name for t in tools if t.annotations.open_world_hint}
     (export_data,) = [t for t in tools if t.name == "export_data"]

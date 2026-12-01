@@ -734,7 +734,7 @@ class RunStepsTool(Tool):
             parameters={"type": "object"},
             annotations=ToolAnnotations(
                 title="Run analysis steps",
-                readOnlyHint=True,
+                readOnlyHint=False,
                 destructiveHint=False,
                 openWorldHint=False,
             ),
