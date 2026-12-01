@@ -6,15 +6,16 @@ A recipe names one presentation-mcp member type, one to one (`MEMBER`): `trend` 
 dimension drawn as series (`bind`), picks the values of it to draw (`_members`),
 compiles one `write_component` intent (`compile_intent`) and writes it.
 
-Each recipe draws at most `CAPS[recipe]` series or bars. When the compare dimension
-holds more values than that and the call names none to draw, the chart draws the
-largest at the window's end, read through one `rank` call limited to the cap. The
-window's end is the one named, else the latest period, which a stated `rank` over the
-same column places at its own window's end, the last complete period. When the frame's
-facts state a rank over that column for exactly that year that runs
-(`harness.public_mcp.stated.choose`), the call is that rank, `aggregation` included
-(`largest_rank`); otherwise it ranks at that end with no `aggregation`, so a chart sums
-no values the facts do not say add up.
+Each recipe draws at most `CAPS[recipe]` series or bars, and a table no more series
+than fit `chart_binding.MAX_TABLE_ROWS` rows over the periods the frame covers
+(`chart_binding.chart_draws`). When the compare dimension holds more values than that
+and the call names none to draw, the chart draws the largest at the window's end, read
+through one `rank` call limited to the cap. The window's end is the one named, else the
+latest period, which a stated `rank` over the same column places at its own window's
+end, the last complete period. When the frame's facts state a rank over that column for
+exactly that year that runs (`harness.public_mcp.stated.choose`), the call is that rank,
+`aggregation` included (`largest_rank`); otherwise it ranks at that end with no
+`aggregation`, so a chart sums no values the facts do not say add up.
 
 The `/mcp` parent keeps no chart state, so any instance can serve a revise. A revise reads
 the stored component through `describe_component` and works from its stored intent:
@@ -40,6 +41,11 @@ carries the write's `structuredContent` and `_meta`, so a host that draws views 
 the chart. `run_steps` declares no view, so a chart step's write asks for the
 projection in full (`include_projection` `full`) and its answer carries the Markdown
 table a host drawing views would otherwise leave out.
+
+A refusal of a child call is the chart's own (`harness.public_mcp.ops.public_refusal`):
+it names `chart`, the tool or the `run_steps` op, and its arguments. presentation-mcp's
+notice in place of a data table, which names its own read, is put in `/mcp`'s words,
+where `describe` on the component returns the table (`_PUBLIC_NOTICES`).
 """
 
 from __future__ import annotations
@@ -55,11 +61,11 @@ from common.move_facts import MoveFacts
 from common.refusal import RetryMode
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import ContentBlock, TextContent, ToolAnnotations
-from presentation_mcp.client import WRITE_REFUSED
 from presentation_mcp.projection import ROWLESS_NOTICE, UNKNOWN_HOST_ROWLESS_NOTICE
 from presentation_mcp.server import APP_META
 from pydantic import PrivateAttr
 
+from harness.chart_binding import chart_draws
 from harness.public_mcp.catalogue import (
     CHART,
     CHART_DESCRIPTION,
@@ -67,7 +73,8 @@ from harness.public_mcp.catalogue import (
     ChartArgs,
     plain_schema,
 )
-from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, in_public_terms, refused_op
+from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, public_refusal, refused_op
+from harness.public_mcp.refusals import PublicCaller, child_data
 from harness.public_mcp.stated import PickedCall, PickRefusal, choose, columns_of, menu, resolve
 from harness.public_mcp.steps import FactsOf, schema_problems
 
@@ -85,6 +92,9 @@ DEFAULT_RECIPE = "trend"
 LATEST = {"anchor": "latest", "offset": 0}
 # The input schema of the `chart` tool and of a `chart` step.
 CHART_SCHEMA = plain_schema(ChartArgs)
+# The `chart` tool, and a `chart` step's op, as each answers a child's refusal.
+CHART_TOOL = PublicCaller(name=CHART, kind="tool", accepted=tuple(CHART_SCHEMA["properties"]))
+CHART_OP = PublicCaller(name=CHART, kind="op", accepted=tuple(CHART_SCHEMA["properties"]))
 
 # Words for the period axis, which no column names.
 _TIME_WORDS = frozenset({"time_period", "time", "period", "periods", "year", "years", "date"})
@@ -114,12 +124,6 @@ _PUBLIC_NOTICES = {
         "the component as a view. `describe` on its component_id returns the table."
     ),
 }
-_WRITE_REFUSED_MESSAGE = (
-    "The write_token sent does not grant revising this component: it is not the token "
-    "this component's create returned, or the component predates write tokens. To go on, "
-    "call chart without component_id; `describe` on this component_id returns the stored "
-    "chart to start from."
-)
 
 
 class ChartRefusalError(Exception):
@@ -130,6 +134,14 @@ class ChartRefusalError(Exception):
         self.code = code
         self.message = message
         self.fix = fix or {}
+
+
+class _ChildRefusedError(Exception):
+    """A child call the chart sent refused: `result` is its answer."""
+
+    def __init__(self, result: OpResult) -> None:
+        super().__init__(result.code)
+        self.result = result
 
 
 # ----------------------------------------------------------------------------
@@ -206,19 +218,21 @@ async def frame_view(frame: Mapping[str, str], executor: OpExecutor) -> FrameVie
     """The view `describe_frame` gives of `frame`.
 
     Raises:
-        ChartRefusalError: `describe_frame` refused, or answered in a shape it cannot read.
+        _ChildRefusedError: `describe_frame` refused.
+        ChartRefusalError: `describe_frame` answered in a shape it cannot read.
     """
     read = await executor.call("describe_frame", {"frame_ref": dict(frame)})
-    if read.ok:
-        try:
-            return FrameView.parse(frame, read.text)
-        except (json.JSONDecodeError, KeyError, TypeError, ValueError, IndexError):
-            pass
+    if not read.ok:
+        raise _ChildRefusedError(read)
+    try:
+        return FrameView.parse(frame, read.text)
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError, IndexError):
+        pass
     raise ChartRefusalError(
         "frame_unreadable",
         f"The frame {frame.get('spec_id')} could not be read. Pass a frame a get_data or "
         "analysis result returned.",
-        {"frame_ref": dict(frame), "upstream": dict(read.refusal or {})},
+        {"frame_ref": dict(frame)},
     )
 
 
@@ -407,6 +421,8 @@ class _Run:
 
     executor: OpExecutor
     facts_of: FactsOf | None
+    # The chart as the caller called it, which answers a child's refusal.
+    caller: PublicCaller
     # The `include_projection` each write sends, `None` for the child's default.
     projection: str | None = None
     expansion: list[str] = dataclasses.field(default_factory=list)
@@ -419,21 +435,27 @@ class _Run:
         return await self.executor.call(tool, arguments)
 
     def answer(self, lead: str, result: OpResult) -> OpResult:
-        """The chart's answer: `lead`, then `result`'s content, or `result`'s refusal.
-        A write's `structuredContent` (the view's layout) and `_meta` (the values the
-        view binds) pass through, since `chart` declares the view `write_component`
-        does (`APP_META`)."""
-        content: list[ContentBlock] = [TextContent(type="text", text=lead), *result.content]
+        """The chart's answer: `lead`, then `result`'s content in `/mcp`'s words, or
+        `result`'s refusal as the chart's own. A write's `structuredContent` (the view's
+        layout) and `_meta` (the values the view binds) pass through, since `chart`
+        declares the view `write_component` does (`APP_META`)."""
         if not result.ok:
-            content = list(result.content)
+            return self.child_refused(result)
         return OpResult(
             op=CHART,
-            content=content,
-            refusal=result.refusal,
+            content=[
+                TextContent(type="text", text=lead),
+                *(in_public_words(block) for block in result.content),
+            ],
             meta=result.meta,
             structured_content=result.structured_content,
             expansion=tuple(self.expansion),
         )
+
+    def child_refused(self, result: OpResult) -> OpResult:
+        """`result`, a child call's refusal, as the chart's own."""
+        refused = public_refusal(result, caller=self.caller)
+        return dataclasses.replace(refused, expansion=tuple(self.expansion))
 
     def refused(self, refusal: ChartRefusalError) -> OpResult:
         result = refused_op(
@@ -452,13 +474,16 @@ async def run_chart(
     *,
     facts_of: FactsOf | None = None,
     projection: str | None = None,
+    caller: PublicCaller = CHART_TOOL,
 ) -> OpResult:
     """Create the chart `arguments` describe, or revise `component_id` with them.
 
     `facts_of` reads the move facts of a frame, for an over-cap rank's aggregation.
     `projection`, when set, is the `include_projection` every `write_component` sends.
+    `caller` is the `chart` tool, or a `chart` op (`CHART_OP`), which a refusal's `fix`
+    names.
     """
-    run = _Run(executor=executor, facts_of=facts_of, projection=projection)
+    run = _Run(executor=executor, facts_of=facts_of, caller=caller, projection=projection)
     try:
         if arguments.get("component_id"):
             result = await _revise(arguments, run)
@@ -474,36 +499,12 @@ async def run_chart(
             result = await _create(arguments, frame, run)
     except ChartRefusalError as refusal:
         result = run.refused(refusal)
-    return in_chart_terms(result)
+    except _ChildRefusedError as refused:
+        result = run.child_refused(refused.result)
+    return result
 
 
-def in_chart_terms(result: OpResult) -> OpResult:
-    """`result`, a chart's answer from presentation-mcp's and analysis-mcp's replies, in
-    the terms of `/mcp`, which lists neither `write_component` nor `describe_component`:
-
-    - presentation-mcp's notice in place of a data table names `describe`, which reads a
-      component's table on `/mcp` (`_PUBLIC_NOTICES`);
-    - a `write_refused` names `chart` (`_WRITE_REFUSED_MESSAGE`);
-    - every refusal `fix` names `chart` (`harness.public_mcp.ops.in_public_terms`).
-    """
-    if result.code == WRITE_REFUSED:
-        refused = refused_op(
-            CHART,
-            code=WRITE_REFUSED,
-            retry_mode=RetryMode(
-                (result.refusal or {}).get("retry_mode", RetryMode.DO_NOT_RETRY.value)
-            ),
-            message=_WRITE_REFUSED_MESSAGE,
-            fix={"argument": "write_token"},
-        )
-        return dataclasses.replace(refused, expansion=result.expansion)
-    worded = dataclasses.replace(
-        result, content=[_in_public_words(block) for block in result.content]
-    )
-    return in_public_terms(worded, tool=CHART, accepted=list(CHART_SCHEMA["properties"]))
-
-
-def _in_public_words(block: ContentBlock) -> ContentBlock:
+def in_public_words(block: ContentBlock) -> ContentBlock:
     """`block` with presentation-mcp's notice in place of a data table, which names
     `describe_component`, put in `/mcp`'s words."""
     if not isinstance(block, TextContent):
@@ -585,12 +586,22 @@ async def _members(
             {"argument": "show"},
         )
     dim = view.dimensions[compare]
-    cap = CAPS[recipe]
+    cap = _cap(view, recipe=recipe)
     if dim.total_count <= cap and not dim.truncated:
         return dim.values, ""
     return await _largest(view, compare, cap=cap, window=window, run=run), (
         f"Drew the {cap} largest of {dim.total_count} {compare} at the window's end."
     )
+
+
+def _cap(view: FrameView, *, recipe: str) -> int:
+    """The most series `recipe` draws of the frame `view` describes: a table's from
+    the periods it covers (`chart_binding.chart_draws`), every other recipe's its
+    `CAPS` entry."""
+    if recipe != "table":
+        return CAPS[recipe]
+    coverage = list(view.coverage) if view.coverage is not None else []
+    return chart_draws(type_=MEMBER[recipe], view={"coverage": coverage})
 
 
 async def _largest(
@@ -609,7 +620,7 @@ async def _largest(
             "chart_rank_refused",
             f"Ranking {compare} to draw the {cap} largest refused; pass show with the "
             "values to draw.",
-            {"upstream": dict(ranked.refusal or {}), "show": "the values of compare to draw"},
+            {"upstream": child_data(ranked.refusal), "show": "the values of compare to draw"},
         )
     ranked_view = await frame_view(ranked.frame_ref, run.executor)
     return ranked_view.dimensions[compare].values
@@ -771,7 +782,9 @@ def chart_handler(*, facts_of: FactsOf) -> OpHandler:
     no view and its answer is all the model reads."""
 
     async def handler(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
-        return await run_chart(arguments, executor, facts_of=facts_of, projection="full")
+        return await run_chart(
+            arguments, executor, facts_of=facts_of, projection="full", caller=CHART_OP
+        )
 
     return handler
 

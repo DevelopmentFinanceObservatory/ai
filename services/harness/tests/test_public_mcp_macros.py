@@ -31,6 +31,7 @@ from harness.public_mcp import macros
 from harness.public_mcp.catalogue import Catalogue, read_catalogue
 from harness.public_mcp.macros import macro_handlers, stated_facts
 from harness.public_mcp.ops import OpResult, op_result, refused_op, verb_handler
+from harness.public_mcp.refusals import public_message
 from harness.public_mcp.steps import STEPS_META_KEY, run_steps
 from harness.public_parent import public_tool
 from harness.server import create_app
@@ -578,13 +579,64 @@ async def test_change_over_refused_inside_its_expansion_keeps_the_path() -> None
     assert result.expansion == ("growth",)
     envelope = result.refusal or {}
     assert envelope["retry_mode"] == "correct_and_retry"
-    assert envelope["path"] == "change_over.expansion[0](growth)"
+    assert envelope["path"] == "change_over.expansion[0]"
+    expanded = envelope["fix"].pop("expanded_call")
     assert envelope["fix"] == {
-        "window_start": "2016",
+        "op": "change_over",
         "accepted": ["frame_ref", "window_start", "window_end", "by", "change"],
     }
-    assert envelope["expanded_call"]["arguments"]["entity_by"] == [PROVIDER]
-    assert envelope["message"].startswith("change_over.expansion[0](growth): ")
+    assert (expanded["op"], expanded["fix"]) == ("growth", {"window_start": "2016"})
+    assert expanded["arguments"]["entity_by"] == [PROVIDER]
+    assert envelope["message"] == public_message("growth", "growth_gap_year", name="change_over")
+    assert "2015 holds no value." not in result.text
+
+
+async def test_a_rank_top_n_sends_refusing_names_top_n_and_puts_ranks_problems_aside() -> None:
+    """The refused `rank` takes arguments `top_n` does not: the refusal names `top_n` and
+    its arguments, and the rank's problems go under `fix.expanded_call` with its op."""
+    refusal = refused_op(
+        "rank",
+        code="request_invalid",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+        message="The arguments to rank do not match: rank_by is no column.",
+        fix={"tool": "rank", "problems": ["rank_by: no such column"], "accepted": ["rank_by"]},
+    )
+    executor = _Recorded({"rank": refusal})
+
+    result = await _run("top_n", {"frame_ref": ETH, "by": "donor", "n": 5}, _facts(), executor)
+
+    envelope = result.refusal or {}
+    expanded = envelope["fix"].pop("expanded_call")
+    assert envelope["fix"] == {
+        "op": "top_n",
+        "accepted": ["frame_ref", "by", "n", "window_start", "window_end", "place_level"],
+    }
+    assert (expanded["op"], expanded["fix"]) == ("rank", {"problems": ["rank_by"]})
+    assert envelope["path"] == "top_n.expansion[0]"
+    assert "rank_by is no column" not in result.text
+
+
+async def test_share_of_total_refused_reading_the_frame_names_no_child_tool() -> None:
+    """The read of the frame's dimensions is no op `/mcp` lists, so its refusal names
+    the macro alone, in its message, path and envelope."""
+    refusal = refused_op(
+        "describe_frame",
+        code="frame_unavailable",
+        retry_mode=RetryMode.REFRESH_THEN_RETRY,
+        message="describe_frame could not load the frame.",
+        fix={"frame_ref": ETH},
+    )
+    executor = _Recorded({"describe_frame": refusal})
+
+    result = await _run("share_of_total", SHARE, _facts(), executor)
+
+    envelope = result.refusal or {}
+    assert result.code == "frame_unavailable"
+    assert envelope["path"] == "share_of_total.expansion[0]"
+    assert envelope["fix"]["op"] == "share_of_total"
+    assert "op" not in envelope["fix"]["expanded_call"]
+    assert "describe_frame" not in json.dumps(envelope)
+    assert "describe_frame" not in result.text
 
 
 # ----------------------------------------------------------------------------
@@ -917,14 +969,12 @@ async def test_a_refused_macro_step_keeps_its_expansion_path_in_the_plan(
         },
     ]
     text = result.content[0].text
-    assert (
-        "g change_over refused (growth_gap_year) at steps[1]: change_over.expansion[0](growth)"
-        in text
-    )
+    message = public_message("growth", "growth_gap_year", name="change_over")
+    assert f"g change_over refused (growth_gap_year) at steps[1]: {message}" in text
     envelope = json.loads(text.rsplit("\n\n", 1)[-1])
-    assert [(s["id"], s.get("path")) for s in envelope["steps"]] == [
-        ("g", "change_over.expansion[0](growth)")
-    ]
+    assert [
+        (s["id"], s.get("path"), s["fix"]["expanded_call"]["op"]) for s in envelope["steps"]
+    ] == [("g", "change_over.expansion[0]", "growth")]
 
 
 # ----------------------------------------------------------------------------

@@ -111,6 +111,7 @@ from harness.combined_mcp import (
 from harness.next_line import NextLine
 from harness.public_mcp.catalogue import read_catalogue
 from harness.public_mcp.ops import ChildExecutor
+from harness.public_mcp.refusals import public_message
 from harness.public_parent import (
     UNIT_TOOL_COST,
     children_start_once,
@@ -670,6 +671,36 @@ async def test_a_view_passes_the_combined_server_whole_within_its_call_limit(
 
 
 @REVISIONS
+async def test_a_charts_refusal_to_a_view_host_is_the_charts_own(
+    mode: str,
+    revision: str,
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    pg_database_url: str,
+) -> None:
+    """presentation-mcp answers an MCP Apps host's refused read with a notice view in
+    `structuredContent`; `chart` reads the refusal from its envelope and answers it as
+    its own, naming no child tool."""
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
+    arguments = {"component_id": "cmp_9", "write_token": "cmw_1", "title": "Aid"}
+
+    async with running_lifespan(app):
+        transport = mounted_mcp_transport(app, COMBINED, token=TOKEN)
+        async with Client(transport, mode=mode, extensions=_APPS_HOST) as client:
+            charted = await client.call_tool("chart", arguments, raise_on_error=False)
+
+    assert charted.is_error is True
+    envelope = _envelope(charted)
+    assert (envelope["code"], envelope["fix"]["tool"]) == ("transient_unavailable", "chart")
+    assert charted.structured_content is not None
+    assert charted.structured_content["message"] == public_message(
+        "describe_component", "transient_unavailable", name="chart"
+    )
+    texts = [block.text for block in charted.content if isinstance(block, mt.TextContent)]
+    assert not re.search(r"\bdescribe_component\b", "\n".join(texts))
+
+
+@REVISIONS
 async def test_a_view_tools_refusal_passes_the_combined_server_whole(
     monkeypatch: pytest.MonkeyPatch,
     mode: str,
@@ -1134,7 +1165,9 @@ async def test_a_step_refuses_a_hidden_argument_and_overwrites_a_forced_one(
         "request_invalid",
         "correct_and_retry",
     )
-    assert f"growth takes no {refused}" in result.text
+    assert (result.refusal or {})["fix"] == {
+        "problems": [f"{refused}: Unexpected keyword argument"]
+    }
     assert forwarded.arguments == []
 
 

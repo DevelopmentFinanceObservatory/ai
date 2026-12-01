@@ -117,6 +117,7 @@ from data_mcp.deadline import DEADLINE_RETRY_AFTER_S, EXTERNAL_CALL_BUDGET, use_
 from data_mcp.definition_registration import register_held_definition
 from data_mcp.definition_store import get_store as get_definition_store
 from data_mcp.definition_writes import SPEC_ID_PATTERN
+from data_mcp.digest import render_digest
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import PUBLIC_SHAPES as DATA_PUBLIC_SHAPES
 from data_mcp.server import healthz as data_healthz
@@ -134,6 +135,7 @@ from fastmcp.tools.base import Tool, ToolResult
 from mcp import types as mt
 from mcp.server.context import ServerRequestContext
 from mcp.shared.exceptions import MCPError
+from mcp.types import TextContent
 from mcp_types import INTERNAL_ERROR
 from presentation_mcp.server import PUBLIC_SHAPES as PRESENTATION_PUBLIC_SHAPES
 from presentation_mcp.server import healthz as presentation_healthz
@@ -161,6 +163,12 @@ _PUBLIC_SHAPES: dict[str, PublicShape] = {
     **ANALYSIS_PUBLIC_SHAPES,
     **PRESENTATION_PUBLIC_SHAPES,
 }
+
+# Where `search`'s digest on the parent says to read what DFO holds: the parent lists no
+# `sources` tool, and `describe` reads that catalogue.
+PUBLIC_SOURCES_POINTER = (
+    'To see what DFO holds and how each dataset is made, call `describe` with ref "sources".'
+)
 
 # The wait a caller is told before repeating a call the in-flight cap refused. A call
 # runs for up to `EXTERNAL_CALL_LIMIT_S`, and most finish within a few seconds.
@@ -1025,7 +1033,9 @@ class _Stopped:
 
 def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     """`result` of a call to `tool` as a public parent answers it: without
-    `structuredContent` and without `search`'s envelope in `_meta`.
+    `structuredContent` and without `search`'s envelope in `_meta`, and `search`'s
+    digest rendered again from that envelope for the parent's own calls
+    (`PUBLIC_SOURCES_POINTER`).
 
     The digest in `content` is the surface built for a model. A tool whose
     `tools/list` entry declares `_meta.ui.resourceUri` is an MCP App tool: its result
@@ -1042,7 +1052,12 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     meta = {
         key: value for key, value in (result.meta or {}).items() if key != SEARCH_ENVELOPE_META_KEY
     }
-    return ToolResult(content=result.content, meta=meta or None)
+    envelope = (result.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
+    content = result.content
+    if tool is not None and tool.name == "search" and isinstance(envelope, Mapping):
+        digest = render_digest(envelope, sources_pointer=PUBLIC_SOURCES_POINTER)
+        content = [TextContent(type="text", text=digest)]
+    return ToolResult(content=content, meta=meta or None)
 
 
 def public_arguments(name: str, sent: Mapping[str, Any]) -> dict[str, Any]:

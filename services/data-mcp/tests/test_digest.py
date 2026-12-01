@@ -1609,8 +1609,8 @@ def test_a_catalogue_answer_states_searchs_reading_and_points_at_sources() -> No
 
     assert text == (
         "Search read this question as asking what data DFO holds, not as naming data to "
-        "retrieve, so it resolved no parts. To see what DFO holds and how each dataset is "
-        'made, call `describe` with ref "sources".'
+        "retrieve, so it resolved no parts. The `sources` tool lists what DFO holds and "
+        "documents each dataset."
     )
 
 
@@ -1621,7 +1621,7 @@ def test_a_catalogue_answer_names_the_confirmed_country() -> None:
 
     text = render_digest(envelope)
 
-    assert "so it resolved no parts. It named Kenya. To see what DFO holds" in text
+    assert "so it resolved no parts. It named Kenya. The `sources` tool" in text
     assert render_answer(envelope) == {
         "kind": "catalogue",
         "status": None,

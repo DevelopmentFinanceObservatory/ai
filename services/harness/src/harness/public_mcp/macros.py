@@ -32,11 +32,14 @@ first, to find the frame that divides.
   group totals left out, as `share_of` sums a side, and the frame's own facts are
   read. The digest's last line names the divisor.
 
-Each result's `expansion` names the tools the macro ran, in order. A verb's refusal is
-the macro's, with the verb's code, retry mode and fix, the macro's own arguments under
-`fix.accepted`, `fix.tool` naming the macro where the refused call is a read no
-`run_steps` op names, and `path` naming the call that refused, `top_n.expansion[0](rank)`;
-its `expansion` keeps every tool run up to and including the one that refused.
+Each result's `expansion` names the tools the macro ran, in order. A refusal of a call
+in the expansion is the macro's own (`harness.public_mcp.ops.public_refusal`): the
+called tool's code and retry mode, a message naming the macro, `fix.op` naming the
+macro and `fix.accepted` its arguments, and `path` naming the macro and the call's
+place in its expansion, `top_n.expansion[0]`. `fix.expanded_call` holds what the call
+sent and the data of its refusal, its problems included, with the verb's op when the
+call is a verb `run_steps` runs; a read such as the frame's dimensions names none. Its
+`expansion` keeps every tool run up to and including the one that refused.
 """
 
 from __future__ import annotations
@@ -56,8 +59,9 @@ from data_mcp.errors import UpstreamError
 from mcp.types import ContentBlock, TextContent
 from pydantic import BaseModel, ValidationError
 
-from harness.public_mcp.catalogue import OPS, ChangeOver, ShareOfTotal, TopN, TotalBy
-from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, refused_op
+from harness.public_mcp.catalogue import ChangeOver, ShareOfTotal, TopN, TotalBy
+from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, public_refusal, refused_op
+from harness.public_mcp.refusals import PublicCaller
 from harness.public_mcp.stated import (
     PickedCall,
     PickRefusal,
@@ -208,17 +212,11 @@ class _Expansion:
         result = await self.executor.call(tool, arguments)
         if result.ok:
             return result
-        path = f"{self.op}.expansion[{index}]({tool})"
-        refusal = dict(result.refusal or {})
-        refusal["message"] = f"{path}: {refusal.get('message') or result.code}"
-        fix = {**(refusal.get("fix") or {}), "accepted": self.accepted}
-        if fix.get("tool", self.op) not in OPS:
-            # A read such as `describe_frame`, which `/mcp` does not list.
-            fix["tool"] = self.op
-        refusal["fix"] = fix
-        refusal["path"] = path
-        refusal["expanded_call"] = {"tool": tool, "arguments": arguments}
-        raise _RefusedError(replace(result, op=self.op, refusal=refusal, expansion=tuple(self.ran)))
+        caller = PublicCaller(name=self.op, kind="op", accepted=tuple(self.accepted), renamed=None)
+        refused = public_refusal(
+            result, caller=caller, sent=arguments, path=f"{self.op}.expansion[{index}]"
+        )
+        raise _RefusedError(replace(refused, expansion=tuple(self.ran)))
 
     def refuse(self, code: str, message: str, fix: dict[str, Any]) -> _RefusedError:
         """The macro's own refusal, before or between its calls."""

@@ -301,6 +301,52 @@ async def test_a_trend_over_its_cap_draws_the_largest_summed_only_as_the_facts_s
     assert result.expansion == ("rank", "write_component")
 
 
+class _Donors:
+    """An executor over a frame of 30 donors covering `coverage`: a `describe_frame` of
+    any frame lists the donors, a `rank` returns `TOP_FIVE`, a write succeeds."""
+
+    def __init__(self, coverage: tuple[str, str]) -> None:
+        self.coverage = coverage
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        self.calls.append((tool, dict(arguments)))
+        if tool == "describe_frame":
+            donors = [f"country/D{i:02d}" for i in range(30)]
+            view = {
+                "dimensions": [{"name": "donor", "values": donors, "total_count": 30}],
+                "coverage": list(self.coverage),
+                "series_count": 30,
+            }
+            return OpResult(op=tool, content=[TextContent(type="text", text=json.dumps(view))])
+        if tool == "rank":
+            return OpResult(op=tool, content=[], frame_ref=TOP_FIVE)
+        return OpResult(op=tool, content=[TextContent(type="text", text="written")])
+
+
+@pytest.mark.parametrize(
+    ("recipe", "coverage", "limit"),
+    [
+        pytest.param("table", ("1900", "2023"), 16, id="table-of-124-periods"),
+        pytest.param("table", ("2015", "2023"), 24, id="table-of-9-periods"),
+        pytest.param("trend", ("1900", "2023"), 8, id="trend"),
+    ],
+)
+async def test_a_table_draws_no_more_series_than_its_rows_hold_over_the_frames_periods(
+    recipe: str, coverage: tuple[str, str], limit: int
+) -> None:
+    """A table draws at most 2000 rows, so over 124 periods it draws 16 of 30 donors;
+    over 9 periods, the 24 any chart draws."""
+    executor = _Donors(coverage)
+
+    result = await run_chart({"frame_ref": DEU, "recipe": recipe}, executor)
+
+    assert result.ok, result.text
+    [rank] = [arguments for tool, arguments in executor.calls if tool == "rank"]
+    assert rank["limit"] == limit
+    assert f"Drew the {limit} largest of 30 donor" in result.text
+
+
 async def test_a_new_chart_without_a_whole_frame_pair_is_refused_before_any_call() -> None:
     replay = _Replay()
 
@@ -596,8 +642,8 @@ class _Recorder:
             ("describe_frame", {"frame_ref": {"spec_id": DEU["spec_id"]}, "dimension": "stat_var"}),
         ),
         (
-            {"ref": TOP_FIVE["spec_id"], "query": "fund"},
-            ("describe_frame", {"frame_ref": {"spec_id": TOP_FIVE["spec_id"]}, "query": "fund"}),
+            {"ref": KEN_ALL["spec_id"], "query": "fund"},
+            ("describe_frame", {"frame_ref": {"spec_id": KEN_ALL["spec_id"]}, "query": "fund"}),
         ),
         (
             {"ref": TOP_FIVE, "dimension": "donor"},

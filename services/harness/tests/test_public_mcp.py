@@ -39,6 +39,7 @@ from harness.combined_mcp import FACETS_DESCRIPTION, PUBLIC_TOOLS
 from harness.next_line import NextLine
 from harness.public_mcp.catalogue import PASSTHROUGH_TOOLS, compact_json
 from harness.public_parent import (
+    PUBLIC_SOURCES_POINTER,
     AdmissionCost,
     PublicLimits,
     ToolCost,
@@ -212,7 +213,7 @@ async def test_a_search_and_a_get_data_run_through_mcp(
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
 ) -> None:
-    """`get_data`'s line offers `top_n` from the facts the frame's own file states in
+    """`search`'s catalogue answer points at `describe`. `get_data`'s line offers `top_n` from the facts the frame's own file states in
     dfo-apis' snapshot, read through its mint record, the facts `top_n` itself reads."""
     manifest, frame = _minted_with_a_scalar_rank_by()
     identity = manifest["definition"]["identity"]
@@ -270,6 +271,8 @@ async def test_a_search_and_a_get_data_run_through_mcp(
     assert searched.content[0].text.startswith(
         "Search read this question as asking what data DFO holds"
     )
+    # `/mcp` lists no `sources` tool: its digest points at `describe`.
+    assert searched.content[0].text.endswith(f"It named Kenya. {PUBLIC_SOURCES_POINTER}")
     assert fetched.is_error is False
     assert spec_id in fetched.content[0].text
     # Each answer is the digest, with no structured content.

@@ -11,18 +11,19 @@ to `catalogue.MAX_DESCRIBE_IDS` graph ids, as `catalogue.DESCRIBE_SCHEMA` declar
   `sources` on that dataset's ref.
 - A `{spec_id, content_version}` pair: presentation-mcp's `describe_frame` on that
   version of the frame, the rendering the result that named it returned. A bare
-  `spec_...` or `ops_...` id: `describe_frame` on the id alone, which reads a `spec_`
-  frame's newest version and refuses an `ops_` id as `frame_ref_incomplete`, whose fix
-  is the pair. `dimension` and `query` pass on either way.
+  `spec_...` id: `describe_frame` on the id alone, which reads the frame's newest
+  version. `dimension` and `query` pass on either way. A bare `ops_...` id names no
+  frame alone, so it is refused here, `frame_ref_incomplete`, before any child call.
 - `cmp_...`: presentation-mcp's `describe_component`, with `revision` passed on, and
   `include_projection` `full`, so the reply carries the component's Markdown table
   (`describe` declares no MCP App view, so a host draws none).
 - A list, and any other string: data-mcp's `describe` on those graph ids.
 
-Every child call runs through an `harness.public_mcp.ops.OpExecutor`, and the child's
-answer comes back as it gave it, a refusal's `fix` naming `describe`
-(`harness.public_mcp.ops.in_public_terms`). A `cmp_` reference that is no component id
-is refused here, before any child call.
+Every child call runs through an `harness.public_mcp.ops.OpExecutor`. A child's success
+comes back as it gave it, and its refusal as `describe`'s own
+(`harness.public_mcp.ops.public_refusal`), naming `describe` and its arguments: each of
+the child's arguments the reference stands for is `ref` (`RENAMED`). A `cmp_` reference
+that is no component id is refused here, before any child call.
 """
 
 from __future__ import annotations
@@ -43,7 +44,8 @@ from harness.public_mcp.catalogue import (
     compact_json,
 )
 from harness.public_mcp.chart import COMPONENT_ID, as_tool_result
-from harness.public_mcp.ops import OpExecutor, OpResult, in_public_terms, refused_op
+from harness.public_mcp.ops import OpExecutor, OpResult, public_refusal, refused_op
+from harness.public_mcp.refusals import PublicCaller
 from harness.public_mcp.steps import schema_problems
 
 OP_PREFIX = "op:"
@@ -52,6 +54,21 @@ FRAME_PREFIXES = ("spec_", "ops_")
 COMPONENT_PREFIX = "cmp_"
 SOURCES = "sources"
 PROVENANCE_PREFIX = "provenance/"
+DERIVED_PREFIX = "ops_"
+# The arguments of the child tools `describe` sends a reference to that `ref` stands for.
+RENAMED = {
+    "ids": "ref",
+    "frame_ref": "ref",
+    "skill_id": "ref",
+    "path": "ref",
+    "component_id": "ref",
+}
+CALLER = PublicCaller(
+    name=DESCRIBE,
+    kind="tool",
+    accepted=tuple(DESCRIBE_SCHEMA["properties"]),
+    renamed=RENAMED,
+)
 
 type CatalogueSource = Callable[[], Awaitable[Catalogue]]
 
@@ -75,9 +92,19 @@ async def describe_ref(
             message=f"{ref!r} is no component id: one is the cmp_ id a chart's reply returned.",
             fix={"tool": DESCRIBE, "argument": "ref"},
         )
+    if isinstance(ref, str) and ref.startswith(DERIVED_PREFIX):
+        return refused_op(
+            DESCRIBE,
+            code="frame_ref_incomplete",
+            retry_mode=RetryMode.CORRECT_AND_RETRY,
+            message=(
+                f"{ref} names no frame alone: pass ref as the {{spec_id, content_version}} "
+                "pair the result that made it returned."
+            ),
+            fix={"tool": DESCRIBE, "argument": "ref"},
+        )
     tool, call = _route(ref, arguments)
-    answer = await executor.call(tool, call)
-    return in_public_terms(answer, tool=DESCRIBE, accepted=list(DESCRIBE_SCHEMA["properties"]))
+    return public_refusal(await executor.call(tool, call), caller=CALLER)
 
 
 def _route(

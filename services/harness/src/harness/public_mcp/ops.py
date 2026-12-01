@@ -9,8 +9,9 @@ through the `OpExecutor` it is handed, which runs one child tool in process and
 answers with an `OpResult`. An executor never raises for a refusal: a child's refusal,
 and arguments the child rejects, come back as an `OpResult` whose `refusal` is set.
 
-`in_public_terms` rewrites the refusal of a public tool that answers from its child
-calls, `chart` and `describe`, so every `fix` names the tool the caller called.
+A public tool or op answers a child's refusal with one it builds (`public_refusal`), in
+`/mcp`'s terms (`harness.public_mcp.refusals`), so nothing a child wrote for its own
+callers reaches a caller of `/mcp` as text.
 
 `OpResult.expansion` names the child tools an op ran, in order, so a macro's result
 says which verbs it split into: `("rank",)` for `rank`, and for a macro the verb of
@@ -29,6 +30,7 @@ context it runs in carries.
 from __future__ import annotations
 
 import dataclasses
+import json
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -51,6 +53,7 @@ from fastmcp.tools.base import ToolResult
 from mcp.types import ContentBlock, TextContent
 from pydantic import ValidationError as SchemaValidationError
 
+from harness.public_mcp.refusals import PublicCaller, public_envelope
 from harness.public_parent import public_arguments, register_bare_specs
 
 logger = logging.getLogger(__name__)
@@ -145,8 +148,8 @@ class ChildExecutor:
                 tool,
                 code="tool_not_found",
                 retry_mode=RetryMode.CORRECT_AND_RETRY,
-                message=f"No child server runs {tool!r}.",
-                fix={"tool": tool},
+                message="No server runs this call.",
+                fix={},
             )
         try:
             sent = public_arguments(tool, arguments)
@@ -157,8 +160,8 @@ class ChildExecutor:
                 tool,
                 code="request_invalid",
                 retry_mode=RetryMode.CORRECT_AND_RETRY,
-                message=f"The arguments to {tool} do not match its input schema: {exc}",
-                fix={"tool": tool},
+                message="The arguments do not match the input schema.",
+                fix={"problems": _schema_problems(exc)},
             )
         except Exception:
             log_unexpected_error(logger, f"run_steps: op {tool}")
@@ -166,8 +169,8 @@ class ChildExecutor:
                 tool,
                 code="internal_error",
                 retry_mode=RetryMode.DO_NOT_RETRY,
-                message=internal_error_message(subject=tool),
-                fix={"tool": tool},
+                message=internal_error_message(subject="This call"),
+                fix={},
             )
         return op_result(tool, result)
 
@@ -180,17 +183,30 @@ class ChildExecutor:
         return self._by_tool.get(tool)
 
 
+def _schema_problems(exc: ValidationError) -> list[str]:
+    """Each argument the schema refused, as `field: problem`, from the pydantic errors
+    `exc` was raised from."""
+    cause = exc.__cause__
+    if not isinstance(cause, SchemaValidationError):
+        return []
+    return [
+        f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+        for error in cause.errors()
+    ]
+
+
 def op_result(op: str, result: ToolResult) -> OpResult:
     """`result`, a child tool's answer to the call `op` sent, as an `OpResult` whose
-    `expansion` is `(op,)`. A refusal's envelope is its `structuredContent`; a success's
-    frame is the pair an analysis verb's `structuredContent` names (`_frame_of`)."""
+    `expansion` is `(op,)`. A success's frame is the pair an analysis verb's
+    `structuredContent` names (`_frame_of`). A refusal's envelope is read from the
+    refusal itself (`_child_envelope`)."""
     if result.is_error:
-        envelope = dict(result.structured_content or {})
-        if "code" not in envelope:
-            refusal_meta = (result.meta or {}).get(REFUSAL_META_KEY) or {}
-            envelope["code"] = refusal_meta.get("code") or "internal_error"
         return OpResult(
-            op=op, content=result.content, refusal=envelope, meta=result.meta, expansion=(op,)
+            op=op,
+            content=result.content,
+            refusal=_child_envelope(result),
+            meta=result.meta,
+            expansion=(op,),
         )
     return OpResult(
         op=op,
@@ -202,6 +218,96 @@ def op_result(op: str, result: ToolResult) -> OpResult:
     )
 
 
+def _child_envelope(result: ToolResult) -> dict[str, Any]:
+    """The refusal envelope of `result`, a child's refusal: its `structuredContent`
+    when that is the envelope, else the envelope line its refusal text ends with
+    (`common.refusal.refusal_text`). presentation-mcp answers a client that draws views,
+    or may, with a notice view in `structuredContent` and the envelope in the text
+    alone. The code is the one `_meta` carries under `REFUSAL_META_KEY`, which every
+    child's refusal states."""
+    structured = result.structured_content
+    if isinstance(structured, dict) and "code" in structured and "retry_mode" in structured:
+        envelope = dict(structured)
+    else:
+        envelope = _text_envelope(result.content) or {}
+    stated = (result.meta or {}).get(REFUSAL_META_KEY) or {}
+    if stated.get("code"):
+        envelope["code"] = stated["code"]
+    envelope.setdefault("code", "internal_error")
+    return envelope
+
+
+def _text_envelope(content: Sequence[ContentBlock]) -> dict[str, Any] | None:
+    """The envelope line the last refusal text in `content` ends with, `None` when no
+    block ends with one."""
+    for block in reversed(content):
+        if isinstance(block, TextContent) and (line := _envelope_line(block.text)) is not None:
+            return line
+    return None
+
+
+def _envelope_line(text: str) -> dict[str, Any] | None:
+    """The refusal envelope `text`'s last paragraph holds, `None` when it holds none."""
+    try:
+        line = json.loads(text.rpartition("\n\n")[2])
+    except ValueError:
+        return None
+    return line if isinstance(line, dict) and "code" in line else None
+
+
+def public_refusal(
+    result: OpResult,
+    *,
+    caller: PublicCaller,
+    sent: Mapping[str, Any] | None = None,
+    path: str | None = None,
+) -> OpResult:
+    """`result`, a child tool's answer, as the public tool or op `caller` answers it: a
+    success unchanged, and a refusal as `caller`'s own
+    (`harness.public_mcp.refusals.public_envelope`). The content keeps every block of the
+    child's answer but its refusal text, the preamble before it included, so a partial
+    result stays; the refusal text is rendered from the public envelope. `sent` and
+    `path` are a macro's, for the call in its expansion that refused."""
+    if result.refusal is None:
+        return result
+    envelope = public_envelope(result.refusal, child=result.op, caller=caller, sent=sent, path=path)
+    retry_after_s = envelope.get("retry_after_s")
+    text = refusal_text(
+        message=envelope["message"],
+        code=envelope["code"],
+        retry_mode=envelope["retry_mode"],
+        fix=envelope["fix"],
+        retry_after_s=retry_after_s if isinstance(retry_after_s, int | float) else None,
+    )
+    kept = _kept_blocks(result.content, message=result.refusal.get("message"))
+    return dataclasses.replace(
+        result,
+        op=caller.name,
+        content=[*kept, TextContent(type="text", text=text)],
+        refusal=envelope,
+        structured_content=None,
+    )
+
+
+def _kept_blocks(content: Sequence[ContentBlock], *, message: Any) -> list[ContentBlock]:
+    """Every block of a child's refusal but its refusal text: the last text block that
+    ends with the envelope line. A preamble that text carries before `message`, the
+    child's message, stays as a block of its own. A refusal with no envelope line keeps
+    nothing, since none of it can be told apart from the child's message."""
+    blocks = list(content)
+    for index in range(len(blocks) - 1, -1, -1):
+        block = blocks[index]
+        if not isinstance(block, TextContent) or _envelope_line(block.text) is None:
+            continue
+        head = block.text.rpartition("\n\n")[0]
+        preamble = ""
+        if isinstance(message, str) and message and head.endswith(message):
+            preamble = head.removesuffix(message).removesuffix("\n\n")
+        kept = [TextContent(type="text", text=preamble)] if preamble else []
+        return [*blocks[:index], *kept, *blocks[index + 1 :]]
+    return []
+
+
 def refused_op(
     op: str, *, code: str, retry_mode: RetryMode, message: str, fix: dict[str, Any]
 ) -> OpResult:
@@ -211,10 +317,12 @@ def refused_op(
 
 
 def verb_handler(verb: str) -> OpHandler:
-    """The handler of an analysis verb: one call to the child tool of its name."""
+    """The handler of an analysis verb: one call to the child tool of its name, whose
+    refusal it answers as the op (`public_refusal`)."""
+    caller = PublicCaller(name=verb, kind="op", accepted=None)
 
     async def handler(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
-        return await executor.call(verb, arguments)
+        return public_refusal(await executor.call(verb, arguments), caller=caller)
 
     return handler
 
@@ -231,40 +339,3 @@ def _frame_of(op: str, result: ToolResult) -> Mapping[str, str] | None:
     if isinstance(spec_id, str) and isinstance(content_version, str):
         return {"spec_id": spec_id, "content_version": content_version}
     return None
-
-
-def in_public_terms(result: OpResult, *, tool: str, accepted: Sequence[str]) -> OpResult:
-    """`result`, the answer the public tool `tool` gives from its child calls, with every
-    refusal `fix` that names another tool naming `tool`, the one the caller called, and
-    listing `accepted`, `tool`'s arguments, where it listed the child's. A refusal a
-    child's refusal nests, such as a chart's `fix.upstream`, is rewritten the same way.
-    The content is rendered again from the rewritten envelope; an answer whose every
-    `fix` already names `tool` passes unchanged."""
-    if result.refusal is None:
-        return result
-    envelope = _renamed(result.refusal, tool=tool, accepted=accepted)
-    if envelope == result.refusal:
-        return result
-    retry_after_s = envelope.get("retry_after_s")
-    text = refusal_text(
-        message=str(envelope.get("message") or ""),
-        code=str(envelope.get("code")),
-        retry_mode=str(envelope.get("retry_mode") or RetryMode.CORRECT_AND_RETRY.value),
-        fix=dict(envelope.get("fix") or {}),
-        retry_after_s=retry_after_s if isinstance(retry_after_s, int | float) else None,
-    )
-    return dataclasses.replace(
-        result, content=[TextContent(type="text", text=text)], refusal=envelope
-    )
-
-
-def _renamed(node: Any, *, tool: str, accepted: Sequence[str]) -> Any:
-    if not isinstance(node, Mapping):
-        return node
-    out = {key: _renamed(value, tool=tool, accepted=accepted) for key, value in node.items()}
-    fix = out.get("fix")
-    if isinstance(fix, dict) and "tool" in fix and fix["tool"] != tool:
-        fix["tool"] = tool
-        if "accepted" in fix:
-            fix["accepted"] = list(accepted)
-    return out
