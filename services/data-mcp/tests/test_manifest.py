@@ -19,10 +19,11 @@ import json
 import logging
 
 import pytest
+from common.refusal import render_validation_errors_without_input
 from data_mcp.manifest import (
     ARTIFACT_URI_TEMPLATE,
     Manifest,
-    render_validation_errors,
+    SeriesStatisticsModel,
     strip_manifest,
 )
 from data_mcp.series_statistics import find_statistics_artifact
@@ -442,28 +443,30 @@ def test_artifact_uri_template_constant_is_the_dfo_artifact_grammar() -> None:
     )
 
 
-# render_validation_errors: no raw input value ever rendered
+# A real `Manifest` failure renders through `render_validation_errors_without_input`.
 
 
-def test_render_validation_errors_suppresses_the_raw_input_value() -> None:
-    malformed = {"url": "/links/should-not-leak-into-a-refusal-message"}
+def test_a_manifest_failure_renders_its_location_and_none_of_the_artifact_link() -> None:
+    link = "/links/should-not-leak-into-a-refusal-message"
 
     with pytest.raises(ValidationError) as exc_info:
-        strip_manifest({**copy.deepcopy(_DEFINITION_MANIFEST), "artifacts": [malformed]})
+        strip_manifest({**copy.deepcopy(_DEFINITION_MANIFEST), "artifacts": [{"url": link}]})
 
-    rendered = render_validation_errors(exc_info.value)
+    rendered = render_validation_errors_without_input(exc_info.value, Manifest)
 
-    assert "/links/should-not-leak-into-a-refusal-message" not in rendered
-    assert "artifact_digest" in rendered
+    assert "artifacts.0.artifact_digest" in [pair.split(": ")[0] for pair in rendered.split("; ")]
+    assert link not in rendered
 
 
-def test_render_validation_errors_caps_and_counts_omitted_errors() -> None:
-    # `ArtifactEntry` has 6 required fields; an empty dict fails all of them,
-    # comfortably past `_MAX_RENDERED_VALIDATION_ERRORS` (5).
+def test_a_series_statistics_facet_value_renders_the_tags_of_its_union_and_no_key() -> None:
+    link = "/links/should-not-leak-into-a-refusal-message"
+
     with pytest.raises(ValidationError) as exc_info:
-        strip_manifest({**copy.deepcopy(_DEFINITION_MANIFEST), "artifacts": [{}]})
+        SeriesStatisticsModel.model_validate({"facet": {link: 1}})
 
-    rendered = render_validation_errors(exc_info.value)
+    rendered = render_validation_errors_without_input(exc_info.value, SeriesStatisticsModel)
 
-    assert "... and" in rendered
-    assert "more" in rendered
+    assert link not in rendered
+    locations = [pair.split(": ")[0] for pair in rendered.split("; ")]
+    assert "facet.<key>.str" in locations
+    assert "facet.<key>.dict[str,any]" in locations

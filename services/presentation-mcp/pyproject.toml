@@ -12,7 +12,7 @@ dependencies = [
     # analysis-mcp's own pair of entries for the same package.
     "dfo-spec-kit",
     "dfo-spec-kit-frame-grammar",
-    "fastmcp[apps]>=4.1.2,<5",
+    "fastmcp[apps]>=4.2.6,<5",
     # `chart_image` measures label widths from the vendored fonts' advance widths.
     "fonttools>=4.66.1",
     "httpx2>=2.13.0",

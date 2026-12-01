@@ -2962,7 +2962,7 @@ async def test_non_json_mint_response_refuses_rather_than_raising() -> None:
     assert result.structured_content is not None
     assert result.structured_content["code"] == "upstream_error"
     assert result.structured_content["retry_mode"] == "do_not_retry"
-    assert result.structured_content["upstream_code"] is None
+    assert "upstream_code" not in result.structured_content
 
 
 async def test_invalid_utf8_mint_response_refuses_rather_than_raising() -> None:
@@ -2983,7 +2983,7 @@ async def test_invalid_utf8_mint_response_refuses_rather_than_raising() -> None:
     assert result.structured_content is not None
     assert result.structured_content["code"] == "upstream_error"
     assert result.structured_content["retry_mode"] == "do_not_retry"
-    assert result.structured_content["upstream_code"] is None
+    assert "upstream_code" not in result.structured_content
 
 
 async def test_malformed_artifact_refuses_without_leaking_its_signed_url() -> None:

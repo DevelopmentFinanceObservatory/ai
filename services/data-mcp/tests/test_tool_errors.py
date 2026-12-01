@@ -10,7 +10,7 @@ from typing import Any
 import httpx2
 import jsonschema
 import pytest
-from common.refusal import SERVICE_FAILURE
+from common.refusal import REFUSAL_META_KEY, SERVICE_FAILURE
 from data_mcp import server
 from data_mcp.errors import UpstreamError, UpstreamSurfaceUnavailable, UpstreamTransportError
 from data_mcp.tool_errors import (
@@ -2111,3 +2111,43 @@ async def test_tool_arguments_lists_each_tools_public_arguments() -> None:
     assert {name: tuple(schema["properties"]) for name, schema in schemas.items()} == dict(
         TOOL_ARGUMENTS
     )
+
+
+# 14. `to_tool_result` passes the refusal's own fields, `capability_version` among them.
+@pytest.mark.parametrize(
+    ("capability_version", "extra"),
+    [("v2", {"capability_version": "v2"}), (None, {})],
+    ids=["set", "unset"],
+)
+def test_to_tool_result_carries_capability_version_in_structured_content_alone_and_only_when_set(
+    capability_version: str | None, extra: dict[str, Any]
+) -> None:
+    result = to_tool_result(
+        ToolRefusal(
+            code=ToolErrorCode.SERVICE_UNAVAILABLE,
+            message="m",
+            fix={},
+            retry_after_s=2.5,
+            upstream_code="u_1",
+            capability_version=capability_version,
+        ),
+        preamble="Resolved two of three.",
+    )
+
+    assert result.content[0].text == (
+        "Resolved two of three.\n\nm\n\n"
+        '{"code":"service_unavailable","retry_mode":"retry_after_delay",'
+        '"fix":{},"retry_after_s":2.5}'
+    )
+    assert result.structured_content == {
+        "code": "service_unavailable",
+        "retry_mode": "retry_after_delay",
+        "message": "m",
+        "fix": {},
+        "retry_after_s": 2.5,
+        "upstream_code": "u_1",
+        **extra,
+    }
+    assert result.meta == {
+        REFUSAL_META_KEY: {"code": "service_unavailable", "upstream_code": "u_1"}
+    }

@@ -67,8 +67,9 @@ The parent registers the Skills over MCP extension
 extensions do not reach it. Middleware sees no extension method, so
 `_guard_extension_method` wraps each of its handlers in the request span, a
 slot of the same `_InFlightLimit`, and `_SKILLS_READ_LIMIT_S`. The
-token bucket is left out: each method costs one Skills API read, and a host
-calls them once per session.
+token bucket is left out. Each method makes one Skills API read. The bound holds
+without the bucket: a host calls each method about once per session, the in-flight
+cap admits a fixed number at once, and `_SKILLS_READ_LIMIT_S` ends a slow one.
 
 The two admission checks sit outside the call limit, so a refusal they
 write is immediate and spends no time from it. The in-flight cap sits
@@ -76,9 +77,8 @@ outside the token bucket, so a call it refuses spends no token.
 
 The refusals the parent writes itself (`rate_limited`, `service_unavailable`,
 `tool_not_found`, `request_invalid`, `internal_error`) carry their envelope
-in the text through `common.refusal.refusal_text`, and their code in `_meta`
-through `common.refusal.refusal_meta`, as data-mcp's and analysis-mcp's
-`to_tool_result` do. A resource read has no envelope, so its
+in the text, and their code in `_meta`, through `common.refusal_result.refusal_result`,
+as data-mcp's and analysis-mcp's `to_tool_result` do. A resource read has no envelope, so its
 failures put the code at the head of the `ResourceError` text, as
 `"<code>: <prose>"`, as data-mcp's artifact resource does.
 
@@ -109,11 +109,11 @@ from common.materialisation import get_store as get_frame_store
 from common.public_shape import PublicShape
 from common.refusal import (
     REFUSAL_META_KEY,
+    RetryMode,
     internal_error_message,
     log_unexpected_error,
-    refusal_meta,
-    refusal_text,
 )
+from common.refusal_result import refusal_result
 from common.telemetry import EventLevel, RequestSpan, current_trace_id, use_request_span
 from common.uri_redaction import loggable_uri
 from data_mcp.deadline import DEADLINE_RETRY_AFTER_S, EXTERNAL_CALL_BUDGET, use_call_budget
@@ -166,8 +166,8 @@ COMBINED_MCP_INSTRUCTIONS = (
     "and return a new frame. `describe_frame` summarises a frame, and "
     "`write_component` turns a frame into a chart, table or card, which "
     "`describe_component` reads back. `export_data` turns a frame into a CSV, Excel, "
-    "Parquet or zip file and returns a lasting link to it. A `search` result can list "
-    "skills: `get_skill` loads one, or a file it lists."
+    "Parquet or zip file and returns a lasting link to it. A `search` result "
+    "names skills by id: `get_skill` loads one, or a file it lists."
 )
 
 # data-mcp's `resolve_definition`, which resolves each Search result a Studio
@@ -212,9 +212,11 @@ _PUBLIC_SHAPES: dict[str, PublicShape] = {
 # runs for up to `EXTERNAL_CALL_LIMIT_S`, and most finish within a few seconds.
 _IN_FLIGHT_RETRY_AFTER_S = 5.0
 
-# The longest an extension method or a `resources/list` runs. Each makes one
-# Skills API GET, which data-mcp does not cache, so this sits well above a slow
-# read and well below the call limit.
+# The longest an extension method or a `resources/list` runs. Each makes one Skills
+# API GET, which data-mcp does not cache, so this sits well above a slow read and
+# well below the call limit. Omitting the token bucket holds because the in-flight
+# cap and this limit bound the reads a caller can have open, and a host lists once
+# per session.
 _SKILLS_READ_LIMIT_S = 10.0
 
 # Each mounted child with its own `/healthz` handler, which the parent's
@@ -317,27 +319,19 @@ def build_combined_mcp(
 def _refusal(
     *,
     code: str,
-    retry_mode: str,
+    retry_mode: RetryMode,
     message: str,
     fix: dict[str, Any],
     retry_after_s: float | None = None,
 ) -> ToolResult:
-    """A refusal the parent writes itself, with the text the children's
-    `to_tool_result` writes for the same fields."""
-    envelope: dict[str, Any] = {"code": code, "retry_mode": retry_mode, "fix": fix}
-    if retry_after_s is not None:
-        envelope["retry_after_s"] = retry_after_s
-    return ToolResult(
-        content=refusal_text(
-            message=message,
-            code=code,
-            retry_mode=retry_mode,
-            fix=fix,
-            retry_after_s=retry_after_s,
-        ),
-        structured_content={**envelope, "message": message},
-        meta=refusal_meta(code=code),
-        is_error=True,
+    """A refusal the parent writes itself, built by `common.refusal_result.refusal_result`
+    as the children's `to_tool_result` build theirs."""
+    return refusal_result(
+        code=code,
+        retry_mode=retry_mode,
+        message=message,
+        fix=fix,
+        retry_after_s=retry_after_s,
     )
 
 
@@ -680,13 +674,14 @@ class _InFlightLimit(Middleware):
     others run.
 
     The token bucket limits how often calls start; this limits how many run at
-    once on this instance. A tool call over the cap refuses `rate_limited`, a
-    resource read fails with a `ResourceError` marked `rate_limited`, and a
-    resource listing, or an extension method, which takes its slot through
-    `_guard_extension_method`, fails with `-32603` marked the same way. FastMCP
-    answers any other exception a listing raises with fixed text. None waits for a slot, since a
-    queued call would spend its own time limit waiting. The check and the count's update run on the event loop with no
-    await between them, so concurrent calls need no lock.
+    once on this instance. Over the cap, a tool call refuses `rate_limited` and a
+    resource read fails with a `ResourceError` marked `rate_limited`. A resource
+    listing fails with `-32603` marked the same way, as does an extension method,
+    which takes its slot through `_guard_extension_method`. FastMCP answers any
+    other exception a listing raises with fixed text. None waits for a slot, since
+    a queued call would spend its own time limit waiting. The check and the
+    count's update run on the event loop with no await between them, so
+    concurrent calls need no lock.
     """
 
     def __init__(self, *, max_in_flight: int) -> None:
@@ -702,7 +697,7 @@ class _InFlightLimit(Middleware):
         if self.full:
             return _refusal(
                 code="rate_limited",
-                retry_mode="retry_after_delay",
+                retry_mode=RetryMode.RETRY_AFTER_DELAY,
                 message=f"{self.full_prose()} Repeat the call unchanged after "
                 f"{_IN_FLIGHT_RETRY_AFTER_S:g}s.",
                 fix={"max_in_flight": self._max_in_flight},
@@ -838,7 +833,7 @@ class _ToolCallRateLimit(Middleware):
             retry_after_s = max(1.0, 1 / self._bucket.refill_rate)
             return _refusal(
                 code="rate_limited",
-                retry_mode="retry_after_delay",
+                retry_mode=RetryMode.RETRY_AFTER_DELAY,
                 message=(
                     "This server is receiving more calls than it accepts across all of "
                     f"its callers. Repeat the call unchanged after {retry_after_s:.1f}s."
@@ -886,7 +881,7 @@ class _CallLimit(Middleware):
         logger.warning("combined mcp: tool %s stopped at the %gs call limit", name, self._limit_s)
         return _refusal(
             code="service_unavailable",
-            retry_mode="retry_after_delay",
+            retry_mode=RetryMode.RETRY_AFTER_DELAY,
             message=(
                 f"{name} did not finish within the {self._limit_s:g}s this server allows "
                 f"a call, so the call was stopped. Repeat it unchanged after "
@@ -1205,7 +1200,7 @@ class _RefuseRaisedErrors(Middleware):
             )
             return _refusal(
                 code="tool_not_found",
-                retry_mode="correct_and_retry",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
                 message=(
                     f"No tool is named {truncate_value(name)!r}. Call one of: {', '.join(tools)}."
                 ),
@@ -1217,7 +1212,7 @@ class _RefuseRaisedErrors(Middleware):
             problems = _problems(exc, parameters)
             return _refusal(
                 code="request_invalid",
-                retry_mode="correct_and_retry",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
                 message=(
                     f"The arguments to {name} do not match its input schema: "
                     f"{'; '.join(problems)}. Correct them and call again."
@@ -1232,7 +1227,7 @@ class _RefuseRaisedErrors(Middleware):
             log_unexpected_error(logger, f"combined mcp: tool {name}")
             return _refusal(
                 code="internal_error",
-                retry_mode="do_not_retry",
+                retry_mode=RetryMode.DO_NOT_RETRY,
                 message=internal_error_message(subject=name),
                 fix={"tool": name},
             )
@@ -1270,7 +1265,9 @@ def _merged_name_refusal(name: str) -> ToolResult:
             "same arguments."
         )
         fix = {"tool": tool, "operation": operation}
-    return _refusal(code="tool_not_found", retry_mode="correct_and_retry", message=message, fix=fix)
+    return _refusal(
+        code="tool_not_found", retry_mode=RetryMode.CORRECT_AND_RETRY, message=message, fix=fix
+    )
 
 
 def _problems(exc: ValidationError, parameters: dict[str, Any]) -> list[str]:

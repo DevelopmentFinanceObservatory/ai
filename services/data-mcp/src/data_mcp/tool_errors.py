@@ -51,9 +51,9 @@ from common.refusal import (
     MINTED_FRAME,
     SERVICE_FAILURE,
     SPEC_NOT_REGISTERED,
-    refusal_meta,
-    refusal_text,
+    RetryMode,
 )
+from common.refusal_result import refusal_result
 from common.row_budget import ROW_BUDGET_RETRY_AFTER_S
 from fastmcp.tools import ToolResult
 
@@ -61,15 +61,6 @@ from data_mcp.dcid import ENTITY_DCID_MARKER
 from data_mcp.errors import UpstreamError, UpstreamSurfaceUnavailable, UpstreamTransportError
 
 logger = logging.getLogger(__name__)
-
-
-class RetryMode(StrEnum):
-    """How a caller should react to a `ToolRefusal`, distinct from the code that caused it."""
-
-    CORRECT_AND_RETRY = "correct_and_retry"
-    REFRESH_THEN_RETRY = "refresh_then_retry"
-    RETRY_AFTER_DELAY = "retry_after_delay"
-    DO_NOT_RETRY = "do_not_retry"
 
 
 class ToolErrorCode(StrEnum):
@@ -1364,7 +1355,8 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
     line of compact JSON, so a client that renders only `content` still sees
     them. `upstream_code` and `capability_version` stay in `structured_content`
     alone: they serve a human or a log line reading the raw payload, not a
-    model deciding whether and how to retry. `trace_id`, the upstream's own
+    model deciding whether and how to retry. `structured_content` carries
+    `upstream_code`, `retry_after_s` and `capability_version` only when set. `trace_id`, the upstream's own
     trace id for the refused call, is logged and left out of the result.
 
     `meta` is `common.refusal.refusal_meta` of `code` and `upstream_code`.
@@ -1376,31 +1368,23 @@ def to_tool_result(refusal: ToolRefusal, *, preamble: str | None = None) -> Tool
             refusal.upstream_code,
             refusal.trace_id,
         )
-    return ToolResult(
-        content=refusal_text(
-            message=refusal.message,
-            code=refusal.code.value,
-            retry_mode=refusal.retry_mode.value,
-            fix=refusal.fix,
-            retry_after_s=refusal.retry_after_s,
-            preamble=preamble,
+    return refusal_result(
+        code=refusal.code.value,
+        retry_mode=refusal.retry_mode,
+        # `structured_content` carries `refusal.message` too: a caller that
+        # reads it alone (`executor.classify.parse_tool_failure`, reading
+        # the raw MCP payload) needs the prose a reader of `content` gets,
+        # preamble aside.
+        message=refusal.message,
+        fix=refusal.fix,
+        retry_after_s=refusal.retry_after_s,
+        upstream_code=refusal.upstream_code,
+        preamble=preamble,
+        structured_extra=(
+            {}
+            if refusal.capability_version is None
+            else {"capability_version": refusal.capability_version}
         ),
-        structured_content={
-            "code": refusal.code.value,
-            "retry_mode": refusal.retry_mode.value,
-            # `refusal.message` itself, not just `content`: a caller that
-            # reads `structured_content` alone (`executor.classify.
-            # parse_tool_failure`, reading the raw MCP payload rather than
-            # this module's own `content` text) needs the same prose a
-            # human reader of `content` gets, preamble aside.
-            "message": refusal.message,
-            "fix": refusal.fix,
-            "upstream_code": refusal.upstream_code,
-            "retry_after_s": refusal.retry_after_s,
-            "capability_version": refusal.capability_version,
-        },
-        meta=refusal_meta(code=refusal.code.value, upstream_code=refusal.upstream_code),
-        is_error=True,
     )
 
 
