@@ -59,8 +59,10 @@ from common.next_moves import (
     MOVES_META_KEY,
     FrameFacts,
     JevSettings,
+    identity_operations,
     jev_settings,
     moves_meta,
+    project,
     tier_one_line,
     valid_moves,
 )
@@ -150,6 +152,7 @@ from sse_starlette import EventSourceResponse
 from starlette.applications import Starlette
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from .move_facts_cases import AXES, move_facts_cases
 from .resolved_revision import resolved_revision
 
 TOKEN = "test-token"
@@ -4507,6 +4510,22 @@ _REPLY_FIXTURES = {
 }
 
 
+async def _line_through(next_line: NextLine, facts: FrameFacts) -> str | None:
+    """The line `next_line` adds to a result of `DIGEST_BODY` carrying the moves of
+    `facts` in `_meta`, read back after a JSON trip, with no goal."""
+    meta = json.loads(json.dumps(moves_meta(facts)))
+
+    async def answer(_context: MiddlewareContext[mt.CallToolRequestParams]) -> ToolResult:
+        return ToolResult(content=DIGEST_BODY, meta=meta)
+
+    result = await next_line.on_call_tool(
+        MiddlewareContext(message=mt.CallToolRequestParams(name="t", arguments={})), answer
+    )
+    text = result.content[0]
+    assert isinstance(text, mt.TextContent)
+    return text.text.removeprefix(DIGEST_BODY).removeprefix("\n\n") or None
+
+
 async def test_the_combined_servers_next_line_renders_every_recorded_line_unchanged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -4533,26 +4552,47 @@ async def test_the_combined_servers_next_line_renders_every_recorded_line_unchan
                 if not (isinstance(body, dict) and "summary" in body):
                     continue
                 facts = output_shape(VerbSummary.parse(body["summary"]))
-                meta = json.loads(json.dumps(moves_meta(facts)))
-
-                async def answer(
-                    _context: MiddlewareContext[mt.CallToolRequestParams],
-                    meta: dict[str, Any] = meta,
-                ) -> ToolResult:
-                    return ToolResult(content=DIGEST_BODY, meta=meta)
-
-                result = await next_line.on_call_tool(
-                    MiddlewareContext(message=mt.CallToolRequestParams(name="t", arguments={})),
-                    answer,
-                )
-                text = result.content[0]
-                assert isinstance(text, mt.TextContent)
-                line = text.text.removeprefix(DIGEST_BODY).removeprefix("\n\n") or None
+                line = await _line_through(next_line, facts)
                 digest = hashlib.sha256(key.encode()).hexdigest()[:16]
                 rendered.setdefault(fixture, {})[digest] = line
 
     assert rendered == _RECORDED_LINES
     assert sum("(" in (line or "") for lines in rendered.values() for line in lines.values()) > 80
+
+
+async def test_the_combined_servers_next_line_renders_valid_moves_for_any_facts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """For every drawn move facts payload, malformed and twin calls included, the line
+    the registered `NextLine` renders is the line of `valid_moves`, offered under the
+    public tool list (`project`). The recorded lines above pin the text; this pins the
+    plumbing on inputs no recording holds. 3,000 cases take under a second."""
+    tools = await _public_list(monkeypatch)
+    operations = identity_operations({tool.name: tool.input_schema for tool in tools})
+    combined = build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))
+    (next_line,) = [ware for ware in combined.middleware if isinstance(ware, NextLine)]
+    cases = move_facts_cases(seed=20261201, count=3000)
+    frames = [
+        FrameFacts(frame_ref=_NEXT_SPEC, rows=240, move_facts=MoveFacts.model_validate(c.payload))
+        for c in cases
+    ]
+    frames += [
+        FrameFacts(frame_ref=_NEXT_SPEC, rows=240, move_facts=None),
+        FrameFacts(frame_ref=_NEXT_SPEC, rows=0, move_facts=frames[0].move_facts),
+    ]
+
+    rendered: list[str | None] = []
+    expected: list[str | None] = []
+    async with Client(combined):
+        for facts in frames:
+            rendered.append(await _line_through(next_line, facts))
+            expected.append(tier_one_line(project(valid_moves(facts), operations)))
+
+    assert rendered == expected
+    drawn = {(axis, value) for case in cases for axis, value in case.axes.items()}
+    assert drawn == {(axis, value) for axis, values in AXES.items() for value in values}
+    assert any("Next: rank(" in (line or "") for line in rendered)
+    assert any("growth(" in (line or "") for line in rendered)
 
 
 def test_a_dotenv_jev_key_reaches_no_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

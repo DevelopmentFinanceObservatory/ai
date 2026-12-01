@@ -83,15 +83,6 @@ from common.call_limit import CallDeadline
 from common.logging import JSON_FIELDS
 from common.materialisation import FrameRef
 from common.move_facts import MoveFacts, MoveRole, StatedCall
-from common.move_verdicts import (
-    TIME_PERIOD,
-    columns_of,
-    growth_call,
-    one_measure,
-    rank_call,
-    share_verdict,
-    sum_verdict,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -249,31 +240,30 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
 
     A frame of no rows admits no move, and `filter` and `write_component` need only rows.
     Every other move reads the frame's move facts, so a frame with none admits only
-    those two. Whether a call runs is read through `common.move_verdicts`, which
-    `harness.mcp_v2.stated.pick_stated` reads too.
+    those two.
 
     `rank` and `growth` come from the calls the engine states (`MoveFacts.calls`), each
     checked over the frame with its exact arguments; a call that refuses is left out.
-    No complete call sums: a `rank` that runs (`rank_call`) is a complete call, with
-    `limit` added, only when its ranked role is the only role holding more than one
-    value and the frame holds one measure (`one_measure`), so each entity holds one row
-    in the year it ranks and any `aggregation` it states adds nothing. A `rank` that
-    runs on a role of several values otherwise is named. A `growth` that runs
-    (`growth_call`) is a complete call.
+    No complete call sums: a `rank` is a complete call, with `limit` added, only when
+    its ranked role is the only role holding more than one value and the frame holds one
+    StatVar in one unit with uniform facets, so each entity holds one row in the year it
+    ranks and any `aggregation` it states adds nothing. A `rank` that runs on a role of
+    several values otherwise is named. A `growth` that runs is a complete call.
 
-    The other verbs are named from the stated facts. `aggregate` is named when a sum
-    that pools a role holding more than one value, or sums across more than one
-    period, is admitted (`SumVerdict.admitted`): the sum over every role
-    (`group_by=["time_period"]`), the sum grouped by one role, or the sum across
-    periods. `share_of` is named when the sum that pools every role is admitted
-    (`share_verdict`). `compare` needs a role holding more than one value or more than
-    one period. A fact left unknown blocks what it guards.
+    The other verbs are named from the stated facts. A sum or share of the values means
+    something only when they add up: one StatVar in one unit with uniform facets, no
+    composed unit, no rank positions, no shares, and values stated additive across
+    entities. `aggregate` needs that and something to sum across: more than one period,
+    or an `aggregate` sum the engine says runs (`sum_all`, or a role's `sum_over`) that
+    pools a role holding more than one value. `share_of` needs the values to add up and
+    the sum over every role (`sum_all`) to run. `compare` needs a role holding more than
+    one value or more than one period. A fact left unknown blocks what it guards.
 
     Unchecked facts (`MoveFacts.checked` false), of a frame past the engine's cap, state
-    no calls and no sum's verdict, so the line holds no complete call, and a sum whose
-    values add up is admitted unchecked: `aggregate` is named when a role holds more
-    than one value or the frame more than one period, and `share_of` when the values
-    add up.
+    no calls and no sum's verdict, so the line holds no complete call, and `aggregate`
+    and `share_of` are named from the stated roles, periods and measure alone: `aggregate`
+    when the values add up and a role holds more than one value or the frame more than
+    one period, `share_of` when they add up.
     """
     if facts.rows <= 0:
         return ()
@@ -284,72 +274,39 @@ def valid_moves(facts: FrameFacts) -> tuple[Move, ...]:
     roles = stated.roles
     plural = [role for role in roles or () if role.count > 1]
     multi_period = stated.periods.count is not None and stated.periods.count > 1
+    one_measure = stated.units == 1 and stated.stat_vars == 1 and stated.facets_uniform is True
+    adds_up = (
+        one_measure
+        and stated.composed_unit is False
+        and stated.ordinal is False
+        and stated.dimensionless is False
+        and stated.additive_across_entities is True
+    )
 
     ref = facts.frame_ref.model_dump(mode="json")
     complete: list[Move] = []
-    ranks = [
-        verdict.arguments
-        for columns in _stated_columns(stated, "rank")
-        if roles is None or any(role.column in columns for role in plural)
-        if (verdict := rank_call(stated, rank_by=columns)).runs and verdict.arguments
-    ]
-    if ranks and len(plural) == 1 and one_measure(stated):
-        complete.append(Move("rank", {"frame_ref": ref, **ranks[0], "limit": RANK_LIMIT}))
+    runs = [call for call in stated.stated_calls if call.code is None]
+    ranks = [call for call in runs if call.verb == "rank" and _ranks_plural(call, roles, plural)]
+    if ranks and len(plural) == 1 and one_measure:
+        complete.append(Move("rank", {"frame_ref": ref, **ranks[0].arguments, "limit": RANK_LIMIT}))
     elif ranks:
         named["rank"] = Move("rank")
     complete.extend(
-        Move("growth", {"frame_ref": ref, **verdict.arguments})
-        for call in stated.stated_calls
+        Move("growth", {"frame_ref": ref, **call.arguments})
+        for call in runs
         if call.verb == "growth"
-        if (verdict := growth_call(stated, entity_by=columns_of(call), change=_change(call))).runs
-        and verdict.arguments is not None
     )
 
-    if any(
-        sum_verdict(stated, group_by=group_by).admitted
-        for group_by in _summing_groupings(stated, plural, multi_period=multi_period)
-    ):
+    # Unchecked facts give no sum's verdict, so the sums are named from the facts alone.
+    checked = stated.checked is True
+    pools = _pooling_sum_runs(stated, plural) if checked else bool(plural)
+    if adds_up and (multi_period or pools):
         named["aggregate"] = Move("aggregate")
     if plural or multi_period:
         named["compare"] = Move("compare")
-    if share_verdict(stated).admitted:
+    if adds_up and (stated.sum_all is None or not checked):
         named["share_of"] = Move("share_of")
     return _in_order(complete, named)
-
-
-def _stated_columns(stated: MoveFacts, verb: str) -> list[list[str]]:
-    """The distinct column lists the stated calls of `verb` are over, in stated order."""
-    seen: list[list[str]] = []
-    for call in stated.stated_calls:
-        columns = columns_of(call)
-        if call.verb == verb and columns is not None and columns not in seen:
-            seen.append(columns)
-    return seen
-
-
-def _change(call: StatedCall) -> str | None:
-    change = call.arguments.get("change")
-    return change if isinstance(change, str) else None
-
-
-def _summing_groupings(
-    stated: MoveFacts, plural: Sequence[MoveRole], *, multi_period: bool
-) -> list[list[str]]:
-    """The `aggregate` groupings whose sum adds something up: the sum over every role
-    when a role holds more than one value, the sum grouped by a role when another role
-    holds more than one value, and the sum across periods when the frame holds more
-    than one period."""
-    groupings: list[list[str]] = []
-    if plural:
-        groupings.append([TIME_PERIOD])
-    groupings.extend(
-        [role.column, TIME_PERIOD]
-        for role in stated.roles or ()
-        if any(other.column != role.column for other in plural)
-    )
-    if multi_period:
-        groupings.append([])
-    return groupings
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -521,6 +478,33 @@ def _schema_error(arguments: Mapping[str, object], schema: Mapping[str, Any]) ->
     for error in Draft202012Validator(schema).iter_errors(json.loads(_json(arguments))):
         return f"{'/'.join(map(str, error.absolute_path)) or '/'}: {error.validator}"
     return None
+
+
+def _ranks_plural(
+    call: StatedCall, roles: tuple[MoveRole, ...] | None, plural: Sequence[MoveRole]
+) -> bool:
+    """Whether the stated `rank` ranks a role holding more than one value, or any role
+    when the role counts are unknown. `rank_by` is one column or a list of them
+    (`StatedCall` drops a rank whose `rank_by` is neither)."""
+    if roles is None:
+        return True
+    rank_by = call.arguments.get("rank_by")
+    columns = [rank_by] if isinstance(rank_by, str) else rank_by
+    if not isinstance(columns, list):
+        return False
+    return any(role.column in columns for role in plural)
+
+
+def _pooling_sum_runs(stated: MoveFacts, plural: Sequence[MoveRole]) -> bool:
+    """Whether an `aggregate` sum the engine says runs pools a role holding more than one
+    value: the sum over every role (`sum_all`) when any role holds several, or the sum
+    grouped by a role (`sum_over`) when another role holds several."""
+    if plural and stated.sum_all is None:
+        return True
+    return any(
+        role.sum_over is None and any(other.column != role.column for other in plural)
+        for role in stated.roles or ()
+    )
 
 
 def _in_order(complete: Sequence[Move], named: Mapping[str, Move]) -> tuple[Move, ...]:
