@@ -193,10 +193,11 @@ async def test_v2_lists_its_tools_as_mcp_lists_them_and_serves_no_other(
     }
 
 
-# The `/mcp/v2/` surface a client reads before its first call, in o200k tokens: the
-# instructions and the compact JSON of the whole `tools/list`, titles and annotations
-# included, as a 2025-11-25 client receives them.
-V2_SURFACE_TOKEN_BOUND = 4_200
+# The `/mcp/v2/` surface a client reads before its first call, in o200k tokens, as a
+# 2025-11-25 client receives it: the compact JSON of the whole `tools/list`, titles and
+# annotations included, and the server instructions, each with its own bound.
+V2_TOOLS_TOKEN_BOUND = 4_200
+V2_INSTRUCTIONS_TOKEN_BOUND = 250
 
 
 async def test_the_served_v2_surface_stays_within_its_token_bound(
@@ -215,9 +216,10 @@ async def test_the_served_v2_surface_stays_within_its_token_bound(
 
     counted = {tool["name"]: len(encoding.encode(compact_json(tool))) for tool in surface["tools"]}
     counted["instructions"] = len(encoding.encode(surface["instructions"]))
-    total = len(encoding.encode(compact_json(surface["tools"]))) + counted["instructions"]
+    tools = len(encoding.encode(compact_json(surface["tools"])))
 
-    assert total <= V2_SURFACE_TOKEN_BOUND, (total, counted)
+    assert tools <= V2_TOOLS_TOKEN_BOUND, (tools, counted)
+    assert counted["instructions"] <= V2_INSTRUCTIONS_TOKEN_BOUND, counted
 
 
 async def test_a_bare_v2_path_redirects_to_its_endpoint(pg_database_url: str) -> None:
