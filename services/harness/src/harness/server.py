@@ -46,7 +46,7 @@ from starlette.websockets import WebSocketClose
 
 from harness import __version__
 from harness.agents import build_tool_surface
-from harness.combined_mcp import build_combined_mcp, lists_public_schemas
+from harness.combined_mcp import build_combined_mcp
 from harness.db.adk_archive import PREFIX, archive_state, ledger_resolves, live_adk_tables
 from harness.db.cutover_gates import LAPSED_LEDGER_LEASES
 from harness.db.engine import DatabaseHandle, build_database
@@ -594,9 +594,7 @@ def create_app(
         # `combine_lifespans` enters these in order. The public parents
         # start after the per-server mounts, so their children's lifespans
         # have already run and `children_start_once` can check neither
-        # runs them again. `lists_public_schemas` then records the schemas
-        # the combined server lists, which each `Next:` line checks its calls
-        # against. `_lifespan` runs last. Its own pre-yield code, including
+        # runs them again. `_lifespan` runs last. Its own pre-yield code, including
         # the startup auth self-check, executes only once every mount has
         # started.
         lifespan=combine_lifespans(
@@ -605,7 +603,6 @@ def create_app(
             presentation_mcp_app.lifespan,
             children_start_once(combined_mcp_app.lifespan),
             children_start_once(mcp_v2_app.lifespan),
-            lists_public_schemas(combined_mcp),
             _lifespan,
         ),
     )

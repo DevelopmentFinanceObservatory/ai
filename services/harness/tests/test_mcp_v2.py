@@ -18,6 +18,7 @@ import httpx2
 import pytest
 from common import auth as mcp_auth
 from common.materialisation import FrameRef
+from common.next_moves import MOVES_META_KEY, start_offered_line
 from data_mcp import client_holder, get_data_tool, search_tool
 from data_mcp.client import UpstreamClient
 from data_mcp.definition_store import InMemoryDefinitionStore, StoredDefinition, set_store
@@ -31,11 +32,14 @@ from data_mcp.settings import Settings as DataMcpSettings
 from fastmcp import Client, FastMCP
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
+from harness.mcp_v2.server import build_mcp_v2
+from harness.next_line import NextLine, listed_catalogue
 from harness.public_parent import (
     AdmissionCost,
     PublicLimits,
     build_public_parent,
     public_http_app,
+    public_tool,
 )
 from harness.server import create_app
 from harness.settings import Settings
@@ -218,6 +222,8 @@ async def test_a_search_and_a_get_data_run_through_v2(
                     "search", {"parts": [{"variable": "what data do you have"}]}
                 )
                 fetched = await client.call_tool("get_data", {"spec_id": spec_id})
+            async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
+                fetched_on_mcp = await client.call_tool("get_data", {"spec_id": spec_id})
         finally:
             client_holder.set_client(None)
 
@@ -229,6 +235,43 @@ async def test_a_search_and_a_get_data_run_through_v2(
     assert spec_id in fetched.content[0].text
     # Each answer is shaped as `/mcp/` shapes it: the digest, no structured content.
     assert (searched.structured_content, fetched.structured_content) == (None, None)
+    # `/mcp/` offers the frame's moves as analysis tools; v2 lists none of them, so its
+    # digest ends without a line, and neither parent passes the moves on.
+    assert fetched_on_mcp.content[0].text.rpartition("\n\n")[2].startswith("Next: ")
+    assert "Next:" not in fetched.content[0].text
+    assert MOVES_META_KEY not in (fetched.meta or {})
+    assert MOVES_META_KEY not in (fetched_on_mcp.meta or {})
+
+
+async def test_v2_offers_a_move_only_as_a_tool_it_lists() -> None:
+    """Of a call on `/mcp/`'s `rank`, a named `write_component` and a call on
+    `export_data`, v2's line offers the one tool it lists."""
+    spec_id = "spec_" + "0" * 32
+    export = {"frame_ref": {"spec_id": spec_id}, "format": "csv"}
+    meta = {
+        MOVES_META_KEY: {
+            "frame_ref": {"spec_id": spec_id, "content_version": "cv_" + "0" * 32},
+            "moves": [
+                {"op": "rank", "arguments": {"frame_ref": {"spec_id": spec_id}, "n": 5}},
+                {"op": "write_component", "arguments": None},
+                {"op": "export_data", "arguments": export},
+            ],
+        }
+    }
+    parent = build_mcp_v2(limits=PublicLimits.from_settings(Settings(mcp_api_token=TOKEN)))
+
+    async with Client(parent):
+        operations = await listed_catalogue(parent, public=public_tool)()
+        pending = await start_offered_line(
+            meta, operations=operations, goal=None, body="", tool="get_data", surface="v2"
+        )
+        assert pending is not None
+        line = await pending.line()
+
+    assert sorted(operations) == ["export_data", "get_data", "get_skill", "search"]
+    assert line is not None
+    assert re.findall(r"(\w+)\(", line) == ["export_data"]
+    assert "rank" not in line and "write_component" not in line
 
 
 @pytest.fixture
@@ -314,6 +357,10 @@ async def test_one_token_bucket_covers_both_parents(
     assert codes == ["request_invalid", "request_invalid", "rate_limited", "rate_limited"]
 
 
+def _no_catalogue_line(parent: FastMCP) -> NextLine:
+    return NextLine(surface="probe", catalogue=listed_catalogue(parent, public=public_tool))
+
+
 def _costed_parent(
     limits: PublicLimits, cost: AdmissionCost
 ) -> tuple[Any, list[str], dict[str, asyncio.Event]]:
@@ -340,6 +387,7 @@ def _costed_parent(
         limits=limits,
         costs={"heavy": lambda _arguments: cost},
         merged_names={},
+        next_line=_no_catalogue_line,
         call_limit_s=5,
     )
     parent.mount(probe)

@@ -33,6 +33,8 @@ adds it outermost first:
   `EXTERNAL_CALL_LIMIT_S`, 45 s, and a resource listing, which reads the
   skill catalogue upstream (`data_mcp.skills_resources`), at
   `_SKILLS_READ_LIMIT_S`, 10 s.
+- `harness.next_line.NextLine` appends the `Next:` line of the moves a result's
+  `_meta` carries, in the parent's own catalogue, and drops them from `_meta`.
 - `_ShapeResults` answers each call with `shape_result`, and drops `outputSchema`
   from `tools/list`.
 - `_PublicArguments` lists each tool as `public_tool` declares it and calls it with
@@ -142,6 +144,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import BaseRoute
 from starlette.types import Lifespan, StatelessLifespan
 
+from harness.next_line import NextLine
 from harness.settings import Settings
 
 # Every public parent logs under the logger name `/mcp`'s request lines have always
@@ -248,6 +251,7 @@ def build_public_parent(
     limits: PublicLimits,
     costs: Mapping[str, ToolCost],
     merged_names: Mapping[str, tuple[str, str | None]],
+    next_line: Callable[[FastMCP], NextLine],
     call_limit_s: float,
 ) -> FastMCP:
     """A public parent named `name` over data-mcp's, analysis-mcp's and
@@ -265,7 +269,9 @@ def build_public_parent(
     `merged_names` maps each name no tool carries whose work a listed tool does to
     that tool and the `operation` that picks the form, or `None` when the tool takes
     the work through an argument; a call to one refuses `tool_not_found` naming the
-    listed call. `call_limit_s` is the longest a tool call or resource read runs.
+    listed call. `next_line` builds, from the parent, the `NextLine` that renders the
+    `Next:` line of each result's moves in the parent's own catalogue.
+    `call_limit_s` is the longest a tool call or resource read runs.
 
     `/healthz` reports each child's own `/healthz` payload under the child's
     name. It answers 200 with `status: "ok"` when every child answered 200
@@ -288,6 +294,7 @@ def build_public_parent(
         _InFlightLimit(slots=limits.in_flight, costs=costs),
         _ToolCallRateLimit(bucket=limits.bucket, costs=costs),
         _CallLimit(limit_s=call_limit_s),
+        next_line(parent),
         _ShapeResults(server=parent),
         _RefuseRaisedErrors(server=parent, merged_names=merged_names),
         _PublicArguments(),

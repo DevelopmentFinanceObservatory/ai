@@ -196,16 +196,6 @@ _PUBLIC_FORMS = {
 }
 
 
-def _called_tool(signed: Tool, verb: str) -> str:
-    """The tool a call computing `verb` was made under: the public tool whose form it is
-    (`_PUBLIC_FORMS`) when `signed` is that tool, as `compare` is for `operation="sum"`,
-    else `verb`, which names every other verb's tool."""
-    public = _PUBLIC_FORMS.get(verb)
-    if public is None or getattr(signed, "__name__", None) == verb:
-        return str(verb)
-    return public.split(" ", 1)[0]
-
-
 def _followable(
     arguments: Arguments,
     refusal: ToolRefusal,
@@ -317,8 +307,6 @@ def _on_runner(
             rebuild_lost_frames=arguments[REBUILD_LOST_FRAMES],
             refine=refined,
             heading=_PUBLIC_FORMS.get(op_spec.verb) if arguments[FOLLOWS_TREE] else None,
-            goal=arguments["goal"],
-            tool=_called_tool(signed, op_spec.verb),
         )
 
     listed = [*signature.parameters.values()]

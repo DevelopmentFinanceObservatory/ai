@@ -2,7 +2,8 @@
 
 `build_mcp_v2` builds a public parent (`harness.public_parent`) over the very
 data-mcp, analysis-mcp and presentation-mcp objects `/mcp/` mounts, and lists only
-the tools in `V2_TOOLS`. Both parents draw on one `PublicLimits`, so the instance
+the tools in `V2_TOOLS`. Its `Next:` line offers a move only as one of those tools
+(`harness.next_line.listed_catalogue`). Both parents draw on one `PublicLimits`, so the instance
 keeps one in-flight cap and one token bucket whichever path a call enters by.
 `harness.server.create_app` mounts it at `MCP_V2_MOUNT_PATH`, before `/mcp`, behind
 the same bearer gate.
@@ -13,7 +14,14 @@ from __future__ import annotations
 from common.call_limit import EXTERNAL_CALL_LIMIT_S
 from fastmcp import FastMCP
 
-from harness.public_parent import PublicLimits, ToolCost, build_public_parent, unit_cost
+from harness.next_line import NextLine, listed_catalogue
+from harness.public_parent import (
+    PublicLimits,
+    ToolCost,
+    build_public_parent,
+    public_tool,
+    unit_cost,
+)
 
 MCP_V2_NAME = "dfo"
 
@@ -53,6 +61,9 @@ def build_mcp_v2(*, limits: PublicLimits, call_limit_s: float = EXTERNAL_CALL_LI
         limits=limits,
         costs=V2_TOOLS,
         merged_names=_MERGED_NAMES,
+        next_line=lambda parent: NextLine(
+            surface="v2", catalogue=listed_catalogue(parent, public=public_tool)
+        ),
         call_limit_s=call_limit_s,
     )
     # An allowlist, since presentation-mcp mounts its tools at startup.

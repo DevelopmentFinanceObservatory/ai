@@ -142,7 +142,7 @@ _FRAME_OUT = ToolOutput(extract=Extract.FRAME_REF_PAIR, artifact=ArtifactKind.FR
 _VERB_RESULT_HASH = "79762c6601690c61f1fec70adf20daa09ccbb4db0c372395567b825b595b253c"
 
 # The pins of `get_data` and of every verb returning a frame cover its `goal` parameter,
-# which orders the `Next:` line its digest ends with (`common.next_moves.next_line`).
+# which orders the `Next:` line its digest ends with (`harness.next_line`).
 CAPABILITIES: tuple[ToolCapability, ...] = (
     ToolCapability(
         tool=_data("search"),

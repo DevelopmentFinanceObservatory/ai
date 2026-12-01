@@ -5,7 +5,8 @@ every data, analysis and presentation tool data-mcp, analysis-mcp and
 presentation-mcp declare, and presentation-mcp's `ui://` renderer resource. The
 tools only the harness calls (`HARNESS_ONLY_TOOLS`) are left out: an outside client
 neither lists nor calls them. Every tool costs one in-flight slot and one token
-(`harness.public_parent.UNIT_COST`).
+(`harness.public_parent.UNIT_COST`). Each tool is listed under its own name, so
+the `Next:` line offers each move as the tool it names (`listed_catalogue`).
 
 `harness.server.create_app` serves the parent at `COMBINED_MCP_MOUNT_PATH` beside the
 three per-server mounts, which the harness's own clients keep calling and which
@@ -15,14 +16,10 @@ theme stylesheet a view's iframe loads, which the parent does not.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-
 from common.call_limit import EXTERNAL_CALL_LIMIT_S
-from common.public_shape import set_public_schemas
 from fastmcp import FastMCP
-from starlette.types import StatelessLifespan
 
+from harness.next_line import NextLine, listed_catalogue
 from harness.public_parent import PublicLimits, build_public_parent, public_tool
 from harness.settings import Settings
 
@@ -95,27 +92,10 @@ def build_combined_mcp(
         limits=limits or PublicLimits.from_settings(settings),
         costs={},
         merged_names=_MERGED_NAMES,
+        next_line=lambda parent: NextLine(
+            surface="mcp", catalogue=listed_catalogue(parent, public=public_tool)
+        ),
         call_limit_s=call_limit_s,
     )
     combined.disable(names=set(HARNESS_ONLY_TOOLS), components={"tool"})
     return combined
-
-
-def lists_public_schemas[AppT](combined: FastMCP) -> StatelessLifespan[AppT]:
-    """A lifespan that records each tool `combined` lists, by name, with its input schema
-    as `public_tool` lists it (`common.public_shape.set_public_schemas`), and clears the
-    record at shutdown. A `Next:` line served in this process checks its calls against
-    these (`common.next_moves.within_schemas`).
-
-    Enter it after `combined`'s own lifespan, once every mounted child has its tools."""
-
-    @asynccontextmanager
-    async def recorded(app: AppT) -> AsyncIterator[None]:
-        tools = await combined.list_tools(run_middleware=False)
-        set_public_schemas({tool.name: public_tool(tool).parameters for tool in tools})
-        try:
-            yield
-        finally:
-            set_public_schemas(None)
-
-    return recorded
