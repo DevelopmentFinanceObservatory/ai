@@ -34,7 +34,8 @@ first, to find the frame that divides.
 
 Each result's `expansion` names the tools the macro ran, in order. A verb's refusal is
 the macro's, with the verb's code, retry mode and fix, the macro's own arguments under
-`fix.accepted`, and `path` naming the call that refused, `top_n.expansion[0](rank)`;
+`fix.accepted`, `fix.tool` naming the macro where the refused call is a read no
+`run_steps` op names, and `path` naming the call that refused, `top_n.expansion[0](rank)`;
 its `expansion` keeps every tool run up to and including the one that refused.
 """
 
@@ -55,7 +56,7 @@ from data_mcp.errors import UpstreamError
 from mcp.types import ContentBlock, TextContent
 from pydantic import BaseModel, ValidationError
 
-from harness.public_mcp.catalogue import ChangeOver, ShareOfTotal, TopN, TotalBy
+from harness.public_mcp.catalogue import OPS, ChangeOver, ShareOfTotal, TopN, TotalBy
 from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, refused_op
 from harness.public_mcp.stated import (
     PickedCall,
@@ -210,7 +211,11 @@ class _Expansion:
         path = f"{self.op}.expansion[{index}]({tool})"
         refusal = dict(result.refusal or {})
         refusal["message"] = f"{path}: {refusal.get('message') or result.code}"
-        refusal["fix"] = {**(refusal.get("fix") or {}), "accepted": self.accepted}
+        fix = {**(refusal.get("fix") or {}), "accepted": self.accepted}
+        if fix.get("tool", self.op) not in OPS:
+            # A read such as `describe_frame`, which `/mcp` does not list.
+            fix["tool"] = self.op
+        refusal["fix"] = fix
         refusal["path"] = path
         refusal["expanded_call"] = {"tool": tool, "arguments": arguments}
         raise _RefusedError(replace(result, op=self.op, refusal=refusal, expansion=tuple(self.ran)))

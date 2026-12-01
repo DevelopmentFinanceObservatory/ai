@@ -691,19 +691,6 @@ async def test_a_ready_answer_replies_with_its_summarys_verb_result_and_digest(
     assert f"spec_id={summary.spec_id}, content_version={summary.content_version}" in text
 
 
-@pytest.mark.parametrize("goal", ["", "   ", "\n\t "], ids=["empty", "spaces", "whitespace"])
-async def test_a_blank_goal_gives_the_same_reply_as_none(
-    store: InMemoryMaterialisationStore, goal: str
-) -> None:
-    _install(httpx2.Response(200, json=_recorded_ready()))
-    without = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
-    blank = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum", goal=goal)
-
-    assert blank.is_error is False
-    assert blank.content[0].text == without.content[0].text
-    assert blank.structured_content == without.structured_content
-
-
 async def test_a_failure_building_the_moves_leaves_the_reply_and_logs_one_warning(
     store: InMemoryMaterialisationStore,
     monkeypatch: pytest.MonkeyPatch,

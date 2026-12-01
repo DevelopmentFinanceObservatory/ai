@@ -9,6 +9,9 @@ through the `OpExecutor` it is handed, which runs one child tool in process and
 answers with an `OpResult`. An executor never raises for a refusal: a child's refusal,
 and arguments the child rejects, come back as an `OpResult` whose `refusal` is set.
 
+`in_public_terms` rewrites the refusal of a public tool that answers from its child
+calls, `chart` and `describe`, so every `fix` names the tool the caller called.
+
 `OpResult.expansion` names the child tools an op ran, in order, so a macro's result
 says which verbs it split into: `("rank",)` for `rank`, and for a macro the verb of
 each call it sent.
@@ -25,6 +28,7 @@ context it runs in carries.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -38,6 +42,7 @@ from common.refusal import (
     RetryMode,
     internal_error_message,
     log_unexpected_error,
+    refusal_text,
 )
 from common.refusal_result import refusal_result
 from fastmcp import FastMCP
@@ -226,3 +231,40 @@ def _frame_of(op: str, result: ToolResult) -> Mapping[str, str] | None:
     if isinstance(spec_id, str) and isinstance(content_version, str):
         return {"spec_id": spec_id, "content_version": content_version}
     return None
+
+
+def in_public_terms(result: OpResult, *, tool: str, accepted: Sequence[str]) -> OpResult:
+    """`result`, the answer the public tool `tool` gives from its child calls, with every
+    refusal `fix` that names another tool naming `tool`, the one the caller called, and
+    listing `accepted`, `tool`'s arguments, where it listed the child's. A refusal a
+    child's refusal nests, such as a chart's `fix.upstream`, is rewritten the same way.
+    The content is rendered again from the rewritten envelope; an answer whose every
+    `fix` already names `tool` passes unchanged."""
+    if result.refusal is None:
+        return result
+    envelope = _renamed(result.refusal, tool=tool, accepted=accepted)
+    if envelope == result.refusal:
+        return result
+    retry_after_s = envelope.get("retry_after_s")
+    text = refusal_text(
+        message=str(envelope.get("message") or ""),
+        code=str(envelope.get("code")),
+        retry_mode=str(envelope.get("retry_mode") or RetryMode.CORRECT_AND_RETRY.value),
+        fix=dict(envelope.get("fix") or {}),
+        retry_after_s=retry_after_s if isinstance(retry_after_s, int | float) else None,
+    )
+    return dataclasses.replace(
+        result, content=[TextContent(type="text", text=text)], refusal=envelope
+    )
+
+
+def _renamed(node: Any, *, tool: str, accepted: Sequence[str]) -> Any:
+    if not isinstance(node, Mapping):
+        return node
+    out = {key: _renamed(value, tool=tool, accepted=accepted) for key, value in node.items()}
+    fix = out.get("fix")
+    if isinstance(fix, dict) and "tool" in fix and fix["tool"] != tool:
+        fix["tool"] = tool
+        if "accepted" in fix:
+            fix["accepted"] = list(accepted)
+    return out

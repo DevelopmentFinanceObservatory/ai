@@ -16,7 +16,8 @@ successful result carrying moves, `NextLine`:
 
 A child hands its moves over before it returns (`common.next_moves.MovesTaker`), so
 the line starts, and Jev ranks the moves, while the child finishes: `get_data` during its
-breakdown-label read, an analysis verb during its Spec-read records and label read.
+breakdown-label read. The analysis verbs are reached only through `run_steps`, which
+renders their lines itself (`offered_line`).
 
 An `Offer` whose projection waits on a read returns `Projecting`: Jev ranks the moves
 it can offer at once while the read runs, and the line offers the moves the read

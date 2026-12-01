@@ -37,7 +37,9 @@ rank. The `describe_frame` and `describe_component` reads that bind it are left 
 both run their child calls through an `harness.public_mcp.ops.OpExecutor`. The tool
 declares the MCP App view `write_component` declares (`APP_META`), and its answer
 carries the write's `structuredContent` and `_meta`, so a host that draws views draws
-the chart.
+the chart. `run_steps` declares no view, so a chart step's write asks for the
+projection in full (`include_projection` `full`) and its answer carries the Markdown
+table a host drawing views would otherwise leave out.
 """
 
 from __future__ import annotations
@@ -53,11 +55,19 @@ from common.move_facts import MoveFacts
 from common.refusal import RetryMode
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import ContentBlock, TextContent, ToolAnnotations
+from presentation_mcp.client import WRITE_REFUSED
+from presentation_mcp.projection import ROWLESS_NOTICE, UNKNOWN_HOST_ROWLESS_NOTICE
 from presentation_mcp.server import APP_META
 from pydantic import PrivateAttr
 
-from harness.public_mcp.catalogue import CHART, CHART_DESCRIPTION, ChartArgs, plain_schema
-from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, refused_op
+from harness.public_mcp.catalogue import (
+    CHART,
+    CHART_DESCRIPTION,
+    RECIPE_CAPS,
+    ChartArgs,
+    plain_schema,
+)
+from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, in_public_terms, refused_op
 from harness.public_mcp.stated import PickedCall, PickRefusal, choose, columns_of, menu, resolve
 from harness.public_mcp.steps import FactsOf, schema_problems
 
@@ -70,7 +80,7 @@ MEMBER = {
 }
 RECIPE_OF = {member: recipe for recipe, member in MEMBER.items()}
 # The most series or bars each recipe draws.
-CAPS = {"trend": 8, "ranked_bar": 30, "table": 30, "headline": 1}
+CAPS = RECIPE_CAPS
 DEFAULT_RECIPE = "trend"
 LATEST = {"anchor": "latest", "offset": 0}
 # The input schema of the `chart` tool and of a `chart` step.
@@ -87,9 +97,29 @@ _WRITE = "write_component"
 # The child calls that bind a chart, which its expansion leaves out.
 _READS = frozenset({"describe_frame", "describe_component"})
 _RECREATED = {
-    "frame": "write_component cannot revise a chart's frame_ref",
-    "type": "write_component cannot revise a chart's type",
+    "frame": "a revise cannot change a chart's frame_ref",
+    "type": "a revise cannot change a chart's type",
 }
+# A component id as presentation-mcp takes it.
+COMPONENT_ID = re.compile(r"^cmp_[A-Za-z0-9_-]{1,64}$")
+# presentation-mcp's notices in place of a data table a view host draws, each with the
+# words for `/mcp`, where `describe` on the component returns the table.
+_PUBLIC_NOTICES = {
+    ROWLESS_NOTICE: (
+        "The data table is left out, since this client draws the component. `describe` "
+        "on its component_id returns it."
+    ),
+    UNKNOWN_HOST_ROWLESS_NOTICE: (
+        "The data table is left out. This server cannot tell whether this client draws "
+        "the component as a view. `describe` on its component_id returns the table."
+    ),
+}
+_WRITE_REFUSED_MESSAGE = (
+    "The write_token sent does not grant revising this component: it is not the token "
+    "this component's create returned, or the component predates write tokens. To go on, "
+    "call chart without component_id; `describe` on this component_id returns the stored "
+    "chart to start from."
+)
 
 
 class ChartRefusalError(Exception):
@@ -186,7 +216,7 @@ async def frame_view(frame: Mapping[str, str], executor: OpExecutor) -> FrameVie
             pass
     raise ChartRefusalError(
         "frame_unreadable",
-        f"describe_frame could not read {frame.get('spec_id')}. Pass a frame a get_data or "
+        f"The frame {frame.get('spec_id')} could not be read. Pass a frame a get_data or "
         "analysis result returned.",
         {"frame_ref": dict(frame), "upstream": dict(read.refusal or {})},
     )
@@ -377,11 +407,15 @@ class _Run:
 
     executor: OpExecutor
     facts_of: FactsOf | None
+    # The `include_projection` each write sends, `None` for the child's default.
+    projection: str | None = None
     expansion: list[str] = dataclasses.field(default_factory=list)
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
         if tool not in _READS:
             self.expansion.append(tool)
+        if tool == _WRITE and self.projection is not None:
+            arguments = {**arguments, "include_projection": self.projection}
         return await self.executor.call(tool, arguments)
 
     def answer(self, lead: str, result: OpResult) -> OpResult:
@@ -413,27 +447,71 @@ class _Run:
 
 
 async def run_chart(
-    arguments: Mapping[str, Any], executor: OpExecutor, *, facts_of: FactsOf | None = None
+    arguments: Mapping[str, Any],
+    executor: OpExecutor,
+    *,
+    facts_of: FactsOf | None = None,
+    projection: str | None = None,
 ) -> OpResult:
     """Create the chart `arguments` describe, or revise `component_id` with them.
 
     `facts_of` reads the move facts of a frame, for an over-cap rank's aggregation.
+    `projection`, when set, is the `include_projection` every `write_component` sends.
     """
-    run = _Run(executor=executor, facts_of=facts_of)
+    run = _Run(executor=executor, facts_of=facts_of, projection=projection)
     try:
         if arguments.get("component_id"):
-            return await _revise(arguments, run)
-        frame = _pair(arguments.get("frame_ref"))
-        if frame is None:
-            raise ChartRefusalError(
-                "frame_invalid",
-                "A new chart needs frame_ref: the {spec_id, content_version} pair a "
-                "get_data or analysis result returned.",
-                {"argument": "frame_ref"},
-            )
-        return await _create(arguments, frame, run)
+            result = await _revise(arguments, run)
+        else:
+            frame = _pair(arguments.get("frame_ref"))
+            if frame is None:
+                raise ChartRefusalError(
+                    "frame_invalid",
+                    "A new chart needs frame_ref: the {spec_id, content_version} pair a "
+                    "get_data or analysis result returned.",
+                    {"argument": "frame_ref"},
+                )
+            result = await _create(arguments, frame, run)
     except ChartRefusalError as refusal:
-        return run.refused(refusal)
+        result = run.refused(refusal)
+    return in_chart_terms(result)
+
+
+def in_chart_terms(result: OpResult) -> OpResult:
+    """`result`, a chart's answer from presentation-mcp's and analysis-mcp's replies, in
+    the terms of `/mcp`, which lists neither `write_component` nor `describe_component`:
+
+    - presentation-mcp's notice in place of a data table names `describe`, which reads a
+      component's table on `/mcp` (`_PUBLIC_NOTICES`);
+    - a `write_refused` names `chart` (`_WRITE_REFUSED_MESSAGE`);
+    - every refusal `fix` names `chart` (`harness.public_mcp.ops.in_public_terms`).
+    """
+    if result.code == WRITE_REFUSED:
+        refused = refused_op(
+            CHART,
+            code=WRITE_REFUSED,
+            retry_mode=RetryMode(
+                (result.refusal or {}).get("retry_mode", RetryMode.DO_NOT_RETRY.value)
+            ),
+            message=_WRITE_REFUSED_MESSAGE,
+            fix={"argument": "write_token"},
+        )
+        return dataclasses.replace(refused, expansion=result.expansion)
+    worded = dataclasses.replace(
+        result, content=[_in_public_words(block) for block in result.content]
+    )
+    return in_public_terms(worded, tool=CHART, accepted=list(CHART_SCHEMA["properties"]))
+
+
+def _in_public_words(block: ContentBlock) -> ContentBlock:
+    """`block` with presentation-mcp's notice in place of a data table, which names
+    `describe_component`, put in `/mcp`'s words."""
+    if not isinstance(block, TextContent):
+        return block
+    text = block.text
+    for notice, public in _PUBLIC_NOTICES.items():
+        text = text.replace(notice, public)
+    return block if text == block.text else block.model_copy(update={"text": text})
 
 
 async def _create(
@@ -541,6 +619,12 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     """Read the stored component and patch it, or create a new one when the frame or the
     type changes."""
     component_id = str(arguments["component_id"])
+    if not COMPONENT_ID.fullmatch(component_id):
+        raise ChartRefusalError(
+            "component_invalid",
+            "component_id is the cmp_ id a chart's reply returned.",
+            {"argument": "component_id"},
+        )
     write_token = arguments.get("write_token")
     if not write_token:
         raise ChartRefusalError(
@@ -683,10 +767,11 @@ def _handles(written: OpResult) -> str:
 
 def chart_handler(*, facts_of: FactsOf) -> OpHandler:
     """The handler of a `chart` step, reading each frame's move facts through
-    `facts_of`."""
+    `facts_of`. A step's write asks for the full projection, since `run_steps` declares
+    no view and its answer is all the model reads."""
 
     async def handler(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
-        return await run_chart(arguments, executor, facts_of=facts_of)
+        return await run_chart(arguments, executor, facts_of=facts_of, projection="full")
 
     return handler
 

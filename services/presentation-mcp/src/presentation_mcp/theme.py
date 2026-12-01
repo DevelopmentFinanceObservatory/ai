@@ -364,7 +364,7 @@ def themed_app(view: Component, *, base_url: str, state: dict[str, Any] | None =
 _CONFIG_PLACEHOLDER = "__DFO_CONFIG__"
 
 # How long the view waits for its own describe_component re-read before it
-# draws the notice. The public server's `_CallLimit` (`harness.combined_mcp`)
+# draws the notice. The public server's `_CallLimit` (`harness.public_parent`)
 # stops every call from an outside client at `EXTERNAL_CALL_LIMIT_S`, 45 s
 # (`common.call_limit`), so a reply comes before this or not at all.
 _REREAD_DEADLINE_MS = 60_000

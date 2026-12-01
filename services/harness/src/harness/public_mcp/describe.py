@@ -1,21 +1,28 @@
 """`describe`: explain any reference a DFO result names, dispatched by its prefix.
 
-`ref` is one reference, or a list of up to `catalogue.MAX_DESCRIBE_IDS` graph ids,
-as `catalogue.DESCRIBE_SCHEMA` declares it. `describe_ref` sends a
-reference to the tool that explains it:
+`ref` is one reference, a frame's `{spec_id, content_version}` pair, or a list of up
+to `catalogue.MAX_DESCRIBE_IDS` graph ids, as `catalogue.DESCRIBE_SCHEMA` declares it.
+`describe_ref` sends a reference to the tool that explains it:
 
 - `op:<name>`: the operation's signature and full input schema from the catalogue
   (`harness.public_mcp.catalogue.Catalogue`), answered here.
 - `skill:<id>`, or `skill:<id>/<path>` for one file of it: data-mcp's `get_skill`.
 - `sources`: data-mcp's `sources`, the catalogue of what DFO holds; `provenance/...`:
   `sources` on that dataset's ref.
-- `spec_...` and `ops_...`: presentation-mcp's `describe_frame` on that frame, newest
-  version, with `dimension` and `query` passed on.
-- `cmp_...`: presentation-mcp's `describe_component`, with `revision` passed on.
+- A `{spec_id, content_version}` pair: presentation-mcp's `describe_frame` on that
+  version of the frame, the rendering the result that named it returned. A bare
+  `spec_...` or `ops_...` id: `describe_frame` on the id alone, which reads a `spec_`
+  frame's newest version and refuses an `ops_` id as `frame_ref_incomplete`, whose fix
+  is the pair. `dimension` and `query` pass on either way.
+- `cmp_...`: presentation-mcp's `describe_component`, with `revision` passed on, and
+  `include_projection` `full`, so the reply carries the component's Markdown table
+  (`describe` declares no MCP App view, so a host draws none).
 - A list, and any other string: data-mcp's `describe` on those graph ids.
 
 Every child call runs through an `harness.public_mcp.ops.OpExecutor`, and the child's
-answer, refusals included, comes back as it gave it.
+answer comes back as it gave it, a refusal's `fix` naming `describe`
+(`harness.public_mcp.ops.in_public_terms`). A `cmp_` reference that is no component id
+is refused here, before any child call.
 """
 
 from __future__ import annotations
@@ -35,8 +42,8 @@ from harness.public_mcp.catalogue import (
     Catalogue,
     compact_json,
 )
-from harness.public_mcp.chart import as_tool_result
-from harness.public_mcp.ops import OpExecutor, OpResult, refused_op
+from harness.public_mcp.chart import COMPONENT_ID, as_tool_result
+from harness.public_mcp.ops import OpExecutor, OpResult, in_public_terms, refused_op
 from harness.public_mcp.steps import schema_problems
 
 OP_PREFIX = "op:"
@@ -56,26 +63,44 @@ async def describe_ref(
     ref = arguments["ref"]
     if isinstance(ref, str) and ref.startswith(OP_PREFIX):
         return describe_op(ref.removeprefix(OP_PREFIX), catalogue=catalogue)
+    if (
+        isinstance(ref, str)
+        and ref.startswith(COMPONENT_PREFIX)
+        and not COMPONENT_ID.fullmatch(ref)
+    ):
+        return refused_op(
+            DESCRIBE,
+            code="request_invalid",
+            retry_mode=RetryMode.CORRECT_AND_RETRY,
+            message=f"{ref!r} is no component id: one is the cmp_ id a chart's reply returned.",
+            fix={"tool": DESCRIBE, "argument": "ref"},
+        )
     tool, call = _route(ref, arguments)
-    return await executor.call(tool, call)
+    answer = await executor.call(tool, call)
+    return in_public_terms(answer, tool=DESCRIBE, accepted=list(DESCRIBE_SCHEMA["properties"]))
 
 
-def _route(ref: str | list[str], arguments: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+def _route(
+    ref: str | list[str] | Mapping[str, str], arguments: Mapping[str, Any]
+) -> tuple[str, dict[str, Any]]:
     """The child tool that explains `ref`, and the arguments it takes."""
     if isinstance(ref, list):
         return "describe", {"ids": ref}
+    if isinstance(ref, Mapping) or ref.startswith(FRAME_PREFIXES):
+        frame = dict(ref) if isinstance(ref, Mapping) else {"spec_id": ref}
+        return "describe_frame", {"frame_ref": frame} | _given(
+            dimension=arguments.get("dimension"), query=arguments.get("query")
+        )
     if ref.startswith(SKILL_PREFIX):
         skill_id, _, path = ref.removeprefix(SKILL_PREFIX).partition("/")
         return "get_skill", {"skill_id": skill_id} | _given(path=path or None)
     if ref == SOURCES or ref.startswith(PROVENANCE_PREFIX):
         return "sources", _given(ref=None if ref == SOURCES else ref)
-    if ref.startswith(FRAME_PREFIXES):
-        extra = _given(dimension=arguments.get("dimension"), query=arguments.get("query"))
-        return "describe_frame", {"frame_ref": {"spec_id": ref}} | extra
     if ref.startswith(COMPONENT_PREFIX):
-        return "describe_component", {"component_id": ref} | _given(
-            revision=arguments.get("revision")
-        )
+        return "describe_component", {
+            "component_id": ref,
+            "include_projection": "full",
+        } | _given(revision=arguments.get("revision"))
     return "describe", {"ids": [ref]}
 
 

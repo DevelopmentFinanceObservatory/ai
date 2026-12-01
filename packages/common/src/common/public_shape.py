@@ -2,7 +2,7 @@
 from its per-server mount's.
 
 A child server module exports `PUBLIC_SHAPES`, mapping a tool's name to its
-`PublicShape`, and `harness.combined_mcp` applies every shape the same way:
+`PublicShape`, and `harness.public_parent.public_tool` applies every shape the same way:
 
 - `paragraphs` are appended to the mount's description, so the public text is
   the mount's text plus what holds only for public calls;
@@ -23,7 +23,7 @@ from typing import Any
 
 @dataclass(frozen=True, kw_only=True)
 class PublicShape:
-    """One tool's public form, as `harness.combined_mcp` lists and calls it."""
+    """One tool's public form, as `harness.public_parent` lists and calls it."""
 
     paragraphs: tuple[str, ...] = ()
     hidden: frozenset[str] = frozenset()

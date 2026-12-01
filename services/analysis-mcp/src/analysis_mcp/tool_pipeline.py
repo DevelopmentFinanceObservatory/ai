@@ -47,7 +47,7 @@ from common.breakdown_labels import NO_LABELS, NODES_READ_TIMEOUT_S, label_cells
 from common.call_limit import current_call_deadline
 from common.materialisation import FrameRef
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
-from common.next_moves import moves_meta, moves_taker
+from common.next_moves import moves_meta
 from common.refusal import REPOST_RECOVERS_CODES
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
@@ -269,8 +269,8 @@ async def run_on_runner(
 
     `structured_content` is the summary's `VerbResult` fields and `content` the
     digest rendered from its facts, as the in-process tools built both. `_meta` names
-    the moves of the result's frame (`_moves_meta`), which the combined server renders
-    as the digest's `Next:` line. A frame
+    the moves of the result's frame (`_moves_meta`), which `run_steps` renders as a
+    returned step's `Next:` line. A frame
     the tree cannot name, and every runner refusal, comes back as its refusal
     (`runner_client`).
     """
@@ -347,11 +347,8 @@ async def run_on_runner(
         return to_tool_result(answer if refine is None else refine(answer))
     digest, cells = digest_cells(answer, heading=heading)
     # The moves carry the digest as it stands before the labels and sentences, which Jev
-    # reads, and go to the server rendering the line now, so Jev ranks them while the
-    # Spec reads are recorded and the cell labels read (`common.next_moves.MovesTaker`).
+    # reads.
     meta = _moves_meta(answer, digest=digest)
-    if meta is not None and (taker := moves_taker()) is not None:
-        await taker.take(meta)
     # A Spec read left unrecorded costs its sentence and a later call's record, not the
     # answer, so the records give way to the label read and the label read to the deadline.
     read = (
@@ -394,7 +391,7 @@ async def run_on_runner(
 
 def _moves_meta(answer: VerbSummary, *, digest: str) -> dict[str, Any] | None:
     """The `_meta` entry naming the moves of the frame `answer` describes
-    (`common.next_moves.moves_meta`), which the combined server renders as the digest's
+    (`common.next_moves.moves_meta`), which `run_steps` renders as a returned step's
     `Next:` line, with `digest`, the digest Jev reads, or `None`.
 
     The moves are advice on a call that already succeeded, so a fault while reading the

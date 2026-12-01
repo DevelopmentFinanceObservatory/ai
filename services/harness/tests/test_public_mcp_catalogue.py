@@ -1,7 +1,6 @@
 """The `/mcp` catalogue (`harness.public_mcp.catalogue`), read from the combined server's
 mounted children as `public_tool` lists them."""
 
-import copy
 from typing import Any
 
 import jsonschema
@@ -28,26 +27,11 @@ async def catalogue() -> Catalogue:
     return await read_catalogue(CHILDREN, shape=public_tool)
 
 
-def _without_goal(schema: dict[str, Any]) -> dict[str, Any]:
-    schema = copy.deepcopy(schema)
-    schema["properties"].pop("goal", None)
-    schema["required"] = [name for name in schema.get("required", []) if name != "goal"]
-    return schema
-
-
 @pytest.mark.parametrize("op", VERBS)
-async def test_a_verb_schema_is_its_childs_public_schema_less_goal(
-    op: str, catalogue: Catalogue
-) -> None:
+async def test_a_verb_schema_is_its_childs_public_schema(op: str, catalogue: Catalogue) -> None:
     tools = {tool.name: tool for tool in await _children_tools()}
 
-    assert catalogue.op_schema(op) == _without_goal(public_tool(tools[op]).parameters)
-
-
-async def test_the_children_list_goal_so_hiding_it_changes_a_schema() -> None:
-    tools = await _children_tools()
-
-    assert any("goal" in public_tool(tool).parameters["properties"] for tool in tools)
+    assert catalogue.op_schema(op) == public_tool(tools[op]).parameters
 
 
 async def test_the_compare_signature_names_on(catalogue: Catalogue) -> None:

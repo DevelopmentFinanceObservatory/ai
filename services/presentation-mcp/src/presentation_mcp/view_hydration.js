@@ -157,7 +157,7 @@
   // advertises the capability is unobserved, so a gate could drop the one
   // host this exists for. A host that cannot proxy the call may never reply,
   // and the deadline turns that silence into the notice. It sits above the
-  // 45 s at which the public server's `_CallLimit` (`harness.combined_mcp`)
+  // 45 s at which the public server's `_CallLimit` (`harness.public_parent`)
   // stops any call from an outside client, so a reply comes before it or
   // not at all.
   const reread = (pin) => {

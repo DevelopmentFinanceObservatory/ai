@@ -111,7 +111,12 @@ class _Replay:
     the child in process writes them.
     """
 
-    def __init__(self, extra: Mapping[str, ToolResult] | None = None) -> None:
+    def __init__(
+        self, extra: Mapping[str, ToolResult] | None = None, *, full_writes: bool = False
+    ) -> None:
+        # Whether each write must ask for the full projection, as a `run_steps` chart
+        # step's does; the recordings were taken without it.
+        self.full_writes = full_writes
         self.replies: dict[str, ToolResult] = dict(extra or {})
         for reply in _REPLIES:
             text = "\n".join(block["text"] for block in reply["content"])
@@ -138,6 +143,9 @@ class _Replay:
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
         self.calls.append((tool, dict(arguments)))
+        if self.full_writes and tool == "write_component":
+            assert arguments.get("include_projection") == "full"
+            arguments = {k: v for k, v in arguments.items() if k != "include_projection"}
         reply = self.replies.get(_key(tool, arguments))
         if reply is None:
             raise AssertionError(f"no recorded reply to {tool} {json.dumps(arguments)}")
@@ -378,7 +386,7 @@ async def test_a_new_frame_ref_creates_a_new_component_from_the_stored_recipe() 
     # The model sent only frame_ref; the stored recipe and title reach the new frame.
     assert replay.sent("write_component") == [{"intent": {**stored, "frame_ref": GBR}}]
     lead, handles = result.text.splitlines()[:2]
-    assert lead.startswith("Created a new component, since write_component cannot revise")
+    assert lead.startswith("Created a new component, since a revise cannot change")
     assert f"{old} is unchanged" in lead
     assert handles.endswith(
         "component_id=cmp_01M8EAB14Y15ZC8GF1NZSQNVEJ, write_token=cmw_qAdtkaOkqA7Nutu5nrthKA."
@@ -406,7 +414,7 @@ async def test_a_new_type_creates_a_new_component_with_the_same_frame_and_title(
 
     assert result.ok, result.text
     assert replay.sent("write_component") == [{"intent": bar}]
-    assert "cannot revise a chart's type" in result.text
+    assert "cannot change a chart's type" in result.text
     assert "component_id=cmp_01BAR, write_token=cmw_bar" in result.text
 
 
@@ -443,7 +451,7 @@ async def test_a_chart_step_reports_its_write_as_its_expansion(catalogue: Catalo
         plan,
         catalogue=catalogue,
         handlers={"chart": chart_handler(facts_of=_no_facts)},
-        executor=_Replay(),
+        executor=_Replay(full_writes=True),
     )
 
     assert result.is_error is False
@@ -473,7 +481,9 @@ async def test_a_chart_step_reads_the_facts_an_earlier_step_stated(catalogue: Ca
             }
         },
     )
-    replay = _Replay({_key("filter", {"frame_ref": KEN_ALL, "predicates": []}): kept})
+    replay = _Replay(
+        {_key("filter", {"frame_ref": KEN_ALL, "predicates": []}): kept}, full_writes=True
+    )
     stated = {"frame_ref": KEN_ALL, **_stated_rank(aggregation="sum")["arguments"], "limit": 8}
     replay.alias("rank", stated, as_={**stated, **_AT_LATEST, "aggregation": "sum"})
     plan = {
@@ -590,10 +600,18 @@ class _Recorder:
             ("describe_frame", {"frame_ref": {"spec_id": TOP_FIVE["spec_id"]}, "query": "fund"}),
         ),
         (
+            {"ref": TOP_FIVE, "dimension": "donor"},
+            ("describe_frame", {"frame_ref": TOP_FIVE, "dimension": "donor"}),
+        ),
+        (
             {"ref": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1", "revision": 1},
             (
                 "describe_component",
-                {"component_id": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1", "revision": 1},
+                {
+                    "component_id": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1",
+                    "include_projection": "full",
+                    "revision": 1,
+                },
             ),
         ),
     ],

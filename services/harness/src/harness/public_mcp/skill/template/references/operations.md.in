@@ -111,4 +111,4 @@ To edit, send `component_id`, `write_token` and only the fields that change; an 
 
 ## describe
 
-`describe` takes one reference: a dcid (or a list of up to {{describe_ids}}), a frame's `spec_` or `ops_` id (with `dimension` or `query` to list values), a `cmp_` component (with `revision`), a dataset ref such as `provenance/OECDDAC2A`, `"sources"` for the catalogue, `"skill:<id>"` for a skill, or `"op:<name>"` for an operation's signature and full schema.
+`describe` takes one reference: a dcid (or a list of up to {{describe_ids}}), a frame as a `spec_` id or the `{spec_id, content_version}` pair a result returned (with `dimension` or `query` to list values), a `cmp_` component (with `revision`), a dataset ref such as `provenance/OECDDAC2A`, `"sources"` for the catalogue, `"skill:<id>"` for a skill, or `"op:<name>"` for an operation's signature and full schema.

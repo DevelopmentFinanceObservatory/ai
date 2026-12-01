@@ -1959,8 +1959,8 @@ async def get_data(
     Returns:
         A digest: an acknowledgement of what was retrieved, its coverage,
         the frame reference `{spec_id, content_version}` for downstream
-        tools, then the citation, any dropped-role notes, and a `Next:` line
-        of the calls the frame admits. The
+        tools, then the citation and any dropped-role notes. On `/mcp` the
+        public server appends a `Next:` line of the calls the frame admits. The
         artifact resource is a URI template, listed by
         resources/templates/list and absent from resources/list.
     """

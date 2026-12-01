@@ -1124,8 +1124,8 @@ def _render_answer_kind(envelope: Mapping[str, Any], kind: str) -> str:
     if kind == "catalogue":
         return (
             "Search read this question as asking what data DFO holds, not as naming data "
-            f"to retrieve, so it resolved no parts.{named} The `sources` tool lists what "
-            "DFO holds and documents each dataset."
+            f"to retrieve, so it resolved no parts.{named} To see what DFO holds and how "
+            'each dataset is made, call `describe` with ref "sources".'
         )
     if kind == "declined":
         reason = envelope.get("reason")

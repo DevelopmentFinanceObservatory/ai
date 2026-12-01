@@ -111,7 +111,7 @@ One endpoint serves seven tools:
 A few notes:
 
 - `run_steps` runs a short plan of analysis steps over the frames `get_data` returns. Each step names one operation: `filter`, `aggregate`, `rank`, `share_of`, `growth`, `compare` or `join`, the shortcuts `top_n`, `share_of_total`, `change_over` and `total_by`, or `chart`. A step's `frame_ref` can name an earlier step's id.
-- Each result ends with a `Next:` line that offers the frame's likely next steps, written as `run_steps` steps ready to send where the data states every argument.
+- A `get_data` result, and each frame a `run_steps` call returns, ends with a `Next:` line that offers the frame's likely next steps, written as `run_steps` steps ready to send where the data states every argument.
 - `describe` explains any id a result names, or an operation. With `ref` set to `sources` it lists the datasets the DFO holds and how each is made.
 - `get_skill` loads the `dfo` skill, which shows how the tools fit together with worked plans. With a `path` it reads one file from a skill.
 - `export_data` writes a fetched or derived frame as CSV, xlsx or Parquet and returns a public link that needs no key and does not expire. CSV and xlsx hold up to 250,000 rows.

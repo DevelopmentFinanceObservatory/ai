@@ -6,7 +6,7 @@ signature, and the text a client reads.
 step list instead of one tool each.
 
 The seven analysis verbs take their schemas from the mounted children's tools as
-`harness.public_parent.public_tool` lists them, less `goal`, so the catalogue cannot
+`harness.public_parent.public_tool` lists them, so the catalogue cannot
 drift from the server a step finally calls. The macros (`top_n`, `share_of_total`,
 `change_over`, `total_by`) and the chart recipes exist only here, so pydantic models
 below declare them. Signatures, the op enum and the `run_steps` description are
@@ -20,10 +20,11 @@ from dataclasses import dataclass
 from typing import Any, Literal, Self
 
 from common.next_moves import GOAL_DESCRIPTION
-from common.public_shape import PublicShape
 from fastmcp import FastMCP
 from fastmcp.tools import Tool
 from pydantic import BaseModel, ConfigDict, Field
+
+from harness.chart_binding import LINE_CHART_MAX_VALUES, MAX_SERIES_PER_COMPONENT
 
 VERBS = ("filter", "aggregate", "rank", "share_of", "growth", "compare", "join")
 MACROS = ("top_n", "share_of_total", "change_over", "total_by")
@@ -39,10 +40,9 @@ OPS = (*VERBS, *MACROS, CHART)
 PASSTHROUGH_TOOLS = ("search", "get_data", "get_skill", "export_data")
 TOOL_ORDER = ("search", "get_data", "run_steps", CHART, DESCRIBE, "get_skill", "export_data")
 
-# The argument every analysis tool takes that a plan states once, beside its steps, as
-# `run_steps`' own `goal`.
-HIDDEN_ARGUMENT = "goal"
-_GOAL_HIDDEN = PublicShape(hidden=frozenset({HIDDEN_ARGUMENT}))
+# What the user wants to find out, which a plan states once, beside its steps; it orders
+# the `Next:` line of each returned step.
+GOAL_ARGUMENT = "goal"
 
 GLOSS = {
     "filter": "keep rows passing every predicate",
@@ -306,6 +306,15 @@ class TotalBy(BaseModel):
 
 type Recipe = Literal["trend", "ranked_bar", "headline", "table"]
 
+# The most series or bars each chart recipe draws: a `line_chart` select's most values,
+# and the most series the assembler draws in one component.
+RECIPE_CAPS = {
+    "trend": LINE_CHART_MAX_VALUES,
+    "ranked_bar": MAX_SERIES_PER_COMPONENT,
+    "table": MAX_SERIES_PER_COMPONENT,
+    "headline": 1,
+}
+
 
 class ChartWindow(BaseModel):
     """The years a chart draws."""
@@ -325,8 +334,9 @@ class ChartArgs(BaseModel):
     recipe: Recipe | None = Field(
         default=None,
         description=(
-            "trend: over time, up to 8 series; ranked_bar: entities at one period, up to "
-            "30; headline: one value and its change; table: detail."
+            f"trend: over time, up to {RECIPE_CAPS['trend']} series; ranked_bar: entities at "
+            f"one period, up to {RECIPE_CAPS['ranked_bar']}; headline: one value and its "
+            f"change; table: detail, up to {RECIPE_CAPS['table']} series."
         ),
     )
     compare: str | None = Field(
@@ -428,9 +438,10 @@ RUN_STEPS_HEAD = (
 MAX_DESCRIBE_IDS = 8
 
 DESCRIBE_DESCRIPTION = (
-    "Explain any DFO reference: a graph id (country/KEN), a frame or ops_ result "
-    "(dimensions, values, periods), a component id, a dataset ref, 'sources' for what DFO "
-    "holds, 'skill:<id>' for a skill, or 'op:<name>' for an operation's full input schema."
+    "Explain any DFO reference: a graph id (country/KEN), a frame's spec_ id or "
+    "{spec_id, content_version} pair (dimensions, values, periods), a component id, a "
+    "dataset ref, 'sources' for what DFO holds, 'skill:<id>' for a skill, or 'op:<name>' "
+    "for an operation's full input schema."
 )
 DESCRIBE_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -438,9 +449,18 @@ DESCRIBE_SCHEMA: dict[str, Any] = {
     "required": ["ref"],
     "properties": {
         "ref": {
-            "description": f"One reference, or up to {MAX_DESCRIBE_IDS} graph ids.",
+            "description": f"One reference, a frame pair, or up to {MAX_DESCRIBE_IDS} graph ids.",
             "anyOf": [
                 {"type": "string", "minLength": 1},
+                {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["spec_id", "content_version"],
+                    "properties": {
+                        "spec_id": {"type": "string"},
+                        "content_version": {"type": "string"},
+                    },
+                },
                 {
                     "type": "array",
                     "items": {"type": "string"},
@@ -480,7 +500,7 @@ class Catalogue:
         missing = [n for n in (*VERBS, *PASSTHROUGH_TOOLS) if n not in by_name]
         if missing:
             raise ValueError(f"the mounted tools lack {', '.join(missing)}")
-        schemas = {verb: _verb_schema(by_name[verb]) for verb in VERBS}
+        schemas = {verb: by_name[verb].parameters for verb in VERBS}
         live = {name: schemas[verb] for name, verb in _LIVE_FRAGMENTS.items()}
         for macro, model in _MACRO_MODELS.items():
             schemas[macro] = _with_live_fragments(plain_schema(model), live)
@@ -543,7 +563,7 @@ class Catalogue:
                     "items": {"type": "string"},
                     "description": "Step ids whose full digest to return; default the last step.",
                 },
-                HIDDEN_ARGUMENT: {"type": "string", "description": GOAL_DESCRIPTION},
+                GOAL_ARGUMENT: {"type": "string", "description": GOAL_DESCRIPTION},
             },
         }
 
@@ -557,10 +577,6 @@ async def read_catalogue(
     child has its tools."""
     tools = [tool for child in children for tool in await child.list_tools(run_middleware=False)]
     return Catalogue.from_public_tools(shape(tool) for tool in tools)
-
-
-def _verb_schema(tool: Tool) -> dict[str, Any]:
-    return _GOAL_HIDDEN.parameters(tool.parameters)
 
 
 def _with_live_fragments(
