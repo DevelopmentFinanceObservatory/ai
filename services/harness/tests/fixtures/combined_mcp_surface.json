@@ -1,0 +1,2621 @@
+{
+  "instructions": "The Development Finance Observatory serves development-finance data, such as aid, debt and economic indicators. `search` turns a data question into dataset definitions, each identified by a spec_id, and `get_data` fetches one as a frame, with its source. `sources` lists what DFO holds and how a dataset is made; `describe` explains graph ids read from a result. The analysis tools (`aggregate`, `compare`, `growth`, `rank`, `share_of`, `filter`, `join`) take frames and return a new frame. `describe_frame` summarises a frame, and `write_component` turns a frame into a chart, table or card, which `describe_component` reads back. `export_data` turns a frame into a CSV, Excel, Parquet or zip file and returns a lasting link to it. A `search` result can list skills: `get_skill` loads one, or a file it lists.",
+  "tools": [
+    {
+      "name": "search",
+      "title": "Search DFO data",
+      "description": "Find what data and indicators exist for the user's ask.\n\nCall this first for a question about development-finance data: it resolves\ntheir ask into concrete dataset definitions, each identified by a spec_id\nthat later data retrieval uses as its handle. Split a compound ask into one\npart per measured variable (\"aid to Kenya, and malaria deaths there\" is two parts):\n\n```json\n{\"parts\": [\n  {\"variable\": \"aid\", \"entities\": [{\"text\": \"Kenya\", \"role\": \"to\"}]},\n  {\"variable\": \"malaria deaths\", \"entities\": [{\"text\": \"Kenya\"}]}\n]}\n```\n\nFill `variable` and each entity's `text` with the user's own words. Do not\ntranslate, normalise, or guess canonical names, and include only the\nfields the user actually expressed. An entity that names a set of places\nkeeps the set's name as `text`, with `members: true` when the ask is for\neach member on its own: \"African countries\" is `{\"text\": \"Africa\",\n\"members\": true}`, and \"Africa\" alone is the region as one place. `role` and\n`time` are matched against a fixed grammar, not free text: `role` names\nwhich side of the flow the entity is on -- a word for where it originates\n(e.g. donor, provider, creditor, exporter) is \"from\", a word for where it\nis directed (e.g. recipient, debtor, importer) is \"to\"; `time` takes only\nthe forms its own description lists. `open_roles` lists each member of\na flow side, in the same role words: send it for a \"by creditor\" or\n\"which creditors\" ask. A total across a side sends no `open_roles` and\nnames the population the user asked for. \"Total aid to Ethiopia from all\ndonors\" is `{\"variable\": \"aid\", \"entities\": [{\"text\": \"Ethiopia\", \"role\":\n\"recipient\"}, {\"text\": \"all donors\", \"role\": \"donor\"}]}`, which covers\nofficial and private donors. A donor side left unnamed on DAC2a covers\nofficial donors only, and \"official donors\" stays official. For a named\npopulation, search binds the source's published total. Where the source\npublishes none, search departs `whole_total_unpublished` and returns the\nmembers, whose sum is the total. Where the source holds no series of that\ntotal, such as \"official donors\" on the CRS, search finds no data. A\npublished total stands in only where no operation runs over its side:\nany operation whose `over` is `origin` or `destination`, `aggregate`\nincluded, opens that flow side and keeps its members, so a\ntotal leaves `over` off that side. Keep `open_roles` when the user\nexplicitly asks to break down that side. Search lists \"official donors\"\nmember by member only where the dataset holds no private donors, and\notherwise refuses `entity_role_not_admitted`: open the donor side, read it\nwith get_data and its party columns, and keep the rows whose\n`financingProvider_party_kind` is `party` and\n`financingProvider_party_class` is `official`.\n\"Who are Kenya's top 5 creditors?\" is `{\"variable\": \"external debt\",\n\"entities\": [{\"text\": \"Kenya\", \"role\": \"debtor\"}], \"open_roles\":\n[\"creditor\"], \"operations\": [{\"verb\": \"rank\",\n\"phrase\": \"top 5 creditors\", \"over\": \"origin\"}]}`. With `share_of`, `variable`\nnames the share's numerator measure alone, without the share wording (e.g.\n'bilateral ODA'). A rank over place,\ncategory or year has no flow side. A worldwide country\nranking is a rank `over` \"place\" with no entity. A donor or creditor\nranking uses `origin`; a recipient or debtor ranking uses `destination`.\nA flow role may contain countries and organisations, so opening it does\nnot restrict the entity type. A scoped country ranking keeps its scope:\n\"top 5 African countries\" keeps\n`{\"text\": \"Africa\", \"members\": true}`, and an explicitly named country\nstays an entity, independently of the ranking axis. Do not add \"World\" as\na stand-in for an open population; retain it when the user asks for the\nWorld total.\nA `role_text_not_recognised` or `time_text_not_parsed` warning in the\nresponse means that field needs rephrasing into that grammar. A\npublisher or dataset the user names, to read from or to leave out, goes\nin the part's `sources` as spoken: \"Ghana's debt service from IDS\" is\n`{\"text\": \"IDS\"}`, and \"aid to Kenya, not from CRS\" is `{\"text\": \"CRS\",\n\"exclude\": true}`. A lender or recipient the flow runs to or from stays\nan entity with its role: \"debt service to the World Bank\" names the\nWorld Bank as an entity. When a source is ambiguous, ask the user which\ncandidate they mean, then retry with that candidate's `ref` on the same\nsource entry, keeping its `text` and `exclude` flag. A publisher's\nindicator code that the user or a skill gives (\"DT.TDS.DEGG.CD\") goes in\nthe part's `source_code`, and `variable` holds the user's words for the\nmeasure, or the code itself when the user gives none. When Search reports\nthe code ambiguous (`source_code_ambiguous`), retry with a `sources` entry\nnaming one of the sources it lists.\n\nTwo entities written alike stay two rows when each carries its `name` or\n`dcid`: \"aid from Congo to Congo\" sends `{\"text\": \"Congo\", \"role\": \"from\",\n\"name\": \"Democratic Republic of the Congo\"}` and `{\"text\": \"Congo\", \"role\":\n\"to\", \"name\": \"Republic of the Congo\"}`. A row takes `name` or `dcid`,\nnever both. When Search refuses `entity_ambiguous`, the digest lists each\nambiguous entity by number with its candidates' dcids: ask the user which\none is meant, then resend that row with the candidate's `dcid`, keeping\nits `text` and `role`.\n\nA comparison of two categories of one measure (\"health versus education\naid\") is one part per category, each with `separate: true`, and so is\nany other comparison sent as several parts. Search may otherwise merge\nparts that differ in one category or place into one answer. A total\nover several categories (\"health and education aid\") stays one part.\n\nLeave `parts` out to have Search read `raw_query` itself, as its raw-text\ndoor does: send one question at a time this way, since Search applies the\nplaces and years it reads to every part of the text.",
+      "inputSchema": {
+        "properties": {
+          "parts": {
+            "items": {
+              "additionalProperties": false,
+              "description": "One variable ask within the request, with its own entities, time, unit, and sources.",
+              "properties": {
+                "variable": {
+                  "description": "what is measured",
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "entities": {
+                  "items": {
+                    "additionalProperties": false,
+                    "description": "One entity mentioned in a part, with an optional relational phrase.\n\n`name` or `dcid` says which entity `text` means, so two entities whose\nwords are alike (\"aid from Congo to Congo\") stay two rows. Search refuses\na row carrying both with `request_invalid`, so the model refuses it first.",
+                    "properties": {
+                      "text": {
+                        "description": "the entity's text as spoken, e.g. 'France'",
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "role": {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string",
+                        "description": "the relational phrase, matched against a fixed lexicon, e.g. 'from', 'to'"
+                      },
+                      "members": {
+                        "type": "boolean",
+                        "description": "true when `text` names a set of places (a continent, a subregion, or a group such as the European Union) and the ask is for each member on its own: 'African countries' is {text: 'Africa', members: true}. Leave unset for the set as one place: 'Africa' is {text: 'Africa'}"
+                      },
+                      "name": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "type": "string",
+                        "description": "the entity's full name, when `text` could name more than one entity: 'aid from Congo to Congo' sends {text: 'Congo', name: 'Republic of the Congo'}. Leave unset beside `dcid`"
+                      },
+                      "dcid": {
+                        "minLength": 1,
+                        "type": "string",
+                        "description": "the graph dcid of the entity `text` names, e.g. 'country/COG', as a search refusal's candidate lists it. Leave unset beside `name`"
+                      }
+                    },
+                    "required": [
+                      "text"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 16,
+                  "type": "array",
+                  "description": "who or where, with the relational phrase as spoken"
+                },
+                "time": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string",
+                  "description": "the time phrase, in one of these forms only: 'YYYY', 'YYYY to YYYY', 'since YYYY', 'between YYYY and the latest', 'latest'"
+                },
+                "unit": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string",
+                  "description": "the unit or price basis the user stated, in their words (\"in constant 2015 dollars\" is 'constant 2015 US dollars'); leave it out when the user stated none, and search elects one and names the others it holds. Whether a flow is counted as commitments, gross or net disbursements goes in `variable`, and only when the user named it."
+                },
+                "open_roles": {
+                  "items": {
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 2,
+                  "minItems": 1,
+                  "type": "array",
+                  "description": "a flow side the ask lists member by member, as a role word, e.g. ['creditor'] for 'which creditors' or 'by creditor'; use only for an origin or destination side of a flow, never a side one of the entities names. A total across a side sends none, runs no operation over it, and names the population the user asked for as an entity: 'all donors' covers official and private donors, and a donor side left unnamed on DAC2a covers official donors only. Where the source holds no series of that total, such as 'official donors' on the CRS, search finds no data"
+                },
+                "operations": {
+                  "items": {
+                    "additionalProperties": false,
+                    "description": "One computation the question asks for over a part's data. Search does not\nperform it; it opens the axis the operation runs over, so the part returns\nevery value the operation needs.",
+                    "properties": {
+                      "verb": {
+                        "description": "what the question asks to compute",
+                        "enum": [
+                          "rank",
+                          "aggregate",
+                          "growth",
+                          "share_of",
+                          "explain",
+                          "forecast",
+                          "report"
+                        ],
+                        "type": "string"
+                      },
+                      "phrase": {
+                        "description": "the user's wording for it, on one line, e.g. 'top 5 creditors'. With `share_of`, `variable` names the share's numerator measure alone, without the share wording (e.g. 'bilateral ODA')",
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "over": {
+                        "enum": [
+                          "place",
+                          "origin",
+                          "destination",
+                          "category",
+                          "year"
+                        ],
+                        "type": "string",
+                        "description": "the axis it runs across: 'origin' for givers (donors, creditors), 'destination' for receivers, 'place' for countries, 'category' for a breakdown such as sectors, 'year' for time; leave it out when the verb names none"
+                      },
+                      "target_year": {
+                        "maximum": 2200,
+                        "minimum": 1000,
+                        "type": "integer",
+                        "description": "the year a forecast projects to; set only on a forecast"
+                      }
+                    },
+                    "required": [
+                      "verb",
+                      "phrase"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 8,
+                  "minItems": 1,
+                  "type": "array",
+                  "description": "what the question asks to compute over this part's data, in the user's order, e.g. a rank for 'top 5'; a rank over place, category or year has no flow role, while origin is a giving side and destination is a receiving side; leave it out when the question asks for none"
+                },
+                "sources": {
+                  "items": {
+                    "additionalProperties": false,
+                    "description": "One publisher or dataset the user named for a part, to read from or to leave out.",
+                    "properties": {
+                      "text": {
+                        "description": "the source's name as the user said it, e.g. 'IDS' or 'the OECD'",
+                        "maxLength": 120,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "ref": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string",
+                        "description": "the reference of a source candidate the user chose from a source_ambiguous response; keep its original text and exclude flag, and set this to select that exact candidate instead of matching the text again"
+                      },
+                      "exclude": {
+                        "default": false,
+                        "description": "true when the user asks to leave this source out, as in 'not from CRS' or 'excluding IMF data'",
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "text"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 8,
+                  "minItems": 1,
+                  "type": "array",
+                  "description": "the publishers or datasets the user names for this part, in their own words, each with `exclude` when the user asks to leave it out; a lender, donor or recipient the flow runs from or to is an entity, not a source"
+                },
+                "source_code": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string",
+                  "description": "a publisher's own indicator code, exactly as the user or a skill wrote it, e.g. 'DT.TDS.DEGG.CD'. It names a family of variables, so keep the rest of the ask (places, time, `open_roles`) in the other fields. `variable` holds the user's words for the measure, or the code itself when the user gives none"
+                },
+                "separate": {
+                  "type": "boolean",
+                  "description": "true on each part of a comparison sent as several parts, such as 'health aid' and 'education aid' for 'health versus education aid', so search answers each part on its own; leave unset otherwise, since search may merge parts that differ only in one category or place into one answer"
+                }
+              },
+              "required": [
+                "variable"
+              ],
+              "type": "object"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "type": "array",
+            "description": "One entry per variable asked about, 1..6; leave out to search\n`raw_query` as text."
+          },
+          "raw_query": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string",
+            "description": "The user's original query; required when `parts` is left out."
+          }
+        },
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Search DFO data",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": [],
+          "version": "1",
+          "versions": [
+            "1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "get_data",
+      "title": "Get data",
+      "description": "Retrieve the data behind a spec_id a prior `search` call minted.\n\nCall this after `search` has given you a spec_id: it mints the underlying\ndataset and returns a frame reference -- `{spec_id, content_version}` --\nthat identifies this exact retrieval for downstream tools to use. A\n`scope` change re-mints under a new identity, so the returned spec_id\nthen differs from the one you passed in; only the returned id names the\ndefinition actually served.\n\n`scope` narrows or widens WHO and WHEN, never WHAT is measured -- a\nchange to the variable itself belongs to `search`. Each\ntop-level member you supply (`entities`, `window`, `facets`) REPLACES\nthat whole member on the stored definition; anything you omit stays as\nit was. This means an addition must restate what it keeps: to add Ghana\nto a spec whose recipients are Togo, with France as provider, send\n`entities: {\"provider\": [\"France\"], \"recipient\": [\"Togo\", \"Ghana\"]}`.\nSending `{\"recipient\": [\"Togo\", \"Ghana\"]}` alone silently drops the\nprovider binding and mints a broader spec -- \"all providers to Togo and\nGhana\" -- instead of adding one country to the spec you had. An empty\nmap, `entities: {}`, is a deliberate clear, not a no-op.\n\nEntities are supplied as names, exactly as spoken (\"France\", \"Sub-Saharan\nAfrica\"). A dcid is also accepted and skips resolution entirely: a value\nmarked `dcid:` (e.g. \"dcid:GroupOfSeven\", as an `entity_ambiguous`\nrefusal's candidates carry it) or an unmarked `namespace/id` (e.g.\n\"country/GEO\") is a dcid, and anything else is a name. Copy a dcid from\na refusal or another tool's output; never invent one. Countries,\nsubregions, continents, continental unions, places below a country,\norganisations such as the World Bank, DAC aggregates and membership\ngroups such as the G7 resolve; a group or region scopes its member\ncountries. \"World\" resolves to the world as one place.\n`entity_ambiguous` fires only when a name matches two or more distinct\nentities' own canonical or alias names.\n\"Guinea\" resolves silently because it is Guinea's own name, while\n\"Congo\" is ambiguous because it names both the Democratic Republic of\nthe Congo and the Republic of the Congo. Resolution calls out to this\ndeployment's graph and can take longer than usual when that graph is\ndegraded.\n\nA spec that names no place covers every place with data, at every\nlevel: the world, regions, World Bank groups, countries and their\nsubdivisions.\n\n`breakdown` sums the family within each code of one hierarchical code\nsystem rolled up to one level, so a question such as \"which sectors got\nthe most aid\" reads one series per sector group and entity. The frame's\n`stat_var` column holds `dcid:<spec_id>` and `stat_var_<code_system>`\nnames each row's code at that level.\n\nEvery frame carries place or party types. A frame that names places gets an\nobservationAbout_type column. A flow frame gets financingProvider_party_kind and\nfinancingRecipient_party_kind: party, residual, or total for a group total such as\nAfrica, Total. rank, aggregate and share_of read these columns to leave group\ntotals out and, with place_level, to keep one level of place.",
+      "inputSchema": {
+        "properties": {
+          "spec_id": {
+            "description": "The spec_id from a prior `search` digest, or from this tool's own frame reference.",
+            "pattern": "^spec_[0-9a-f]{32}$",
+            "type": "string"
+          },
+          "scope": {
+            "additionalProperties": false,
+            "description": "Overrides to apply before minting; see the tool description.",
+            "properties": {
+              "entities": {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "object",
+                "description": "role -> entity names, as spoken, e.g. {\"recipient\": [\"Togo\", \"Ghana\"]}. A dcid marked dcid: (e.g. \"dcid:country/GEO\") is also accepted and skips resolution -- only to answer an entity_ambiguous refusal's candidate list from a prior call, never invented. Replaces the whole entities member -- an addition must restate every role you want kept. Omit to leave entities untouched; pass {} to clear them."
+              },
+              "window": {
+                "additionalProperties": true,
+                "type": "object",
+                "description": "Replaces the whole window member, e.g. {\"kind\": \"range\", \"start_year\": 2015, \"end_year\": 2024}. Add \"include\": [\"partial\"] or [\"projected\"] to serve the partly reported or projected years a read holds back: partial for years the user named, projected for a question about what comes next. Omit to leave the window untouched."
+              },
+              "facets": {
+                "additionalProperties": true,
+                "type": "object",
+                "description": "Replaces the whole facets member, keyed by axis -- one of \"provenance\", \"measurementMethod\", \"unit\". Each value is exactly {\"ref\": \"...\"}, e.g. {\"provenance\": {\"ref\": \"OECD_DAC2A\"}}. Omit to leave facets untouched."
+              }
+            },
+            "type": "object"
+          },
+          "stat_vars": {
+            "default": "separate",
+            "description": "How to return a spec that covers several StatVars (a family, such as every CRS purpose and flow-type code under one aid flow). \"separate\" returns one series per StatVar. \"sum\" returns the family's total: dfo-apis adds the StatVars' values for each year and entity, and the frame holds one StatVar ref, dcid:<spec_id>, standing for the whole family. Provider and recipient columns are kept, so a yearly total across all recipients still needs an aggregate by period. Use \"sum\" when the question asks for the family's total and \"separate\" when it compares or breaks down the StatVars. A spec with one StatVar returns the same frame either way. A family that cannot be added up safely (gross and net amounts together, for example) refuses with rollup_not_summable; do not retry it.",
+            "enum": [
+              "sum",
+              "separate"
+            ],
+            "type": "string"
+          },
+          "without_party_totals": {
+            "default": false,
+            "description": "On a flow frame, leave out the group totals (kind total, such as DAC Countries Total or the G7) from each side the spec names no party on, and add the party cells, so the side's members can be compared or ranked without totals among them. A sum of these members can differ from the source's published total. For a total across the whole side, search naming the population (\"all donors\") with no operation over that side. A side the spec names, or one holding only totals, keeps every row, and the digest names what was left out. A spec that names no party on either side has its totals cut on both. On a table with no provider or recipient column it leaves the rows as they are.",
+            "type": "boolean"
+          },
+          "breakdown": {
+            "additionalProperties": false,
+            "description": "Break the family down by one hierarchical code system, rolled up to one level, e.g. {\"code_system\": \"crsPurpose\", \"level\": 0} for aid by sector group. Every StatVar is summed into its code's ancestor at that level, per year and entity, and the frame's stat_var_<code_system> column names that ancestor. Use it with stat_vars \"separate\"; \"sum\" totals the whole family and refuses beside it. A deployment that cannot roll codes up refuses capability_unavailable; do not retry with breakdown then.",
+            "properties": {
+              "code_system": {
+                "description": "The code system to break the total down by, e.g. \"crsPurpose\" for CRS sectors.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "level": {
+                "description": "The hierarchy depth to roll every code up to: 0 is the top level (for crsPurpose, the ten OECD sector groups), 1 the level below it, and so on.",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "code_system",
+              "level"
+            ],
+            "type": "object"
+          },
+          "goal": {
+            "type": "string",
+            "description": "What the user wants to find out."
+          }
+        },
+        "required": [
+          "spec_id"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Get data",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": [],
+          "version": "1",
+          "versions": [
+            "1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "describe",
+      "title": "Explain a data identifier",
+      "description": "Describe what one or more graph identifiers mean.\n\nCall this on a dcid you read out of `search`'s or `get_data`'s own\ndigest -- never on one you invented. Pass 1 to 8 ids per call.\n\nEvery node comes back with its label, kind and description, plus what\nits kind carries:\n  - a StatVar: what it measures, the roles it declares, the years held\n    and its sources.\n  - a source, dataset or provenance node: its publisher, licence and\n    licence type, freshness, and url.\n  - a place: what it's contained in, and a region's member count.\n  - a group: its membership authority and member count.\n  - an organisation or aggregate: the roles it can fill.\n  - a code, code system or unit: what it codes or measures.\n  - any other node: its types.\nA value the graph does not record is named under \"not known\".\n\nLabels return in English, whatever language the query was in.\n\nA dcid this deployment's graph does not hold refuses `node_not_held`,\nnaming every such dcid -- but any dcid in the same call that did\nresolve is still described in this reply's content. Every other\nfailure (a malformed dcid, too many dcids, an upstream outage) fails\nthe whole call.",
+      "inputSchema": {
+        "properties": {
+          "ids": {
+            "description": "1..8 ids to describe, read out of another tool's digest -- never invented.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Explain a data identifier",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": [],
+          "version": "1",
+          "versions": [
+            "1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "get_skill",
+      "title": "Load a skill",
+      "description": "Returns a skill's SKILL.md verbatim and the list of its other files, or one of\nthose files verbatim when `path` is given. Text past 32,000 characters comes in\npages; a page that stops short closes with the call that reads on, carrying its\n`offset` and `digest`.",
+      "inputSchema": {
+        "properties": {
+          "skill_id": {
+            "description": "A skill id named in a search result's skills list.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "path": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string",
+            "description": "A file's path exactly as listed, such as references/core-oda.md. Left out, the tool loads the skill: SKILL.md and its file list. A file refused as not found is not retried under a guessed path."
+          },
+          "offset": {
+            "default": 0,
+            "description": "Where a page starts, in characters: 0, or the offset a closing line names.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "digest": {
+            "type": "string",
+            "description": "The digest a page's closing line names; required when offset is past 0."
+          }
+        },
+        "required": [
+          "skill_id"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Load a skill",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": [],
+          "version": "1",
+          "versions": [
+            "1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "sources",
+      "title": "List data sources",
+      "description": "What data DFO holds, and how one of its datasets is made.\n\nCall this with no `ref` to learn what DFO holds: how many indicators,\ndatasets, publishers, countries and aid donors and recipients, then every\npublisher and, under each, the datasets DFO serves from it, one line per\ndataset with its years, update cadence, licence and the first sentence of\nits description. Use it\nfor a question about the data itself rather than about a measure -- what\ndatasets exist, who publishes them, how far back they go -- which `search`\ncannot answer because it names no indicator to resolve. The catalogue is\nthe complete list of datasets DFO serves.\n\nCall it with a `ref` from the catalogue for that dataset's documentation:\nwhat it is, who publishes it, its licence and cadence, when DFO downloaded\nit and when the publisher's next release is expected, its coverage, its\nmethodology and data notes when the publisher wrote any, how DFO transforms\nit, and what is not published for it, named plainly. A ref the catalogue\ndoes not name refuses `node_not_held`.",
+      "inputSchema": {
+        "properties": {
+          "ref": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string",
+            "description": "A dataset's ref as the catalogue names it, for that dataset's documentation; leave unset for the catalogue of everything DFO holds."
+          }
+        },
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "List data sources",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": [],
+          "version": "1",
+          "versions": [
+            "1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "export_data",
+      "title": "Export data as a file",
+      "description": "Export a frame, fetched or derived, as a file and return a public link to it.\n\nThe link needs no key and does not expire. CSV and xlsx hold up to 250,000 rows;\nParquet has no limit.",
+      "inputSchema": {
+        "properties": {
+          "frame_ref": {
+            "additionalProperties": false,
+            "description": "The frame to export, as a get_data or verb result names it. A bare spec_id exports its newest version.",
+            "properties": {
+              "spec_id": {
+                "type": "string"
+              },
+              "content_version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "spec_id"
+            ],
+            "type": "object"
+          },
+          "format": {
+            "default": "csv",
+            "description": "The file format.",
+            "enum": [
+              "csv",
+              "xlsx",
+              "parquet"
+            ],
+            "type": "string"
+          },
+          "bundle": {
+            "default": false,
+            "description": "Wrap the file in a zip with README.md, datapackage.json and CITATION.cff.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "frame_ref"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Export data as a file",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": [],
+          "version": "1",
+          "versions": [
+            "1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "aggregate",
+      "title": "Aggregate by group",
+      "description": "Group a stored frame by `group_by` and reduce each group's `value` with `aggregation`.\n\nUse it to total or average a frame over one of its dimensions.\n\n`aggregate` skips absent grid cells, not null values. `Frame.build` cannot\nrepresent an in-frame null observation today (`value` must be finite,\n`status` is reserved), so \"coverage\" here means cells present versus\ncells expected for the grouped grain. Both figures land in the trace's\n`applied_policy` on every call. Unit and facet heterogeneity are checked\nbefore any number is computed. A heterogeneous unit refuses with\ncandidates to retry against via `unit`, and a heterogeneous facet\nrefuses naming a differently-scoped `frame_ref` to retry with instead. A\nresult below the configured coverage floor refuses rather than returning\na number computed from too sparse a grid. Under sum or mean with\n`time_period` outside `group_by`, every output row's `time_period` is\none span from the earliest to the latest period the call reduced\n(`2018/2022`), the same on every row.\n\nA get_data frame or bare spec_id holding several StatVars is summed over\nthem first unless `group_by` names `stat_var`, keeping the breakdown\naxes it names. The digest gives the count summed.",
+      "inputSchema": {
+        "properties": {
+          "frame_ref": {
+            "additionalProperties": false,
+            "description": "The {spec_id, content_version} pair naming a materialised frame or a prior verb result. Obtained from get_data's or a prior verb's own digest -- never invented. A bare spec_id also works: the server fetches the data itself.",
+            "properties": {
+              "spec_id": {
+                "type": "string"
+              },
+              "content_version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "spec_id"
+            ],
+            "type": "object"
+          },
+          "aggregation": {
+            "description": "The reduction function. Closed vocabulary: ['sum', 'mean', 'max', 'min']. Under max or min, each group's digest line carries the period that produced the value in parentheses after it, and if time_period isn't in group_by, the output row's own time_period is that period. When several periods tie for a group's max or min, the earliest of them is reported. Under sum or mean with time_period outside group_by, every output row's time_period is the span the call covers, such as 2018/2022.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "group_by": {
+            "default": [],
+            "description": "Column names to group by before reducing. Empty groups the whole input frame into one row. crsPurpose names a summed frame's stat_var_crsPurpose.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unit": {
+            "description": "Pins the unit to aggregate over, when the input frame carries more than one: a unit ref, a converted unit as its {currency, prices, base_year, deflation_basis} object, or a composed unit as its {numerator, denominator} object. Retry with one of a unit_heterogeneous refusal's fix.units values.",
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "additionalProperties": false,
+                "description": "A converted unit, as `get_data` writes it into a frame's `unit` cells:\n`currency` is an upper-case ISO 4217 code, `prices` is `current` or\n`constant`, and `base_year` is present exactly when prices are constant.\n`deflation_basis` names whose prices deflated a constant-price amount and\nis valid only at constant prices.",
+                "properties": {
+                  "currency": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string"
+                  },
+                  "prices": {
+                    "enum": [
+                      "current",
+                      "constant"
+                    ],
+                    "type": "string"
+                  },
+                  "base_year": {
+                    "type": "integer"
+                  },
+                  "deflation_basis": {
+                    "enum": [
+                      "donor",
+                      "recipient",
+                      "national"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "currency",
+                  "prices"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "A composed unit's object, as a unit_heterogeneous refusal lists it.",
+                "type": "object"
+              }
+            ]
+          },
+          "allow_sparse_breakdowns": {
+            "default": false,
+            "description": "True stops empty cells of a breakdown column (stat_var_<axis>, such as stat_var_crsPurpose) from failing the coverage check. Set it for a flow that adds up, such as aid by purpose, or when a coverage_insufficient refusal's fix names it. Empty cells are not read as 0: each aggregation reads only the rows present, so 100 for one purpose in a year and no row for it the next averages 100, not 50. Recipients, donors, years and stat_var still count every missing cell.",
+            "type": "boolean"
+          },
+          "place_level": {
+            "enum": [
+              "Country",
+              "Continent",
+              "AdministrativeArea1",
+              "AdministrativeArea2",
+              "City",
+              "EurostatNUTS1",
+              "EurostatNUTS2",
+              "EurostatNUTS3"
+            ],
+            "type": "string",
+            "description": "Keep only the places at this level before the call, such as Country. Set it when the frame holds places of several levels and the call refuses place_levels_mixed."
+          },
+          "goal": {
+            "type": "string",
+            "description": "What the user wants to find out."
+          }
+        },
+        "required": [
+          "frame_ref",
+          "aggregation"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Aggregate by group",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": [],
+          "version": "1",
+          "versions": [
+            "1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "compare",
+      "title": "Subtract or add two series",
+      "description": "Subtract or add two slices, period by period, over the periods both report.\n\nWith `on`, the result holds one series per paired member; without it,\neach side is `frame_ref` (or `right_frame_ref`) narrowed by an `entity`\nbinding down to one row per `time_period`, and the result is one series.\n`operation` picks the form: `difference` (the default) gives `delta`,\n`right - left`, at each period; `sum` adds the two sides. A period only\none side reports is left out of the result; the digest names those\nperiods and each side's coverage. Periods with no overlap refuse\n(`comparison_periods_disjoint`), naming each side's own available\nperiods. A sum needs both sides in the same unit\n(`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`); differing\nprovenance or measurement method is a warning, and the result leaves\nthat facet unbound. A member one side lacks is left out and named, and a\npairing in which no member matches refuses (`compare_no_key_matched`;\n`sum_of_no_key_matched` for a sum). Use `join` to set two variables side\nby side for one entity.",
+      "inputSchema": {
+        "properties": {
+          "frame_ref": {
+            "additionalProperties": false,
+            "description": "The left side's {spec_id, content_version} pair, naming a materialised frame or a prior verb result. Obtained from get_data's or a prior verb's own digest -- never invented. A bare spec_id also works: the server fetches the data itself.",
+            "properties": {
+              "spec_id": {
+                "type": "string"
+              },
+              "content_version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "spec_id"
+            ],
+            "type": "object"
+          },
+          "right_frame_ref": {
+            "additionalProperties": false,
+            "description": "The right side's frame_ref pair. Omit to compare two slices of the same frame_ref, narrowed by left_entity/right_entity instead.",
+            "properties": {
+              "spec_id": {
+                "type": "string"
+              },
+              "content_version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "spec_id"
+            ],
+            "type": "object"
+          },
+          "left_entity": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "description": "{role_column: value} narrowing the left side's rows: to one entity's own time series, or with on to the members to pair. Empty when frame_ref needs no narrowing. Role columns only -- stat_var and time_period are not accepted selectors."
+          },
+          "right_entity": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "description": "Same as left_entity, for the right side."
+          },
+          "left_unit": {
+            "description": "Pins the left side's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object.",
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "additionalProperties": false,
+                "description": "A converted unit, as `get_data` writes it into a frame's `unit` cells:\n`currency` is an upper-case ISO 4217 code, `prices` is `current` or\n`constant`, and `base_year` is present exactly when prices are constant.\n`deflation_basis` names whose prices deflated a constant-price amount and\nis valid only at constant prices.",
+                "properties": {
+                  "currency": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string"
+                  },
+                  "prices": {
+                    "enum": [
+                      "current",
+                      "constant"
+                    ],
+                    "type": "string"
+                  },
+                  "base_year": {
+                    "type": "integer"
+                  },
+                  "deflation_basis": {
+                    "enum": [
+                      "donor",
+                      "recipient",
+                      "national"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "currency",
+                  "prices"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "A composed unit's object, as a unit_heterogeneous refusal lists it.",
+                "type": "object"
+              }
+            ]
+          },
+          "right_unit": {
+            "description": "Pins the right side's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object.",
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "currency": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string"
+                  },
+                  "prices": {
+                    "enum": [
+                      "current",
+                      "constant"
+                    ],
+                    "type": "string"
+                  },
+                  "base_year": {
+                    "type": "integer"
+                  },
+                  "deflation_basis": {
+                    "enum": [
+                      "donor",
+                      "recipient",
+                      "national"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "currency",
+                  "prices"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "object"
+              }
+            ]
+          },
+          "on": {
+            "description": "Pairs the sides member by member: maps each left-side column to the right-side column holding the same entities, as {\"destination\": \"observationAbout\"}, or lists columns both sides name alike. Omit for one series a side.",
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ]
+          },
+          "operation": {
+            "default": "difference",
+            "description": "difference (the default): right minus left at each period. sum: left plus right at each period.",
+            "enum": [
+              "difference",
+              "sum"
+            ],
+            "type": "string"
+          },
+          "goal": {
+            "type": "string",
+            "description": "What the user wants to find out."
+          }
+        },
+        "required": [
+          "frame_ref"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Subtract or add two series",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": [],
+          "version": "1",
+          "versions": [
+            "1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "growth",
+      "title": "Calculate growth",
+      "description": "Compute each entity's growth across `[window_start, window_end]`.\n\nUse it for the change between two periods, as a percentage or an amount.\n\n`change=\"relative\"` (the default) computes\n`growth_rate = (value_end - value_start) / value_start`, the total\npercentage change across the window; a zero or sign-crossing base makes\nthat undefined, so such an entity is excluded as\n`zero_or_sign_crossing_base` before any division is attempted.\n`change=\"absolute\"` computes `value_end - value_start` directly, in the\ninput's own unit; that arithmetic is defined over any base. Either mode\nexcludes an entity whose value overflows as `non_finite`, and the call\nrefuses (`non_finite_result`) only when every entity is excluded so.\n\nBoth modes read only each entity's rows in `window_start` and\n`window_end`. Every entity with a row in both is computed, whatever\nyears between them it lacks; a warning counts the entities with such\ngaps. An entity missing either endpoint year is left out and listed\nunder exclusions as `endpoint_missing`. When no entity has both, the\ncall refuses (`growth_gap_year`), counting the entities missing each\nendpoint and suggesting a window at least one entity holds both ends of,\nwhen one exists.\n\nA window year given as {anchor: 'latest', offset: n} follows the data:\nthe call takes the newest year at least half of the input's series hold\nand moves back -n years. It computes over those literal years, which the\nresult names, and a card drawn from the result moves forward when new\ndata lands.\n\nEach output row's `time_period` is the window as a span, such as\n`2020/2023`. A frame whose rows already carry a span, such as an\n`aggregate` or `rank` result over several years, refuses\n(`derived_input_unusable`), because growth reads one row per period.\nRetry over the frame that result was computed from.",
+      "inputSchema": {
+        "properties": {
+          "frame_ref": {
+            "additionalProperties": false,
+            "description": "The {spec_id, content_version} pair naming a materialised frame or a prior verb result. Obtained from get_data's or a prior verb's own digest -- never invented. A bare spec_id also works: the server fetches the data itself.",
+            "properties": {
+              "spec_id": {
+                "type": "string"
+              },
+              "content_version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "spec_id"
+            ],
+            "type": "object"
+          },
+          "window_start": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{4}$",
+                "type": "string"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "anchor": {
+                    "const": "latest"
+                  },
+                  "offset": {
+                    "maximum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "anchor",
+                  "offset"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "The window's first calendar year, e.g. '2020'. Or {anchor: 'latest', offset: -9} to follow the data."
+          },
+          "window_end": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{4}$",
+                "type": "string"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "anchor": {
+                    "const": "latest"
+                  },
+                  "offset": {
+                    "maximum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "anchor",
+                  "offset"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "The window's last calendar year, e.g. '2023'. Or {anchor: 'latest', offset: 0} to follow the data."
+          },
+          "entity_by": {
+            "default": [],
+            "description": "Column names identifying each entity whose own growth rate is computed. Empty treats the whole frame as one entity's series.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unit": {
+            "description": "Pins the unit to compute over, when the input frame carries more than one: a unit ref, a converted unit as its {currency, prices, base_year, deflation_basis} object, or a composed unit as its {numerator, denominator} object. Retry with one of a unit_heterogeneous refusal's fix.units values.",
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "additionalProperties": false,
+                "description": "A converted unit, as `get_data` writes it into a frame's `unit` cells:\n`currency` is an upper-case ISO 4217 code, `prices` is `current` or\n`constant`, and `base_year` is present exactly when prices are constant.\n`deflation_basis` names whose prices deflated a constant-price amount and\nis valid only at constant prices.",
+                "properties": {
+                  "currency": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string"
+                  },
+                  "prices": {
+                    "enum": [
+                      "current",
+                      "constant"
+                    ],
+                    "type": "string"
+                  },
+                  "base_year": {
+                    "type": "integer"
+                  },
+                  "deflation_basis": {
+                    "enum": [
+                      "donor",
+                      "recipient",
+                      "national"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "currency",
+                  "prices"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "A composed unit's object, as a unit_heterogeneous refusal lists it.",
+                "type": "object"
+              }
+            ]
+          },
+          "change": {
+            "default": "relative",
+            "description": "'relative' (the default) computes (value_end - value_start) / value_start; an entity with a zero or sign-crossing base is excluded, since a percentage change is undefined there. 'absolute' computes value_end - value_start directly, keeping the input's own unit; defined over any base, including zero or a sign crossing.",
+            "enum": [
+              "relative",
+              "absolute"
+            ],
+            "type": "string"
+          },
+          "goal": {
+            "type": "string",
+            "description": "What the user wants to find out."
+          }
+        },
+        "required": [
+          "frame_ref",
+          "window_start",
+          "window_end"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Calculate growth",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": [],
+          "version": "1",
+          "versions": [
+            "1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "rank",
+      "title": "Rank entities",
+      "description": "Rank entities identified by `rank_by`, optionally reducing each\nentity's own rows with `aggregation` first.\n\nUse it to order entities by a value, such as the largest donors in a\nyear, and to keep the top or bottom few. With `partition_by`, it ranks\nand applies `limit` within each partition, such as the top 6 donors of\neach recipient.\n\nRanks what's present. An entity absent from the window simply isn't\nranked. Competition ranking (\"1224\"). Entities sharing a value share a\nrank number, and the rank number never breaks a tie. The *order* two\ntied entities are listed in is broken deterministically by the frame\ngrammar's own total ordering over `rank_by`'s values. Refuses\n(`coverage_insufficient`, reusing `aggregate`'s own floor) when the\ngrid, every ranked entity times every distinct period any entity\ncontributes as reflected in the input data rather than the window's\nfull calendar range, falls below the configured coverage floor. A\nperiod where no entity has any data at all is invisible to this check.\n\nA window year given as {anchor: 'latest', offset: n} follows the data\nas growth's window years do.\n\nCollapsed, every output row's `time_period` is the extent of the\nperiods the window holds, such as `2018/2022`, or that one period when\nthe window holds only one. A frame whose rows carry one span, such as\na growth result, keeps that span; a window keeps a span row only when\nit covers every year of the span.\n\n`per_period=True` ranks each of the window's periods on its own instead\nof collapsing them: with no `limit`, the output frame's own `value`\ncolumn carries each entity's rank *position* per period, not its\nmeasured value, and no\nverb here may read that position as a quantity to ratio (`share_of`) or\ngrow at a percentage rate (`growth` with `change=\"relative\"`) or rank\nagain -- all three refuse (`derived_input_ordinal`) over this call's own\noutput, or over anything derived from it. A top or bottom N per period\nis this call with `limit` set.\n\n`limit` keeps the entities ranked at that position or better in the\noutput frame, every one tied at the boundary included, with their\nmeasured values in either mode: a limited per-period rank writes no\nordinal marker. Coverage and the floor check cover every ranked entity,\nand the rows left out are reported as a `beyond_limit` exclusion.\n\nA get_data frame or bare spec_id holding several StatVars is summed over\nthem first unless `rank_by` names `stat_var`, keeping the breakdown\naxes `rank_by` and `partition_by` name. The digest gives the count summed.",
+      "inputSchema": {
+        "properties": {
+          "frame_ref": {
+            "additionalProperties": false,
+            "description": "The {spec_id, content_version} pair naming a materialised frame or a prior verb result. Obtained from get_data's or a prior verb's own digest -- never invented. A bare spec_id also works: the server fetches the data itself.",
+            "properties": {
+              "spec_id": {
+                "type": "string"
+              },
+              "content_version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "spec_id"
+            ],
+            "type": "object"
+          },
+          "rank_by": {
+            "description": "Column names identifying each ranked entity. crsPurpose names a summed frame's stat_var_crsPurpose.",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "partition_by": {
+            "default": [],
+            "description": "Columns splitting the ranking: each partition is ranked on its own and limit applies within it, so rank_by=['origin'], partition_by=['destination'], limit=6 keeps each recipient's top 6 donors. Names no rank_by column.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "aggregation": {
+            "type": "string",
+            "description": "The reduction function to apply to each entity's own rows before ranking. Closed vocabulary: ['sum', 'mean', 'max', 'min']. Left None, each entity must already carry exactly one row within the window."
+          },
+          "window_start": {
+            "description": "The window's first calendar year. Must be set together with window_end. Or {anchor: 'latest', offset: -9} to follow the data.",
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{4}$",
+                "type": "string"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "anchor": {
+                    "const": "latest"
+                  },
+                  "offset": {
+                    "maximum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "anchor",
+                  "offset"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "window_end": {
+            "description": "The window's last calendar year. Must be set together with window_start. Or {anchor: 'latest', offset: 0} to follow the data.",
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{4}$",
+                "type": "string"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "anchor": {
+                    "const": "latest"
+                  },
+                  "offset": {
+                    "maximum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "anchor",
+                  "offset"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "unit": {
+            "description": "Pins the unit to rank over, when the input frame carries more than one: a unit ref, a converted unit as its {currency, prices, base_year, deflation_basis} object, or a composed unit as its {numerator, denominator} object. Retry with one of a unit_heterogeneous refusal's fix.units values.",
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "additionalProperties": false,
+                "description": "A converted unit, as `get_data` writes it into a frame's `unit` cells:\n`currency` is an upper-case ISO 4217 code, `prices` is `current` or\n`constant`, and `base_year` is present exactly when prices are constant.\n`deflation_basis` names whose prices deflated a constant-price amount and\nis valid only at constant prices.",
+                "properties": {
+                  "currency": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string"
+                  },
+                  "prices": {
+                    "enum": [
+                      "current",
+                      "constant"
+                    ],
+                    "type": "string"
+                  },
+                  "base_year": {
+                    "type": "integer"
+                  },
+                  "deflation_basis": {
+                    "enum": [
+                      "donor",
+                      "recipient",
+                      "national"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "currency",
+                  "prices"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "A composed unit's object, as a unit_heterogeneous refusal lists it.",
+                "type": "object"
+              }
+            ]
+          },
+          "ascending": {
+            "default": false,
+            "description": "Rank lowest-first instead of highest-first.",
+            "type": "boolean"
+          },
+          "per_period": {
+            "default": false,
+            "description": "False (the default) collapses the window into one ranking, one row per entity, whose value is the measured value and whose time_period is the extent of the periods the window holds, such as 2018/2022. True keeps the window's periods apart: each period is ranked on its own, and the output carries one row per entity per period whose value is that entity's rank position in that period, not the measured value, so a rank series can be grown; with limit set, the value stays the measured value. Set this when the question asks how a position changed over time rather than who is first; name the entity the question is about with a filter between this call and a growth(change='absolute') -- the series carries the whole population, and a growth over it needs one entity's own position, not everyone's.",
+            "type": "boolean"
+          },
+          "limit": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer",
+            "description": "Keep only the entities ranked at this position or better: 10 keeps the highest 10, or the lowest 10 with ascending=True. Entities that share the value at the boundary are all kept, so more than limit can remain. Applies within each partition under partition_by. Applies within each period when per_period=True, and the output's value is then the measured value, not the rank position. Left None, every ranked entity is kept."
+          },
+          "allow_sparse_breakdowns": {
+            "default": false,
+            "description": "True stops empty cells of a breakdown column (stat_var_<axis>, such as stat_var_crsPurpose) from failing the coverage check. Set it for a flow that adds up, such as aid by purpose, or when a coverage_insufficient refusal's fix names it. Empty cells are not read as 0: each aggregation reads only the rows present, so 100 for one purpose in a year and no row for it the next averages 100, not 50. Recipients, donors, years and stat_var still count every missing cell.",
+            "type": "boolean"
+          },
+          "place_level": {
+            "enum": [
+              "Country",
+              "Continent",
+              "AdministrativeArea1",
+              "AdministrativeArea2",
+              "City",
+              "EurostatNUTS1",
+              "EurostatNUTS2",
+              "EurostatNUTS3"
+            ],
+            "type": "string",
+            "description": "Keep only the places at this level before the call, such as Country. Set it when the frame holds places of several levels and the call refuses place_levels_mixed."
+          },
+          "goal": {
+            "type": "string",
+            "description": "What the user wants to find out."
+          }
+        },
+        "required": [
+          "frame_ref",
+          "rank_by"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Rank entities",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": [],
+          "version": "1",
+          "versions": [
+            "1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "share_of",
+      "title": "Calculate a share or a ratio",
+      "description": "Divide a numerator by a denominator, per matched (key, period).\n\n`operation` picks the form. `share` (the default) gives the numerator's\nshare of its whole in per cent, unit `Percent` (5.3 means 5.3%), the unit\na published \"% of GDP\" series carries. `quotient` divides one measure by\nanother in different units, such as GDP by population; the result's unit\nis \"<numerator's unit> per <denominator's unit>\", and a side that is a\nshare, a growth rate or a quotient already refuses\n(`quotient_of_side_unit_unsupported`). Either way the result is one series\nunder its own stat_var.\n\nEach side is narrowed by its own `entity` binding, then every remaining\nrow sharing both `numerator_by`'s key values and a `time_period` is\nsummed. `numerator_by` left empty (the default) gives one row per period,\nno role columns. `denominator_by` pairs each `numerator_by` column with\nthe denominator's column carrying that role, by name; left empty, the\ndenominator is pooled (one total per period, shared by every numerator\nkey). A non-empty `denominator_by` must name every `numerator_by`\ncolumn, and a share refuses a key outside `numerator_by`\n(`op_spec_invalid`). A numerator key with no denominator match, a key\nsharing no period, and a period one side holds alone are left out and\nrecorded, never counted as zero; the digest names them. The call refuses\nonly when nothing is left to divide (`share_of_key_unmatched`,\n`share_of_grain_mismatch`, `quotient_of_no_key_matched`,\n`comparison_periods_disjoint`). A period whose denominator sums to zero\nrefuses a share (`share_of_zero_denominator`, retryable with another\ndenominator source); a quotient leaves that cell out and refuses only\nwhen every cell divides by zero (`quotient_of_zero_denominator`). A\ngenuine overflow (`non_finite_result`) is not retryable.",
+      "inputSchema": {
+        "properties": {
+          "frame_ref": {
+            "additionalProperties": false,
+            "description": "The numerator's {spec_id, content_version} pair, naming a materialised frame or a prior verb result. Obtained from get_data's or a prior verb's own digest -- never invented. A bare spec_id also works: the server fetches the data itself.",
+            "properties": {
+              "spec_id": {
+                "type": "string"
+              },
+              "content_version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "spec_id"
+            ],
+            "type": "object"
+          },
+          "denominator_frame_ref": {
+            "additionalProperties": false,
+            "description": "The denominator's frame_ref. Omit to compute a share within two slices of the same frame_ref, narrowed by numerator_entity/denominator_entity instead.",
+            "properties": {
+              "spec_id": {
+                "type": "string"
+              },
+              "content_version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "spec_id"
+            ],
+            "type": "object"
+          },
+          "numerator_entity": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "description": "{role_column: value} narrowing the numerator's own rows before summing each period. Empty sums every row on this side per period except group totals, residuals included; a whole total (party_whole true) of a class no member holds stays, and one that may hold a member refuses. A filter to member_kinds is for comparing or ranking members; before a sum it leaves out the residuals. For a total across a whole side, search naming the population (\"all donors\") with no operation over that side. Role columns only -- stat_var and time_period are not accepted selectors."
+          },
+          "denominator_entity": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "description": "Same as numerator_entity, for the denominator side."
+          },
+          "numerator_unit": {
+            "description": "Pins the numerator's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object.",
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "additionalProperties": false,
+                "description": "A converted unit, as `get_data` writes it into a frame's `unit` cells:\n`currency` is an upper-case ISO 4217 code, `prices` is `current` or\n`constant`, and `base_year` is present exactly when prices are constant.\n`deflation_basis` names whose prices deflated a constant-price amount and\nis valid only at constant prices.",
+                "properties": {
+                  "currency": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string"
+                  },
+                  "prices": {
+                    "enum": [
+                      "current",
+                      "constant"
+                    ],
+                    "type": "string"
+                  },
+                  "base_year": {
+                    "type": "integer"
+                  },
+                  "deflation_basis": {
+                    "enum": [
+                      "donor",
+                      "recipient",
+                      "national"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "currency",
+                  "prices"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "A composed unit's object, as a unit_heterogeneous refusal lists it.",
+                "type": "object"
+              }
+            ]
+          },
+          "denominator_unit": {
+            "description": "Pins the denominator's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object.",
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "currency": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string"
+                  },
+                  "prices": {
+                    "enum": [
+                      "current",
+                      "constant"
+                    ],
+                    "type": "string"
+                  },
+                  "base_year": {
+                    "type": "integer"
+                  },
+                  "deflation_basis": {
+                    "enum": [
+                      "donor",
+                      "recipient",
+                      "national"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "currency",
+                  "prices"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "object"
+              }
+            ]
+          },
+          "numerator_by": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Role column(s), on the numerator's own frame, to key the output by -- one row per (key, period) instead of one row per period. These become the output frame's own role columns. Empty (the default) computes a single figure, with no role columns."
+          },
+          "denominator_by": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "description": "{numerator_by column: denominator column carrying that same role}, pairing the two sides by name, never by position. Every numerator_by column must be a key here (a partial mapping refuses). Omit (the default) for a pooled denominator: one total per period, shared by every numerator key."
+          },
+          "operation": {
+            "default": "share",
+            "description": "share (the default): the numerator as a per cent of its whole, in one unit. quotient: one measure per unit of another in two different units, such as GDP per person.",
+            "enum": [
+              "share",
+              "quotient"
+            ],
+            "type": "string"
+          },
+          "place_level": {
+            "enum": [
+              "Country",
+              "Continent",
+              "AdministrativeArea1",
+              "AdministrativeArea2",
+              "City",
+              "EurostatNUTS1",
+              "EurostatNUTS2",
+              "EurostatNUTS3"
+            ],
+            "type": "string",
+            "description": "Keep only the places at this level before the call, such as Country. Set it when the frame holds places of several levels and the call refuses place_levels_mixed. The denominator is filtered too, so a denominator bound to a group entity such as the world is left out."
+          },
+          "goal": {
+            "type": "string",
+            "description": "What the user wants to find out."
+          }
+        },
+        "required": [
+          "frame_ref"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Calculate a share or a ratio",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": [],
+          "version": "1",
+          "versions": [
+            "1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "join",
+      "title": "Join two results",
+      "description": "Inner-join `frame_ref` and `right_frame_ref` on `join_keys` (or every\nshared role column, auto-detected) plus `time_period`.\n\n`right_keys` pairs a left column with a right column of another name\nholding the same entities, as `share_of`'s `denominator_by` does:\n`join_keys=[\"observationAbout\"]`, `right_keys={\"observationAbout\":\n\"destination\"}` joins a WHO series to a CRS series where both name\nKenya. Values match by equality, so Kenya against Uganda matches\nnothing and both sides' keys are dropped. Auto-detection pairs\nsame-name columns only.\n\nA joined pair of rows never collapses into one row: the result frame is\nlong-format, one row per matched key per side, `stat_var` distinguishing\nwhich side a row's own value came from -- `Frame` allows exactly one\n`value` column, so this is the only representable shape. A key present\non one side and absent on the other is dropped (inner join); both\nsides' own dropped counts are recorded in the trace and surfaced as a\ndigest warning, never a fabricated null for the missing side.\n\nAuto-detection picks up any entity-identifying role column (a reporting\ncountry, say) both frames declare, so joining two different entities'\nown series of the same variable auto-detects that column as a join key,\nevery row's key value differs between the two sides, and the join\nmatches zero rows on both sides. Use `compare` instead to combine one\nvariable across two entities; `join` is for combining two different\nvariables for one entity.",
+      "inputSchema": {
+        "properties": {
+          "frame_ref": {
+            "additionalProperties": false,
+            "description": "The left side's {spec_id, content_version} pair, naming a materialised frame or a prior verb result. Obtained from get_data's or a prior verb's own digest -- never invented. A bare spec_id also works: the server fetches the data itself.",
+            "properties": {
+              "spec_id": {
+                "type": "string"
+              },
+              "content_version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "spec_id"
+            ],
+            "type": "object"
+          },
+          "right_frame_ref": {
+            "additionalProperties": false,
+            "description": "The right side's frame_ref pair -- required; join always needs two frames.",
+            "properties": {
+              "spec_id": {
+                "type": "string"
+              },
+              "content_version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "spec_id"
+            ],
+            "type": "object"
+          },
+          "join_keys": {
+            "default": [],
+            "description": "Role columns to join on, beyond time_period (always matched implicitly). Empty auto-detects every role column both frames declare in common.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "right_keys": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "description": "{join_keys column: right frame's column holding the same entities}, pairing the two sides by name, so Kenya under observationAbout on the left matches Kenya under destination on the right. Every join_keys column must be a key here. The output keeps the left names. Omit (the default) to match each join_keys column under its own name on both sides."
+          },
+          "left_unit": {
+            "description": "Pins the left side's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object.",
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "additionalProperties": false,
+                "description": "A converted unit, as `get_data` writes it into a frame's `unit` cells:\n`currency` is an upper-case ISO 4217 code, `prices` is `current` or\n`constant`, and `base_year` is present exactly when prices are constant.\n`deflation_basis` names whose prices deflated a constant-price amount and\nis valid only at constant prices.",
+                "properties": {
+                  "currency": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string"
+                  },
+                  "prices": {
+                    "enum": [
+                      "current",
+                      "constant"
+                    ],
+                    "type": "string"
+                  },
+                  "base_year": {
+                    "type": "integer"
+                  },
+                  "deflation_basis": {
+                    "enum": [
+                      "donor",
+                      "recipient",
+                      "national"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "currency",
+                  "prices"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "A composed unit's object, as a unit_heterogeneous refusal lists it.",
+                "type": "object"
+              }
+            ]
+          },
+          "right_unit": {
+            "description": "Pins the right side's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object.",
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "currency": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string"
+                  },
+                  "prices": {
+                    "enum": [
+                      "current",
+                      "constant"
+                    ],
+                    "type": "string"
+                  },
+                  "base_year": {
+                    "type": "integer"
+                  },
+                  "deflation_basis": {
+                    "enum": [
+                      "donor",
+                      "recipient",
+                      "national"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "currency",
+                  "prices"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "object"
+              }
+            ]
+          },
+          "goal": {
+            "type": "string",
+            "description": "What the user wants to find out."
+          }
+        },
+        "required": [
+          "frame_ref",
+          "right_frame_ref"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Join two results",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": [],
+          "version": "1",
+          "versions": [
+            "1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "filter",
+      "title": "Filter rows",
+      "description": "Keep only the rows of `frame_ref` satisfying every predicate in `predicates`.\n\nUse it to keep the rows of a frame that pass a condition.\n\nRow-value predicates only. An `ordered_threshold` compares a column's\nown ordered cell against a threshold, numerically against `value`, or\nlexically against `time_period`'s own period string at any grain\n(`YYYY`, `YYYY-MM`, `YYYY-MM-DD`). A `category_match` tests a column's\nown string cell against a closed set of values. This includes the\n`unit` column itself. A `place_level` reads a place's types, such as\na frame's `observationAbout_type` column: a frame that names no place holds\nevery level of place, and `place_level` on it with `\"Country\"` keeps\nthe countries. A `category_match` on `unit` is an ordinary way\nto narrow a heterogeneous-unit frame down to one unit, since filter\ninspects each row in isolation and never combines two rows' own values\n(unlike `aggregate`/`compare`/`growth`/`rank`/`share_of`, filter resolves\nno unit or facet before running). An empty result is valid, and the\nframe grammar accepts a columns-only empty frame. `frame_ref` may\nitself name a prior `aggregate`, `rank` or `growth` result whose\n`time_period` is one span such as `2018/2022`. An `ordered_threshold` on\n`time_period` refuses over it (`filter_predicate_type_mismatch`, `actual_type` `interval`),\nsince the span's string says nothing about the periods it covers. A\n`category_match` on the exact span string keeps its rows, and a predicate\non any other column filters as usual.\n\nA `time_period` threshold's value may be {anchor: 'latest', offset: n},\nwhich follows the data as growth's window years do.",
+      "inputSchema": {
+        "properties": {
+          "frame_ref": {
+            "additionalProperties": false,
+            "description": "The {spec_id, content_version} pair naming a materialised frame or a prior verb result. Obtained from get_data's or a prior verb's own digest -- never invented. A bare spec_id also works: the server fetches the data itself.",
+            "properties": {
+              "spec_id": {
+                "type": "string"
+              },
+              "content_version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "spec_id"
+            ],
+            "type": "object"
+          },
+          "predicates": {
+            "default": [],
+            "description": "Row-value predicates, applied as a conjunction (a row survives only if it satisfies every predicate). The closed vocabulary: an ordered_threshold (column/op/value, value a number against value or a period string against time_period; refused on time_period when that holds a span such as 2018/2022), a category_match (column/values), or a place_level (column/level), which keeps a row whose place-type column, such as observationAbout_type, names a place at that level, such as Country, to keep one level of place. A role, a window, or a facet binding is out of this grammar: filter narrows by value, and scope is narrowed in get_data's scope argument.",
+            "items": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "description": "`column <op> value` over an ordered column: `value >= 1_000_000`, or\n`time_period >= \"2015\"`, comparing the period string lexically against\n`time_period`'s own zero-padded `YYYY`/`YYYY-MM`/`YYYY-MM-DD` forms,\nwhich sort in true chronological order at every grain. A coarser period\ncompares at its own start, not its own span, so a `\"2015\"` row satisfies\n`gt \"2014\"` but fails `gte \"2015-06\"`.\n\n`value` is a number against the numeric `value` column, or a string\nagainst `time_period` or any other column. A string against\n`time_period` must be a well-formed period string, checked here ahead\nof the engine; a string against any other column passes op-spec\nvalidation unchecked and reaches the engine's own type check instead.\nA `RelativeYear` is a `time_period` threshold the runner fills.",
+                  "properties": {
+                    "kind": {
+                      "const": "ordered_threshold",
+                      "default": "ordered_threshold",
+                      "type": "string"
+                    },
+                    "column": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "op": {
+                      "enum": [
+                        "gt",
+                        "gte",
+                        "lt",
+                        "lte",
+                        "eq",
+                        "ne"
+                      ],
+                      "type": "string"
+                    },
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "maxLength": 21,
+                          "type": "string"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "anchor": {
+                              "const": "latest"
+                            },
+                            "offset": {
+                              "maximum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "anchor",
+                            "offset"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "column",
+                    "op",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "`column in values`, over a closed, caller-supplied set of category values.",
+                  "properties": {
+                    "kind": {
+                      "const": "category_match",
+                      "default": "category_match",
+                      "type": "string"
+                    },
+                    "column": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "values": {
+                      "items": {
+                        "maxLength": 500,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "column",
+                    "values"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "`column`, a place's type enrichment, names a place at `level`.\n\nReads a `{role}_type` column such as a frame's `observationAbout_type`\ncolumn (`Country`, `AdministrativeArea1,State`): a place sits\nat each of its types, except that one carrying a Eurostat NUTS type is not\nat `Country`. `level=\"Country\"` keeps every country and territory and\nleaves out \u00c5land (`nuts/FI2`), whose figures Finland's include.",
+                  "properties": {
+                    "kind": {
+                      "const": "place_level",
+                      "default": "place_level",
+                      "type": "string"
+                    },
+                    "column": {
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "level": {
+                      "enum": [
+                        "Country",
+                        "Continent",
+                        "AdministrativeArea1",
+                        "AdministrativeArea2",
+                        "City",
+                        "EurostatNUTS1",
+                        "EurostatNUTS2",
+                        "EurostatNUTS3"
+                      ],
+                      "type": "string"
+                    },
+                    "strict": {
+                      "default": false,
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "column",
+                    "level"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          "goal": {
+            "type": "string",
+            "description": "What the user wants to find out."
+          }
+        },
+        "required": [
+          "frame_ref"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Filter rows",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": [],
+          "version": "1",
+          "versions": [
+            "1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "write_component",
+      "title": "Create or revise a chart, table or card",
+      "description": "Write a component: one of the platform's six typed members, line_chart, stat_card, bar_chart, table, note_narration, or source_card.\n\nOmitting component_id creates a new component from a complete intent.\nPassing component_id and write_token, which the component's create\nreturned, edits that component from intent as a patch holding only the\nchanged fields.\nAn edit adds a revision. Earlier revisions stay stored, and\ndescribe_component reads one by its number.\n\nThe reply's fact_summary.change populates only for a stat_card whose\nintent authors a change object with a basis. line_chart, bar_chart,\ntable, note_narration, and source_card carry no change property,\nwhatever the intent sends.\n\nThe component_id a reply returns is the only way back to that component.\nA create's reply also returns a write_token. A revise needs the token,\nand the component_id alone lets anyone read the component. Use the token\nonly in later tool calls and leave it out of replies to the user, since\nanyone who sees it can revise the component. Mention the component_id\nonly when the user asks for it. Without the token, create a new\ncomponent; describe_component returns the old one's intent to start from.\n\nintent's frame_ref is the spec_id and content_version pair a data tool's\nreply returned. A frame_ref whose spec_id starts with ops_ and whose\ncontent_version starts with ocv_ names an Analysis Toolkit result, and\nis presentable like any other frame_ref.\n\nA create's reply leads with a Markdown table of the component's data,\nand so does an edit. An edit whose patch changes only title, scale, or\nrange leads with one line naming what changed instead. A client that\ndraws the component as an interactive view gets that lead without the\ntable, and so does a client whose capabilities the server cannot see.\ninclude_projection overrides this: full always sends the table, none\nleaves it out.",
+      "inputSchema": {
+        "properties": {
+          "intent": {
+            "description": "Omit component_id to create a new component: intent must then be a complete member. line_chart, stat_card, bar_chart, and table require type, frame_ref, and select, with optional window or title. note_narration requires type and text. source_card requires type and frame_ref, not select. Pass component_id to edit that component: intent is then a partial patch, holding only the fields being changed. A patch's objects merge into the stored intent, its arrays replace theirs wholly, and setting a field to null clears it. fact_summary.change in the reply populates only for a stat_card intent that authors a change object with a basis.",
+            "anyOf": [
+              {
+                "description": "One line per selected series, over time.",
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "line_chart"
+                  },
+                  "frame_ref": {
+                    "description": "A frame_ref is the spec_id and content_version pair a data tool's reply returned. Do not invent one. Any caller holding a frame_ref can use it, whichever caller minted it. Leave content_version out to pass a spec_id and have the server fetch it.",
+                    "type": "object",
+                    "properties": {
+                      "spec_id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "content_version": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    },
+                    "required": [
+                      "spec_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "select": {
+                    "description": "Dimension name to value. At most one dimension may be an array of up to 8 values; the rest are single strings.",
+                    "type": "object",
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "minItems": 1,
+                          "maxItems": 8
+                        }
+                      ]
+                    }
+                  },
+                  "window": {
+                    "anyOf": [
+                      {
+                        "description": "Each side is a period label at the frame's grain, e.g. \"2024\", the frame's span, e.g. \"2018/2022\", or a relative period, e.g. {\"anchor\": \"latest\", \"offset\": -9}. An omitted side runs to the edge of the frame's coverage; omitting the window entirely means full coverage.",
+                        "type": "object",
+                        "properties": {
+                          "start": {
+                            "oneOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 21
+                              },
+                              {
+                                "description": "A period counted from the latest one: `anchor` \"latest\" is the newest period at least half of the component's series hold, and `offset` moves back from it by whole periods at the frame's grain, 0 for the anchor itself. It is resolved to a period label each time the component is drawn.",
+                                "type": "object",
+                                "properties": {
+                                  "anchor": {
+                                    "const": "latest"
+                                  },
+                                  "offset": {
+                                    "type": "integer",
+                                    "maximum": 0
+                                  }
+                                },
+                                "required": [
+                                  "anchor",
+                                  "offset"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "end": {
+                            "oneOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 21
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "anchor": {
+                                    "const": "latest"
+                                  },
+                                  "offset": {
+                                    "type": "integer",
+                                    "maximum": 0
+                                  }
+                                },
+                                "required": [
+                                  "anchor",
+                                  "offset"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "title": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "scale": {
+                    "anyOf": [
+                      {
+                        "description": "The scale of the value axis. \"log\" plots the axis logarithmically and requires every visible series value to be positive. Absent means linear.",
+                        "enum": [
+                          "linear",
+                          "log"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "range": {
+                    "anyOf": [
+                      {
+                        "description": "Fixed bounds for the value axis. Both keys are required when `range` is present, and a null bound follows the data. The fixed range must contain the visible data.",
+                        "type": "object",
+                        "properties": {
+                          "min": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "max": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "min",
+                          "max"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "description": "One value with its label and unit: the latest observed period within the window.",
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "stat_card"
+                  },
+                  "frame_ref": {
+                    "description": "Do not invent one.",
+                    "type": "object",
+                    "properties": {
+                      "spec_id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "content_version": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    },
+                    "required": [
+                      "spec_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "select": {
+                    "description": "Dimension name to value, naming exactly one series.",
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  },
+                  "window": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "start": {
+                            "oneOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 21
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "anchor": {
+                                    "const": "latest"
+                                  },
+                                  "offset": {
+                                    "type": "integer",
+                                    "maximum": 0
+                                  }
+                                },
+                                "required": [
+                                  "anchor",
+                                  "offset"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "end": {
+                            "oneOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 21
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "anchor": {
+                                    "const": "latest"
+                                  },
+                                  "offset": {
+                                    "type": "integer",
+                                    "maximum": 0
+                                  }
+                                },
+                                "required": [
+                                  "anchor",
+                                  "offset"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "title": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "change": {
+                    "anyOf": [
+                      {
+                        "description": "A derived comparison between two observed periods of the primary series. `basis` names the two periods in order, from then to. `derivation` selects how the comparison is computed and absent means \"difference\".",
+                        "type": "object",
+                        "properties": {
+                          "basis": {
+                            "description": "The two periods being compared, in order: [from, to]. Each is a period label or a relative period, e.g. [{\"anchor\": \"latest\", \"offset\": -1}, {\"anchor\": \"latest\", \"offset\": 0}].",
+                            "type": "array",
+                            "items": {
+                              "oneOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 20
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "anchor": {
+                                      "const": "latest"
+                                    },
+                                    "offset": {
+                                      "type": "integer",
+                                      "maximum": 0
+                                    }
+                                  },
+                                  "required": [
+                                    "anchor",
+                                    "offset"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                          },
+                          "derivation": {
+                            "description": "How the change is computed. Absent means \"difference\".",
+                            "enum": [
+                              "difference",
+                              "percent_change"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "basis"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "description": "Bars compare entities or periods, never both.",
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "bar_chart"
+                  },
+                  "frame_ref": {
+                    "description": "Do not invent one.",
+                    "type": "object",
+                    "properties": {
+                      "spec_id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "content_version": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    },
+                    "required": [
+                      "spec_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "select": {
+                    "description": "Dimension name to value. At most one dimension may be an array of up to 30 values; the rest are single strings.",
+                    "type": "object",
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "minItems": 1,
+                          "maxItems": 30
+                        }
+                      ]
+                    }
+                  },
+                  "window": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "start": {
+                            "oneOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 21
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "anchor": {
+                                    "const": "latest"
+                                  },
+                                  "offset": {
+                                    "type": "integer",
+                                    "maximum": 0
+                                  }
+                                },
+                                "required": [
+                                  "anchor",
+                                  "offset"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "end": {
+                            "oneOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 21
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "anchor": {
+                                    "const": "latest"
+                                  },
+                                  "offset": {
+                                    "type": "integer",
+                                    "maximum": 0
+                                  }
+                                },
+                                "required": [
+                                  "anchor",
+                                  "offset"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "title": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "scale": {
+                    "anyOf": [
+                      {
+                        "description": "The scale of the value axis. Absent means linear.",
+                        "enum": [
+                          "linear",
+                          "log"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "range": {
+                    "anyOf": [
+                      {
+                        "description": "Fixed bounds for the value axis.",
+                        "type": "object",
+                        "properties": {
+                          "min": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "max": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "min",
+                          "max"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "table"
+                  },
+                  "frame_ref": {
+                    "description": "Do not invent one.",
+                    "type": "object",
+                    "properties": {
+                      "spec_id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "content_version": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    },
+                    "required": [
+                      "spec_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "select": {
+                    "description": "Dimension name to value. Any dimension may be an array; rows are the cross-product of all values.",
+                    "type": "object",
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "minItems": 1,
+                          "maxItems": 30
+                        }
+                      ]
+                    }
+                  },
+                  "window": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "start": {
+                            "oneOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 21
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "anchor": {
+                                    "const": "latest"
+                                  },
+                                  "offset": {
+                                    "type": "integer",
+                                    "maximum": 0
+                                  }
+                                },
+                                "required": [
+                                  "anchor",
+                                  "offset"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "end": {
+                            "oneOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 21
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "anchor": {
+                                    "const": "latest"
+                                  },
+                                  "offset": {
+                                    "type": "integer",
+                                    "maximum": 0
+                                  }
+                                },
+                                "required": [
+                                  "anchor",
+                                  "offset"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "title": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "description": "Model-authored text, labelled as model voice wherever it appears.",
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "note_narration"
+                  },
+                  "text": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "description": "Source, licence, dates, and citation, derived from the frame's provenance.",
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "source_card"
+                  },
+                  "frame_ref": {
+                    "description": "Do not invent one.",
+                    "type": "object",
+                    "properties": {
+                      "spec_id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "content_version": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    },
+                    "required": [
+                      "spec_id"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          },
+          "component_id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^cmp_[A-Za-z0-9_-]{1,64}$",
+            "description": "Omit to create a new component. Pass the id a previous write_component reply returned, with its write_token, to edit that component. The id is the only way back to a component: keep it, and reuse it to revise or describe the component."
+          },
+          "write_token": {
+            "type": "string",
+            "pattern": "^cmw_[A-Za-z0-9_-]{1,64}$",
+            "description": "The write_token the component's create returned. Required with component_id. Without it, create a new component."
+          },
+          "include_projection": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "full",
+              "none"
+            ],
+            "default": "auto",
+            "description": "Whether the reply leads with a Markdown table of the component's data. auto sends it on a create and on an edit, except an edit whose patch changes only title, scale, or range, which gets one line naming what changed. A client drawing the component as an interactive view gets the lead without the table, as does one the server cannot identify. full always sends the table. none leaves it out, and withholds the chart image from a client that cannot draw the view."
+          }
+        },
+        "required": [
+          "intent"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Create or revise a chart, table or card",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://presentation-mcp/renderer-f9751e66.html"
+        },
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "describe_frame",
+      "title": "Describe a result",
+      "description": "Describe a frame: its dimensions, their values, and the periods it covers.\n\nframe_ref is the spec_id and content_version pair a data tool's reply\nreturned. Any caller holding a frame_ref can use it, whichever caller\nminted it. A spec_id alone reads the newest version, and the reply names\nits content_version.\n\nUse it before write_component, to see a frame's dimensions and values and\nchoose what to chart.",
+      "inputSchema": {
+        "properties": {
+          "frame_ref": {
+            "description": "A frame_ref is the spec_id and content_version pair a data tool's reply returned. Do not invent one. A frame_ref whose spec_id starts with ops_ and whose content_version starts with ocv_ names an Analysis Toolkit result, and is presentable like any other frame_ref. Leave content_version out to pass a spec_id and have the server fetch it.",
+            "type": "object",
+            "properties": {
+              "spec_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^(?:spec|ops)_[a-z0-9]{1,64}$"
+              },
+              "content_version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^(?:cv|ocv)_[a-z0-9]{1,64}$"
+              }
+            },
+            "required": [
+              "spec_id"
+            ],
+            "additionalProperties": false
+          },
+          "dimension": {
+            "type": "string",
+            "description": "Narrow the view to this one dimension's values."
+          },
+          "query": {
+            "type": "string",
+            "description": "Keep only dimension values containing this text."
+          }
+        },
+        "required": [
+          "frame_ref"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Describe a result",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    },
+    {
+      "name": "describe_component",
+      "title": "Describe a saved component",
+      "description": "Describe a stored component: its intent and fact_summary, at the current revision or an older one.\n\nrevision is the count the platform increments on every write, starting\nat 1 on create. Omit it to read the current revision.\n\ncomponent_id is the id a previous write_component reply returned.\n\nThe reply leads with a Markdown table of the component's data. A client\nthat draws the component as an interactive view gets that lead without\nthe table, and so does a client whose capabilities the server cannot\nsee. include_projection overrides this: full always sends the table,\nnone leaves it out.",
+      "inputSchema": {
+        "properties": {
+          "component_id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^cmp_[A-Za-z0-9_-]{1,64}$",
+            "description": "The id a previous write_component reply returned. The id is the only way back to a component."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The revision count a previous write_component reply returned. Omit for the current revision."
+          },
+          "include_projection": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "full",
+              "none"
+            ],
+            "default": "auto",
+            "description": "Whether the reply leads with a Markdown table of the component's data. auto sends it, except to a client that draws the component as an interactive view, or one the server cannot identify, which gets that lead without the table. full always sends the table. none leaves it out, and withholds the chart image from a client that cannot draw the view."
+          }
+        },
+        "required": [
+          "component_id"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Describe a saved component",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "ui": {
+          "resourceUri": "ui://presentation-mcp/renderer-f9751e66.html"
+        },
+        "fastmcp": {
+          "tags": []
+        }
+      }
+    }
+  ]
+}

@@ -25,6 +25,10 @@ PRESENTATION_MCP_MOUNT_PATH = "/mcp/presentation"
 # Its MCP endpoint is the prefix itself, `/mcp/`, and it is mounted after the
 # three above so their longer prefixes match first.
 COMBINED_MCP_MOUNT_PATH = "/mcp"
+# The second public parent (`harness.mcp_v2.server`), serving the same children's
+# tools in another form. Its MCP endpoint is `/mcp/v2/`, and it is mounted before
+# `COMBINED_MCP_MOUNT_PATH`, which would otherwise take its requests.
+MCP_V2_MOUNT_PATH = "/mcp/v2"
 
 # fastmcp's `FastMCP.http_app()` serves the MCP protocol at this path suffix
 # by default (`fastmcp.settings.streamable_http_path`); the mounted apps
@@ -177,10 +181,11 @@ class Settings(BaseServiceSettings):
     prompt and Gemini's implicit caching serves whatever prefix it matches.
 
     `combined_mcp_requests_per_s` and `combined_mcp_burst` bound what outside
-    clients can ask of the combined server at `/mcp/` (`harness.combined_mcp`).
-    They size one token bucket per instance, refilled at `combined_mcp_requests_per_s`
-    and holding at most `combined_mcp_burst`, that every tool call to `/mcp/`
-    draws on. Initialize, `tools/list`, resource reads and pings do not draw
+    clients can ask of the public parents at `/mcp/` (`harness.combined_mcp`) and
+    `/mcp/v2/` (`harness.mcp_v2.server`). They size one token bucket per instance,
+    refilled at `combined_mcp_requests_per_s` and holding at most `combined_mcp_burst`,
+    that every tool call to either parent draws its tokens from
+    (`harness.public_parent.AdmissionCost`). Initialize, `tools/list`, resource reads and pings do not draw
     on it. It is one bucket for every caller, a service-wide ceiling on spend.
     A holder of `MCP_API_TOKEN` can name any caller, so a bucket per caller
     would let one client pass the limit by changing a header. Every caller
@@ -192,8 +197,8 @@ class Settings(BaseServiceSettings):
     mint until apis has stopped running it. None of these limits applies
     to the per-server mounts.
 
-    `combined_mcp_max_in_flight` caps the tool calls and resource reads the
-    combined server runs at once, per instance. The token bucket limits how
+    `combined_mcp_max_in_flight` caps the tool calls and resource reads both
+    public parents run at once, together, per instance. The token bucket limits how
     often calls start, and each call can run for up to 45 s
     (`common.call_limit.EXTERNAL_CALL_LIMIT_S`), so without this cap a burst
     of slow calls piles up on one instance, each holding an upstream
