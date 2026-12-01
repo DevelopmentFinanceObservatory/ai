@@ -15,12 +15,9 @@ refused, since a bare `spec_` id would fetch inside the plan and a bare `ops_` i
 no frame on its own. A content version is a hash only a result returns, so a pair that
 carries one names a frame `get_data` or an op already produced.
 
-`preflight` reads the move facts dfo-apis states over each frame a step takes directly
-(`common.move_facts.MoveFacts`), and refuses a step whose exact call the facts already
-state a refusal code for (`MoveFacts.stated_calls`). A step on an earlier step's output,
-or on a frame whose facts it cannot read, passes, and the op's own refusal comes back
-with its path. A plan with any problem refuses whole, `steps_invalid`
-(`steps_invalid`), and runs nothing.
+Validation makes no shape decision: whether an op runs on a frame is the engine's call,
+and an op's own refusal comes back with its step's path. A plan with any problem
+refuses whole, `steps_invalid` (`steps_invalid`), and runs nothing.
 
 `run_plan` runs the steps as their references allow, at most `CONCURRENCY` at once,
 under the call's deadline (`common.call_limit.current_call_deadline`), which each op
@@ -56,7 +53,6 @@ from common.call_limit import (
     current_call_deadline,
     use_call_deadline,
 )
-from common.move_facts import MoveFacts
 from common.refusal import (
     REFUSAL_META_KEY,
     RetryMode,
@@ -89,10 +85,6 @@ DEFAULT_DEADLINE_S = EXTERNAL_CALL_LIMIT_S - EXTERNAL_CALL_MARGIN_S
 STEPS_META_KEY = "dfo/steps"
 # The arguments that name a frame, in any op.
 FRAME_ARGUMENTS = ("frame_ref", "right_frame_ref", "denominator_frame_ref", "whole_frame_ref")
-# The ops whose calls dfo-apis states over a frame (`common.move_facts.StatedCall`).
-_STATED_VERBS = ("rank", "growth")
-# A stated `rank` names no `limit`, and a limit leaves the call's verdict unchanged.
-_UNSTATED = frozenset({"limit"})
 
 _STEP_ID = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
 _SPEC_ID = re.compile(r"^(?:spec|ops)_[0-9a-f]{32}$")
@@ -111,8 +103,6 @@ _SCHEMAS_SHOWN = 2
 type StepState = Literal["ok", "refused", "skipped", "not_run"]
 _STATES: tuple[StepState, ...] = ("ok", "refused", "skipped", "not_run")
 
-# The move facts dfo-apis states over the frame a pair names, `None` when unknown.
-type FactsOf = Callable[[Mapping[str, str]], Awaitable[MoveFacts | None]]
 type CatalogueSource = Callable[[], Awaitable[Catalogue]]
 
 
@@ -360,54 +350,6 @@ def _form_problem(error: SchemaError, path: str) -> tuple[str, str]:
     return path, message
 
 
-async def preflight(plan: Plan, facts_of: FactsOf) -> list[dict[str, Any]]:
-    """A problem for each step whose exact call the stated move facts of the frame it
-    takes directly already refuse, with the step's path and the stated code."""
-    checks: list[tuple[int, dict[str, Any], Mapping[str, str]]] = []
-    for index, step in enumerate(plan.steps):
-        frame = plan.frames[index].get("frame_ref")
-        if step["op"] in _STATED_VERBS and frame is not None and not isinstance(frame, StepRef):
-            checks.append((index, step, frame))
-    facts = await asyncio.gather(*(facts_of(frame) for _, _, frame in checks))
-    problems = []
-    for (index, step, _), stated in zip(checks, facts, strict=True):
-        code = _stated_refusal(step["op"], step["args"], stated)
-        if code is not None:
-            problems.append(
-                {
-                    "path": f"steps[{index}]",
-                    "op": step["op"],
-                    "code": code,
-                    "problem": f"the frame's stated facts refuse this {step['op']} with {code}; "
-                    "change the call or the frame",
-                }
-            )
-    return problems
-
-
-def _stated_refusal(op: str, args: Mapping[str, Any], facts: MoveFacts | None) -> str | None:
-    """The code the stated call matching `op` with `args` refuses with, `None` when no
-    stated call matches or the matching one runs."""
-    if facts is None:
-        return None
-    sent = _call_form(
-        {k: v for k, v in args.items() if k not in FRAME_ARGUMENTS and k not in _UNSTATED}
-    )
-    for call in facts.stated_calls:
-        if call.verb == op and call.code is not None and _call_form(call.arguments) == sent:
-            return call.code
-    return None
-
-
-def _call_form(arguments: Mapping[str, Any]) -> str:
-    """`arguments` as compact JSON with sorted keys and `rank_by` as a list, so two
-    forms of one call compare equal."""
-    normal = dict(arguments)
-    if isinstance(normal.get("rank_by"), str):
-        normal["rank_by"] = [normal["rank_by"]]
-    return json.dumps(normal, sort_keys=True, separators=(",", ":"))
-
-
 def steps_invalid(problems: list[dict[str, Any]], catalogue: Catalogue) -> ToolResult:
     """The `steps_invalid` refusal of a plan: every problem with its path and its op's
     signature, and the schemas of the first `_SCHEMAS_SHOWN` failing ops."""
@@ -635,13 +577,10 @@ async def run_steps(
     catalogue: Catalogue,
     handlers: Mapping[str, OpHandler],
     executor: OpExecutor,
-    facts_of: FactsOf | None,
 ) -> ToolResult:
     """Check the plan `arguments` hold, and run it when it has no problem, under the
     call's deadline or, for a call with none, a `DEFAULT_DEADLINE_S` one."""
     plan, problems = validate_plan(arguments, catalogue=catalogue, ops=handlers.keys())
-    if facts_of is not None and plan.steps:
-        problems += await preflight(plan, facts_of)
     if problems:
         return steps_invalid(problems, catalogue)
     deadline = current_call_deadline() or CallDeadline.after(DEFAULT_DEADLINE_S)
@@ -658,7 +597,6 @@ class RunStepsTool(Tool):
     _catalogue: CatalogueSource = PrivateAttr()
     _handlers: Mapping[str, OpHandler] = PrivateAttr()
     _executor: OpExecutor = PrivateAttr()
-    _facts_of: FactsOf | None = PrivateAttr(default=None)
 
     @classmethod
     def build(
@@ -667,10 +605,9 @@ class RunStepsTool(Tool):
         catalogue: CatalogueSource,
         handlers: Mapping[str, OpHandler],
         executor: OpExecutor,
-        facts_of: FactsOf | None = None,
     ) -> RunStepsTool:
-        """The tool, running `handlers`' ops through `executor`, reading the catalogue
-        from `catalogue` and each frame's stated move facts from `facts_of`, when given."""
+        """The tool, running `handlers`' ops through `executor` and reading the
+        catalogue from `catalogue`."""
         tool = cls(
             name=RUN_STEPS,
             title="Run analysis steps",
@@ -686,7 +623,6 @@ class RunStepsTool(Tool):
         tool._catalogue = catalogue
         tool._handlers = handlers
         tool._executor = executor
-        tool._facts_of = facts_of
         return tool
 
     @override
@@ -696,7 +632,6 @@ class RunStepsTool(Tool):
             catalogue=await self._catalogue(),
             handlers=self._handlers,
             executor=self._executor,
-            facts_of=self._facts_of,
         )
 
 

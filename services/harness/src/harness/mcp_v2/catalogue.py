@@ -461,7 +461,7 @@ class Catalogue:
     def types_line(self) -> str:
         levels = _place_levels(self.schemas)
         return (
-            "Types: frame = a spec_id, an ops_ id, a {spec_id, content_version} pair, or an "
+            "Types: frame = a {spec_id, content_version} pair a result returned, or an "
             'earlier step\'s id; period = "YYYY" or {anchor:"latest", offset:-N}; unit = a '
             "ref a unit_heterogeneous refusal lists; "
             f"place_level = {'|'.join(levels)}."

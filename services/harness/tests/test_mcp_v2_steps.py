@@ -1,11 +1,12 @@
-"""`run_steps` on `/mcp/v2/` (`harness.mcp_v2.steps`): whole-plan validation, the facts
-preflight, dependency-ordered execution under the call's deadline, admission, and the
-answer's shape."""
+"""`run_steps` on `/mcp/v2/` (`harness.mcp_v2.steps`): whole-plan validation,
+dependency-ordered execution under the call's deadline, admission, and the answer's
+shape."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -13,7 +14,6 @@ import pytest
 from analysis_mcp.fixtures import seed_fixture_store
 from common.call_limit import CallDeadline, use_call_deadline
 from common.materialisation import get_store as get_frame_store
-from common.move_facts import MoveFacts
 from common.refusal import REFUSAL_META_KEY, RetryMode
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
@@ -22,7 +22,7 @@ from harness.combined_mcp import build_combined_mcp
 from harness.mcp_v2.catalogue import Catalogue, read_catalogue
 from harness.mcp_v2.ops import OpExecutor, OpHandler, OpResult, refused_op
 from harness.mcp_v2.server import build_mcp_v2
-from harness.mcp_v2.steps import STEPS_META_KEY, plan_cost, run_steps
+from harness.mcp_v2.steps import STEPS_META_KEY, plan_cost, run_steps, validate_plan
 from harness.public_parent import AdmissionCost, PublicLimits, public_tool
 from harness.server import create_app
 from harness.settings import Settings
@@ -158,9 +158,7 @@ async def test_every_problem_comes_back_and_nothing_runs(catalogue: Catalogue) -
         ]
     }
 
-    result = await run_steps(
-        plan, catalogue=catalogue, handlers=handlers, executor=executor, facts_of=None
-    )
+    result = await run_steps(plan, catalogue=catalogue, handlers=handlers, executor=executor)
 
     assert result.is_error is True
     assert (result.meta or {})[REFUSAL_META_KEY]["code"] == "steps_invalid"
@@ -204,7 +202,6 @@ async def test_a_frame_no_result_returned_whole_is_refused_in_a_plan(
         catalogue=catalogue,
         handlers={"aggregate": _Held("").handler()},
         executor=_NoExecutor(),
-        facts_of=None,
     )
 
     [problem] = _envelope(result)["fix"]["problems"]
@@ -220,7 +217,6 @@ async def test_an_op_this_server_does_not_run_is_refused(catalogue: Catalogue) -
         catalogue=catalogue,
         handlers={"rank": _Held("").handler()},
         executor=_NoExecutor(),
-        facts_of=None,
     )
 
     [problem] = _envelope(result)["fix"]["problems"]
@@ -230,69 +226,37 @@ async def test_an_op_this_server_does_not_run_is_refused(catalogue: Catalogue) -
     )
 
 
-# ----------------------------------------------------------------------------
-# The facts preflight
+_FRAME_FORMS = {
+    "a {spec_id, content_version} pair a result returned": PAIR,
+    "an earlier step's id": "a",
+}
 
 
-def _facts(*calls: dict[str, Any]) -> MoveFacts:
-    return MoveFacts.model_validate({"version": 2, "calls": list(calls)})
+def _frame_forms(types_line: str) -> list[str]:
+    """The forms the catalogue's types line says a frame takes."""
+    found = re.search(r"frame = (.*?); period", types_line)
+    assert found is not None
+    # A comma inside braces belongs to a pair's fields.
+    return re.split(r", (?:or )?(?![^{]*\})", found[1])
 
 
-_RANK_BY_DONOR = {"rank_by": ["donor"], "window_start": "2023", "window_end": "2023"}
-
-
-async def test_a_step_the_frames_stated_facts_refuse_is_refused_with_its_path(
+async def test_the_types_line_names_the_frames_validation_accepts_and_no_other(
     catalogue: Catalogue,
 ) -> None:
-    """The stated `rank` refuses on the fetched frame, so the step taking it is refused;
-    the same call on the step's own output is left to the op."""
-    asked: list[Mapping[str, str]] = []
+    """Each frame form the run_steps description names passes validation; a bare
+    `spec_` or `ops_` id, which it does not name, is refused."""
+    assert _frame_forms(catalogue.types_line()) == list(_FRAME_FORMS)
+    handlers = {"aggregate": _Held("").handler()}
 
-    async def facts_of(frame: Mapping[str, str]) -> MoveFacts | None:
-        asked.append(frame)
-        return _facts(
-            {"verb": "rank", "arguments": _RANK_BY_DONOR, "code": "rank_window_partial"},
-            {
-                "verb": "growth",
-                "arguments": {"window_start": "2020", "window_end": "2023"},
-                "code": None,
-            },
-        )
-
-    plan = {
-        "steps": [
-            {
-                "id": "g",
-                "op": "growth",
-                "frame_ref": PAIR,
-                "args": {"window_start": "2020", "window_end": "2023"},
-            },
-            {
-                "id": "r",
-                "op": "rank",
-                "frame_ref": PAIR,
-                "args": {"window_end": "2023", **_RANK_BY_DONOR, "limit": 5},
-            },
-            {"id": "o", "op": "rank", "frame_ref": "g", "args": _RANK_BY_DONOR},
+    def problems(frame: Any) -> list[dict[str, Any]]:
+        steps = [
+            {"id": "a", "op": "aggregate", "args": {"frame_ref": PAIR, "aggregation": "sum"}},
+            {"id": "b", "op": "aggregate", "args": {"frame_ref": frame, "aggregation": "sum"}},
         ]
-    }
+        return validate_plan({"steps": steps}, catalogue=catalogue, ops=handlers)[1]
 
-    result = await run_steps(
-        plan,
-        catalogue=catalogue,
-        handlers={op: _Held("").handler() for op in ("rank", "growth")},
-        executor=_NoExecutor(),
-        facts_of=facts_of,
-    )
-
-    assert result.is_error is True
-    [problem] = _envelope(result)["fix"]["problems"]
-    assert {k: problem[k] for k in ("path", "op", "code")} == {
-        "path": "steps[1]",
-        "op": "rank",
-        "code": "rank_window_partial",
-    }
-    assert asked == [PAIR, PAIR]
+    assert [problems(frame) for frame in _FRAME_FORMS.values()] == [[], []]
+    assert all(problems(bare) for bare in (SPEC, OPS_PAIR["spec_id"]))
 
 
 # ----------------------------------------------------------------------------
@@ -312,7 +276,6 @@ async def test_steps_run_in_dependency_order_two_at_a_time(catalogue: Catalogue)
             catalogue=_NoteSchema.of(catalogue),
             handlers={"filter": held.handler()},
             executor=_NoExecutor(),
-            facts_of=None,
         )
     )
     await _until(lambda: held.started == ["a", "b"])
@@ -348,7 +311,6 @@ async def test_a_refused_step_skips_its_readers_and_the_rest_run(catalogue: Cata
         catalogue=_NoteSchema.of(catalogue),
         handlers={"filter": held.handler()},
         executor=_NoExecutor(),
-        facts_of=None,
     )
 
     assert held.started == ["a", "c"]
@@ -401,7 +363,6 @@ async def test_steps_the_deadline_cuts_are_not_run_and_finished_ones_return(
             catalogue=_NoteSchema.of(catalogue),
             handlers={"filter": held.handler()},
             executor=_NoExecutor(),
-            facts_of=None,
         )
 
     assert held.started == ["a", "b"]
