@@ -34,7 +34,7 @@ import logging
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -58,11 +58,14 @@ class Row:
             ids, labels, numbers, units or column names.
         prevalidated: Whether the public tool's own validation refuses the call this
             code answers before any child call, so its arrival from a child is a gap.
+        capped: For a data key whose list the child does not cap, the most items the
+            public refusal carries; a count beside it in `data` gives the whole.
     """
 
     message: str
     data: tuple[str, ...] = ()
     prevalidated: bool = False
+    capped: Mapping[str, int] = field(default_factory=dict)
 
 
 # ----------------------------------------------------------------------------
@@ -82,6 +85,19 @@ _NO_PAIRS = (
     "No member of one side pairs with a member of the other, so {name} has nothing to "
     "combine. Check that both frames name the same entities."
 )
+
+# analysis-mcp's `ToolRefusal.paired_no_key_matched`, which lists at most five members
+# of each side.
+_UNPAIRED = Row(
+    message=(
+        f"{_NO_PAIRS.removesuffix('.')}; fix lists some members of each side, and each "
+        "side's count of members."
+    ),
+    data=("left_members", "left_member_count", "right_members", "right_member_count"),
+)
+# The most example members a `place_levels_mixed` refusal lists; `member_count` gives
+# the whole.
+_EXAMPLE_MEMBERS = 10
 
 # The codes every child can answer with: the executor's own, and the platform's
 # shared ones.
@@ -200,12 +216,19 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "upstream_version_changed",
         "frame_ref_incomplete",
         "frame_integrity_failed",
-        "rendering_not_recorded",
         "over_ceiling",
         "spec_not_exportable",
         "member_not_resolvable",
         "facet_not_available",
         "default_facet_undefined",
+    ),
+    "rendering_not_recorded": Row(
+        message=(
+            "A frame {name} reads was fetched with an option it cannot read again. Call "
+            "get_data for the same data without that option and pass the frame it "
+            "returns; fix lists the options."
+        ),
+        data=("options",),
     ),
     "op_spec_invalid": Row(
         message=(
@@ -316,8 +339,8 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
         "The denominator sums to zero in every matched cell, so {name} has no ratio to return."
     ),
     "quotient_of_no_key_matched": _NO_PAIRS,
-    "compare_no_key_matched": _NO_PAIRS,
-    "sum_of_no_key_matched": _NO_PAIRS,
+    "compare_no_key_matched": _UNPAIRED,
+    "sum_of_no_key_matched": _UNPAIRED,
     "quotient_of_side_unit_unsupported": (
         "A side of the ratio {name} computes is already a share, a growth rate or a ratio."
     ),
@@ -351,9 +374,21 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
             "and its countries, or a group total and its members. Filter the frame to one "
             "place level or one kind of party first, or set place_level where {name} takes "
             "it; fix lists the levels, and the filters, party kinds or place_level that "
-            "keep one."
+            "keep one. Where a whole total sits beside members it may hold, fix lists the "
+            "total, its class, the count of members beside it and some of them."
         ),
-        data=("column", "types", "filters", "member_kinds", "place_level", "whole_total"),
+        data=(
+            "column",
+            "types",
+            "filters",
+            "member_kinds",
+            "place_level",
+            "whole_total",
+            "whole_class",
+            "member_count",
+            "example_members",
+        ),
+        capped={"example_members": _EXAMPLE_MEMBERS},
     ),
     "rolling_anchor_unresolved": (
         "The latest period {name} counts from is not established. Name the window's years."
@@ -580,9 +615,15 @@ def narrowed(tool: str, envelope: Mapping[str, Any], *, upstream_code: object) -
         upstream_code=upstream_code
         if isinstance(upstream_code, str) and _TOKEN.match(upstream_code)
         else None,
-        data=MappingProxyType({key: fix[key] for key in keys if key in fix}),
+        data=MappingProxyType({key: _capped(row, key, fix[key]) for key in keys if key in fix}),
         argument=argument,
     )
+
+
+def _capped(row: Row | None, key: str, value: Any) -> Any:
+    """`value`, the child's `fix[key]`, cut to the items `row.capped` allows for it."""
+    cap = row.capped.get(key) if row is not None else None
+    return value[:cap] if cap is not None and isinstance(value, list) else value
 
 
 def public_envelope(

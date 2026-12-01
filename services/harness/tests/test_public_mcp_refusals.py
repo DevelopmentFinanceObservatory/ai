@@ -272,15 +272,9 @@ def _constructor_fixes() -> dict[str, set[str]]:
 
 
 # The keys analysis-mcp's refusal constructors write that no verb's row carries: the
-# caller's own ids and arguments, prose, service names, and counts and examples a
-# message reads. A refusal's `argument` crosses as `ChildRefusal.argument`.
+# caller's own ids, prose and service names. A refusal's `argument` crosses as
+# `ChildRefusal.argument`.
 _CONSTRUCTOR_NOT_CARRIED = {
-    "compare_no_key_matched": {
-        "left_member_count",
-        "left_members",
-        "right_member_count",
-        "right_members",
-    },
     "derived_input_unrecoverable": {"frame_refs", "root"},
     "frame_expired": {"spec_id", "content_version", "spec_ids"},
     "frame_integrity_failed": {"spec_id", "content_version", "reason"},
@@ -288,18 +282,11 @@ _CONSTRUCTOR_NOT_CARRIED = {
     "frame_ref_incomplete": {"argument", "spec_id"},
     "internal_error": {"tool"},
     "op_spec_invalid": {"detail"},
-    "place_levels_mixed": {"whole_class", "member_count", "example_members"},
-    "rendering_not_recorded": {"spec_id", "content_version", "options", "tool"},
+    "rendering_not_recorded": {"spec_id", "content_version", "tool"},
     "role_ambiguous": {"parameter"},
     "rolling_anchor_unresolved": {"detail"},
     "rolling_reanchor_unavailable": {"frame_refs", "tool"},
     "service_unavailable": {"spec_id", "content_version", "service", "operations"},
-    "sum_of_no_key_matched": {
-        "left_member_count",
-        "left_members",
-        "right_member_count",
-        "right_members",
-    },
     "upstream_error": {"detail", "kind"},
 }
 
@@ -492,6 +479,27 @@ def test_a_childs_fix_crosses_as_its_rows_data_alone() -> None:
     served = public_refusal(refused, name="chart")
 
     assert (served.refusal or {})["fix"] == {"units": units, "pinned_unit": "CurrencyUSD"}
+
+
+def test_a_list_the_child_does_not_cap_crosses_capped_beside_its_count() -> None:
+    """`place_levels_mixed` names the members pooled beside a whole total, a list
+    analysis-mcp passes on uncapped; the public refusal keeps the row's cap of them and
+    the count of all."""
+    members = [f"country/C{index:02d}" for index in range(40)]
+    refused = AnalysisRefusal.place_levels_mixed(
+        column="financingProvider_party_kind",
+        types=["party", "total"],
+        whole_total="DACCountries",
+        member_count=len(members),
+        members=members,
+    )
+
+    served = public_refusal(op_result("rank", analysis_result(refused)), name="rank")
+
+    fix = (served.refusal or {})["fix"]
+    cap = PUBLIC_REFUSALS[("rank", "place_levels_mixed")].capped["example_members"]
+    assert (fix["example_members"], fix["member_count"]) == (members[:cap], 40)
+    assert cap < len(members)
 
 
 def test_a_code_outside_the_table_answers_the_unmapped_message() -> None:
