@@ -334,7 +334,7 @@ def _line_head(frame: Mapping[str, str]) -> str:
     [
         pytest.param({"goal": "top donors"}, [], id="once-on-run-steps"),
         pytest.param({"goal": None}, [], id="null"),
-        pytest.param({"goal": 3}, ["goal"], id="not-a-string"),
+        pytest.param({"goal": 3}, [], id="not-a-string-ignored"),
     ],
 )
 async def test_goal_is_taken_once_on_run_steps(
@@ -346,21 +346,22 @@ async def test_goal_is_taken_once_on_run_steps(
     assert [problem["path"] for problem in problems] == paths
 
 
+_STEP = {"id": "s1", "op": "filter", "args": {"frame_ref": PAIR}}
+
+
 @pytest.mark.parametrize(
-    "step",
+    "plan",
     [
         pytest.param(
-            {"id": "s1", "op": "filter", "args": {"frame_ref": PAIR, "goal": "x"}},
+            {"steps": [{**_STEP, "args": {"frame_ref": PAIR, "goal": "x"}}]},
             id="in-a-steps-args",
         ),
-        pytest.param(
-            {"id": "s1", "op": "filter", "goal": "x", "args": {"frame_ref": PAIR}},
-            id="beside-a-steps-op",
-        ),
+        pytest.param({"steps": [{**_STEP, "goal": "x"}]}, id="beside-a-steps-op"),
+        pytest.param({"steps": [_STEP], "goal": 3}, id="not-a-string-on-run-steps"),
     ],
 )
-async def test_a_goal_on_a_step_is_ignored_and_the_plan_runs(
-    step: dict[str, Any], catalogue: Catalogue
+async def test_a_goal_no_line_can_read_is_ignored_and_the_plan_runs(
+    plan: dict[str, Any], catalogue: Catalogue
 ) -> None:
     sent: list[Mapping[str, Any]] = []
 
@@ -374,7 +375,7 @@ async def test_a_goal_on_a_step_is_ignored_and_the_plan_runs(
         )
 
     result = await run_steps(
-        {"steps": [step]}, catalogue=catalogue, handlers={"filter": handler}, executor=_Framed()
+        plan, catalogue=catalogue, handlers={"filter": handler}, executor=_Framed()
     )
 
     assert result.is_error is False, result.content

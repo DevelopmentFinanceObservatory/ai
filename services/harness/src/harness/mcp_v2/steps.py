@@ -3,7 +3,8 @@
 A plan is a list of at most `MAX_STEPS` steps, each `{id, op, args}`, an optional
 `return`, the ids of the steps whose whole digest the answer carries (the last step by
 default), and an optional `goal`, what the user wants to find out, which orders the
-`Next:` line of each returned frame and reaches no op. A `goal` inside a step's `args`,
+`Next:` line of each returned frame and reaches no op. A `goal` that is no string is
+advice no line can read, so it is dropped. A `goal` inside a step's `args`,
 or beside its `op`, is advice no op reads, so it is dropped before the step is checked:
 every op's schema leaves it out.
 
@@ -187,6 +188,13 @@ class Plan:
     returns: list[str] = field(default_factory=list)
 
 
+def _goal(arguments: Mapping[str, Any]) -> str | None:
+    """The plan's `goal`, `None` when it sends none or sends one that is no string,
+    which is advice and is dropped."""
+    goal = arguments.get(GOAL)
+    return goal if isinstance(goal, str) else None
+
+
 def validate_plan(
     arguments: Mapping[str, Any], *, catalogue: Catalogue, ops: Collection[str]
 ) -> tuple[Plan, list[dict[str, Any]]]:
@@ -197,8 +205,6 @@ def validate_plan(
         for key in arguments
         if key not in _PLAN_KEYS
     ]
-    if arguments.get(GOAL) is not None and not isinstance(arguments[GOAL], str):
-        problems.append({"path": GOAL, "problem": "goal is a string"})
     sent_steps = arguments.get("steps")
     steps: list[dict[str, Any]] = (
         [s for s in sent_steps if isinstance(s, dict)] if isinstance(sent_steps, list) else []
@@ -683,7 +689,7 @@ async def run_steps(
         lines = (
             {}
             if line is None
-            else await next_lines(plan, results, line=line, goal=arguments.get(GOAL))
+            else await next_lines(plan, results, line=line, goal=_goal(arguments))
         )
     return render_plan(plan, results, next_of=lines)
 
