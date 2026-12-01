@@ -53,8 +53,9 @@ jobs:
           done
           [ "$missing" -eq 0 ] || exit 1
           echo "image=$REGION-docker.pkg.dev/$PROJECT_ID/$AR_REPO/dfo-ai:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-          # The recipe versions this image replays (.github/scripts/recipe_gate.sh):
-          # deploy/recipe-reader-version, or 1 where the file is absent.
+          # The one recipe schema version this image replays
+          # (.github/scripts/recipe_gate.sh): deploy/recipe-reader-version, or 1
+          # where the file is absent, as on every image built before it.
           level=1
           if [ -f deploy/recipe-reader-version ]; then
             level="$(tr -d '[:space:]' < deploy/recipe-reader-version)"
@@ -90,9 +91,9 @@ jobs:
           tags: ${{ steps.target.outputs.image }}
           labels: org.developmentfinance.ai.recipe-reader-version=${{ steps.target.outputs.recipe_level }}
 
-      # Refuses to move the service from an image that replays recipe versions
-      # 1 and 2 onto one that replays version 2 alone until dfo-apis'
-      # reference gate job exits 0 for this environment. See
+      # Refuses to move the service onto an image that replays recipe version
+      # 2 alone while any serving revision runs one that does not, until
+      # dfo-apis' reference gate job exits 0 for this environment. See
       # .github/scripts/recipe_gate.sh and deploy/README.md.
       - name: Recipe gate
         timeout-minutes: 75

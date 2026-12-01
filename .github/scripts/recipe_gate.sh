@@ -1,25 +1,31 @@
 #!/usr/bin/env bash
-# Refuses a deploy that would move an environment from an image that replays
-# recipe versions 1 and 2 onto one that replays version 2 alone, unless
-# dfo-apis' live-reference gate passes there first. build-deploy.yml runs it
+# Refuses a deploy that would move an environment onto an image that replays
+# recipe schema version 2 alone, unless every image serving there already does,
+# or dfo-apis' reference gate passes there first. build-deploy.yml runs it
 # before the step that points Cloud Run at the new image.
 #
-# An image's recipe reader level is the integer in deploy/recipe-reader-version
-# at the commit it was built from, or 1 for a commit without the file: 2
-# replays version 2 alone, 1 replays versions 1 and 2. build-deploy.yml stamps
-# it on the image as the label `org.developmentfinance.ai.recipe-reader-version`
-# and passes it here as TARGET_LEVEL. The images serving now are those of every
-# revision that `status.traffic` gives more than 0 percent, which Cloud Run
-# records by digest; each one's level is read from its label, and an image
+# An image's recipe reader level is the one recipe schema version it replays:
+# the integer in deploy/recipe-reader-version at the commit it was built from,
+# or 1 for a commit without the file. Level 1 replays version 1 alone, level 2
+# version 2 alone; no image replays both. build-deploy.yml stamps the level on
+# the image as the label `org.developmentfinance.ai.recipe-reader-version` and
+# passes it here as TARGET_LEVEL. The images serving now are those of every
+# revision `status.traffic` gives more than 0 percent, each read from its own
+# revision, which Cloud Run records by digest; the latest revision counts only
+# when it takes traffic. Each one's level is read from its label, and an image
 # without the label, built before the label existed, reads 1.
 #
-# - TARGET_LEVEL is 1: nothing crosses, and the script passes.
+# - TARGET_LEVEL is 1: the image replays what the release before the cutover
+#   wrote, nothing is proved, and the script passes. Deployed after the
+#   cutover, as a rollback, it refuses every migrated recipe (deploy/README.md).
 # - TARGET_LEVEL is above 2: the script fails, since dfo-apis' reference gate
 #   proves the version 2 floor alone and no job proves a newer one yet.
-# - Every serving image reads TARGET_LEVEL or above: the environment has cut
-#   over, and the script passes.
-# - Otherwise, including when a serving revision or its image cannot be read,
-#   it executes dfo-apis' reference gate job, which runs
+# - The service describes no `status.traffic`: the script fails, since it
+#   cannot tell which revisions serve.
+# - Every serving image reads level 2: the environment has cut over, and the
+#   script passes.
+# - Otherwise, including when a serving revision, its image or its label
+#   cannot be read, it executes dfo-apis' reference gate job, which runs
 #   `datasets-maintenance reference-gate` and nothing else, and passes only
 #   when the execution succeeds, which it does only when the task exits 0. The
 #   job holds its own command and the exceptions it accepts, so the execution
@@ -66,19 +72,25 @@ if [ -n "$OVERRIDE" ]; then
   echo "::notice::recipe_gate_override names '$OVERRIDE', not '$ENVIRONMENT', so the recipe gate runs."
 fi
 
-# Prints one serving image per line. Returns 1 when the service or a serving
-# revision cannot be read.
+# Prints one serving image per line, one for each revision the traffic split
+# gives more than 0 percent. Returns 2 when the service describes no
+# `status.traffic`, and 1 when the service or a serving revision cannot be read.
 serving_images() {
-  local described revisions revision image
+  local described revisions revision image rc=0
   described="$(gcloud run services describe "$SERVICE_AI" \
     --region="$REGION" --project="$PROJECT_ID" --format=json)" || return 1
   revisions="$(python3 -c '
 import json, sys
-traffic = (json.loads(sys.argv[1]).get("status") or {}).get("traffic") or []
-for entry in traffic:
+status = json.loads(sys.argv[1]).get("status") or {}
+if "traffic" not in status:
+    sys.exit(2)
+named = {}
+for entry in status["traffic"] or []:
     if (entry.get("percent") or 0) > 0:
-        print(entry.get("revisionName") or "-")
-' "$described")" || return 1
+        named[entry.get("revisionName") or "-"] = None
+print("\n".join(named))
+' "$described")" || rc=$?
+  [ "$rc" -eq 0 ] || return "$rc"
   [ -n "$revisions" ] || return 1
   while read -r revision; do
     [ "$revision" != - ] || return 1
@@ -107,11 +119,16 @@ print(int(level))
 ' "$labels" "$LEVEL_LABEL"
 }
 
-# Returns 0 when every image serving now reads at least level `$1`, and 1 when
-# one reads less or when that cannot be established.
+# Returns 0 when every image serving now reads level `$1`, 2 when the service
+# describes no traffic split, and 1 when an image reads another level or when
+# that cannot be established.
 cut_over() {
-  local images image level counted=0
-  if ! images="$(serving_images)"; then
+  local images image level counted=0 rc=0
+  images="$(serving_images)" || rc=$?
+  if [ "$rc" -eq 2 ]; then
+    return 2
+  fi
+  if [ "$rc" -ne 0 ]; then
     echo "Could not read the images '$SERVICE_AI' serves."
     return 1
   fi
@@ -121,13 +138,13 @@ cut_over() {
       echo "Could not read the recipe reader level of serving image $image."
       return 1
     fi
-    if [ "$level" -lt "$1" ]; then
-      echo "Serving image $image reads recipe level $level, below $1."
+    if [ "$level" -ne "$1" ]; then
+      echo "Serving image $image reads recipe level $level, not $1."
       return 1
     fi
   done <<<"$images"
   [ "$counted" -gt 0 ] || return 1
-  echo "Every serving image ($counted) reads recipe level $1 or above."
+  echo "Every serving image ($counted) reads recipe level $1."
 }
 
 if ! [[ "$TARGET_LEVEL" =~ ^[0-9]+$ ]]; then
@@ -135,16 +152,22 @@ if ! [[ "$TARGET_LEVEL" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 if [ "$TARGET_LEVEL" -le 1 ]; then
-  echo "This image replays recipe versions 1 and 2, so the recipe gate does not apply."
+  echo "This image replays recipe version 1 alone, so the recipe gate proves nothing for it. After the cutover it refuses every migrated recipe (deploy/README.md)."
   exit 0
 fi
 if [ "$TARGET_LEVEL" -gt 2 ]; then
   echo "::error::This image declares recipe reader level $TARGET_LEVEL, and the recipe gate cannot yet prove a recipe floor above 2: dfo-apis' reference gate job checks the version 2 floor alone."
   exit 1
 fi
-if cut_over "$TARGET_LEVEL"; then
-  echo "'$ENVIRONMENT' already serves a recipe level $TARGET_LEVEL image, so the recipe gate does not apply."
+rc=0
+cut_over "$TARGET_LEVEL" || rc=$?
+if [ "$rc" -eq 0 ]; then
+  echo "'$ENVIRONMENT' serves recipe level $TARGET_LEVEL images alone, so the recipe gate does not apply."
   exit 0
+fi
+if [ "$rc" -eq 2 ]; then
+  echo "::error::'$SERVICE_AI' describes no status.traffic, so the recipe gate cannot tell which revisions serve. Check the service, or deploy with recipe_gate_override after running dfo-apis' reference gate job by hand (deploy/README.md)."
+  exit 1
 fi
 
 if [ -z "$JOB_DATASETS_REFERENCE_GATE" ]; then
