@@ -22,40 +22,32 @@ One refresh (`LiveRefresh._refresh`):
    (`LiveRefresh._listed_stamps`). The card is `current` when every root's dataset
    pair stands and each root's identity (`common.recipe.root_identity`: the pair,
    and the stamp a kind root is named under) is the one its mint record holds. A
-   root recorded with neither columns nor a stamp counts as minted without kinds
-   here, so a flow root recorded without kinds stands until its dataset moves.
+   replay mints each root with its recorded options, so a root recorded without
+   kinds mints none.
 4. Computes the replay key of the recipe on the roots' current identities and the
    execution identity apis' capabilities document names for its analysis runner
    (`common.recipe.replay_key`, `harness.recipe_replay.runner_execution_identity`)
    and asks apis for the frame stored under it. An apis that names no identity
-   gets no lookup, and the card is replayed. A root recorded with neither columns
-   nor a stamp whose current version lists a stamp is named under it only when
-   its replay mints kinds, so its stored definition is read first to learn that
-   (`LiveRefresh._settle_kinds`). A hit is rendered without replaying, so a card
-   replays once for each change of a root's pair or stamp: the replay publishes
-   under the key the next refresh looks up.
+   gets no lookup, and the card is replayed. A hit is rendered without replaying, so a card
+   replays once for each change of a root's pair or stamp: the runner stores the
+   replay under the key the next refresh looks up.
 5. Otherwise replays the recipe (`harness.recipe_replay.replay_recipe`), which
-   mints the roots, runs the verbs, and publishes the frame with its recipe.
+   mints the roots and runs the verbs on dfo-apis' analysis runner, which stores
+   the frame with its recipe.
    The replay serves the website, where the share is viewed, so its dfo-apis
    calls name the `website` surface with no caller: each run is shared work
    (`common.caller.shared_work_context`), joined by every request for the card.
-   The replayer reads the replay key once more before it publishes, under the
-   key of the recipe it built, so a frame another instance published while this
-   one replayed is not sent twice.
 6. Has apis render the stored revision on the frame, and answers the render
    as apis gave it.
 
 Time. A refresh starts a deadline of `Settings.live_refresh_deadline_s`. The
-replayer starts no mint, verb, or publish after it. A step in flight is not cut
+replayer starts no mint or verb after it. A step in flight is not cut
 by the deadline, so the whole run is cancelled `HARD_STOP_GRACE_S` later and
-answers `pending`. The steps that finished are in the store and the next call
-skips them.
+answers `pending`. The runner holds the steps that finished and answers them
+again from what it stored.
 
 Load. Refreshes draw on a token bucket and an in-flight cap of their own, apart
-from the combined MCP server's, and on a row budget of their own
-(`common.row_budget.RowBudget`). A request over any of the three answers
-`pending`, except a replay step whose rows exceed the whole row budget, which is
-refused `rows_over_refresh_budget`. Requests for one `(component_id, revision)`
+from the combined MCP server's. A request over either answers `pending`. Requests for one `(component_id, revision)`
 share one run in this process, and the cap counts runs: a run holds its slot
 until it ends, even after every request waiting on it has gone, and a request
 that joins a run takes none.
@@ -85,21 +77,20 @@ from common.live_apis import (
     LiveApisNotConfigured,
     RefreshResult,
 )
-from common.materialisation import MintRecord, get_store, read_mint_record
-from common.recipe import replay_key, root_identity
-from common.row_budget import RowBudget
+from common.materialisation import (
+    MintRecord,
+    get_store,
+    read_mint_record,
+)
+from common.recipe import recipe_migration, replay_key, root_identity
 from common.telemetry import EventLevel, use_request_span
 from compiler.surface import McpSurface, ToolSurfaceUnavailableError
-from data_mcp.deadline import EXTERNAL_CALL_BUDGET, use_call_budget
-from data_mcp.frame_materialisation import replayed_mint_options, requests_kinds
-from data_mcp.get_data_tool import recorded_mint_request
+from data_mcp.frame_materialisation import requests_kinds
 from data_mcp.tool_errors import ToolErrorCode
 from fastapi import APIRouter, Header, Request
 from fastapi.responses import JSONResponse
 from fastmcp.server.middleware.rate_limiting import TokenBucketRateLimiter
-from fastmcp.tools import ToolResult
 from planner.workflow import ToolId
-from presentation_mcp.client import PlatformAssembler
 from presentation_mcp.settings import Settings as PresentationSettings
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -110,11 +101,9 @@ from harness.recipe_replay import (
     RESUME_RETRY_AFTER_S,
     CallTool,
     Pending,
-    PublishFrame,
     Refused,
     Replayed,
     ToolAnswer,
-    refusal_outcome,
     replay_recipe,
     runner_execution_identity,
 )
@@ -166,6 +155,8 @@ FRAME_UNSUPPORTED: Final = "frame_unsupported"
 DATASET_FRAME: Final = "dataset_frame"
 RECIPE_MISSING: Final = "recipe_missing"
 RECIPE_INVALID: Final = "recipe_invalid"
+RECIPE_NOT_MIGRATED: Final = "recipe_not_migrated"
+RECIPE_FROZEN: Final = "recipe_frozen"
 DFO_APIS_REFUSED: Final = "dfo_apis_refused"
 UPSTREAM_UNAVAILABLE: Final = "upstream_unavailable"
 NOT_CONFIGURED: Final = "refresh_not_configured"
@@ -174,9 +165,9 @@ NOT_CONFIGURED: Final = "refresh_not_configured"
 # answer is passed through unchanged from the service that refused, and is
 # permanent: an apis service refusal that is not retryable (frame refresh, replay
 # lookup, render), or a `harness.recipe_replay.Refused` (the replayer's own codes,
-# `rows_over_refresh_budget` among them, and the mint's, verb's, and publish's).
-# `upstream_unavailable` is the only refusal a retry can clear. A wait is a 200
-# `pending`, not a refusal.
+# and the mint's and verb's).
+# `upstream_unavailable` and `recipe_not_migrated`, which dfo-apis' recipe migration
+# clears, are the refusals a retry can clear. A wait is a 200 `pending`, not a refusal.
 REFRESH_CODES: Final[tuple[RefreshCode, ...]] = (
     RefreshCode(
         code=UNAUTHORIZED,
@@ -218,7 +209,29 @@ REFRESH_CODES: Final[tuple[RefreshCode, ...]] = (
         code=RECIPE_INVALID,
         status=422,
         retry_can_succeed=False,
-        when="the stored recipe has no normal form hash, or a root that is no mint record",
+        when=(
+            "the stored recipe's schema version is neither 1 nor 2, or it has no normal "
+            "form hash, or a root that is no mint record"
+        ),
+    ),
+    RefreshCode(
+        code=RECIPE_NOT_MIGRATED,
+        status=503,
+        retry_can_succeed=True,
+        when=(
+            "the stored recipe is below the schema version dfo-apis' normalise-recipes "
+            "migration writes; the migration clears it"
+        ),
+    ),
+    RefreshCode(
+        code=RECIPE_FROZEN,
+        status=422,
+        retry_can_succeed=False,
+        when=(
+            "the stored recipe is a version 1 row whose owner accepted, with dfo-apis' "
+            "normalise-recipes --accept, that the migration cannot settle it; the card "
+            "keeps its frame"
+        ),
     ),
     RefreshCode(
         code=DFO_APIS_REFUSED,
@@ -327,8 +340,36 @@ def _normal_form_and_roots(recipe: Mapping[str, Any]) -> tuple[str, list[MintRec
     """The stored recipe's normal form hash and its roots' mint records.
 
     Raises:
-        _Refusal: `recipe_invalid` for a recipe that states neither.
+        _Refusal: `recipe_not_migrated`, checked first, for a recipe dfo-apis' recipe
+            migration has not made canonical (`common.recipe.recipe_migration`). Its
+            roots may hold a request that does not say the party kinds it reads, such
+            as a flow root recorded with no columns, so neither `current` nor a stored
+            replay can vouch for the card until the migration has run.
+            `recipe_frozen` for such a recipe whose body holds `frozen`, the mark
+            dfo-apis' `normalise-recipes --accept` writes on a row the migration
+            cannot settle, so no retry clears it and the card keeps its frame.
+            `recipe_invalid` for a recipe of any other version, one that states no
+            normal form hash or roots, or one with a root that is no mint record.
     """
+    match recipe_migration(recipe):
+        case "unmigrated":
+            raise _Refusal(
+                RECIPE_NOT_MIGRATED,
+                "the stored recipe is a row dfo-apis' normalise-recipes migration has "
+                "not made canonical",
+            )
+        case "frozen":
+            raise _Refusal(
+                RECIPE_FROZEN,
+                "the stored recipe is a row dfo-apis' normalise-recipes migration "
+                f"cannot settle, accepted as frozen: {recipe['frozen']!r}",
+            )
+        case "invalid":
+            raise _Refusal(
+                RECIPE_INVALID,
+                f"the stored recipe's schema version {recipe.get('schema_version')!r} is "
+                "not one this build reads",
+            )
     normal_form_hash, roots = recipe.get("normal_form_hash"), recipe.get("roots")
     if not isinstance(normal_form_hash, str) or not isinstance(roots, list):
         raise _Refusal(RECIPE_INVALID, "the stored recipe has no normal form hash or roots")
@@ -348,7 +389,7 @@ def _log_another_key(
     identities: Sequence[Mapping[str, Any]],
     replayed: Replayed,
 ) -> None:
-    """Log a replay published under another key than the refresh looked up. The
+    """Log a replay stored under another key than the refresh looked up. The
     replay then named a root under another stamp than the versions route listed
     (`_listed_stamp`), as when two apis instances on different code
     indexes answer the versions route and the mint during a deploy, and the next
@@ -371,13 +412,11 @@ def _log_another_key(
 
 @dataclass(kw_only=True)
 class _RootCheck:
-    """One root's frame refresh answer, whether its replay mints party kinds (`kinds`,
-    `None` when the record does not say, and it stays `None` when the root's version lists
-    no stamp, since only a listed stamp makes `_settle_kinds` read the stored
-    definition), and the stamp a replay names it under (`stamp`, `_listed_stamp`)."""
+    """One root's frame refresh answer, whether its replay mints party kinds (`kinds`),
+    and the stamp a replay names it under (`stamp`, `_listed_stamp`)."""
 
     result: RefreshResult
-    kinds: bool | None
+    kinds: bool
     stamp: str | None = None
 
     def identity(self) -> dict[str, str]:
@@ -387,18 +426,14 @@ class _RootCheck:
         return root_identity(self.result.frame.as_json(), enrichment_stamp=self.stamp)
 
 
-def _kinds_from_record(record: MintRecord) -> bool | None:
-    """Whether a replay mints `record`'s root with party kinds, as far as the record
-    says, or `None` when it depends on the stored definition. A recorded stamp says
-    yes: only a mint that asked for kinds keeps one (`recorded_stamp`), and a replay of
-    the same `spec_id` reads the same identity. Recorded columns decide on their own
-    (`replayed_mint_options` reads the identity only when none are recorded)."""
-    if record.enrichment_stamp is not None:
-        return True
-    if not record.options.get("columns"):
-        return None
-    replayed = replayed_mint_options(record.options, identity=None)
-    return requests_kinds(replayed["columns"])
+def _kinds_from_record(record: MintRecord) -> bool:
+    """Whether a replay mints `record`'s root with party kinds. A replay mints it with
+    the recorded options (`data_mcp.get_data_tool.mint_recorded_root`), so its recorded
+    columns decide, and a recorded stamp says yes: only a mint that asked for kinds
+    keeps one (`recorded_stamp`)."""
+    return record.enrichment_stamp is not None or requests_kinds(
+        record.options.get("columns") or ()
+    )
 
 
 def _listed_stamp(
@@ -409,8 +444,8 @@ def _listed_stamp(
     (`result`'s pair), which is the stamp of the kind file a mint of that version
     serves. apis lists one exactly when the version's frame holds a party role, and
     none on a frame with no party role, whose kind file carries none. A version the
-    route does not list gives `None`; the replay then publishes under the stamp the
-    next refresh finds listed.
+    route does not list gives `None`; the runner then stores the replay under the
+    stamp the next refresh finds listed.
 
     A root recorded with a stamp whose version lists none is logged, since the
     recorded stamp shows its frame held a party role when it was minted.
@@ -452,8 +487,6 @@ class LiveRefresh:
         *,
         apis: LiveApisClient,
         call_tool: CallTool,
-        publish: PublishFrame,
-        row_budget: RowBudget,
         deadline_s: float,
         requests_per_s: float,
         burst: int,
@@ -467,9 +500,6 @@ class LiveRefresh:
         Args:
             apis: The apis client, holding both principals.
             call_tool: Calls an analysis-mcp tool by name, for the replayer.
-            publish: Publishes a replayed frame with its recipe.
-            row_budget: The rows replays may hold at once, apart from the
-                process-wide budget.
             deadline_s: Seconds a refresh has before the replayer starts no new step.
             requests_per_s: Refill rate of the route's token bucket.
             burst: Capacity of that bucket.
@@ -480,8 +510,6 @@ class LiveRefresh:
         """
         self._apis = apis
         self._call_tool = call_tool
-        self.publish = publish
-        self.row_budget = row_budget
         self._deadline_s = deadline_s
         self._grace_s = grace_s
         self._bucket = TokenBucketRateLimiter(capacity=burst, refill_rate=requests_per_s)
@@ -497,13 +525,6 @@ class LiveRefresh:
         """Release the dependencies' connections."""
         for close in self._closers:
             await close()
-
-    async def dataset_versions(self, *, spec_id: str) -> tuple[DatasetVersion, ...]:
-        """The stored versions of the dataset `spec_id` names, newest first,
-        read through this refresh's apis client: the reader
-        `data_mcp.mint_recovery.recover_mint_record` rebuilds a root's mint
-        record from (`harness.mcp_client.McpExecutor.publish_result`)."""
-        return await self._apis.list_versions(spec_id=spec_id)
 
     async def answer(self, *, component_id: str, revision: int) -> _Answer:
         """The answer to one admitted request, drawing on the route's rate bucket
@@ -603,8 +624,6 @@ class LiveRefresh:
             [check.identity() for check in checks] == recorded
         ):
             return _CURRENT
-
-        await self._settle_kinds(records, checks, listed, deadline=deadline)
         identities = [check.identity() for check in checks]
         # With no execution identity from apis the key cannot be known, so the card replays.
         execution_identity = await runner_execution_identity(self._apis)
@@ -660,8 +679,7 @@ class LiveRefresh:
     async def _check_roots(self, records: Sequence[MintRecord]) -> list[_RootCheck]:
         """apis' frame refresh answer for each root's dataset pair, in order, at
         most `MAX_CONCURRENT_ROOT_CHECKS` at once, with whether its replay mints party
-        kinds as far as its record says (`_kinds_from_record`). A root whose record does
-        not say is left to `_settle_kinds` and counts as minted without kinds until then.
+        kinds (`_kinds_from_record`).
 
         Raises:
             LiveApisError: The first failure among the calls, after which the rest are cancelled.
@@ -705,54 +723,6 @@ class LiveRefresh:
             for record, check in roots
         ]
 
-    async def _settle_kinds(
-        self,
-        records: Sequence[MintRecord],
-        checks: Sequence[_RootCheck],
-        listed: dict[str, tuple[DatasetVersion, ...]],
-        *,
-        deadline: CallDeadline,
-    ) -> None:
-        """Set the stamp a replay names each root under whose record does not say
-        whether its replay mints party kinds (`kinds` is `None`). A root whose current
-        version lists no stamp is named under its pair either way, so its stored
-        definition is not read. For any other, the options its replay sends decide
-        (`data_mcp.get_data_tool.recorded_mint_request`), and one whose replay mints
-        kinds is named under the listed stamp. Only a refresh that goes on to a replay
-        key calls this.
-
-        The definition read runs under `EXTERNAL_CALL_BUDGET`, the budget the replay's
-        mints run under. The refresh deadline, `Settings.live_refresh_deadline_s`, is
-        at most 52 s, so `DIRECT_CALL_BUDGET`'s 50 s pre-mint reserve would leave a
-        definition read no time.
-
-        Raises:
-            LiveApisError: The first failure among the calls, after which the rest are cancelled.
-            _Stop: A definition read refused, as a wait or a refusal.
-        """
-        undecided = [
-            (record, check)
-            for record, check in zip(records, checks, strict=True)
-            if check.kinds is None
-        ]
-        stamps = await self._listed_stamps(undecided, listed)
-
-        async def settle(record: MintRecord, check: _RootCheck, stamp: str) -> None:
-            with use_call_budget(EXTERNAL_CALL_BUDGET):
-                request = await recorded_mint_request(record, deadline=deadline)
-            if isinstance(request, ToolResult):
-                raise _Stop(_answer_of(refusal_outcome(request.structured_content, stage="mint")))
-            _, options = request
-            check.kinds = requests_kinds(options.get("columns") or ())
-            if check.kinds:
-                check.stamp = stamp
-
-        await _gathered(
-            settle(record, check, stamp)
-            for (record, check), stamp in zip(undecided, stamps, strict=True)
-            if stamp is not None
-        )
-
     async def replay(
         self,
         recipe: Mapping[str, Any],
@@ -761,8 +731,7 @@ class LiveRefresh:
         surface: str,
         populations: Sequence[Mapping[str, Any]] | None = None,
     ) -> Replayed | Pending | Refused:
-        """Replay `recipe` with this refresh's clients, publisher, and row budget,
-        for `surface` (`harness.recipe_replay.replay_recipe`).
+        """Replay `recipe` with this refresh's clients, for `surface` (`harness.recipe_replay.replay_recipe`).
 
         A dataset that moved between a root's mint and its fetch refuses
         `upstream_version_changed`. The replay runs once more, and a second such
@@ -782,8 +751,6 @@ class LiveRefresh:
                 call_tool=self._call_tool,
                 store=get_store(),
                 apis=self._apis,
-                publish=self.publish,
-                row_budget=self.row_budget,
                 surface=surface,
                 populations=populations,
             )
@@ -798,25 +765,13 @@ class LiveRefresh:
 def build_live_refresh(*, settings: Settings) -> LiveRefresh:
     """The process's `LiveRefresh`, built from settings. Opens no connection.
 
-    apis' origin is `settings.dfo_apis_url`, for the refresh's reads, the
-    publish and the ID-token audience alike. The datasets principal is
-    presentation-mcp's (`DATASETS_FIRST_PARTY_PRINCIPAL`), since the publish goes
-    through its `PlatformAssembler`, built here so it does not depend on the
-    presentation tools having mounted. The verbs run on a tool surface of the
-    refresh's own over the loopback mounts.
-
-    Raises:
-        ValueError: `live_refresh_rows_in_flight_max` is below
-            `max_frame_rows`, so a replay publishing a full frame, the one claim
-            a replay makes, could never run.
+    apis' origin is `settings.dfo_apis_url`, for the refresh's reads and the
+    ID-token audience alike. The datasets principal is presentation-mcp's
+    (`DATASETS_FIRST_PARTY_PRINCIPAL`), which apis' recipe and replay routes ask
+    for. The verbs run on a tool surface of the refresh's own over the loopback
+    mounts.
     """
     presentation = PresentationSettings(dfo_apis_url=settings.dfo_apis_url)
-    if settings.live_refresh_rows_in_flight_max < presentation.max_frame_rows:
-        raise ValueError(
-            f"live_refresh_rows_in_flight_max ({settings.live_refresh_rows_in_flight_max}) is "
-            f"below max_frame_rows ({presentation.max_frame_rows}), so a replay publishing a "
-            "max_frame_rows frame could never run; raise LIVE_REFRESH_ROWS_IN_FLIGHT_MAX"
-        )
     auth = apis_auth_provider(base_url=settings.dfo_apis_url)
     apis = LiveApisClient(
         base_url=settings.dfo_apis_url,
@@ -824,18 +779,15 @@ def build_live_refresh(*, settings: Settings) -> LiveRefresh:
         live_refresh_principal=settings.live_refresh_principal,
         auth=auth,
     )
-    assembler = PlatformAssembler(settings=presentation, auth=auth)
     surface = build_tool_surface(settings=settings)
     return LiveRefresh(
         apis=apis,
         call_tool=_analysis_tools(surface),
-        publish=assembler.publish_frame,
-        row_budget=RowBudget(max_rows=settings.live_refresh_rows_in_flight_max),
         deadline_s=settings.live_refresh_deadline_s,
         requests_per_s=settings.live_refresh_requests_per_s,
         burst=settings.live_refresh_burst,
         max_in_flight=settings.live_refresh_max_in_flight,
-        closers=(apis.aclose, assembler.aclose, surface.aclose),
+        closers=(apis.aclose, surface.aclose),
     )
 
 

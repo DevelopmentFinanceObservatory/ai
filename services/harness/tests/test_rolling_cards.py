@@ -1,21 +1,25 @@
 """`harness.rolling_cards`: the rules every `write_component` passes, as
 `RollingCards.admit` applies them, and the test for a year in a title.
 
-The frames, traces and anchor records are those analysis-mcp's in-process verbs
-stored (`stored_verbs`). `Scene` (`test_recipe_replay.py`) replays them over an
-in-memory store, with apis as `FakeApis`. One reporter of three holds 2023, so the
+The frames, recipes and anchors are those dfo-apis' analysis runner computed,
+replayed from its recorded answers (`conftest.runner`). `Scene`
+(`test_recipe_replay.py`) mints the roots into an in-memory store, with apis as
+`FakeApis`, and `RollingCards` reads each frame's recipe from the runner. One reporter of three holds 2023, so the
 latest year over all three is 2022 and the latest year over that reporter alone
 is 2023.
 """
 
 from __future__ import annotations
 
+import gc
+import weakref
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from analysis_mcp import verbs
 from analysis_mcp.runner_client import DerivedUnread
 from common import telemetry
 from common.call_limit import CallDeadline
@@ -26,14 +30,13 @@ from common.caller import (
     set_supplied_caller,
     set_supplied_turn,
 )
-from common.materialisation import FrameRef, InMemoryMaterialisationStore, set_store
-from common.recipe import RecipeAnchorError, build_recipe
+from common.materialisation import FrameExpired, FrameRef, InMemoryMaterialisationStore, set_store
 from common.telemetry import record_event, turn_segment
 from compiler.caller_clients import CallerTurn
 from compiler.surface import current_spec_uses
 from data_mcp.operations import QueuedOperation
 from dfo_frame_grammar import Frame
-from harness import rolling_cards
+from harness import derived_frames, rolling_cards
 from harness.conversation import current_caller_turn, current_conversation_id, current_turn_id
 from harness.recipe_replay import RESUME_RETRY_AFTER_S, Pending, Refused, Replayed
 from harness.rolling_cards import (
@@ -52,7 +55,6 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from .replay_support import REPORTERS, SPEC, STAT_VAR, reporter_frame, reporter_rows, yearly
-from .stored_verbs import growth, resolve_anchor
 from .test_recipe_replay import SHARED_WIRE, Scene, Wire, wire_identity
 
 FRANCE, BRITAIN, AMERICA = REPORTERS
@@ -102,28 +104,30 @@ def test_a_select_dimension_counts_when_the_frame_binds_it_or_it_narrows_the_vie
 
 
 @asynccontextmanager
-async def one_reporter_ahead() -> AsyncIterator[Scene]:
-    """A scene over a store of its own whose dataset has France alone at 2023."""
+async def one_reporter_ahead(runner: Any) -> AsyncIterator[Scene]:
+    """A scene over a store of its own whose dataset has France alone at 2023, on
+    the replayed runner `runner` (`conftest.runner`)."""
     store = InMemoryMaterialisationStore()
     set_store(store)
-    made = Scene(store)
-    made.dataset.frame = reporter_frame(
-        {
-            FRANCE: yearly(range(2019, 2024), start=100.0),
-            BRITAIN: yearly(range(2019, 2023), start=200.0),
-            AMERICA: yearly(range(2019, 2023), start=300.0),
-        }
+    made = Scene(store, runner)
+    made.dataset.serve(
+        reporter_frame(
+            {
+                FRANCE: yearly(range(2019, 2024), start=100.0),
+                BRITAIN: yearly(range(2019, 2023), start=200.0),
+                AMERICA: yearly(range(2019, 2023), start=300.0),
+            }
+        )
     )
     try:
         yield made
     finally:
-        await made.assembler.aclose()
         set_store(None)
 
 
 @pytest.fixture
-async def scene() -> AsyncIterator[Scene]:
-    async with one_reporter_ahead() as made:
+async def scene(runner: Any) -> AsyncIterator[Scene]:
+    async with one_reporter_ahead(runner) as made:
         yield made
 
 
@@ -205,7 +209,7 @@ def _card(frame_ref: Mapping[str, Any], **intent: Any) -> dict[str, Any]:
     }
 
 
-async def test_whether_a_frame_rolls_is_read_from_the_store_alone(scene: Scene) -> None:
+async def test_whether_a_frame_rolls_is_read_from_its_recipe_alone(scene: Scene) -> None:
     """Nothing of the turn that made a frame is needed to tell that it rolls, so
     a later turn editing its card reads the same answer."""
     rolling, recipe = await scene.rolling()
@@ -220,7 +224,7 @@ async def test_whether_a_frame_rolls_is_read_from_the_store_alone(scene: Scene) 
     assert frame.recipe["anchor"]["period"] == "2022"
     assert await cards.frame(fixed.model_dump()) is None
     assert await cards.frame(recipe["roots"][0]["frame"]) is None
-    # A pair the store never held has no recipe, so no card on it can roll.
+    # A pair no verb computed has no recipe, so no card on it can roll.
     unknown = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
     assert await cards.frame(unknown) is None
 
@@ -420,9 +424,9 @@ async def _growth_to_the_latest_year_from_2019(scene: Scene) -> FrameRef:
     """Growth from the fixed year 2019 to the latest year, which is 2022."""
     root = await scene.root()
     populations = [{"spec_id": SPEC, "bindings": {}}]
-    anchor = await resolve_anchor(populations=populations, roots=[root.model_dump()])
+    anchor = await verbs.resolve_anchor(populations=populations, roots=[root.model_dump()])
     assert anchor.structured_content is not None
-    result = await growth(
+    result = await verbs.growth(
         frame_ref=root.model_dump(),
         window_start="2019",
         window_end="2022",
@@ -610,7 +614,6 @@ async def test_a_replay_that_gives_no_frame_withholds_every_card_of_its_series(
 
     assert codes == [code, code]
     assert replays is None or len(replays.populations) == 1
-    assert len(scene.apis.published()) == 1  # the scene's own frame, and no other
     if replays is None:
         return
     # The dataset answers and the tool works again; the wait has to pass first.
@@ -625,11 +628,112 @@ async def test_a_replay_that_gives_no_frame_withholds_every_card_of_its_series(
     assert len(replays.populations) == 2
 
 
-async def test_a_replay_cut_at_its_deadline_is_tried_again_from_the_steps_in_the_store(
+async def test_a_card_whose_recipe_awaits_the_migration_is_held_as_a_wait(
+    scene: Scene,
+) -> None:
+    """A recipe dfo-apis' recipe migration has not made canonical refuses
+    `recipe_not_migrated` (`recipe_replay`), which the migration clears, so its cards
+    are withheld as pending and draw once the wait has passed on a migrated recipe."""
+    ref, _ = await scene.rolling()
+
+    class BeforeTheMigration(Replays):
+        migrated = False
+
+        async def __call__(
+            self, recipe: Mapping[str, Any], **kwargs: Any
+        ) -> Replayed | Pending | Refused:
+            version = {} if self.migrated else {"schema_version": 1}
+            return await super().__call__(dict(recipe) | version, **kwargs)
+
+    replays = BeforeTheMigration(scene)
+    clock = Clock()
+    cards = RollingCards(replay=replays, clock=clock)
+    card = _card(ref.model_dump(), select={"reporter": FRANCE})
+
+    with pytest.raises(CardWithheld) as withheld:
+        await _admit(cards, card)
+
+    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
+    replays.migrated = True
+    clock.now = WITHHELD_FOR_S
+    assert (await _admit(cards, card))["frame_ref"] != ref.model_dump()
+
+
+async def test_a_card_reads_the_recipe_the_migration_wrote_behind_the_same_frame(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """dfo-apis' recipe migration rewrites a frame's stored recipe from version 1
+    to 2 under the same pair. A card withheld on the version-1 recipe reads the
+    manifest again once the wait has passed, and replays the version-2 recipe."""
+    ref, _ = await scene.rolling()
+    read_manifest = derived_frames.read_derived_manifest
+    migrated = False
+    replayed_versions: list[object] = []
+
+    async def migrating_manifest(frame: FrameRef) -> Mapping[str, Any]:
+        manifest = await read_manifest(frame)
+        if migrated:
+            return manifest
+        return {**manifest, "recipe": {**manifest["recipe"], "schema_version": 1}}
+
+    class Seen(Replays):
+        async def __call__(
+            self, recipe: Mapping[str, Any], **kwargs: Any
+        ) -> Replayed | Pending | Refused:
+            replayed_versions.append(recipe.get("schema_version"))
+            return await super().__call__(recipe, **kwargs)
+
+    monkeypatch.setattr(derived_frames, "read_derived_manifest", migrating_manifest)
+    replays = Seen(scene)
+    clock = Clock()
+    cards = RollingCards(replay=replays, clock=clock)
+    card = _card(ref.model_dump(), select={"reporter": FRANCE})
+
+    with pytest.raises(CardWithheld) as withheld:
+        await _admit(cards, card)
+    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
+
+    migrated = True
+    clock.now = WITHHELD_FOR_S
+    assert (await _admit(cards, card))["frame_ref"] != ref.model_dump()
+    assert replayed_versions == [1, 2]
+
+
+async def test_a_card_whose_manifest_recipe_is_marked_frozen_is_withheld_for_good(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A version-1 recipe the manifest marks `frozen` is a row the migration cannot
+    settle, so its card is refused (`recipe_frozen`) rather than held as a wait, and
+    stays refused after the wait has passed. The mark travels from the manifest's
+    `recipe` through `derived_recipe` to the replay."""
+    ref, _ = await scene.rolling()
+    read_manifest = derived_frames.read_derived_manifest
+
+    async def frozen_manifest(frame: FrameRef) -> Mapping[str, Any]:
+        manifest = await read_manifest(frame)
+        return {
+            **manifest,
+            "recipe": {**manifest["recipe"], "schema_version": 1, "frozen": "root_not_read"},
+        }
+
+    monkeypatch.setattr(derived_frames, "read_derived_manifest", frozen_manifest)
+    replays = Replays(scene)
+    clock = Clock()
+    cards = RollingCards(replay=replays, clock=clock)
+    card = _card(ref.model_dump(), select={"reporter": FRANCE})
+
+    for now in (0.0, WITHHELD_FOR_S):
+        clock.now = now
+        with pytest.raises(CardWithheld) as withheld:
+            await _admit(cards, card)
+        assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+
+
+async def test_a_replay_cut_at_its_deadline_is_tried_again_after_the_wait_it_named(
     scene: Scene,
 ) -> None:
     """A replay that ended `Pending` withholds its cards for the wait it named,
-    not `WITHHELD_FOR_S`, and the attempt after it calls no verb a second time."""
+    not `WITHHELD_FOR_S`."""
     ref, _ = await scene.rolling()
     ran_out = Clock()
 
@@ -646,7 +750,7 @@ async def test_a_replay_cut_at_its_deadline_is_tried_again_from_the_steps_in_the
             )
 
     def run_out(name: str) -> None:
-        ran_out.now = 100.0 if name == "growth" else ran_out.now
+        ran_out.now = 100.0 if name == "resolve_anchor" else ran_out.now
 
     scene.tools.after = run_out
     replays = CutAfterTheVerb(scene)
@@ -665,8 +769,6 @@ async def test_a_replay_cut_at_its_deadline_is_tried_again_from_the_steps_in_the
     clock.now = RESUME_RETRY_AFTER_S
     assert (await _admit(cards, card))["frame_ref"] != ref.model_dump()
     assert len(replays.populations) == 2
-    # The growth of the first attempt is in the store and is not computed again.
-    assert scene.tools.names.count("growth") == 1
 
 
 async def test_a_revise_is_judged_as_the_stored_card_with_the_patch_merged_in(
@@ -768,13 +870,16 @@ async def _other_datasets(scene: Scene, *spec_ids: str) -> None:
         )
 
 
-async def test_a_card_on_a_frame_whose_populations_reach_past_its_tree_is_replayed_over_its_own(
-    scene: Scene,
+async def test_a_card_on_a_frame_whose_anchor_reaches_past_its_tree_reads_only_the_roots_it_reads(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """S1 on A, S2 on B and S3 on C are filters on one latest year over all
-    three, because T3 joins S2 with S3 as T2 joins S1 with S2. T2 reads A and B
-    alone, so it has no anchor of its own, and a card on it is written on a
-    frame replayed over A and B, paired on the reporter T2 joins on."""
+    """S1 on A, S2 on B and S3 on C are filters on one latest year over all three,
+    because T3 joins S2 with S3 as T2 joins S1 with S2. The runner stores T2's
+    anchor as resolved over A, B and C, though T2 reads A and B alone, so T2's
+    recipe names C among its roots. C's frame has expired from the store. A card
+    drawing every series on T2 is written on it as asked, the frame its recipe
+    describes, and a card selecting one reporter is replayed over T2's own pairing
+    without opening C."""
     gni, debt = "spec_" + "b" * 32, "spec_" + "c" * 32
     await _other_datasets(scene, gni, debt)
     every = [SPEC, gni, debt]
@@ -786,29 +891,131 @@ async def test_a_card_on_a_frame_whose_populations_reach_past_its_tree_is_replay
         for left, right in ((s1, s2), (s2, s3))
     ]
     del t3  # it puts C in the population, and is not drawn
-    with pytest.raises(RecipeAnchorError):
-        await build_recipe(t2, store=scene.store)
     replays = Replays(scene)
     cards = RollingCards(replay=replays)
-
-    drawn = FrameRef.model_validate((await _admit(cards, _card(t2.model_dump())))["frame_ref"])
-
-    paired = {
-        "pair": [[{"spec_id": SPEC, "bindings": {}}], [{"spec_id": gni, "bindings": {}}]],
-        "keys": {"reporter": "reporter"},
-    }
-    assert drawn != t2
-    assert [list(call) for call in replays.populations] == [[paired]]
-    replayed = await cards.frame(drawn.model_dump())
-    assert replayed is not None
-    assert replayed.recipe["anchor"] is not None
-    assert replayed.populations == [paired]
-    # A card selecting one reporter on that frame narrows each side of the pairing.
-    await _admit(cards, _card(drawn.model_dump(), select={"reporter": "dcid:FRA"}))
-    fra = {"spec_id": SPEC, "bindings": {"reporter": ["dcid:FRA"]}}
-    assert list(replays.populations[-1]) == [
-        {"pair": [[fra], [{**fra, "spec_id": gni}]], "keys": {"reporter": "reporter"}}
+    held = await cards.frame(t2.model_dump())
+    assert held is not None
+    (unread,) = [
+        FrameRef.model_validate(root["frame"])
+        for root in held.recipe["roots"]
+        if root["dataset"]["spec_id"] == debt
     ]
+    store = rolling_cards.get_store()
+    opened: list[FrameRef] = []
+
+    class Expired:
+        """The store as the card rules read root columns from it, C's frame expired.
+        The replay reads the store itself, which mints C again."""
+
+        async def open(self, ref: FrameRef) -> Any:
+            opened.append(ref)
+            if ref == unread:
+                raise FrameExpired(ref)
+            return await store.open(ref)
+
+    monkeypatch.setattr(rolling_cards, "get_store", Expired)
+
+    drawn = await _admit(cards, _card(t2.model_dump()))
+
+    assert drawn["frame_ref"] == t2.model_dump()
+    assert replays.populations == []
+
+    await _admit(cards, _card(t2.model_dump(), select={"reporter": "dcid:FRA"}))
+
+    fra = {"spec_id": SPEC, "bindings": {"reporter": ["dcid:FRA"]}}
+    assert [list(call) for call in replays.populations] == [
+        [{"pair": [[fra], [{**fra, "spec_id": gni}]], "keys": {"reporter": "reporter"}}]
+    ]
+    assert unread not in opened
+
+
+async def test_a_card_drawing_every_series_on_a_rolling_step_joined_beside_its_anchors_other_root_is_written_as_asked(
+    scene: Scene,
+) -> None:
+    """A rolling filter on A whose anchor was taken over A and B, joined beside
+    the whole of B: the runner stores the anchor as resolved over both roots,
+    and the tree reads both, though it rolls over A alone. A card drawing every
+    series is written on it."""
+    gni = "spec_" + "b" * 32
+    await _other_datasets(scene, gni)
+    kept = await scene.since(await scene.root(), spec_ids=[SPEC, gni])
+    ref = await scene.joined(kept, await scene.root(spec_id=gni), join_keys=("reporter",))
+    replays = Replays(scene)
+    cards = RollingCards(replay=replays)
+    assert (await _admit(cards, _card(ref.model_dump())))["frame_ref"] == ref.model_dump()
+    assert replays.populations == []
+
+
+async def test_a_rolling_recipe_with_no_anchor_is_refused(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """dfo-apis' runner gives every rolling tree an anchor, so a rolling recipe
+    with a null one is refused rather than written on as a frame with an anchor.
+    The recipe is the runner's for a join of two rolling filters, its anchor
+    removed."""
+    gni = "spec_" + "b" * 32
+    await _other_datasets(scene, gni)
+    both = [SPEC, gni]
+    s1, s2 = [
+        await scene.since(await scene.root(spec_id=spec_id), spec_ids=both) for spec_id in both
+    ]
+    joined, recipe = await scene.stored(await scene.joined(s1, s2, join_keys=("reporter",)))
+    assert recipe["anchor"] is not None
+
+    reads: list[FrameRef] = []
+
+    async def anchorless(ref: FrameRef) -> dict[str, Any]:
+        reads.append(ref)
+        return {**recipe, "anchor": None}
+
+    monkeypatch.setattr(rolling_cards, "derived_recipe", anchorless)
+    cards = RollingCards(replay=Replays(scene))
+
+    raised: list[weakref.ref[CardWithheld]] = []
+    for _ in range(2):
+        with pytest.raises(CardWithheld) as withheld:
+            await _admit(cards, _card(joined.model_dump()))
+        assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+        raised.append(weakref.ref(withheld.value))
+        del withheld
+    gc.collect()
+    # The refusal is kept under the frame's pair, so the recipe is read once, and
+    # kept as data, so no raised exception, with the frames its traceback holds,
+    # outlives its raise.
+    assert reads == [joined]
+    assert [ref() for ref in raised] == [None, None]
+
+    # A revise of the title alone draws the stored card on the periods it holds, so
+    # it meets the checks of a frame that does not roll. Any other revise is refused.
+    platform = Platform(
+        {
+            "cmp_1": {
+                "stored_intent": {
+                    "type": "stat_card",
+                    "frame_ref": joined.model_dump(),
+                    "title": "Aid against the year before",
+                    "change": {"basis": [{**_LATEST, "offset": -1}, _LATEST]},
+                },
+                "resolved_payload": {"component": {"change": {"basis": ["2021", "2022"]}}},
+            }
+        }
+    )
+
+    async def revise(patch: dict[str, Any]) -> str | None:
+        try:
+            await _admit(cards, patch, platform=platform, component_id="cmp_1")
+        except CardWithheld as withheld:
+            return withheld.refusal["code"]
+        return None
+
+    assert await revise({"title": "Aid in 2022 against 2021"}) == (
+        HarnessCode.TITLE_QUOTES_ROLLING_PERIOD
+    )
+    assert await revise({"title": "Aid in 2015 against 2010"}) is None
+    assert (
+        await revise({"title": "Aid in 2015", "select": {"reporter": [FRANCE]}})
+        == HarnessCode.ROLLING_REPLAY_REFUSED
+    )
 
 
 @pytest.mark.parametrize("join_keys", [("reporter",), ()], ids=["keyed", "auto-detected"])
@@ -829,7 +1036,8 @@ async def test_a_card_that_narrows_nothing_is_written_on_a_frame_with_its_own_an
         await scene.since(await scene.root(spec_id=spec_id), spec_ids=both) for spec_id in both
     ]
     joined = await scene.joined(s1, s2, join_keys=join_keys)
-    assert (await build_recipe(joined, store=scene.store))["anchor"] is not None
+    _, recipe = await scene.stored(joined)
+    assert recipe["anchor"] is not None
     replays = Replays(scene)
     cards = RollingCards(replay=replays)
 

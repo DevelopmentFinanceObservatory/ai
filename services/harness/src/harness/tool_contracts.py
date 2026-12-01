@@ -128,17 +128,9 @@ class HarnessCode(StrEnum):
     RUN_RECORD_UNREADABLE = "run_record_unreadable"
     RESUME_FAILED = "resume_failed"
     # `harness.mcp_client.McpExecutor.publish_result`: why a derived frame was
-    # not published. The frame store could not be reached or refused the read,
-    # the dataset's versions could not be read, the replay recipe could not be
-    # built, the store no longer holds the frame, no publisher is wired, and
-    # apis holds the frame under a recipe of another normal form.
-    STORE_UNAVAILABLE = "store_unavailable"
-    STORE_REFUSED = "store_refused"
-    DATASET_VERSIONS_UNAVAILABLE = "dataset_versions_unavailable"
+    # not published. dfo-apis holds no recipe for the frame, or no such frame.
     RECIPE_UNBUILDABLE = "recipe_unbuildable"
     REPLAY_UNAVAILABLE = "replay_unavailable"
-    PUBLISH_UNAVAILABLE = "publish_unavailable"
-    RECIPE_NORMAL_FORM_CONFLICT = "recipe_normal_form_conflict"
 
 
 # The retry mode of a harness code whose refusal can be acted on. Every other

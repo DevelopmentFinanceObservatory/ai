@@ -1,8 +1,9 @@
 name: Deploy dev
 
 # Auto-deploys on every push to dev that touches the ai image's inputs --
-# packages/, services/, deploy/Dockerfile.ai, this workflow file, or
-# build-deploy.yml.
+# packages/, services/, deploy/Dockerfile.ai, deploy/recipe-reader-version,
+# this workflow file, build-deploy.yml, or .github/scripts/recipe_gate.sh --
+# and on every manual dispatch.
 # The workspace services (harness, data-mcp, analysis-mcp,
 # presentation-mcp) build and deploy as one Cloud Run service.
 #
@@ -22,7 +23,15 @@ name: Deploy dev
 on:
   push:
     branches: [dev]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      recipe_gate_override:
+        description: >-
+          Type the environment's name (dev) to deploy without the recipe gate,
+          after running dfo-apis' reference gate job by hand.
+        required: false
+        type: string
+        default: ""
 
 concurrency:
   group: deploy-dev-${{ github.ref }}
@@ -46,10 +55,14 @@ jobs:
               - 'deploy/Dockerfile.ai'
               - '.github/workflows/deploy-dev.yml'
               - '.github/workflows/build-deploy.yml'
+              - '.github/scripts/recipe_gate.sh'
+              - 'deploy/recipe-reader-version'
 
   deploy:
     needs: changes
-    if: needs.changes.outputs.ai == 'true'
+    # A dispatch always deploys, whatever the path filter finds, so a run
+    # carrying recipe_gate_override reaches the deploy.
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.ai == 'true'
     permissions:
       contents: read
       id-token: write
@@ -60,4 +73,5 @@ jobs:
     uses: ./.github/workflows/build-deploy.yml
     with:
       environment: ${{ matrix.environment }}
+      recipe_gate_override: ${{ inputs.recipe_gate_override || '' }}
     secrets: inherit

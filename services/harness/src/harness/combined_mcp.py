@@ -470,14 +470,10 @@ class _RequestLog(Middleware):
 
 # Refusal codes a call's span records as an `ERROR`: the server or a service behind
 # it failed. presentation-mcp answers `transient_unavailable` when the platform
-# could not be reached or failed, and passes on the platform's `timeout`. It
-# refuses `publish_not_configured`, or passes on the platform's
-# `publish_not_permitted`, when this deployment cannot publish a frame, and passes
-# on `publish_conflict` when the platform holds an analysis-mcp frame's
-# content-addressed pair with other bytes or derivation. The platform's
-# `release_mismatch` is a catalogue release this deployment does not serve, or a
-# stored payload awaiting migration (503), and `capability_unavailable` a surface
-# or format this deployment does not mount (501).
+# could not be reached or failed, and passes on the platform's `timeout`. The
+# platform's `release_mismatch` is a catalogue release this deployment does not
+# serve, or a stored payload awaiting migration (503), and `capability_unavailable`
+# a surface or format this deployment does not mount (501).
 # `service_unavailable` includes a call the frame row budget (`common.row_budget`)
 # had no room for, which marks an instance sized below its load, as data-mcp's
 # `mint_slots_full` does for apis mint slots.
@@ -492,9 +488,6 @@ _ERROR_CODES = frozenset(
         "frame_integrity_failed",
         "transient_unavailable",
         "timeout",
-        "publish_not_configured",
-        "publish_not_permitted",
-        "publish_conflict",
         "release_mismatch",
         "capability_unavailable",
     }

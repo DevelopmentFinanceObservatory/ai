@@ -93,11 +93,9 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from functools import partial
-from http import HTTPStatus
 from typing import Any
 
 from analysis_mcp.runner_client import DerivedUnread
-from analysis_mcp.tool_errors import ToolErrorCode as AnalysisCode
 from common.auth import bearer_token
 from common.held_back import held_back_of
 from common.held_note import (
@@ -107,18 +105,11 @@ from common.held_note import (
     period_year,
     reaches,
 )
-from common.live_apis import LiveApisError, LiveApisNotConfigured
 from common.materialisation import (
-    FrameExpired,
-    FrameIntegrityError,
     FrameRef,
-    FrameTooLarge,
-    StoredFrameTrace,
-    get_store,
 )
 from common.mcp_telemetry import WRITE_TOKEN_KEY
 from common.period_note import period_note
-from common.recipe import RecipeAnchorError, RecipeError, build_recipe
 from common.refusal import REFUSAL_META_KEY, refusal_code
 from common.telemetry import root_if_span_ended, start_telemetry_flush
 from compiler.caller_clients import CallerClients, session_call_meta
@@ -139,29 +130,16 @@ from data_mcp.mint_admission import (
     MINT_ADMISSION_META_KEY,
     background_outcome,
 )
-from data_mcp.mint_recovery import DatasetVersions, recover_mint_record
 from data_mcp.search_result import SEARCH_CONTEXT_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.search_tool import SearchContext
 from dfo_frame_grammar.grammar import parse_time_period
 from executor.classify import MAX_ATTEMPTS_PER_STEP, Jitter, delay_before_retry
 from executor.completion import FramePublished, PublishFault
 from fastmcp import Client
-from google.api_core.exceptions import (
-    GoogleAPICallError,
-    GoogleAPIError,
-    RetryError,
-    ServerError,
-    TooManyRequests,
-)
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT, ErrorData
-from presentation_mcp.assembler_holder import get_assembler
-from presentation_mcp.client import PlatformAssembler
 from presentation_mcp.platform_contract import (
     RESOLVED_PAYLOAD_META_KEY,
-    NormalFormConflict,
-    Refusal,
-    RetryMode,
 )
 
 from harness.conversation import (
@@ -185,7 +163,6 @@ from harness.provenance import (
     retrieval_frame_ref,
     summed_stat_var_count,
 )
-from harness.recipe_replay import PublishFrame
 from harness.rolling_cards import (
     AdmittedWrite,
     CardReplay,
@@ -232,6 +209,11 @@ EARLY_MINT_SPAN_NAME = "turn.early_mint"
 _DESCRIBE_PENDING_MESSAGE = (
     "Whether this frame follows the latest data could not be worked out just now, so it "
     "was not described. Asking again shortly may work."
+)
+# A `describe_frame` whose frame follows the latest data with no latest period stored.
+_DESCRIBE_REFUSED_MESSAGE = (
+    "The latest period of this frame's series could not be worked out, so it was not "
+    "described, and no card can be drawn on it."
 )
 
 # The longest one read of a card's stored lineage may take
@@ -518,96 +500,10 @@ def _held_to_its_resolved_periods(
     return {"outcome": "refusal", "refusal": refusal}
 
 
-# The store faults a later read may not meet: a transport error, and the
-# throttling, server errors and exhausted retries of Google Cloud Storage. Its
-# request timeout is one more (`_transient_store_fault`): an error with code
-# 408, which google.api_core raises as a bare `GoogleAPICallError`, having no
-# class of its own for it.
-_TRANSIENT_STORE_FAULTS = (OSError, TooManyRequests, ServerError, RetryError)
-
-
-def _transient_store_fault(exc: Exception) -> bool:
-    """Whether `exc`, a frame store fault, may not meet a later read."""
-    if isinstance(exc, GoogleAPICallError) and exc.code == HTTPStatus.REQUEST_TIMEOUT:
-        return True
-    return isinstance(exc, _TRANSIENT_STORE_FAULTS)
-
-
-# Every fault of the frame store `_store_fault` classifies.
-_STORE_FAULTS = (FrameExpired, FrameIntegrityError, FrameTooLarge, GoogleAPIError, OSError)
-
 # The codes of a derived frame dfo-apis does not hold, or holds no rows of any more.
 _UNHELD_DERIVED_CODES = frozenset({"snapshot_not_found", "snapshot_revoked", "artifact_expired"})
 # The `spec_id` prefix of a frame an analysis verb computed.
 _DERIVED_PREFIX = "ops_"
-
-
-def _store_fault(frame: FrameRef, exc: Exception) -> PublishFault:
-    """The fault a frame store failure while publishing `frame` is, the same
-    whether it came building the recipe or reading the frame to publish.
-
-    A store that cannot be reached now is retryable (`store_unavailable`).
-    A frame it no longer holds cannot be replayed (`replay_unavailable`); a
-    stored object that fails the store's checks (`frame_integrity_failed`)
-    or is over its ceilings (`frame_too_large`) reads the same on every try.
-    Any other refusal of the store is final too (`store_refused`).
-    """
-    if isinstance(exc, FrameExpired):
-        return _replay_unavailable(frame, str(exc))
-    if isinstance(exc, FrameIntegrityError):
-        return PublishFault(
-            code=AnalysisCode.FRAME_INTEGRITY_FAILED.value, reason=str(exc), retryable=False
-        )
-    if isinstance(exc, FrameTooLarge):
-        return PublishFault(
-            code=AnalysisCode.FRAME_TOO_LARGE.value, reason=str(exc), retryable=False
-        )
-    if _transient_store_fault(exc):
-        return PublishFault(
-            code=HarnessCode.STORE_UNAVAILABLE.value, reason=str(exc), retryable=True
-        )
-    return PublishFault(code=HarnessCode.STORE_REFUSED.value, reason=str(exc), retryable=False)
-
-
-async def _replay_recipe(
-    frame: FrameRef, *, trace: StoredFrameTrace, dataset_versions: DatasetVersions | None
-) -> dict[str, Any] | PublishFault:
-    """The replay recipe the store's traces build for `frame`, held in the store
-    under `trace`, or the fault that kept it from being built
-    (`McpExecutor.publish_result`).
-
-    A root the store holds no mint record for has one rebuilt from its
-    dataset's stored versions (`dataset_versions`, through
-    `data_mcp.mint_recovery.recover_mint_record`), as `harness.recipe_backfill`
-    does; without `dataset_versions` such a root leaves the recipe unbuildable.
-    A versions read that fails is `dataset_versions_unavailable`, retryable
-    when apis says so. A rolling frame whose populations name a dataset no
-    rolling period of its tree reads has no anchor of its own, and its recipe
-    is the one `build_recipe` puts on its `RecipeAnchorError`, with a null
-    `anchor`, as `harness.rolling_cards.RollingCards.frame` reads it."""
-    store = get_store()
-    recover = (
-        None
-        if dataset_versions is None
-        else partial(recover_mint_record, dataset_versions=dataset_versions, store=store)
-    )
-    try:
-        return await build_recipe(frame, store=store, trace=trace, recover=recover)
-    except (LiveApisError, LiveApisNotConfigured) as exc:
-        retryable = isinstance(exc, LiveApisError) and exc.retryable
-        return PublishFault(
-            code=HarnessCode.DATASET_VERSIONS_UNAVAILABLE.value,
-            reason=str(exc),
-            retryable=retryable,
-        )
-    except RecipeError as exc:
-        if isinstance(exc, RecipeAnchorError) and exc.recipe is not None:
-            return exc.recipe
-        return PublishFault(
-            code=HarnessCode.RECIPE_UNBUILDABLE.value, reason=str(exc), retryable=False
-        )
-    except _STORE_FAULTS as exc:
-        return _store_fault(frame, exc)
 
 
 async def _runner_publication(frame: FrameRef) -> FramePublished | PublishFault:
@@ -720,8 +616,6 @@ class McpExecutor:
         provenance: ProvenanceStore | None = None,
         card_lineages: CardLineages | None = None,
         card_replay: CardReplay | None = None,
-        publish_frame: PublishFrame | None = None,
-        dataset_versions: DatasetVersions | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         jitter: Jitter = random.uniform,
         clock: Callable[[], float] = time.monotonic,
@@ -729,12 +623,6 @@ class McpExecutor:
         self._sleep = sleep
         self._jitter = jitter
         self._clock = clock
-        # `publish_result`'s door to apis: `publish_frame` when given,
-        # else the process's `PlatformAssembler` (`_publisher`).
-        self._publish_frame = publish_frame
-        # Reads a dataset's stored versions, to rebuild the mint record of a
-        # root `publish_result`'s recipe needs (`_replay_recipe`).
-        self._dataset_versions = dataset_versions
         self._data_url = settings.data_mcp_url
         self._presentation_url = settings.presentation_mcp_url
         # See `McpResolver.__init__` above. Resolved once, after
@@ -791,79 +679,10 @@ class McpExecutor:
         recipe: the completion gate's publisher
         (`executor.completion.ResultPublisher`).
 
-        dfo-apis' analysis runner computes every derived frame and stores it
-        with its recipe, so a frame the store does not hold has its recipe read
-        back from dfo-apis (`_runner_publication`). No service writes a derived
-        pair to the store; one the store still holds is published with the
-        recipe built from the store (`_publish_held`). A store that cannot be
-        reached now is a retryable fault, and every other fault of the store is
-        final (`_store_fault`).
+        dfo-apis' analysis runner computed `frame` and stored it with its recipe,
+        so its replay key is read back from dfo-apis (`_runner_publication`).
         """
-        try:
-            trace = await get_store().get_trace(frame)
-        except _STORE_FAULTS as exc:
-            return _store_fault(frame, exc)
-        if trace is None:
-            return await _runner_publication(frame)
-        return await self._publish_held(frame, trace)
-
-    async def _publish_held(
-        self, frame: FrameRef, trace: StoredFrameTrace
-    ) -> FramePublished | PublishFault:
-        """Publish the derived `frame` the store holds under `trace` with the replay
-        recipe built from the store.
-
-        No assembler to publish through (`publish_unavailable`) and a refusal
-        apis says to retry (a transport failure among them) are retryable
-        faults. A fault of the store is sorted by `_store_fault`. A recipe that
-        cannot be built from the traces the run wrote (`recipe_unbuildable`),
-        apis holding the frame under a recipe of another normal form
-        (`recipe_normal_form_conflict`), and any other refusal, an oversized
-        recipe's among them, are final.
-        """
-        recipe = await _replay_recipe(frame, trace=trace, dataset_versions=self._dataset_versions)
-        if isinstance(recipe, PublishFault):
-            return recipe
-        publisher = self._publisher()
-        if publisher is None:
-            return PublishFault(
-                code=HarnessCode.PUBLISH_UNAVAILABLE.value,
-                reason="presentation-mcp has wired no assembler in this process",
-                retryable=True,
-            )
-        try:
-            published = await publisher(
-                spec_id=frame.spec_id, content_version=frame.content_version, recipe=recipe
-            )
-        except _STORE_FAULTS as exc:
-            return _store_fault(frame, exc)
-        if isinstance(published, Refusal):
-            return PublishFault(
-                code=published.error,
-                reason=published.detail,
-                retryable=published.retry is RetryMode.RETRY_AFTER_DELAY,
-                retry_after_s=published.retry_after_s,
-            )
-        if isinstance(published, NormalFormConflict):
-            return PublishFault(
-                code=HarnessCode.RECIPE_NORMAL_FORM_CONFLICT.value,
-                reason=published.detail,
-                retryable=False,
-            )
-        return FramePublished(replay_key=recipe["replay_key"])
-
-    def _publisher(self) -> PublishFrame | None:
-        """`publish_frame` when given, else the `publish_frame` of the
-        `PlatformAssembler` presentation-mcp's lifespan wires, so a frame this
-        publishes is in the memo `describe_frame` and `write_component` read,
-        and they publish it no more. `None` while none is wired."""
-        if self._publish_frame is not None:
-            return self._publish_frame
-        try:
-            assembler = get_assembler()
-        except RuntimeError:
-            return None
-        return assembler.publish_frame if isinstance(assembler, PlatformAssembler) else None
+        return await _runner_publication(frame)
 
     async def _presentation_client(self) -> Client:
         return await self._presentation_clients.get()
@@ -1332,11 +1151,18 @@ class McpExecutor:
         """The outcome of the `describe_frame` call `args` whose view is `body`, marked
         `rolling` for a frame whose cards are replayed as data moves
         (`RollingCards.frame`). A frame whose recipe read failed in a way a retry may
-        mend is refused `transient_unavailable`, since whether it rolls is not known."""
+        mend is refused `transient_unavailable`, since whether it rolls is not known.
+        A frame whose rolling recipe `RollingCards.frame` refuses for good, one that
+        carries no anchor, is refused as a card written on it would be."""
         frame_ref = args.get("frame_ref")
         try:
             rolling = isinstance(frame_ref, Mapping) and await self._rolling_cards.frame(frame_ref)
-        except CardWithheld:
+        except CardWithheld as withheld:
+            if withheld.refusal["code"] != HarnessCode.ROLLING_REPLAY_PENDING:
+                refusal = harness_refusal(
+                    code=HarnessCode.ROLLING_REPLAY_REFUSED, message=_DESCRIBE_REFUSED_MESSAGE
+                )
+                return {"outcome": "refusal", "refusal": refusal}
             refusal = harness_refusal(
                 code=HarnessCode.TRANSIENT_UNAVAILABLE,
                 message=_DESCRIBE_PENDING_MESSAGE,

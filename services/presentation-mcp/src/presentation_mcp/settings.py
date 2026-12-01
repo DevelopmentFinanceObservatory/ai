@@ -6,7 +6,7 @@ import ipaddress
 import re
 from urllib.parse import urlsplit
 
-from common.settings import FrameServiceSettings
+from common.settings import BaseServiceSettings
 from pydantic import Field, SecretStr, field_validator
 
 # Letters, digits, and hyphens in dot-separated labels. The origin goes into a
@@ -54,14 +54,11 @@ def _is_browser_url(url: str) -> bool:
     )
 
 
-class Settings(FrameServiceSettings):
+class Settings(BaseServiceSettings):
     """presentation-mcp config: the shared base fields plus the apis presentation surface it wraps.
 
     `dfo_apis_url` is the base URL of apis, which mounts
     `/api/presentation/*` alongside its other surfaces on the same host.
-
-    `max_frame_rows` (`common.FrameServiceSettings`, shared with data-mcp) bounds a frame this service reads back from the store to
-    publish (`frame_publish.publish_body_for`).
 
     The `upstream_*` fields bound `PlatformAssembler`'s retry loop, mirroring
     data-mcp's own `UpstreamClient` settings (see `data_mcp.settings.Settings`
@@ -85,9 +82,10 @@ class Settings(FrameServiceSettings):
 
     `frame_store_bucket` names the same GCS bucket `analysis_mcp.settings
     .Settings`'s own field of the same name points at, since this service
-    never seeds or writes the frame store -- it only reads an already-minted
-    `ops_`/`ocv_` frame back out, to publish it to the platform lazily
-    (`client.PlatformAssembler`'s own publish hook). `None` (the default)
+    seeds no frame. It writes two kinds of mint record: a bare read's
+    (`common.materialisation.record_bare_read`) and the record of the pair a
+    frame refresh moved a frame to (`presentation_mcp.client._record_moved_pair`).
+    `None` (the default)
     leaves this service relying on being mounted alongside analysis-mcp
     (`harness.server`'s in-process mount, the only deployment topology this
     service ships with), or on the frame-store holder's own lazy in-memory
@@ -106,10 +104,8 @@ class Settings(FrameServiceSettings):
 
     `datasets_first_party_principal` is the principal apis grants `publish`
     to, sent as the `x-dfo-principal` header (`client.PRINCIPAL_HEADER`) on
-    the call `client.PlatformAssembler._ensure_published_pair` issues to
-    `POST /api/datasets/frames/publish`, which apis' publish door authorizes
-    by it (`datasets_api.doors.publish`), and on a component create and revise
-    that the harness makes for a Studio conversation (`Caller.FIRST_PARTY`).
+    a component create and revise that the harness makes for a Studio
+    conversation (`Caller.FIRST_PARTY`).
     apis spends one unit of a per-caller daily card allowance on a create or
     revise and exempts a principal holding the publish grant, so Studio's
     writes spend none. An external caller's write never carries it
@@ -119,10 +115,7 @@ class Settings(FrameServiceSettings):
     var holds. The two are separate deployments, and nothing keeps them in
     sync but a deployer setting the same value on both. `None` (the default,
     including a blank env value) sends no header, so Studio's cards spend the
-    allowance of the address dfo-apis sees, and this service publishes nothing ahead of a read
-    or a write, since a frame_ref an analysis verb returns is one dfo-apis'
-    analysis runner published already and the platform answers for it.
-    `publish_frame` refuses `publish_not_configured` without one.
+    allowance of the address dfo-apis sees.
 
     `dfo_caller_principal` (`DFO_CALLER_PRINCIPAL`) is the secret dfo-apis
     shares with the website, the same value analysis-mcp reads. An external

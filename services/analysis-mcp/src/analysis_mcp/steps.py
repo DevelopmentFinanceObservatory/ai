@@ -9,10 +9,8 @@ of its inputs holds. A member the schema makes optional is absent until set,
 and a model dumps only the members it holds. A unit is `None` only where the data
 declares none and the values are no ratio.
 
-A stored frame that an in-process verb wrote carries its step on its `Trace`,
-naming each input by the frame pair it read (`VersionRef`).
-`common.steps.assemble_steps` turns the steps along a frame's ancestry into one
-list whose inputs name earlier steps. The reason names in `left_out` follow the
+A `Trace` carries its operation's step, naming each input by the frame pair it
+read (`VersionRef`). The reason names in `left_out` follow the
 exclusion reasons (`analysis_mcp.artifact.ExclusionReason`), which the kit's
 operation list uses too.
 """
@@ -35,41 +33,41 @@ from pydantic import (
 )
 from pydantic.experimental.missing_sentinel import MISSING
 
+# A lower-snake-case name: an operation, a policy, a role, a reason or a count.
 Name = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
-"""A lower-snake-case name: an operation, a policy, a role, a reason or a count."""
 
+# A step's id, unique within its list.
 StepId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")]
-"""A step's id, unique within its list."""
 
+# The most characters a step's text holds, a `Ref`'s `ref` among them (the kit's bound).
 TEXT_MAX_LENGTH = 512
-"""The most characters a step's text holds, a `Ref`'s `ref` among them (the kit's bound)."""
 
+# The most characters a `PeriodCoverage` period holds (the kit's bound).
 PERIOD_MAX_LENGTH = 32
-"""The most characters a `PeriodCoverage` period holds (the kit's bound)."""
 
 Text = Annotated[str, StringConstraints(min_length=1, max_length=TEXT_MAX_LENGTH)]
 Count = Annotated[int, Field(ge=0, strict=True)]
 
+# A role's graph name, the bare lower-camel-case property such as `financingProvider`
+# (the kit's `$defs/role` in `steps.schema.json`).
 RoleName = Annotated[str, StringConstraints(pattern=r"^[a-z][A-Za-z0-9]{0,63}$")]
-"""A role's graph name, the bare lower-camel-case property such as `financingProvider`
-(the kit's `$defs/role` in `steps.schema.json`)."""
 
+# The most characters an entity column in a step's `sides` holds (the kit's bound).
 ENTITY_COLUMN_MAX_LENGTH = 64
-"""The most characters an entity column in a step's `sides` holds (the kit's bound)."""
 
+# The most entity columns one side in a step's `sides` holds (the kit's bound).
 SIDE_MAX_COLUMNS = 16
-"""The most entity columns one side in a step's `sides` holds (the kit's bound)."""
 
+# A frame's entity column, such as `financingRecipient` or `donor`.
 EntityColumn = Annotated[str, StringConstraints(min_length=1, max_length=ENTITY_COLUMN_MAX_LENGTH)]
-"""A frame's entity column, such as `financingRecipient` or `donor`."""
 
+# The entities one input holds: each entity column holding one value across
+# the input's rows, with that value as the input's rows name it (`dcid:...`).
 EntitiesHeld = Annotated[dict[EntityColumn, Text], Field(max_length=SIDE_MAX_COLUMNS)]
-"""The entities one input holds: each entity column holding one value across
-the input's rows, with that value as the input's rows name it (`dcid:...`)."""
 
+# What a `LeftOut` count counts. `pooled_entities` counts the parties of one
+# role, which the step's kept `entities` never include.
 type CountOf = Literal["entities", "periods", "entity_periods", "pooled_entities"]
-"""What a `LeftOut` count counts. `pooled_entities` counts the parties of one
-role, which the step's kept `entities` never include."""
 
 _DCID_PREFIX = "dcid:"
 
@@ -95,8 +93,8 @@ class VersionRef(_Step):
         return self
 
 
+# One input: an earlier step's id, or a version.
 StepInput = StepId | VersionRef
-"""One input: an earlier step's id, or a version."""
 
 
 class SimpleUnit(_Step):
@@ -139,8 +137,8 @@ class ComposedStepUnit(_Step):
     denominator: SimpleUnit | VariableSide
 
 
+# The unit a step produces; `None` when the data declares none.
 StepUnit = SimpleUnit | ComposedStepUnit | None
-"""The unit a step produces; `None` when the data declares none."""
 
 
 class LeftOut(_Step):
@@ -182,9 +180,9 @@ class EntityCoverage(_Step):
     of: Count
 
 
+# The most entries a step's `period_coverage` or `entity_coverage` holds (the
+# kit's bound).
 MAX_COVERAGE = 500
-"""The most entries a step's `period_coverage` or `entity_coverage` holds (the
-kit's bound)."""
 
 
 class Step(_Step):

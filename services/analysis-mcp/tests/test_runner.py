@@ -40,7 +40,7 @@ from common.materialisation import (
 )
 from common.refusal import SERVICE_FAILURE
 from fastmcp.server.http import set_http_request
-from runner_replay import REPLIES_PATH
+from runner_replay import recorded_replies
 from starlette.requests import Request
 
 _SPEC = "spec_" + "1" * 32
@@ -122,16 +122,17 @@ def store() -> Iterator[InMemoryMaterialisationStore]:
     set_store(None)
 
 
-def _recorded_ready(verb: str | None = None) -> dict[str, Any]:
+def _recorded_ready(verb: str | None = None, *, resolved: bool = False) -> dict[str, Any]:
     """A 200 body dfo-apis' runner gave, for a call of `verb` when given, from the
-    recorded replies."""
-    replies = json.loads(REPLIES_PATH.read_text())
+    recorded replies; with `resolved`, one that resolved a relative period."""
+    replies = recorded_replies()
     return next(
         reply["body"]
         for key, reply in replies.items()
         if reply["status"] == 200
         and key.startswith("/api/datasets/analysis {")
         and verb in (None, reply["body"]["summary"]["verb"])
+        and (reply["body"].get("resolved_periods") or not resolved)
     )
 
 
@@ -259,7 +260,7 @@ async def test_a_rolling_call_sends_its_op_spec_and_its_anchor_records_roots(
             "rendering": {"without_party_totals": False, "columns": ["observationAbout_type"]},
         },
     ]
-    ready = _reading(_recorded_ready("growth"), _FRAME, _OTHER_DATASET)
+    ready = _reading(_recorded_ready("growth", resolved=True), _FRAME, _OTHER_DATASET)
 
     def answer(body: dict[str, Any]) -> httpx2.Response:
         sent = sorted(body.get("anchor_roots", ()), key=lambda root: root["spec_id"])
@@ -778,7 +779,7 @@ def _rank_excluding_purposes() -> dict[str, Any]:
 def _compare_of_purposes() -> dict[str, Any]:
     """A recorded compare answer of one StatVar across the two `_CELLS`, `agriculture`
     on the left."""
-    replies = json.loads(REPLIES_PATH.read_text())
+    replies = recorded_replies()
     body = next(
         reply["body"]
         for key, reply in replies.items()
@@ -1280,7 +1281,7 @@ async def test_a_derived_input_with_no_recipe_refuses_by_whether_it_follows_the_
 async def test_an_input_whose_manifest_cannot_be_read_is_not_named_as_computed_again(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    ready = _recorded_ready("growth")
+    ready = _recorded_ready("growth", resolved=True)
     assert ready["resolved_periods"]
 
     def answer(body: dict[str, Any]) -> httpx2.Response:
@@ -1875,7 +1876,7 @@ async def test_a_lost_frame_whose_record_read_fails_refuses_retryably() -> None:
 async def test_an_input_whose_year_cannot_be_read_is_named_as_unconfirmed(
     store: InMemoryMaterialisationStore,
 ) -> None:
-    ready = _recorded_ready("growth")
+    ready = _recorded_ready("growth", resolved=True)
     assert ready["resolved_periods"]
 
     def answer(body: dict[str, Any]) -> httpx2.Response:
@@ -1896,7 +1897,7 @@ async def test_a_rebuilt_input_the_tree_recomputed_is_named_by_its_replayed_pair
     store: InMemoryMaterialisationStore,
 ) -> None:
     lost_root = {"spec_id": _SPEC, "content_version": _DATASET_CV}
-    ready = _recorded_ready("growth")
+    ready = _recorded_ready("growth", resolved=True)
     assert ready["resolved_periods"]
     replayed_manifest = {
         "anchor": {"period": "1999"},
@@ -2126,10 +2127,9 @@ async def test_a_derived_input_whose_replay_cannot_run_yet_refuses_with_its_dela
     ("replays", "code", "retry_mode"),
     [
         (
-            [
-                _problem(503, "upstream_version_changed", retryable=True),
-                httpx2.Response(200, json=_ready_as(_REPLAYED)),
-            ],
+            # None is the recorded answer `_ready_as(_REPLAYED)`, read when the test
+            # runs: a recording run collects this module before any reply is held.
+            [_problem(503, "upstream_version_changed", retryable=True), None],
             None,
             None,
         ),
@@ -2143,14 +2143,15 @@ async def test_a_derived_input_whose_replay_cannot_run_yet_refuses_with_its_dela
 )
 async def test_a_replay_the_upstream_refreshed_under_is_run_once_more(
     store: InMemoryMaterialisationStore,
-    replays: list[httpx2.Response],
+    replays: list[httpx2.Response | None],
     code: str | None,
     retry_mode: str | None,
 ) -> None:
     """A replay reads its roots at their newest versions, so a second replay reads
     the refreshed data; one that refuses again answers with the runner's refusal."""
     lost_root = {"spec_id": _SPEC, "content_version": _DATASET_CV}
-    answers = iter(replays)
+    ready = httpx2.Response(200, json=_ready_as(_REPLAYED))
+    answers = iter(ready if reply is None else reply for reply in replays)
 
     def answer(body: dict[str, Any]) -> httpx2.Response:
         if body["latest"]:
@@ -2176,10 +2177,8 @@ async def test_a_replay_the_upstream_refreshed_under_is_run_once_more(
     [
         (
             True,
-            [
-                _problem(503, "upstream_version_changed", retryable=True),
-                httpx2.Response(200, json=_recorded_ready("aggregate")),
-            ],
+            # None is the recorded aggregate answer, read when the test runs.
+            [_problem(503, "upstream_version_changed", retryable=True), None],
             2,
             None,
         ),
@@ -2202,14 +2201,15 @@ async def test_a_replay_the_upstream_refreshed_under_is_run_once_more(
 async def test_a_public_call_the_upstream_refreshed_under_is_sent_once_more(
     store: InMemoryMaterialisationStore,
     public: bool,
-    answers: list[httpx2.Response],
+    answers: list[httpx2.Response | None],
     posts: int,
     code: str | None,
 ) -> None:
     """A bare Spec read while its source refreshed reads the refreshed version when sent
     again at once, so a public call sends it once more and answers a second refusal as
     the runner wrote it."""
-    replies = iter(answers)
+    ready = httpx2.Response(200, json=_recorded_ready("aggregate"))
+    replies = iter(ready if reply is None else reply for reply in answers)
 
     def answer(body: dict[str, Any]) -> httpx2.Response:
         # The answer's manifest, read to record the Spec read, is not held.

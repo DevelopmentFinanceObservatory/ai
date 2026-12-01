@@ -4,6 +4,9 @@ version = "0.1.0"
 description = "Shared internals for dfo-ai services: settings base, logging, telemetry init."
 requires-python = ">=3.13"
 dependencies = [
+    # The frame grammar `common.materialisation` stores and names frames by
+    # (`Frame`, `frame_sha256`, `mint_content_version`).
+    "dfo-spec-kit-frame-grammar",
     "fastmcp>=4.2.6,<5",
     "pydantic-settings>=2.0",
     # The durable materialisation store's on-disk `Frame` shape
@@ -57,3 +60,6 @@ exclude_lines = [
 ]
 show_missing = true
 precision = 2
+
+[tool.uv.sources]
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b", subdirectory = "python/frame-grammar" }

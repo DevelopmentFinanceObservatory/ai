@@ -5,13 +5,7 @@ description = "Presentation MCP: presentation-layer tooling for the DFO chat+can
 requires-python = ">=3.13"
 dependencies = [
     "common",
-    # `dfo_frame_grammar.Frame`/`grammar` constants: reading a materialised
-    # `ops_`/`ocv_` frame back out of the shared store and rendering it as
-    # the `role_keys`/`rows` pair the apis service's publish door re-renders itself
-    # (`presentation_mcp.frame_publish`). Mirrors data-mcp's and
-    # analysis-mcp's own pair of entries for the same package.
     "dfo-spec-kit",
-    "dfo-spec-kit-frame-grammar",
     "fastmcp[apps]>=4.2.6,<5",
     # `chart_image` measures label widths from the vendored fonts' advance widths.
     "fonttools>=4.66.1",
@@ -25,9 +19,6 @@ dependencies = [
     # `chart_image` rasterises its SVG with resvg. The package is pre-1.0, so
     # a minor release may change its API, and the cap holds it to 0.5.
     "resvg-py>=0.5.0,<0.6",
-    # `frame_publish` counts a step list's bytes as JCS, as the kit's step
-    # bound does.
-    "rfc8785>=0.1.4",
 ]
 
 [project.scripts]
@@ -61,4 +52,3 @@ precision = 2
 [tool.uv.sources]
 common = { workspace = true }
 dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b", subdirectory = "python/spec-kit" }
-dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b", subdirectory = "python/frame-grammar" }

@@ -791,8 +791,6 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             HarnessCode.ROLLING_REPLAY_PENDING,
             HarnessCode.STATE_NOT_SAVED,
             HarnessCode.WRITE_UNCONFIRMED,
-            HarnessCode.STORE_UNAVAILABLE,
-            HarnessCode.DATASET_VERSIONS_UNAVAILABLE,
             ExecutorCode.PUBLICATION_UNFINISHED,
             ExecutorCode.RUN_NOT_STARTED,
             ExecutorCode.LEDGER_UNAVAILABLE,
@@ -1003,9 +1001,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             HarnessCode.RESUME_FAILED,
             HarnessCode.FIGURES_UNREAD,
             HarnessCode.STORED_CARD_UNREADABLE,
-            HarnessCode.STORE_REFUSED,
             HarnessCode.RECIPE_UNBUILDABLE,
-            HarnessCode.RECIPE_NORMAL_FORM_CONFLICT,
             ExecutorCode.PUBLICATION_ERROR,
             StopCode.TRANSLATION_INTERNAL_FAILURE,
             StopCode.PLANNER_TOOL_FAILED,
@@ -1025,7 +1021,6 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "verify_not_permitted",
             HarnessCode.ROLLING_REPLAY_NOT_CONFIGURED,
             HarnessCode.TOOL_NOT_CONFIGURED,
-            HarnessCode.PUBLISH_UNAVAILABLE,
         }
     ),
     FailureClass.NEEDS_DETAIL: frozenset(

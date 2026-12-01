@@ -10,20 +10,12 @@ own run in `test_run_completion_routes.py`.
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Awaitable, Mapping
-from contextlib import asynccontextmanager
+from collections.abc import Mapping
 from typing import Any
 
-import httpx2
 import pytest
 from analysis_mcp.runner_client import DerivedUnread
-from common.live_apis import LiveApisTransportError
-from common.materialisation import FrameExpired, FrameIntegrityError, FrameRef, FrameTooLarge
-from common.recipe import (
-    RecipeAncestorMissingError,
-    RecipeAnchorError,
-    RecipeRootUnrecoverableError,
-)
+from common.materialisation import FrameRef
 from executor.completion import PUBLISH_ATTEMPTS, FramePublished, PublishFault
 from executor.ledger import (
     MAX_DELIVERY_ATTEMPTS,
@@ -33,7 +25,6 @@ from executor.ledger import (
     RunRecord,
     RunStatus,
 )
-from google.api_core.exceptions import Forbidden, ServiceUnavailable, from_http_status
 from harness import mcp_client
 from harness.conversation import current_conversation_id
 from harness.mcp_client import McpExecutor
@@ -43,12 +34,6 @@ from harness.settings import Settings
 from harness.studio_store import ConversationStale
 from harness.studio_translate import _RecordingSurface
 from planner.plan import Plan, PlanStatus
-from presentation_mcp import client as presentation_client
-from presentation_mcp.assembler_holder import set_assembler
-from presentation_mcp.client import PlatformAssembler
-from presentation_mcp.frame_publish import PublishBody
-from presentation_mcp.platform_contract import NormalFormConflict, Refusal, RetryMode
-from presentation_mcp.settings import Settings as PresentationSettings
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .graph_turns import agent_read, opening_graph
@@ -62,109 +47,7 @@ REPLAY_KEY = "rpk_" + "e" * 64
 PUBLISH_PATH = "/api/datasets/frames/publish"
 
 
-class _Store:
-    """Holds every frame, none, or raises `raises` on every read."""
-
-    def __init__(self, *, holds: bool, raises: Exception | None = None) -> None:
-        self.holds = holds
-        self.raises = raises
-
-    async def get_trace(self, ref: FrameRef) -> object | None:
-        if self.raises is not None:
-            raise self.raises
-        return object() if self.holds else None
-
-
-async def _recipe(ref: FrameRef, **_: Any) -> dict[str, Any]:
-    return {"replay_key": REPLAY_KEY}
-
-
-async def _unbuildable(ref: FrameRef, **_: Any) -> dict[str, Any]:
-    raise RecipeAncestorMissingError(ref)
-
-
-def _anchorless(recipe: dict[str, Any] | None) -> Any:
-    """A build that finds no anchor for the rolling tree, offering `recipe`."""
-
-    async def build(ref: FrameRef, **_: Any) -> dict[str, Any]:
-        exc = RecipeAnchorError(ref, reason="populations_outside_reach")
-        exc.recipe = recipe
-        raise exc
-
-    return build
-
-
-_BUSY = Refusal(
-    error="service_unavailable", retry=RetryMode.RETRY_AFTER_DELAY, detail="busy", retry_after_s=4
-)
-_REFUSED = Refusal(error="request_invalid", retry=RetryMode.DO_NOT_RETRY, detail="no")
 _PUBLISHED = FramePublished(replay_key=REPLAY_KEY)
-_HOLDS = _Store(holds=True)
-
-
-def _raising(exc: Exception) -> _Store:
-    return _Store(holds=True, raises=exc)
-
-
-@pytest.mark.parametrize(
-    ("store", "build", "answer", "expected"),
-    [
-        (_HOLDS, _recipe, True, _PUBLISHED),
-        (_HOLDS, _recipe, False, _PUBLISHED),
-        (
-            _HOLDS,
-            _recipe,
-            NormalFormConflict(detail="kept"),
-            ("recipe_normal_form_conflict", False),
-        ),
-        (_raising(FrameExpired(DERIVED)), _recipe, None, ("replay_unavailable", False)),
-        (
-            _raising(FrameIntegrityError(DERIVED, reason="bad footer")),
-            _recipe,
-            None,
-            ("frame_integrity_failed", False),
-        ),
-        (_raising(FrameTooLarge(DERIVED, reason="big")), _recipe, None, ("frame_too_large", False)),
-        (_raising(ServiceUnavailable("gcs down")), _recipe, None, ("store_unavailable", True)),
-        (_raising(ConnectionResetError("reset")), _recipe, None, ("store_unavailable", True)),
-        (_raising(from_http_status(408, "slow")), _recipe, None, ("store_unavailable", True)),
-        (_raising(Forbidden("no access")), _recipe, None, ("store_refused", False)),
-        (_HOLDS, _unbuildable, None, ("recipe_unbuildable", False)),
-        (_HOLDS, _anchorless({"replay_key": REPLAY_KEY, "anchor": None}), True, _PUBLISHED),
-        (_HOLDS, _anchorless(None), None, ("recipe_unbuildable", False)),
-        (_HOLDS, _recipe, _BUSY, ("service_unavailable", True)),
-        (_HOLDS, _recipe, _REFUSED, ("request_invalid", False)),
-        (_HOLDS, _recipe, ServiceUnavailable("gcs down"), ("store_unavailable", True)),
-        (_HOLDS, _recipe, TimeoutError("read"), ("store_unavailable", True)),
-    ],
-)
-async def test_publish_result_sorts_each_publish_into_published_retryable_or_final(
-    monkeypatch: pytest.MonkeyPatch, store: _Store, build: Any, answer: Any, expected: Any
-) -> None:
-    """A fault of the frame store reads the same whether building the recipe or
-    reading the frame to publish met it, and a recipe without an anchor of its
-    own is published as it is."""
-    monkeypatch.setattr(mcp_client, "get_store", lambda: store)
-    monkeypatch.setattr(mcp_client, "build_recipe", build)
-    sent: list[dict[str, Any]] = []
-
-    async def publish_frame(**kwargs: Any) -> Any:
-        sent.append(kwargs)
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
-
-    executor = McpExecutor(settings=Settings(), publish_frame=publish_frame)
-
-    published = await executor.publish_result(DERIVED)
-
-    if isinstance(expected, FramePublished):
-        assert published == expected
-        assert sent[0]["recipe"]["replay_key"] == REPLAY_KEY
-    else:
-        assert isinstance(published, PublishFault)
-        assert (published.code, published.retryable) == expected
-    assert len(sent) == (answer is not None)
 
 
 def _runner_recipe(answer: dict[str, Any] | Exception | None) -> Any:
@@ -202,123 +85,21 @@ def _runner_recipe(answer: dict[str, Any] | Exception | None) -> Any:
         ),
     ],
 )
-async def test_a_frame_the_store_does_not_hold_is_the_runners_and_is_published_no_more(
+async def test_a_derived_frame_is_the_runners_and_its_replay_key_is_read_back(
     monkeypatch: pytest.MonkeyPatch, answer: Any, expected: Any
 ) -> None:
-    """A derived frame the store holds no trace for is one dfo-apis' analysis
-    runner stored with its recipe: its replay key is read back from dfo-apis and
-    nothing is published."""
-    monkeypatch.setattr(mcp_client, "get_store", lambda: _Store(holds=False))
+    """A derived frame is one dfo-apis' analysis runner stored with its recipe:
+    its replay key is read back from dfo-apis."""
     monkeypatch.setattr(mcp_client, "derived_recipe", _runner_recipe(answer))
-    sent: list[dict[str, Any]] = []
-
-    async def publish_frame(**kwargs: Any) -> bool:
-        sent.append(kwargs)
-        return True
-
-    executor = McpExecutor(settings=Settings(), publish_frame=publish_frame)
-
-    published = await executor.publish_result(DERIVED)
-
-    if isinstance(expected, FramePublished):
-        assert published == expected
-    else:
-        assert isinstance(published, PublishFault)
-        assert (published.code, published.retryable) == expected
-    assert sent == []
-
-
-async def _rootless(ref: FrameRef, *, recover: Any = None, **_: Any) -> dict[str, Any]:
-    """A build whose one root has no mint record, rebuilt through `recover`."""
-    if recover is None:
-        raise RecipeRootUnrecoverableError(ref, reason="no_mint_record")
-    await recover(FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32))
-    return {"replay_key": REPLAY_KEY}
-
-
-@pytest.mark.parametrize(
-    ("versions", "expected"),
-    [
-        ((), _PUBLISHED),
-        (LiveApisTransportError(detail="down"), ("dataset_versions_unavailable", True)),
-    ],
-)
-async def test_a_root_with_no_mint_record_has_it_rebuilt_from_its_datasets_versions(
-    monkeypatch: pytest.MonkeyPatch, versions: Any, expected: Any
-) -> None:
-    async def recover_mint_record(ref: FrameRef, *, dataset_versions: Any, store: Any) -> Any:
-        await dataset_versions(spec_id=ref.spec_id)
-        return object()
-
-    async def dataset_versions(*, spec_id: str) -> Any:
-        if isinstance(versions, Exception):
-            raise versions
-        return versions
-
-    async def publish_frame(**_: Any) -> bool:
-        return True
-
-    monkeypatch.setattr(mcp_client, "get_store", lambda: _HOLDS)
-    monkeypatch.setattr(mcp_client, "build_recipe", _rootless)
-    monkeypatch.setattr(mcp_client, "recover_mint_record", recover_mint_record)
-    executor = McpExecutor(
-        settings=Settings(), publish_frame=publish_frame, dataset_versions=dataset_versions
-    )
-
-    published = await executor.publish_result(DERIVED)
-
-    if isinstance(expected, FramePublished):
-        assert published == expected
-    else:
-        assert isinstance(published, PublishFault)
-        assert (published.code, published.retryable) == expected
-
-
-@asynccontextmanager
-async def _publish_body(**_: Any) -> AsyncIterator[PublishBody]:
-    """A body for any pair, read from no store."""
-
-    async def through(work: Awaitable[bytes]) -> bytes:
-        return await work
-
-    yield PublishBody(data=b"{}", rows=0, hold_through=through)
-
-
-async def test_a_frame_the_gate_published_is_not_published_again_when_described(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The gate publishes through the assembler presentation-mcp serves
-    `describe_frame` with, so describing the frame finds it published."""
-    monkeypatch.setattr(mcp_client, "get_store", lambda: _HOLDS)
-    monkeypatch.setattr(mcp_client, "build_recipe", _recipe)
-    monkeypatch.setattr(presentation_client, "publish_body_for", _publish_body)
-    paths: list[str] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        paths.append(request.url.path)
-        if request.url.path == PUBLISH_PATH:
-            return httpx2.Response(200, json={"schema_version": 1, "published": {"created": True}})
-        return httpx2.Response(200, json={"spec_id": DERIVED.spec_id, "dimensions": {}})
-
     executor = McpExecutor(settings=Settings())
-    unwired = await executor.publish_result(DERIVED)
-    assembler = PlatformAssembler(
-        settings=PresentationSettings(datasets_first_party_principal="datasets-principal"),
-        transport=httpx2.MockTransport(handler),
-    )
-    set_assembler(assembler)
-    try:
-        published = await executor.publish_result(DERIVED)
-        view = await assembler.get_frame_view(frame_ref=DERIVED.model_dump())
-    finally:
-        set_assembler(None)
-        await assembler.aclose()
 
-    assert isinstance(unwired, PublishFault)
-    assert (unwired.code, unwired.retryable) == ("publish_unavailable", True)
-    assert published == _PUBLISHED
-    assert not isinstance(view, Refusal)
-    assert paths.count(PUBLISH_PATH) == 1
+    published = await executor.publish_result(DERIVED)
+
+    if isinstance(expected, FramePublished):
+        assert published == expected
+    else:
+        assert isinstance(published, PublishFault)
+        assert (published.code, published.retryable) == expected
 
 
 class _FlakyPublisher:

@@ -18,6 +18,7 @@ from typing import Any, cast
 
 import pytest
 from analysis_mcp.digest import render_rank_digest
+from analysis_mcp.execution_identity import ExecutionIdentity
 from analysis_mcp.summary import EntityRank, RankFacts
 from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
 from compiler.surface import ToolCallResult
@@ -75,9 +76,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .graph_turns import agent_read, opening_graph, visited
 from .plan_turns import approve_answer, approve_turn, plan_nodes
+from .replay_support import RUNNER_EXECUTION_IDENTITY
 from .scripted_genai import reply, text_part
 from .scripted_tools import ask_user_call, plan_call, scripted_orchestrator
-from .stored_verbs import EXECUTION_IDENTITY
 from .turn_driver import CONVERSATION, PRINCIPAL, ScriptedModels, TurnDriver, scripted_models
 
 # The spec_id `harness.scripted_plan.scripted_plan` retrieves when no search pinned one.
@@ -120,7 +121,7 @@ async def refuses_to_describe(*, tool: str, args: dict[str, Any], on_progress: A
     assert tool == "describe_frame", tool
     return {
         "outcome": "refusal",
-        "refusal": {"code": "publish_not_configured", "retry_mode": "do_not_retry"},
+        "refusal": {"code": "capability_unavailable", "retry_mode": "do_not_retry"},
     }
 
 
@@ -850,7 +851,7 @@ async def test_a_plan_whose_frames_cannot_be_described_hands_back_the_reason_not
     assert body["frames_not_chartable"] == [
         {"step": "aggregate", "reason": "this step's data view could not be prepared"}
     ]
-    assert "publish_not_configured" not in after_plan
+    assert "capability_unavailable" not in after_plan
 
 
 def test_an_ask_answered_in_part_hands_back_its_steps_and_the_part_not_computed() -> None:
@@ -908,7 +909,7 @@ def _ranking(
         result=result,
         op_spec_hash="ops_" + "1" * 32,
         content_version="ocv_" + "1" * 32,
-        execution_identity=EXECUTION_IDENTITY,
+        execution_identity=ExecutionIdentity(**RUNNER_EXECUTION_IDENTITY),
     )
     ranked = len(ranks) if limit is not None else None
     return StepSummary(digest, "rank", len(result.kept_ranks), ranked)
