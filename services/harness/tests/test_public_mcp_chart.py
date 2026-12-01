@@ -26,7 +26,7 @@ from fastmcp.tools.base import ToolResult
 from harness.chart_binding import chart_draws
 from harness.combined_mcp import CHILDREN, HANDLERS, build_combined_mcp
 from harness.public_mcp.catalogue import CHART, DESCRIBE_SCHEMA, Catalogue, read_catalogue
-from harness.public_mcp.chart import ChartTool, chart_handler, run_chart
+from harness.public_mcp.chart import CAPS, ChartTool, chart_handler, run_chart
 from harness.public_mcp.describe import describe_ref
 from harness.public_mcp.ops import OpResult, op_result, verb_handler
 from harness.public_mcp.steps import STEPS_META_KEY, run_steps
@@ -328,6 +328,76 @@ class _Donors:
         if tool == "rank":
             return OpResult(op=tool, content=[], frame_ref=TOP_FIVE)
         return OpResult(op=tool, content=[TextContent(type="text", text="written")])
+
+
+class _Leaders:
+    """An executor over a frame of `count` donors covering 2015-2023, 2023 partial, whose
+    largest differ by year: a `rank` at 2022 returns the 2022 leaders, any other rank the
+    2023 leaders, and a write succeeds."""
+
+    def __init__(self, count: int) -> None:
+        self.donors = [f"country/D{i:02d}" for i in range(count)]
+        self.leaders = {"2022": self.donors[:5], "latest": self.donors[-5:]}
+        self.frames = {
+            year: {"spec_id": f"ops_{digit * 32}", "content_version": f"ocv_{digit * 32}"}
+            for year, digit in (("2022", "a"), ("latest", "b"))
+        }
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        self.calls.append((tool, dict(arguments)))
+        if tool == "rank":
+            year = "2022" if arguments.get("window_end") == "2022" else "latest"
+            return OpResult(op=tool, content=[], frame_ref=self.frames[year])
+        if tool == "describe_frame":
+            ranked = [y for y, f in self.frames.items() if f == arguments.get("frame_ref")]
+            values = self.leaders[ranked[0]] if ranked else self.donors
+            view = {
+                "dimensions": [
+                    {"name": "financingProvider", "values": values, "total_count": len(values)}
+                ],
+                "coverage": ["2015", "2023"],
+                "series_count": len(values),
+            }
+            return OpResult(op=tool, content=[TextContent(type="text", text=json.dumps(view))])
+        return OpResult(op=tool, content=[TextContent(type="text", text="written")])
+
+    def sent(self, tool: str) -> list[dict[str, Any]]:
+        return [arguments for name, arguments in self.calls if name == tool]
+
+
+@pytest.mark.parametrize(
+    ("window", "at", "leaders"),
+    [
+        pytest.param(None, "2022", "2022", id="default-last-complete-year"),
+        pytest.param({"end": LATEST}, LATEST, "latest", id="explicit-latest"),
+    ],
+)
+async def test_a_ranked_bar_draws_the_period_its_members_were_ranked_at(
+    window: dict[str, Any] | None, at: Any, leaders: str
+) -> None:
+    """With more donors than a ranked bar draws, the rank that picks them and the bars
+    drawn name one period: by default the last complete year the facts' rank states,
+    2022, though 2023's leaders differ, and the latest period when the caller asks."""
+    cap = CAPS["ranked_bar"]
+    executor = _Leaders(cap + 1)
+
+    async def facts_of(frame: Mapping[str, str]) -> MoveFacts | None:
+        return _facts(_stated_rank(aggregation="sum"))
+
+    arguments: dict[str, Any] = {"frame_ref": DEU, "recipe": "ranked_bar"}
+    if window is not None:
+        arguments["window"] = window
+    result = await run_chart(arguments, executor, facts_of=facts_of)
+
+    assert result.ok, result.text
+    [rank] = executor.sent("rank")
+    assert (rank["window_start"], rank["window_end"]) == (at, at)
+    [write] = executor.sent("write_component")
+    assert write["intent"]["window"]["end"] == at
+    assert write["intent"]["select"] == {"financingProvider": executor.leaders[leaders]}
+    named = "2022" if at == "2022" else "the latest period"
+    assert f"Drew the {cap} largest of {cap + 1} financingProvider at {named}." in result.text
 
 
 @pytest.mark.parametrize(
@@ -635,6 +705,12 @@ _YEARS = {"start": "2018", "end": "2020"}
             "trend",
             None,
             id="bar-window-the-server-added-is-dropped",
+        ),
+        pytest.param(
+            {**_RANKED_BAR, "window": {"start": "2022", "end": "2022"}},
+            "trend",
+            None,
+            id="bar-window-at-the-ranked-year-is-dropped",
         ),
         pytest.param(
             {**_RANKED_BAR, "window": _YEARS}, "trend", _YEARS, id="bar-window-the-caller-stated"

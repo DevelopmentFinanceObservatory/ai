@@ -80,6 +80,7 @@ from harness.public_mcp.skill.serve import (
 from harness.public_mcp.steps import RUN_STEPS, RUN_STEPS_COST, RunStepsListing, RunStepsTool
 from harness.public_parent import (
     UNIT_TOOL_COST,
+    MergedName,
     PublicLimits,
     ToolCost,
     build_public_parent,
@@ -138,9 +139,51 @@ FACETS_DESCRIPTION = (
 # The name data-mcp's `describe` takes on this parent, where it is never listed.
 _DATA_MCP_DESCRIBE = "data_mcp_describe"
 
-# Each name no tool carries whose work a listed tool does: `get_skill` reads one
-# file of a skill when `path` is set.
-_MERGED_NAMES: dict[str, tuple[str, str | None]] = {"get_skill_file": ("get_skill", None)}
+# Each name no tool carries whose work a listed tool does: `get_skill` reads one file
+# of a skill when `path` is set, and the tools `/mcp` listed before `run_steps`,
+# `chart` and `describe` took their work.
+_MERGED_NAMES: dict[str, MergedName] = {
+    "get_skill_file": MergedName(
+        call="Call get_skill with the same skill_id, path, offset and digest.",
+        fix={"tool": "get_skill", "argument": "path"},
+    ),
+    "rank": MergedName(
+        call=(
+            'Call run_steps with a step {"op":"rank","args":{...}}, the same arguments '
+            'inside args; describe(ref="op:rank") gives them.'
+        ),
+        fix={"tool": "run_steps", "op": "rank"},
+    ),
+    "growth": MergedName(
+        call=(
+            'Call run_steps with a step {"op":"growth","args":{...}}, the same arguments '
+            'inside args; describe(ref="op:growth") gives them.'
+        ),
+        fix={"tool": "run_steps", "op": "growth"},
+    ),
+    "write_component": MergedName(
+        call=(
+            "Call chart with frame_ref, the frame to draw, and a recipe; to revise a chart, "
+            "pass its component_id and write_token."
+        ),
+        fix={"tool": "chart"},
+    ),
+    "describe_frame": MergedName(
+        call="Call describe with ref set to the frame's {spec_id, content_version} pair.",
+        fix={"tool": "describe", "argument": "ref"},
+    ),
+    "describe_component": MergedName(
+        call="Call describe with ref set to the component's cmp_ id.",
+        fix={"tool": "describe", "argument": "ref"},
+    ),
+    "sources": MergedName(
+        call=(
+            'Call describe with ref "sources" for what DFO holds, or "provenance/<dataset>" '
+            "for one dataset's sources."
+        ),
+        fix={"tool": "describe", "argument": "ref"},
+    ),
+}
 
 
 def build_combined_mcp(

@@ -12,6 +12,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 import pytest
+from analysis_mcp.digest import result_warnings_block
 from analysis_mcp.fixtures import seed_fixture_store
 from common.call_limit import CallDeadline, use_call_deadline
 from common.materialisation import get_store as get_frame_store
@@ -210,6 +211,43 @@ async def test_a_frame_no_result_returned_whole_is_refused_in_a_plan(
     assert problem["problem"].startswith(opens)
 
 
+async def test_a_plan_over_the_step_cap_is_refused_before_any_step_is_checked(
+    catalogue: Catalogue,
+) -> None:
+    steps = [{"id": ["x"], "op": "nope", "args": "y"} for _ in range(40)]
+
+    plan, problems = validate_plan({"steps": steps}, catalogue=catalogue, ops={"filter"})
+
+    assert problems == [{"path": "steps", "problem": "40 steps; at most 12"}]
+    assert plan.steps == []
+
+
+@pytest.mark.parametrize("step_id", [["a"], {"a": 1}, 7])
+async def test_a_step_id_that_is_no_string_is_refused_as_a_problem(
+    catalogue: Catalogue, step_id: Any
+) -> None:
+    plan = {"steps": [{"id": step_id, "op": "aggregate", "args": {"frame_ref": PAIR}}]}
+
+    result = await run_steps(
+        plan,
+        catalogue=catalogue,
+        handlers={"aggregate": _Held("").handler()},
+        executor=_NoExecutor(),
+    )
+
+    envelope = _envelope(result)
+    assert envelope["code"] == "steps_invalid"
+    assert "steps[0].id" in [p["path"] for p in envelope["fix"]["problems"]]
+
+
+async def test_a_chart_step_takes_a_null_show_as_the_chart_tool_does(catalogue: Catalogue) -> None:
+    plan = {"steps": [{"id": "c", "op": "chart", "args": {"frame_ref": PAIR, "show": None}}]}
+
+    _, problems = validate_plan(plan, catalogue=catalogue, ops={"chart"})
+
+    assert problems == []
+
+
 async def test_an_op_this_server_does_not_run_is_refused(catalogue: Catalogue) -> None:
     plan = {"steps": [{"id": "t", "op": "top_n", "frame_ref": PAIR, "args": {"by": "donor"}}]}
 
@@ -377,6 +415,83 @@ async def test_steps_the_deadline_cuts_are_not_run_and_finished_ones_return(
     }
     assert "[a] filter:\na digest" in _text(result)
     assert result.is_error is False
+
+
+async def test_a_step_the_plan_does_not_return_carries_its_caveats_on_its_line(
+    catalogue: Catalogue,
+) -> None:
+    """An intermediate compare's facet caveat sits in its digest, which the answer does
+    not carry, so its step line names it beside its warning codes."""
+    caveat = "facet 'provenance' auto-selected 'dcid:OECD'"
+
+    async def compare(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+        step = arguments["note"]
+        digest = f"compare: 1 row\n\n{result_warnings_block([caveat])}\n\nframe reference: x"
+        return OpResult(
+            op="filter",
+            content=[TextContent(type="text", text=digest)],
+            structured_content={"warnings": [{"code": "reporters_summed"}]},
+            frame_ref=_frame_of(step),
+        )
+
+    plan = {"steps": [_step("a", PAIR), _step("b", "a")], "return": ["b"]}
+    result = await run_steps(
+        plan,
+        catalogue=_NoteSchema.of(catalogue),
+        handlers={"filter": compare},
+        executor=_NoExecutor(),
+    )
+
+    line_a, line_b = _text(result).splitlines()[1:3]
+    assert line_a.endswith(f"warnings: reporters_summed · caveats: {caveat}")
+    assert "caveats:" not in line_b
+
+
+@pytest.mark.parametrize("ended_by", ["client-disconnect", "outer-timeout"])
+async def test_a_cancelled_plan_starts_no_step_after_it_ends(
+    ended_by: str, catalogue: Catalogue
+) -> None:
+    """The request owns every step: once it is cancelled, by a client that went away or
+    by a timeout around it, a chart waiting on a step that then finishes never starts,
+    so no write outlives the request's admission."""
+    held = _Held("a")
+    charted: list[Mapping[str, Any]] = []
+
+    async def chart(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+        charted.append(arguments)
+        return OpResult(op="chart", content=[TextContent(type="text", text="chart: drawn.")])
+
+    plan = {
+        "steps": [_step("a", PAIR), {"id": "c", "op": "chart", "args": {"frame_ref": "a"}}],
+    }
+    running = run_steps(
+        plan,
+        catalogue=_NoteSchema.of(catalogue),
+        handlers={"filter": held.handler(), "chart": chart},
+        executor=_NoExecutor(),
+    )
+
+    if ended_by == "client-disconnect":
+        request = asyncio.create_task(running)
+        await _until(lambda: held.started == ["a"])
+        request.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await request
+    else:
+
+        async def timed() -> None:
+            async with asyncio.timeout(0):
+                await running
+
+        request = asyncio.create_task(timed())
+        with pytest.raises(TimeoutError):
+            await request
+    held.release["a"].set()
+    for _ in range(20):
+        await asyncio.sleep(0)
+
+    assert charted == []
+    assert held.running == 0
 
 
 @pytest.mark.parametrize("ending", ["refused", "deadline"])

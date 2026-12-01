@@ -290,7 +290,7 @@ def build_public_parent(
     instructions: str,
     limits: PublicLimits,
     costs: Mapping[str, ToolCost],
-    merged_names: Mapping[str, tuple[str, str | None]],
+    merged_names: Mapping[str, MergedName],
     next_line: NextLine,
     call_limit_s: float,
     skills_extension: Callable[[HandlerGuard], ServerExtension] = _skills_api_extension,
@@ -310,10 +310,9 @@ def build_public_parent(
     tool's admission cost; a tool it does not name costs `UNIT_TOOL_COST`. A cost whose
     most does not fit `limits` raises `ValueError` naming the tool, since every call to
     it would be refused.
-    `merged_names` maps each name no tool carries whose work a listed tool does to
-    that tool and the `operation` that picks the form, or `None` when the tool takes
-    the work through an argument; a call to one refuses `tool_not_found` naming the
-    listed call. `next_line` renders the `Next:` line of each result's moves as the
+    `merged_names` maps each name no tool carries whose work a listed tool does, such
+    as a tool `/mcp` once listed, to the call that does it (`MergedName`); a call to one
+    refuses `tool_not_found` naming that call. `next_line` renders the `Next:` line of each result's moves as the
     parent offers them.
     `call_limit_s` is the longest a tool call or resource read runs.
     `skills_extension` builds the Skills over MCP extension from the guard each of its
@@ -1326,7 +1325,7 @@ class _RefuseRaisedErrors(Middleware):
         self,
         *,
         server: FastMCP,
-        merged_names: Mapping[str, tuple[str, str | None]],
+        merged_names: Mapping[str, MergedName],
     ) -> None:
         self._server = server
         self._merged_names = merged_names
@@ -1397,25 +1396,28 @@ class _RefuseRaisedErrors(Middleware):
             ) from None
 
 
-def _merged_name_refusal(name: str, merged: tuple[str, str | None]) -> ToolResult:
-    """`tool_not_found` for `name`, naming `merged`, the listed tool that does its
-    work and the `operation` that picks the form."""
-    tool, operation = merged
-    if operation is None:
-        message = (
-            f"No tool is named {name!r}. Call {tool} with the same skill_id, path, offset "
-            "and digest."
-        )
-        # `get_skill` reads one file of a skill when `path` is set.
-        fix: dict[str, Any] = {"tool": tool, "argument": "path"}
-    else:
-        message = (
-            f'No tool is named {name!r}. Call {tool} with operation="{operation}" and the '
-            "same arguments."
-        )
-        fix = {"tool": tool, "operation": operation}
+@dataclass(frozen=True)
+class MergedName:
+    """The listed call that does the work of a name no tool carries.
+
+    Attributes:
+        call: The sentence naming that call, opening with "Call <tool> ".
+        fix: The refusal's `fix`: `tool`, the listed tool, and `op` or `argument`, the
+            `run_steps` op or the argument that selects the work.
+    """
+
+    call: str
+    fix: Mapping[str, str]
+
+
+def _merged_name_refusal(name: str, merged: MergedName) -> ToolResult:
+    """`tool_not_found` for `name`, naming `merged`, the listed call that does its
+    work."""
     return _refusal(
-        code="tool_not_found", retry_mode=RetryMode.CORRECT_AND_RETRY, message=message, fix=fix
+        code="tool_not_found",
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+        message=f"No tool is named {name!r}. {merged.call}",
+        fix=dict(merged.fix),
     )
 
 

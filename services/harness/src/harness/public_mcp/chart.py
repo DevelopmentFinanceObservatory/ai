@@ -108,9 +108,6 @@ RECIPE_OF = {member: recipe for recipe, member in MEMBER.items()}
 CAPS = RECIPE_CAPS
 DEFAULT_RECIPE = "trend"
 LATEST = {"anchor": "latest", "offset": 0}
-# The window `compile_intent` gives a ranked bar with a compare over several periods when
-# the caller states none: the bars at the latest period.
-_RANKED_BAR_WINDOW = {"start": LATEST, "end": LATEST}
 # The input schema of the `chart` tool and of a `chart` step.
 CHART_SCHEMA = plain_schema(ChartArgs)
 
@@ -345,9 +342,12 @@ def compile_intent(
     compare: str | None,
     show: Sequence[str] | None,
     window: Mapping[str, Any] | None = None,
+    period: Any = None,
     title: str | None = None,
 ) -> dict[str, Any]:
-    """One `write_component` intent for `recipe` over a bound frame."""
+    """One `write_component` intent for `recipe` over a bound frame. A ranked bar with
+    a compare over several periods and no `window` draws at `period`, the period its
+    values were compared at (`_comparison`), else at the latest period."""
     intent: dict[str, Any] = {
         "type": MEMBER[recipe],
         "frame_ref": dict(view.frame),
@@ -358,7 +358,8 @@ def compile_intent(
         # themselves, kept in time order over the whole window.
         intent["order"] = {"by": "value", "direction": "descending"}
         if window is None and view.multi_period:
-            window = dict(_RANKED_BAR_WINDOW)
+            at = LATEST if period is None else period
+            window = {"start": at, "end": at}
     if recipe == "headline":
         basis = [
             (window or {}).get("start") or {"anchor": "latest", "offset": -1},
@@ -602,19 +603,22 @@ async def _create(
     window = arguments.get("window")
     show: list[str] | None = None
     note = ""
+    rank: dict[str, Any] | None = None
     if compare:
         sent = arguments.get("show")
         if sent is None and carried_show is not None:
             dim = view.dimensions[compare]
             if all(value in dim.values for value in carried_show):
                 sent = list(carried_show)
-        show, note = await _members(view, compare, recipe=recipe, show=sent, window=window, run=run)
+        rank = await _comparison(view, compare, recipe=recipe, show=sent, window=window, run=run)
+        show, note = await _members(view, compare, recipe=recipe, show=sent, rank=rank, run=run)
     intent = compile_intent(
         view,
         recipe=recipe,
         compare=compare,
         show=show,
         window=window,
+        period=(rank or {}).get("window_end"),
         title=arguments.get("title"),
     )
     written = await run.call(_WRITE, {"intent": intent})
@@ -629,10 +633,11 @@ async def _members(
     *,
     recipe: str,
     show: Any,
-    window: Mapping[str, Any] | None,
+    rank: Mapping[str, Any] | None,
     run: _Run,
 ) -> tuple[list[str], str]:
-    """The values of `compare` to draw, and a note on how they were chosen."""
+    """The values of `compare` to draw, and a note on how they were chosen: with no
+    `show`, every value, or past the cap the largest by `rank` (`_comparison`)."""
     dim = view.dimensions[compare]
     cap = _cap(view, recipe=recipe)
     if isinstance(show, list):
@@ -664,11 +669,56 @@ async def _members(
             "show lists the values of compare to draw, such as the members a ranked result lists.",
             {"argument": "show"},
         )
-    if dim.total_count <= cap and not dim.truncated:
+    if rank is None:
         return dim.values, ""
-    return await _largest(view, compare, cap=cap, window=window, run=run), (
-        f"Drew the {cap} largest of {dim.total_count} {compare} at the window's end."
+    return await _largest(view, compare, cap=cap, rank=rank, run=run), (
+        f"Drew the {cap} largest of {dim.total_count} {compare} at {_period_text(rank)}."
     )
+
+
+async def _comparison(
+    view: FrameView,
+    compare: str,
+    *,
+    recipe: str,
+    show: Any,
+    window: Mapping[str, Any] | None,
+    run: _Run,
+) -> dict[str, Any] | None:
+    """The arguments, frame and `limit` aside, of the `rank` that compares the values of
+    `compare` at one period, resolved once so the rank, the bars drawn and the chart's
+    note name the same period. `None` when the chart needs none: it draws every value
+    of `compare`, and is no ranked bar left to place at a period.
+
+    A window's `end`, an explicit latest included, is that period. With none, the period
+    is the end of the rank the facts state (`largest_rank`), the last complete year, or
+    else the latest period.
+    """
+    dim = view.dimensions[compare]
+    over_cap = show is None and (dim.total_count > _cap(view, recipe=recipe) or dim.truncated)
+    placed = recipe == "ranked_bar" and window is None and view.multi_period
+    if not (over_cap or placed):
+        return None
+    facts = await run.facts_of(view.frame) if run.facts_of is not None else None
+    end = (window or {}).get("end")
+    rank = largest_rank(facts, compare, end=end, single_span=view.single_span)
+    at = rank.get("window_end")
+    if end is None and at is not None and rank.get("window_start") != at:
+        # A stated rank over several years; the bars are drawn at one of them.
+        rank = largest_rank(facts, compare, end=at, single_span=view.single_span)
+    return rank
+
+
+def _period_text(rank: Mapping[str, Any]) -> str:
+    """The period `rank` compares at, in a note's words."""
+    end = rank.get("window_end")
+    if end is None:
+        return "the frame's span"
+    if end == LATEST:
+        return "the latest period"
+    if isinstance(end, Mapping):
+        return f"{end.get('offset')} from the latest period"
+    return str(end)
 
 
 def _within_cap(values: list[str], *, compare: str, recipe: str, cap: int) -> list[str]:
@@ -699,16 +749,10 @@ def _cap(view: FrameView, *, recipe: str) -> int:
 
 
 async def _largest(
-    view: FrameView, compare: str, *, cap: int, window: Mapping[str, Any] | None, run: _Run
+    view: FrameView, compare: str, *, cap: int, rank: Mapping[str, Any], run: _Run
 ) -> list[str]:
-    """The `cap` largest values of `compare` at the window's end, through the one `rank`
-    `largest_rank` states."""
-    end = (window or {}).get("end")
-    if end == LATEST:
-        end = None
-    facts = await run.facts_of(view.frame) if run.facts_of is not None else None
-    arguments = largest_rank(facts, compare, end=end, single_span=view.single_span)
-    ranked = await run.call("rank", {"frame_ref": dict(view.frame), **arguments, "limit": cap})
+    """The `cap` largest values of `compare` by `rank` (`_comparison`)."""
+    ranked = await run.call("rank", {"frame_ref": dict(view.frame), **rank, "limit": cap})
     if ranked.child is not None and ranked.child.retry_mode != RetryMode.CORRECT_AND_RETRY:
         raise _ChildRefusedError(ranked)
     if not ranked.ok or ranked.frame_ref is None:
@@ -784,14 +828,11 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
             sent = arguments.get("show")
             if sent is None and compare == stored_compare:
                 sent = stored_show
-            show, _ = await _members(
-                view,
-                compare,
-                recipe=recipe,
-                show=sent,
-                window=arguments.get("window", stored.get("window")),
-                run=run,
+            window = arguments.get("window", stored.get("window"))
+            rank = await _comparison(
+                view, compare, recipe=recipe, show=sent, window=window, run=run
             )
+            show, _ = await _members(view, compare, recipe=recipe, show=sent, rank=rank, run=run)
         select = select_of(view, recipe=recipe, compare=compare, show=show)
         if changed := select_patch(stored.get("select") or {}, select):
             patch["select"] = changed
@@ -845,14 +886,20 @@ def _stored_intent(read: OpResult) -> dict[str, Any] | None:
 def _stated_window(
     stored: Mapping[str, Any], *, recipe: str, compare: str | None
 ) -> dict[str, Any] | None:
-    """The stored chart's window when its caller stated it, `None` when `compile_intent`
-    added it for `recipe`: a new chart derives its own.
+    """The stored chart's window when its caller stated it, `None` when it belongs to
+    `recipe`: a new chart derives its own.
 
-    A stated window equal to the one `compile_intent` adds reads as added, since the
-    stored intent cannot tell them apart; a ranked bar draws the same bars under either.
+    `compile_intent` gives a ranked bar with a compare one period to draw at, and the
+    stored intent cannot tell that window from a caller's of one period, so a ranked
+    bar's one-period window is read as the bar's own.
     """
     window = stored.get("window")
-    if recipe == "ranked_bar" and compare and window == _RANKED_BAR_WINDOW:
+    if (
+        recipe == "ranked_bar"
+        and compare
+        and isinstance(window, Mapping)
+        and window.get("start") == window.get("end")
+    ):
         return None
     return window
 

@@ -18,7 +18,8 @@ each with its path: ids, ops, references and frames, and each step's `args` agai
 op's schema in the catalogue (`harness.public_mcp.catalogue.Catalogue.op_schema`). A plan
 never fetches: `get_data` is no op, and a frame passed without its `content_version` is
 refused, since a bare `spec_` id would fetch inside the plan and a bare `ops_` id names
-no frame on its own. A content version is a hash only a result returns, so a pair that
+no frame on its own. A list of more than `MAX_STEPS` steps is refused before any step is
+read. A content version is a hash only a result returns, so a pair that
 carries one names a frame `get_data` or an op already produced.
 
 Validation makes no shape decision: whether an op runs on a frame is the engine's call,
@@ -30,14 +31,20 @@ under the call's deadline (`common.call_limit.current_call_deadline`), which eac
 reads to bound its own work. Each step ends in one `StepState`: `ok`, `refused`,
 `skipped` when a step it reads did not end `ok`, or `not_run` when the deadline passed
 before it started or while it ran. Independent steps keep running when one refuses,
-and the steps that finished return whatever the deadline cut. Nothing is retried.
+and the steps that finished return whatever the deadline cut. Nothing is retried. The
+call owns every step: a call cancelled while steps wait or run cancels them all, so no
+step starts after the call has ended.
 
 `render_plan` writes the answer: one line per step, the whole digest of each returned
 step that ran, followed by the `Next:` line of the frame it returned when the plan runs
-with a `StepLine` (one line, and one Jev exchange, per returned frame), and, when a
-step did not end `ok`, the envelope of the steps that did not as the last line, each
-with its refusal's code, retry mode and `fix`, which names the op (`fix.op`) and lists
-its arguments (`fix.accepted`). `_meta["dfo/steps"]` lists every step as `{id, op,
+with a `StepLine` (one line, and one Jev exchange, per returned frame, the facts reads
+behind them shared and bounded by `plan_reads`), and, when a step did not end `ok`, the
+envelope of the steps that did not as the last line, each with its refusal's code, retry
+mode and `fix`, which names the op (`fix.op`) and lists its arguments (`fix.accepted`).
+A step that ran and is not returned names its warning codes and the caveats its digest
+lists on its line. A plan no step of which ended `ok` refuses with the retry mode,
+message and `fix` of its first refused step, or with its own when the deadline cut
+every step. `_meta["dfo/steps"]` lists every step as `{id, op,
 state, code, expansion}` for hosts and the eval, `expansion` naming the analysis verbs
 the step ran.
 
@@ -57,6 +64,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Literal, override
 
+from analysis_mcp.digest import result_warnings
 from common.call_limit import (
     EXTERNAL_CALL_LIMIT_S,
     EXTERNAL_CALL_MARGIN_S,
@@ -121,6 +129,8 @@ _PROBLEM_CHARS = 300
 _LEAD_CHARS = 200
 # How many failing ops' schemas a `steps_invalid` refusal shows.
 _SCHEMAS_SHOWN = 2
+# How many of a step's caveats its line shows, each capped as its digest caps it.
+_CAVEATS_SHOWN = 3
 
 type StepState = Literal["ok", "refused", "skipped", "not_run"]
 _STATES: tuple[StepState, ...] = ("ok", "refused", "skipped", "not_run")
@@ -154,6 +164,41 @@ def step_facts(frame: Mapping[str, str]) -> HeldFacts | None:
     if held is None or pair not in held:
         return None
     return HeldFacts(held[pair])
+
+
+@dataclass
+class _LineReads:
+    """The move-facts reads the `Next:` lines of one plan's returned frames share: one
+    per frame, at most `CONCURRENCY` at once, as the plan's admission allows."""
+
+    gate: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(CONCURRENCY))
+    reads: dict[tuple[str, str], asyncio.Task[MoveFacts | None]] = field(default_factory=dict)
+
+
+# The reads of the plan whose `Next:` lines are being rendered (`next_lines`).
+_LINE_READS: ContextVar[_LineReads | None] = ContextVar("run_steps_line_reads", default=None)
+
+
+def plan_reads(facts_of: FactsOf) -> FactsOf:
+    """`facts_of`, read once per frame and at most `CONCURRENCY` at once while
+    `next_lines` renders one plan's lines, and as it is otherwise. A line that stops
+    waiting leaves the read to the others that wait on it."""
+
+    async def read(frame: Mapping[str, str]) -> MoveFacts | None:
+        shared = _LINE_READS.get()
+        if shared is None:
+            return await facts_of(frame)
+        pair = (frame.get("spec_id", ""), frame.get("content_version", ""))
+        if pair not in shared.reads:
+
+            async def bounded() -> MoveFacts | None:
+                async with shared.gate:
+                    return await facts_of(frame)
+
+            shared.reads[pair] = asyncio.ensure_future(bounded())
+        return await asyncio.shield(shared.reads[pair])
+
+    return read
 
 
 type CatalogueSource = Callable[[], Awaitable[Catalogue]]
@@ -219,14 +264,18 @@ def validate_plan(
         if key not in _PLAN_KEYS
     ]
     sent_steps = arguments.get("steps")
+    if isinstance(sent_steps, list) and len(sent_steps) > MAX_STEPS:
+        # Refused whole before any step is read, so the refusal stays one line long.
+        problems.append(
+            {"path": "steps", "problem": f"{len(sent_steps)} steps; at most {MAX_STEPS}"}
+        )
+        return Plan(), problems
     steps: list[dict[str, Any]] = (
         [s for s in sent_steps if isinstance(s, dict)] if isinstance(sent_steps, list) else []
     )
     if not steps or len(steps) != len(sent_steps or ()):
         problems.append({"path": "steps", "problem": "steps is a list of {id, op, args}"})
         return Plan(), problems
-    if len(steps) > MAX_STEPS:
-        problems.append({"path": "steps", "problem": f"{len(steps)} steps; at most {MAX_STEPS}"})
     plan = Plan()
     all_ids = {step_id for step in steps if isinstance(step_id := step.get("id"), str)}
     seen: set[str] = set()
@@ -292,10 +341,13 @@ def _checked_step(
     if "frame_ref" in sent and "frame_ref" not in args:
         args = {"frame_ref": sent["frame_ref"], **args}
     step["args"] = args
-    later = all_ids - earlier - {step_id}
+    later = all_ids - earlier - ({step_id} if isinstance(step_id, str) else set())
     checked = dict(args)
     for key in FRAME_ARGUMENTS:
-        if key not in args or (key in _VALUES_OR_FRAME and isinstance(args[key], list)):
+        if key not in args or (
+            # A list of values, or none, as the `chart` tool takes them.
+            key in _VALUES_OR_FRAME and (args[key] is None or isinstance(args[key], list))
+        ):
             continue
         # The schema reads a placeholder pair, so a frame argument's problem is told once.
         checked[key] = dict(_PLACEHOLDER)
@@ -477,7 +529,8 @@ async def run_plan(
 ) -> list[StepResult]:
     """Run `plan`'s steps, each once every step it reads has ended, at most
     `concurrency` at once, until `deadline`. A step still waiting at the deadline, or
-    still running then, ends `not_run`. The move facts a step's result states over its
+    still running then, ends `not_run`. A cancelled run cancels every step and waits
+    for them before the cancellation goes on. The move facts a step's result states over its
     frame, `None` when it states none, are held for the later steps' ops
     (`step_facts`)."""
     results = {s["id"]: StepResult(id=s["id"], op=s["op"]) for s in plan.steps}
@@ -531,13 +584,17 @@ async def run_plan(
         pending = {asyncio.create_task(run_step(i)) for i in range(len(plan.steps))}
     finally:
         _STEP_FACTS.reset(token)
-    while pending and (remaining := deadline.remaining()) > 0:
-        _, pending = await asyncio.wait(
-            pending, timeout=remaining, return_when=asyncio.FIRST_COMPLETED
-        )
-    for task in pending:
-        task.cancel()
-    await asyncio.gather(*pending, return_exceptions=True)
+    try:
+        while pending and (remaining := deadline.remaining()) > 0:
+            _, pending = await asyncio.wait(
+                pending, timeout=remaining, return_when=asyncio.FIRST_COMPLETED
+            )
+    finally:
+        # The request owns every step: at the deadline, or when the request itself is
+        # cancelled, no step outlives it, so none starts after its admission ends.
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
     cut = [r for r in results.values() if r.state == "not_run"]
     for result in cut:
         if not result.reason:
@@ -593,14 +650,18 @@ def render_plan(
     """The answer to a plan that ran: a line per step, the whole digest of each
     returned step that ran, each followed by its `Next:` line in `next_of`, by step id,
     and, when a step did not end `ok`, the envelope naming each such step as the last
-    line. A step's refusal is its op's own (`_public_refusal`)."""
+    line, with the plan's retry guidance when no step ended `ok` (`_plan_guidance`). A
+    step's refusal is its op's own (`_public_refusal`)."""
     next_of = next_of or {}
     refusals = {result.id: _public_refusal(result, catalogue) for result in results}
     counts = {state: sum(r.state == state for r in results) for state in _STATES}
     head = "run_steps: " + ", ".join(f"{n} {state}" for state, n in counts.items() if n) + "."
     lines = [
         head,
-        *(_step_line(index, result, refusals[result.id]) for index, result in enumerate(results)),
+        *(
+            _step_line(index, result, refusals[result.id], returned=result.id in plan.returns)
+            for index, result in enumerate(results)
+        ),
     ]
     blocks = ["\n".join(lines)]
     blocks.extend(
@@ -673,12 +734,22 @@ async def next_lines(
     plan: Plan, results: Sequence[StepResult], *, line: StepLine, goal: object
 ) -> dict[str, str]:
     """The `Next:` line of each returned step's frame, by step id, all rendered at
-    once, so Jev runs once per returned frame and the lines wait for it together."""
-    async with asyncio.TaskGroup() as group:
-        tasks = {
-            step: group.create_task(line(outcome.meta, goal, outcome.text))
-            for step, outcome in _returned(plan, results)
-        }
+    once, so Jev runs once per returned frame and the lines wait for it together. The
+    facts reads the lines make through `plan_reads` are shared and bounded for the
+    plan, and none outlives this call."""
+    shared = _LineReads()
+    token = _LINE_READS.set(shared)
+    try:
+        async with asyncio.TaskGroup() as group:
+            tasks = {
+                step: group.create_task(line(outcome.meta, goal, outcome.text))
+                for step, outcome in _returned(plan, results)
+            }
+    finally:
+        _LINE_READS.reset(token)
+        for read in shared.reads.values():
+            read.cancel()
+        await asyncio.gather(*shared.reads.values(), return_exceptions=True)
     return {step: rendered for step, task in tasks.items() if (rendered := task.result())}
 
 
@@ -696,10 +767,19 @@ def _public_refusal(result: StepResult, catalogue: Catalogue) -> dict[str, Any] 
     return stamped(converted.refusal or {}, kind="op", name=result.op, accepted=accepted)
 
 
-def _step_line(index: int, result: StepResult, refusal: Mapping[str, Any] | None) -> str:
+def _step_line(
+    index: int, result: StepResult, refusal: Mapping[str, Any] | None, *, returned: bool
+) -> str:
+    """One step's line: how it ended, and for a step that ran its lead (`_lead`), with
+    the caveats its digest lists when the answer does not carry that digest."""
     outcome = result.result
     if result.state == "ok" and outcome is not None:
-        return f"- {result.id} {result.op} ok: {_lead(outcome)}"
+        line = f"- {result.id} {result.op} ok: {_lead(outcome)}"
+        if not returned and (caveats := result_warnings(outcome.text)):
+            shown = " | ".join(caveats[:_CAVEATS_SHOWN])
+            more = len(caveats) - _CAVEATS_SHOWN
+            line += f" · caveats: {shown}" + (f" (+{more} more)" if more > 0 else "")
+        return line
     if result.state == "refused" and outcome is not None:
         message = str((refusal or {}).get("message") or "")[:_PROBLEM_CHARS]
         return f"- {result.id} {result.op} refused ({outcome.code}) at steps[{index}]: {message}"

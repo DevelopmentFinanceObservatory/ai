@@ -19,7 +19,13 @@ from typing import Any
 
 import pytest
 from analysis_mcp import digest
-from analysis_mcp.digest import DIGEST_MAX_CHARS, digest_cells, render_summary_digest
+from analysis_mcp.digest import (
+    DIGEST_MAX_CHARS,
+    digest_cells,
+    render_summary_digest,
+    result_warnings,
+)
+from common.echoed_text import truncate_value
 from digest_corpus import (
     CASES,
     CEILING,
@@ -169,6 +175,29 @@ def test_a_digest_of_many_cut_labels_never_passes_the_ceiling(
         final = render_summary_digest(summary, labels=LONGEST_LABELS, decided=True)
 
     assert len(final) < len(labelled)
+
+
+def _stated_warnings(case) -> tuple[str, ...]:
+    result = case.kwargs.get("result") or getattr(case.kwargs.get("summary"), "result", None)
+    return tuple(getattr(result, "warnings", ()) or ())
+
+
+_WARNED = [case for case in _ALL_CASES if _stated_warnings(case)]
+
+
+@pytest.mark.parametrize("case", _WARNED, ids=[case.id for case in _WARNED])
+def test_result_warnings_reads_back_each_caveat_a_digest_lists(case) -> None:
+    """A run_steps step line carries the caveats its digest lists, read back by
+    `result_warnings` from the block `result_warnings_block` writes."""
+    digest = case.render(**case.kwargs)
+
+    assert result_warnings(digest) == tuple(map(truncate_value, _stated_warnings(case)))
+
+
+def test_result_warnings_of_a_digest_listing_none_is_empty() -> None:
+    [case] = [case for case in _ALL_CASES if not _stated_warnings(case)][:1]
+
+    assert result_warnings(case.render(**case.kwargs)) == ()
 
 
 # Gate 3: the two named regressions ------------------------------------------------

@@ -8,10 +8,11 @@ the children's tools mount at their deployed size.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import json
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from typing import Any, override
 
 import httpx2
@@ -50,8 +51,10 @@ from harness.public_parent import (
 from harness.server import create_app
 from harness.settings import Settings
 from presentation_mcp import server as presentation_server
+from presentation_mcp.platform_contract import Caller, WriteReply
 from presentation_mcp.server import mcp as presentation_mcp
 
+from .resolved_revision import resolved_revision
 from .test_combined_mcp import (
     _RECORDED_RELEASE,
     TOKEN,
@@ -207,33 +210,45 @@ _CATALOGUE = {
 }
 
 
-async def test_a_search_and_a_get_data_run_through_mcp(
+@dataclasses.dataclass
+class _Minted:
+    """A frame `get_data` mints through `/mcp`, and the dfo-apis paths the calls read."""
+
+    spec_id: str
+    snapshot: str
+    requested: list[str]
+
+
+@contextlib.asynccontextmanager
+async def _minting_app(
     monkeypatch: pytest.MonkeyPatch,
     running_lifespan: Callable[..., Any],
-    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
     pg_database_url: str,
-) -> None:
-    """`search`'s catalogue answer points at `describe`. `get_data`'s line offers `top_n` from the facts the frame's own file states in
-    dfo-apis' snapshot, read through its mint record, the facts `top_n` itself reads."""
+) -> AsyncIterator[tuple[Any, _Minted]]:
+    """The harness app with dfo-apis answering search with `_CATALOGUE` and holding one
+    minted frame, whose file's facts the snapshot states, under a running lifespan."""
     manifest, frame = _minted_with_a_scalar_rank_by()
     identity = manifest["definition"]["identity"]
     spec_id = manifest["definition"]["spec_id"]
     ref = FrameRef.model_construct(spec_id=spec_id, content_version=manifest["content_version"])
-    snapshot = f"/api/datasets/{spec_id}/{manifest['content_version']}"
+    minted = _Minted(
+        spec_id=spec_id,
+        snapshot=f"/api/datasets/{spec_id}/{manifest['content_version']}",
+        requested=[],
+    )
     digest = "sha256:" + "d" * 64
-    requested: list[str] = []
 
     async def materialise(**_: Any) -> MaterialisationOutcome:
         outcome = _read_outcome(frame_from_parquet_bytes(frame), ref=ref, attempts=1)
         return dataclasses.replace(outcome, frame_ref=ref)
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        requested.append(request.url.path)
+        minted.requested.append(request.url.path)
         if request.url.path == "/api/search/resolve":
             return httpx2.Response(200, json=_CATALOGUE)
         if request.url.path == "/api/datasets":
             return httpx2.Response(200, json=manifest)
-        if request.url.path == snapshot:
+        if request.url.path == minted.snapshot:
             entry = {"artifact_digest": digest, "move_facts": manifest["move_facts"]}
             return httpx2.Response(200, json={"artifacts": [entry]})
         return httpx2.Response(404, json={})
@@ -258,29 +273,117 @@ async def test_a_search_and_a_get_data_run_through_mcp(
             UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(handler))
         )
         try:
-            async with Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client:
-                searched = await client.call_tool(
-                    "search", {"parts": [{"variable": "what data do you have"}]}
-                )
-                fetched = await client.call_tool("get_data", {"spec_id": spec_id})
+            yield app, minted
         finally:
             client_holder.set_client(None)
 
-    assert requested[:2] == ["/api/search/resolve", "/api/datasets"]
-    assert snapshot in requested
+
+async def test_a_search_and_a_get_data_run_through_mcp(
+    monkeypatch: pytest.MonkeyPatch,
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    pg_database_url: str,
+) -> None:
+    """`search`'s catalogue answer points at `describe`. `get_data`'s line offers `top_n` from the facts the frame's own file states in
+    dfo-apis' snapshot, read through its mint record, the facts `top_n` itself reads."""
+    async with (
+        _minting_app(monkeypatch, running_lifespan, pg_database_url) as (app, minted),
+        Client(mounted_mcp_transport(app, COMBINED, token=TOKEN)) as client,
+    ):
+        searched = await client.call_tool(
+            "search", {"parts": [{"variable": "what data do you have"}]}
+        )
+        fetched = await client.call_tool("get_data", {"spec_id": minted.spec_id})
+
+    assert minted.requested[:2] == ["/api/search/resolve", "/api/datasets"]
+    assert minted.snapshot in minted.requested
     assert searched.content[0].text.startswith(
         "Search read this question as asking what data DFO holds"
     )
     # `/mcp` lists no `sources` tool: its digest points at `describe`.
     assert searched.content[0].text.endswith(f"It named Kenya. {PUBLIC_SOURCES_POINTER}")
     assert fetched.is_error is False
-    assert spec_id in fetched.content[0].text
+    assert minted.spec_id in fetched.content[0].text
     # Each answer is the digest, with no structured content.
     assert (searched.structured_content, fetched.structured_content) == (None, None)
     # The line offers the frame's moves as `run_steps` operations, and the moves are not
     # passed on.
     assert fetched.content[0].text.rpartition("\n\n")[2] == "Next: top_n, share_of, filter, chart"
     assert MOVES_META_KEY not in (fetched.meta or {})
+
+
+_FRAME_IN_TEXT = re.compile(r"spec_id=(spec_[0-9a-f]{32}), content_version=(cv_[0-9a-f]{32})")
+_COMPONENT_IN_TEXT = re.compile(r"component_id=(cmp_[A-Za-z0-9_-]+)")
+
+
+class _HoldingPlatform(_StubPlatform):
+    """`_StubPlatform` that also describes any frame as one series over 2015-2022 and
+    holds the chart it creates, so `describe` reads it back."""
+
+    intent: dict[str, Any] | None = None
+
+    @override
+    async def create_component(
+        self, *, intent: dict[str, Any], caller: Caller, rebuild_lost_frames: bool = False
+    ) -> WriteReply:
+        self.intent = intent
+        return await super().create_component(intent=intent, caller=caller)
+
+    async def get_frame_view(self, *, frame_ref: Mapping[str, Any], **_: Any) -> dict[str, Any]:
+        return {
+            **frame_ref,
+            "dimensions": [{"name": "stat_var", "values": ["dcid:X"], "total_count": 1}],
+            "coverage": ["2015", "2022"],
+            "series_count": 1,
+        }
+
+    @override
+    async def get_component(self, *, component_id: str, revision: int | None) -> Any:
+        payload = resolved_revision("line_chart", component_id=component_id, revision=1)
+        return {
+            "component_id": component_id,
+            "revision": 1,
+            "stored_intent": self.intent or {},
+            "fact_summary": {},
+            "resolved_payload": payload,
+        }
+
+
+async def test_a_text_only_client_reads_a_charts_table_from_text_alone(
+    monkeypatch: pytest.MonkeyPatch,
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    pg_database_url: str,
+) -> None:
+    """A 2025-11-25 client that reads no structured content searches, fetches, charts
+    the frame and reads the chart's table: the chart's answer names its component_id
+    and `describe`, and `describe` on that id returns the table, all in text."""
+    monkeypatch.setattr(presentation_server, "PlatformAssembler", _HoldingPlatform)
+    async with (
+        _minting_app(monkeypatch, running_lifespan, pg_database_url) as (app, minted),
+        Client(mounted_mcp_transport(app, COMBINED, token=TOKEN), mode="legacy") as client,
+    ):
+        assert client.protocol_version == "2025-11-25"
+        await client.call_tool("search", {"parts": [{"variable": "what data do you have"}]})
+        fetched = await client.call_tool("get_data", {"spec_id": minted.spec_id})
+        [frame] = _FRAME_IN_TEXT.findall(_texts(fetched))[-1:]
+        charted = await client.call_tool(
+            "chart",
+            {"frame_ref": {"spec_id": frame[0], "content_version": frame[1]}},
+            raise_on_error=False,
+        )
+        [component] = _COMPONENT_IN_TEXT.findall(_texts(charted))[:1]
+        described = await client.call_tool("describe", {"ref": component})
+
+    assert charted.is_error is False, _texts(charted)
+    assert "describe" in _texts(charted)
+    table = _texts(described)
+    assert described.is_error is False, table
+    assert re.search(r"^\|.*\|$", table, re.MULTILINE), table
+
+
+def _texts(result: Any) -> str:
+    return "\n".join(block.text for block in result.content if hasattr(block, "text"))
 
 
 async def _carried(carried: FrameMoves) -> Sequence[Move]:

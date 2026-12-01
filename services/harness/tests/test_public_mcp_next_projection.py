@@ -721,6 +721,45 @@ async def test_a_returned_frames_line_reads_the_facts_a_later_call_reads(
     assert labels == ["change_over", "total_by", "compare", "rank", "share_of", "filter", "chart"]
 
 
+async def test_a_plans_lines_read_each_frames_facts_once_two_at_a_time(
+    catalogue: Catalogue,
+) -> None:
+    """Twelve returned steps over three frames read three frames' facts, at most two
+    at once, the in-flight slots the plan was admitted with."""
+    facts = _facts({PROVIDER: 30, RECIPIENT: 1}, [])
+    noted = _NoteSchema.of(catalogue)
+    read: list[str] = []
+    running = [0, 0]
+
+    async def source() -> Catalogue:
+        return noted
+
+    async def stated(frame: Mapping[str, str]) -> MoveFacts | None:
+        read.append(frame["spec_id"])
+        running[0] += 1
+        running[1] = max(running)
+        for _ in range(5):
+            await asyncio.sleep(0)
+        running[0] -= 1
+        return facts
+
+    steps = [
+        {"id": f"s{index}", "op": "filter", "args": {"frame_ref": PAIR, "note": "abc"[index % 3]}}
+        for index in range(12)
+    ]
+    result = await run_steps(
+        {"steps": steps, "return": [step["id"] for step in steps]},
+        catalogue=noted,
+        handlers={"filter": _filter_handler(facts)},
+        executor=_Framed(),
+        line=step_line(source, facts_of=stated),
+    )
+
+    assert result.is_error is False
+    assert sorted(read) == sorted(_frame_of(note)["spec_id"] for note in "abc")
+    assert running[1] <= 2
+
+
 def _line_head(frame: Mapping[str, str]) -> str:
     step = {
         "op": "top_n",

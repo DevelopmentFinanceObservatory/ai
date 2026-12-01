@@ -59,7 +59,14 @@ from harness.next_line import Offer, Projecting, offered_line
 from harness.public_mcp.catalogue import CHART, Catalogue, TopN
 from harness.public_mcp.macros import expand
 from harness.public_mcp.stated import PickedCall, StatedEntry, columns_of, menu
-from harness.public_mcp.steps import RUN_STEPS, CatalogueSource, FactsOf, StepLine, validate_plan
+from harness.public_mcp.steps import (
+    RUN_STEPS,
+    CatalogueSource,
+    FactsOf,
+    StepLine,
+    plan_reads,
+    validate_plan,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -165,11 +172,12 @@ async def _facts_within(facts_of: FactsOf, frame: Mapping[str, str]) -> MoveFact
 
 def step_line(catalogue: CatalogueSource, *, facts_of: FactsOf) -> StepLine:
     """The `Next:` line `run_steps` ends a returned frame's digest with:
-    `fetched_offer` over the facts `facts_of` reads for the frame. `run_steps` renders
+    `fetched_offer` over the facts `facts_of` reads for the frame, once per frame and
+    at most two at a time for the plan (`harness.public_mcp.steps.plan_reads`). `run_steps` renders
     its lines once the plan has ended, outside the plan's step facts, so
     `harness.public_mcp.macros.stated_facts` reads the frame's facts from dfo-apis, the
     facts a macro over the frame in a later call reads."""
-    offer = fetched_offer(catalogue, facts_of=facts_of)
+    offer = fetched_offer(catalogue, facts_of=plan_reads(facts_of))
 
     async def line(meta: Mapping[str, Any] | None, goal: object, body: str) -> str | None:
         return await offered_line(meta, offer=offer, goal=goal, body=body, tool=RUN_STEPS)

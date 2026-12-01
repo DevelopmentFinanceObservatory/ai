@@ -157,6 +157,39 @@ _named_cells: ContextVar[list[Cell] | None] = ContextVar("named_cells", default=
 _TRUNCATED = "...(truncated)"
 
 
+# The heading of the section listing the caveats a verb's result states
+# (`result_warnings_block`), which `result_warnings` reads back.
+RESULT_WARNINGS_HEADING = "warnings:"
+_RESULT_WARNING_BULLET = "  - "
+
+
+def result_warnings_block(warnings: Sequence[str]) -> str:
+    """The section of a digest listing `warnings`, the caveats a verb's result states,
+    such as a facet `compare` chose on its own, each on one line, capped
+    (`truncate_value`)."""
+    return "\n".join(
+        [
+            RESULT_WARNINGS_HEADING,
+            *(f"{_RESULT_WARNING_BULLET}{truncate_value(warning)}" for warning in warnings),
+        ]
+    )
+
+
+def result_warnings(digest: str) -> tuple[str, ...]:
+    """The caveats `digest` lists in its `result_warnings_block`, as that block writes
+    them, or none. A run_steps step the plan does not return carries them on its line,
+    since its digest is not shown."""
+    for section in digest.split("\n\n"):
+        heading, *lines = section.split("\n")
+        if heading == RESULT_WARNINGS_HEADING:
+            return tuple(
+                line.removeprefix(_RESULT_WARNING_BULLET)
+                for line in lines
+                if line.startswith(_RESULT_WARNING_BULLET)
+            )
+    return ()
+
+
 def _cell(column: str, value: str) -> str:
     """The text of the cell `value` of `column`: a breakdown cell's label with its
     value after it where one was read (`_cell_label`), else the value, capped
@@ -651,11 +684,7 @@ def render_aggregate_digest(
         sections.extend(_unshown_pools_lines(result.pooled_parties, subject="This sum"))
 
     if result.warnings:
-        sections.append(
-            "\n".join(
-                ["warnings:", *(f"  - {truncate_value(warning)}" for warning in result.warnings)]
-            )
-        )
+        sections.append(result_warnings_block(result.warnings))
 
     if result.period_label is None:
         per_item_note = "each group's own window is on its line"
@@ -778,11 +807,7 @@ def render_growth_digest(
 
     sections = [header, entities_block, unit_line]
     if result.warnings:
-        sections.append(
-            "\n".join(
-                ["warnings:", *(f"  - {truncate_value(warning)}" for warning in result.warnings)]
-            )
-        )
+        sections.append(result_warnings_block(result.warnings))
     sections.extend(_artifact_sections(exclusions=exclusions, time_line=_time_line(time)))
     derived_note = _derived_note(derived)
     if derived_note is not None:
@@ -988,11 +1013,7 @@ def render_compare_digest(
 
     sections = [header, label_line, comparisons_block, coverage_line, unit_line]
     if result.warnings:
-        sections.append(
-            "\n".join(
-                ["warnings:", *(f"  - {truncate_value(warning)}" for warning in result.warnings)]
-            )
-        )
+        sections.append(result_warnings_block(result.warnings))
     sections.extend(_artifact_sections(exclusions=exclusions, time_line=_time_line(time)))
     derived_note = _derived_note(derived)
     if derived_note is not None:
@@ -1088,11 +1109,7 @@ def render_sum_of_digest(
     sections = [header, label_line, _left_out_block(result)]
     sections += [sums_block, coverage_line, f"unit: {_unit_text(result.unit)}"]
     if result.warnings:
-        sections.append(
-            "\n".join(
-                ["warnings:", *(f"  - {truncate_value(warning)}" for warning in result.warnings)]
-            )
-        )
+        sections.append(result_warnings_block(result.warnings))
     sections.extend(_artifact_sections(exclusions=exclusions, time_line=_time_line(time)))
     derived_note = _derived_note(derived)
     if derived_note is not None:
@@ -1319,11 +1336,7 @@ def render_rank_digest(
 
     sections = [header, ranks_block, unit_line, coverage_line]
     if result.warnings:
-        sections.append(
-            "\n".join(
-                ["warnings:", *(f"  - {truncate_value(warning)}" for warning in result.warnings)]
-            )
-        )
+        sections.append(result_warnings_block(result.warnings))
     time_line = _rank_time_line(
         time, per_period=result.per_period, periods_in_window=result.periods_in_window
     )
@@ -1512,11 +1525,7 @@ def render_share_of_digest(
         coverage_line,
     ]
     if result.warnings:
-        sections.append(
-            "\n".join(
-                ["warnings:", *(f"  - {truncate_value(warning)}" for warning in result.warnings)]
-            )
-        )
+        sections.append(result_warnings_block(result.warnings))
     sections.extend(
         _artifact_sections(
             exclusions=[
@@ -1778,11 +1787,7 @@ def render_paired_digest(
     sections = [header, label_line, *_paired_left_out_lines(result, on=on)]
     sections += [cells_block, coverage_line, unit_line]
     if result.warnings:
-        sections.append(
-            "\n".join(
-                ["warnings:", *(f"  - {truncate_value(warning)}" for warning in result.warnings)]
-            )
-        )
+        sections.append(result_warnings_block(result.warnings))
     sections.extend(
         _artifact_sections(
             exclusions=[
@@ -1865,11 +1870,7 @@ def render_quotient_of_digest(
     sections += _quotient_left_out_lines(result)
     sections += [quotients_block, coverage_line]
     if result.warnings:
-        sections.append(
-            "\n".join(
-                ["warnings:", *(f"  - {truncate_value(warning)}" for warning in result.warnings)]
-            )
-        )
+        sections.append(result_warnings_block(result.warnings))
     sections.extend(
         _artifact_sections(
             exclusions=[
@@ -1941,11 +1942,7 @@ def render_join_digest(
 
     sections = [header, matches_block, unit_line]
     if result.warnings:
-        sections.append(
-            "\n".join(
-                ["warnings:", *(f"  - {truncate_value(warning)}" for warning in result.warnings)]
-            )
-        )
+        sections.append(result_warnings_block(result.warnings))
     sections.extend(_artifact_sections(exclusions=exclusions, time_line=_time_line(time)))
     derived_note = _derived_note(derived)
     if derived_note is not None:
@@ -2197,10 +2194,10 @@ def render_header_digest(summary: VerbSummary, *, heading: str | None = None) ->
     if all_warnings:
         shown = all_warnings[:LIST_CAP]
         total = len(all_warnings) if summary.warning_count is None else summary.warning_count
-        warnings = ["warnings:", *(f"  - {truncate_value(warning)}" for warning in shown)]
+        block = result_warnings_block(shown)
         if total > len(shown):
-            warnings.append(f"  ... {total} warnings in all")
-        sections.append("\n".join(warnings))
+            block += f"\n  ... {total} warnings in all"
+        sections.append(block)
     sections.extend(
         _artifact_sections(
             exclusions=summary.exclusions,

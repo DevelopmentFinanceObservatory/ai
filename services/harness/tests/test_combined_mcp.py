@@ -1074,7 +1074,15 @@ async def test_an_operation_outside_the_enum_names_the_values_it_takes(
 @REVISIONS
 @pytest.mark.parametrize(
     ("name", "fix"),
-    [("get_skill_file", {"tool": "get_skill", "argument": "path"})],
+    [
+        ("get_skill_file", {"tool": "get_skill", "argument": "path"}),
+        ("rank", {"tool": "run_steps", "op": "rank"}),
+        ("growth", {"tool": "run_steps", "op": "growth"}),
+        ("write_component", {"tool": "chart"}),
+        ("describe_frame", {"tool": "describe", "argument": "ref"}),
+        ("describe_component", {"tool": "describe", "argument": "ref"}),
+        ("sources", {"tool": "describe", "argument": "ref"}),
+    ],
 )
 async def test_a_merged_name_refuses_naming_the_listed_call(
     mode: str,
@@ -1500,7 +1508,7 @@ _OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str, str | None]] = {
     "rank": (
         {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "rank_by": ["financingProvider"]},
         "tool_not_found",
-        None,
+        "run_steps",
     ),
 }
 
@@ -1510,8 +1518,9 @@ async def test_mcps_own_tools_check_a_bare_spec_before_any_registration(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`chart`, `describe` and `run_steps` refuse a call their checks refuse in their
-    own name, and a name `/mcp` does not list refuses `tool_not_found`, each registering
-    nothing; dfo-apis would refuse this registration."""
+    own name, and a name `/mcp` no longer lists refuses `tool_not_found` naming the call
+    that does its work, each registering nothing; dfo-apis would refuse this
+    registration."""
     arguments, code, tool = _OWN_TOOL_BARE_CALLS[name]
     requests: list[httpx2.Request] = []
 
