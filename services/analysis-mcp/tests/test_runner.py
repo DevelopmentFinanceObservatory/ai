@@ -40,9 +40,11 @@ from common.materialisation import (
     rendering,
     set_store,
 )
+from common.move_facts import MoveFacts
 from common.next_moves import (
     MOVES_META_KEY,
     NEXT_LINE_PREFIX,
+    frame_moves,
     identity_operations,
     jev_settings,
     start_offered_line,
@@ -939,6 +941,26 @@ async def test_a_stated_call_that_fails_its_public_schema_is_named(
     assert result.is_error is False, result.content
     line = result.content[0].text.rpartition("\n\n")[2]
     assert line == "Next: aggregate, compare, growth, filter, write_component"
+
+
+async def test_the_moves_meta_carries_the_facts_the_summary_states(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """The result's moves carry the move facts the summary states, so a later op in the
+    same process reads them without asking dfo-apis."""
+    facts = _donor_compare_facts()
+    summary = recorded_summary("compare", members=2)
+    _install(
+        httpx2.Response(
+            200, json={**_recorded_ready(), "summary": {**summary, "move_facts": facts}}
+        )
+    )
+
+    result = await _paired_call()
+
+    carried = frame_moves(result.meta)
+    assert carried is not None
+    assert carried.facts == MoveFacts.model_validate(facts)
 
 
 async def test_the_statvars_a_summed_read_added_up_reach_the_result_and_the_digest(

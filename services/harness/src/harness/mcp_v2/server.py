@@ -25,6 +25,7 @@ from fastmcp import FastMCP
 from presentation_mcp.server import mcp as presentation_mcp
 
 from harness.mcp_v2.catalogue import VERBS, Catalogue
+from harness.mcp_v2.macros import macro_handlers, stated_facts
 from harness.mcp_v2.ops import ChildExecutor, OpHandler, verb_handler
 from harness.mcp_v2.steps import RUN_STEPS, RUN_STEPS_COST, RunStepsListing, RunStepsTool
 from harness.next_line import NextLine, listed_catalogue
@@ -62,8 +63,12 @@ V2_TOOLS: dict[str, ToolCost] = {
 # The children whose tools a step runs, in process.
 _CHILDREN = (data_mcp, analysis_mcp, presentation_mcp)
 
-# The op each `run_steps` step can name, with the handler that runs it.
-_HANDLERS: dict[str, OpHandler] = {verb: verb_handler(verb) for verb in VERBS}
+# The op each `run_steps` step can name, with the handler that runs it. A macro reads
+# each frame's move facts from dfo-apis' snapshot of it (`stated_facts`).
+_HANDLERS: dict[str, OpHandler] = {
+    **{verb: verb_handler(verb) for verb in VERBS},
+    **macro_handlers(facts_of=stated_facts),
+}
 
 # Each name no tool carries whose work a listed tool does: `get_skill` reads one
 # file of a skill when `path` is set.

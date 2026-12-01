@@ -30,7 +30,8 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from common.next_moves import MOVES_META_KEY
+from common.move_facts import MoveFacts
+from common.next_moves import MOVES_META_KEY, frame_moves
 from common.refusal import (
     REFUSAL_META_KEY,
     RetryMode,
@@ -42,6 +43,7 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ValidationError
 from fastmcp.tools.base import ToolResult
 from mcp.types import ContentBlock, TextContent
+from pydantic import ValidationError as SchemaValidationError
 
 from harness.public_parent import public_arguments, register_bare_specs
 
@@ -79,6 +81,17 @@ class OpResult:
     def code(self) -> str | None:
         """The refusal's code, `None` when the op ran."""
         return None if self.refusal is None else self.refusal.get("code")
+
+    @property
+    def facts(self) -> MoveFacts | None:
+        """The move facts dfo-apis states over `frame_ref`, as the child's result carries
+        them beside its moves (`common.next_moves.FrameMoves.facts`); `None` when it
+        carries none, or carries them in a shape outside the contract."""
+        try:
+            carried = frame_moves(self.meta)
+        except SchemaValidationError:
+            return None
+        return None if carried is None else carried.facts
 
     @property
     def text(self) -> str:
