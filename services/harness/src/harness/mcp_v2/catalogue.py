@@ -95,6 +95,28 @@ def _ends_in_abbreviation(prefix: str) -> bool:
     return word.endswith(ABBREVIATIONS) or bool(_INITIALISM.search(word))
 
 
+def trim_descriptions(schema: Any) -> Any:
+    """`schema` with each description cut to its first sentence and nothing else
+    changed, so it admits exactly the arguments `schema` admits."""
+    if isinstance(schema, list):
+        return [trim_descriptions(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out: dict[str, Any] = {}
+    for key, value in schema.items():
+        if key == "description" and isinstance(value, str):
+            out[key] = first_sentence(value)
+        elif key in _ARGUMENT_VALUES:
+            out[key] = value
+        else:
+            out[key] = trim_descriptions(value)
+    return out
+
+
+# The schema keywords whose values are argument values, which no trimming touches.
+_ARGUMENT_VALUES = frozenset({"const", "default", "enum", "examples"})
+
+
 def trim(schema: Any) -> Any:
     """`schema` with each description cut to its first sentence; types, enums,
     patterns, `required` and bounds stay. A "Closed vocabulary: [..]" sentence

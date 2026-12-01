@@ -34,6 +34,7 @@ from fastmcp import Client, FastMCP
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
 from harness.mcp_v2.catalogue import compact_json
+from harness.mcp_v2.server import FACETS_DESCRIPTION
 from harness.next_line import NextLine, catalogue_offer, listed_catalogue
 from harness.public_parent import (
     AdmissionCost,
@@ -125,6 +126,19 @@ async def test_mcp_lists_and_announces_what_it_did_before_v2(
         assert json.dumps(surface) == json.dumps(recorded)
 
 
+def _without_descriptions(node: Any) -> Any:
+    """`node` with every description left out, an argument value's included."""
+    if isinstance(node, list):
+        return [_without_descriptions(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    return {
+        key: _without_descriptions(value)
+        for key, value in node.items()
+        if not (key == "description" and isinstance(value, str))
+    }
+
+
 @REVISIONS
 async def test_v2_lists_its_tools_as_mcp_lists_them_and_serves_no_other(
     mode: str,
@@ -147,12 +161,20 @@ async def test_v2_lists_its_tools_as_mcp_lists_them_and_serves_no_other(
 
     listed = [tool["name"] for tool in v2["tools"]]
     assert sorted(listed) == sorted([*_V2_OWN, "export_data", "get_data", "get_skill", "search"])
-    # Every tool but the ones v2 serves itself is listed as `/mcp/` lists it.
+    # Every tool but the ones v2 serves itself is listed with `/mcp/`'s name, title,
+    # annotations and arguments, and shorter descriptions.
     combined_tools = {tool["name"]: tool for tool in combined["tools"]}
-    shared = [name for name in listed if name not in _V2_OWN]
-    assert [tool for tool in v2["tools"] if tool["name"] not in _V2_OWN] == [
-        combined_tools[name] for name in shared
+    shared = [tool for tool in v2["tools"] if tool["name"] not in _V2_OWN]
+    assert [_without_descriptions(tool) for tool in shared] == [
+        _without_descriptions(combined_tools[tool["name"]]) for tool in shared
     ]
+    for tool in shared:
+        on_mcp = combined_tools[tool["name"]]
+        assert len(tool["description"]) < len(on_mcp["description"]), tool["name"]
+        assert len(json.dumps(tool["inputSchema"])) < len(json.dumps(on_mcp["inputSchema"]))
+    get_data = next(tool for tool in shared if tool["name"] == "get_data")
+    facets = get_data["inputSchema"]["properties"]["scope"]["properties"]["facets"]
+    assert facets["description"] == FACETS_DESCRIPTION
     assert set(re.findall(r"`(\w+)`", v2["instructions"])) == set(listed)
     assert _envelope(hidden) == {
         "code": "tool_not_found",
@@ -177,11 +199,6 @@ async def test_v2_lists_its_tools_as_mcp_lists_them_and_serves_no_other(
 V2_SURFACE_TOKEN_BOUND = 4_200
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="the served surface counts 7,692: search and get_data are listed as /mcp/ "
-    "lists them, 3,252 and 1,857",
-)
 async def test_the_served_v2_surface_stays_within_its_token_bound(
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
