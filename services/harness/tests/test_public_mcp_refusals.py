@@ -56,6 +56,7 @@ from harness.public_mcp.catalogue import (
     CHART,
     DESCRIBE,
     DESCRIBE_SCHEMA,
+    MACROS,
     OPS,
     TOOL_ORDER,
     VERBS,
@@ -81,6 +82,7 @@ from harness.public_mcp.refusals import (
     RESERVED,
     UNMAPPED,
     ChildRefusal,
+    row_of,
 )
 from harness.public_mcp.steps import STEPS_META_KEY, run_steps, schema_problems
 from harness.public_parent import public_tool
@@ -282,7 +284,7 @@ _CONSTRUCTOR_NOT_CARRIED = {
     "frame_ref_incomplete": {"argument", "spec_id"},
     "internal_error": {"tool"},
     "op_spec_invalid": {"detail"},
-    "rendering_not_recorded": {"spec_id", "content_version", "tool"},
+    "rendering_not_recorded": {"tool"},
     "role_ambiguous": {"parameter"},
     "rolling_anchor_unresolved": {"detail"},
     "rolling_reanchor_unavailable": {"frame_refs", "tool"},
@@ -375,6 +377,46 @@ def test_a_row_carries_data_exactly_when_its_message_says_fix_lists_it() -> None
         "node_not_held",
         "coverage_insufficient",
     }
+
+
+# The child tools each macro runs (`harness.public_mcp.macros`).
+_MACRO_TOOLS = {
+    "top_n": ("rank",),
+    "change_over": ("growth",),
+    "total_by": ("aggregate",),
+    "share_of_total": ("share_of", "filter", "describe_frame"),
+}
+# Verb argument names that are also plain words in a message, such as "in different
+# units" or "no operation", so a message is checked for them only as data keys.
+_PLAIN_WORDS = frozenset({"unit", "operation", "aggregation", "limit", "ascending", "change"})
+# Data keys that hold a value under a verb argument's name, such as the unit of a ratio.
+_VALUE_KEYS = frozenset({"unit"})
+
+
+async def test_a_macro_answers_a_childs_refusal_naming_only_its_own_arguments(
+    catalogue: Catalogue,
+) -> None:
+    """The row a macro answers each code of each child tool it runs with names no
+    argument of the verbs it runs that the macro does not take, in its message or its
+    data, and carries only data a row of a child it runs carries."""
+    assert set(_MACRO_TOOLS) == set(MACROS)
+    named: list[tuple[str, str, str]] = []
+    for macro, tools in _MACRO_TOOLS.items():
+        own = set(catalogue.op_schema(macro)["properties"])
+        verbs = [tool for tool in tools if tool in VERBS]
+        foreign = set().union(*(catalogue.op_schema(v)["properties"] for v in verbs)) - own
+        words = re.compile(r"\b(" + "|".join(sorted(foreign - _PLAIN_WORDS)) + r")\b")
+        for tool, code in [key for key in PUBLIC_REFUSALS if key[0] in tools]:
+            row = row_of(tool, code, name=macro)
+            carried = {
+                key for t in tools if (r := PUBLIC_REFUSALS.get((t, code))) for key in r.data
+            }
+            assert row is not None
+            assert set(row.data) <= carried, (macro, tool, code)
+            named.extend((macro, code, word) for word in words.findall(row.message))
+            named.extend((macro, code, key) for key in set(row.data) & foreign - _VALUE_KEYS)
+
+    assert named == []
 
 
 @pytest.fixture
@@ -497,7 +539,7 @@ def test_a_list_the_child_does_not_cap_crosses_capped_beside_its_count() -> None
     served = public_refusal(op_result("rank", analysis_result(refused)), name="rank")
 
     fix = (served.refusal or {})["fix"]
-    cap = PUBLIC_REFUSALS[("rank", "place_levels_mixed")].capped["example_members"]
+    cap = dict(PUBLIC_REFUSALS[("rank", "place_levels_mixed")].capped)["example_members"]
     assert (fix["example_members"], fix["member_count"]) == (members[:cap], 40)
     assert cap < len(members)
 

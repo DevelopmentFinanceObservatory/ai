@@ -777,10 +777,15 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
         if changed := select_patch(stored.get("select") or {}, select):
             patch["select"] = changed
     if not patch:
-        # The read's payload, view layout and bound values, so a view draws the chart as
-        # stored and can read it again by its component_id and revision.
+        # The stored chart read as a write answers: its table under the projection a write
+        # asks for, and its payload, view layout and bound values, so a view draws it and
+        # can read it again by its component_id and revision.
+        projection = {} if run.projection is None else {"include_projection": run.projection}
+        stored_chart = await run.call(
+            "describe_component", {"component_id": component_id, **projection}
+        )
         lead = f"chart: no change to {component_id}; the revision matches the stored chart."
-        return run.answer(lead, read)
+        return run.answer(lead, stored_chart)
     written = await run.call(
         _WRITE, {"intent": patch, "component_id": component_id, "write_token": write_token}
     )

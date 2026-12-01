@@ -43,8 +43,8 @@ adds it outermost first:
   from `tools/list`.
 - `_PublicArguments` lists each tool as `public_tool` declares it and calls it with
   `public_arguments`.
-- `_RegisterBareSpecs` runs `register_bare_specs` before each call to a tool a mounted
-  child serves.
+- `_RegisterBareSpecs` runs `register_bare_specs` before each call to a tool other
+  than the parent's own.
 - `_RefuseRaisedErrors` answers a call that raised with a refusal: an
   unknown tool name, arguments that fail the tool's input schema, or an
   exception from the tool itself. A resource read that raised an
@@ -151,7 +151,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import BaseRoute
 from starlette.types import Lifespan, StatelessLifespan
 
-from harness.next_line import ChildTools, NextLine
+from harness.next_line import NextLine
 from harness.settings import Settings
 
 # The public parent logs under the logger name `/mcp`'s request lines have always
@@ -290,6 +290,7 @@ def build_public_parent(
     next_line: NextLine,
     call_limit_s: float,
     skills_extension: Callable[[HandlerGuard], ServerExtension] = _skills_api_extension,
+    own_tools: frozenset[str] = frozenset(),
 ) -> FastMCP:
     """A public parent named `name` over data-mcp's, analysis-mcp's and
     presentation-mcp's server objects, listing every tool they serve.
@@ -313,6 +314,8 @@ def build_public_parent(
     `call_limit_s` is the longest a tool call or resource read runs.
     `skills_extension` builds the Skills over MCP extension from the guard each of its
     handlers runs under; by default it serves the Skills API's skills alone.
+    `own_tools` names the tools the caller adds to the parent itself, which check their
+    arguments before registering any bare `spec_` id (`_RegisterBareSpecs`).
 
     `/healthz` reports each child's own `/healthz` payload under the child's
     name. It answers 200 with `status: "ok"` when every child answered 200
@@ -341,7 +344,7 @@ def build_public_parent(
         _ShapeResults(server=parent),
         _RefuseRaisedErrors(server=parent, merged_names=merged_names),
         _PublicArguments(),
-        _RegisterBareSpecs(),
+        _RegisterBareSpecs(own_tools=own_tools),
     ):
         parent.add_middleware(middleware)
     parent.add_extension(
@@ -1216,13 +1219,14 @@ def _bare_spec_ids(arguments: Mapping[str, Any]) -> list[str]:
 
 
 class _RegisterBareSpecs(Middleware):
-    """Runs `register_bare_specs` before each call to a tool a mounted child serves. A
+    """Runs `register_bare_specs` before each call to a tool other than `own_tools`. A
     registration dfo-apis refuses with a 4xx answers the call. The parent's own tools,
-    `run_steps`, `chart` and `describe`, check their arguments first, and their
-    `harness.public_mcp.ops.ChildExecutor` registers before each child call it sends."""
+    such as `run_steps`, `chart` and `describe`, check their arguments first, and their
+    `harness.public_mcp.ops.ChildExecutor` registers before each child call it sends.
+    """
 
-    def __init__(self) -> None:
-        self._child_tools = ChildTools()
+    def __init__(self, *, own_tools: frozenset[str]) -> None:
+        self._own_tools = own_tools
 
     @override
     async def on_call_tool(
@@ -1230,7 +1234,7 @@ class _RegisterBareSpecs(Middleware):
         context: MiddlewareContext[mt.CallToolRequestParams],
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
-        if not await self._child_tools.serves(context):
+        if context.message.name in self._own_tools:
             return await call_next(context)
         refused = await register_bare_specs(context.message.name, context.message.arguments or {})
         if refused is not None:
