@@ -2047,15 +2047,18 @@ def _unstored_spec(index: int) -> str:
     return spec_id_for(canonicalize(identity))
 
 
+@pytest.mark.parametrize("same_request", [False, True], ids=["distinct", "identical"])
 async def test_mint_waiters_leave_in_flight_slots_for_a_search_at_the_default_settings(
     empty_mint_ledger: MintLedger,
     running_lifespan: Callable[..., Any],
     mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+    same_request: bool,
 ) -> None:
     """At the defaults, 16 calls in flight and one outside mint per process, apis holds
-    one mint POST open while 15 more outside `get_data` calls ask for a mint. Four wait
-    for the slot (`EXTERNAL_MINT_WAITERS`) and the other 11 refuse at once, so a
-    `search` sent then is admitted and reaches apis."""
+    one mint POST open while 15 more outside `get_data` calls ask for a mint, each its
+    own or each the held one. Four wait (`EXTERNAL_MINT_WAITERS`), queued for the slot
+    or joining the open POST, and the other 11 refuse at once, so a `search` sent then
+    is admitted and reaches apis."""
     release = asyncio.Event()
     paths: list[str] = []
 
@@ -2089,11 +2092,13 @@ async def test_mint_waiters_leave_in_flight_slots_for_a_search_at_the_default_se
 
             holding = get_data(0)
             await _until(lambda: paths == ["/api/datasets"])
-            asking = [get_data(index) for index in range(1, 16)]
-            await _until(
-                lambda: len(empty_mint_ledger._queue) + sum(task.done() for task in asking) == 15
-            )
-            waiting = len(empty_mint_ledger._queue)
+            asking = [get_data(0 if same_request else index) for index in range(1, 16)]
+
+            def waiting_calls() -> int:
+                return len(empty_mint_ledger._queue) + empty_mint_ledger._joining
+
+            await _until(lambda: waiting_calls() + sum(task.done() for task in asking) == 15)
+            waiting = waiting_calls()
             refused = [task.result() for task in asking if task.done()]
             searched = await client.call_tool(
                 "search", {"parts": [{"variable": "aid to Kenya"}]}, raise_on_error=False
@@ -2107,7 +2112,9 @@ async def test_mint_waiters_leave_in_flight_slots_for_a_search_at_the_default_se
     assert "/api/search/resolve" in paths
     assert waiting == 4
     assert len(refused) == 11
-    assert {_envelope(result)["fix"].get("waiting_ahead") for result in refused} == {4}
+    assert {_envelope(result)["code"] for result in refused} == {"service_unavailable"}
+    if not same_request:
+        assert {_envelope(result)["fix"].get("waiting_ahead") for result in refused} == {4}
 
 
 class _JumpingClock:

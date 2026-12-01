@@ -21,7 +21,8 @@ ending before the wait does. `post_ended` marks a POST that ended without an ans
 no call waits on it. Waiting calls take freed slots in the order they arrived. A call
 admits when more slots are free than calls wait ahead of it, and every freed slot, ended
 POST or departing call wakes the waiting calls to look again. At most `max_waiting`
-calls wait at once; a call that finds that many ahead of it refuses at once.
+calls wait at once, counting the calls that wait on an open POST of their own request
+(`joining`) beside those queued for a slot; a call that finds that many refuses at once.
 
 `get_data` counts only mints made under a budget that does not wait out apis'
 synchronous mint (`CallBudget.waits_out_sync_mint`), which is `EXTERNAL_CALL_BUDGET`. A
@@ -35,7 +36,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from data_mcp.deadline import UPSTREAM_SYNC_MINT_TIMEOUT_S
@@ -90,6 +91,8 @@ class MintLedger:
         # The calls waiting in `admit_within`, oldest first, each with the event that
         # wakes it.
         self._queue: deque[asyncio.Event] = deque()
+        # The calls waiting on an open POST of their own request (`joining`).
+        self._joining = 0
 
     def answered(self, mint: HeldMint) -> None:
         """Free `mint`'s slot: apis answered its POST, so the mint holds no slot there.
@@ -132,6 +135,24 @@ class MintLedger:
         mint.post_ended = True
         self._wake_all()
 
+    @contextlib.contextmanager
+    def joining(self, *, max_waiting: int) -> Iterator[bool]:
+        """Count a call that waits on an open POST of its own request among the waiting
+        calls while the block runs. Yields `False`, counting nothing, when `max_waiting`
+        calls already wait, queued for a slot or joining, so the call refuses at once.
+
+        A joining call takes no slot, since the POST it waits on holds one, but holds an
+        in-flight slot of the combined server as a queued call does.
+        """
+        if len(self._queue) + self._joining >= max_waiting:
+            yield False
+            return
+        self._joining += 1
+        try:
+            yield True
+        finally:
+            self._joining -= 1
+
     async def admit_within(
         self,
         *,
@@ -154,8 +175,8 @@ class MintLedger:
         ahead of it, so freed slots go to waiting calls in the order they came. Otherwise
         it sleeps until its own wait ends, the soonest held window ends, or a slot is
         released, a POST ends unanswered or a call leaves the queue, and looks again. A
-        call that finds `max_waiting` calls waiting ahead of it refuses at once, naming
-        them.
+        call that finds `max_waiting` calls waiting, queued ahead of it or joining an open
+        POST (`joining`), refuses at once, naming those queued ahead.
 
         `join_open` says whether a POST of the same request is now open elsewhere. A
         waiting call that finds it true stops waiting and returns `None`, leaving the
@@ -186,7 +207,7 @@ class MintLedger:
                 ahead = self._queue.index(woken)
                 if ahead < limit - len(self._held):
                     return self._hold(request_key, now=now, answer_by=answer_by)
-                if ahead >= max_waiting:
+                if ahead + self._joining >= max_waiting:
                     return self._slots_full(now, limit=limit, ahead=ahead)
                 left_s = wait_ends - loop.time()
                 if not self._can_free_within(now, left_s=left_s, limit=limit):

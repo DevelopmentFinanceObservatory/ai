@@ -18,6 +18,7 @@ shared upstream client lives in `data_mcp.client_holder`.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import json
 import logging
@@ -1191,7 +1192,10 @@ async def _post_mint(
     at once with `background_result` outcome `"joined"`, sending nothing: the open
     POST mints the frame. A foreground call joins the open POST (`_joined_outcome`)
     and takes how it ends as its own: apis' response, the POST's refusal, or the
-    `UpstreamError` it raised, which is raised here. When that POST was never
+    `UpstreamError` it raised, which is raised here. An outside call that joins counts
+    among the calls waiting for a mint slot (`MintLedger.joining`), since it holds one of
+    the combined server's in-flight slots as they do, and refuses
+    `mint_joined_unanswered` at once when `settings.external_mint_waiters` calls wait. When that POST was never
     written out (`on_sent`), or apis declined it as a background mint, apis started
     nothing, and the call posts its own. The harness posts a card's mints
     in the background before the user approves it (`harness.early_mint`), and the run
@@ -1221,7 +1225,19 @@ async def _post_mint(
         while (open_post := _open_post_for(request_key, joins_outside=joins_outside)) is not None:
             if admission is not None:
                 return background_result(spec_id=spec_id, outcome="joined")
-            joined = await _joined_outcome(open_post, spec_id=spec_id, deadline=deadline)
+            seat = (
+                _mint_ledger.joining(max_waiting=settings.external_mint_waiters)
+                if outside
+                else contextlib.nullcontext(True)
+            )
+            with seat as seated:
+                if not seated:
+                    return to_tool_result(
+                        ToolRefusal.mint_joined_unanswered(
+                            spec_id=spec_id, waited_s=0.0, retry_after_s=DEADLINE_RETRY_AFTER_S
+                        )
+                    )
+                joined = await _joined_outcome(open_post, spec_id=spec_id, deadline=deadline)
             if isinstance(joined, UpstreamError):
                 raise joined
             if joined is not None:

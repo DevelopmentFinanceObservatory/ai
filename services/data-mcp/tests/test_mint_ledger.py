@@ -146,6 +146,31 @@ async def test_a_call_behind_the_most_calls_that_may_wait_refuses_at_once() -> N
     await asyncio.gather(*waiting, return_exceptions=True)
 
 
+async def test_calls_joining_an_open_post_count_among_the_calls_that_may_wait() -> None:
+    """A call joining the open POST of its own request holds an in-flight slot as a
+    queued call does, so with one joining and one queued under a cap of two, a third
+    call refuses at once, whether it would queue or join."""
+    ledger = MintLedger()
+    assert isinstance(await _admit(ledger, "a", now=0.0), HeldMint)
+    with ledger.joining(max_waiting=2) as joined:
+        assert joined
+        queued = asyncio.create_task(
+            _admit_within(ledger, "b", now=1.0, wait_s=10.0, max_waiting=2)
+        )
+        await asyncio.sleep(0.01)
+
+        async with asyncio.timeout(0.5):
+            refused = await _admit_within(ledger, "c", now=1.0, wait_s=10.0, max_waiting=2)
+        with ledger.joining(max_waiting=2) as second_joined:
+            assert not second_joined
+
+    assert isinstance(refused, ToolRefusal)
+    assert refused.fix["waiting_ahead"] == 1
+    assert not queued.done()
+    queued.cancel()
+    await asyncio.gather(queued, return_exceptions=True)
+
+
 async def test_a_post_that_ends_unanswered_stops_the_wait_on_it() -> None:
     """Once the one open POST has ended with no answer, nothing frees its slot before
     its window ends, so the waiting call refuses at once."""
