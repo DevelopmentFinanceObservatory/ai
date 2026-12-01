@@ -1,7 +1,7 @@
 {
   "recorded_with": {
-    "dfo_apis": "183d7286b9c7ad61856d5dc29464fc48a333f4e9",
-    "dfo_spec_kit": "5dcc66104509f2b3466e2b382a505bf5c98518cc"
+    "dfo_apis": "dd7b984df20d1c1553165a681d2690fc0e1ea916",
+    "dfo_spec_kit": "8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b"
   },
   "/api/datasets/analysis {\"anchor_roots\":[{\"content_version\":\"cv_0eef7253a9193ce42eccdbffc5b450f7\",\"rendering\":{\"columns\":[],\"without_party_totals\":false},\"spec_id\":\"spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}],\"latest\":false,\"tree\":{\"arguments\":{\"change\":\"relative\",\"entity_by\":[\"reporter\"],\"rolling\":{\"population\":[{\"bindings\":{},\"spec_id\":\"spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}],\"window_end\":{\"anchor\":\"latest\",\"offset\":0,\"rule\":\"half1\"},\"window_start\":{\"anchor\":\"latest\",\"offset\":-3,\"rule\":\"half1\"}},\"window_end\":\"2022\",\"window_start\":\"2019\"},\"inputs\":{\"data\":{\"content_version\":\"cv_0eef7253a9193ce42eccdbffc5b450f7\",\"rendering\":{\"columns\":[],\"without_party_totals\":false},\"spec_id\":\"spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"verb\":\"growth\"}}": {
     "status": 200,
@@ -264,7 +264,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -690,7 +691,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -1044,7 +1046,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -1398,7 +1401,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -1819,7 +1823,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -2168,7 +2173,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -2581,7 +2587,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -2922,7 +2929,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -3354,7 +3362,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -3714,7 +3723,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -3989,7 +3999,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -4258,7 +4269,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -4523,7 +4535,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -4771,7 +4784,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -5045,7 +5059,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -5314,7 +5329,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -5642,7 +5658,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -6022,7 +6039,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -6404,7 +6422,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -6735,7 +6754,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -7058,7 +7078,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -7395,7 +7416,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -7636,7 +7658,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -7964,7 +7987,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -8245,7 +8269,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -8789,7 +8814,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -9103,7 +9129,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -9371,7 +9398,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -9966,7 +9994,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -10557,7 +10586,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -10839,7 +10869,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -11434,7 +11465,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -11745,7 +11777,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -11905,7 +11938,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -12161,7 +12195,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -12173,8 +12208,8 @@
       "status": 422,
       "detail": "Could not resolve a single StatVar to aggregate: the input frame carries more than one StatVar; read it summed, or narrow the input to a frame_ref that carries only one. Read the root summed: give it the rendering groupby {\"by\": [\"time_period\"], \"op\": \"sum\"}, adding a summable axis such as crsPurpose to by to keep it apart.",
       "code": "stat_var_unresolved",
-      "trace_id": "3774c30c82c1473ead444444bcedc948",
-      "capability_version": "dset_1d101ddcfabd8681",
+      "trace_id": "048d81a8e6ce42ccaf8b960ea60f9950",
+      "capability_version": "dset_d7a214030ad2b801",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -12462,7 +12497,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -12686,7 +12722,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -12894,7 +12931,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -12906,8 +12944,8 @@
       "status": 422,
       "detail": "unit='converted to constant 2024 prices, US dollars, donor prices' is not one of the units this frame declares: ['converted to current prices, euros']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3774c30c82c1473ead444444bcedc948",
-      "capability_version": "dset_1d101ddcfabd8681",
+      "trace_id": "048d81a8e6ce42ccaf8b960ea60f9950",
+      "capability_version": "dset_d7a214030ad2b801",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -13154,7 +13192,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -13368,7 +13407,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -13380,8 +13420,8 @@
       "status": 422,
       "detail": "unit='converted to current prices, euros' is not one of the units this frame declares: ['CurrencyUSD']. Retry with one of these instead.",
       "code": "unit_heterogeneous",
-      "trace_id": "3774c30c82c1473ead444444bcedc948",
-      "capability_version": "dset_1d101ddcfabd8681",
+      "trace_id": "048d81a8e6ce42ccaf8b960ea60f9950",
+      "capability_version": "dset_d7a214030ad2b801",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -14137,7 +14177,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -14149,8 +14190,8 @@
       "status": 422,
       "detail": "Could not resolve a single StatVar to aggregate: the input frame carries more than one StatVar; read it summed, or include 'stat_var' in group_by to keep each StatVar apart. Read the root summed: give it the rendering groupby {\"by\": [\"time_period\"], \"op\": \"sum\"}, adding a summable axis such as crsPurpose to by to keep it apart.",
       "code": "stat_var_unresolved",
-      "trace_id": "3774c30c82c1473ead444444bcedc948",
-      "capability_version": "dset_1d101ddcfabd8681",
+      "trace_id": "048d81a8e6ce42ccaf8b960ea60f9950",
+      "capability_version": "dset_d7a214030ad2b801",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -14899,7 +14940,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -15545,7 +15587,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -16196,7 +16239,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -16840,7 +16884,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -17047,7 +17092,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -17059,8 +17105,8 @@
       "status": 422,
       "detail": "unit='converted to constant 2024 prices, US dollars, donor prices' is not one of the units this frame declares: ['converted to current prices, euros']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3774c30c82c1473ead444444bcedc948",
-      "capability_version": "dset_1d101ddcfabd8681",
+      "trace_id": "048d81a8e6ce42ccaf8b960ea60f9950",
+      "capability_version": "dset_d7a214030ad2b801",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -17306,7 +17352,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -17519,7 +17566,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -17963,7 +18011,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -18202,7 +18251,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -18430,7 +18480,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -18760,7 +18811,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -18775,13 +18827,13 @@
             "parts": [],
             "sentence": "Computed by DFO: aggregate.",
             "spec": {
-              "spec_id": "ops_706702dfd0f41928b0d995a04fb7e02a",
+              "spec_id": "ops_f5aba65f365c27c6e1d29238cbfb3fcf",
               "recipe": {
                 "normal_form_hash": "rnf_e5cb7a7c0667ece14816687b1a5f4121",
                 "replay_key": "rpk_6a7163e16a2cfcf54ec2e594c5a3af03"
               }
             },
-            "content_version": "ocv_e787c2d1de95f4760d5dbf623c91dbcb",
+            "content_version": "ocv_c94e1d48f5c96a23585037f251b8b328",
             "output_digest": "out_fe05550d11d2cc6476c8037fecd0c360",
             "roots": [
               {
@@ -18811,8 +18863,8 @@
       "output_digest": "out_fe05550d11d2cc6476c8037fecd0c360",
       "summary": {
         "verb": "aggregate",
-        "spec_id": "ops_706702dfd0f41928b0d995a04fb7e02a",
-        "content_version": "ocv_e787c2d1de95f4760d5dbf623c91dbcb",
+        "spec_id": "ops_f5aba65f365c27c6e1d29238cbfb3fcf",
+        "content_version": "ocv_c94e1d48f5c96a23585037f251b8b328",
         "frame_content_version": "cv_0c6d5d58ce3f57536e6163af5d66345e",
         "rows": 1,
         "role_keys": [],
@@ -18927,7 +18979,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -18939,8 +18992,8 @@
       "status": 422,
       "detail": "The financingProvider parties in this frame cannot be pooled or ranked: the frame carries no 'financingProvider_party_kind' column, so its parties cannot be told apart from the group totals that hold them. Retrieve the data again with get_data and place_types=true, which adds 'financingProvider_party_kind', and retry with that frame_ref, or filter the frame to a single financingProvider party.",
       "code": "place_levels_mixed",
-      "trace_id": "3774c30c82c1473ead444444bcedc948",
-      "capability_version": "dset_1d101ddcfabd8681",
+      "trace_id": "048d81a8e6ce42ccaf8b960ea60f9950",
+      "capability_version": "dset_d7a214030ad2b801",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -18961,13 +19014,13 @@
             "parts": [],
             "sentence": "Computed by DFO: aggregate.",
             "spec": {
-              "spec_id": "ops_a3160141b36b30fece9cf3f683038c84",
+              "spec_id": "ops_4acc7233520bc0271658c4b66646d3dc",
               "recipe": {
                 "normal_form_hash": "rnf_fe59b19ea15bf07c407ecd9a84b840d6",
                 "replay_key": "rpk_a59b5c502dab6eb88f69378dbbd32eda"
               }
             },
-            "content_version": "ocv_ce517290979cc7f37b1efb891320847e",
+            "content_version": "ocv_3f40bce140b6fd62bdc04840c4c5c9b3",
             "output_digest": "out_bc56af86d0d38d2a0166533520d4a1d2",
             "roots": [
               {
@@ -18998,8 +19051,8 @@
       "output_digest": "out_bc56af86d0d38d2a0166533520d4a1d2",
       "summary": {
         "verb": "aggregate",
-        "spec_id": "ops_a3160141b36b30fece9cf3f683038c84",
-        "content_version": "ocv_ce517290979cc7f37b1efb891320847e",
+        "spec_id": "ops_4acc7233520bc0271658c4b66646d3dc",
+        "content_version": "ocv_3f40bce140b6fd62bdc04840c4c5c9b3",
         "frame_content_version": "cv_74e079db3e2ae7d874a37893b1c2780f",
         "rows": 24,
         "role_keys": [],
@@ -19487,7 +19540,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -19649,7 +19703,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -19661,8 +19716,8 @@
       "status": 404,
       "detail": "the frame spec_00000000000000000000000000000000, cv_00000000000000000000000000000000 cannot be read: not held. Run the analysis with latest=True to read its dataset's current version",
       "code": "snapshot_not_found",
-      "trace_id": "3774c30c82c1473ead444444bcedc948",
-      "capability_version": "dset_1d101ddcfabd8681",
+      "trace_id": "048d81a8e6ce42ccaf8b960ea60f9950",
+      "capability_version": "dset_d7a214030ad2b801",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -19954,7 +20009,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -20239,7 +20295,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -20409,7 +20466,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -20625,11 +20683,12 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
-  "/api/datasets/analysis {\"latest\":false,\"tree\":{\"arguments\":{\"ascending\":false,\"limit\":2,\"per_period\":false,\"rank_by\":[\"observationAbout\"]},\"inputs\":{\"data\":{\"content_version\":\"ocv_d9b00433edf2ab5125c80be6693fa806\",\"spec_id\":\"ops_fbf7962042197cda323011c9267ddd68\"}},\"verb\":\"rank\"}}": {
+  "/api/datasets/analysis {\"latest\":false,\"tree\":{\"arguments\":{\"ascending\":false,\"limit\":2,\"per_period\":false,\"rank_by\":[\"observationAbout\"]},\"inputs\":{\"data\":{\"content_version\":\"ocv_24dd35f0d679466e676f981c613d9d60\",\"spec_id\":\"ops_36a7334982ef70e5406e7096f66b37c8\"}},\"verb\":\"rank\"}}": {
     "status": 200,
     "body": {
       "status": "ready",
@@ -20640,13 +20699,13 @@
             "parts": [],
             "sentence": "Computed by DFO: filter, then rank.",
             "spec": {
-              "spec_id": "ops_8046b0b255be664769db85d0620e6738",
+              "spec_id": "ops_39b04b1cdd8b380a2ad60c96d6d33f83",
               "recipe": {
                 "normal_form_hash": "rnf_1ed4392754d461f3ee07f678627c383f",
                 "replay_key": "rpk_3321770a12acefc9d899bfc79f1d6084"
               }
             },
-            "content_version": "ocv_6065e5cd62160235b6496e71e0d996dc",
+            "content_version": "ocv_2a038c17b6db296b5aff7444d769e3f8",
             "output_digest": "out_73881bcbc6d348c626a2b1398ebb95f1",
             "roots": [
               {
@@ -20676,8 +20735,8 @@
       "output_digest": "out_73881bcbc6d348c626a2b1398ebb95f1",
       "summary": {
         "verb": "rank",
-        "spec_id": "ops_8046b0b255be664769db85d0620e6738",
-        "content_version": "ocv_6065e5cd62160235b6496e71e0d996dc",
+        "spec_id": "ops_39b04b1cdd8b380a2ad60c96d6d33f83",
+        "content_version": "ocv_2a038c17b6db296b5aff7444d769e3f8",
         "frame_content_version": "cv_f77ea368a1acfedb51459c812994cf6c",
         "rows": 2,
         "role_keys": [
@@ -20858,7 +20917,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -21102,7 +21162,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -21405,7 +21466,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -21631,7 +21693,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -21942,7 +22005,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -22114,7 +22178,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -22376,7 +22441,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -22388,8 +22454,8 @@
       "status": 422,
       "detail": "Could not resolve a single StatVar to aggregate: the input frame carries more than one StatVar; read it summed, or narrow the input to a frame_ref that carries only one. Read the root summed: give it the rendering groupby {\"by\": [\"time_period\"], \"op\": \"sum\"}, adding a summable axis such as crsPurpose to by to keep it apart.",
       "code": "stat_var_unresolved",
-      "trace_id": "3774c30c82c1473ead444444bcedc948",
-      "capability_version": "dset_1d101ddcfabd8681",
+      "trace_id": "048d81a8e6ce42ccaf8b960ea60f9950",
+      "capability_version": "dset_d7a214030ad2b801",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -22669,7 +22735,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -22886,7 +22953,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -23078,7 +23146,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -23296,7 +23365,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -23505,7 +23575,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -23717,7 +23788,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -23729,8 +23801,8 @@
       "status": 422,
       "detail": "No entity has rows in both 2019 and 2022, and growth reads each entity's value in those two endpoint years. Of 2 entit(y/ies), 2 have no row in 2019 and 0 have no row in 2022. 2 entit(y/ies) have rows in both 2020 and 2022; retry with window_start and window_end set to those years.",
       "code": "growth_gap_year",
-      "trace_id": "3774c30c82c1473ead444444bcedc948",
-      "capability_version": "dset_1d101ddcfabd8681",
+      "trace_id": "048d81a8e6ce42ccaf8b960ea60f9950",
+      "capability_version": "dset_d7a214030ad2b801",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -23929,7 +24001,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -24147,7 +24220,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -24358,7 +24432,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -24550,7 +24625,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -24736,7 +24812,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -25017,7 +25094,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -25029,8 +25107,8 @@
       "status": 422,
       "detail": "Could not resolve a single StatVar to aggregate: the input frame carries more than one StatVar; read it summed, or narrow the input to a frame_ref that carries only one. Read the root summed: give it the rendering groupby {\"by\": [\"time_period\"], \"op\": \"sum\"}, adding a summable axis such as crsPurpose to by to keep it apart.",
       "code": "stat_var_unresolved",
-      "trace_id": "3774c30c82c1473ead444444bcedc948",
-      "capability_version": "dset_1d101ddcfabd8681",
+      "trace_id": "048d81a8e6ce42ccaf8b960ea60f9950",
+      "capability_version": "dset_d7a214030ad2b801",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -26725,7 +26803,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -27411,7 +27490,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -27714,7 +27794,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -27726,8 +27807,8 @@
       "status": 422,
       "detail": "numerator_unit or denominator_unit='converted to constant 2024 prices, US dollars, donor prices' is not one of the units this frame declares: ['converted to current prices, euros']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3774c30c82c1473ead444444bcedc948",
-      "capability_version": "dset_1d101ddcfabd8681",
+      "trace_id": "048d81a8e6ce42ccaf8b960ea60f9950",
+      "capability_version": "dset_d7a214030ad2b801",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -28079,7 +28160,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -28394,7 +28476,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -28641,7 +28724,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -28863,7 +28947,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -28875,8 +28960,8 @@
       "status": 422,
       "detail": "Could not resolve a single StatVar to aggregate: the input frame carries more than one StatVar; read it summed, or narrow the input to a frame_ref that carries only one. Read the root summed: give it the rendering groupby {\"by\": [\"time_period\"], \"op\": \"sum\"}, adding a summable axis such as crsPurpose to by to keep it apart.",
       "code": "stat_var_unresolved",
-      "trace_id": "3774c30c82c1473ead444444bcedc948",
-      "capability_version": "dset_1d101ddcfabd8681",
+      "trace_id": "048d81a8e6ce42ccaf8b960ea60f9950",
+      "capability_version": "dset_d7a214030ad2b801",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -29404,7 +29489,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -29970,7 +30056,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -30482,7 +30569,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -31048,7 +31136,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -31560,7 +31649,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -31994,7 +32084,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -32456,7 +32547,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -32864,7 +32956,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -33113,7 +33206,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -33419,7 +33513,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -33742,7 +33837,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -34039,7 +34135,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -34336,7 +34433,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -34612,7 +34710,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -34888,7 +34987,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -35183,7 +35283,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -35459,7 +35560,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -35754,7 +35856,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -36049,7 +36152,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -36344,7 +36448,8 @@
         }
       ],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -36735,7 +36840,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -36747,8 +36853,8 @@
       "status": 422,
       "detail": "left_entity names column(s) this frame has no grain for: ['financingProvider']. Available: ['financingProvider', 'financingRecipient', 'stat_var_crsCooperationModality', 'stat_var_crsPurpose', 'stat_var_crsTypeOfFinance', 'stat_var_crsTypeOfFlow'].",
       "code": "role_ambiguous",
-      "trace_id": "3774c30c82c1473ead444444bcedc948",
-      "capability_version": "dset_1d101ddcfabd8681",
+      "trace_id": "048d81a8e6ce42ccaf8b960ea60f9950",
+      "capability_version": "dset_d7a214030ad2b801",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -37246,7 +37352,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -37258,8 +37365,8 @@
       "status": 422,
       "detail": "left resolved to unit 'converted to constant 2024 prices, US dollars, donor prices', right to 'converted to constant 2024 prices, US dollars, recipient prices' -- combining values across different units is silently wrong, not merely inconvenient. The two sides are on different deflation bases, so their constant-price amounts measure different things. Call get_data for both sides in current prices, then retry with the new frame_refs.",
       "code": "cross_frame_unit_mismatch",
-      "trace_id": "3774c30c82c1473ead444444bcedc948",
-      "capability_version": "dset_1d101ddcfabd8681",
+      "trace_id": "048d81a8e6ce42ccaf8b960ea60f9950",
+      "capability_version": "dset_d7a214030ad2b801",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -37555,7 +37662,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -37719,7 +37827,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -38898,7 +39007,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -39914,7 +40024,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -41094,7 +41205,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -41109,13 +41221,13 @@
             "parts": [],
             "sentence": "Computed by DFO: filter.",
             "spec": {
-              "spec_id": "ops_fbf7962042197cda323011c9267ddd68",
+              "spec_id": "ops_36a7334982ef70e5406e7096f66b37c8",
               "recipe": {
                 "normal_form_hash": "rnf_b9c73103f87704164177819f72d56493",
                 "replay_key": "rpk_c5fd6b166414dc76e2778d79a5d16a82"
               }
             },
-            "content_version": "ocv_d9b00433edf2ab5125c80be6693fa806",
+            "content_version": "ocv_24dd35f0d679466e676f981c613d9d60",
             "output_digest": "out_094f62df84890ce30158abb1f459d371",
             "roots": [
               {
@@ -41145,8 +41257,8 @@
       "output_digest": "out_094f62df84890ce30158abb1f459d371",
       "summary": {
         "verb": "filter",
-        "spec_id": "ops_fbf7962042197cda323011c9267ddd68",
-        "content_version": "ocv_d9b00433edf2ab5125c80be6693fa806",
+        "spec_id": "ops_36a7334982ef70e5406e7096f66b37c8",
+        "content_version": "ocv_24dd35f0d679466e676f981c613d9d60",
         "frame_content_version": "cv_cf6f979130a22e367fc260bd9cccf073",
         "rows": 3,
         "role_keys": [
@@ -41360,7 +41472,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -41606,7 +41719,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -41959,7 +42073,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -42337,7 +42452,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -42714,7 +42830,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -43092,7 +43209,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -43463,7 +43581,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -43835,7 +43954,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -44177,7 +44297,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -44519,7 +44640,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -44854,7 +44976,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -45190,7 +45313,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -45525,7 +45649,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -45942,7 +46067,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -47015,7 +47141,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -48044,7 +48171,8 @@
       },
       "resolved_periods": [],
       "derived_roots": [],
-      "stat_vars_summed": []
+      "stat_vars_summed": [],
+      "warnings": []
     },
     "retry_after": null
   },
@@ -48605,7 +48733,35 @@
           "rows": 3
         }
       ],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 2,
+        "periods": {
+          "count": 1,
+          "first": "2020/2023",
+          "last": "2020/2023",
+          "complete_through": "2020/2023"
+        },
+        "units": 0,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "reporter",
+            "count": 2,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -48734,7 +48890,40 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 3,
+        "periods": {
+          "count": 3,
+          "first": "2020",
+          "last": "2022",
+          "complete_through": "2022"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": true,
+        "summed_read": null,
+        "sum_all": "composed_unit_sum_unsupported",
+        "roles": [],
+        "calls": [
+          {
+            "verb": "growth",
+            "arguments": {
+              "window_start": "2020",
+              "window_end": "2022",
+              "entity_by": [],
+              "change": "absolute"
+            },
+            "code": null
+          }
+        ]
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -48856,7 +49045,40 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 10,
+        "periods": {
+          "count": 10,
+          "first": "2015",
+          "last": "2024",
+          "complete_through": "2024"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [],
+        "calls": [
+          {
+            "verb": "growth",
+            "arguments": {
+              "window_start": "2015",
+              "window_end": "2024",
+              "entity_by": [],
+              "change": "absolute"
+            },
+            "code": null
+          }
+        ]
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -48947,7 +49169,35 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 2,
+        "periods": {
+          "count": 1,
+          "first": "2022/2024",
+          "last": "2022/2024",
+          "complete_through": "2022/2024"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "financingRecipient",
+            "count": 2,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -49068,7 +49318,35 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 2,
+        "periods": {
+          "count": 1,
+          "first": "2019/2022",
+          "last": "2019/2022",
+          "complete_through": "2019/2022"
+        },
+        "units": 0,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "reporter",
+            "count": 2,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -49200,7 +49478,35 @@
         "left_out": []
       },
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 3,
+        "periods": {
+          "count": 1,
+          "first": "2019/2022",
+          "last": "2019/2022",
+          "complete_through": "2019/2022"
+        },
+        "units": 0,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "reporter",
+            "count": 3,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -49300,7 +49606,53 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 2,
+        "periods": {
+          "count": 1,
+          "first": "2022/2024",
+          "last": "2022/2024",
+          "complete_through": "2022/2024"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "financingRecipient",
+            "count": 2,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
+    },
+    "retry_after": null
+  },
+  "GET /api/datasets/derived/ops_22222222222222222222222222222222/ocv_22222222222222222222222222222222?": {
+    "status": 404,
+    "body": {
+      "code": "snapshot_not_found",
+      "retryable": false,
+      "detail": "'ops_22222222222222222222222222222222' has no version at content_version 'ocv_22222222222222222222222222222222'"
+    },
+    "retry_after": null
+  },
+  "GET /api/datasets/derived/ops_22222222222222222222222222222222/ocv_33333333333333333333333333333333?": {
+    "status": 404,
+    "body": {
+      "code": "snapshot_not_found",
+      "retryable": false,
+      "detail": "'ops_22222222222222222222222222222222' has no version at content_version 'ocv_33333333333333333333333333333333'"
     },
     "retry_after": null
   },
@@ -49395,7 +49747,35 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 2,
+        "periods": {
+          "count": 1,
+          "first": "2022/2024",
+          "last": "2022/2024",
+          "complete_through": "2022/2024"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "financingRecipient",
+            "count": 2,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -49685,7 +50065,59 @@
           "rows": 1
         }
       ],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 12,
+        "periods": {
+          "count": 2,
+          "first": "2020",
+          "last": "2021",
+          "complete_through": "2021"
+        },
+        "units": 1,
+        "stat_vars": 2,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": "stat_var_unresolved",
+        "roles": [
+          {
+            "column": "reporter",
+            "count": 3,
+            "sum_over": "stat_var_unresolved"
+          }
+        ],
+        "calls": [
+          {
+            "verb": "rank",
+            "arguments": {
+              "rank_by": [
+                "reporter"
+              ],
+              "window_start": "2021",
+              "window_end": "2021"
+            },
+            "code": "stat_var_unresolved"
+          },
+          {
+            "verb": "growth",
+            "arguments": {
+              "window_start": "2020",
+              "window_end": "2021",
+              "entity_by": [
+                "reporter"
+              ],
+              "change": "absolute"
+            },
+            "code": "stat_var_unresolved"
+          }
+        ]
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -49822,7 +50254,44 @@
         "left_out": []
       },
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 3,
+        "periods": {
+          "count": 1,
+          "first": "2019/2022",
+          "last": "2019/2022",
+          "complete_through": "2019/2022"
+        },
+        "units": 0,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "reporter",
+            "count": 3,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
+    },
+    "retry_after": null
+  },
+  "GET /api/datasets/derived/ops_33333333333333333333333333333333/ocv_33333333333333333333333333333333?": {
+    "status": 404,
+    "body": {
+      "code": "snapshot_not_found",
+      "retryable": false,
+      "detail": "'ops_33333333333333333333333333333333' has no version at content_version 'ocv_33333333333333333333333333333333'"
     },
     "retry_after": null
   },
@@ -49908,7 +50377,204 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 10,
+        "periods": {
+          "count": 10,
+          "first": "2015",
+          "last": "2024",
+          "complete_through": "2024"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [],
+        "calls": [
+          {
+            "verb": "growth",
+            "arguments": {
+              "window_start": "2015",
+              "window_end": "2024",
+              "entity_by": [],
+              "change": "absolute"
+            },
+            "code": null
+          }
+        ]
+      },
+      "warnings": []
+    },
+    "retry_after": null
+  },
+  "GET /api/datasets/derived/ops_39b04b1cdd8b380a2ad60c96d6d33f83/ocv_2a038c17b6db296b5aff7444d769e3f8/file?format=parquet&bundle=false": {
+    "status": 200,
+    "content": "UEFSMRUEFYABFYYBTBUCFQASAABA8D88AAAAZGNpZDpBbW91bnRfRWNvbm9taWNBY3Rpdml0eV9Hcm9zc0RvbWVzdGljUHJvZHVjdGlvbl9Ob21pbmFsFQAVEhUWLBUEFRAVBhUGHDYAKDxkY2lkOkFtb3VudF9FY29ub21pY0FjdGl2aXR5X0dyb3NzRG9tZXN0aWNQcm9kdWN0aW9uX05vbWluYWwYPGRjaWQ6QW1vdW50X0Vjb25vbWljQWN0aXZpdHlfR3Jvc3NEb21lc3RpY1Byb2R1Y3Rpb25fTm9taW5hbBERAAAACSACAAAABAEBBAAVBBU8FUBMFQQVABIAAB50CwAAAGNvdW50cnkvQ0hOCwAAAGNvdW50cnkvVVNBFQAVEhUWLBUEFRAVBhUGHDYAKAtjb3VudHJ5L1VTQRgLY291bnRyeS9DSE4REQAAAAkgAgAAAAQBAQMCFQQVFhUaTBUCFQASAAALKAcAAABDb3VudHJ5FQAVEhUWLBUEFRAVBhUGHDYAKAdDb3VudHJ5GAdDb3VudHJ5EREAAAAJIAIAAAAEAQEEABUEFRAVFEwVAhUAEgAACBwEAAAAMjAyMxUAFRIVFiwVBBUQFQYVBhw2ACgEMjAyMxgEMjAyMxERAAAACSACAAAABAEBBAAVBBUgFSRMFQQVABIAABA8AAAAAAAAMkAAAAAAAAA7QBUAFRIVFiwVBBUQFQYVBhwYCAAAAAAAADtAGAgAAAAAAAAyQBYAKAgAAAAAAAA7QBgIAAAAAAAAMkAREQAAAAkgAgAAAAQBAQMCFQQVGBUcTBUCFQASAAAMLAgAAABVU0RvbGxhchUAFRIVFiwVBBUQFQYVBhw2ACgIVVNEb2xsYXIYCFVTRG9sbGFyEREAAAAJIAIAAAAEAQEEABUEFQAVAkwVABUAEgAAABUAFQ4VEiwVBBUQFQYVBhw2BAAAAAcYAgAAAAQAABUEFUwVUEwVAhUAEgAAJpQiAAAAZGMvYmFzZS9Xb3JsZERldmVsb3BtZW50SW5kaWNhdG9ycxUAFRIVFiwVBBUQFQYVBhw2ACgiZGMvYmFzZS9Xb3JsZERldmVsb3BtZW50SW5kaWNhdG9ycxgiZGMvYmFzZS9Xb3JsZERldmVsb3BtZW50SW5kaWNhdG9ycxERAAAACSACAAAABAEBBAAVBBUAFQJMFQAVABIAAAAVABUOFRIsFQQVEBUGFQYcNgQAAAAHGAIAAAAEAAAVBBmsNQAYBnNjaGVtYRUSABUMJQIYCHN0YXRfdmFyJQBMHAAAABUMJQIYEG9ic2VydmF0aW9uQWJvdXQlAEwcAAAAFQwlAhgVb2JzZXJ2YXRpb25BYm91dF90eXBlJQBMHAAAABUMJQIYC3RpbWVfcGVyaW9kJQBMHAAAABUKJQIYBXZhbHVlABUMJQIYBHVuaXQlAEwcAAAAFQwlAhgRbWVhc3VyZW1lbnRNZXRob2QlAEwcAAAAFQwlAhgKcHJvdmVuYW5jZSUATBwAAAAVDCUCGAZzdGF0dXMlAEwcAAAAFgQZHBmcJgAcFQwZNQAGEBkYCHN0YXRfdmFyFQIWBBbYAxbiAyauASYIHDYAKDxkY2lkOkFtb3VudF9FY29ub21pY0FjdGl2aXR5X0dyb3NzRG9tZXN0aWNQcm9kdWN0aW9uX05vbWluYWwYPGRjaWQ6QW1vdW50X0Vjb25vbWljQWN0aXZpdHlfR3Jvc3NEb21lc3RpY1Byb2R1Y3Rpb25fTm9taW5hbBERABksFQQVABUCABUAFRAVAgA8FvABGQYZJgAEAAAAJgAcFQwZNQAGEBkYEG9ic2VydmF0aW9uQWJvdXQVAhYEFswBFtQBJsYEJuoDHDYAKAtjb3VudHJ5L1VTQRgLY291bnRyeS9DSE4REQAZLBUEFQAVAgAVABUQFQIAPBYsGQYZJgAEAAAAJgAcFQwZNQAGEBkYFW9ic2VydmF0aW9uQWJvdXRfdHlwZRUCFgQWlgEWngEm9AUmvgUcNgAoB0NvdW50cnkYB0NvdW50cnkREQAZLBUEFQAVAgAVABUQFQIAPBYcGQYZJgAEAAAAJgAcFQwZNQAGEBkYC3RpbWVfcGVyaW9kFQIWBBaEARaMASaMBybcBhw2ACgEMjAyMxgEMjAyMxERABksFQQVABUCABUAFRAVAgA8FhAZBhkmAAQAAAAmABwVChk1AAYQGRgFdmFsdWUVAhYEFswBFtQBJqgIJugHHBgIAAAAAAAAO0AYCAAAAAAAADJAFgAoCAAAAAAAADtAGAgAAAAAAAAyQBERABksFQQVABUCABUAFRAVAgA8KQYZJgAEAAAAJgAcFQwZNQAGEBkYBHVuaXQVAhYEFpwBFqQBJvQJJrwJHDYAKAhVU0RvbGxhchgIVVNEb2xsYXIREQAZLBUEFQAVAgAVABUQFQIAPBYgGQYZJgAEAAAAJgAcFQwZNQAGEBkYEW1lYXN1cmVtZW50TWV0aG9kFQIWBBZUFlom/gom4AocNgQAGSwVBBUAFQIAFQAVEBUCADwWABkGGSYEAAAAACYAHBUMGTUABhAZGApwcm92ZW5hbmNlFQIWBBa4AhbAAiamDCa6Cxw2ACgiZGMvYmFzZS9Xb3JsZERldmVsb3BtZW50SW5kaWNhdG9ycxgiZGMvYmFzZS9Xb3JsZERldmVsb3BtZW50SW5kaWNhdG9ycxERABksFQQVABUCABUAFRAVAgA8FogBGQYZJgAEAAAAJgAcFQwZNQAGEBkYBnN0YXR1cxUCFgQWVBZaJpgOJvoNHDYEABksFQQVABUCABUAFRAVAgA8FgAZBhkmBAAAAAAWhg4WBCYIFswOABkcGAxBUlJPVzpzY2hlbWEYzAUvLy8vL3hBQ0FBQVFBQUFBQUFBS0FBd0FCZ0FGQUFnQUNnQUFBQUFCQkFBTUFBQUFDQUFJQUFBQUJBQUlBQUFBQkFBQUFBa0FBQUNzQVFBQVpBRUFBQ2dCQUFENEFBQUF4QUFBQUpnQUFBQmdBQUFBTUFBQUFBUUFBQUNJL3YvL0FBQUJCUkFBQUFBWUFBQUFCQUFBQUFBQUFBQUdBQUFBYzNSaGRIVnpBQUIwL3YvL3NQNy8vd0FBQVFVUUFBQUFIQUFBQUFRQUFBQUFBQUFBQ2dBQUFIQnliM1psYm1GdVkyVUFBS0QrLy8vYy92Ly9BQUFCQlJBQUFBQWtBQUFBQkFBQUFBQUFBQUFSQUFBQWJXVmhjM1Z5WlcxbGJuUk5aWFJvYjJRQUFBRFUvdi8vRVAvLy93QUFBUVVRQUFBQUdBQUFBQVFBQUFBQUFBQUFCQUFBQUhWdWFYUUFBQUFBL1A3Ly96ai8vLzhBQUFFREVBQUFBQndBQUFBRUFBQUFBQUFBQUFVQUFBQjJZV3gxWlFBR0FBZ0FCZ0FHQUFBQUFBQUNBR2ovLy84QUFBRUZFQUFBQUJ3QUFBQUVBQUFBQUFBQUFBc0FBQUIwYVcxbFgzQmxjbWx2WkFCWS8vLy9sUC8vL3dBQUFRVVFBQUFBS0FBQUFBUUFBQUFBQUFBQUZRQUFBRzlpYzJWeWRtRjBhVzl1UVdKdmRYUmZkSGx3WlFBQUFKRC8vLy9NLy8vL0FBQUJCUkFBQUFBa0FBQUFCQUFBQUFBQUFBQVFBQUFBYjJKelpYSjJZWFJwYjI1QlltOTFkQUFBQUFERS8vLy9FQUFVQUFnQUJnQUhBQXdBQUFBUUFCQUFBQUFBQUFFRkVBQUFBQ0FBQUFBRUFBQUFBQUFBQUFnQUFBQnpkR0YwWDNaaGNnQUFBQUFFQUFRQUJBQUFBQUFBQUFBPQAYIHBhcnF1ZXQtY3BwLWFycm93IHZlcnNpb24gMjQuMC4wGZwcAAAcAAAcAAAcAAAcAAAcAAAcAAAcAAAcAAAA2wcAAFBBUjE=",
+    "retry_after": null
+  },
+  "GET /api/datasets/derived/ops_39b04b1cdd8b380a2ad60c96d6d33f83/ocv_2a038c17b6db296b5aff7444d769e3f8?": {
+    "status": 200,
+    "body": {
+      "spec_id": "ops_39b04b1cdd8b380a2ad60c96d6d33f83",
+      "content_version": "ocv_2a038c17b6db296b5aff7444d769e3f8",
+      "retention": {
+        "pinned": false,
+        "held_until": "2026-11-27T00:00:00Z"
+      },
+      "citation": {
+        "text": "",
+        "sources": []
+      },
+      "recipe": {
+        "schema_version": 2,
+        "normal_form_hash": "rnf_1ed4392754d461f3ee07f678627c383f",
+        "replay_key": "rpk_3321770a12acefc9d899bfc79f1d6084",
+        "execution_identity": "0.9.1|1.3.0|0.3.0",
+        "tree": {
+          "frame": {
+            "spec_id": "ops_39b04b1cdd8b380a2ad60c96d6d33f83",
+            "content_version": "ocv_2a038c17b6db296b5aff7444d769e3f8"
+          },
+          "op_spec": {
+            "frame_ref": {
+              "content_version": "ocv_24dd35f0d679466e676f981c613d9d60",
+              "spec_id": "ops_36a7334982ef70e5406e7096f66b37c8"
+            },
+            "identity_version": "ops1",
+            "parameters": {
+              "aggregation": null,
+              "ascending": false,
+              "limit": 2,
+              "per_period": false,
+              "rank_by": [
+                "observationAbout"
+              ],
+              "unit": null,
+              "window_end": null,
+              "window_start": null
+            },
+            "verb": "rank"
+          },
+          "inputs": {
+            "frame_ref": {
+              "frame": {
+                "spec_id": "ops_36a7334982ef70e5406e7096f66b37c8",
+                "content_version": "ocv_24dd35f0d679466e676f981c613d9d60"
+              },
+              "op_spec": {
+                "frame_ref": {
+                  "content_version": "cv_c1b43aac929b9c228f6c3266c6b774be",
+                  "spec_id": "spec_37736f1d047ff627726fd45167ed4ec5"
+                },
+                "identity_version": "ops1",
+                "parameters": {
+                  "predicates": [
+                    {
+                      "column": "observationAbout_type",
+                      "kind": "place_level",
+                      "level": "Country"
+                    }
+                  ]
+                },
+                "verb": "filter"
+              },
+              "inputs": {
+                "frame_ref": {
+                  "frame": {
+                    "spec_id": "spec_37736f1d047ff627726fd45167ed4ec5",
+                    "content_version": "cv_c1b43aac929b9c228f6c3266c6b774be"
+                  },
+                  "root": 0
+                }
+              }
+            }
+          }
+        },
+        "roots": [
+          {
+            "schema_version": 1,
+            "frame": {
+              "spec_id": "spec_37736f1d047ff627726fd45167ed4ec5",
+              "content_version": "cv_c1b43aac929b9c228f6c3266c6b774be"
+            },
+            "dataset": {
+              "spec_id": "spec_37736f1d047ff627726fd45167ed4ec5",
+              "content_version": "cv_f4e6053bc7e062849df8c89d81156433"
+            },
+            "options": {
+              "format": "parquet",
+              "bundle": false,
+              "layout": "frame",
+              "columns": [
+                "observationAbout_type"
+              ]
+            },
+            "scope": {}
+          }
+        ]
+      },
+      "roots": [
+        {
+          "spec_id": "spec_37736f1d047ff627726fd45167ed4ec5",
+          "content_version": "cv_f4e6053bc7e062849df8c89d81156433",
+          "rendering": {
+            "format": "parquet",
+            "bundle": false,
+            "layout": "frame"
+          }
+        }
+      ],
+      "resolved_periods": [],
+      "anchor": null,
+      "left_out": [],
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 2,
+        "periods": {
+          "count": 1,
+          "first": "2023",
+          "last": "2023",
+          "complete_through": "2023"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "observationAbout",
+            "count": 2,
+            "sum_over": null
+          }
+        ],
+        "calls": [
+          {
+            "verb": "rank",
+            "arguments": {
+              "rank_by": [
+                "observationAbout"
+              ],
+              "window_start": "2023",
+              "window_end": "2023"
+            },
+            "code": null
+          }
+        ]
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -50002,7 +50668,35 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 2,
+        "periods": {
+          "count": 1,
+          "first": "2022/2024",
+          "last": "2022/2024",
+          "complete_through": "2022/2024"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "financingRecipient",
+            "count": 2,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -50157,7 +50851,57 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 48,
+        "periods": {
+          "count": 24,
+          "first": "2000",
+          "last": "2023",
+          "complete_through": "2023"
+        },
+        "units": 1,
+        "stat_vars": 2,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": "stat_var_unresolved",
+        "roles": [
+          {
+            "column": "observationAbout",
+            "count": 1,
+            "sum_over": "stat_var_unresolved"
+          }
+        ],
+        "calls": [
+          {
+            "verb": "rank",
+            "arguments": {
+              "rank_by": [
+                "observationAbout"
+              ],
+              "window_start": "2023",
+              "window_end": "2023"
+            },
+            "code": "stat_var_unresolved"
+          },
+          {
+            "verb": "growth",
+            "arguments": {
+              "window_start": "2000",
+              "window_end": "2023",
+              "entity_by": [],
+              "change": "absolute"
+            },
+            "code": "stat_var_unresolved"
+          }
+        ]
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -50278,7 +51022,166 @@
         "left_out": []
       },
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 3,
+        "periods": {
+          "count": 1,
+          "first": "2019/2022",
+          "last": "2019/2022",
+          "complete_through": "2019/2022"
+        },
+        "units": 0,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "reporter",
+            "count": 3,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
+    },
+    "retry_after": null
+  },
+  "GET /api/datasets/derived/ops_4acc7233520bc0271658c4b66646d3dc/ocv_3f40bce140b6fd62bdc04840c4c5c9b3/file?format=parquet&bundle=false": {
+    "status": 200,
+    "content": "UEFSMRUEFRgVHEwVAhUAEgAADCwIAAAAZGNpZDpPZGEVABUSFRYsFTAVEBUGFQYcNgAoCGRjaWQ6T2RhGAhkY2lkOk9kYRERAAAACSACAAAAMAEBMAAVBBWAAxXYAUwVMBUAEgAAwAEcBAAAADIwMDANCAAxDQgAMg0IADMNCAA0DQgANQ0IADYNCAA3DQgAOA0IADkJCAAxDVAAMQ1QADENUAAxDVAAMQ1QADENUAAxDVAAMQ1QADENUAAxDVAAMg1QADINUCQyMgQAAAAyMDIzFQAVLhUyLBUwFRAVBhUGHDYAKAQyMDIzGAQyMDAwEREAAAAXWAIAAAAwAQUHIIhBijkoqcWaezDKSau9FQQVEBUUTBUCFQASAAAIHAAAAAAAAENAFQAVEhUWLBUwFRAVBhUGHBgIAAAAAAAAQ0AYCAAAAAAAAENAFgAoCAAAAAAAAENAGAgAAAAAAABDQBERAAAACSACAAAAMAEBMAAVBBUOFRJMFQIVABIAAAcYAwAAAHVzZBUAFRIVFiwVMBUQFQYVBhw2ACgDdXNkGAN1c2QREQAAAAkgAgAAADABATAAFQQVABUCTBUAFQASAAAAFQAVDhUSLBUwFRAVBhUGHDYwAAAABxgCAAAAMAAAFQQVABUCTBUAFQASAAAAFQAVDhUSLBUwFRAVBhUGHDYwAAAABxgCAAAAMAAAFQQVABUCTBUAFQASAAAAFQAVDhUSLBUwFRAVBhUGHDYwAAAABxgCAAAAMAAAFQQZjDUAGAZzY2hlbWEVDgAVDCUCGAhzdGF0X3ZhciUATBwAAAAVDCUCGAt0aW1lX3BlcmlvZCUATBwAAAAVCiUCGAV2YWx1ZQAVDCUCGAR1bml0JQBMHAAAABUMJQIYEW1lYXN1cmVtZW50TWV0aG9kJQBMHAAAABUMJQIYCnByb3ZlbmFuY2UlAEwcAAAAFQwlAhgGc3RhdHVzJQBMHAAAABYwGRwZfCYAHBUMGTUABhAZGAhzdGF0X3ZhchUCFjAWnAEWpAEmQCYIHDYAKAhkY2lkOk9kYRgIZGNpZDpPZGEREQAZLBUEFQAVAgAVABUQFQIAPBaAAxkGGSYAMAAAACYAHBUMGTUABhAZGAt0aW1lX3BlcmlvZBUCFjAWlAQW8AImpAMmrAEcNgAoBDIwMjMYBDIwMDAREQAZLBUEFQAVAgAVABUQFQIAPBbAARkGGSYAMAAAACYAHBUKGTUABhAZGAV2YWx1ZRUCFjAWvAEWxAEmzAQmnAQcGAgAAAAAAABDQBgIAAAAAAAAQ0AWACgIAAAAAAAAQ0AYCAAAAAAAAENAEREAGSwVBBUAFQIAFQAVEBUCADwpBhkmADAAAAAmABwVDBk1AAYQGRgEdW5pdBUCFjAWfhaGASaOBibgBRw2ACgDdXNkGAN1c2QREQAZLBUEFQAVAgAVABUQFQIAPBaQARkGGSYAMAAAACYAHBUMGTUABhAZGBFtZWFzdXJlbWVudE1ldGhvZBUCFjAWVBZaJoQHJuYGHDYwABksFQQVABUCABUAFRAVAgA8FgAZBhkmMAAAAAAmABwVDBk1AAYQGRgKcHJvdmVuYW5jZRUCFjAWVBZaJt4HJsAHHDYwABksFQQVABUCABUAFRAVAgA8FgAZBhkmMAAAAAAmABwVDBk1AAYQGRgGc3RhdHVzFQIWMBZUFlomuAgmmggcNjAAGSwVBBUAFQIAFQAVEBUCADwWABkGGSYwAAAAABbmCRYwJggW7AgAGRwYDEFSUk9XOnNjaGVtYRisBC8vLy8vNWdCQUFBUUFBQUFBQUFLQUF3QUJnQUZBQWdBQ2dBQUFBQUJCQUFNQUFBQUNBQUlBQUFBQkFBSUFBQUFCQUFBQUFjQUFBQTRBUUFBK0FBQUFNUUFBQUNZQUFBQVlBQUFBREFBQUFBRUFBQUE5UDcvL3dBQUFRVVFBQUFBR0FBQUFBUUFBQUFBQUFBQUJnQUFBSE4wWVhSMWN3QUE0UDcvL3h6Ly8vOEFBQUVGRUFBQUFCd0FBQUFFQUFBQUFBQUFBQW9BQUFCd2NtOTJaVzVoYm1ObEFBQU0vLy8vU1AvLy93QUFBUVVRQUFBQUpBQUFBQVFBQUFBQUFBQUFFUUFBQUcxbFlYTjFjbVZ0Wlc1MFRXVjBhRzlrQUFBQVFQLy8vM3ovLy84QUFBRUZFQUFBQUJnQUFBQUVBQUFBQUFBQUFBUUFBQUIxYm1sMEFBQUFBR2ovLy8ray8vLy9BQUFCQXhBQUFBQWNBQUFBQkFBQUFBQUFBQUFGQUFBQWRtRnNkV1VBQmdBSUFBWUFCZ0FBQUFBQUFnRFUvLy8vQUFBQkJSQUFBQUFjQUFBQUJBQUFBQUFBQUFBTEFBQUFkR2x0WlY5d1pYSnBiMlFBeFAvLy94QUFGQUFJQUFZQUJ3QU1BQUFBRUFBUUFBQUFBQUFCQlJBQUFBQWdBQUFBQkFBQUFBQUFBQUFJQUFBQWMzUmhkRjkyWVhJQUFBQUFCQUFFQUFRQUFBQT0AGCBwYXJxdWV0LWNwcC1hcnJvdyB2ZXJzaW9uIDI0LjAuMBl8HAAAHAAAHAAAHAAAHAAAHAAAHAAAAGgFAABQQVIx",
+    "retry_after": null
+  },
+  "GET /api/datasets/derived/ops_4acc7233520bc0271658c4b66646d3dc/ocv_3f40bce140b6fd62bdc04840c4c5c9b3?": {
+    "status": 200,
+    "body": {
+      "spec_id": "ops_4acc7233520bc0271658c4b66646d3dc",
+      "content_version": "ocv_3f40bce140b6fd62bdc04840c4c5c9b3",
+      "retention": {
+        "pinned": false,
+        "held_until": "2026-11-27T00:00:00Z"
+      },
+      "citation": {
+        "text": "",
+        "sources": []
+      },
+      "recipe": {
+        "schema_version": 2,
+        "normal_form_hash": "rnf_fe59b19ea15bf07c407ecd9a84b840d6",
+        "replay_key": "rpk_a59b5c502dab6eb88f69378dbbd32eda",
+        "execution_identity": "0.9.1|1.3.0|0.3.0",
+        "tree": {
+          "frame": {
+            "spec_id": "ops_4acc7233520bc0271658c4b66646d3dc",
+            "content_version": "ocv_3f40bce140b6fd62bdc04840c4c5c9b3"
+          },
+          "op_spec": {
+            "frame_ref": {
+              "content_version": "cv_dbb85fee406402056c28bde1f53501cb",
+              "spec_id": "spec_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+            },
+            "identity_version": "ops1",
+            "parameters": {
+              "aggregation": "sum",
+              "group_by": [
+                "time_period"
+              ],
+              "unit": null
+            },
+            "verb": "aggregate"
+          },
+          "inputs": {
+            "frame_ref": {
+              "frame": {
+                "spec_id": "spec_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "content_version": "cv_dbb85fee406402056c28bde1f53501cb"
+              },
+              "root": 0
+            }
+          }
+        },
+        "roots": [
+          {
+            "schema_version": 1,
+            "frame": {
+              "spec_id": "spec_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "content_version": "cv_dbb85fee406402056c28bde1f53501cb"
+            },
+            "dataset": {
+              "spec_id": "spec_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "content_version": "cv_e738086b65591a27b80040bddb156e65"
+            },
+            "options": {
+              "format": "parquet",
+              "bundle": false,
+              "layout": "frame",
+              "columns": [
+                "party_class",
+                "party_kind",
+                "party_whole"
+              ],
+              "without_party_totals": true
+            },
+            "scope": {}
+          }
+        ]
+      },
+      "roots": [
+        {
+          "spec_id": "spec_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "content_version": "cv_e738086b65591a27b80040bddb156e65",
+          "rendering": {
+            "format": "parquet",
+            "bundle": false,
+            "layout": "frame",
+            "without_party_totals": true
+          }
+        }
+      ],
+      "resolved_periods": [],
+      "anchor": null,
+      "left_out": [],
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 24,
+        "periods": {
+          "count": 24,
+          "first": "2000",
+          "last": "2023",
+          "complete_through": "2023"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [],
+        "calls": [
+          {
+            "verb": "growth",
+            "arguments": {
+              "window_start": "2000",
+              "window_end": "2023",
+              "entity_by": [],
+              "change": "absolute"
+            },
+            "code": null
+          }
+        ]
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -50550,7 +51453,59 @@
           "rows": 1
         }
       ],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 12,
+        "periods": {
+          "count": 2,
+          "first": "2020",
+          "last": "2021",
+          "complete_through": "2021"
+        },
+        "units": 1,
+        "stat_vars": 2,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": "stat_var_unresolved",
+        "roles": [
+          {
+            "column": "reporter",
+            "count": 3,
+            "sum_over": "stat_var_unresolved"
+          }
+        ],
+        "calls": [
+          {
+            "verb": "rank",
+            "arguments": {
+              "rank_by": [
+                "reporter"
+              ],
+              "window_start": "2021",
+              "window_end": "2021"
+            },
+            "code": "stat_var_unresolved"
+          },
+          {
+            "verb": "growth",
+            "arguments": {
+              "window_start": "2020",
+              "window_end": "2021",
+              "entity_by": [
+                "reporter"
+              ],
+              "change": "absolute"
+            },
+            "code": "stat_var_unresolved"
+          }
+        ]
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -50713,7 +51668,35 @@
           "rows": 3
         }
       ],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 1,
+        "periods": {
+          "count": 1,
+          "first": "2020/2023",
+          "last": "2020/2023",
+          "complete_through": "2020/2023"
+        },
+        "units": 0,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "reporter",
+            "count": 1,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -50849,7 +51832,35 @@
         "left_out": []
       },
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 3,
+        "periods": {
+          "count": 1,
+          "first": "2019/2022",
+          "last": "2019/2022",
+          "complete_through": "2019/2022"
+        },
+        "units": 0,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "reporter",
+            "count": 3,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -51166,7 +52177,59 @@
           "rows": 1
         }
       ],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 12,
+        "periods": {
+          "count": 2,
+          "first": "2020",
+          "last": "2021",
+          "complete_through": "2021"
+        },
+        "units": 1,
+        "stat_vars": 2,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": "stat_var_unresolved",
+        "roles": [
+          {
+            "column": "reporter",
+            "count": 3,
+            "sum_over": "stat_var_unresolved"
+          }
+        ],
+        "calls": [
+          {
+            "verb": "rank",
+            "arguments": {
+              "rank_by": [
+                "reporter"
+              ],
+              "window_start": "2021",
+              "window_end": "2021"
+            },
+            "code": "stat_var_unresolved"
+          },
+          {
+            "verb": "growth",
+            "arguments": {
+              "window_start": "2020",
+              "window_end": "2021",
+              "entity_by": [
+                "reporter"
+              ],
+              "change": "absolute"
+            },
+            "code": "stat_var_unresolved"
+          }
+        ]
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -51498,7 +52561,35 @@
         "left_out": []
       },
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 8,
+        "periods": {
+          "count": 1,
+          "first": "2018/2023",
+          "last": "2018/2023",
+          "complete_through": "2018/2023"
+        },
+        "units": 0,
+        "stat_vars": 2,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": "stat_var_unresolved",
+        "roles": [
+          {
+            "column": "observationAbout",
+            "count": 4,
+            "sum_over": "stat_var_unresolved"
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -51511,101 +52602,21 @@
     },
     "retry_after": null
   },
-  "GET /api/datasets/derived/ops_706702dfd0f41928b0d995a04fb7e02a/ocv_e787c2d1de95f4760d5dbf623c91dbcb/file?format=parquet&bundle=false": {
-    "status": 200,
-    "content": "UEFSMRUEFRgVHEwVAhUAEgAADCwIAAAAZGNpZDpPZGEVABUSFRYsFQIVEBUGFQYcNgAoCGRjaWQ6T2RhGAhkY2lkOk9kYRERAAAACSACAAAAAgEBAgAVBBUQFRRMFQIVABIAAAgcBAAAADIwMjEVABUSFRYsFQIVEBUGFQYcNgAoBDIwMjEYBDIwMjEREQAAAAkgAgAAAAIBAQIAFQQVEBUUTBUCFQASAAAIHAAAAHBNDvFBFQAVEhUWLBUCFRAVBhUGHBgIAAAAcE0O8UEYCAAAAHBNDvFBFgAoCAAAAHBNDvFBGAgAAABwTQ7xQRERAAAACSACAAAAAgEBAgAVBBUOFRJMFQIVABIAAAcYAwAAAFVTRBUAFRIVFiwVAhUQFQYVBhw2ACgDVVNEGANVU0QREQAAAAkgAgAAAAIBAQIAFQQVABUCTBUAFQASAAAAFQAVDhUSLBUCFRAVBhUGHDYCAAAABxgCAAAAAgAAFQQVABUCTBUAFQASAAAAFQAVDhUSLBUCFRAVBhUGHDYCAAAABxgCAAAAAgAAFQQVABUCTBUAFQASAAAAFQAVDhUSLBUCFRAVBhUGHDYCAAAABxgCAAAAAgAAFQQZjDUAGAZzY2hlbWEVDgAVDCUCGAhzdGF0X3ZhciUATBwAAAAVDCUCGAt0aW1lX3BlcmlvZCUATBwAAAAVCiUCGAV2YWx1ZQAVDCUCGAR1bml0JQBMHAAAABUMJQIYEW1lYXN1cmVtZW50TWV0aG9kJQBMHAAAABUMJQIYCnByb3ZlbmFuY2UlAEwcAAAAFQwlAhgGc3RhdHVzJQBMHAAAABYCGRwZfCYAHBUMGTUABhAZGAhzdGF0X3ZhchUCFgIWnAEWpAEmQCYIHDYAKAhkY2lkOk9kYRgIZGNpZDpPZGEREQAZLBUEFQAVAgAVABUQFQIAPBYQGQYZJgACAAAAJgAcFQwZNQAGEBkYC3RpbWVfcGVyaW9kFQIWAhaEARaMASbcASasARw2ACgEMjAyMRgEMjAyMRERABksFQQVABUCABUAFRAVAgA8FggZBhkmAAIAAAAmABwVChk1AAYQGRgFdmFsdWUVAhYCFrwBFsQBJugCJrgCHBgIAAAAcE0O8UEYCAAAAHBNDvFBFgAoCAAAAHBNDvFBGAgAAABwTQ7xQRERABksFQQVABUCABUAFRAVAgA8KQYZJgACAAAAJgAcFQwZNQAGEBkYBHVuaXQVAhYCFn4WhgEmqgQm/AMcNgAoA1VTRBgDVVNEEREAGSwVBBUAFQIAFQAVEBUCADwWBhkGGSYAAgAAACYAHBUMGTUABhAZGBFtZWFzdXJlbWVudE1ldGhvZBUCFgIWVBZaJqAFJoIFHDYCABksFQQVABUCABUAFRAVAgA8FgAZBhkmAgAAAAAmABwVDBk1AAYQGRgKcHJvdmVuYW5jZRUCFgIWVBZaJvoFJtwFHDYCABksFQQVABUCABUAFRAVAgA8FgAZBhkmAgAAAAAmABwVDBk1AAYQGRgGc3RhdHVzFQIWAhZUFlom1AYmtgYcNgIAGSwVBBUAFQIAFQAVEBUCADwWABkGGSYCAAAAABbWBhYCJggWiAcAGRwYDEFSUk9XOnNjaGVtYRisBC8vLy8vNWdCQUFBUUFBQUFBQUFLQUF3QUJnQUZBQWdBQ2dBQUFBQUJCQUFNQUFBQUNBQUlBQUFBQkFBSUFBQUFCQUFBQUFjQUFBQTRBUUFBK0FBQUFNUUFBQUNZQUFBQVlBQUFBREFBQUFBRUFBQUE5UDcvL3dBQUFRVVFBQUFBR0FBQUFBUUFBQUFBQUFBQUJnQUFBSE4wWVhSMWN3QUE0UDcvL3h6Ly8vOEFBQUVGRUFBQUFCd0FBQUFFQUFBQUFBQUFBQW9BQUFCd2NtOTJaVzVoYm1ObEFBQU0vLy8vU1AvLy93QUFBUVVRQUFBQUpBQUFBQVFBQUFBQUFBQUFFUUFBQUcxbFlYTjFjbVZ0Wlc1MFRXVjBhRzlrQUFBQVFQLy8vM3ovLy84QUFBRUZFQUFBQUJnQUFBQUVBQUFBQUFBQUFBUUFBQUIxYm1sMEFBQUFBR2ovLy8ray8vLy9BQUFCQXhBQUFBQWNBQUFBQkFBQUFBQUFBQUFGQUFBQWRtRnNkV1VBQmdBSUFBWUFCZ0FBQUFBQUFnRFUvLy8vQUFBQkJSQUFBQUFjQUFBQUJBQUFBQUFBQUFBTEFBQUFkR2x0WlY5d1pYSnBiMlFBeFAvLy94QUFGQUFJQUFZQUJ3QU1BQUFBRUFBUUFBQUFBQUFCQlJBQUFBQWdBQUFBQkFBQUFBQUFBQUFJQUFBQWMzUmhkRjkyWVhJQUFBQUFCQUFFQUFRQUFBQT0AGCBwYXJxdWV0LWNwcC1hcnJvdyB2ZXJzaW9uIDI0LjAuMBl8HAAAHAAAHAAAHAAAHAAAHAAAHAAAAGUFAABQQVIx",
+  "GET /api/datasets/derived/ops_66666666666666666666666666666666/ocv_77777777777777777777777777777777?": {
+    "status": 404,
+    "body": {
+      "code": "snapshot_not_found",
+      "retryable": false,
+      "detail": "'ops_66666666666666666666666666666666' has no version at content_version 'ocv_77777777777777777777777777777777'"
+    },
     "retry_after": null
   },
-  "GET /api/datasets/derived/ops_706702dfd0f41928b0d995a04fb7e02a/ocv_e787c2d1de95f4760d5dbf623c91dbcb?": {
-    "status": 200,
+  "GET /api/datasets/derived/ops_71e2a99b7482edc0c3b733499df34014/ocv_245ddf19166e81544ab4e23c94628698?": {
+    "status": 404,
     "body": {
-      "spec_id": "ops_706702dfd0f41928b0d995a04fb7e02a",
-      "content_version": "ocv_e787c2d1de95f4760d5dbf623c91dbcb",
-      "retention": {
-        "pinned": false,
-        "held_until": "2026-11-27T00:00:00Z"
-      },
-      "citation": {
-        "text": "",
-        "sources": []
-      },
-      "recipe": {
-        "schema_version": 2,
-        "normal_form_hash": "rnf_e5cb7a7c0667ece14816687b1a5f4121",
-        "replay_key": "rpk_6a7163e16a2cfcf54ec2e594c5a3af03",
-        "execution_identity": "0.9.1|1.3.0|0.3.0",
-        "tree": {
-          "frame": {
-            "spec_id": "ops_706702dfd0f41928b0d995a04fb7e02a",
-            "content_version": "ocv_e787c2d1de95f4760d5dbf623c91dbcb"
-          },
-          "op_spec": {
-            "frame_ref": {
-              "content_version": "cv_c86cc2775ebecbda045316f76ceb0b36",
-              "spec_id": "spec_512da4bc48ec6ce5ede5e24351afad65"
-            },
-            "identity_version": "ops1",
-            "parameters": {
-              "aggregation": "sum",
-              "group_by": [
-                "time_period"
-              ],
-              "unit": null
-            },
-            "verb": "aggregate"
-          },
-          "inputs": {
-            "frame_ref": {
-              "frame": {
-                "spec_id": "spec_512da4bc48ec6ce5ede5e24351afad65",
-                "content_version": "cv_c86cc2775ebecbda045316f76ceb0b36"
-              },
-              "root": 0
-            }
-          }
-        },
-        "roots": [
-          {
-            "schema_version": 1,
-            "frame": {
-              "spec_id": "spec_512da4bc48ec6ce5ede5e24351afad65",
-              "content_version": "cv_c86cc2775ebecbda045316f76ceb0b36"
-            },
-            "dataset": {
-              "spec_id": "spec_512da4bc48ec6ce5ede5e24351afad65",
-              "content_version": "cv_a663e9fcc94bcfa76fe5217a5efada16"
-            },
-            "options": {
-              "format": "parquet",
-              "bundle": false,
-              "layout": "frame",
-              "columns": [
-                "financingProvider_type",
-                "financingRecipient_type",
-                "party_class",
-                "party_kind",
-                "party_whole"
-              ]
-            },
-            "scope": {}
-          }
-        ]
-      },
-      "roots": [
-        {
-          "spec_id": "spec_512da4bc48ec6ce5ede5e24351afad65",
-          "content_version": "cv_a663e9fcc94bcfa76fe5217a5efada16",
-          "rendering": {
-            "format": "parquet",
-            "bundle": false,
-            "layout": "frame"
-          }
-        }
-      ],
-      "resolved_periods": [],
-      "anchor": null,
-      "left_out": [],
-      "left_out_complete": true
+      "code": "snapshot_not_found",
+      "retryable": false,
+      "detail": "'ops_71e2a99b7482edc0c3b733499df34014' has no version at content_version 'ocv_245ddf19166e81544ab4e23c94628698'"
     },
     "retry_after": null
   },
@@ -51706,131 +52717,49 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
-    },
-    "retry_after": null
-  },
-  "GET /api/datasets/derived/ops_8046b0b255be664769db85d0620e6738/ocv_6065e5cd62160235b6496e71e0d996dc/file?format=parquet&bundle=false": {
-    "status": 200,
-    "content": "UEFSMRUEFYABFYYBTBUCFQASAABA8D88AAAAZGNpZDpBbW91bnRfRWNvbm9taWNBY3Rpdml0eV9Hcm9zc0RvbWVzdGljUHJvZHVjdGlvbl9Ob21pbmFsFQAVEhUWLBUEFRAVBhUGHDYAKDxkY2lkOkFtb3VudF9FY29ub21pY0FjdGl2aXR5X0dyb3NzRG9tZXN0aWNQcm9kdWN0aW9uX05vbWluYWwYPGRjaWQ6QW1vdW50X0Vjb25vbWljQWN0aXZpdHlfR3Jvc3NEb21lc3RpY1Byb2R1Y3Rpb25fTm9taW5hbBERAAAACSACAAAABAEBBAAVBBU8FUBMFQQVABIAAB50CwAAAGNvdW50cnkvQ0hOCwAAAGNvdW50cnkvVVNBFQAVEhUWLBUEFRAVBhUGHDYAKAtjb3VudHJ5L1VTQRgLY291bnRyeS9DSE4REQAAAAkgAgAAAAQBAQMCFQQVFhUaTBUCFQASAAALKAcAAABDb3VudHJ5FQAVEhUWLBUEFRAVBhUGHDYAKAdDb3VudHJ5GAdDb3VudHJ5EREAAAAJIAIAAAAEAQEEABUEFRAVFEwVAhUAEgAACBwEAAAAMjAyMxUAFRIVFiwVBBUQFQYVBhw2ACgEMjAyMxgEMjAyMxERAAAACSACAAAABAEBBAAVBBUgFSRMFQQVABIAABA8AAAAAAAAMkAAAAAAAAA7QBUAFRIVFiwVBBUQFQYVBhwYCAAAAAAAADtAGAgAAAAAAAAyQBYAKAgAAAAAAAA7QBgIAAAAAAAAMkAREQAAAAkgAgAAAAQBAQMCFQQVGBUcTBUCFQASAAAMLAgAAABVU0RvbGxhchUAFRIVFiwVBBUQFQYVBhw2ACgIVVNEb2xsYXIYCFVTRG9sbGFyEREAAAAJIAIAAAAEAQEEABUEFQAVAkwVABUAEgAAABUAFQ4VEiwVBBUQFQYVBhw2BAAAAAcYAgAAAAQAABUEFUwVUEwVAhUAEgAAJpQiAAAAZGMvYmFzZS9Xb3JsZERldmVsb3BtZW50SW5kaWNhdG9ycxUAFRIVFiwVBBUQFQYVBhw2ACgiZGMvYmFzZS9Xb3JsZERldmVsb3BtZW50SW5kaWNhdG9ycxgiZGMvYmFzZS9Xb3JsZERldmVsb3BtZW50SW5kaWNhdG9ycxERAAAACSACAAAABAEBBAAVBBUAFQJMFQAVABIAAAAVABUOFRIsFQQVEBUGFQYcNgQAAAAHGAIAAAAEAAAVBBmsNQAYBnNjaGVtYRUSABUMJQIYCHN0YXRfdmFyJQBMHAAAABUMJQIYEG9ic2VydmF0aW9uQWJvdXQlAEwcAAAAFQwlAhgVb2JzZXJ2YXRpb25BYm91dF90eXBlJQBMHAAAABUMJQIYC3RpbWVfcGVyaW9kJQBMHAAAABUKJQIYBXZhbHVlABUMJQIYBHVuaXQlAEwcAAAAFQwlAhgRbWVhc3VyZW1lbnRNZXRob2QlAEwcAAAAFQwlAhgKcHJvdmVuYW5jZSUATBwAAAAVDCUCGAZzdGF0dXMlAEwcAAAAFgQZHBmcJgAcFQwZNQAGEBkYCHN0YXRfdmFyFQIWBBbYAxbiAyauASYIHDYAKDxkY2lkOkFtb3VudF9FY29ub21pY0FjdGl2aXR5X0dyb3NzRG9tZXN0aWNQcm9kdWN0aW9uX05vbWluYWwYPGRjaWQ6QW1vdW50X0Vjb25vbWljQWN0aXZpdHlfR3Jvc3NEb21lc3RpY1Byb2R1Y3Rpb25fTm9taW5hbBERABksFQQVABUCABUAFRAVAgA8FvABGQYZJgAEAAAAJgAcFQwZNQAGEBkYEG9ic2VydmF0aW9uQWJvdXQVAhYEFswBFtQBJsYEJuoDHDYAKAtjb3VudHJ5L1VTQRgLY291bnRyeS9DSE4REQAZLBUEFQAVAgAVABUQFQIAPBYsGQYZJgAEAAAAJgAcFQwZNQAGEBkYFW9ic2VydmF0aW9uQWJvdXRfdHlwZRUCFgQWlgEWngEm9AUmvgUcNgAoB0NvdW50cnkYB0NvdW50cnkREQAZLBUEFQAVAgAVABUQFQIAPBYcGQYZJgAEAAAAJgAcFQwZNQAGEBkYC3RpbWVfcGVyaW9kFQIWBBaEARaMASaMBybcBhw2ACgEMjAyMxgEMjAyMxERABksFQQVABUCABUAFRAVAgA8FhAZBhkmAAQAAAAmABwVChk1AAYQGRgFdmFsdWUVAhYEFswBFtQBJqgIJugHHBgIAAAAAAAAO0AYCAAAAAAAADJAFgAoCAAAAAAAADtAGAgAAAAAAAAyQBERABksFQQVABUCABUAFRAVAgA8KQYZJgAEAAAAJgAcFQwZNQAGEBkYBHVuaXQVAhYEFpwBFqQBJvQJJrwJHDYAKAhVU0RvbGxhchgIVVNEb2xsYXIREQAZLBUEFQAVAgAVABUQFQIAPBYgGQYZJgAEAAAAJgAcFQwZNQAGEBkYEW1lYXN1cmVtZW50TWV0aG9kFQIWBBZUFlom/gom4AocNgQAGSwVBBUAFQIAFQAVEBUCADwWABkGGSYEAAAAACYAHBUMGTUABhAZGApwcm92ZW5hbmNlFQIWBBa4AhbAAiamDCa6Cxw2ACgiZGMvYmFzZS9Xb3JsZERldmVsb3BtZW50SW5kaWNhdG9ycxgiZGMvYmFzZS9Xb3JsZERldmVsb3BtZW50SW5kaWNhdG9ycxERABksFQQVABUCABUAFRAVAgA8FogBGQYZJgAEAAAAJgAcFQwZNQAGEBkYBnN0YXR1cxUCFgQWVBZaJpgOJvoNHDYEABksFQQVABUCABUAFRAVAgA8FgAZBhkmBAAAAAAWhg4WBCYIFswOABkcGAxBUlJPVzpzY2hlbWEYzAUvLy8vL3hBQ0FBQVFBQUFBQUFBS0FBd0FCZ0FGQUFnQUNnQUFBQUFCQkFBTUFBQUFDQUFJQUFBQUJBQUlBQUFBQkFBQUFBa0FBQUNzQVFBQVpBRUFBQ2dCQUFENEFBQUF4QUFBQUpnQUFBQmdBQUFBTUFBQUFBUUFBQUNJL3YvL0FBQUJCUkFBQUFBWUFBQUFCQUFBQUFBQUFBQUdBQUFBYzNSaGRIVnpBQUIwL3YvL3NQNy8vd0FBQVFVUUFBQUFIQUFBQUFRQUFBQUFBQUFBQ2dBQUFIQnliM1psYm1GdVkyVUFBS0QrLy8vYy92Ly9BQUFCQlJBQUFBQWtBQUFBQkFBQUFBQUFBQUFSQUFBQWJXVmhjM1Z5WlcxbGJuUk5aWFJvYjJRQUFBRFUvdi8vRVAvLy93QUFBUVVRQUFBQUdBQUFBQVFBQUFBQUFBQUFCQUFBQUhWdWFYUUFBQUFBL1A3Ly96ai8vLzhBQUFFREVBQUFBQndBQUFBRUFBQUFBQUFBQUFVQUFBQjJZV3gxWlFBR0FBZ0FCZ0FHQUFBQUFBQUNBR2ovLy84QUFBRUZFQUFBQUJ3QUFBQUVBQUFBQUFBQUFBc0FBQUIwYVcxbFgzQmxjbWx2WkFCWS8vLy9sUC8vL3dBQUFRVVFBQUFBS0FBQUFBUUFBQUFBQUFBQUZRQUFBRzlpYzJWeWRtRjBhVzl1UVdKdmRYUmZkSGx3WlFBQUFKRC8vLy9NLy8vL0FBQUJCUkFBQUFBa0FBQUFCQUFBQUFBQUFBQVFBQUFBYjJKelpYSjJZWFJwYjI1QlltOTFkQUFBQUFERS8vLy9FQUFVQUFnQUJnQUhBQXdBQUFBUUFCQUFBQUFBQUFFRkVBQUFBQ0FBQUFBRUFBQUFBQUFBQUFnQUFBQnpkR0YwWDNaaGNnQUFBQUFFQUFRQUJBQUFBQUFBQUFBPQAYIHBhcnF1ZXQtY3BwLWFycm93IHZlcnNpb24gMjQuMC4wGZwcAAAcAAAcAAAcAAAcAAAcAAAcAAAcAAAcAAAA2wcAAFBBUjE=",
-    "retry_after": null
-  },
-  "GET /api/datasets/derived/ops_8046b0b255be664769db85d0620e6738/ocv_6065e5cd62160235b6496e71e0d996dc?": {
-    "status": 200,
-    "body": {
-      "spec_id": "ops_8046b0b255be664769db85d0620e6738",
-      "content_version": "ocv_6065e5cd62160235b6496e71e0d996dc",
-      "retention": {
-        "pinned": false,
-        "held_until": "2026-11-27T00:00:00Z"
-      },
-      "citation": {
-        "text": "",
-        "sources": []
-      },
-      "recipe": {
-        "schema_version": 2,
-        "normal_form_hash": "rnf_1ed4392754d461f3ee07f678627c383f",
-        "replay_key": "rpk_3321770a12acefc9d899bfc79f1d6084",
-        "execution_identity": "0.9.1|1.3.0|0.3.0",
-        "tree": {
-          "frame": {
-            "spec_id": "ops_8046b0b255be664769db85d0620e6738",
-            "content_version": "ocv_6065e5cd62160235b6496e71e0d996dc"
-          },
-          "op_spec": {
-            "frame_ref": {
-              "content_version": "ocv_d9b00433edf2ab5125c80be6693fa806",
-              "spec_id": "ops_fbf7962042197cda323011c9267ddd68"
-            },
-            "identity_version": "ops1",
-            "parameters": {
-              "aggregation": null,
-              "ascending": false,
-              "limit": 2,
-              "per_period": false,
-              "rank_by": [
-                "observationAbout"
-              ],
-              "unit": null,
-              "window_end": null,
-              "window_start": null
-            },
-            "verb": "rank"
-          },
-          "inputs": {
-            "frame_ref": {
-              "frame": {
-                "spec_id": "ops_fbf7962042197cda323011c9267ddd68",
-                "content_version": "ocv_d9b00433edf2ab5125c80be6693fa806"
-              },
-              "op_spec": {
-                "frame_ref": {
-                  "content_version": "cv_c86d2c00fe30926a83dc6ab7e4461b23",
-                  "spec_id": "spec_37736f1d047ff627726fd45167ed4ec5"
-                },
-                "identity_version": "ops1",
-                "parameters": {
-                  "predicates": [
-                    {
-                      "column": "observationAbout_type",
-                      "kind": "place_level",
-                      "level": "Country"
-                    }
-                  ]
-                },
-                "verb": "filter"
-              },
-              "inputs": {
-                "frame_ref": {
-                  "frame": {
-                    "spec_id": "spec_37736f1d047ff627726fd45167ed4ec5",
-                    "content_version": "cv_c86d2c00fe30926a83dc6ab7e4461b23"
-                  },
-                  "root": 0
-                }
-              }
-            }
-          }
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 3,
+        "periods": {
+          "count": 3,
+          "first": "2022",
+          "last": "2024",
+          "complete_through": "2024"
         },
-        "roots": [
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [],
+        "calls": [
           {
-            "schema_version": 1,
-            "frame": {
-              "spec_id": "spec_37736f1d047ff627726fd45167ed4ec5",
-              "content_version": "cv_c86d2c00fe30926a83dc6ab7e4461b23"
+            "verb": "growth",
+            "arguments": {
+              "window_start": "2022",
+              "window_end": "2024",
+              "entity_by": [],
+              "change": "absolute"
             },
-            "dataset": {
-              "spec_id": "spec_37736f1d047ff627726fd45167ed4ec5",
-              "content_version": "cv_f4e6053bc7e062849df8c89d81156433"
-            },
-            "options": {
-              "format": "parquet",
-              "bundle": false,
-              "layout": "frame",
-              "columns": [
-                "observationAbout_type"
-              ]
-            },
-            "scope": {}
+            "code": null
           }
         ]
       },
-      "roots": [
-        {
-          "spec_id": "spec_37736f1d047ff627726fd45167ed4ec5",
-          "content_version": "cv_f4e6053bc7e062849df8c89d81156433",
-          "rendering": {
-            "format": "parquet",
-            "bundle": false,
-            "layout": "frame"
-          }
-        }
-      ],
-      "resolved_periods": [],
-      "anchor": null,
-      "left_out": [],
-      "left_out_complete": true
+      "warnings": []
+    },
+    "retry_after": null
+  },
+  "GET /api/datasets/derived/ops_88888888888888888888888888888888/ocv_99999999999999999999999999999999?": {
+    "status": 404,
+    "body": {
+      "code": "snapshot_not_found",
+      "retryable": false,
+      "detail": "'ops_88888888888888888888888888888888' has no version at content_version 'ocv_99999999999999999999999999999999'"
     },
     "retry_after": null
   },
@@ -51925,7 +52854,40 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 3,
+        "periods": {
+          "count": 3,
+          "first": "2022",
+          "last": "2024",
+          "complete_through": "2024"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [],
+        "calls": [
+          {
+            "verb": "growth",
+            "arguments": {
+              "window_start": "2022",
+              "window_end": "2024",
+              "entity_by": [],
+              "change": "absolute"
+            },
+            "code": null
+          }
+        ]
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -52159,7 +53121,35 @@
           "rows": 5
         }
       ],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 2,
+        "periods": {
+          "count": 1,
+          "first": "2019/2024",
+          "last": "2019/2024",
+          "complete_through": "2019/2024"
+        },
+        "units": 0,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "donor",
+            "count": 2,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -52257,7 +53247,35 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 2,
+        "periods": {
+          "count": 1,
+          "first": "2022/2024",
+          "last": "2022/2024",
+          "complete_through": "2022/2024"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "financingRecipient",
+            "count": 2,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -52531,7 +53549,59 @@
           "rows": 1
         }
       ],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 12,
+        "periods": {
+          "count": 2,
+          "first": "2020",
+          "last": "2021",
+          "complete_through": "2021"
+        },
+        "units": 1,
+        "stat_vars": 2,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": "stat_var_unresolved",
+        "roles": [
+          {
+            "column": "reporter",
+            "count": 3,
+            "sum_over": "stat_var_unresolved"
+          }
+        ],
+        "calls": [
+          {
+            "verb": "rank",
+            "arguments": {
+              "rank_by": [
+                "reporter"
+              ],
+              "window_start": "2021",
+              "window_end": "2021"
+            },
+            "code": "stat_var_unresolved"
+          },
+          {
+            "verb": "growth",
+            "arguments": {
+              "window_start": "2020",
+              "window_end": "2021",
+              "entity_by": [
+                "reporter"
+              ],
+              "change": "absolute"
+            },
+            "code": "stat_var_unresolved"
+          }
+        ]
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -52544,101 +53614,21 @@
     },
     "retry_after": null
   },
-  "GET /api/datasets/derived/ops_a3160141b36b30fece9cf3f683038c84/ocv_ce517290979cc7f37b1efb891320847e/file?format=parquet&bundle=false": {
-    "status": 200,
-    "content": "UEFSMRUEFRgVHEwVAhUAEgAADCwIAAAAZGNpZDpPZGEVABUSFRYsFTAVEBUGFQYcNgAoCGRjaWQ6T2RhGAhkY2lkOk9kYRERAAAACSACAAAAMAEBMAAVBBWAAxXYAUwVMBUAEgAAwAEcBAAAADIwMDANCAAxDQgAMg0IADMNCAA0DQgANQ0IADYNCAA3DQgAOA0IADkJCAAxDVAAMQ1QADENUAAxDVAAMQ1QADENUAAxDVAAMQ1QADENUAAxDVAAMg1QADINUCQyMgQAAAAyMDIzFQAVLhUyLBUwFRAVBhUGHDYAKAQyMDIzGAQyMDAwEREAAAAXWAIAAAAwAQUHIIhBijkoqcWaezDKSau9FQQVEBUUTBUCFQASAAAIHAAAAAAAAENAFQAVEhUWLBUwFRAVBhUGHBgIAAAAAAAAQ0AYCAAAAAAAAENAFgAoCAAAAAAAAENAGAgAAAAAAABDQBERAAAACSACAAAAMAEBMAAVBBUOFRJMFQIVABIAAAcYAwAAAHVzZBUAFRIVFiwVMBUQFQYVBhw2ACgDdXNkGAN1c2QREQAAAAkgAgAAADABATAAFQQVABUCTBUAFQASAAAAFQAVDhUSLBUwFRAVBhUGHDYwAAAABxgCAAAAMAAAFQQVABUCTBUAFQASAAAAFQAVDhUSLBUwFRAVBhUGHDYwAAAABxgCAAAAMAAAFQQVABUCTBUAFQASAAAAFQAVDhUSLBUwFRAVBhUGHDYwAAAABxgCAAAAMAAAFQQZjDUAGAZzY2hlbWEVDgAVDCUCGAhzdGF0X3ZhciUATBwAAAAVDCUCGAt0aW1lX3BlcmlvZCUATBwAAAAVCiUCGAV2YWx1ZQAVDCUCGAR1bml0JQBMHAAAABUMJQIYEW1lYXN1cmVtZW50TWV0aG9kJQBMHAAAABUMJQIYCnByb3ZlbmFuY2UlAEwcAAAAFQwlAhgGc3RhdHVzJQBMHAAAABYwGRwZfCYAHBUMGTUABhAZGAhzdGF0X3ZhchUCFjAWnAEWpAEmQCYIHDYAKAhkY2lkOk9kYRgIZGNpZDpPZGEREQAZLBUEFQAVAgAVABUQFQIAPBaAAxkGGSYAMAAAACYAHBUMGTUABhAZGAt0aW1lX3BlcmlvZBUCFjAWlAQW8AImpAMmrAEcNgAoBDIwMjMYBDIwMDAREQAZLBUEFQAVAgAVABUQFQIAPBbAARkGGSYAMAAAACYAHBUKGTUABhAZGAV2YWx1ZRUCFjAWvAEWxAEmzAQmnAQcGAgAAAAAAABDQBgIAAAAAAAAQ0AWACgIAAAAAAAAQ0AYCAAAAAAAAENAEREAGSwVBBUAFQIAFQAVEBUCADwpBhkmADAAAAAmABwVDBk1AAYQGRgEdW5pdBUCFjAWfhaGASaOBibgBRw2ACgDdXNkGAN1c2QREQAZLBUEFQAVAgAVABUQFQIAPBaQARkGGSYAMAAAACYAHBUMGTUABhAZGBFtZWFzdXJlbWVudE1ldGhvZBUCFjAWVBZaJoQHJuYGHDYwABksFQQVABUCABUAFRAVAgA8FgAZBhkmMAAAAAAmABwVDBk1AAYQGRgKcHJvdmVuYW5jZRUCFjAWVBZaJt4HJsAHHDYwABksFQQVABUCABUAFRAVAgA8FgAZBhkmMAAAAAAmABwVDBk1AAYQGRgGc3RhdHVzFQIWMBZUFlomuAgmmggcNjAAGSwVBBUAFQIAFQAVEBUCADwWABkGGSYwAAAAABbmCRYwJggW7AgAGRwYDEFSUk9XOnNjaGVtYRisBC8vLy8vNWdCQUFBUUFBQUFBQUFLQUF3QUJnQUZBQWdBQ2dBQUFBQUJCQUFNQUFBQUNBQUlBQUFBQkFBSUFBQUFCQUFBQUFjQUFBQTRBUUFBK0FBQUFNUUFBQUNZQUFBQVlBQUFBREFBQUFBRUFBQUE5UDcvL3dBQUFRVVFBQUFBR0FBQUFBUUFBQUFBQUFBQUJnQUFBSE4wWVhSMWN3QUE0UDcvL3h6Ly8vOEFBQUVGRUFBQUFCd0FBQUFFQUFBQUFBQUFBQW9BQUFCd2NtOTJaVzVoYm1ObEFBQU0vLy8vU1AvLy93QUFBUVVRQUFBQUpBQUFBQVFBQUFBQUFBQUFFUUFBQUcxbFlYTjFjbVZ0Wlc1MFRXVjBhRzlrQUFBQVFQLy8vM3ovLy84QUFBRUZFQUFBQUJnQUFBQUVBQUFBQUFBQUFBUUFBQUIxYm1sMEFBQUFBR2ovLy8ray8vLy9BQUFCQXhBQUFBQWNBQUFBQkFBQUFBQUFBQUFGQUFBQWRtRnNkV1VBQmdBSUFBWUFCZ0FBQUFBQUFnRFUvLy8vQUFBQkJSQUFBQUFjQUFBQUJBQUFBQUFBQUFBTEFBQUFkR2x0WlY5d1pYSnBiMlFBeFAvLy94QUFGQUFJQUFZQUJ3QU1BQUFBRUFBUUFBQUFBQUFCQlJBQUFBQWdBQUFBQkFBQUFBQUFBQUFJQUFBQWMzUmhkRjkyWVhJQUFBQUFCQUFFQUFRQUFBQT0AGCBwYXJxdWV0LWNwcC1hcnJvdyB2ZXJzaW9uIDI0LjAuMBl8HAAAHAAAHAAAHAAAHAAAHAAAHAAAAGgFAABQQVIx",
+  "GET /api/datasets/derived/ops_a00409f503c546385036d408ae98c6bd/ocv_17c14708d8943e5b40d0f6195632e427?": {
+    "status": 404,
+    "body": {
+      "code": "snapshot_not_found",
+      "retryable": false,
+      "detail": "'ops_a00409f503c546385036d408ae98c6bd' has no version at content_version 'ocv_17c14708d8943e5b40d0f6195632e427'"
+    },
     "retry_after": null
   },
-  "GET /api/datasets/derived/ops_a3160141b36b30fece9cf3f683038c84/ocv_ce517290979cc7f37b1efb891320847e?": {
-    "status": 200,
+  "GET /api/datasets/derived/ops_a00409f503c546385036d408ae98c6bd/ocv_245ddf19166e81544ab4e23c94628698?": {
+    "status": 404,
     "body": {
-      "spec_id": "ops_a3160141b36b30fece9cf3f683038c84",
-      "content_version": "ocv_ce517290979cc7f37b1efb891320847e",
-      "retention": {
-        "pinned": false,
-        "held_until": "2026-11-27T00:00:00Z"
-      },
-      "citation": {
-        "text": "",
-        "sources": []
-      },
-      "recipe": {
-        "schema_version": 2,
-        "normal_form_hash": "rnf_fe59b19ea15bf07c407ecd9a84b840d6",
-        "replay_key": "rpk_a59b5c502dab6eb88f69378dbbd32eda",
-        "execution_identity": "0.9.1|1.3.0|0.3.0",
-        "tree": {
-          "frame": {
-            "spec_id": "ops_a3160141b36b30fece9cf3f683038c84",
-            "content_version": "ocv_ce517290979cc7f37b1efb891320847e"
-          },
-          "op_spec": {
-            "frame_ref": {
-              "content_version": "cv_d8f3b627208d553e597f9ba71e26e310",
-              "spec_id": "spec_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-            },
-            "identity_version": "ops1",
-            "parameters": {
-              "aggregation": "sum",
-              "group_by": [
-                "time_period"
-              ],
-              "unit": null
-            },
-            "verb": "aggregate"
-          },
-          "inputs": {
-            "frame_ref": {
-              "frame": {
-                "spec_id": "spec_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-                "content_version": "cv_d8f3b627208d553e597f9ba71e26e310"
-              },
-              "root": 0
-            }
-          }
-        },
-        "roots": [
-          {
-            "schema_version": 1,
-            "frame": {
-              "spec_id": "spec_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-              "content_version": "cv_d8f3b627208d553e597f9ba71e26e310"
-            },
-            "dataset": {
-              "spec_id": "spec_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-              "content_version": "cv_e738086b65591a27b80040bddb156e65"
-            },
-            "options": {
-              "format": "parquet",
-              "bundle": false,
-              "layout": "frame",
-              "columns": [
-                "party_class",
-                "party_kind",
-                "party_whole"
-              ],
-              "without_party_totals": true
-            },
-            "scope": {}
-          }
-        ]
-      },
-      "roots": [
-        {
-          "spec_id": "spec_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-          "content_version": "cv_e738086b65591a27b80040bddb156e65",
-          "rendering": {
-            "format": "parquet",
-            "bundle": false,
-            "layout": "frame",
-            "without_party_totals": true
-          }
-        }
-      ],
-      "resolved_periods": [],
-      "anchor": null,
-      "left_out": [],
-      "left_out_complete": true
+      "code": "snapshot_not_found",
+      "retryable": false,
+      "detail": "'ops_a00409f503c546385036d408ae98c6bd' has no version at content_version 'ocv_245ddf19166e81544ab4e23c94628698'"
     },
     "retry_after": null
   },
@@ -52758,7 +53748,47 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 3,
+        "periods": {
+          "count": 1,
+          "first": "2024",
+          "last": "2024",
+          "complete_through": "2024"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "stat_var_crsPurpose",
+            "count": 3,
+            "sum_over": null
+          }
+        ],
+        "calls": [
+          {
+            "verb": "rank",
+            "arguments": {
+              "rank_by": [
+                "stat_var_crsPurpose"
+              ],
+              "window_start": "2024",
+              "window_end": "2024"
+            },
+            "code": null
+          }
+        ]
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -52952,7 +53982,35 @@
         "left_out": []
       },
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 6,
+        "periods": {
+          "count": 1,
+          "first": "2018/2023",
+          "last": "2018/2023",
+          "complete_through": "2018/2023"
+        },
+        "units": 0,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "donor",
+            "count": 6,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -53266,7 +54324,59 @@
           "rows": 1
         }
       ],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 12,
+        "periods": {
+          "count": 2,
+          "first": "2020",
+          "last": "2021",
+          "complete_through": "2021"
+        },
+        "units": 1,
+        "stat_vars": 2,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": "stat_var_unresolved",
+        "roles": [
+          {
+            "column": "reporter",
+            "count": 3,
+            "sum_over": "stat_var_unresolved"
+          }
+        ],
+        "calls": [
+          {
+            "verb": "rank",
+            "arguments": {
+              "rank_by": [
+                "reporter"
+              ],
+              "window_start": "2021",
+              "window_end": "2021"
+            },
+            "code": "stat_var_unresolved"
+          },
+          {
+            "verb": "growth",
+            "arguments": {
+              "window_start": "2020",
+              "window_end": "2021",
+              "entity_by": [
+                "reporter"
+              ],
+              "change": "absolute"
+            },
+            "code": "stat_var_unresolved"
+          }
+        ]
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -53387,7 +54497,35 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 2,
+        "periods": {
+          "count": 1,
+          "first": "2019/2022",
+          "last": "2019/2022",
+          "complete_through": "2019/2022"
+        },
+        "units": 0,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "reporter",
+            "count": 2,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -53501,7 +54639,40 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 3,
+        "periods": {
+          "count": 3,
+          "first": "2022",
+          "last": "2024",
+          "complete_through": "2024"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [],
+        "calls": [
+          {
+            "verb": "growth",
+            "arguments": {
+              "window_start": "2022",
+              "window_end": "2024",
+              "entity_by": [],
+              "change": "absolute"
+            },
+            "code": null
+          }
+        ]
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -53672,7 +54843,29 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 1,
+        "periods": {
+          "count": 1,
+          "first": "2000/2023",
+          "last": "2000/2023",
+          "complete_through": "2000/2023"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -53948,7 +55141,59 @@
           "rows": 1
         }
       ],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 12,
+        "periods": {
+          "count": 2,
+          "first": "2020",
+          "last": "2021",
+          "complete_through": "2021"
+        },
+        "units": 1,
+        "stat_vars": 2,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": "stat_var_unresolved",
+        "roles": [
+          {
+            "column": "reporter",
+            "count": 3,
+            "sum_over": "stat_var_unresolved"
+          }
+        ],
+        "calls": [
+          {
+            "verb": "rank",
+            "arguments": {
+              "rank_by": [
+                "reporter"
+              ],
+              "window_start": "2021",
+              "window_end": "2021"
+            },
+            "code": "stat_var_unresolved"
+          },
+          {
+            "verb": "growth",
+            "arguments": {
+              "window_start": "2020",
+              "window_end": "2021",
+              "entity_by": [
+                "reporter"
+              ],
+              "change": "absolute"
+            },
+            "code": "stat_var_unresolved"
+          }
+        ]
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -54103,7 +55348,47 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 3,
+        "periods": {
+          "count": 1,
+          "first": "2023",
+          "last": "2023",
+          "complete_through": "2023"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "donor",
+            "count": 3,
+            "sum_over": null
+          }
+        ],
+        "calls": [
+          {
+            "verb": "rank",
+            "arguments": {
+              "rank_by": [
+                "donor"
+              ],
+              "window_start": "2023",
+              "window_end": "2023"
+            },
+            "code": null
+          }
+        ]
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -54360,7 +55645,35 @@
           "rows": 5
         }
       ],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 3,
+        "periods": {
+          "count": 1,
+          "first": "2019/2024",
+          "last": "2019/2024",
+          "complete_through": "2019/2024"
+        },
+        "units": 0,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "donor",
+            "count": 3,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -54476,7 +55789,35 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 2,
+        "periods": {
+          "count": 1,
+          "first": "2019/2022",
+          "last": "2019/2022",
+          "complete_through": "2019/2022"
+        },
+        "units": 0,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "reporter",
+            "count": 2,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -54769,7 +56110,35 @@
           "rows": 1
         }
       ],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 4,
+        "periods": {
+          "count": 1,
+          "first": "2018/2023",
+          "last": "2018/2023",
+          "complete_through": "2018/2023"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": true,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "financingProvider",
+            "count": 4,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -54911,7 +56280,35 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 1,
+        "periods": {
+          "count": 1,
+          "first": "2010/2012",
+          "last": "2010/2012",
+          "complete_through": "2010/2012"
+        },
+        "units": 0,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": false,
+        "dimensionless": null,
+        "ordinal": true,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "recipient",
+            "count": 1,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -55035,7 +56432,59 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 6,
+        "periods": {
+          "count": 2,
+          "first": "2019",
+          "last": "2023",
+          "complete_through": "2023"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "donor",
+            "count": 3,
+            "sum_over": null
+          }
+        ],
+        "calls": [
+          {
+            "verb": "rank",
+            "arguments": {
+              "rank_by": [
+                "donor"
+              ],
+              "window_start": "2023",
+              "window_end": "2023"
+            },
+            "code": null
+          },
+          {
+            "verb": "growth",
+            "arguments": {
+              "window_start": "2019",
+              "window_end": "2023",
+              "entity_by": [
+                "donor"
+              ],
+              "change": "absolute"
+            },
+            "code": null
+          }
+        ]
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -55131,7 +56580,35 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 2,
+        "periods": {
+          "count": 1,
+          "first": "2022/2024",
+          "last": "2022/2024",
+          "complete_through": "2022/2024"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "financingRecipient",
+            "count": 2,
+            "sum_over": null
+          }
+        ],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -55141,6 +56618,126 @@
       "code": "snapshot_not_found",
       "retryable": false,
       "detail": "'ops_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' has no version at content_version 'cv_cccccccccccccccccccccccccccccccc'"
+    },
+    "retry_after": null
+  },
+  "GET /api/datasets/derived/ops_f5aba65f365c27c6e1d29238cbfb3fcf/ocv_c94e1d48f5c96a23585037f251b8b328/file?format=parquet&bundle=false": {
+    "status": 200,
+    "content": "UEFSMRUEFRgVHEwVAhUAEgAADCwIAAAAZGNpZDpPZGEVABUSFRYsFQIVEBUGFQYcNgAoCGRjaWQ6T2RhGAhkY2lkOk9kYRERAAAACSACAAAAAgEBAgAVBBUQFRRMFQIVABIAAAgcBAAAADIwMjEVABUSFRYsFQIVEBUGFQYcNgAoBDIwMjEYBDIwMjEREQAAAAkgAgAAAAIBAQIAFQQVEBUUTBUCFQASAAAIHAAAAHBNDvFBFQAVEhUWLBUCFRAVBhUGHBgIAAAAcE0O8UEYCAAAAHBNDvFBFgAoCAAAAHBNDvFBGAgAAABwTQ7xQRERAAAACSACAAAAAgEBAgAVBBUOFRJMFQIVABIAAAcYAwAAAFVTRBUAFRIVFiwVAhUQFQYVBhw2ACgDVVNEGANVU0QREQAAAAkgAgAAAAIBAQIAFQQVABUCTBUAFQASAAAAFQAVDhUSLBUCFRAVBhUGHDYCAAAABxgCAAAAAgAAFQQVABUCTBUAFQASAAAAFQAVDhUSLBUCFRAVBhUGHDYCAAAABxgCAAAAAgAAFQQVABUCTBUAFQASAAAAFQAVDhUSLBUCFRAVBhUGHDYCAAAABxgCAAAAAgAAFQQZjDUAGAZzY2hlbWEVDgAVDCUCGAhzdGF0X3ZhciUATBwAAAAVDCUCGAt0aW1lX3BlcmlvZCUATBwAAAAVCiUCGAV2YWx1ZQAVDCUCGAR1bml0JQBMHAAAABUMJQIYEW1lYXN1cmVtZW50TWV0aG9kJQBMHAAAABUMJQIYCnByb3ZlbmFuY2UlAEwcAAAAFQwlAhgGc3RhdHVzJQBMHAAAABYCGRwZfCYAHBUMGTUABhAZGAhzdGF0X3ZhchUCFgIWnAEWpAEmQCYIHDYAKAhkY2lkOk9kYRgIZGNpZDpPZGEREQAZLBUEFQAVAgAVABUQFQIAPBYQGQYZJgACAAAAJgAcFQwZNQAGEBkYC3RpbWVfcGVyaW9kFQIWAhaEARaMASbcASasARw2ACgEMjAyMRgEMjAyMRERABksFQQVABUCABUAFRAVAgA8FggZBhkmAAIAAAAmABwVChk1AAYQGRgFdmFsdWUVAhYCFrwBFsQBJugCJrgCHBgIAAAAcE0O8UEYCAAAAHBNDvFBFgAoCAAAAHBNDvFBGAgAAABwTQ7xQRERABksFQQVABUCABUAFRAVAgA8KQYZJgACAAAAJgAcFQwZNQAGEBkYBHVuaXQVAhYCFn4WhgEmqgQm/AMcNgAoA1VTRBgDVVNEEREAGSwVBBUAFQIAFQAVEBUCADwWBhkGGSYAAgAAACYAHBUMGTUABhAZGBFtZWFzdXJlbWVudE1ldGhvZBUCFgIWVBZaJqAFJoIFHDYCABksFQQVABUCABUAFRAVAgA8FgAZBhkmAgAAAAAmABwVDBk1AAYQGRgKcHJvdmVuYW5jZRUCFgIWVBZaJvoFJtwFHDYCABksFQQVABUCABUAFRAVAgA8FgAZBhkmAgAAAAAmABwVDBk1AAYQGRgGc3RhdHVzFQIWAhZUFlom1AYmtgYcNgIAGSwVBBUAFQIAFQAVEBUCADwWABkGGSYCAAAAABbWBhYCJggWiAcAGRwYDEFSUk9XOnNjaGVtYRisBC8vLy8vNWdCQUFBUUFBQUFBQUFLQUF3QUJnQUZBQWdBQ2dBQUFBQUJCQUFNQUFBQUNBQUlBQUFBQkFBSUFBQUFCQUFBQUFjQUFBQTRBUUFBK0FBQUFNUUFBQUNZQUFBQVlBQUFBREFBQUFBRUFBQUE5UDcvL3dBQUFRVVFBQUFBR0FBQUFBUUFBQUFBQUFBQUJnQUFBSE4wWVhSMWN3QUE0UDcvL3h6Ly8vOEFBQUVGRUFBQUFCd0FBQUFFQUFBQUFBQUFBQW9BQUFCd2NtOTJaVzVoYm1ObEFBQU0vLy8vU1AvLy93QUFBUVVRQUFBQUpBQUFBQVFBQUFBQUFBQUFFUUFBQUcxbFlYTjFjbVZ0Wlc1MFRXVjBhRzlrQUFBQVFQLy8vM3ovLy84QUFBRUZFQUFBQUJnQUFBQUVBQUFBQUFBQUFBUUFBQUIxYm1sMEFBQUFBR2ovLy8ray8vLy9BQUFCQXhBQUFBQWNBQUFBQkFBQUFBQUFBQUFGQUFBQWRtRnNkV1VBQmdBSUFBWUFCZ0FBQUFBQUFnRFUvLy8vQUFBQkJSQUFBQUFjQUFBQUJBQUFBQUFBQUFBTEFBQUFkR2x0WlY5d1pYSnBiMlFBeFAvLy94QUFGQUFJQUFZQUJ3QU1BQUFBRUFBUUFBQUFBQUFCQlJBQUFBQWdBQUFBQkFBQUFBQUFBQUFJQUFBQWMzUmhkRjkyWVhJQUFBQUFCQUFFQUFRQUFBQT0AGCBwYXJxdWV0LWNwcC1hcnJvdyB2ZXJzaW9uIDI0LjAuMBl8HAAAHAAAHAAAHAAAHAAAHAAAHAAAAGUFAABQQVIx",
+    "retry_after": null
+  },
+  "GET /api/datasets/derived/ops_f5aba65f365c27c6e1d29238cbfb3fcf/ocv_c94e1d48f5c96a23585037f251b8b328?": {
+    "status": 200,
+    "body": {
+      "spec_id": "ops_f5aba65f365c27c6e1d29238cbfb3fcf",
+      "content_version": "ocv_c94e1d48f5c96a23585037f251b8b328",
+      "retention": {
+        "pinned": false,
+        "held_until": "2026-11-27T00:00:00Z"
+      },
+      "citation": {
+        "text": "",
+        "sources": []
+      },
+      "recipe": {
+        "schema_version": 2,
+        "normal_form_hash": "rnf_e5cb7a7c0667ece14816687b1a5f4121",
+        "replay_key": "rpk_6a7163e16a2cfcf54ec2e594c5a3af03",
+        "execution_identity": "0.9.1|1.3.0|0.3.0",
+        "tree": {
+          "frame": {
+            "spec_id": "ops_f5aba65f365c27c6e1d29238cbfb3fcf",
+            "content_version": "ocv_c94e1d48f5c96a23585037f251b8b328"
+          },
+          "op_spec": {
+            "frame_ref": {
+              "content_version": "cv_6b78b443ec7bb6d0e8400d83b86b6169",
+              "spec_id": "spec_512da4bc48ec6ce5ede5e24351afad65"
+            },
+            "identity_version": "ops1",
+            "parameters": {
+              "aggregation": "sum",
+              "group_by": [
+                "time_period"
+              ],
+              "unit": null
+            },
+            "verb": "aggregate"
+          },
+          "inputs": {
+            "frame_ref": {
+              "frame": {
+                "spec_id": "spec_512da4bc48ec6ce5ede5e24351afad65",
+                "content_version": "cv_6b78b443ec7bb6d0e8400d83b86b6169"
+              },
+              "root": 0
+            }
+          }
+        },
+        "roots": [
+          {
+            "schema_version": 1,
+            "frame": {
+              "spec_id": "spec_512da4bc48ec6ce5ede5e24351afad65",
+              "content_version": "cv_6b78b443ec7bb6d0e8400d83b86b6169"
+            },
+            "dataset": {
+              "spec_id": "spec_512da4bc48ec6ce5ede5e24351afad65",
+              "content_version": "cv_a663e9fcc94bcfa76fe5217a5efada16"
+            },
+            "options": {
+              "format": "parquet",
+              "bundle": false,
+              "layout": "frame",
+              "columns": [
+                "financingProvider_type",
+                "financingRecipient_type",
+                "party_class",
+                "party_kind",
+                "party_whole"
+              ]
+            },
+            "scope": {}
+          }
+        ]
+      },
+      "roots": [
+        {
+          "spec_id": "spec_512da4bc48ec6ce5ede5e24351afad65",
+          "content_version": "cv_a663e9fcc94bcfa76fe5217a5efada16",
+          "rendering": {
+            "format": "parquet",
+            "bundle": false,
+            "layout": "frame"
+          }
+        }
+      ],
+      "resolved_periods": [],
+      "anchor": null,
+      "left_out": [],
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 1,
+        "periods": {
+          "count": 1,
+          "first": "2021",
+          "last": "2021",
+          "complete_through": "2021"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [],
+        "calls": []
+      },
+      "warnings": []
     },
     "retry_after": null
   },
@@ -55236,7 +56833,47 @@
       "resolved_periods": [],
       "anchor": null,
       "left_out": [],
-      "left_out_complete": true
+      "left_out_complete": true,
+      "move_facts": {
+        "version": 2,
+        "rows": 3,
+        "periods": {
+          "count": 1,
+          "first": "2023",
+          "last": "2023",
+          "complete_through": "2023"
+        },
+        "units": 1,
+        "stat_vars": 1,
+        "facets_uniform": true,
+        "additive_across_entities": null,
+        "dimensionless": null,
+        "ordinal": false,
+        "composed_unit": false,
+        "summed_read": null,
+        "sum_all": null,
+        "roles": [
+          {
+            "column": "donor",
+            "count": 3,
+            "sum_over": null
+          }
+        ],
+        "calls": [
+          {
+            "verb": "rank",
+            "arguments": {
+              "rank_by": [
+                "donor"
+              ],
+              "window_start": "2023",
+              "window_end": "2023"
+            },
+            "code": null
+          }
+        ]
+      },
+      "warnings": []
     },
     "retry_after": null
   },

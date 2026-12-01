@@ -42,14 +42,17 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import sys
+import tempfile
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl
 
+from code_index.shared import get_index
 from datasets_api.analysis import (
     AnalysisPending,
     AnalysisRecipeInvalid,
@@ -59,11 +62,13 @@ from datasets_api.analysis import (
     DatasetRoot,
     ResolvedRoot,
     SpecRoot,
+    derived_facts_stamp,
+    overlapping_reporters,
     run_analysis,
     run_anchor,
 )
 from datasets_api.analysis_roots import frame_ref_for
-from datasets_api.config import DEFAULT_GROUPBY_FOLD_MAX_ROWS
+from datasets_api.config import DatasetsBuildSettings
 from datasets_api.default_enrichment import with_default_enrichment
 from datasets_api.derived import (
     DerivedReads,
@@ -89,9 +94,11 @@ from dfo_analysis_engine.calls import CarriedFacts
 from dfo_analysis_engine.engine.move_facts import period_facts
 from dfo_frame_grammar import TIME_PERIOD_COLUMN, Frame
 from dfo_platform.config import PublicSiteSettings
+from graph_release.context import URI_ENV_VAR, bound_served_release
+from graph_release.service import get_release_service
 from materialise.formats import read_canonical_frame
 from tests.datasets_api._analysis_doubles import FakeRootSource, Stores
-from tests.datasets_api._render_inputs import ENRICHMENT
+from tests.graph_release.support import build_session_release
 
 # The derived door's content version is a bare path segment, so it answers any
 # version, `ocv_` or not (`doors.derived.MANIFEST_PATH`).
@@ -208,9 +215,9 @@ def _read(entry: dict[str, Any], *, stores: Stores) -> dict[str, Any]:
         version_writer=stores.version_writer,
         artifact_store=stores.artifact_store,
         recipe_reader=stores.recipe_store,
-        enrichment=ENRICHMENT,
+        facts_stamp=derived_facts_stamp(get_index()),
         now=lambda: stores.now,
-        fold_max_rows=DEFAULT_GROUPBY_FOLD_MAX_ROWS,
+        frame1_max_bytes=DatasetsBuildSettings().frame1_decode_max_bytes,
     )
     try:
         if derived := _DERIVED.fullmatch(path):
@@ -223,11 +230,16 @@ def _read(entry: dict[str, Any], *, stores: Stores) -> dict[str, Any]:
                     options=selector_options(parse_qsl(entry["query"])),
                     reads=reads,
                     site=_SITE,
+                    code_index=get_index(),
                 )
                 content = base64.b64encode(rendered.data).decode()
                 return {"status": 200, "content": content, "retry_after": None}
             facts = read_derived_manifest(
-                spec_id=spec_id, content_version=content_version, reads=reads
+                spec_id=spec_id,
+                content_version=content_version,
+                reads=reads,
+                site=_SITE,
+                serving_policy=overlapping_reporters(get_index()),
             )
             body = DerivedManifest.model_validate(manifest_body(facts)).model_dump(mode="json")
         elif recipe := _RECIPE.fullmatch(path):
@@ -287,6 +299,17 @@ def _answer(entry: dict[str, Any], *, source: FakeRootSource, stores: Stores) ->
 
 
 def main() -> None:
+    """Answer under the graph release dfo-apis' own suite serves (`tests/conftest.py`):
+    the code index every call reads is the bound release's."""
+    with tempfile.TemporaryDirectory(prefix="session-graph-release-") as release_dir:
+        os.environ.setdefault("DFO_PUBLIC_SITE_URL", "https://site.example")
+        os.environ[URI_ENV_VAR] = (Path(release_dir) / "releases").as_uri()
+        build_session_release(os.environ[URI_ENV_VAR])
+        with bound_served_release(get_release_service()):
+            _answer_all()
+
+
+def _answer_all() -> None:
     requests = json.loads(Path(sys.argv[1]).read_text())
     rendered = {
         _rendered_key(recorded): read_canonical_frame(base64.b64decode(data))
