@@ -345,7 +345,7 @@ RECIPE_CAPS = {
 
 
 class ChartWindow(BaseModel):
-    """The years a chart draws."""
+    """The years drawn; a revise's window replaces the stored one."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -375,8 +375,8 @@ class ChartArgs(BaseModel):
     show: list[str] | Frame | None = Field(
         default=None,
         description=(
-            "Values of compare to draw, or a ranked frame, as frame_ref takes it, whose "
-            "members to draw; omitted, the largest at the latest period."
+            "Values of compare to draw, or a ranked frame whose members to draw; omitted, "
+            "every value, or past the cap the largest."
         ),
     )
     window: ChartWindow | None = None
@@ -385,7 +385,10 @@ class ChartArgs(BaseModel):
     )
     component_id: str | None = Field(
         default=None,
-        description="Revise this component; changing compare, recipe or frame_ref redraws window and show unless resent.",
+        description=(
+            "Revise this component: sending compare, window, show, recipe or frame_ref "
+            "redoes unsent window and show; none keeps both."
+        ),
     )
     write_token: str | None = Field(
         default=None, description="The token the create returned; required with component_id."
@@ -394,9 +397,8 @@ class ChartArgs(BaseModel):
 
 CHART_DESCRIPTION = (
     "Draw a frame as a chart, table or headline card from a recipe; the server picks the "
-    "series binding. To change a chart, pass its component_id and write_token with the "
-    "fields that change; a new frame_ref or recipe type draws a new component, with a "
-    "new component_id and write_token."
+    "series binding. To change a chart, pass its component_id and write_token; a new "
+    "frame_ref or recipe type draws a new component with new ids."
 )
 
 _MACRO_MODELS: dict[str, type[BaseModel]] = {

@@ -26,7 +26,7 @@ from fastmcp.tools.base import ToolResult
 from harness.chart_binding import chart_draws
 from harness.combined_mcp import CHILDREN, HANDLERS, build_combined_mcp
 from harness.public_mcp.catalogue import CHART, DESCRIBE_SCHEMA, Catalogue, read_catalogue
-from harness.public_mcp.chart import CAPS, ChartTool, chart_handler, run_chart
+from harness.public_mcp.chart import CAPS, ChartTool, _period_text, chart_handler, run_chart
 from harness.public_mcp.describe import describe_ref
 from harness.public_mcp.ops import OpResult, op_result, verb_handler
 from harness.public_mcp.steps import STEPS_META_KEY, run_steps
@@ -457,7 +457,7 @@ async def test_a_ranked_bar_under_its_cap_names_a_period_other_than_the_latest()
 
     assert result.ok, result.refusal
     assert executor.tools() == ["describe_frame", "write_component"]
-    assert "Drew all 4 financingProvider at 2022." in result.text
+    assert "Drew every financingProvider at 2022." in result.text
 
 
 @pytest.mark.parametrize(
@@ -1042,6 +1042,48 @@ async def test_a_window_revise_sends_the_whole_new_window() -> None:
     assert result.ok, result.refusal
     [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
     assert write["intent"] == {"window": {"end": "2022"}}
+
+
+async def test_a_compare_revise_sends_the_whole_new_select() -> None:
+    """The platform puts each top-level field a patch names in place of the stored one,
+    so a revise from compare financingProvider to recipient sends a select holding
+    recipient alone, with no null for the dimension it leaves."""
+    stored = {**_TREND, "select": {"financingProvider": _MEMBERS[:2]}}
+    view = {
+        "dimensions": [
+            {"name": "financingProvider", "values": _MEMBERS[:2], "total_count": 2},
+            {"name": "recipient", "values": ["country/KEN", "country/UGA"], "total_count": 2},
+        ],
+        "coverage": ["2015", "2022"],
+        "series_count": 2,
+    }
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        describe_frame=[ToolResult(content=[TextContent(type="text", text=json.dumps(view))])],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+
+    result = await run_chart(
+        {"component_id": "cmp_1", "write_token": "cmw_1", "compare": "recipient"}, executor
+    )
+
+    assert result.ok, result.refusal
+    [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
+    assert write["intent"]["select"] == {"recipient": ["country/KEN", "country/UGA"]}
+
+
+@pytest.mark.parametrize(
+    ("end", "text"),
+    [
+        ({"anchor": "latest"}, "the latest period"),
+        ({"anchor": "latest", "offset": 0}, "the latest period"),
+        ({"anchor": "latest", "offset": -1}, "the period before the latest"),
+        ({"anchor": "latest", "offset": -3}, "3 periods before the latest"),
+        ("2022", "2022"),
+    ],
+)
+def test_a_notes_period_is_named_in_words(end: Any, text: str) -> None:
+    assert _period_text({"window_end": end}) == text
 
 
 async def test_a_headline_revise_of_show_alone_keeps_its_compare() -> None:

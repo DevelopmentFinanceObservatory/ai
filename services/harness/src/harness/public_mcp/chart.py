@@ -30,8 +30,9 @@ keep a window or a `show` then sends it again. A revise that names none of them,
 as a new title alone, reads no frame and keeps the stored select and window.
 
 - On the same frame and type, `write_component` gets a merge patch holding only the
-  members that came out different (`select` diffed key by key; `_REVISED`). A stored
-  member the chart does not write, such as a `scale`, is left as it is.
+  members that came out different (`select` and `_REVISED`), each whole, since the
+  platform puts each top-level member a patch names in place of the stored one. A
+  stored member the chart does not write, such as a `scale`, is left as it is.
 - A new `frame_ref`, or a recipe whose type differs from the stored one, cannot be
   patched: `write_component` takes neither in a revise. The chart creates a new
   component from the stored recipe, compare and title with the changes applied, and
@@ -428,12 +429,17 @@ def _basis_held(view: FrameView, basis: Sequence[Any]) -> bool:
     return all(y is not None and low <= y <= high for y in years) and years[0] != years[1]
 
 
-def select_patch(stored: Mapping[str, Any], new: Mapping[str, Any]) -> dict[str, Any]:
-    """The merge patch turning `stored`, a `select`, into `new`: changed keys only,
-    removed keys set to null."""
-    patch: dict[str, Any] = {key: None for key in stored if key not in new}
-    patch.update({key: value for key, value in new.items() if stored.get(key) != value})
-    return patch
+def _same_select(stored: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
+    """Whether `new`, a `select`, selects what `stored` does. The platform stores a
+    dimension's list of values sorted, so lists compare as sorted."""
+
+    def canonical(select: Mapping[str, Any]) -> dict[str, Any]:
+        return {
+            key: sorted(map(str, value)) if isinstance(value, list) else value
+            for key, value in select.items()
+        }
+
+    return canonical(stored) == canonical(new)
 
 
 def largest_rank(
@@ -727,8 +733,9 @@ async def _members(
     if rank is None or not _over_cap(view, compare, recipe=recipe):
         # A ranked bar is drawn at the period it was compared at; one other than the
         # latest is named.
-        placed = rank is not None and rank.get("window_end") not in (None, LATEST)
-        note = f"Drew all {len(dim.values)} {compare} at {_period_text(rank)}." if placed else ""
+        end = None if rank is None else rank.get("window_end")
+        placed = end is not None and not _is_latest(end)
+        note = f"Drew every {compare} at {_period_text(rank or {})}." if placed else ""
         return dim.values, note
     values = await _largest(view, compare, cap=cap, rank=rank, run=run)
     return values, (
@@ -792,11 +799,26 @@ def _period_text(rank: Mapping[str, Any]) -> str:
     end = rank.get("window_end")
     if end is None:
         return "the frame's span"
-    if end == LATEST:
+    if not isinstance(end, Mapping):
+        return str(end)
+    back = -_offset(end)
+    if back == 0:
         return "the latest period"
-    if isinstance(end, Mapping):
-        return f"{end.get('offset')} from the latest period"
-    return str(end)
+    if back == 1:
+        return "the period before the latest"
+    return f"{back} periods before the latest"
+
+
+def _offset(period: Mapping[str, Any]) -> int:
+    """The offset of a latest-anchored `period`, a missing one read as 0, the anchor."""
+    offset = period.get("offset", 0)
+    return offset if isinstance(offset, int) and not isinstance(offset, bool) else 0
+
+
+def _is_latest(period: Any) -> bool:
+    """Whether `period` is the latest period, `{"anchor": "latest"}` with an offset of 0
+    or none."""
+    return isinstance(period, Mapping) and period.get("anchor") == "latest" and not _offset(period)
 
 
 def _within_cap(values: list[str], *, compare: str, recipe: str, cap: int) -> list[str]:
@@ -909,8 +931,9 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
             run=run,
         )
         patch = {key: intent.get(key) for key in _REVISED if intent.get(key) != stored.get(key)}
-        if changed := select_patch(stored.get("select") or {}, intent["select"]):
-            patch["select"] = changed
+        if not _same_select(stored.get("select") or {}, intent["select"]):
+            # The platform puts the select a patch names in place of the stored one.
+            patch["select"] = intent["select"]
     if not patch:
         # The stored chart read as a write answers: its table under the projection a write
         # asks for, and its payload, view layout and bound values, so a view draws it and

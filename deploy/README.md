@@ -122,7 +122,13 @@ A stored recipe replays only at `schema_version` 2. Live refresh of a card on an
 1. dfo-apis' `normalise-recipes` sweep rewrites every stored recipe to version 2, and its reference gate job passes.
 1. This release deploys straight after, and its recipe gate passes on that job ("Live references apis cannot refresh").
 
-Between steps 2 and 3 the ai image still serving replays version 1 alone. It refuses the refresh of every migrated recipe as 422 `recipe_invalid`, and each card keeps its last chart until this release serves. Once the sweep has run, a rollback of ai to an image from before this release, by moving traffic or by a redeploy, does the same: no gate stops it, and each migrated card stays stale, its refresh refused as 422 `recipe_invalid`, until ai rolls forward, and the roll forward runs the recipe gate again. A traffic move runs no `build-deploy.yml`, and a deploy of a revert or of an older commit runs that commit's recipe gate. The recipe gate's refusal of a level 1 image therefore covers only a deploy from a commit that carries this script, unless it names `recipe_gate_override`. dfo-apis' `deploy/README.md` holds its side of the order.
+Between steps 2 and 3 the ai image still serving replays version 1 alone. It refuses the refresh of every migrated recipe as 422 `recipe_invalid`, and each card keeps its last chart until this release serves. Once the sweep has run, a rollback of ai to an image from before this release does the same: each migrated card stays stale, its refresh refused as 422 `recipe_invalid`, until ai rolls forward, and the roll forward runs the recipe gate again. Whether a gate stops the rollback depends on how it is made:
+
+- A traffic move to an older revision runs no `build-deploy.yml`, so no gate runs.
+- A deploy from a commit without `.github/scripts/recipe_gate.sh` runs no gate.
+- A deploy of a level 1 image from a commit that has the script is refused, unless it names `recipe_gate_override`.
+
+dfo-apis' `deploy/README.md` holds its side of the order.
 
 ## Live references apis cannot refresh
 
