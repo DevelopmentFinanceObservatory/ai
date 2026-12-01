@@ -67,6 +67,7 @@ from presentation_mcp.errors import PlatformError, PlatformTransportError
 from presentation_mcp.platform_contract import (
     FRAME_NOTE_KEY,
     Caller,
+    Ceiling,
     Refusal,
     RetryMode,
     WriteReply,
@@ -430,11 +431,16 @@ def _parse_problem_json(body: bytes) -> dict[str, Any] | None:
     return parsed
 
 
-def _limit_name(problem: Mapping[str, Any]) -> str | None:
-    """The limit a problem names, read from its `limit_name` member, which dfo-apis
-    writes on a `resource_exhausted` refusal. `None` for a body without it."""
-    limit = problem.get("limit_name")
-    return limit if isinstance(limit, str) and limit else None
+def _str_member(problem: Mapping[str, Any], name: str) -> str | None:
+    """The non-empty string member `name` of `problem`, else `None`."""
+    value = problem.get(name)
+    return value if isinstance(value, str) and value else None
+
+
+def _int_member(problem: Mapping[str, Any], name: str) -> int | None:
+    """The integer member `name` of `problem`, else `None`."""
+    value = problem.get(name)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def _cause_code(problem: Mapping[str, Any]) -> str | None:
@@ -1093,6 +1099,9 @@ class PlatformAssembler:
             fix=fix,
             pointer=exc.pointer,
             limit_name=exc.limit_name,
+            ceiling=Ceiling(kind=exc.ceiling_kind, cap=exc.cap, count=exc.count)
+            if exc.ceiling_kind
+            else None,
         )
 
     def _occurrence_retry_mode(self, exc: PlatformError) -> RetryMode:
@@ -1323,6 +1332,7 @@ class PlatformAssembler:
                 code=None,
                 retryable=response.status_code >= 500,
             )
+        over_ceiling = problem.get("code") == "over_ceiling"
         return PlatformError(
             status=response.status_code,
             code=problem.get("code"),
@@ -1335,7 +1345,10 @@ class PlatformAssembler:
             truncated=bool(problem.get("truncated", False)),
             trace_id=problem.get("trace_id"),
             cause_code=_cause_code(problem),
-            limit_name=_limit_name(problem),
+            limit_name=_str_member(problem, "limit_name"),
+            ceiling_kind=_str_member(problem, "ceiling_kind") if over_ceiling else None,
+            cap=_int_member(problem, "cap") if over_ceiling else None,
+            count=_int_member(problem, "count") if over_ceiling else None,
             retry_mode=problem.get("retry_mode")
             if isinstance(problem.get("retry_mode"), str)
             else None,

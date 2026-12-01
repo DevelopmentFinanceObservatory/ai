@@ -49,6 +49,18 @@ class Caller(StrEnum):
 
 
 @dataclass(frozen=True, kw_only=True)
+class Ceiling:
+    """The limit an `over_ceiling` refusal crossed: `kind`, the unit the limit counts
+    (`rows`, `publish_body_bytes`, ...), `cap`, the limit in that unit, and `count`,
+    the size that went over it. `cap` and `count` are `None` when the platform states
+    neither."""
+
+    kind: str
+    cap: int | None = None
+    count: int | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
 class Refusal:
     """A structured refusal, built by the assembler.
 
@@ -72,6 +84,9 @@ class Refusal:
     # The limit a `resource_exhausted` refusal names, such as `MAX_LINE_CHART_SERIES`,
     # so a caller tells one limit from another without reading `detail`.
     limit_name: str | None = None
+    # The ceiling an `over_ceiling` refusal crossed. It is a fact of the call that
+    # went over, which a corrected call cannot set, so it stays out of `fix`.
+    ceiling: Ceiling | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

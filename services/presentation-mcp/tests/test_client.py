@@ -40,8 +40,10 @@ from common.materialisation import (
     frame_rendering,
     set_store,
 )
+from common.refusal import REFUSAL_META_KEY
 from fastmcp.server.http import set_http_request
 from presentation_mcp import client as client_module
+from presentation_mcp import server
 from presentation_mcp.client import (
     PRINCIPAL_HEADER,
     WRITE_TOKEN_HEADER,
@@ -639,6 +641,50 @@ async def test_a_component_write_names_whose_card_allowance_it_spends(
     assert {
         name: requests[0].headers[name] for name in allowance_headers if name in requests[0].headers
     } == sent
+
+
+async def test_an_over_ceiling_result_keeps_the_advice_and_no_retry_merges_the_ceiling() -> None:
+    """apis' advice stays display text in the message and `_meta.advice`; the ceiling's
+    kind, cap and count ride in `_meta.ceiling`, outside the envelope `fix` and the
+    `values` a retry merges into its arguments."""
+    problem = {
+        "code": "over_ceiling",
+        "retryable": False,
+        "detail": "apis wording",
+        "ceiling_kind": "rows",
+        "cap": 250_000,
+        "count": 300_000,
+        "constraint_id": "frame_rows",
+    }
+    async with _assembler(lambda request: httpx2.Response(200, json={})) as assembler:
+        refused = assembler._refusal(
+            assembler._to_platform_error(httpx2.Response(422, json=problem))
+        )
+
+    result = server._refusal_result(refused, tool="describe_frame")
+    assert result.structured_content is not None
+    assert result.meta is not None
+    meta = result.meta[REFUSAL_META_KEY]
+    assert result.structured_content["code"] == "over_ceiling"
+    assert result.structured_content["fix"] == {}
+    assert "'frame_rows'" in result.structured_content["message"]
+    assert meta["advice"] == "violates constraint 'frame_rows'"
+    assert meta["values"] is None
+    assert meta["ceiling"] == {"kind": "rows", "cap": 250_000, "count": 300_000}
+
+
+async def test_ceiling_members_are_read_only_from_an_over_ceiling_problem() -> None:
+    async with _assembler(lambda request: httpx2.Response(200, json={})) as assembler:
+        problem = {"retryable": False, "ceiling_kind": "rows", "cap": 5, "count": 9}
+        other = assembler._to_platform_error(
+            httpx2.Response(422, json={"code": "binding_invalid", **problem})
+        )
+        ceiling = assembler._to_platform_error(
+            httpx2.Response(422, json={"code": "over_ceiling", **problem})
+        )
+
+    assert (other.ceiling_kind, other.cap, other.count) == (None, None, None)
+    assert (ceiling.ceiling_kind, ceiling.cap, ceiling.count) == ("rows", 5, 9)
 
 
 async def test_get_component_builds_the_path_and_forwards_revision() -> None:
