@@ -18,7 +18,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from analysis_mcp.digest import DIGEST_MAX_CHARS
+from analysis_mcp import digest
+from analysis_mcp.digest import DIGEST_MAX_CHARS, digest_cells, render_summary_digest
 from digest_corpus import (
     CASES,
     CEILING,
@@ -145,6 +146,29 @@ def test_vector_digests_with_the_longest_labels_stay_within_the_total_budget(cas
     `DIGEST_MAX_CHARS` before the backstop: no summary the contract allows reaches it."""
     chars = len(case.render(**case.kwargs, labels=LONGEST_LABELS))
     assert chars <= DIGEST_MAX_CHARS, (case.id, chars)
+
+
+@pytest.mark.parametrize("checked", ["by-digest-cells", "on-the-final-render"])
+def test_a_digest_of_many_cut_labels_never_passes_the_ceiling(
+    checked: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A label cut to fit its cell gains `...(truncated)`, so a digest naming 60 cells,
+    each labelled past `MAX_LABEL_CHARS`, falls back to its header when the labelled
+    render would pass the ceiling, whether `digest_cells` decides it or the final
+    render `tool_pipeline` sends."""
+    [case] = [case for case in VECTOR_CASES if case.id == "vector_filter"]
+    summary = case.kwargs["summary"]
+    labelled = render_summary_digest(summary, labels=LONGEST_LABELS, decided=True)
+    monkeypatch.setattr(digest, "DIGEST_MAX_CHARS", len(labelled) - 1)
+
+    if checked == "by-digest-cells":
+        # digest_cells itself decides on the header, naming no cell to label.
+        final, cells = digest_cells(summary)
+        assert cells == []
+    else:
+        final = render_summary_digest(summary, labels=LONGEST_LABELS, decided=True)
+
+    assert len(final) < len(labelled)
 
 
 # Gate 3: the two named regressions ------------------------------------------------

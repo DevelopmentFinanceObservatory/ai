@@ -1,7 +1,7 @@
 """Serve the `dfo` skill on `/mcp` beside the Skills API's skills.
 
 The skill is built from the `/mcp` catalogue and the Skills API's listing
-(`generate.build_skill`) on first use and kept, as the catalogue is. The listing is the
+(`generate.build_skill`) on first use and kept for `MAX_AGE_S`. The listing is the
 one `skills/list` reads (`data_mcp.skills_client.fetch_skill_list`). When the Skills API
 cannot answer it, the read is served the skill without its source-skill index and logs
 one `SOURCE_SKILLS_UNAVAILABLE` warning, and the next read tries the listing again.
@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from functools import cache
 from typing import Any, override
@@ -88,8 +89,9 @@ SOURCE_SKILLS_UNAVAILABLE = "dfo_skill_source_skills_unavailable"
 # The warning a listing logs when the Skills API advertises a skill with the id `dfo`,
 # which the parent's own skill hides from the listing.
 SOURCE_SKILL_SHADOWED = "dfo_skill_source_skill_shadowed"
-# How long a `skills/list` or `skills/get` caller may keep the `dfo` entry. The skill
-# changes only with a deploy.
+# How long a `skills/list` or `skills/get` caller may keep the `dfo` entry, and how long
+# `DfoSkill` keeps a build before it reads the Skills API's listing again. The prose
+# changes only with a deploy; the source-skill index changes with the listing.
 MAX_AGE_S = 300
 _MANIFEST_MEDIA_TYPE = "application/json"
 
@@ -98,14 +100,19 @@ type CatalogueSource = Callable[[], Awaitable[Catalogue]]
 
 class DfoSkill:
     """The `dfo` skill over the catalogue `catalogue` reads and the Skills API's
-    listing, built on first use and kept once the listing has answered."""
+    listing, built on first use and kept for `MAX_AGE_S` by `clock` once the listing
+    has answered. While the listing cannot be read, a kept build serves on."""
 
-    def __init__(self, *, catalogue: CatalogueSource) -> None:
+    def __init__(
+        self, *, catalogue: CatalogueSource, clock: Callable[[], float] = time.monotonic
+    ) -> None:
         self._catalogue = catalogue
+        self._clock = clock
         self._built: SkillBundle | None = None
+        self._built_at = 0.0
 
     async def bundle(self) -> SkillBundle:
-        if self._built is not None:
+        if self._built is not None and self._clock() - self._built_at < MAX_AGE_S:
             return self._built
         catalogue = await self._catalogue()
         try:
@@ -115,8 +122,9 @@ class DfoSkill:
                 SOURCE_SKILLS_UNAVAILABLE,
                 extra={JSON_FIELDS: {"skill_id": SKILL_ID, "code": refused.refusal.code}},
             )
-            return build_skill(catalogue)
+            return self._built or build_skill(catalogue)
         self._built = build_skill(catalogue, source_skills=listed.value.skills)
+        self._built_at = self._clock()
         return self._built
 
     async def skill(self) -> Skill:

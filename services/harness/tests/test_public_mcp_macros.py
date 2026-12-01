@@ -14,6 +14,7 @@ import httpx2
 import pytest
 from analysis_mcp.fixtures import seed_fixture_store
 from analysis_mcp.runner_tree import root_node
+from common.echoed_text import MAX_LABEL_CHARS
 from common.materialisation import FrameRef, MintRecord, dataset_pair, frame_ref_for, set_store
 from common.materialisation import get_store as get_frame_store
 from common.materialisation.memory_store import InMemoryMaterialisationStore
@@ -33,6 +34,7 @@ from harness.public_mcp.catalogue import Catalogue, read_catalogue
 from harness.public_mcp.macros import macro_handlers, stated_facts
 from harness.public_mcp.ops import OpResult, op_result, verb_handler
 from harness.public_mcp.refusals import public_message
+from harness.public_mcp.stated import PickRefusal, resolve
 from harness.public_mcp.steps import STEPS_META_KEY, run_steps
 from harness.public_parent import public_tool
 from harness.server import create_app
@@ -1316,3 +1318,11 @@ async def test_total_by_runs_through_mcp_on_the_recorded_runner(
     [read, derived] = fake.paths
     assert read == _path(ETH)
     assert derived.startswith("/api/datasets/derived/ops_")
+
+
+def test_an_unresolved_side_word_is_echoed_capped() -> None:
+    refusal = resolve("x" * 5000, [PROVIDER])
+
+    assert isinstance(refusal, PickRefusal)
+    assert "...(truncated)" in refusal.message
+    assert len(refusal.message) < MAX_LABEL_CHARS + 200

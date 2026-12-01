@@ -45,8 +45,8 @@ from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
 from analysis_mcp.tool_errors import to_tool_result as analysis_result
 from common.refusal import REFUSAL_META_KEY, RetryMode
 from common.refusal_result import refusal_result
+from data_mcp.tool_errors import EntityCandidate, ToolRefusal
 from data_mcp.tool_errors import ToolErrorCode as DataCode
-from data_mcp.tool_errors import ToolRefusal
 from data_mcp.tool_errors import to_tool_result as data_result
 from dfo_spec_kit.registry import REGISTRY
 from fastmcp import Client, FastMCP
@@ -507,6 +507,51 @@ def test_a_list_the_child_does_not_cap_crosses_capped_beside_its_count() -> None
     cap = dict(PUBLIC_REFUSALS[("rank", "place_levels_mixed")].capped)["example_members"]
     assert (fix["example_members"], fix["member_count"]) == (members[:cap], 40)
     assert cap < len(members)
+
+
+def _ambiguous(count: int | None) -> ToolResult:
+    """data-mcp's `entity_ambiguous` refusal of a name matching `count` entities, or,
+    with `count` None, a refusal listing five that states no count."""
+    candidates = [
+        EntityCandidate(dcid=f"country/C{n}", label=f"Congo {n}", type="Country")
+        for n in range(count or 5)
+    ]
+    refused = ToolRefusal.entity_ambiguous(role="to", query="Congo", candidates=candidates)
+    result = data_result(refused)
+    if count is None:
+        envelope = dict(result.structured_content or {})
+        fix = {
+            k: v for k, v in envelope["fix"].items() if k not in ("candidate_count", "truncated")
+        }
+        result = refusal_result(
+            code=envelope["code"],
+            retry_mode=RetryMode(envelope["retry_mode"]),
+            message=envelope["message"],
+            fix=fix,
+        )
+    return result
+
+
+@pytest.mark.parametrize(
+    ("count", "listed", "says"),
+    [
+        pytest.param(9, 5, "fix lists 5 of the 9", id="capped"),
+        pytest.param(3, 3, "fix lists all 3", id="whole"),
+        pytest.param(None, 5, "fix lists the first 5", id="count-unknown"),
+    ],
+)
+def test_an_ambiguous_name_says_how_much_of_the_candidate_list_it_shows(
+    count: int | None, listed: int, says: str
+) -> None:
+    """data-mcp lists at most five candidates; the refusal says whether that is all of
+    them, and how to narrow the name when it is not."""
+    served = public_refusal(op_result("describe", _ambiguous(count)), name="describe")
+
+    refusal = served.refusal or {}
+    assert len(refusal["fix"]["candidates"]) == listed
+    assert refusal["fix"].get("candidate_count") == count
+    assert says in refusal["message"]
+    assert ("narrow" in refusal["message"]) is (count != 3)
 
 
 def test_a_code_outside_the_table_answers_the_unmapped_message() -> None:

@@ -43,6 +43,7 @@ import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, override
 
+from common.echoed_text import truncate_value
 from common.refusal import RetryMode
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import TextContent, ToolAnnotations
@@ -138,20 +139,24 @@ def _refused_form(ref: str | list[str] | Mapping[str, Any]) -> OpResult | None:
     if not isinstance(ref, str):
         return None
     if ref.startswith(COMPONENT_PREFIX) and not COMPONENT_ID_PATTERN.fullmatch(ref):
-        return _refused_ref(f"{ref!r} is no component id: one is the cmp_ id a chart returned")
+        return _refused_ref(
+            f"{truncate_value(ref)!r} is no component id: one is the cmp_ id a chart returned"
+        )
     if ref.startswith(DERIVED_PREFIX):
         return refused_op(
             DESCRIBE,
             code="frame_ref_incomplete",
             retry_mode=RetryMode.CORRECT_AND_RETRY,
             message=(
-                f"{ref} names no frame alone: pass ref as the {{spec_id, content_version}} "
-                "pair the result that made it returned."
+                f"{truncate_value(ref)} names no frame alone: pass ref as the "
+                "{spec_id, content_version} pair the result that made it returned."
             ),
             fix={"argument": "ref"},
         )
     if ref.startswith(SPEC_PREFIX) and not SPEC_ID.fullmatch(ref):
-        return _refused_ref(f"{ref!r} is no spec_id: one is the spec_ id a search returned")
+        return _refused_ref(
+            f"{truncate_value(ref)!r} is no spec_id: one is the spec_ id a search returned"
+        )
     return None
 
 
@@ -251,7 +256,10 @@ def describe_op(op: str, *, catalogue: Catalogue) -> OpResult:
             DESCRIBE,
             code="op_unknown",
             retry_mode=RetryMode.CORRECT_AND_RETRY,
-            message=f"No operation is named {op!r}. Operations: {', '.join(catalogue.ops)}.",
+            message=(
+                f"No operation is named {truncate_value(op)!r}. "
+                f"Operations: {', '.join(catalogue.ops)}."
+            ),
             fix={"ops": list(catalogue.ops)},
         )
     text = (

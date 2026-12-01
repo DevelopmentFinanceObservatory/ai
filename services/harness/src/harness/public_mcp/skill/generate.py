@@ -13,14 +13,15 @@ so the skill cannot drift from it:
 - the chart recipes, from the `chart` schema's recipe description;
 - the worked plans (`worked_plans`), each a `run_steps` argument object that
   `harness.public_mcp.steps.validate_plan` accepts;
-- the source-skill index, one line per skill the Skills API's listing names, as
-  `skills/list` names them (`source_skill_lines`). Without a listing the skill has no
-  index.
+- the source-skill index, one line per skill of the Skills API's listing that search
+  can name (`SkillSummary.searchable`, `source_skill_lines`), where `skills/list` names
+  the advertised ones. Without a listing the skill has no index.
 
 A template names each generated part as `{{name}}`. `fill` refuses a template that
 names a part no value fills, or leaves a value unused, so a renamed part fails the
 build. The skill is built on its first read, from the catalogue the server reads then
-and the Skills API's listing (`harness.public_mcp.skill.serve.DfoSkill`).
+and the Skills API's listing, and again once that build is `MAX_AGE_S` old
+(`harness.public_mcp.skill.serve.DfoSkill`).
 """
 
 from __future__ import annotations

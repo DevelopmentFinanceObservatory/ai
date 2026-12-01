@@ -49,6 +49,7 @@ from common import next_moves, telemetry
 from common import refusal as refusal_module
 from common.breakdown_labels import CellLabels
 from common.call_limit import EXTERNAL_CALL_LIMIT_S
+from common.caller import supplied_caller
 from common.logging import JSON_FIELDS, configure_logging
 from common.materialisation import FrameRef, MintRecord
 from common.materialisation import get_store as get_frame_store
@@ -2887,6 +2888,7 @@ async def test_a_presentation_refusal_records_its_code_with_or_without_a_view(
         ("timeout", "ERROR"),
         ("release_mismatch", "ERROR"),
         ("capability_unavailable", "ERROR"),
+        ("steps_not_run", "ERROR"),
         ("upstream_version_changed", "WARNING"),
         (None, "ERROR"),
         ("operation_still_processing", "DEFAULT"),
@@ -3133,6 +3135,34 @@ async def test_a_client_supplied_tool_name_cannot_forge_a_log_field(
     decoded = [json.loads(v) if v.startswith('"') else v for v in shown]
     assert decoded == [odd, "summarise", "n" * 128]
     assert [getattr(r, JSON_FIELDS)["tool"] for r in records] == decoded
+
+
+@pytest.mark.parametrize(
+    ("caller", "logged"),
+    [
+        ("ip:test", "ip:test"),
+        ("conversation:" + "c" * 32, "conversation:" + "c" * 32),
+        ('x trace_id=0 client="forged"', r'"x\u0020trace_id=0\u0020client=\"forged\""'),
+        ("x trace_id=0 client=None", r'"x\u0020trace_id=0\u0020client=None"'),
+    ],
+)
+async def test_a_caller_header_cannot_forge_a_log_field(
+    caller: str, logged: str, logging_configured: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A plain caller is logged bare, and any other `x-dfo-caller` value as a JSON
+    string, so the line's `trace_id` and `client` are the server's own."""
+    with supplied_caller(caller), caplog.at_level(logging.INFO, logger="harness.combined_mcp"):
+        async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
+            await client.call_tool("summarise", {}, raise_on_error=False)
+
+    [line] = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "harness.combined_mcp" and r.getMessage().startswith("combined mcp call")
+    ]
+    assert f" caller={logged} trace_id=" in line
+    assert line.count(" client=") == line.count(" trace_id=") == 1
+    assert logged == caller or json.loads(logged) == caller
 
 
 @pytest.mark.parametrize(

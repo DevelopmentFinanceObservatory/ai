@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from common.echoed_text import MAX_LABEL_CHARS
 from common.move_facts import MoveFacts
 from common.next_moves import MOVES_META_KEY
 from common.refusal import RetryMode
@@ -616,6 +617,101 @@ async def test_a_new_type_creates_a_new_component_with_the_same_frame_and_title(
     assert "component_id=cmp_01BAR, write_token=cmw_bar" in result.text
 
 
+_RANKED_BAR = {
+    "type": "bar_chart",
+    "frame_ref": DEU,
+    "select": {"financingProvider": _MEMBERS[:5]},
+    "order": {"by": "value", "direction": "descending"},
+}
+_TREND = {"type": "line_chart", "frame_ref": DEU, "select": {"financingProvider": _MEMBERS[:5]}}
+_YEARS = {"start": "2018", "end": "2020"}
+
+
+@pytest.mark.parametrize(
+    ("stored", "recipe", "window"),
+    [
+        pytest.param(
+            {**_RANKED_BAR, "window": {"start": LATEST, "end": LATEST}},
+            "trend",
+            None,
+            id="bar-window-the-server-added-is-dropped",
+        ),
+        pytest.param(
+            {**_RANKED_BAR, "window": _YEARS}, "trend", _YEARS, id="bar-window-the-caller-stated"
+        ),
+        pytest.param(
+            _TREND,
+            "ranked_bar",
+            {"start": LATEST, "end": LATEST},
+            id="trend-to-bar-adds-its-own-window",
+        ),
+        pytest.param(
+            {**_TREND, "window": _YEARS}, "ranked_bar", _YEARS, id="trend-window-the-caller-stated"
+        ),
+    ],
+)
+async def test_a_new_type_carries_only_the_window_the_caller_stated(
+    stored: dict[str, Any], recipe: str, window: dict[str, Any] | None
+) -> None:
+    """A window `compile_intent` added on its own belongs to the type that added it: a
+    ranked bar redrawn as a trend over 2015-2022 draws every year, not the latest one,
+    and a trend redrawn as a ranked bar gets the bar's own window."""
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        describe_frame=[_view(_MEMBERS[:5], coverage=["2015", "2022"])],
+        write_component=[_written("cmp_2", "cmw_2")],
+    )
+
+    result = await run_chart(
+        {"component_id": "cmp_1", "write_token": "cmw_1", "recipe": recipe}, executor
+    )
+
+    assert result.ok, result.text
+    [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
+    assert write["intent"].get("window") == window
+
+
+async def test_a_headline_revise_of_show_alone_keeps_its_compare() -> None:
+    """A headline selects one value of its compare, so the stored compare is read from
+    that value, and a revise naming only show patches the value."""
+    stored = {
+        "type": "stat_card",
+        "frame_ref": DEU,
+        "select": {"financingProvider": _MEMBERS[0]},
+    }
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        describe_frame=[_view(_MEMBERS[:5], coverage=["2015", "2022"])],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+
+    result = await run_chart(
+        {"component_id": "cmp_1", "write_token": "cmw_1", "show": [_MEMBERS[1]]}, executor
+    )
+
+    assert result.ok, result.text
+    [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
+    assert write["intent"] == {"select": {"financingProvider": _MEMBERS[1]}}
+
+
+@pytest.mark.parametrize("offset", ["x", None, 1.5, True])
+async def test_a_window_offset_that_is_no_whole_number_is_refused(offset: Any) -> None:
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:1], coverage=["2015", "2022"])],
+        write_component=[_WROTE],
+    )
+    window = {"start": {"anchor": "latest", "offset": offset}, "end": LATEST}
+
+    result = await run_chart(
+        {"frame_ref": DEU, "recipe": "headline", "compare": "financingProvider", "window": window},
+        executor,
+    )
+
+    assert result.code == "window_invalid"
+    assert (result.refusal or {})["fix"]["argument"] == "window"
+    assert "write_component" not in executor.tools()
+
+
 async def test_a_revise_without_its_write_token_is_refused_before_any_call() -> None:
     replay = _Replay()
 
@@ -852,6 +948,23 @@ async def test_describe_of_an_unknown_op_names_every_op(catalogue: Catalogue) ->
 
     assert result.code == "op_unknown"
     assert (result.refusal or {})["fix"]["ops"] == list(catalogue.ops)
+
+
+_LONG = "x" * 5000
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [f"cmp_{_LONG}!", f"ops_{_LONG}", f"spec_{_LONG}!", f"op:{_LONG}"],
+    ids=["component", "derived", "spec", "op"],
+)
+async def test_describe_echoes_a_long_reference_capped(catalogue: Catalogue, ref: str) -> None:
+    result = await describe_ref({"ref": ref}, catalogue=catalogue, executor=_Recorder())
+
+    message = (result.refusal or {})["message"]
+    assert result.code is not None
+    assert "...(truncated)" in message
+    assert len(message) < 2 * MAX_LABEL_CHARS + len(", ".join(catalogue.ops)) + 200
 
 
 async def test_mcp_serves_its_own_describe_and_chart() -> None:

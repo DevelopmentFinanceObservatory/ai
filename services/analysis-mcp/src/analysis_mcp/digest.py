@@ -174,6 +174,12 @@ def _cell(column: str, value: str) -> str:
     return text + suffix
 
 
+def _widest_cell(value: str) -> int:
+    """The most characters `_cell` writes for `value` under any label: a label cut to
+    the room its value leaves, `_TRUNCATED`, then the value in brackets."""
+    return max(MAX_LABEL_CHARS, len(truncate_value(value)) + len(" ()")) + len(_TRUNCATED)
+
+
 # Follows a rank key pair whose party the frame's `{role}_party_class` column marks
 # `private`, a member or a whole total alike (`dfo_analysis_engine.engine.common.private_parties`).
 PRIVATE_TAG = " (party_class=private)"
@@ -2107,8 +2113,8 @@ def render_summary_digest(
     `heading`, when given, opens a `sum_of` or `quotient_of` digest in the verb's
     place. Every key's breakdown cell reads as its label in `labels`, else as its
     value. `decided` says `digest_cells` already settled that the verb digest fits
-    with every named cell labelled at `MAX_LABEL_CHARS`, so no second check can send
-    the labelled digest to its header."""
+    with every named cell at its widest labelled text, so only the final length is
+    checked against `DIGEST_MAX_CHARS`."""
     token = _cell_label.set(labels.label)
     try:
         if decided:
@@ -2224,16 +2230,15 @@ def _render_summary_digest(
     """`summary`'s verb digest, or past `DIGEST_MAX_CHARS` its header digest
     (`render_header_digest`), which keeps the counts, the line pointing to the frame
     and the identity, logged as one error. While `digest_cells` collects the cells
-    (`_named_cells`), the size counted is the digest with each named cell widened to
-    `MAX_LABEL_CHARS`, the most its label can add, so the call's one decision holds
-    for the labelled render (`decided`). The cells the verb digest named are
-    forgotten on a fallback, since the header digest shows none of them."""
+    (`_named_cells`), the size counted is the digest with each named cell at the most
+    `_cell` writes under any label (`_widest_cell`), so the call's one decision holds
+    for the labelled render (`decided`). The labelled render is checked again, and a
+    digest past the ceiling still renders as its header. The cells the verb digest
+    named are forgotten on a fallback, since the header digest shows none of them."""
     digest = _render_verb_digest(summary, heading=heading)
-    if decided:
-        return digest
-    named = _named_cells.get()
+    named = None if decided else _named_cells.get()
     worst = len(digest) + sum(
-        max(MAX_LABEL_CHARS - len(truncate_value(value)), 0) for _, value in named or ()
+        _widest_cell(value) - len(truncate_value(value)) for _, value in named or ()
     )
     if worst <= DIGEST_MAX_CHARS:
         return digest

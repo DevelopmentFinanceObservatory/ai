@@ -325,9 +325,13 @@ def _frame_argument(
             f"a step id is passed as a plain string: frame_ref={spec_id!r}, not {{spec_id: ...}}"
         )
     if isinstance(spec_id, str) and content_version is None:
+        # Only a spec_ frame comes from get_data; a derived one only from the result
+        # that returned it.
         return None, (
             "a frame without its content_version would fetch inside the plan; call get_data "
             "and pass the frame it returns"
+            if spec_id.startswith("spec_")
+            else _named_frame(spec_id, earlier=set(), later=set())[1]
         )
     if (pair := frame_pair(value)) is not None:
         return pair, None
@@ -534,13 +538,21 @@ async def run_plan(
     for task in pending:
         task.cancel()
     await asyncio.gather(*pending, return_exceptions=True)
-    for result in results.values():
-        if result.state == "not_run" and not result.reason:
+    cut = [r for r in results.values() if r.state == "not_run"]
+    for result in cut:
+        if not result.reason:
             result.reason = (
                 "the call's deadline passed before it finished"
                 if result.id in started
                 else "the call's deadline passed before it started"
             )
+    if cut:
+        logger.error(
+            "run_steps: the call's deadline cut %d of %d step(s): %s",
+            len(cut),
+            len(results),
+            ", ".join(r.id for r in cut),
+        )
     return [results[s["id"]] for s in plan.steps]
 
 
@@ -600,14 +612,16 @@ def render_plan(
     code = _code_of(refused[0]) if refused else None
     if code is None and any(r.state != "ok" for r in results):
         code = "steps_not_run"
+    failed = not any(r.state == "ok" for r in results)
     envelope = None
     if code is not None:
+        guidance = _plan_guidance(refused[0], refusals[refused[0].id]) if refused else _NOT_RUN
         envelope = {
             "code": code,
+            **(guidance if failed else {}),
             "steps": [_summary(r, refusals[r.id]) for r in results if r.state != "ok"],
         }
         blocks.append(json.dumps(envelope, separators=(",", ":"), ensure_ascii=False))
-    failed = not any(r.state == "ok" for r in results)
     meta: dict[str, Any] = {STEPS_META_KEY: [r.account() for r in results]}
     if failed and code is not None:
         upstream = _upstream_code_of(refused[0]) if refused else None
@@ -618,6 +632,31 @@ def render_plan(
         meta=meta,
         is_error=failed,
     )
+
+
+# The retry guidance of a plan the deadline cut before any step ended `ok`.
+_NOT_RUN: dict[str, Any] = {
+    "retry_mode": RetryMode.CORRECT_AND_RETRY.value,
+    "message": (
+        "run_steps: the call's deadline passed before any step finished. Send fewer steps "
+        "per call, passing the frames earlier calls returned, or narrow each step's frame."
+    ),
+    "fix": {"steps": "fewer"},
+}
+
+
+def _plan_guidance(result: StepResult, refusal: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The retry mode, `retry_after_s`, message and `fix` of a plan none of whose steps
+    ended `ok`: those of its first refused step, `result`, whose id `fix.step` names."""
+    refusal = refusal or {}
+    guidance: dict[str, Any] = {
+        "retry_mode": refusal.get("retry_mode") or RetryMode.DO_NOT_RETRY.value,
+        "message": f"{result.id} {result.op} refused: {refusal.get('message') or ''}".strip(),
+        "fix": {**(refusal.get("fix") or {}), "step": result.id},
+    }
+    if refusal.get("retry_after_s") is not None:
+        guidance["retry_after_s"] = refusal["retry_after_s"]
+    return guidance
 
 
 def _returned(plan: Plan, results: Sequence[StepResult]) -> list[tuple[str, OpResult]]:

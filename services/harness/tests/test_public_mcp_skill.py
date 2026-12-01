@@ -26,6 +26,7 @@ from harness.public_mcp.skill.generate import (
     worked_plans,
 )
 from harness.public_mcp.skill.serve import (
+    MAX_AGE_S,
     SOURCE_SKILL_SHADOWED,
     SOURCE_SKILLS_UNAVAILABLE,
     DfoSkill,
@@ -276,6 +277,35 @@ async def _loaded(skill: DfoSkill) -> str:
     [text, *_] = result.content
     assert isinstance(text, mt.TextContent)
     return text.text
+
+
+def _skills_unlisted(request: httpx2.Request) -> httpx2.Response:
+    """A Skills API whose listing names no skill."""
+    return httpx2.Response(200, json={"skills": [], "warnings": []})
+
+
+async def test_the_source_skill_index_is_read_again_once_a_build_is_max_age_old(
+    catalogue: Catalogue,
+) -> None:
+    """The Skills API's listing changes without a deploy, so a build is kept only as
+    long as a `skills/list` caller may keep the entry; an outage then keeps it."""
+    now = [0.0]
+
+    async def read() -> Catalogue:
+        return catalogue
+
+    skill = DfoSkill(catalogue=read, clock=lambda: now[0])
+    with _skills_upstream(_skills_api):
+        first = await _loaded(skill)
+    with _skills_upstream(_skills_building):
+        now[0] = MAX_AGE_S - 1
+        kept = await _loaded(skill)
+    with _skills_upstream(_skills_unlisted):
+        now[0] = MAX_AGE_S
+        reread = await _loaded(skill)
+
+    assert _index(first) == _index(kept) == ["- `oda-concepts`: Core ODA concepts."]
+    assert _index(reread) == []
 
 
 @pytest.mark.parametrize("outage", [_skills_building, _skills_unmounted])

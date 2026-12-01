@@ -477,7 +477,8 @@ class _RequestLog(Middleware):
     A 2026-07-28 client sends its capabilities on every request, and its
     client info when it chooses to. Every client-supplied string is cut to
     `_CLIENT_TEXT_LIMIT` characters and written as a JSON string, so it cannot
-    forge another field. A resource read logs its URI as `uri`: a `ui://` URI
+    forge another field. The caller is written bare when it is a plain token, and
+    otherwise as a JSON string with no space in it (`_loggable_caller`). A resource read logs its URI as `uri`: a `ui://` URI
     whole, and any other URI as its scheme and host alone.
 
     fastmcp opens a SERVER span per request around this whole chain, and an
@@ -576,7 +577,8 @@ class _RequestLog(Middleware):
 # a surface or format this deployment does not mount (501).
 # `service_unavailable` includes a call the frame row budget (`common.row_budget`)
 # had no room for, which marks an instance sized below its load, as data-mcp's
-# `mint_slots_full` does for apis mint slots.
+# `mint_slots_full` does for apis mint slots. `run_steps` answers `steps_not_run` when
+# the call's deadline cut every step of a plan before one ended `ok`.
 # `operation_still_processing` is a call still running, which the caller collects
 # later, so it keeps the default level. Every other refusal answers something the
 # caller can change or wait out, and is a `WARNING`.
@@ -590,6 +592,7 @@ _ERROR_CODES = frozenset(
         "timeout",
         "release_mismatch",
         "capability_unavailable",
+        "steps_not_run",
     }
 )
 
@@ -626,6 +629,8 @@ _CLIENT_TEXT_LIMIT = MCP_CLIENT_NAME_LIMIT
 _MIME_TYPES_LIMIT = 8
 # A tool name the log line writes bare.
 _TOOL_NAME = re.compile(rf"[A-Za-z0-9_.\-]{{1,{_CLIENT_TEXT_LIMIT}}}")
+# A caller the log line writes bare.
+_CALLER_TOKEN = re.compile(r"[A-Za-z0-9_.:@/+\-]+")
 
 
 def _log_request(
@@ -674,7 +679,7 @@ def _log_request(
         subject,
         outcome,
         revision,
-        caller,
+        _loggable_caller(caller),
         trace_id,
         _format_host(host),
         f" uri={_client_text(uri)}" if uri is not None else "",
@@ -695,7 +700,7 @@ def _log_initialize(
         "combined mcp initialize outcome=%s revision=%s caller=%s %s user_agent=%s",
         outcome,
         revision,
-        current_caller(),
+        _loggable_caller(current_caller()),
         _host_fields(
             client_info=params.client_info if params else None,
             capabilities=params.capabilities if params else None,
@@ -757,6 +762,15 @@ def _user_agent() -> str | None:
 def _client_text(text: str) -> str:
     """`text`, cut to `_CLIENT_TEXT_LIMIT` characters, as a JSON string."""
     return json.dumps(text[:_CLIENT_TEXT_LIMIT])
+
+
+def _loggable_caller(caller: str | None) -> str | None:
+    """`caller` bare when it is a plain token, such as `ip:...` or `conversation:...`,
+    and otherwise as a JSON string with its spaces escaped, since a client sets the
+    header and the log parser splits fields at ` trace_id=` and ` client=`."""
+    if caller is None or _CALLER_TOKEN.fullmatch(caller):
+        return caller
+    return json.dumps(caller).replace(" ", "\\u0020")
 
 
 def _loggable_tool_name(name: str) -> str:

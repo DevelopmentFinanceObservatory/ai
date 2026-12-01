@@ -108,6 +108,9 @@ RECIPE_OF = {member: recipe for recipe, member in MEMBER.items()}
 CAPS = RECIPE_CAPS
 DEFAULT_RECIPE = "trend"
 LATEST = {"anchor": "latest", "offset": 0}
+# The window `compile_intent` gives a ranked bar with a compare over several periods when
+# the caller states none: the bars at the latest period.
+_RANKED_BAR_WINDOW = {"start": LATEST, "end": LATEST}
 # The input schema of the `chart` tool and of a `chart` step.
 CHART_SCHEMA = plain_schema(ChartArgs)
 
@@ -355,7 +358,7 @@ def compile_intent(
         # themselves, kept in time order over the whole window.
         intent["order"] = {"by": "value", "direction": "descending"}
         if window is None and view.multi_period:
-            window = {"start": LATEST, "end": LATEST}
+            window = dict(_RANKED_BAR_WINDOW)
     if recipe == "headline":
         basis = [
             (window or {}).get("start") or {"anchor": "latest", "offset": -1},
@@ -371,8 +374,22 @@ def compile_intent(
 
 
 def _basis_year(period: Any, latest: int) -> int | None:
+    """The year `period`, one end of a headline's window, names in a frame whose latest
+    year is `latest`.
+
+    Raises:
+        ChartRefusalError: A latest-anchored period whose offset is no whole number.
+    """
     if isinstance(period, dict) and period.get("anchor") == "latest":
-        return latest + int(period.get("offset", 0))
+        offset = period.get("offset", 0)
+        if not isinstance(offset, int) or isinstance(offset, bool):
+            raise ChartRefusalError(
+                "window_invalid",
+                f"A window's offset counts whole years back from the latest; {offset!r} is "
+                'not one. Send an integer such as -1, or a year such as "2020".',
+                {"argument": "window", "offset": offset},
+            )
+        return latest + offset
     if isinstance(period, str) and period[:4].isdigit():
         return int(period[:4])
     return None
@@ -739,7 +756,9 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
             "recipe": recipe,
             "compare": arguments.get("compare", stored_compare),
             "show": arguments.get("show"),
-            "window": arguments.get("window", stored.get("window")),
+            "window": arguments.get(
+                "window", _stated_window(stored, recipe=stored_recipe, compare=stored_compare)
+            ),
             "title": arguments.get("title", stored.get("title")),
         }
         carried = stored_show if merged["compare"] == stored_compare else None
@@ -823,12 +842,31 @@ def _stored_intent(read: OpResult) -> dict[str, Any] | None:
     return None
 
 
+def _stated_window(
+    stored: Mapping[str, Any], *, recipe: str, compare: str | None
+) -> dict[str, Any] | None:
+    """The stored chart's window when its caller stated it, `None` when `compile_intent`
+    added it for `recipe`: a new chart derives its own.
+
+    A stated window equal to the one `compile_intent` adds reads as added, since the
+    stored intent cannot tell them apart; a ranked bar draws the same bars under either.
+    """
+    window = stored.get("window")
+    if recipe == "ranked_bar" and compare and window == _RANKED_BAR_WINDOW:
+        return None
+    return window
+
+
 def _stored_series(stored: Mapping[str, Any]) -> tuple[str | None, list[str] | None]:
     """The compare dimension and drawn values of a stored chart: the `select` key whose
-    value is a list. A one-series chart selects scalars and has none."""
+    value is a list, or a headline's one value of its compare (`select_of`). A
+    one-series chart selects its StatVar and has none."""
+    headline = stored.get("type") == MEMBER["headline"]
     for key, value in (stored.get("select") or {}).items():
         if isinstance(value, list):
             return key, [str(v) for v in value]
+        if headline and key != "stat_var" and isinstance(value, str):
+            return key, [value]
     return None, None
 
 

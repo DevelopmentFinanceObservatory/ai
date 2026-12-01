@@ -50,6 +50,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from common.echoed_text import truncate_value
 from common.move_facts import UNREAD_CODE, MoveFacts
 from pydantic import JsonValue
 
@@ -167,7 +168,7 @@ def resolve(word: str, columns: Sequence[str]) -> str | PickRefusal:
     listed = ", ".join(columns) if columns else "none"
     return PickRefusal(
         code=ROLE_UNRESOLVED,
-        message=f"{word!r} names none of the columns this frame's facts state a call over: "
+        message=f"{truncate_value(word)!r} names none of the columns this frame's facts state a call over: "
         f"{listed}.",
         fix={"columns": list(columns)},
     )

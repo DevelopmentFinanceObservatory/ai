@@ -71,6 +71,9 @@ class Row:
         arguments: The child tool's arguments the row tells a caller to set or leave out,
             by a data key or by its message. An op that runs the child answers with this
             row only when it takes every one of them (`row_of`).
+        listed: The data keys of a list the child cuts, the count of all its items and
+            the flag saying it was cut, when the message must say how much of the list
+            fix holds (`_listed_sentence`).
     """
 
     message: str
@@ -78,6 +81,7 @@ class Row:
     prevalidated: bool = False
     capped: tuple[tuple[str, int], ...] = ()
     arguments: tuple[str, ...] = ()
+    listed: tuple[str, str, str] | None = None
 
 
 # ----------------------------------------------------------------------------
@@ -192,7 +196,8 @@ _DATA_MESSAGES: dict[str, str | Row] = {
             "A name {name} was given matches several entities. Pass the id of the one "
             "meant; fix lists them."
         ),
-        data=("candidates", "disambiguation"),
+        data=("candidates", "candidate_count", "truncated"),
+        listed=("candidates", "candidate_count", "truncated"),
     ),
     "definition_not_held": (
         "No data definition is held under this id. Search again for an id that is."
@@ -783,11 +788,34 @@ def public_envelope(
         envelope["retry_after_s"] = child.retry_after_s
     envelope["message"] = public_message(child.tool, child.code, name=name)
     row = row_of(child.tool, child.code, name=name)
+    if row is not None and row.listed is not None:
+        envelope["message"] += _listed_sentence(row.listed, child.data)
     fix = {key: value for key, value in child.data.items() if row is None or key in row.data}
     if argument is not None:
         fix["argument"] = argument
     envelope["fix"] = fix
     return envelope
+
+
+def _listed_sentence(listed: tuple[str, str, str], data: Mapping[str, Any]) -> str:
+    """How much of a list the child cuts its refusal's fix holds: all of it, some of a
+    known count, or the first items of a count the child did not state. A list that may
+    leave out the one meant says how to narrow the name."""
+    items_key, count_key, cut_key = listed
+    items = data.get(items_key)
+    if not isinstance(items, list):
+        return ""
+    shown = len(items)
+    count = data.get(count_key)
+    narrow = (
+        " The one meant may not be listed: narrow the name, for example by adding its "
+        "country or type, and retry."
+    )
+    if isinstance(count, int) and not isinstance(count, bool) and count >= shown:
+        if count > shown or data.get(cut_key) is True:
+            return f" fix lists {shown} of the {count} that match.{narrow}"
+        return f" fix lists all {count}."
+    return f" fix lists the first {shown}, and more may match.{narrow}"
 
 
 def stamped(

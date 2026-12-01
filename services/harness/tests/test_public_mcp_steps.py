@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -181,6 +182,7 @@ async def test_every_problem_comes_back_and_nothing_runs(catalogue: Catalogue) -
     [
         ({"spec_id": SPEC}, "a frame without its content_version"),
         ("ops_" + "2" * 32, "ops_" + "2" * 32 + " alone names no frame"),
+        ({"spec_id": "ops_" + "2" * 32}, "ops_" + "2" * 32 + " alone names no frame"),
         ({"spec_id": "a"}, "a step id is passed as a plain string"),
         ({**PAIR, "content_version": "cv_x"}, "is not a {spec_id, content_version} frame"),
         ({**PAIR, "spec_id": ["a"]}, "is not a {spec_id, content_version} frame"),
@@ -375,6 +377,39 @@ async def test_steps_the_deadline_cuts_are_not_run_and_finished_ones_return(
     }
     assert "[a] filter:\na digest" in _text(result)
     assert result.is_error is False
+
+
+@pytest.mark.parametrize("ending", ["refused", "deadline"])
+async def test_a_plan_no_step_of_which_ends_ok_refuses_with_retry_guidance(
+    ending: str, catalogue: Catalogue, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A plan none of whose steps ends `ok` answers a refusal like every other: a code,
+    a retry mode, a message and a fix, beside the steps. One the deadline cut is logged
+    as an error."""
+    held = _Held("ab", refuse=frozenset({"a"}))
+    for event in held.release.values():
+        event.set()
+    plan = {"steps": [_step("a", PAIR), _step("b", "a")]}
+    now = [0.0]
+    deadline = CallDeadline.after(42.0 if ending == "refused" else 0.0, clock=lambda: now[0])
+
+    with use_call_deadline(deadline), caplog.at_level(logging.WARNING):
+        result = await run_steps(
+            plan,
+            catalogue=_NoteSchema.of(catalogue),
+            handlers={"filter": held.handler()},
+            executor=_NoExecutor(),
+        )
+
+    envelope = result.structured_content or {}
+    assert result.is_error is True
+    assert envelope["code"] == ("frame_not_held" if ending == "refused" else "steps_not_run")
+    assert envelope["retry_mode"] == RetryMode.CORRECT_AND_RETRY
+    assert envelope["message"]
+    assert isinstance(envelope["fix"], dict)
+    assert [s["id"] for s in envelope["steps"]] == ["a", "b"]
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert bool(errors) is (ending == "deadline")
 
 
 # ----------------------------------------------------------------------------

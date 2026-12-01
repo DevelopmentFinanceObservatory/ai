@@ -45,7 +45,7 @@ Use only ids a result printed. A guessed dcid refuses `node_not_held`; a guessed
 - Held-back years. Partial and projected years are left out by default, and a `held:` line names them. They are served when the user names those years or asks about projections, through `get_data` with a `scope.window` range carrying `"include": ["partial"]` or `["projected"]`.
 - Measure breaks. "The measure changes between X and Y" on a `Components:` line means a change across those years compares two measures.
 - Units. Statistics are abbreviated (`125.4m` is 125.4 million) in the frame's unit, usually current US dollars. A share is in `Percent`: 5.3 means 5.3%.
-- Place levels. A spec naming no place covers every level: world, regions, income groups, countries, subdivisions. `rank`, `aggregate` and `share_of` refuse `place_levels_mixed` there until `place_level: "Country"` is set.
+- Place levels. A spec naming no place covers every level: world, regions, income groups, countries, subdivisions. `rank`, `aggregate` and `share_of` refuse `place_levels_mixed` there until `place_level` is set to a level the refusal's `fix` names, such as `"Country"`.
 - `Next:` lines name operations that fit the frame, with arguments filled. Each is a `run_steps` step: give it an `id` and send it, alone or in a plan. A `chart` call there can also go to the `chart` tool.
 
 ## Refusals
