@@ -20,6 +20,7 @@ from common.next_moves import (
     JevSettings,
     Operation,
     identity_operations,
+    moves_taker,
 )
 from fastmcp import Client, FastMCP
 from fastmcp.client.client import CallToolResult
@@ -264,6 +265,52 @@ async def test_a_refusal_carrying_moves_gets_no_line_and_loses_them() -> None:
     assert result.is_error
     assert _text(result) == DIGEST
     assert _carried(result) == {"org.one.dfo/other": 1}
+
+
+async def test_only_a_call_entering_a_mounted_child_takes_its_moves_early(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A child called through the parent's mount hands its moves over before it returns,
+    and Jev reads the digest it hands over. A child a parent's own tool calls, as
+    `run_steps` calls its steps, finds no taker, so it starts no line of that call."""
+    sent: list[str] = []
+
+    def jev(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        sent.append(body["state"]["frame_digest"])
+        return httpx2.Response(
+            200, json={"answers": {verb: {"noul": 0.5} for verb in body["questions"]}}
+        )
+
+    _asking_jev(monkeypatch, httpx2.MockTransport(jev))
+    takers: list[bool] = []
+    child = FastMCP("child")
+
+    @child.tool
+    async def frame(goal: str | None = None) -> ToolResult:
+        carried = {MOVES_META_KEY: {**MOVES, "digest": "label-free"}}
+        taker = moves_taker()
+        takers.append(taker is not None and taker.asks_jev)
+        if taker is not None:
+            await taker.take(carried)
+            # The exchange started before the child returns.
+            assert next_moves._exchanges
+        return ToolResult(content=DIGEST, meta=carried)
+
+    parent = _parent(child, LISTED)
+
+    @parent.tool
+    async def own(goal: str | None = None) -> ToolResult:
+        await child.call_tool("frame", {})
+        return ToolResult(content="Ran one step.")
+
+    async with Client(parent) as client:
+        mounted = await client.call_tool("frame", {"goal": "top donors"})
+        await client.call_tool("own", {"goal": "top donors"})
+
+    assert takers == [True, False]
+    assert sent == ["label-free"]
+    assert _text(mounted).startswith(f"{DIGEST}\n\nNext: ")
 
 
 async def test_the_listed_catalogue_is_each_tool_as_the_parent_lists_it() -> None:

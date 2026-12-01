@@ -1,8 +1,8 @@
-"""The `Next:` line on `/mcp/v2/`: a frame's moves offered as S2 operations.
+"""The `Next:` line on `/mcp/v2/`: a frame's moves offered as `run_steps` operations.
 
 A child's result carries the moves its frame admits under `common.next_moves.MOVES_META_KEY`,
-keyed by analysis verb (`common.next_moves.valid_moves`). `s2_moves` offers each as the S2
-operation that runs it:
+keyed by analysis verb (`common.next_moves.valid_moves`). `v2_moves` offers each as the
+`/mcp/v2/` operation that runs it:
 
 - `rank` as `top_n`, its stated `rank_by` column as `by` and its `limit` as `n`;
 - `growth` as `change_over` when exactly one role of the frame holds more than one value
@@ -14,13 +14,13 @@ operation that runs it:
 A complete call renders as a ready `run_steps` step, `{"op":…,"args":{…}}`, so a model
 pastes it into a plan with an `id`. Each is checked as a one-step plan (`validate_plan`)
 before it is offered; one that fails is dropped with one warning and its operation is
-named in its place. A call whose arguments the S2 operation cannot state, such as a rank
+named in its place. A call whose arguments the operation cannot state, such as a rank
 over two columns, is named too. Named operations follow the complete calls in the order
 `valid_moves` names verbs (`_NAMED_ORDER`).
 
 Jev reads each move by its analysis verb, so its question about `top_n` is the question
 about `rank`. `get_data`'s line renders through `harness.next_line.NextLine` with
-`s2_offer`, and `run_steps` renders one line per returned frame through `step_line`, so
+`v2_offer`, and `run_steps` renders one line per returned frame through `step_line`, so
 Jev runs once per returned frame.
 """
 
@@ -46,8 +46,9 @@ SURFACE = "v2"
 # The id a complete call is checked under as a one-step plan.
 _CHECK_ID = "next"
 
-# The S2 operation each analysis verb is offered as, `growth` aside (`_growth_op`).
-_S2_OP = {
+# The `/mcp/v2/` operation each analysis verb is offered as. `growth` is offered as
+# `change_over` or `growth` by the roles of its frame (`_projected`).
+_V2_OP = {
     "rank": "top_n",
     "aggregate": "total_by",
     "write_component": CHART,
@@ -79,8 +80,8 @@ class ReadyStep(Move):
         return json.dumps(step, separators=(",", ":"), ensure_ascii=False)
 
 
-def s2_moves(carried: FrameMoves, *, catalogue: Catalogue) -> tuple[Move, ...]:
-    """The moves `carried` holds, offered as S2 operations: the complete calls that pass
+def v2_moves(carried: FrameMoves, *, catalogue: Catalogue) -> tuple[Move, ...]:
+    """The moves `carried` holds, offered as `/mcp/v2/` operations: the complete calls that pass
     as a one-step plan, in the order given, then every other operation by name."""
     complete: list[Move] = []
     named: dict[str, Move] = {}
@@ -104,19 +105,20 @@ def s2_moves(carried: FrameMoves, *, catalogue: Catalogue) -> tuple[Move, ...]:
     return (*complete, *(named[verb] for verb in _NAMED_ORDER if verb in named))
 
 
-def s2_offer(catalogue: CatalogueSource) -> Offer:
-    """The `Offer` of `/mcp/v2/`: `s2_moves` over the S2 catalogue."""
+def v2_offer(catalogue: CatalogueSource) -> Offer:
+    """The `Offer` of `/mcp/v2/`: `v2_moves` over its catalogue
+    (`harness.mcp_v2.catalogue`)."""
 
     async def offer(carried: FrameMoves) -> Sequence[Move]:
-        return s2_moves(carried, catalogue=await catalogue())
+        return v2_moves(carried, catalogue=await catalogue())
 
     return offer
 
 
 def step_line(catalogue: CatalogueSource) -> StepLine:
     """The `Next:` line `run_steps` ends a returned frame's digest with: the line
-    `NextLine` renders for `get_data`, offered by `s2_offer`."""
-    offer = s2_offer(catalogue)
+    `NextLine` renders for `get_data`, offered by `v2_offer`."""
+    offer = v2_offer(catalogue)
 
     async def line(meta: Mapping[str, Any] | None, goal: object, body: str) -> str | None:
         return await offered_line(
@@ -129,8 +131,8 @@ def step_line(catalogue: CatalogueSource) -> StepLine:
 def _projected(
     move: Move, facts: MoveFacts | None, *, catalogue: Catalogue
 ) -> tuple[str, dict[str, Any] | None] | None:
-    """The S2 operation `move` is offered as, with its arguments when it can be stated
-    as a call of it; `None` for an operation S2 does not run."""
+    """The `/mcp/v2/` operation `move` is offered as, with its arguments when it can be
+    stated as a call of it; `None` for an operation `/mcp/v2/` does not run."""
     arguments = None if move.arguments is None else dict(move.arguments)
     if move.verb == "rank":
         return "top_n", None if arguments is None else _top_n(arguments)
@@ -141,7 +143,7 @@ def _projected(
         if by is not None and (change_over := _change_over(arguments, by)) is not None:
             return "change_over", change_over
         return "growth", arguments
-    op = _S2_OP.get(move.verb)
+    op = _V2_OP.get(move.verb)
     if op is None or op not in catalogue.ops:
         return None
     return op, arguments

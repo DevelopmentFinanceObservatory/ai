@@ -18,6 +18,7 @@ shared upstream client lives in `data_mcp.client_holder`.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import json
 import logging
@@ -35,7 +36,7 @@ from common.call_limit import CallDeadline, Clock
 from common.caller import current_writer
 from common.logging import JSON_FIELDS
 from common.materialisation import FrameRef, MintRecord
-from common.next_moves import GOAL_DESCRIPTION, FrameFacts, moves_meta
+from common.next_moves import GOAL_DESCRIPTION, FrameFacts, moves_meta, moves_taker
 from common.refusal import render_validation_errors_without_input
 from fastmcp import Context
 from fastmcp.exceptions import ResourceError
@@ -1054,14 +1055,31 @@ async def _finish_mint_response(
         description=description,
         summed=summed,
     )
-    cell_labels = await _fetch_breakdown_labels(series_stats, deadline=deadline)
-    try:
-        content = render(cell_labels=cell_labels)
-    except ValueError as exc:
-        return to_tool_result(ToolRefusal.upstream_response_unusable(detail=str(exc)))
     # Only a registered frame is held, so only its moves can run: on a degraded one every
-    # verb would refuse `frame_not_held`.
-    meta = _moves_meta(manifest, frame_ref) if outcome.status == "registered" else None
+    # verb would refuse `frame_not_held`. When the server rendering the line asks Jev,
+    # the moves go to it before the breakdown labels are read, with the digest as it
+    # stands before them, so Jev ranks the moves during the read
+    # (`common.next_moves.MovesTaker`). A digest that cannot render hands over no moves;
+    # the render below refuses the call.
+    meta: dict[str, Any] | None = None
+    label_free: str | None = None
+    if outcome.status == "registered":
+        taker = moves_taker()
+        if taker is not None and taker.asks_jev:
+            with contextlib.suppress(ValueError):
+                label_free = render()
+        meta = _moves_meta(manifest, frame_ref, digest=label_free)
+        if taker is not None and meta is not None and label_free is not None:
+            await taker.take(meta)
+    cell_labels = await _fetch_breakdown_labels(series_stats, deadline=deadline)
+    if label_free is not None and not cell_labels.labels:
+        # No cell was labelled, so the label-free render is the digest.
+        content = label_free
+    else:
+        try:
+            content = render(cell_labels=cell_labels)
+        except ValueError as exc:
+            return to_tool_result(ToolRefusal.upstream_response_unusable(detail=str(exc)))
     # The harness reads the stripped manifest and the frame's role keys and StatVar
     # count from structured content. The combined server drops structured content from
     # a successful result, so the digest must stand alone for an outside model.
@@ -1095,14 +1113,17 @@ async def _finish_mint_response(
     )
 
 
-def _moves_meta(manifest: Manifest, frame_ref: FrameRef) -> dict[str, Any] | None:
+def _moves_meta(
+    manifest: Manifest, frame_ref: FrameRef, *, digest: str | None
+) -> dict[str, Any] | None:
     """The `_meta` entry naming the moves of the registered frame held under `frame_ref`
     (`common.next_moves.moves_meta`), which the combined server renders as the digest's
-    `Next:` line, or `None`. The moves come from the manifest's row count and the move
-    facts dfo-apis states over the frame (`Manifest.move_facts`). apis states the facts
-    of each file it links, and a mint response lists the file of the rendering it
-    resolved, so they describe the rendering this call read, which a pair derived for
-    `options.columns`, `options.groupby` or `without_party_totals` names.
+    `Next:` line, with `digest`, the label-free digest Jev reads, or `None`. The moves
+    come from the manifest's row count and the move facts dfo-apis states over the
+    frame (`Manifest.move_facts`). apis states the facts of each file it links, and a
+    mint response lists the file of the rendering it resolved, so they describe the
+    rendering this call read, which a pair derived for `options.columns`,
+    `options.groupby` or `without_party_totals` names.
 
     The moves are advice on a call that already succeeded, so a fault while building
     them gives no entry and one `NEXT_LINE_FAILED` warning, and the call answers as it
@@ -1111,7 +1132,8 @@ def _moves_meta(manifest: Manifest, frame_ref: FrameRef) -> dict[str, Any] | Non
         return moves_meta(
             FrameFacts(
                 frame_ref=frame_ref, rows=manifest.coverage.rows, move_facts=manifest.move_facts
-            )
+            ),
+            digest=digest,
         )
     except Exception as exc:
         _log_next_line_failed(frame_ref, exc)

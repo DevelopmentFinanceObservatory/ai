@@ -40,7 +40,7 @@ from harness.mcp_v2.catalogue import CHART, VERBS, Catalogue
 from harness.mcp_v2.chart import ChartTool, chart_handler
 from harness.mcp_v2.describe import DESCRIBE, DescribeTool
 from harness.mcp_v2.macros import macro_handlers, stated_facts
-from harness.mcp_v2.next_projection import SURFACE, s2_offer, step_line
+from harness.mcp_v2.next_projection import SURFACE, step_line, v2_offer
 from harness.mcp_v2.ops import ChildExecutor, OpHandler, verb_handler
 from harness.mcp_v2.skill.serve import (
     DfoGetSkill,
@@ -115,11 +115,12 @@ def build_mcp_v2(*, limits: PublicLimits, call_limit_s: float = EXTERNAL_CALL_LI
     skill = DfoSkill(catalogue=catalogue)
     parent = build_public_parent(
         name=MCP_V2_NAME,
+        surface=SURFACE,
         instructions=MCP_V2_INSTRUCTIONS,
         limits=limits,
         costs=V2_TOOLS,
         merged_names=_MERGED_NAMES,
-        next_line=lambda _: NextLine(surface=SURFACE, offer=s2_offer(catalogue)),
+        next_line=lambda _: NextLine(surface=SURFACE, offer=v2_offer(catalogue)),
         call_limit_s=call_limit_s,
         skills_extension=lambda guard: DfoSkillsExtension(skill=skill, guard=guard),
     )

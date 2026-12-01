@@ -20,7 +20,7 @@ from common.call_limit import EXTERNAL_CALL_LIMIT_S
 from fastmcp import FastMCP
 
 from harness.next_line import NextLine, catalogue_offer, listed_catalogue
-from harness.public_parent import PublicLimits, build_public_parent, public_tool
+from harness.public_parent import MCP_SURFACE, PublicLimits, build_public_parent, public_tool
 from harness.settings import Settings
 
 COMBINED_MCP_NAME = "dfo"
@@ -88,12 +88,13 @@ def build_combined_mcp(
     """
     combined = build_public_parent(
         name=COMBINED_MCP_NAME,
+        surface=MCP_SURFACE,
         instructions=COMBINED_MCP_INSTRUCTIONS,
         limits=limits or PublicLimits.from_settings(settings),
         costs={},
         merged_names=_MERGED_NAMES,
         next_line=lambda parent: NextLine(
-            surface="mcp",
+            surface=MCP_SURFACE,
             offer=catalogue_offer(listed_catalogue(parent, public=public_tool)),
         ),
         call_limit_s=call_limit_s,

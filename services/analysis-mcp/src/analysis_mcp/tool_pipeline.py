@@ -47,7 +47,7 @@ from common.breakdown_labels import NO_LABELS, NODES_READ_TIMEOUT_S, label_cells
 from common.call_limit import current_call_deadline
 from common.materialisation import FrameRef
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
-from common.next_moves import moves_meta
+from common.next_moves import moves_meta, moves_taker
 from common.refusal import REPOST_RECOVERS_CODES
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
@@ -346,6 +346,12 @@ async def run_on_runner(
             return to_tool_result(answer.not_rebuilt())
         return to_tool_result(answer if refine is None else refine(answer))
     digest, cells = digest_cells(answer, heading=heading)
+    # The moves carry the digest as it stands before the labels and sentences, which Jev
+    # reads, and go to the server rendering the line now, so Jev ranks them while the
+    # Spec reads are recorded and the cell labels read (`common.next_moves.MovesTaker`).
+    meta = _moves_meta(answer, digest=digest)
+    if meta is not None and (taker := moves_taker()) is not None:
+        await taker.take(meta)
     # A Spec read left unrecorded costs its sentence and a later call's record, not the
     # answer, so the records give way to the label read and the label read to the deadline.
     read = (
@@ -382,20 +388,20 @@ async def run_on_runner(
         content=content,
         structured_content=answer.verb_result().model_dump(mode="json"),
         is_error=False,
-        meta=_moves_meta(answer),
+        meta=meta,
     )
 
 
-def _moves_meta(answer: VerbSummary) -> dict[str, Any] | None:
+def _moves_meta(answer: VerbSummary, *, digest: str) -> dict[str, Any] | None:
     """The `_meta` entry naming the moves of the frame `answer` describes
     (`common.next_moves.moves_meta`), which the combined server renders as the digest's
-    `Next:` line, or `None`.
+    `Next:` line, with `digest`, the digest Jev reads, or `None`.
 
     The moves are advice on a call that already succeeded, so a fault while reading the
     summary's facts or building the moves gives no entry and one warning, and the call
     answers as it would without one."""
     try:
-        return moves_meta(output_shape(answer))
+        return moves_meta(output_shape(answer), digest=digest)
     except Exception:
         logger.warning("%s: no moves for %s", answer.verb, answer.spec_id, exc_info=True)
         return None
