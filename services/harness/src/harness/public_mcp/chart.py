@@ -431,11 +431,12 @@ def _basis_held(view: FrameView, basis: Sequence[Any]) -> bool:
 
 def _same_select(stored: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
     """Whether `new`, a `select`, selects what `stored` does. The platform stores a
-    dimension's list of values sorted, so lists compare as sorted."""
+    dimension's list of values sorted with its repeats dropped (dfo-apis
+    `canonical_select`), so lists compare in that form."""
 
     def canonical(select: Mapping[str, Any]) -> dict[str, Any]:
         return {
-            key: sorted(map(str, value)) if isinstance(value, list) else value
+            key: sorted(set(map(str, value))) if isinstance(value, list) else value
             for key, value in select.items()
         }
 

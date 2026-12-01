@@ -126,7 +126,7 @@ Between steps 2 and 3 the ai image still serving replays version 1 alone. It ref
 
 - A traffic move to an older revision runs no `build-deploy.yml`, so no gate runs.
 - A deploy from a commit without `.github/scripts/recipe_gate.sh` runs no gate.
-- A deploy of a level 1 image from a commit that has the script is refused, unless it names `recipe_gate_override`.
+- A deploy of a level 1 image from a commit that has the script is refused while any serving revision reads level 2, unless it names `recipe_gate_override`. After a traffic move back to level 1 revisions, it passes.
 
 dfo-apis' `deploy/README.md` holds its side of the order.
 

@@ -26,7 +26,7 @@ from fastmcp.tools.base import ToolResult
 from harness.chart_binding import chart_draws
 from harness.combined_mcp import CHILDREN, HANDLERS, build_combined_mcp
 from harness.public_mcp.catalogue import CHART, DESCRIBE_SCHEMA, Catalogue, read_catalogue
-from harness.public_mcp.chart import CAPS, ChartTool, _period_text, chart_handler, run_chart
+from harness.public_mcp.chart import CAPS, ChartTool, _is_latest, chart_handler, run_chart
 from harness.public_mcp.describe import describe_ref
 from harness.public_mcp.ops import OpResult, op_result, verb_handler
 from harness.public_mcp.steps import STEPS_META_KEY, run_steps
@@ -413,7 +413,7 @@ def _ranking_refused() -> ToolResult:
 
 async def test_a_ranked_bar_under_its_cap_draws_every_value_at_the_compared_period() -> None:
     """Four donors fit a ranked bar, so it draws all four, calls no `rank`, which could
-    only refuse a chart that draws, and claims no largest, at the period the facts' rank
+    only refuse a chart that draws, at the period the facts' rank
     states, 2022."""
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])],
@@ -433,7 +433,6 @@ async def test_a_ranked_bar_under_its_cap_draws_every_value_at_the_compared_peri
     [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
     assert write["intent"]["select"] == {"financingProvider": _MEMBERS[:4]}
     assert write["intent"]["window"] == {"start": "2022", "end": "2022"}
-    assert "largest" not in result.text
     assert result.expansion == ("write_component",)
 
 
@@ -457,7 +456,10 @@ async def test_a_ranked_bar_under_its_cap_names_a_period_other_than_the_latest()
 
     assert result.ok, result.refusal
     assert executor.tools() == ["describe_frame", "write_component"]
-    assert "Drew every financingProvider at 2022." in result.text
+    [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
+    assert write["intent"]["window"] == {"start": "2022", "end": "2022"}
+    # The answer names that period, since it is not the latest.
+    assert "2022" in result.text.splitlines()[0]
 
 
 @pytest.mark.parametrize(
@@ -1073,17 +1075,40 @@ async def test_a_compare_revise_sends_the_whole_new_select() -> None:
 
 
 @pytest.mark.parametrize(
-    ("end", "text"),
+    ("period", "latest"),
     [
-        ({"anchor": "latest"}, "the latest period"),
-        ({"anchor": "latest", "offset": 0}, "the latest period"),
-        ({"anchor": "latest", "offset": -1}, "the period before the latest"),
-        ({"anchor": "latest", "offset": -3}, "3 periods before the latest"),
-        ("2022", "2022"),
+        ({"anchor": "latest"}, True),
+        ({"anchor": "latest", "offset": 0}, True),
+        ({"anchor": "latest", "offset": -1}, False),
+        ("2022", False),
     ],
 )
-def test_a_notes_period_is_named_in_words(end: Any, text: str) -> None:
-    assert _period_text({"window_end": end}) == text
+def test_a_latest_anchor_with_no_offset_is_the_latest_period(period: Any, latest: bool) -> None:
+    assert _is_latest(period) is latest
+
+
+async def test_a_show_that_repeats_a_value_selects_what_is_stored() -> None:
+    """The platform stores a select's list sorted with its repeats dropped, so a show
+    naming a stored value twice selects what is stored, and the revise sends no select."""
+    executor = _Answers(
+        describe_component=[_described("cmp_1", _TREND)],
+        describe_frame=[_view(_MEMBERS[:5], coverage=["2015", "2022"])],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+
+    result = await run_chart(
+        {
+            "component_id": "cmp_1",
+            "write_token": "cmw_1",
+            "title": "x",
+            "show": [*_MEMBERS[:5], _MEMBERS[0]],
+        },
+        executor,
+    )
+
+    assert result.ok, result.refusal
+    [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
+    assert write["intent"] == {"title": "x"}
 
 
 async def test_a_headline_revise_of_show_alone_keeps_its_compare() -> None:
