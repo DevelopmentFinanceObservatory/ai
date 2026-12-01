@@ -46,6 +46,21 @@ class StatVarsSummed(BaseModel):
     count: int = Field(ge=1)
 
 
+class AnalysisWarning(BaseModel):
+    """A warning dfo-apis' analysis answer raises for the whole answer, from the
+    Datasets warning catalogue: its `code`, `severity` and `message`. The answer
+    raises it whichever step of the tree it holds for, an input root and an inner
+    step included. `reporters_summed` says a value adds the rows of two or more
+    reporting organisations whose accounts may overlap. A code this service does
+    not name is kept as dfo-apis states it, since the catalogue grows."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    code: str
+    severity: str
+    message: str
+
+
 class VerbResult(BaseModel):
     """What every verb tool returns as `structuredContent`.
 
@@ -77,6 +92,9 @@ class VerbResult(BaseModel):
     - `stat_vars_summed`: each dataset version the call read summed over
       more than one StatVar, with how many it summed. Empty when the call
       summed none.
+    - `warnings`: each warning dfo-apis raised for the whole answer
+      (`AnalysisWarning`), whichever step it holds for. Empty when it
+      raised none.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -93,6 +111,7 @@ class VerbResult(BaseModel):
     exclusions: tuple[Exclusion, ...] = ()
     time: Time = Field(default_factory=Observation)
     stat_vars_summed: tuple[StatVarsSummed, ...] = ()
+    warnings: tuple[AnalysisWarning, ...] = ()
 
 
 VERB_OUTPUT_SCHEMA: dict[str, Any] = VerbResult.model_json_schema(mode="serialization")

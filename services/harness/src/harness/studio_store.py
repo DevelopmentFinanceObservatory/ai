@@ -134,7 +134,12 @@ from harness.graph.state import (
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
 )
-from harness.provenance import CardLineage, CardLineageDecodeError, lineage_from_json
+from harness.provenance import (
+    CardLineage,
+    CardLineageDecodeError,
+    lineage_from_json,
+    warnings_from_json,
+)
 from harness.run_ledger import end_unfinished
 from harness.settings import StudioHistory
 from harness.studio_state import (
@@ -1953,9 +1958,11 @@ async def _run_delta_write(conn: AsyncConnection, pk: int, write: _DeltaWrite) -
 
 _INSERT_CARD_LINEAGE = text(
     "INSERT INTO conversation_card_lineage (conversation, component_id, spec_id, "
-    "content_version, requested_spec_id, requested_content_version, members, stat_var_count) "
+    "content_version, requested_spec_id, requested_content_version, members, stat_var_count, "
+    "warnings) "
     "VALUES (:pk, :component_id, :spec_id, :content_version, :requested_spec_id, "
-    ":requested_content_version, CAST(:members AS json), :stat_var_count) "
+    ":requested_content_version, CAST(:members AS json), :stat_var_count, "
+    "CAST(:warnings AS json)) "
     "ON CONFLICT (conversation, component_id) DO NOTHING"
 )
 
@@ -1966,7 +1973,7 @@ _INSERT_CARD_LINEAGE = text(
 # Cards on one frame share one lineage, so any of them serves.
 _SELECT_CARD_LINEAGE = text(
     "SELECT component_id, spec_id, content_version, requested_spec_id, "
-    "requested_content_version, members, stat_var_count "
+    "requested_content_version, members, stat_var_count, warnings "
     "FROM conversation_card_lineage WHERE conversation = :pk AND ("
     "component_id = :component_id "
     "OR (spec_id = :spec_id AND content_version = :content_version) "
@@ -2004,6 +2011,7 @@ def _card_lineage_row(lineage: CardLineage) -> dict[str, Any] | None:
         "requested_content_version": requested[1],
         "members": members,
         "stat_var_count": lineage.stat_var_count,
+        "warnings": to_json_param([dict(warning) for warning in lineage.warnings]),
     }
 
 
@@ -3908,6 +3916,7 @@ class StudioStore:
             lineage=lineage,
             stat_var_count=row.stat_var_count,
             requested=requested if requested != (None, None) else None,
+            warnings=warnings_from_json(row.warnings),
         )
 
     async def run_statuses(

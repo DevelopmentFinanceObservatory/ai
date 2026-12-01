@@ -105,6 +105,7 @@ from harness.provenance import (
     ProvenanceStore,
     lineage_from_json,
     lineage_json,
+    warnings_from_json,
 )
 from harness.run_ledger import end_unfinished
 from harness.studio_state import SegmentLost
@@ -499,10 +500,13 @@ async def _write_specs(conn: AsyncConnection, cursor: Cursor, specs: Specs) -> _
 
 
 _UPSERT_FRAME_LINEAGE = text(
-    "INSERT INTO turn_frame_lineage (turn, spec_id, content_version, members, stat_var_count) "
-    "VALUES (:turn, :spec_id, :content_version, CAST(:members AS json), :stat_var_count) "
+    "INSERT INTO turn_frame_lineage "
+    "(turn, spec_id, content_version, members, stat_var_count, warnings) "
+    "VALUES (:turn, :spec_id, :content_version, CAST(:members AS json), :stat_var_count, "
+    "CAST(:warnings AS json)) "
     "ON CONFLICT (turn, spec_id, content_version) DO UPDATE "
-    "SET members = EXCLUDED.members, stat_var_count = EXCLUDED.stat_var_count"
+    "SET members = EXCLUDED.members, stat_var_count = EXCLUDED.stat_var_count, "
+    "warnings = EXCLUDED.warnings"
 )
 _DELETE_FRAME_LINEAGE = text("DELETE FROM turn_frame_lineage WHERE turn = :turn")
 _DELETE_FRAME_LINEAGE_KEY = text(
@@ -533,7 +537,7 @@ async def _write_lineage(conn: AsyncConnection, write: _LineageWrite) -> None:
 
 
 _SELECT_FRAME_LINEAGE = text(
-    "SELECT l.spec_id, l.content_version, l.members, l.stat_var_count "
+    "SELECT l.spec_id, l.content_version, l.members, l.stat_var_count, l.warnings "
     "FROM turn_frame_lineage l "
     "JOIN unnest(:spec_ids, :content_versions) AS k (spec_id, content_version) "
     "ON l.spec_id = k.spec_id AND l.content_version = k.content_version "
@@ -709,7 +713,7 @@ class TurnStore:
             held = source.held(conversation=scope, spec_id=spec_id, content_version=content_version)
             if held is None:
                 continue
-            lineage, count, generation = held
+            lineage, count, warnings, generation = held
             # An entry from before the restore point that no read confirmed
             # can be older than the turn's row, so it is never written.
             if generation <= segment.since or segment.written.get(key) == generation:
@@ -747,7 +751,14 @@ class TurnStore:
                 )
                 write.deletes.append(ref)
                 continue
-            write.upserts.append({**ref, "members": members, "stat_var_count": count})
+            write.upserts.append(
+                {
+                    **ref,
+                    "members": members,
+                    "stat_var_count": count,
+                    "warnings": to_json_param([dict(warning) for warning in warnings]),
+                }
+            )
         return write
 
     async def open_turn(
@@ -1000,6 +1011,7 @@ class TurnStore:
                 frame=key,
                 lineage=lineage,
                 stat_var_count=row.stat_var_count,
+                warnings=warnings_from_json(row.warnings),
                 overwrite=True,
             )
             assert generation is not None  # an overwrite always stores

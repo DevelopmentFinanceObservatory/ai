@@ -270,6 +270,7 @@ from executor.artifacts import (
     declared_ranked_before_limit,
     declared_shape,
     declared_stat_vars_summed,
+    declared_warnings,
     extract_frame_ref,
     manifest_frame_ref,
     parse_manifest,
@@ -335,7 +336,9 @@ from executor.outcomes import (
     RunOutcome,
     StepRecord,
     outcome_from_json,
+    step_warnings,
     summed_reads,
+    with_step_warnings,
     with_summed_reads,
 )
 
@@ -1137,6 +1140,7 @@ async def _compute(
             results,
             outcome=outcome.model_dump(mode="json"),
             stat_vars_summed=summed_reads(outcome),
+            warnings=step_warnings(outcome),
         ),
     )
     return run, outcome
@@ -1144,14 +1148,17 @@ async def _compute(
 
 def _recorded_outcome(run: RunRecord, *, workflow: Workflow) -> RunOutcome:
     """The outcome `run` holds, with the roots its steps read summed
-    (`RunRecord.stat_vars_summed`), its frames by terminal step in
+    (`RunRecord.stat_vars_summed`) and the warnings they raised
+    (`RunRecord.warnings`), its frames by terminal step in
     `workflow`'s terminal order, the order the run produced them in. A store
     may hand a JSON object back in another key order (Postgres `jsonb` does)."""
 
     def ordered(frames: Mapping[str, FrameRef]) -> dict[str, FrameRef]:
         return {step: frames[step] for step in workflow.terminal_steps if step in frames}
 
-    outcome = with_summed_reads(outcome_from_json(run.outcome), run.stat_vars_summed)
+    outcome = with_step_warnings(
+        with_summed_reads(outcome_from_json(run.outcome), run.stat_vars_summed), run.warnings
+    )
     if isinstance(outcome, Accepted):
         return outcome.model_copy(update={"results": ordered(outcome.results)})
     also_stopped = tuple(
@@ -1203,6 +1210,7 @@ async def _failed(
             reason,
             outcome=outcome.model_dump(mode="json"),
             stat_vars_summed=summed_reads(outcome),
+            warnings=step_warnings(outcome),
         ),
     )
     return outcome
@@ -2486,6 +2494,11 @@ class _Run:
                         right_dropped_key_count=self.dropped_key_counts[step.id][1],
                         ranked_before_limit=self.ranked_before_limit[step.id],
                         stat_vars_summed=declared_stat_vars_summed(result.structured_content),
+                        warnings=(
+                            ()
+                            if self._retrieves(step)
+                            else declared_warnings(result.structured_content)
+                        ),
                     )
                     evidence = (
                         await self._check_evidence(step, result)

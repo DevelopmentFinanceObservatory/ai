@@ -189,6 +189,70 @@
     "skipped_cell_count": 0,
     "warnings": []
   },
+  "aggregate {\"arguments\":{\"aggregation\":\"sum\",\"group_by\":[\"time_period\"]},\"frames\":[\"55f4aab3abc4ded141e925f36a44b2b34da7dc78019d9850528058cc5023f038\"]}": {
+    "collapsed_periods": [
+      "2021"
+    ],
+    "entity_count": null,
+    "exclusions": {
+      "records": [
+        {
+          "entities": {
+            "financingExtender": [
+              "DACEUInstitutionsAndMembers"
+            ]
+          },
+          "entities_truncated": false,
+          "parties": [
+            "DACEUInstitutionsAndMembers"
+          ],
+          "reason": "party_total",
+          "row_count": 1,
+          "side": null
+        }
+      ]
+    },
+    "expected_cell_count": 1,
+    "facet_selections": [],
+    "group_summaries": [
+      {
+        "group_key": [
+          [
+            "time_period",
+            "2021"
+          ]
+        ],
+        "row_count": 3,
+        "time_period_max": "2021",
+        "time_period_min": "2021",
+        "value": 350.0,
+        "value_period": null
+      }
+    ],
+    "period_entities": [
+      [
+        "2021",
+        3
+      ]
+    ],
+    "period_label": null,
+    "pooled_parties": [
+      {
+        "count": 3,
+        "periods": 1,
+        "private_count": 1,
+        "private_total_count": 0,
+        "private_value": 30.0,
+        "role": "financingExtender",
+        "total_count": 0
+      }
+    ],
+    "present_cell_count": 1,
+    "realised_coverage_fraction": 1.0,
+    "resolved_unit": "USD",
+    "skipped_cell_count": 0,
+    "warnings": []
+  },
   "aggregate {\"arguments\":{\"aggregation\":\"sum\",\"group_by\":[\"time_period\"]},\"frames\":[\"60b875f98328c75efa4d30f95cc31359d994316a8fb15e6e3f954a797eeab3b3\"]}": {
     "collapsed_periods": [
       "2021"
@@ -1519,7 +1583,7 @@
     "window_start": null
   },
   "recorded_with": {
-    "dfo_apis": "5fceb847656cb87e7bea200c66342665cf681a41"
+    "dfo_apis": "62c327b63a12a4a9878b871e0c4a40ab8835bc14"
   },
   "share_of {\"arguments\":{\"denominator_entity\":{},\"numerator_by\":[\"financingProvider\"],\"numerator_entity\":{},\"stat_var\":\"dcid:share\"},\"frames\":[\"9bfa10d0ddb97dc693864666810975523482217b74a540f3cbcf5431e4b44ec3\",\"9bfa10d0ddb97dc693864666810975523482217b74a540f3cbcf5431e4b44ec3\"]}": {
     "coverage": {

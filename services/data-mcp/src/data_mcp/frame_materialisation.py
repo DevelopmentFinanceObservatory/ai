@@ -67,10 +67,12 @@ from common.materialisation import (
 from common.place_type import (
     FLOW_ROLE_COLUMNS,
     PARTY_ROLES,
+    PLACE_ROLE,
     TYPED_ROLES,
     UNTYPED,
     enrichment_role,
     kind_column,
+    party_roles_on,
     type_column,
 )
 from common.row_budget import RowBudgetExhausted, RowClaim, row_budget
@@ -88,6 +90,7 @@ from dfo_frame_grammar import (
     array_kernel,
     build_frame_from_arrow,
     canonical_frame_schema,
+    derive_columns,
     frame_sha256,
     map_units,
     mint_content_version,
@@ -168,19 +171,27 @@ CANONICAL_FRAME_RENDERING: Mapping[str, object] = MappingProxyType({"format": "f
 TYPE_COLUMNS: tuple[str, ...] = tuple(type_column(role) for role in TYPED_ROLES)
 
 # The `options.columns` a recorded mint may hold from before flow tables were asked for
-# kinds: none, or some of `TYPE_COLUMNS` in their order.
+# kinds: none, or some of the type columns of the roles frames held then, the place and the
+# DAC and IDS flow sides (`FLOW_ROLE_COLUMNS`), in sorted order.
+_LEGACY_TYPE_COLUMNS = tuple(
+    sorted(type_column(role) for role in (PLACE_ROLE, *FLOW_ROLE_COLUMNS.values()))
+)
 TYPE_COLUMN_SELECTIONS: tuple[tuple[str, ...], ...] = tuple(
     selection
-    for size in range(len(TYPE_COLUMNS) + 1)
-    for selection in combinations(TYPE_COLUMNS, size)
+    for size in range(len(_LEGACY_TYPE_COLUMNS) + 1)
+    for selection in combinations(_LEGACY_TYPE_COLUMNS, size)
 )
+
+# The type column of each flow party role (`PARTY_ROLES`). A recorded selection holding one
+# is a flow selection.
+PARTY_TYPE_COLUMNS: frozenset[str] = frozenset(type_column(role) for role in PARTY_ROLES)
 
 # The qualified type tokens are necessary because the door does not expand a bare `type` token. Keep
 # the two kinds of enrichment together so a country filter can distinguish countries from
 # organisations without losing the party-kind proof that excludes published group totals from
-# later sums and ranks.
+# later sums and ranks. These are a DAC or IDS flow root's (`flow_enrichment_columns`).
 FLOW_ENRICHMENT_COLUMNS: tuple[str, ...] = (
-    *sorted(type_column(role) for role in PARTY_ROLES),
+    *sorted(type_column(role) for role in FLOW_ROLE_COLUMNS.values()),
     *KIND_COLUMNS,
 )
 
@@ -233,12 +244,29 @@ def resolved_options(options: Mapping[str, Any], *, manifest: Manifest) -> Mappi
     return dict(served[0])
 
 
+def _named_roles(identity: Mapping[str, Any] | None) -> set[str]:
+    """The roles `identity` names, as entities or open roles."""
+    return {*((identity or {}).get("entities") or {}), *((identity or {}).get("open_roles") or ())}
+
+
 def names_flow_role(identity: Mapping[str, Any] | None) -> bool:
     """Whether `identity` names a flow axis, as an entity or an open role, by its role word
     (`origin`) or its column (`financingRecipient`). Its one use is `replayed_mint_options`,
     which gives a replayed root of such an identity the flow enrichment."""
-    roles = {*((identity or {}).get("entities") or {}), *((identity or {}).get("open_roles") or ())}
-    return bool(roles & (FLOW_ROLE_COLUMNS.keys() | PARTY_ROLES))
+    return bool(_named_roles(identity) & (FLOW_ROLE_COLUMNS.keys() | PARTY_ROLES))
+
+
+def flow_enrichment_columns(identity: Mapping[str, Any] | None) -> tuple[str, ...]:
+    """The flow enrichment a replayed flow root of `identity` asks for: the type column of
+    each flow side, then `KIND_COLUMNS`. A side is the one party role on its axis the identity
+    names (`financingExtender` on an IATI origin), or else the axis' `FLOW_ROLE_COLUMNS`
+    column, so a root naming its sides by axis word gets `FLOW_ENRICHMENT_COLUMNS`."""
+    named = _named_roles(identity)
+    sides = []
+    for axis, column in FLOW_ROLE_COLUMNS.items():
+        roles = [role for role in party_roles_on(axis) if role in named]
+        sides.append(roles[0] if len(roles) == 1 else column)
+    return (*sorted(type_column(role) for role in sides), *KIND_COLUMNS)
 
 
 def replayed_mint_options(
@@ -265,25 +293,21 @@ def replayed_mint_options(
         return {**options, "columns": list(KIND_COLUMNS)}
     flow_root = names_flow_role(identity)
     flow_selection = any(
-        column in kind_tokens or column in FLOW_ENRICHMENT_COLUMNS for column in columns
+        column in kind_tokens or column in PARTY_TYPE_COLUMNS for column in columns
     )
     if not flow_root and not flow_selection:
         return options
 
     selected = [column for column in columns if column not in kind_tokens]
-    additions = FLOW_ENRICHMENT_COLUMNS if flow_root else KIND_COLUMNS
+    additions = flow_enrichment_columns(identity) if flow_root else KIND_COLUMNS
     selected.extend(column for column in additions if column not in selected)
     return {**options, "columns": selected}
 
 
-# Every reserved column name `build_frame_from_arrow` recognises -- everything else in a
-# fetched artifact's own schema is a role key. Imported from `dfo_frame_grammar.grammar`'s
-# own constants rather than hardcoded here, so this set can never drift from what
-# `build_frame_from_arrow` enforces.
-_RESERVED_COLUMNS = frozenset(
-    {STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN, UNIT_COLUMN, STATUS_COLUMN}
-    | set(FACET_IDENTITY_COLUMNS)
-)
+# Every column name the frame grammar reserves (`derive_columns` of no role, with the
+# optional `reporting_organisation`). Everything else in a fetched artifact's schema is a
+# role key, as `build_frame_from_arrow` reads it.
+_RESERVED_COLUMNS = frozenset(derive_columns((), reporting_organisation=True))
 
 
 # Why a `"degraded"` outcome holds no confirmed frame. `"fetch"`: the store answered

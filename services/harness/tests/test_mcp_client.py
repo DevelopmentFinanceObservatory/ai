@@ -28,6 +28,7 @@ import pytest
 from analysis_mcp.runner_client import DerivedUnread
 from common.auth import apply_gate
 from common.caller import conversation_caller
+from common.materialisation import FrameRef
 from common.period_note import period_note
 from compiler.caller_clients import CallerClients, CallerTurn
 from compiler.surface import ProgressReport, ToolSurfaceUnavailableError, current_spec_uses
@@ -1237,6 +1238,50 @@ async def test_a_card_whose_resolved_frame_the_store_lacks_reads_it_once_after_t
     assert drawn["component"]["fact_summary"]["attribution"]["indicator_count"] == 1
 
 
+async def test_a_card_drawn_after_a_restore_states_the_warnings_its_frames_step_raised(
+    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A card drawn on frame F, whose step raised `reporters_summed`, commits
+    that warning with its lineage. A second card on F, drawn by an executor
+    whose store lacks F, restores the stored lineage and states the warning
+    when the read of F's derived-manifest warnings fails."""
+    scripted_presentation_client([_written_on_f("cmp_1"), _written_on_f("cmp_2")])
+    current_conversation_key.set(("principal", current_conversation_id.get()))
+    conversation = current_conversation_id.get()
+
+    async def read_warnings(ref: FrameRef) -> list[dict[str, Any]]:
+        raise DerivedUnread(code="upstream_error", retryable=True, detail="no answer")
+
+    monkeypatch.setattr(mcp_client, "derived_warnings", read_warnings)
+    drawn = _drawn_on_f()
+    lineage_f = drawn.get(conversation=conversation, **_FRAME_F)
+    assert lineage_f is not None
+    sources = [(member.spec_id, member.content_version) for member in lineage_f]
+    assert drawn.alias(
+        conversation=conversation,
+        **_FRAME_F,
+        sources=sources,
+        stat_var_count=1,
+        warnings=[_REPORTERS_SUMMED],
+    )
+    lineages = _CardLineages()
+    first = McpExecutor(settings=Settings(), provenance=drawn, card_lineages=lineages)
+    second = McpExecutor(settings=Settings(), provenance=ProvenanceStore(), card_lineages=lineages)
+    args = {"intent": {"type": "line_chart", "title": "t", "frame_ref": _FRAME_F}}
+
+    one = await first(tool="write_component", args=dict(args))
+    lineages.commit(one.pop(CARD_LINEAGE_KEY))
+    two = await second(tool="write_component", args=dict(args))
+
+    assert two["outcome"] == "ok", two
+    assert lineages.reads[-1] == {"component_id": None, "frame": _KEY_F}
+    for card in (one, two):
+        assert [warning["code"] for warning in card["component"]["provenance"]["warnings"]] == [
+            "reporters_summed"
+        ]
+
+
 async def test_a_write_reads_a_frame_it_already_read_and_missed_only_once(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
 ) -> None:
@@ -2224,6 +2269,122 @@ async def test_a_cut_series_list_states_how_many_of_the_series_it_shows() -> Non
     assert cut["fact_summary"]["series_truncated"] == {"showing": 20, "total": 60}
     FactSummary.model_validate(cut["fact_summary"])
     assert "series_truncated" not in whole["fact_summary"]
+
+
+_REPORTERS_SUMMED = {
+    "code": "reporters_summed",
+    "severity": "warning",
+    "message": "Values add the rows of two or more reporting organisations.",
+}
+_COVERAGE_GAP = {"code": "coverage_gap", "severity": "warn", "message": "2023 is provisional"}
+
+
+_READ_FAILS = DerivedUnread(code="upstream_error", retryable=True, detail="no answer")
+
+
+@pytest.mark.parametrize(
+    ("retrieval_warnings", "recorded", "served", "codes"),
+    [
+        pytest.param([], [], [_REPORTERS_SUMMED], ["reporters_summed"], id="frame-warns"),
+        pytest.param([_COVERAGE_GAP], [], [], ["coverage_gap"], id="frame-warns-none"),
+        pytest.param(
+            [_REPORTERS_SUMMED, _COVERAGE_GAP],
+            [],
+            [_REPORTERS_SUMMED],
+            ["reporters_summed", "coverage_gap"],
+            id="both-raise-the-code",
+        ),
+        pytest.param([_COVERAGE_GAP], [], _READ_FAILS, ["coverage_gap"], id="read-fails"),
+        pytest.param(
+            [_COVERAGE_GAP],
+            [_REPORTERS_SUMMED],
+            _READ_FAILS,
+            ["coverage_gap", "reporters_summed"],
+            id="read-fails-step-raised",
+        ),
+        pytest.param(
+            [],
+            [_REPORTERS_SUMMED],
+            [_REPORTERS_SUMMED],
+            ["reporters_summed"],
+            id="step-and-manifest-raise-the-code",
+        ),
+    ],
+)
+async def test_a_card_over_a_derived_frame_states_the_warnings_its_manifest_serves(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    retrieval_warnings: list[dict[str, Any]],
+    recorded: list[dict[str, Any]],
+    served: list[dict[str, Any]] | DerivedUnread,
+    codes: list[str],
+) -> None:
+    """A card over an analysis (`ops_`) frame states the warnings dfo-apis serves
+    in the frame's derived manifest, then those the step that produced the
+    frame raised, after its retrievals' own, each code once, reading the
+    manifest once. A failed read still renders the card, with its retrievals'
+    warnings and the step's, and logs the frame."""
+    retrieval = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
+    derived = {"spec_id": "ops_" + "2" * 32, "content_version": "ocv_" + "2" * 32}
+    store = ProvenanceStore()
+    conversation = current_conversation_id.get()
+    store.put(conversation=conversation, manifest={"warnings": retrieval_warnings}, **retrieval)
+    assert store.alias(
+        conversation=conversation,
+        sources=[(retrieval["spec_id"], retrieval["content_version"])],
+        warnings=recorded,
+        **derived,
+    )
+    reads: list[FrameRef] = []
+
+    async def read_manifest(ref: FrameRef) -> dict[str, Any]:
+        reads.append(ref)
+        if isinstance(served, DerivedUnread):
+            raise served
+        return {"recipe": None, "warnings": served}
+
+    monkeypatch.setattr("harness.derived_frames.read_derived_manifest", read_manifest)
+    executor = McpExecutor(settings=Settings(), provenance=store)
+    envelope = resolved_revision("line_chart", component_id="cmp_1", revision=1, frame_ref=derived)
+
+    with caplog.at_level(logging.WARNING, logger=mcp_client_module.logger.name):
+        component = await _assembled_component(
+            executor, reply={"component_id": "cmp_1", "revision": 1}, envelope=envelope
+        )
+
+    assert component is not None
+    assert [warning["code"] for warning in component["provenance"]["warnings"]] == codes
+    assert reads == [FrameRef.model_validate(derived)]
+    logged = [record for record in caplog.records if derived["spec_id"] in record.getMessage()]
+    assert bool(logged) is isinstance(served, DerivedUnread)
+
+
+async def test_a_card_over_a_retrieval_frame_reads_no_derived_manifest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    retrieval = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "1" * 32}
+    store = ProvenanceStore()
+    store.put(
+        conversation=current_conversation_id.get(),
+        manifest={"warnings": [_COVERAGE_GAP]},
+        **retrieval,
+    )
+
+    async def read_manifest(ref: FrameRef) -> dict[str, Any]:
+        raise AssertionError(f"read the derived manifest of {ref}")
+
+    monkeypatch.setattr("harness.derived_frames.read_derived_manifest", read_manifest)
+    executor = McpExecutor(settings=Settings(), provenance=store)
+    envelope = resolved_revision(
+        "line_chart", component_id="cmp_1", revision=1, frame_ref=retrieval
+    )
+
+    component = await _assembled_component(
+        executor, reply={"component_id": "cmp_1", "revision": 1}, envelope=envelope
+    )
+
+    assert component is not None
+    assert [warning["code"] for warning in component["provenance"]["warnings"]] == ["coverage_gap"]
 
 
 async def test_a_card_drawn_from_a_derived_frame_names_the_retrieval_behind_it(

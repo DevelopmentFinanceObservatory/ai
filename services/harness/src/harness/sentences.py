@@ -779,11 +779,13 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     FailureClass.TRANSIENT: frozenset(
         {
             "service_unavailable",
+            "recipe_not_migrated",
             "upstream_error",
             "operation_still_processing",
             "transport_failed",
             "timeout",
             "rate_limited",
+            "caller_over_share",
             HarnessCode.TRANSIENT_UNAVAILABLE,
             HarnessCode.DEADLINE_EXCEEDED,
             HarnessCode.ROLLING_REPLAY_PENDING,
@@ -818,7 +820,9 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
         }
     ),
     FailureClass.NOT_FOUND: frozenset({"entity_not_found", "entity_missing"}),
-    FailureClass.AMBIGUOUS: frozenset({"entity_ambiguous", "entity_role_ambiguous"}),
+    FailureClass.AMBIGUOUS: frozenset(
+        {"entity_ambiguous", "entity_role_ambiguous", "breakdown_label_ambiguous"}
+    ),
     FailureClass.NOT_COVERED: frozenset(
         {
             "facet_not_available",
@@ -903,6 +907,8 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
     FailureClass.SOURCE_GONE: frozenset(
         {
             "frame_expired",
+            "recipe_frozen",
+            "frame_not_served",
             "frame_not_held",
             "frame_unavailable",
             "definition_not_held",

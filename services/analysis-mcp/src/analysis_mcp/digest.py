@@ -35,13 +35,14 @@ from typing import Any
 
 from common.breakdown_labels import NO_LABELS, Cell, CellLabels
 from common.echoed_text import MAX_LABEL_CHARS, escape_control_chars, truncate_value
+from common.place_type import party_roles_on
 from common.time_grain import span_label
 from common.unit_refs import PERCENT_UNIT
 from dfo_frame_grammar.grammar import UnitCell
 
 from analysis_mcp.artifact import Exclusion, Interval, Time
 from analysis_mcp.execution_identity import ExecutionIdentity
-from analysis_mcp.result import StatVarsSummed
+from analysis_mcp.result import AnalysisWarning, StatVarsSummed
 from analysis_mcp.summary import (
     LIST_CAP,
     AggregateFacts,
@@ -158,20 +159,23 @@ def _key_text(
 
 # How a flow party role's pooled parties are named in a sum's private-party line, one and
 # several: its members, its private members, its whole totals and its private whole totals.
-# A pool of members beside whole totals names the totals `whole total` on every role.
-_MEMBER_NOUNS: dict[str, tuple[str, str]] = {"financingProvider": ("provider", "providers")}
+# A pool of members beside whole totals names the totals `whole total` on every role. The
+# origin-axis roles share their nouns: CRS's `financingProvider` and IATI's
+# `financingExtender`, the agency that extends the funds.
+_ORIGIN_ROLES = party_roles_on("origin")
+_MEMBER_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(_ORIGIN_ROLES, ("provider", "providers"))
 _OTHER_MEMBER_NOUNS = ("party", "parties")
-_PRIVATE_MEMBER_NOUNS: dict[str, tuple[str, str]] = {
-    "financingProvider": ("private donor", "private donors")
-}
+_PRIVATE_MEMBER_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(
+    _ORIGIN_ROLES, ("private donor", "private donors")
+)
 _OTHER_PRIVATE_MEMBER_NOUNS = ("private party", "private parties")
-_WHOLE_TOTAL_NOUNS: dict[str, tuple[str, str]] = {
-    "financingProvider": ("whole total of providers", "whole totals of providers")
-}
+_WHOLE_TOTAL_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(
+    _ORIGIN_ROLES, ("whole total of providers", "whole totals of providers")
+)
 _WHOLE_TOTALS = ("whole total", "whole totals")
-_PRIVATE_TOTAL_NOUNS: dict[str, tuple[str, str]] = {
-    "financingProvider": ("total of private donors", "totals of private donors")
-}
+_PRIVATE_TOTAL_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(
+    _ORIGIN_ROLES, ("total of private donors", "totals of private donors")
+)
 _OTHER_PRIVATE_TOTAL_NOUNS = ("private total", "private totals")
 
 
@@ -1639,6 +1643,25 @@ def _summed_line(summed: Sequence[StatVarsSummed]) -> str:
     return f"summed: {reads}."
 
 
+# The longest warning message `_answer_warnings_section` shows, once escaped. dfo-apis
+# writes each message to be read alone, so the cap sits above the catalogue's longest.
+_WARNING_MESSAGE_CHARS = 600
+
+
+def _answer_warnings_section(warnings: Sequence[AnalysisWarning]) -> str:
+    """The section naming each warning dfo-apis raised for the whole answer, its message
+    first and its code after it, the first `LIST_CAP` in the order stated."""
+    lines = ["Read before using these figures:"]
+    for warning in warnings[:LIST_CAP]:
+        message = escape_control_chars(warning.message)
+        if len(message) > _WARNING_MESSAGE_CHARS:
+            message = message[:_WARNING_MESSAGE_CHARS] + _TRUNCATED
+        lines.append(f"  - {message} (warning {truncate_value(warning.code)})")
+    if len(warnings) > LIST_CAP:
+        lines.append(f"  ... and {len(warnings) - LIST_CAP} more warning(s) in warnings.")
+    return "\n".join(lines)
+
+
 def digest_cells(summary: VerbSummary, *, heading: str | None = None) -> tuple[str, list[Cell]]:
     """`render_summary_digest` of `summary` with no labels, and the `(column, value)`
     cells it names, in the order it names them: the cells whose labels the digest can
@@ -1663,7 +1686,9 @@ def render_summary_digest(
     verb's `render_*_digest` from the summary's facts, canonical parameters,
     identity, derived marker, exclusions and time, with the latest year its
     relative periods were filled from (`_rolling_section`) and the StatVars each
-    summed read added up (`_summed_line`) before the identity.
+    summed read added up (`_summed_line`) before the identity. Each warning the
+    answer raised for the whole answer follows the digest's first section
+    (`_answer_warnings_section`), whichever result the verb gives.
     `heading`, when given, opens a `sum_of` or `quotient_of` digest in the verb's
     place. Every key's breakdown cell reads as its label in `labels`, else as its
     value."""
@@ -1726,6 +1751,10 @@ def _render_summary_digest(summary: VerbSummary, *, heading: str | None) -> str:
         exclusions=summary.exclusions,
         time=summary.time,
     )
+    if summary.warnings:
+        # After the first section, the heading every renderer opens with.
+        heading_text, _, rest = digest.partition("\n\n")
+        digest = "\n\n".join([heading_text, _answer_warnings_section(summary.warnings), rest])
     added = [
         *([] if summary.rolling is None else [_rolling_section(summary.rolling)]),
         *([_summed_line(summary.stat_vars_summed)] if summary.stat_vars_summed else []),

@@ -11,8 +11,10 @@ harness reader of a verb's result reads it from dfo-apis
 - `derived_file` is the frame's rows as its Parquet file, with whether its
   values are rank positions (`holds_rank_positions`). `make_charts` ranks it
   and checks a select against it (`harness.orchestrator_tools`).
+- `derived_warnings` is the warnings dfo-apis serves with the frame's manifest,
+  which `harness.mcp_client.McpExecutor` adds to a card drawn from the frame.
 
-Both raise `analysis_mcp.runner_client.DerivedUnread` for a frame dfo-apis does
+All three raise `analysis_mcp.runner_client.DerivedUnread` for a frame dfo-apis does
 not serve.
 """
 
@@ -30,7 +32,13 @@ from common.recipe import RECIPE_SCHEMA_VERSION
 from data_mcp.frame_materialisation import frame_from_parquet_bytes
 from dfo_frame_grammar import Frame
 
-__all__ = ["DerivedFile", "derived_file", "derived_recipe", "holds_rank_positions"]
+__all__ = [
+    "DerivedFile",
+    "derived_file",
+    "derived_recipe",
+    "derived_warnings",
+    "holds_rank_positions",
+]
 
 _RANK = "rank"
 
@@ -79,6 +87,22 @@ async def derived_recipe(ref: FrameRef) -> dict[str, Any] | None:
         if left_out is None
         else {"series": left_out, "complete": manifest.get("left_out_complete") is not False},
     }
+
+
+async def derived_warnings(ref: FrameRef) -> list[dict[str, Any]]:
+    """The warnings dfo-apis serves in the manifest of the derived frame `ref`
+    (`DerivedManifest.warnings`, such as `reporters_summed`), read under the serving
+    release's overlap policy, each `{code, severity, message}` as served. An entry
+    that is no JSON object is left out. Empty when the manifest states none.
+
+    Raises:
+        DerivedUnread: dfo-apis serves no such frame, or the read failed.
+    """
+    manifest = await read_derived_manifest(ref)
+    entries = manifest.get("warnings")
+    if not isinstance(entries, list):
+        return []
+    return [dict(entry) for entry in entries if isinstance(entry, Mapping)]
 
 
 def holds_rank_positions(tree: Mapping[str, Any]) -> bool:

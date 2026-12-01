@@ -23,9 +23,9 @@ countries typed `Country,Place` share `Place` and no level, and World Bank aggre
 `ProvisionalNode` overlap, as "Low & middle income" contains "Low income".
 One place alone sits at one level whatever its types.
 
-A flow's parties (`financingProvider`, `financingRecipient`) carry a kind instead, in a
-`{role}_party_kind` column (`kind_column`) apis fills from its code index: `party`, `total` or
-`residual`. DAC tables publish group totals as parties of their own: "Africa, Total", an
+A flow's parties (`financingProvider`, `financingExtender`, `financingRecipient`) carry a kind
+instead, in a `{role}_party_kind` column (`kind_column`) apis fills from its code index: `party`,
+`total` or `residual`. DAC tables publish group totals as parties of their own: "Africa, Total", an
 income group, the G7. A total holds other parties' figures, so a sum across a flow role leaves
 it out. A residual ("Africa, regional") holds figures no other party does, so it adds to the
 parties. apis leaves the cell empty for a party it declares no kind for, and data-mcp
@@ -54,7 +54,11 @@ PLACE_ROLE = "observationAbout"
 FLOW_ROLE_COLUMNS: Mapping[str, str] = MappingProxyType(
     {"origin": "financingProvider", "destination": "financingRecipient"}
 )
-PARTY_ROLES: frozenset[str] = frozenset(FLOW_ROLE_COLUMNS.values())
+# The roles whose parties carry a kind: the flow columns, and IATI's `financingExtender`, the
+# agency that extends the funds, on the origin axis beside `financingProvider`. A frame names
+# a role column by the role its StatVars declare, so an IATI frame holds `financingExtender`,
+# and a frame holds at most one origin-axis role column.
+PARTY_ROLES: frozenset[str] = frozenset({*FLOW_ROLE_COLUMNS.values(), "financingExtender"})
 
 # The axis an identity's `entities` binds its refs on: a flow's giving side (`origin`), its
 # receiving side (`destination`), or the place a series is about (`place`).
@@ -72,6 +76,7 @@ _IDENTITY_KEY_AXES: dict[str, IdentityAxis] = {
     "creditor": "origin",
     "source": "origin",
     "financingProvider": "origin",
+    "financingExtender": "origin",
     "recipient": "destination",
     "debtor": "destination",
     "target": "destination",
@@ -81,7 +86,11 @@ IDENTITY_KEY_AXES: Mapping[str, IdentityAxis] = MappingProxyType(_IDENTITY_KEY_A
 
 # The population a search names for the total across each flow party role's whole side.
 WHOLE_SIDE_POPULATIONS: Mapping[str, str] = MappingProxyType(
-    {"financingProvider": "all donors", "financingRecipient": "all recipients"}
+    {
+        "financingExtender": "all donors",
+        "financingProvider": "all donors",
+        "financingRecipient": "all recipients",
+    }
 )
 
 # Every role a `{role}_type` column can describe, in sorted order.
@@ -121,6 +130,12 @@ PartyClass = Literal["official", "private", "residual"]
 WHOLE_CELL = "true"
 
 _ENRICHMENT_SUFFIXES = ("_type", "_party_kind", "_party_class", "_party_whole")
+
+
+def party_roles_on(axis: str) -> tuple[str, ...]:
+    """The party roles (`PARTY_ROLES`) on flow `axis`, sorted: `financingExtender` and
+    `financingProvider` on the origin, `financingRecipient` on the destination."""
+    return tuple(sorted(role for role in PARTY_ROLES if IDENTITY_KEY_AXES[role] == axis))
 
 
 def type_column(role: str) -> str:

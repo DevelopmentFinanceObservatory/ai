@@ -8,8 +8,10 @@ answer, or the `ToolRefusal` its reply maps to:
 
 - 200 from the analysis route is the stored frame's ref and the `summary` of
   the call (`summary.VerbSummary`), with each dataset version the runner read
-  summed over its StatVars (`stat_vars_summed`). From the anchor route it is
-  `AnchorAnswer`.
+  summed over its StatVars (`stat_vars_summed`) and each warning the runner
+  raised for the whole answer (`warnings`, `result.AnalysisWarning`), whichever
+  step of the tree it holds for. A warning code this service does not name is
+  kept as stated. From the anchor route it is `AnchorAnswer`.
 - 202 is a root dataset still building, `ToolRefusal.analysis_pending` with the
   runner's `retry_after_s`.
 - A problem document keeps the runner's `code`, `detail`, `fix` and
@@ -120,7 +122,7 @@ from dfo_frame_grammar import shift_period
 from dfo_spec_kit.registry import REGISTRY
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
-from analysis_mcp.result import StatVarsSummed
+from analysis_mcp.result import AnalysisWarning, StatVarsSummed
 from analysis_mcp.settings import Settings
 from analysis_mcp.summary import RecomputedInput, ResolvedPeriod, Rolling, VerbSummary
 from analysis_mcp.tool_errors import RetryMode, ToolErrorCode, ToolRefusal
@@ -160,11 +162,17 @@ _FIXED_MODES: Mapping[str, RetryMode] = {
 }
 # The endpoint the code registry maps the analysis route's refusals to.
 ANALYSIS_ENDPOINT = "datasets.analysis"
+# The registry channel of a refusal body; the analysis route's warnings, such as
+# `reporters_summed`, map to the same endpoint on `manifest_warning`.
+_REFUSAL_CHANNEL = "problem_details"
 # Every code the analysis route may refuse with (`dfo_spec_kit.registry`).
 RUNNER_CODES = frozenset(
     entry.code
     for entry in REGISTRY
-    if any(mapping.endpoint == ANALYSIS_ENDPOINT for mapping in entry.mappings)
+    if any(
+        mapping.endpoint == ANALYSIS_ENDPOINT and mapping.channel == _REFUSAL_CHANNEL
+        for mapping in entry.mappings
+    )
 )
 _TOOL_CODES = frozenset(ToolErrorCode)
 _UNHELD_ROOT_CODES = frozenset({"snapshot_not_found", "recipe_not_found"})
@@ -178,6 +186,8 @@ _RESPONSE_INVALID = "response_invalid"
 
 # An answer's `stat_vars_summed`, one entry per dataset version read summed.
 _STAT_VARS_SUMMED: TypeAdapter[tuple[StatVarsSummed, ...]] = TypeAdapter(tuple[StatVarsSummed, ...])
+# An answer's `warnings`, each raised for the whole answer.
+_WARNINGS: TypeAdapter[tuple[AnalysisWarning, ...]] = TypeAdapter(tuple[AnalysisWarning, ...])
 # An answer's `resolved_periods`, one entry per relative period of the recipe.
 _RESOLVED_PERIODS: TypeAdapter[tuple[ResolvedPeriod, ...]] = TypeAdapter(
     Annotated[tuple[ResolvedPeriod, ...], Field(min_length=1)]
@@ -737,7 +747,12 @@ def _ready_summary(
     except ValidationError as exc:
         logger.warning("analysis runner stat_vars_summed unreadable: %s", exc)
         return _unusable("the analysis answer's stat_vars_summed do not fit this service")
-    return summary.model_copy(update={"stat_vars_summed": summed}) if summed else summary
+    try:
+        warnings = _WARNINGS.validate_python(body.get("warnings") or ())
+    except ValidationError as exc:
+        logger.warning("analysis runner warnings unreadable: %s", exc)
+        return _unusable("the analysis answer's warnings do not fit this service")
+    return summary.model_copy(update={"stat_vars_summed": summed, "warnings": warnings})
 
 
 async def replay_derived(ref: FrameRef) -> FrameRef | ToolRefusal:

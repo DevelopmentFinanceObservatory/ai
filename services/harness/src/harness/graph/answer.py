@@ -23,7 +23,7 @@ from typing import Any, NamedTuple
 from common.held_note import held_lines, period_year
 from common.materialisation import FrameRef
 from common.period_note import period_note
-from common.place_type import FLOW_ROLE_COLUMNS, enrichment_role
+from common.place_type import FLOW_ROLE_COLUMNS, IDENTITY_KEY_AXES, PARTY_ROLES, enrichment_role
 from common.rolling import flat_populations
 from compiler.evidence import series_rank
 from compiler.frame_columns import FRAME_PARAMETER
@@ -346,6 +346,9 @@ def link_evidence_to_terminal_frames(
     carries (`_carried_parts`), each sum with the retrievals under it, so a
     summed family's ref counts as the StatVars it sums and a sum's ref as the
     distinct StatVars under its sides, and a quotient's ref the same way.
+    It carries the warnings the terminal step's answer raised
+    (`StepRecord.warnings`), which hold for the whole frame, so its card
+    states them even when the frame's derived manifest does not read back.
 
     All-or-nothing: a frame with no retrieval under it (a workflow defect,
     never a valid one), or one whose retrieval has no `EvidenceRecord`, is
@@ -419,6 +422,10 @@ def link_evidence_to_terminal_frames(
                 {**evidence_by_step[source].frame_ref.model_dump(), "count": count}
                 for source in sources
                 if (count := carried.get(source)) is not None
+            ],
+            warnings=[
+                warning.model_dump(mode="json")
+                for warning in (records[step_id].warnings if step_id in records else ())
             ],
         )
 
@@ -785,16 +792,22 @@ def _members_answer(
 def _group_column(group: ResolvedGroup, role_keys: Sequence[str] | None) -> str | None:
     """The column of a retrieval frame carrying `role_keys` that `group` sits on.
 
-    A flow side's column (`common.place_type.FLOW_ROLE_COLUMNS`), and on any
-    other role the frame's one role column besides its type and kind
-    columns. `None` when the frame's role keys are unknown, or it carries
-    no such column or several.
+    On a flow side (`common.place_type.FLOW_ROLE_COLUMNS`), the frame's one
+    party role column on that axis (`PARTY_ROLES`): `financingProvider` on
+    the CRS's origin side, `financingExtender` on IATI's. On any other role,
+    the frame's one role column besides its type and kind columns. `None`
+    when the frame's role keys are unknown, or it carries no such column or
+    several.
     """
     if role_keys is None:
         return None
-    column = FLOW_ROLE_COLUMNS.get(group.role)
-    if column is not None:
-        return column if column in role_keys else None
+    if group.role in FLOW_ROLE_COLUMNS:
+        sides = [
+            key
+            for key in role_keys
+            if key in PARTY_ROLES and IDENTITY_KEY_AXES.get(key) == group.role
+        ]
+        return sides[0] if len(sides) == 1 else None
     roles = [key for key in role_keys if enrichment_role(key, roles=role_keys) is None]
     return roles[0] if len(roles) == 1 else None
 

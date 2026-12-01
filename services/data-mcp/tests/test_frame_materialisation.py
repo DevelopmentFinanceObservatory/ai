@@ -2462,18 +2462,42 @@ def test_a_partys_class_and_whole_cells_pass_through_and_an_empty_class_reads_un
     }
 
 
+# The party type columns a recorded selection can hold: a DAC or IDS table's two sides and
+# an IATI table's origin side, `financingExtender`.
+_PARTY_TYPES = frozenset(
+    {"financingProvider_type", "financingRecipient_type", "financingExtender_type"}
+)
+
+
 @pytest.mark.parametrize(
-    "identity",
-    [{"entities": {"origin": ["country/FRA"]}}, {"entities": {"recipient": ["country/KEN"]}}, None],
-    ids=["flow", "place", "unheld"],
+    ("identity", "sides"),
+    [
+        (
+            {"entities": {"origin": ["country/FRA"]}},
+            ("financingProvider_type", "financingRecipient_type"),
+        ),
+        (
+            {"entities": {"financingExtender": ["country/GBR"]}},
+            ("financingExtender_type", "financingRecipient_type"),
+        ),
+        ({"entities": {"recipient": ["country/KEN"]}}, None),
+        (None, None),
+    ],
+    ids=["flow", "iati-extender", "place", "unheld"],
 )
 @pytest.mark.parametrize(
     "recorded",
-    (*frame_materialisation.TYPE_COLUMN_SELECTIONS, ("kind",), ("party_kind",), KIND_COLUMNS),
+    (
+        *frame_materialisation.TYPE_COLUMN_SELECTIONS,
+        ("financingExtender_type",),
+        ("kind",),
+        ("party_kind",),
+        KIND_COLUMNS,
+    ),
     ids="+".join,
 )
 def test_a_replayed_selection_asks_a_flow_root_for_kinds(
-    recorded: tuple[str, ...], identity: dict[str, Any] | None
+    recorded: tuple[str, ...], identity: dict[str, Any] | None, sides: tuple[str, ...] | None
 ) -> None:
     options = {"format": "parquet", "bundle": False, "layout": "frame"}
     if recorded:
@@ -2481,22 +2505,12 @@ def test_a_replayed_selection_asks_a_flow_root_for_kinds(
 
     replayed = frame_materialisation.replayed_mint_options(options, identity=identity)
 
-    flow_root = identity is not None and "origin" in identity["entities"]
     expected = [column for column in recorded if column not in {"kind", *KIND_COLUMNS}]
-    if flow_root:
-        expected.extend(
-            column
-            for column in frame_materialisation.FLOW_ENRICHMENT_COLUMNS
-            if column not in expected
-        )
+    if sides is not None:
+        expected.extend(column for column in (*sides, *KIND_COLUMNS) if column not in expected)
         assert replayed == options | {"columns": expected}
-    elif recorded:
-        if any(
-            column in {"kind", *frame_materialisation.FLOW_ENRICHMENT_COLUMNS}
-            for column in recorded
-        ):
-            expected.extend(KIND_COLUMNS)
-        assert replayed == options | {"columns": expected}
+    elif any(column in {"kind", *KIND_COLUMNS, *_PARTY_TYPES} for column in recorded):
+        assert replayed == options | {"columns": [*expected, *KIND_COLUMNS]}
     else:
         assert replayed == options
 
@@ -3249,3 +3263,28 @@ async def test_a_kinds_request_needs_the_kinds_of_every_flow_party_role_within_t
     assert result.refusal is not None
     assert result.refusal.code.value == outcome
     assert await store.list_frames() == []
+
+
+def test_a_frame_naming_its_reporting_organisations_reads_with_its_own_roles() -> None:
+    """An apis frame of a declared dataset carries `reporting_organisation`, the member
+    provenance that reported each row, null where a value folds several. It is a grammar
+    column outside the grain, so the frame reads back with the frame's own role keys."""
+    frame = Frame.build(
+        role_keys=["observationAbout"],
+        rows=[
+            {
+                "stat_var": "dcid:Test",
+                "observationAbout": "country/FRA",
+                "time_period": period,
+                "value": value,
+                "reporting_organisation": reporter,
+            }
+            for period, value, reporter in (("2020", 1.5, "provenance/North"), ("2021", 2.5, None))
+        ],
+    )
+
+    read = frame_materialisation.frame_from_parquet_bytes(frame_to_parquet_bytes(frame))
+
+    assert frame_materialisation.observed_shape(read) == (("observationAbout",), 1)
+    reporter = read.columns.index("reporting_organisation")
+    assert [row[reporter] for row in read.rows] == ["provenance/North", None]

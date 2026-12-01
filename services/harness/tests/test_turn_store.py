@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import json
 import shutil
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -707,6 +708,8 @@ async def test_a_value_json_cannot_hold_is_refused_before_the_write(
     assert await store.open_cursor(PRINCIPAL, CONVERSATION) == opened
 
 
+_REPORTERS_SUMMED = {"code": "reporters_summed", "severity": "warning", "message": "m"}
+
 # The conversation the provenance store holds a turn's frames under.
 _SCOPE = f"{PRINCIPAL}/{CONVERSATION}"
 
@@ -715,11 +718,23 @@ def _key(n: int) -> dict[str, str]:
     return {"spec_id": f"spec_{n}", "content_version": f"cv_{n}"}
 
 
-def _held(provenance: ProvenanceStore, n: int, *, share: float = 0.5, count: int = 2) -> None:
-    """Put a one-retrieval lineage for `_key(n)`, counted as `count` StatVars."""
+def _held(
+    provenance: ProvenanceStore,
+    n: int,
+    *,
+    share: float = 0.5,
+    count: int = 2,
+    warnings: Sequence[Mapping[str, Any]] = (),
+) -> None:
+    """Put a one-retrieval lineage for `_key(n)`, counted as `count` StatVars,
+    with the warnings its step raised."""
     provenance.put(conversation=_SCOPE, manifest={"citation": {"share": share}}, **_key(n))
     assert provenance.alias(
-        conversation=_SCOPE, **_key(n), sources=[(f"spec_{n}", f"cv_{n}")], stat_var_count=count
+        conversation=_SCOPE,
+        **_key(n),
+        sources=[(f"spec_{n}", f"cv_{n}")],
+        stat_var_count=count,
+        warnings=warnings,
     )
 
 
@@ -755,7 +770,12 @@ async def _opened(store: TurnStore, provenance: ProvenanceStore) -> tuple[Cursor
         held = provenance.held(conversation=_SCOPE, spec_id=key[0], content_version=key[1])
         assert held is not None
         provenance.restore_frame(
-            conversation=_SCOPE, frame=key, lineage=held[0], stat_var_count=held[1], overwrite=True
+            conversation=_SCOPE,
+            frame=key,
+            lineage=held[0],
+            stat_var_count=held[1],
+            warnings=held[2],
+            overwrite=True,
         )
     return cursor, segment
 
@@ -820,11 +840,11 @@ async def test_a_turns_frames_keep_their_lineage_and_another_store_restores_it(
 ) -> None:
     """Each store key a frame entry names (`ref` and `store_ref`) has one row
     across the turn's writes, and a store whose provenance is empty puts
-    each lineage back with its count."""
+    each lineage back with its count and its step's warnings."""
     await _conversation(pg_engine)
     provenance = ProvenanceStore()
     for n in (1, 2, 3):
-        _held(provenance, n)
+        _held(provenance, n, warnings=[_REPORTERS_SUMMED] if n == 1 else [])
     store = _keeping(pg_engine, provenance)
     first = _frames({"ref": _key(1), "store_ref": _key(2)})
     opened, seg = await _opened(store, provenance)
@@ -846,6 +866,7 @@ async def test_a_turns_frames_keep_their_lineage_and_another_store_restores_it(
         key = {"conversation": _SCOPE, **_key(n)}
         assert fresh.get(**key) == provenance.get(**key)
         assert fresh.stat_var_count(**key) == 2
+        assert fresh.warnings(**key) == ((_REPORTERS_SUMMED,) if n == 1 else ())
 
 
 async def test_a_lineage_replaced_in_process_replaces_its_row(pg_engine: AsyncEngine) -> None:

@@ -1055,6 +1055,7 @@ async def test_the_linked_retrievals_follow_workflow_order_whatever_the_set_iter
             "carried_frame_refs": [_DEBT_FRAME, _GDP_FRAME],
             "summed_frame_refs": [],
             "summed_reads": [],
+            "warnings": [],
         }
     ]
 

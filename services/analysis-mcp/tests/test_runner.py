@@ -639,6 +639,101 @@ async def test_the_statvars_a_summed_read_added_up_reach_the_result_and_the_dige
     assert identity.startswith("frame reference:")
 
 
+# A `reporters_summed` warning as dfo-apis' analysis answer states it.
+_REPORTERS_SUMMED = {
+    "code": "reporters_summed",
+    "severity": "warn",
+    "message": "This figure adds up transactions that several reporting organisations report.",
+}
+
+
+@pytest.mark.parametrize(
+    ("verb", "call"),
+    [
+        # The final operation sums.
+        ("aggregate", lambda: verbs.aggregate(frame_ref=_FRAME, aggregation="sum")),
+        # The final operation sums nothing: the input root's or an inner step's sum warned.
+        (
+            "growth",
+            lambda: verbs.growth(frame_ref=_FRAME, window_start="2020", window_end="2021"),
+        ),
+        ("rank", lambda: verbs.rank(frame_ref=_FRAME, rank_by=["donor"])),
+        (
+            "share_of",
+            lambda: verbs.share_of(frame_ref=_FRAME, denominator_frame_ref=_OTHER_FRAME),
+        ),
+        (
+            "quotient_of",
+            lambda: verbs.share_of(
+                frame_ref=_FRAME, denominator_frame_ref=_OTHER_FRAME, operation="quotient"
+            ),
+        ),
+        (
+            "sum_of",
+            lambda: verbs.compare(frame_ref=_FRAME, right_frame_ref=_OTHER_FRAME, operation="sum"),
+        ),
+    ],
+    ids=["aggregate", "growth", "rank", "share_of", "quotient_of", "sum_of"],
+)
+async def test_a_warning_raised_for_the_answer_reaches_the_result_and_the_digests_top(
+    store: InMemoryMaterialisationStore, verb: str, call: Callable[[], Any]
+) -> None:
+    """The answer's `warnings` hold whichever step they were raised in, so every
+    verb's result carries them, and its digest names them after its heading."""
+    _install(httpx2.Response(200, json={**_recorded_ready(verb), "warnings": [_REPORTERS_SUMMED]}))
+
+    result = await call()
+
+    assert result.is_error is False, result.content
+    assert result.structured_content is not None
+    assert [warning["code"] for warning in result.structured_content["warnings"]] == [
+        "reporters_summed"
+    ]
+    sections = result.content[0].text.split("\n\n")
+    assert "reporters_summed" in sections[1]
+    assert sum("reporters_summed" in section for section in sections) == 1
+
+
+async def test_a_warning_code_this_service_does_not_name_is_kept(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    added = {"code": "a_code_the_catalogue_adds", "severity": "info", "message": "Added."}
+    _install(
+        httpx2.Response(
+            200, json={**_recorded_ready("aggregate"), "warnings": [added, _REPORTERS_SUMMED]}
+        )
+    )
+
+    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+
+    assert result.structured_content is not None
+    assert [warning["code"] for warning in result.structured_content["warnings"]] == [
+        "a_code_the_catalogue_adds",
+        "reporters_summed",
+    ]
+    text = result.content[0].text
+    assert "a_code_the_catalogue_adds" in text
+    assert "reporters_summed" in text
+
+
+async def test_an_answer_whose_warnings_do_not_fit_refuses_as_outside_the_contract(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    _install(
+        httpx2.Response(
+            200, json={**_recorded_ready("aggregate"), "warnings": [{"code": "reporters_summed"}]}
+        )
+    )
+
+    result = await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+
+    assert result.structured_content is not None
+    assert (result.structured_content["code"], result.structured_content["upstream_code"]) == (
+        "upstream_error",
+        "response_invalid",
+    )
+
+
 # A CRS purpose code as dfo-apis' `POST /api/graph/nodes` answers it.
 _PURPOSE_NODE = {
     "ref": "CRSPurposeCode15220",

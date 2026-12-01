@@ -139,7 +139,7 @@ _FRAME_IN = ToolInput(parameter="frame_ref", artifact=ArtifactKind.FRAME_REF)
 _FRAME_OUT = ToolOutput(extract=Extract.FRAME_REF_PAIR, artifact=ArtifactKind.FRAME_REF)
 # The nine analysis verbs declare one output schema (`analysis_mcp.result.VERB_OUTPUT_SCHEMA`),
 # so they share this one pin.
-_VERB_RESULT_HASH = "ed1c8b2e69685d22dd245e76d6c1242e4ffbc6a774c18eddff31fb693209e263"
+_VERB_RESULT_HASH = "4f9997de1b48f20fd8c74ae214ec097ebcc0df1579feb92c11fc236fc58a55ba"
 
 CAPABILITIES: tuple[ToolCapability, ...] = (
     ToolCapability(
