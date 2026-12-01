@@ -624,6 +624,18 @@ async def read_catalogue(
     return Catalogue.from_public_tools(shape(tool) for tool in tools)
 
 
+# The arguments each op `/mcp` writes itself takes: the macros and `chart`, which answer
+# a refusal of a child tool they run with the child's row only where every argument that
+# row names is one of these (`harness.public_mcp.refusals.row_of`).
+OP_ARGUMENTS: Mapping[str, frozenset[str]] = {
+    **{
+        macro: frozenset(plain_schema(model)["properties"])
+        for macro, model in _MACRO_MODELS.items()
+    },
+    CHART: frozenset(plain_schema(ChartArgs)["properties"]),
+}
+
+
 def _chart_schema(live: Mapping[str, dict[str, Any]]) -> dict[str, Any]:
     """`ChartArgs`' schema with its window's `start` and `end` the live `growth`
     `window_start` and `window_end` fragments, which `describe("op:chart")` shows and

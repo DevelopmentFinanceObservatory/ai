@@ -1484,6 +1484,11 @@ _OWN_TOOL_BARE_CALLS: dict[str, tuple[dict[str, Any], str]] = {
         },
         "steps_invalid",
     ),
+    # A child tool `/mcp` does not list.
+    "rank": (
+        {"frame_ref": {"spec_id": _SEARCHED_SPEC}, "rank_by": ["financingProvider"]},
+        "tool_not_found",
+    ),
 }
 
 
@@ -1492,7 +1497,8 @@ async def test_mcps_own_tools_check_a_bare_spec_before_any_registration(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`chart`, `describe` and `run_steps` refuse a call their checks refuse in their
-    own name, and register nothing; dfo-apis would refuse this registration."""
+    own name, and a name `/mcp` does not list refuses `tool_not_found`, each registering
+    nothing; dfo-apis would refuse this registration."""
     arguments, code = _OWN_TOOL_BARE_CALLS[name]
     requests: list[httpx2.Request] = []
 
@@ -1506,7 +1512,8 @@ async def test_mcps_own_tools_check_a_bare_spec_before_any_registration(
         result = await client.call_tool(name, arguments, raise_on_error=False)
 
     envelope = _envelope(result)
-    assert (envelope["code"], envelope["fix"]["tool"]) == (code, name)
+    assert envelope["code"] == code
+    assert envelope["fix"].get("tool", name) == name
     assert requests == []
 
 

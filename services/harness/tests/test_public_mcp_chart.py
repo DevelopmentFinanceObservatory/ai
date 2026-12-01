@@ -527,9 +527,9 @@ async def test_a_title_revise_in_a_fresh_process_reads_the_stored_chart_and_patc
 async def test_a_revise_matching_the_stored_chart_writes_nothing(
     projection: str | None, read: dict[str, Any]
 ) -> None:
-    """The answer reads the stored chart as a write would answer, under the same
-    projection, and carries its view and the payload naming its revision, so a view
-    draws it, or reads it again."""
+    """The answer reads the stored chart again at the revision the first read named, as
+    a write would answer, under the same projection, and carries its view and the
+    payload naming its revision, so a view draws it, or reads it again."""
     component = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
     described = _described(component, DEU_TREND)
     shell, view_state = {"view": {"type": "Column"}}, {"view_state": {"rows": []}}
@@ -539,7 +539,9 @@ async def test_a_revise_matching_the_stored_chart_writes_nothing(
             _key(
                 "describe_component", {"component_id": component, "include_projection": "none"}
             ): described,
-            _key("describe_component", {"component_id": component, **read}): ToolResult(
+            _key(
+                "describe_component", {"component_id": component, "revision": 1, **read}
+            ): ToolResult(
                 content=[table, *described.content],
                 structured_content=shell,
                 meta=view_state,

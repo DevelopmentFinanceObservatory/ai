@@ -168,7 +168,7 @@ def build_combined_mcp(
         next_line=NextLine(offer=fetched_offer(catalogue, facts_of=stated_facts)),
         call_limit_s=call_limit_s,
         skills_extension=lambda guard: DfoSkillsExtension(skill=skill, guard=guard),
-        own_tools=frozenset({RUN_STEPS, CHART, DESCRIBE}),
+        registered_tools=frozenset(PASSTHROUGH_TOOLS),
     )
     executor = ChildExecutor(servers=CHILDREN)
     parent.add_tool(

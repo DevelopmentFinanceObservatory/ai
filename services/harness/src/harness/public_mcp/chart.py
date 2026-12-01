@@ -781,8 +781,10 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
         # asks for, and its payload, view layout and bound values, so a view draws it and
         # can read it again by its component_id and revision.
         projection = {} if run.projection is None else {"include_projection": run.projection}
+        revision = _stored_revision(read)
+        pinned = {} if revision is None else {"revision": revision}
         stored_chart = await run.call(
-            "describe_component", {"component_id": component_id, **projection}
+            "describe_component", {"component_id": component_id, **pinned, **projection}
         )
         lead = f"chart: no change to {component_id}; the revision matches the stored chart."
         return run.answer(lead, stored_chart)
@@ -791,6 +793,20 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     )
     lead = f"chart: patched {', '.join(sorted(patch))} of {component_id}."
     return run.answer(lead, written)
+
+
+def _stored_revision(read: OpResult) -> int | None:
+    """The revision a `describe_component` reply's JSON block names."""
+    for block in read.content:
+        if not isinstance(block, TextContent):
+            continue
+        try:
+            body = json.loads(block.text)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(body, dict) and isinstance(revision := body.get("revision"), int):
+            return revision
+    return None
 
 
 def _stored_intent(read: OpResult) -> dict[str, Any] | None:

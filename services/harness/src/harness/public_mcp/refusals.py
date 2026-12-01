@@ -13,8 +13,9 @@ The public refusal is built from that value alone (`public_envelope`):
 - the message is `PUBLIC_REFUSALS[(child tool, code)].message`, written in `/mcp`'s
   terms, with the name of the public tool or op in place of `{name}`. One table holds
   every code each child tool behind a public tool can refuse with; a code outside it
-  answers `UNMAPPED` and is logged. A macro answers with its own row of the code
-  (`row_of`), which names only the macro's arguments;
+  answers `UNMAPPED` and is logged. A macro or `chart` answers with the child's row
+  only when it takes every argument that row names (`Row.arguments`), else with its own
+  (`OP_ROWS`, `row_of`);
 - `fix` holds the child's values under the keys the row's `Row.data` names, each a list
   of ids, labels, numbers, units or columns a caller corrects a call with, and the
   message says "fix lists" exactly when the row names any. `fix.argument` names the
@@ -41,7 +42,13 @@ from typing import Any, Literal
 
 from common.refusal import RetryMode
 
-from harness.public_mcp.catalogue import DATA_TOOLS, MACROS, PRESENTATION_TOOLS, VERBS
+from harness.public_mcp.catalogue import (
+    DATA_TOOLS,
+    MACROS,
+    OP_ARGUMENTS,
+    PRESENTATION_TOOLS,
+    VERBS,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -61,12 +68,16 @@ class Row:
             code answers before any child call, so its arrival from a child is a gap.
         capped: Pairs of a data key whose list the child does not cap and the most items
             the public refusal carries of it; a count beside it in `data` gives the whole.
+        arguments: The child tool's arguments the row tells a caller to set or leave out,
+            by a data key or by its message. An op that runs the child answers with this
+            row only when it takes every one of them (`row_of`).
     """
 
     message: str
     data: tuple[str, ...] = ()
     prevalidated: bool = False
     capped: tuple[tuple[str, int], ...] = ()
+    arguments: tuple[str, ...] = ()
 
 
 # ----------------------------------------------------------------------------
@@ -265,6 +276,7 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
             "one unit first; fix lists them."
         ),
         data=("units", "pinned_unit"),
+        arguments=("unit",),
     ),
     "facet_heterogeneous": Row(
         message=(
@@ -285,6 +297,7 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
             "breakdown_columns",
             "allow_sparse_breakdowns",
         ),
+        arguments=("allow_sparse_breakdowns",),
     ),
     "non_finite_result": (
         "{name} overflowed to a value that is not finite. The same frame gives the same result."
@@ -311,6 +324,7 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
             "suggested_window",
             "suggested_window_entities",
         ),
+        arguments=("window_start", "window_end"),
     ),
     "cross_frame_unit_mismatch": Row(
         message="The two frames {name} combines are in different units; fix lists them.",
@@ -392,6 +406,7 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
             "example_members",
         ),
         capped=(("example_members", _EXAMPLE_MEMBERS),),
+        arguments=("place_level",),
     ),
     "rolling_anchor_unresolved": (
         "The latest period {name} counts from is not established. Name the window's years."
@@ -449,8 +464,13 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
         "upstream_error",
         "frame_ref_incomplete",
         "frame_unavailable",
-        "rendering_not_recorded",
         "allowance_exhausted",
+    ),
+    # presentation-mcp's lost `spec_` frame it cannot build again with the same rows.
+    "rendering_not_recorded": (
+        "A frame {name} reads is no longer held, and it cannot be built again with the "
+        "same rows: no record states how, or the rebuild was refused. Call get_data for "
+        "the same data and pass the frame it returns."
     ),
     "not_found": "No component or frame is held under this id.",
     "method_not_allowed": Row(
@@ -506,6 +526,7 @@ _VERB_ROWS: dict[tuple[str, str], Row] = {
                 "that argument out instead."
             ),
             data=("columns", "available", "retry_without"),
+            arguments=("place_level",),
         )
         for verb in _PLACE_LEVEL_VERBS
     },
@@ -517,48 +538,34 @@ _VERB_ROWS: dict[tuple[str, str], Row] = {
             "by the other."
         ),
         data=("left", "right", "operation", "numerator", "denominator"),
+        arguments=("operation",),
     ),
 }
 
 
-# The rows of a code a macro answers differently from the verbs it runs, since the verb's
-# row names an argument the macro does not take. The macro's refusal adds `fix.verb`, the
-# verb to call directly for what the macro cannot express.
-_UNITS_FOR_MACRO = Row(
-    message=(
-        "The frame {name} reads holds several units. Filter it to one unit first, or call "
-        "the verb fix.verb names directly; fix lists them."
+# The row an op of `OP_ARGUMENTS` answers a code with when the child's row names an
+# argument the op does not take (`row_of`): the child's data less those arguments, and a
+# message naming none of them. A macro's refusal adds `fix.verb`, the verb to call
+# directly for what the macro cannot express.
+_OP_MESSAGES: dict[str, tuple[str, tuple[str, ...]]] = {
+    "unit_heterogeneous": (
+        "The frame {name} reads holds several units. Filter it to one unit first{instead}; "
+        "fix lists them.",
+        ("units", "pinned_unit"),
     ),
-    data=("units", "pinned_unit"),
-)
-_COVERAGE_FOR_MACRO = Row(
-    message=(
-        "Too few cells of the grid {name} groups over hold a value. Narrow the frame, or "
-        "call the verb fix.verb names directly; fix lists the coverage and its floor."
+    "coverage_insufficient": (
+        "Too few cells of the grid {name} groups over hold a value. Narrow the "
+        "frame{instead}; fix lists the coverage and its floor.",
+        ("realised_coverage_fraction", "floor", "skipped_cell_count", "breakdown_columns"),
     ),
-    data=("realised_coverage_fraction", "floor", "skipped_cell_count", "breakdown_columns"),
-)
-_MACRO_ROWS: dict[tuple[str, str], Row] = {
-    **{(macro, "unit_heterogeneous"): _UNITS_FOR_MACRO for macro in MACROS},
-    **{(macro, "coverage_insufficient"): _COVERAGE_FOR_MACRO for macro in MACROS},
-    ("share_of_total", "cross_frame_unit_mismatch"): Row(
-        message=(
-            "The part and the whole {name} divides are in different units, so neither is a "
-            "share of the other. Filter both to one unit, or call the verb fix.verb names "
-            "directly; fix lists the units."
-        ),
-        data=("left", "right", "numerator", "denominator"),
-    ),
-    ("share_of_total", "place_levels_mixed"): Row(
-        message=(
-            "{name} would pool places or parties that contain one another, such as a region "
-            "and its countries, or a group total and its members. Filter the frame to one "
-            "place level or one kind of party first, or call the verb fix.verb names "
-            "directly; fix lists the levels, and the filters or party kinds that keep one. "
-            "Where a whole total sits beside members it may hold, fix lists the total, its "
-            "class, the count of members beside it and some of them."
-        ),
-        data=(
+    "place_levels_mixed": (
+        "{name} would pool places or parties that contain one another, such as a region "
+        "and its countries, or a group total and its members. Filter the frame to one "
+        "place level or one kind of party first{instead}; fix lists the levels, and the "
+        "filters or party kinds that keep one. Where a whole total sits beside members it "
+        "may hold, fix lists the total, its class, the count of members beside it and "
+        "some of them.",
+        (
             "column",
             "types",
             "filters",
@@ -569,7 +576,42 @@ _MACRO_ROWS: dict[tuple[str, str], Row] = {
             "example_members",
         ),
     ),
+    "growth_gap_year": (
+        "No entity has a value at both ends of the window {name} reads{instead}; fix lists "
+        "the entities missing each end and a window that holds values.",
+        (
+            "entity_count",
+            "missing_start",
+            "missing_end",
+            "suggested_window",
+            "suggested_window_entities",
+        ),
+    ),
+    "role_ambiguous": (
+        "A column {name} names is not one the frame groups by. Name one of the frame's "
+        "columns{instead}; fix lists them.",
+        ("columns", "available"),
+    ),
+    "cross_frame_unit_mismatch": (
+        "The two frames {name} combines are in different units. Filter both to one "
+        "unit{instead}; fix lists them.",
+        ("left", "right", "numerator", "denominator"),
+    ),
 }
+
+
+def _instead(op: str) -> str:
+    return ", or call the verb fix.verb names directly" if op in MACROS else ""
+
+
+# The own rows of each op of `OP_ARGUMENTS`, by op and code.
+OP_ROWS: Mapping[tuple[str, str], Row] = MappingProxyType(
+    {
+        (op, code): Row(message=message.replace("{instead}", _instead(op)), data=data)
+        for op in OP_ARGUMENTS
+        for code, (message, data) in _OP_MESSAGES.items()
+    }
+)
 
 
 def _rows(messages: Mapping[str, str | Row]) -> dict[str, Row]:
@@ -579,32 +621,32 @@ def _rows(messages: Mapping[str, str | Row]) -> dict[str, Row]:
     }
 
 
-# The row of each code each child tool behind a public tool answers with, and of each
-# analysis code a macro answers with, keyed by the macro (`row_of`).
+# The row of each code each child tool behind a public tool answers with.
 PUBLIC_REFUSALS: Mapping[tuple[str, str], Row] = MappingProxyType(
     {
         (tool, code): row
         for tools, messages in (
             (DATA_TOOLS, _DATA_MESSAGES),
             (VERBS, _ANALYSIS_MESSAGES),
-            (MACROS, _ANALYSIS_MESSAGES),
             (PRESENTATION_TOOLS, _PRESENTATION_MESSAGES),
         )
         for tool in tools
         for code, row in _rows(messages).items()
     }
     | _VERB_ROWS
-    | _MACRO_ROWS
 )
 
 
 def row_of(child: str, code: str, *, name: str) -> Row | None:
     """The row `name`, a public tool or op, answers the refusal `code` of the child tool
-    `child` with: the macro's own when `name` is a macro that has one, so its message and
-    data name only the macro's arguments, else the child tool's."""
-    if name in MACROS and (row := PUBLIC_REFUSALS.get((name, code))) is not None:
+    `child` with: the child's row, unless `name` is an op of `OP_ARGUMENTS` that does not
+    take every argument that row names (`Row.arguments`), when it is the op's own
+    (`OP_ROWS`)."""
+    row = PUBLIC_REFUSALS.get((child, code))
+    takes = OP_ARGUMENTS.get(name)
+    if row is None or takes is None or takes.issuperset(row.arguments):
         return row
-    return PUBLIC_REFUSALS.get((child, code))
+    return OP_ROWS.get((name, code), row)
 
 
 def public_message(child: str, code: str, *, name: str) -> str:

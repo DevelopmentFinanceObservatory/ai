@@ -33,6 +33,7 @@ import re
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, override
 
 import httpx2
@@ -56,7 +57,7 @@ from harness.public_mcp.catalogue import (
     CHART,
     DESCRIBE,
     DESCRIBE_SCHEMA,
-    MACROS,
+    OP_ARGUMENTS,
     OPS,
     TOOL_ORDER,
     VERBS,
@@ -82,6 +83,7 @@ from harness.public_mcp.refusals import (
     RESERVED,
     UNMAPPED,
     ChildRefusal,
+    public_envelope,
     row_of,
 )
 from harness.public_mcp.steps import STEPS_META_KEY, run_steps, schema_problems
@@ -377,46 +379,6 @@ def test_a_row_carries_data_exactly_when_its_message_says_fix_lists_it() -> None
         "node_not_held",
         "coverage_insufficient",
     }
-
-
-# The child tools each macro runs (`harness.public_mcp.macros`).
-_MACRO_TOOLS = {
-    "top_n": ("rank",),
-    "change_over": ("growth",),
-    "total_by": ("aggregate",),
-    "share_of_total": ("share_of", "filter", "describe_frame"),
-}
-# Verb argument names that are also plain words in a message, such as "in different
-# units" or "no operation", so a message is checked for them only as data keys.
-_PLAIN_WORDS = frozenset({"unit", "operation", "aggregation", "limit", "ascending", "change"})
-# Data keys that hold a value under a verb argument's name, such as the unit of a ratio.
-_VALUE_KEYS = frozenset({"unit"})
-
-
-async def test_a_macro_answers_a_childs_refusal_naming_only_its_own_arguments(
-    catalogue: Catalogue,
-) -> None:
-    """The row a macro answers each code of each child tool it runs with names no
-    argument of the verbs it runs that the macro does not take, in its message or its
-    data, and carries only data a row of a child it runs carries."""
-    assert set(_MACRO_TOOLS) == set(MACROS)
-    named: list[tuple[str, str, str]] = []
-    for macro, tools in _MACRO_TOOLS.items():
-        own = set(catalogue.op_schema(macro)["properties"])
-        verbs = [tool for tool in tools if tool in VERBS]
-        foreign = set().union(*(catalogue.op_schema(v)["properties"] for v in verbs)) - own
-        words = re.compile(r"\b(" + "|".join(sorted(foreign - _PLAIN_WORDS)) + r")\b")
-        for tool, code in [key for key in PUBLIC_REFUSALS if key[0] in tools]:
-            row = row_of(tool, code, name=macro)
-            carried = {
-                key for t in tools if (r := PUBLIC_REFUSALS.get((t, code))) for key in r.data
-            }
-            assert row is not None
-            assert set(row.data) <= carried, (macro, tool, code)
-            named.extend((macro, code, word) for word in words.findall(row.message))
-            named.extend((macro, code, key) for key in set(row.data) & foreign - _VALUE_KEYS)
-
-    assert named == []
 
 
 @pytest.fixture
@@ -1119,3 +1081,75 @@ async def test_describe_refuses_a_faulty_call_with_its_own_code_before_any_child
         assert executor.calls == [], call
 
     assert len(faults) >= 12
+
+
+# ----------------------------------------------------------------------------
+# The row an op answers a child's refusal with
+
+# Data keys that hold a value under a child argument's name, such as a ratio's unit.
+_VALUE_KEYS = frozenset({"unit"})
+
+
+async def _op_children(catalogue: Catalogue) -> dict[str, set[str]]:
+    """The child tools each op of `OP_ARGUMENTS` calls, read off a run of each of its
+    boundaries with every call answered."""
+    children: dict[str, set[str]] = {}
+    unused = ToolResult(content=[TextContent(type="text", text="unused")])
+    for boundary, (calls, serve) in _BOUNDARIES.items():
+        op = boundary.split()[0]
+        if op not in OP_ARGUMENTS:
+            continue
+        executor = _Scripted(calls, refuse_at=-1, refusal=unused, catalogue=catalogue)
+        await serve(executor, catalogue)
+        children.setdefault(op, set()).update(executor.calls)
+    return children
+
+
+async def test_an_op_answers_a_childs_refusal_naming_only_arguments_it_takes(
+    catalogue: Catalogue,
+) -> None:
+    """For each op of `OP_ARGUMENTS`, each child tool a run of it calls, and each code
+    that tool can refuse with, the row the op answers with (`row_of`) names only
+    arguments the op takes: its declared `arguments`, and each data key that is an
+    argument of the child, unless it holds a value. A child's own row declares every
+    argument its data keys name, and the envelope sets no argument the op lacks."""
+    children = await _op_children(catalogue)
+    emitted = _emitted()
+    assert set(children) == set(OP_ARGUMENTS)
+    foreign: list[tuple[str, str, str, str]] = []
+    triples = 0
+    for op, tools in sorted(children.items()):
+        takes = OP_ARGUMENTS[op]
+        for tool in sorted(tools):
+            schema = catalogue.child_schema(tool) or catalogue.op_schema(tool)
+            arguments = set(schema["properties"])
+            for code in sorted(emitted[tool]):
+                triples += 1
+                child_row = PUBLIC_REFUSALS[(tool, code)]
+                named = set(child_row.data) & arguments - _VALUE_KEYS
+                assert named <= set(child_row.arguments), (tool, code, named)
+                row = row_of(tool, code, name=op)
+                assert row is not None
+                stray = next(iter(sorted(arguments - takes)), None)
+                child = ChildRefusal(
+                    tool=tool,
+                    code=code,
+                    retry_mode=RetryMode.CORRECT_AND_RETRY,
+                    retry_after_s=None,
+                    upstream_code=None,
+                    data=MappingProxyType(dict.fromkeys(child_row.data, "x")),
+                    argument=stray,
+                )
+                fix = public_envelope(child, name=op)["fix"]
+                foreign.extend(
+                    (op, tool, code, name)
+                    for name in sorted(
+                        set(row.arguments)
+                        | (set(fix) & arguments - _VALUE_KEYS)
+                        | {fix.get("argument")} - {None}
+                    )
+                    if name not in takes
+                )
+
+    assert foreign == [], foreign
+    assert triples > 400
