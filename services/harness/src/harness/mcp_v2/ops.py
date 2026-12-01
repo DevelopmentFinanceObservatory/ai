@@ -12,15 +12,40 @@ and arguments the child rejects, come back as an `OpResult` whose `refusal` is s
 `OpResult.expansion` names the child tools an op ran, in order, so a macro's result
 says which verbs it split into: `("rank",)` for `rank`, and for a macro the verb of
 each call it sent.
+
+`ChildExecutor` is the executor `run_steps` hands its handlers. It calls the child
+server that serves a tool directly, through that child's own middleware, as `mount()`
+does, so the public parent's admission, call limit and `Next:` line do not run again
+for an op. It applies the public call helpers of `harness.public_parent` as a public
+call does: `public_arguments` writes each forced argument over what the step sent, and
+`register_bare_specs` registers a `spec_` id passed alone. The op runs under the
+`run_steps` call's own deadline (`common.call_limit.current_call_deadline`), which the
+context it runs in carries.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from common.next_moves import MOVES_META_KEY
+from common.refusal import (
+    REFUSAL_META_KEY,
+    RetryMode,
+    internal_error_message,
+    log_unexpected_error,
+)
+from common.refusal_result import refusal_result
+from fastmcp import FastMCP
+from fastmcp.exceptions import ValidationError
+from fastmcp.tools.base import ToolResult
 from mcp.types import ContentBlock, TextContent
+
+from harness.public_parent import public_arguments, register_bare_specs
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -78,3 +103,102 @@ class OpExecutor(Protocol):
 # Runs one op of a step: its arguments, frame arguments resolved to pairs, and the
 # executor its child calls go through.
 type OpHandler = Callable[[Mapping[str, Any], OpExecutor], Awaitable[OpResult]]
+
+
+class ChildExecutor:
+    """Runs a child tool in process on the first of `servers` that serves it.
+
+    Args:
+        servers: The child servers a public parent mounts, such as analysis-mcp's.
+    """
+
+    def __init__(self, *, servers: Sequence[FastMCP]) -> None:
+        self._servers = tuple(servers)
+        self._by_tool: dict[str, FastMCP] = {}
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        server = await self._server_of(tool)
+        if server is None:
+            return refused_op(
+                tool,
+                code="tool_not_found",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
+                message=f"No child server runs {tool!r}.",
+                fix={"tool": tool},
+            )
+        try:
+            sent = public_arguments(tool, arguments)
+            refused = await register_bare_specs(tool, sent)
+            result = refused or await server.call_tool(tool, sent)
+        except ValidationError as exc:
+            return refused_op(
+                tool,
+                code="request_invalid",
+                retry_mode=RetryMode.CORRECT_AND_RETRY,
+                message=f"The arguments to {tool} do not match its input schema: {exc}",
+                fix={"tool": tool},
+            )
+        except Exception:
+            log_unexpected_error(logger, f"run_steps: op {tool}")
+            return refused_op(
+                tool,
+                code="internal_error",
+                retry_mode=RetryMode.DO_NOT_RETRY,
+                message=internal_error_message(subject=tool),
+                fix={"tool": tool},
+            )
+        return op_result(tool, result)
+
+    async def _server_of(self, tool: str) -> FastMCP | None:
+        if tool not in self._by_tool:
+            for server in self._servers:
+                if await server.get_tool(tool) is not None:
+                    self._by_tool[tool] = server
+                    break
+        return self._by_tool.get(tool)
+
+
+def op_result(op: str, result: ToolResult) -> OpResult:
+    """`result`, a child tool's answer to the call `op` sent, as an `OpResult` whose
+    `expansion` is `(op,)`. A refusal's envelope is its `structuredContent`; a success's
+    frame is the one its moves name (`common.next_moves.MOVES_META_KEY`)."""
+    if result.is_error:
+        envelope = dict(result.structured_content or {})
+        if "code" not in envelope:
+            refusal_meta = (result.meta or {}).get(REFUSAL_META_KEY) or {}
+            envelope["code"] = refusal_meta.get("code") or "internal_error"
+        return OpResult(
+            op=op, content=result.content, refusal=envelope, meta=result.meta, expansion=(op,)
+        )
+    return OpResult(
+        op=op,
+        content=result.content,
+        frame_ref=_frame_of(result),
+        meta=result.meta,
+        expansion=(op,),
+    )
+
+
+def refused_op(
+    op: str, *, code: str, retry_mode: RetryMode, message: str, fix: dict[str, Any]
+) -> OpResult:
+    """An `OpResult` refusing `op` with `code`, built as a child builds its refusals
+    (`common.refusal_result.refusal_result`)."""
+    return op_result(op, refusal_result(code=code, retry_mode=retry_mode, message=message, fix=fix))
+
+
+def verb_handler(verb: str) -> OpHandler:
+    """The handler of an analysis verb: one call to the child tool of its name."""
+
+    async def handler(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+        return await executor.call(verb, arguments)
+
+    return handler
+
+
+def _frame_of(result: ToolResult) -> Mapping[str, str] | None:
+    moves = (result.meta or {}).get(MOVES_META_KEY)
+    frame = moves.get("frame_ref") if isinstance(moves, dict) else None
+    if isinstance(frame, dict) and {"spec_id", "content_version"} <= frame.keys():
+        return {"spec_id": frame["spec_id"], "content_version": frame["content_version"]}
+    return None
