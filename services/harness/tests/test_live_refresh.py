@@ -599,26 +599,34 @@ async def test_a_frame_already_replayed_from_these_root_versions_is_rendered_wit
     assert flow_definition.reads == []
 
 
+@pytest.mark.parametrize("versions_served", [True, False], ids=["versions", "no-versions"])
 async def test_a_growth_recipe_is_looked_up_under_the_identity_its_tree_states(
-    apis: RecordedApis,
+    apis: RecordedApis, versions_served: bool
 ) -> None:
     """The runner states a frame computed by a growth, or over one, under its engine
     version with growth's output version as build metadata (`0.9.1+growth-1`), and keys
     the frame's replay by it. The capabilities document names the bare version and each
     verb's output version, so a growth recipe is looked up under the bare version with
-    that metadata added."""
+    that metadata added. An apis whose document names no verb output versions runs a
+    runner that adds none, so the growth recipe is looked up under the bare version."""
     apis.recipes[STORED]["tree"] = {
         "op_spec": {"verb": "growth", "parameters": {}},
         "inputs": {"frame_ref": {"root": 0}},
     }
     apis.versions[SPEC] = listed((SECOND, None), (FIRST, None))
+    if not versions_served:
+        apis.verb_output_versions = None
+    metadata = (
+        current_execution_identity(verbs=["growth"]).engine_version.removeprefix(
+            current_execution_identity().engine_version
+        )
+        if versions_served
+        else ""
+    )
     growth_identity = ExecutionIdentity(
         **{
             **RUNNER_EXECUTION_IDENTITY,
-            "engine_version": RUNNER_EXECUTION_IDENTITY["engine_version"]
-            + current_execution_identity(verbs=["growth"]).engine_version.removeprefix(
-                current_execution_identity().engine_version
-            ),
+            "engine_version": RUNNER_EXECUTION_IDENTITY["engine_version"] + metadata,
         }
     ).canonical_string()
     key = replay_key(

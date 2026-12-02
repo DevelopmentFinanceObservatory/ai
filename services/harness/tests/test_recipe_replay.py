@@ -583,6 +583,31 @@ async def test_a_verbs_refusal_on_current_data_is_returned_under_its_code(scene:
     assert scene.tools.names == ["filter", "growth"]
 
 
+async def test_an_outdated_recipe_is_refused_under_its_code_and_not_retried(
+    scene: Scene,
+) -> None:
+    """dfo-apis refuses a stored recipe whose saved threshold reads a growth recorded
+    as a fraction (`recipe_outdated`, `correct_and_retry`). No wait clears it, so the
+    replay ends refused under that code after one call."""
+    _, recipe = await scene.fixed()
+    scene.dataset.move(SECOND_VALUES)
+    scene.tools.answers["growth"] = SimpleNamespace(
+        is_error=True,
+        structured_content={
+            "code": "recipe_outdated",
+            "retry_mode": "correct_and_retry",
+            "fix": {"verbs": ["growth"]},
+            "message": "saved on an earlier scale",
+        },
+    )
+
+    refused = await scene.replay(recipe)
+
+    assert isinstance(refused, Refused)
+    assert (refused.code, refused.stage) == ("recipe_outdated", "verb")
+    assert scene.tools.names.count("growth") == 1
+
+
 async def test_a_refusal_that_names_a_wait_is_pending(scene: Scene) -> None:
     _, recipe = await scene.fixed()
     scene.dataset.move(SECOND_VALUES)

@@ -1,7 +1,7 @@
 {
   "recorded_with": {
-    "dfo_apis": "2cb192864c98e92a19146a9dc5555114054d3ba3",
-    "dfo_spec_kit": "bfae691622aae3c9c6d0529139a2c5e092451667"
+    "dfo_apis": "937f6e213a14fb546c38b79d8b8f13053f3dc851",
+    "dfo_spec_kit": "64f6bee08c1dcbcb52daff8c747f359516cac29f"
   },
   "/api/datasets/analysis {\"latest\":false,\"rolling\":\"tree\",\"tree\":{\"arguments\":{\"left_entity\":{},\"right_entity\":{}},\"inputs\":{\"data\":{\"content_version\":\"ocv_2c024bba8d89f79edd255caaf313354e\",\"spec_id\":\"ops_2719a7dd1ebc0c15567f9fb24ff4c75c\"},\"other\":{\"content_version\":\"ocv_f7f4767c8eeabc284125f36fb1025bc9\",\"spec_id\":\"ops_a5234dfadca6deb24f4d31c07140e0e6\"}},\"verb\":\"compare\"}}": {
     "status": 200,
@@ -2168,8 +2168,8 @@
       "status": 422,
       "detail": "rank with aggregation=\"sum\" adds values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2195,8 +2195,8 @@
       "status": 422,
       "detail": "rank with aggregation=\"sum\" adds values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2219,8 +2219,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2271,8 +2271,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2816,8 +2816,8 @@
       "status": 422,
       "detail": "This frame's places share no level a filter can keep: 'observationAbout_type' holds Country, Place, and no one of AdministrativeArea1, AdministrativeArea2, City, Continent, Country, EurostatNUTS1, EurostatNUTS2, EurostatNUTS3 is among every place's types. A frame that names no place holds the world, regions, World Bank groups, countries and their subdivisions side by side, and ranking or summing them together counts a place beside the places inside it. Filter the frame first with a place_level predicate on 'observationAbout_type' naming one of those levels, such as Country, then retry with that result's frame_ref. A type outside those levels, such as Place or ProvisionalNode, names no level, and no place_level filter keeps the places that carry it alone.",
       "code": "place_levels_mixed",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -3742,8 +3742,8 @@
       "status": 422,
       "detail": "unit='converted to current prices, pounds sterling' is not one of the units this frame declares: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4026,8 +4026,8 @@
       "status": 422,
       "detail": "unit='dcid:USDollar per dcid:SquareKilometer' is not one of the units this frame declares: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4092,8 +4092,8 @@
       "status": 422,
       "detail": "aggregate with aggregation=\"sum\" adds values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4119,8 +4119,8 @@
       "status": 422,
       "detail": "aggregate with aggregation=\"sum\" adds values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4143,8 +4143,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4195,8 +4195,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4903,8 +4903,8 @@
       "status": 422,
       "detail": "Only 33.3% of the expected grid is present (6 cell(s) missing), below the 50% floor. Narrow group_by to a coarser grain and retry. The grid counts the breakdown column(s) ['stat_var_crsPurpose'], whose empty cells may be no gap: pass allow_sparse_breakdowns=true to count coverage without them.",
       "code": "coverage_insufficient",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -5354,8 +5354,8 @@
       "status": 422,
       "detail": "This frame's places share no level a filter can keep: 'observationAbout_type' holds Country, Place, and no one of AdministrativeArea1, AdministrativeArea2, City, Continent, Country, EurostatNUTS1, EurostatNUTS2, EurostatNUTS3 is among every place's types. A frame that names no place holds the world, regions, World Bank groups, countries and their subdivisions side by side, and ranking or summing them together counts a place beside the places inside it. Filter the frame first with a place_level predicate on 'observationAbout_type' naming one of those levels, such as Country, then retry with that result's frame_ref. A type outside those levels, such as Place or ProvisionalNode, names no level, and no place_level filter keeps the places that carry it alone.",
       "code": "place_levels_mixed",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -6108,8 +6108,8 @@
       "status": 422,
       "detail": "rank_by ['reporter'] holds more than one row for an entity in the window, so there is no one value to rank it by. Pass aggregation (how), such as \"sum\", to reduce the rows, or rank by more of ['reporter'].",
       "code": "role_ambiguous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -7014,8 +7014,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -7066,8 +7066,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -7338,8 +7338,8 @@
       "status": 404,
       "detail": "the frame spec_6c09c7172ee773753e041cd711e3de27, cv_72ed3e117dc140e357377ee2717c90c6 cannot be read: not held. Run the analysis with latest=True to read its dataset's current version",
       "code": "snapshot_not_found",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -8197,10 +8197,10 @@
               "spec_id": "ops_94d7b6dd600ba146f89fa88dd186ebc6",
               "recipe": {
                 "normal_form_hash": "rnf_b6e70055c57728d9310444fa32570372",
-                "replay_key": "rpk_0d883bc0e24c0c4d0e4229f9dbdeaea9"
+                "replay_key": "rpk_abdc0a4e0b9eeeae0a2d210771702238"
               }
             },
-            "content_version": "ocv_a35ca58360041e90e327adf9dc210ee4",
+            "content_version": "ocv_a3b984459e2ed8e66e9e9d990c8a1b22",
             "output_digest": "out_ca0705382c4409aa83a275efe849cf5f",
             "roots": [
               {
@@ -8213,7 +8213,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.1+share-of-1|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:e5b7d2a05888897736d9c8116adf4734141919f3e5797e2593c619b701570eee",
@@ -8231,7 +8231,7 @@
       "summary": {
         "verb": "share_of",
         "spec_id": "ops_94d7b6dd600ba146f89fa88dd186ebc6",
-        "content_version": "ocv_a35ca58360041e90e327adf9dc210ee4",
+        "content_version": "ocv_a3b984459e2ed8e66e9e9d990c8a1b22",
         "frame_content_version": "cv_cb36e8c49e9d8ece27290f0ea6590ca0",
         "rows": 2,
         "role_keys": [],
@@ -8350,7 +8350,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.1+share-of-1",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -8524,7 +8524,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.1+share-of-1",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -8549,10 +8549,10 @@
               "spec_id": "ops_0666936df8cd565566e059dffbe8d66c",
               "recipe": {
                 "normal_form_hash": "rnf_f12380d495064085208db6297f34b914",
-                "replay_key": "rpk_dbba6ed8e3d29fab045f3c6099e05b7e"
+                "replay_key": "rpk_f42f6c7a61557b1b5f8190988de7b09c"
               }
             },
-            "content_version": "ocv_cab3a4eb70d1e21157e43e9f73fa9bfa",
+            "content_version": "ocv_245224471868ca40d62c32e3fbab7ac9",
             "output_digest": "out_ca0705382c4409aa83a275efe849cf5f",
             "roots": [
               {
@@ -8565,7 +8565,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.1+share-of-1|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:98c2ce2b8a4937cbe519d819c6555b55ad599ce2431d5a05744930cc5ba35b4f",
@@ -8583,7 +8583,7 @@
       "summary": {
         "verb": "share_of",
         "spec_id": "ops_0666936df8cd565566e059dffbe8d66c",
-        "content_version": "ocv_cab3a4eb70d1e21157e43e9f73fa9bfa",
+        "content_version": "ocv_245224471868ca40d62c32e3fbab7ac9",
         "frame_content_version": "cv_34c7d69d6b457e9ec9a0231187fcd8ca",
         "rows": 2,
         "role_keys": [],
@@ -8696,7 +8696,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.1+share-of-1",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -8864,7 +8864,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.1+share-of-1",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -8889,10 +8889,10 @@
               "spec_id": "ops_e77faaed74fe0e211b0fc9bf6520d4c3",
               "recipe": {
                 "normal_form_hash": "rnf_7d78fbcc5a5d5956aac267d9e89ceaba",
-                "replay_key": "rpk_1a8838ba5ffe05c011375db3c1914d4c"
+                "replay_key": "rpk_4a7fe92bdbfd207a64371e2df51a41f8"
               }
             },
-            "content_version": "ocv_fca52ef65e184bc45583a346cb6cbb2f",
+            "content_version": "ocv_80ba49258252bc9d8aa0dc42e7eca740",
             "output_digest": "out_139647ff52864d151713e9dc063a716b",
             "roots": [
               {
@@ -8905,7 +8905,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.1+quotient-of-1|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:c054fb626dd87466fa9e4f9ab5d07ae598c129dfc0564b13b4b4287643cbba64",
@@ -8923,7 +8923,7 @@
       "summary": {
         "verb": "quotient_of",
         "spec_id": "ops_e77faaed74fe0e211b0fc9bf6520d4c3",
-        "content_version": "ocv_fca52ef65e184bc45583a346cb6cbb2f",
+        "content_version": "ocv_80ba49258252bc9d8aa0dc42e7eca740",
         "frame_content_version": "cv_5a783f2bb924590b48d4432b225ea528",
         "rows": 2,
         "role_keys": [],
@@ -9036,7 +9036,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.1+quotient-of-1",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -9208,7 +9208,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.1+quotient-of-1",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -9233,10 +9233,10 @@
               "spec_id": "ops_80ea0439e3e091a85dccfba94a3a738c",
               "recipe": {
                 "normal_form_hash": "rnf_ded0c010a22bdb844c5dc8c1aaf70651",
-                "replay_key": "rpk_ce0f25a866c7406a44e3465a00b285b9"
+                "replay_key": "rpk_74840d556ef5f3979a2a33c112f06e2e"
               }
             },
-            "content_version": "ocv_13388ac8fc1ed626b0dddc9936da4b11",
+            "content_version": "ocv_a7dabeb11ecda882a3e9984119de7ed4",
             "output_digest": "out_fbebaa247eb50136b118c85816befa10",
             "roots": [
               {
@@ -9249,7 +9249,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.1+quotient-of-1|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:25b2934bf2e3794a8b6088def2c1560cc3fe133d2941c4230cc8370761887dec",
@@ -9267,7 +9267,7 @@
       "summary": {
         "verb": "quotient_of",
         "spec_id": "ops_80ea0439e3e091a85dccfba94a3a738c",
-        "content_version": "ocv_13388ac8fc1ed626b0dddc9936da4b11",
+        "content_version": "ocv_a7dabeb11ecda882a3e9984119de7ed4",
         "frame_content_version": "cv_ba3ad97f1dec57d9aeb8c4e2ac2236a7",
         "rows": 2,
         "role_keys": [],
@@ -9376,7 +9376,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.1+quotient-of-1",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -9540,7 +9540,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.1+quotient-of-1",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -9559,8 +9559,8 @@
       "status": 422,
       "detail": "The numerator resolved to unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient already, and a unit of the form 'X per Y' holds one unit on each side, so it cannot be the numerator part of the result's unit. Retry with a numerator frame_ref that holds a measure in a single unit, such as one of the frames the earlier quotient_of call read.",
       "code": "quotient_of_side_unit_unsupported",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -9587,8 +9587,8 @@
       "status": 422,
       "detail": "The numerator resolved to unit 'dcid:USDollar per Count_Person', a quotient already, and a unit of the form 'X per Y' holds one unit on each side, so it cannot be the numerator part of the result's unit. Retry with a numerator frame_ref that holds a measure in a single unit, such as one of the frames the earlier quotient_of call read.",
       "code": "quotient_of_side_unit_unsupported",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -9612,8 +9612,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -9664,8 +9664,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -9732,10 +9732,10 @@
               "spec_id": "ops_f6e1d62e9f620fb9a96271b9a8ffec7c",
               "recipe": {
                 "normal_form_hash": "rnf_4068025a523856bf12c6544d2f53c946",
-                "replay_key": "rpk_c4ba506cc475cd08fb1904caf5de9619"
+                "replay_key": "rpk_1639c5024036be9d2b45c6a86e2ea134"
               }
             },
-            "content_version": "ocv_9062ee863f051b2230c77356b778af9b",
+            "content_version": "ocv_c81ecf528644719dfd635b511c60dae6",
             "output_digest": "out_3d7b238271a1bf311f5ec6480ddeb616",
             "roots": [
               {
@@ -9748,7 +9748,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.1+share-of-1|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:440991a1ce2e6cce53c2c9a2f0db2d34e2566834e993081077cabf1c2493084a",
@@ -9766,7 +9766,7 @@
       "summary": {
         "verb": "share_of",
         "spec_id": "ops_f6e1d62e9f620fb9a96271b9a8ffec7c",
-        "content_version": "ocv_9062ee863f051b2230c77356b778af9b",
+        "content_version": "ocv_c81ecf528644719dfd635b511c60dae6",
         "frame_content_version": "cv_6b67aa624d45466838af1fc16e3bfe2f",
         "rows": 2,
         "role_keys": [],
@@ -9867,7 +9867,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.1+share-of-1",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -10025,7 +10025,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.1+share-of-1",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -10050,10 +10050,10 @@
               "spec_id": "ops_a1a7222b3d2c1d44b535b1ecde1b5b23",
               "recipe": {
                 "normal_form_hash": "rnf_e9dcd07995fc250cfbc94696054d74d5",
-                "replay_key": "rpk_cd4fc469d50c8f64c51525d820494873"
+                "replay_key": "rpk_2cf67b1512ce3de1e08572623945ab0e"
               }
             },
-            "content_version": "ocv_b4e93a0265923d0f459cd7bf8e079f7c",
+            "content_version": "ocv_8ae4a8f0fa26288c76132b3918e8179e",
             "output_digest": "out_3d7b238271a1bf311f5ec6480ddeb616",
             "roots": [
               {
@@ -10066,7 +10066,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.1+share-of-1|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:15727ac9b4dae5faba6d432b2fbc170c2d7f7d5820506a3d5f0cd538ab649586",
@@ -10084,7 +10084,7 @@
       "summary": {
         "verb": "share_of",
         "spec_id": "ops_a1a7222b3d2c1d44b535b1ecde1b5b23",
-        "content_version": "ocv_b4e93a0265923d0f459cd7bf8e079f7c",
+        "content_version": "ocv_8ae4a8f0fa26288c76132b3918e8179e",
         "frame_content_version": "cv_417b147c56ce8198257536d826987ae0",
         "rows": 2,
         "role_keys": [],
@@ -10181,7 +10181,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.1+share-of-1",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -10335,7 +10335,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.1+share-of-1",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -10354,8 +10354,8 @@
       "status": 422,
       "detail": "The denominator side of share_of sums more than one row for a period, with values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Narrow that side to one entity with denominator_entity, or key the share with numerator_by and denominator_by so each key reads one row, or take a mean, max or min of the figures with aggregate first. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -10382,8 +10382,8 @@
       "status": 422,
       "detail": "The denominator side of share_of sums more than one row for a period, with values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Narrow that side to one entity with denominator_entity, or key the share with numerator_by and denominator_by so each key reads one row, or take a mean, max or min of the figures with aggregate first. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -10413,10 +10413,10 @@
               "spec_id": "ops_4621d3b9e286678807aba62dfe3f0117",
               "recipe": {
                 "normal_form_hash": "rnf_df2e0ccaf83e3507f80e817f387c1467",
-                "replay_key": "rpk_79f6408484511d9102fb0d52c10f4ddf"
+                "replay_key": "rpk_b311e87957edbe47e2c7ef562d468eac"
               }
             },
-            "content_version": "ocv_6f787d7b9a278e5d131dbb7c45383a15",
+            "content_version": "ocv_19b2af0ac9ab2f0ebf2d06e157cdb2a3",
             "output_digest": "out_75df33b925eff0aa3d06063f1d24d2c4",
             "roots": [
               {
@@ -10430,7 +10430,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.1+share-of-1|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:3b8affd1a53c3e22b5946e8b3ef1c29c43bace7fef6faab188814eae33fd4202",
@@ -10448,7 +10448,7 @@
       "summary": {
         "verb": "share_of",
         "spec_id": "ops_4621d3b9e286678807aba62dfe3f0117",
-        "content_version": "ocv_6f787d7b9a278e5d131dbb7c45383a15",
+        "content_version": "ocv_19b2af0ac9ab2f0ebf2d06e157cdb2a3",
         "frame_content_version": "cv_d7609f5f64dd43887f8b5f50150bb0b3",
         "rows": 4,
         "role_keys": [
@@ -10531,7 +10531,7 @@
           "numerator_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.1+share-of-1",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -10688,7 +10688,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.1+share-of-1",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -10713,10 +10713,10 @@
               "spec_id": "ops_24020c25f7724f73520764e905efffa1",
               "recipe": {
                 "normal_form_hash": "rnf_4d736288017a5d097b836e559b1d4a9f",
-                "replay_key": "rpk_e1c4d6cbb8576a4007ff3a9b0bb3f78c"
+                "replay_key": "rpk_5f90f66a50f06d85c89b6929bfb9019c"
               }
             },
-            "content_version": "ocv_8a09cd4e3cfad17bf44570b0aac45fb3",
+            "content_version": "ocv_2f9aa3f4808bb2f08a4137e2c958d6a5",
             "output_digest": "out_93ce433f7ed3bc7057675a1553693471",
             "roots": [
               {
@@ -10729,7 +10729,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.1+share-of-1|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:4d38e1f3769430fc72fd0eecbebb33529af24402a6ea8b088da6b79ebfd8e219",
@@ -10747,7 +10747,7 @@
       "summary": {
         "verb": "share_of",
         "spec_id": "ops_24020c25f7724f73520764e905efffa1",
-        "content_version": "ocv_8a09cd4e3cfad17bf44570b0aac45fb3",
+        "content_version": "ocv_2f9aa3f4808bb2f08a4137e2c958d6a5",
         "frame_content_version": "cv_3dd959ace6683d9804742dd146ceb880",
         "rows": 6,
         "role_keys": [
@@ -10825,7 +10825,7 @@
           "numerator_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.1+share-of-1",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -11013,7 +11013,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.1+share-of-1",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -11032,8 +11032,8 @@
       "status": 422,
       "detail": "This frame's places share no level a filter can keep: 'observationAbout_type' holds Country, Place, and no one of AdministrativeArea1, AdministrativeArea2, City, Continent, Country, EurostatNUTS1, EurostatNUTS2, EurostatNUTS3 is among every place's types. A frame that names no place holds the world, regions, World Bank groups, countries and their subdivisions side by side, and ranking or summing them together counts a place beside the places inside it. Filter the frame first with a place_level predicate on 'observationAbout_type' naming one of those levels, such as Country, then retry with that result's frame_ref. A type outside those levels, such as Place or ProvisionalNode, names no level, and no place_level filter keeps the places that carry it alone.",
       "code": "place_levels_mixed",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -11060,10 +11060,10 @@
               "spec_id": "ops_24020c25f7724f73520764e905efffa1",
               "recipe": {
                 "normal_form_hash": "rnf_4d736288017a5d097b836e559b1d4a9f",
-                "replay_key": "rpk_e1c4d6cbb8576a4007ff3a9b0bb3f78c"
+                "replay_key": "rpk_5f90f66a50f06d85c89b6929bfb9019c"
               }
             },
-            "content_version": "ocv_8a09cd4e3cfad17bf44570b0aac45fb3",
+            "content_version": "ocv_2f9aa3f4808bb2f08a4137e2c958d6a5",
             "output_digest": "out_93ce433f7ed3bc7057675a1553693471",
             "roots": [
               {
@@ -11076,7 +11076,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.1+share-of-1|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:4d38e1f3769430fc72fd0eecbebb33529af24402a6ea8b088da6b79ebfd8e219",
@@ -11094,7 +11094,7 @@
       "summary": {
         "verb": "share_of",
         "spec_id": "ops_24020c25f7724f73520764e905efffa1",
-        "content_version": "ocv_8a09cd4e3cfad17bf44570b0aac45fb3",
+        "content_version": "ocv_2f9aa3f4808bb2f08a4137e2c958d6a5",
         "frame_content_version": "cv_3dd959ace6683d9804742dd146ceb880",
         "rows": 6,
         "role_keys": [
@@ -11172,7 +11172,7 @@
           "numerator_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.1+share-of-1",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -11360,7 +11360,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.1+share-of-1",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -11379,8 +11379,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -11431,8 +11431,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -11499,10 +11499,10 @@
               "spec_id": "ops_856aadb917fb1e0c2db4f2fcaec7b3f8",
               "recipe": {
                 "normal_form_hash": "rnf_16fb6a0478fc9b394c36a928df4683c4",
-                "replay_key": "rpk_0d1e581a10633dcae043807079fa9bf1"
+                "replay_key": "rpk_26972df1a20a4423bc45292f7329fef2"
               }
             },
-            "content_version": "ocv_e77212ea087819a5446987fb98c7e925",
+            "content_version": "ocv_20a4bbecf038babdc18dff6543464798",
             "output_digest": "out_5cfaa515477276d00ec843dc92c6b502",
             "roots": [
               {
@@ -11540,7 +11540,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.1+quotient-of-1|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:cacce626fb2178898becc6a529f1727700694a2465eb75cccb1eb11c26c80166",
@@ -11558,7 +11558,7 @@
       "summary": {
         "verb": "quotient_of",
         "spec_id": "ops_856aadb917fb1e0c2db4f2fcaec7b3f8",
-        "content_version": "ocv_e77212ea087819a5446987fb98c7e925",
+        "content_version": "ocv_20a4bbecf038babdc18dff6543464798",
         "frame_content_version": "cv_21fcfbce03a223c2af139a3b92509562",
         "rows": 2,
         "role_keys": [],
@@ -11629,7 +11629,7 @@
           "numerator_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.1+quotient-of-1",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -11748,7 +11748,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.1+quotient-of-1",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -11773,10 +11773,10 @@
               "spec_id": "ops_da73c8ee243103e41778f83d4bab5adb",
               "recipe": {
                 "normal_form_hash": "rnf_3cd541b1fe7d1d0d9d41aa61a1205e30",
-                "replay_key": "rpk_62cb1733d797f4f6e3b6b71d8c935159"
+                "replay_key": "rpk_8bedcdc819df9184d2385562d1a7e2b9"
               }
             },
-            "content_version": "ocv_6c58f9098e845946ce5d8caf90ddf381",
+            "content_version": "ocv_93add48347322ff95c691cb82861e5eb",
             "output_digest": "out_f29ddb53a86e556188b1f949159224b9",
             "roots": [
               {
@@ -11814,7 +11814,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.1+share-of-1|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:fd8abbb306940e6e9fc93de4cd7a871318b4301e131a80646ffd66459fcabeba",
@@ -11832,7 +11832,7 @@
       "summary": {
         "verb": "share_of",
         "spec_id": "ops_da73c8ee243103e41778f83d4bab5adb",
-        "content_version": "ocv_6c58f9098e845946ce5d8caf90ddf381",
+        "content_version": "ocv_93add48347322ff95c691cb82861e5eb",
         "frame_content_version": "cv_ec57fcc06a31228c60bcc74ffe11f67d",
         "rows": 2,
         "role_keys": [],
@@ -11903,7 +11903,7 @@
           "numerator_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.1+share-of-1",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -12028,7 +12028,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.1+share-of-1",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -13503,8 +13503,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `left_unit or right_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -13807,8 +13807,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `left_unit or right_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15378,8 +15378,8 @@
       "status": 422,
       "detail": "The left side of sum_of holds values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Take a mean, max or min of the figures with aggregate. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15709,8 +15709,8 @@
       "status": 422,
       "detail": "The left side of sum_of holds values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Take a mean, max or min of the figures with aggregate. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15734,8 +15734,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `left_unit or right_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15786,8 +15786,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `left_unit or right_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15838,8 +15838,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `left_unit or right_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15900,8 +15900,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `left_unit or right_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "3ebe96e7ca54444db0ddc540a4a8b614",
-      "capability_version": "dset_f8d8bb85a8854a0d",
+      "trace_id": "87a9e8d59df941f7bd40ceab5e64a6bc",
+      "capability_version": "dset_af3040910d38972d",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {

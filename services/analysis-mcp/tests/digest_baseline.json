@@ -226,15 +226,15 @@
     },
     {
       "id": "vector_quotient_of_keyed",
-      "digest_chars": 2670
+      "digest_chars": 2684
     },
     {
       "id": "vector_quotient_of_keyed_daily",
-      "digest_chars": 1857
+      "digest_chars": 1871
     },
     {
       "id": "vector_quotient_of_unkeyed",
-      "digest_chars": 1208
+      "digest_chars": 1222
     },
     {
       "id": "vector_rank",
@@ -290,23 +290,23 @@
     },
     {
       "id": "vector_share_of_keyed",
-      "digest_chars": 3579
+      "digest_chars": 3590
     },
     {
       "id": "vector_share_of_keyed_monthly",
-      "digest_chars": 1215
+      "digest_chars": 1226
     },
     {
       "id": "vector_share_of_keyed_review",
-      "digest_chars": 3220
+      "digest_chars": 3231
     },
     {
       "id": "vector_share_of_keyed_ties",
-      "digest_chars": 2863
+      "digest_chars": 2874
     },
     {
       "id": "vector_share_of_unkeyed",
-      "digest_chars": 1366
+      "digest_chars": 1377
     },
     {
       "id": "vector_sum_of",
