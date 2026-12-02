@@ -19,6 +19,7 @@ from presentation_mcp.platform_contract import (
     Refusal,
     RetryMode,
     WriteReply,
+    period_members,
 )
 
 RELEASE: dict[str, Any] = {"schema_version": 1, "catalog_version": "2026.8.0"}
@@ -176,3 +177,27 @@ def test_replies_reject_mutation() -> None:
 
     with pytest.raises(dataclasses.FrozenInstanceError):
         reply.revision = 2  # type: ignore[invalid-assignment]
+
+
+_WELL_FORMED = {
+    "period_mode": "rolling",
+    "period_start": "2020",
+    "period_end": "2024",
+    "latest_periods": 5,
+    "period_grain": "year",
+}
+
+
+@pytest.mark.parametrize("member", sorted(_WELL_FORMED))
+@pytest.mark.parametrize("value", [["rolling"], {"year": 1}, 2.5], ids=["list", "dict", "number"])
+def test_period_members_leave_out_a_malformed_member_and_keep_the_rest(
+    member: str, value: object
+) -> None:
+    """A platform reply's malformed period member is left out without raising, so a
+    committed write never fails on it. The window's two ends go together."""
+    kept = period_members({**_WELL_FORMED, member: value})
+
+    paired = {"period_start", "period_end"} if member in ("period_start", "period_end") else set()
+    assert kept == {
+        key: one for key, one in _WELL_FORMED.items() if key != member and key not in paired
+    }
