@@ -17,7 +17,9 @@ answer, or the `ToolRefusal` its reply maps to:
 - A problem document keeps the runner's `code`, `detail`, `fix` and
   `retry_mode`, a code this service defines no factory for included, except that
   `place_levels_mixed` is written again from its `fix`
-  (`ToolRefusal.place_levels_mixed`), so its message names this service's calls. Under
+  (`ToolRefusal.place_levels_mixed`), and `compare_no_key_matched` and
+  `sum_of_no_key_matched` from theirs (`ToolRefusal.paired_no_key_matched`), so
+  each message names this service's calls and their `on` direction. Under
   `rolling: "tree"`, a derived input with no stored recipe (`recipe_not_found`)
   is `rolling_reanchor_unavailable`, since it cannot be computed again under the
   tree's latest year. A root the
@@ -182,6 +184,10 @@ _RECIPE_MISSING_CODE = "recipe_not_found"
 # What dfo-apis answers when it cannot serve a Spec root. These refusals carry no `fix`.
 _SPEC_ROOT_CODES = _ROOT_CODES | {"spec_not_found"}
 _OVER_CEILING_CODE = "over_ceiling"
+# The refusals of a paired `compare` or `sum_of`, written again in the tools' terms.
+_PAIRED_NO_KEY_CODES = frozenset(
+    {ToolErrorCode.COMPARE_NO_KEY_MATCHED, ToolErrorCode.SUM_OF_NO_KEY_MATCHED}
+)
 _RESPONSE_INVALID = "response_invalid"
 
 # An answer's `stat_vars_summed`, one entry per dataset version read summed.
@@ -394,6 +400,8 @@ async def refusal_for(
     root: Pair = (str(fix.get("spec_id")), str(fix.get("content_version")))
     if code == ToolErrorCode.PLACE_LEVELS_MIXED and isinstance(fix.get("column"), str):
         refusal = _place_levels_mixed(fix)
+    elif code in _PAIRED_NO_KEY_CODES and response.status_code < 500:
+        refusal = ToolRefusal.paired_no_key_matched(code=ToolErrorCode(code), fix=fix)
     elif (
         tree_rolling
         and code == _RECIPE_MISSING_CODE
@@ -596,7 +604,8 @@ def _unread_summary(exc: ValidationError | KeyError) -> str:
         return f"no facts model reads the verb {exc.args[0]!r}"
     error = exc.errors()[0]
     place = ".".join(str(part) for part in error["loc"]) or "summary"
-    return f"{place}: {error['msg']}"
+    code = (error.get("ctx") or {}).get("code")
+    return f"{place}: {error['msg']}" if code is None else f"{place}: {error['msg']} ({code})"
 
 
 async def run_tree(
@@ -740,7 +749,7 @@ def _ready_summary(
     try:
         summary = VerbSummary.parse(body["summary"])
     except (ValidationError, KeyError) as exc:
-        logger.warning("analysis runner summary unreadable: %s", exc)
+        logger.warning("analysis runner summary unreadable: %s", _unread_summary(exc))
         return _unusable(f"the analysis summary does not fit this service: {_unread_summary(exc)}")
     try:
         summed = _STAT_VARS_SUMMED.validate_python(body.get("stat_vars_summed") or ())
@@ -752,7 +761,7 @@ def _ready_summary(
     except ValidationError as exc:
         logger.warning("analysis runner warnings unreadable: %s", exc)
         return _unusable("the analysis answer's warnings do not fit this service")
-    return summary.model_copy(update={"stat_vars_summed": summed, "warnings": warnings})
+    return summary.model_copy(update={"stat_vars_summed": summed, "answer_warnings": warnings})
 
 
 async def replay_derived(ref: FrameRef) -> FrameRef | ToolRefusal:

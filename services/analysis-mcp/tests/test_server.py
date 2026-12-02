@@ -33,6 +33,7 @@ from analysis_mcp.rolling_tool import RESOLVE_ANCHOR_OUTPUT_SCHEMA, RESOLVE_ANCH
 from analysis_mcp.server import _build_store, _lifespan, _with_internal_error_backstop, mcp
 from analysis_mcp.settings import Settings
 from analysis_mcp.verbs import FOLLOWS_TREE
+from common import next_moves
 from common import refusal as refusal_module
 from common.declaration import declared_tool
 from common.materialisation import InMemoryMaterialisationStore, get_store, set_store
@@ -336,6 +337,43 @@ async def test_lifespan_installs_a_store_when_none_is_set(
 
     async with _lifespan(mcp):
         assert get_store() is sentinel
+
+
+async def test_lifespan_closes_the_jev_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
+        return InMemoryMaterialisationStore()
+
+    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+
+    async with _lifespan(mcp):
+        client = await next_moves._shared_client()
+
+    assert client.is_closed
+
+
+async def test_lifespan_closes_the_store_when_the_jev_close_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed: list[str] = []
+
+    async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
+        return InMemoryMaterialisationStore()
+
+    async def _failing_jev_close() -> None:
+        raise RuntimeError("jev")
+
+    async def _recording_store_close() -> None:
+        closed.append("store")
+
+    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+    monkeypatch.setattr(server_module, "aclose_jev_client", _failing_jev_close)
+    monkeypatch.setattr(server_module, "aclose_store", _recording_store_close)
+
+    with pytest.raises(RuntimeError, match="jev"):
+        async with _lifespan(mcp):
+            pass
+
+    assert closed == ["store"]
 
 
 async def test_lifespan_is_a_no_op_when_a_store_is_already_installed(

@@ -99,28 +99,28 @@ No token is needed. The site forwards each request to the DFO AI service with it
 
 ### Tools
 
-One endpoint serves sixteen tools:
+One endpoint serves seven tools:
 
-| Purpose                                        | Tools                                                                  |
-| ---------------------------------------------- | ---------------------------------------------------------------------- |
-| Find, fetch and explain data                   | `search`, `get_data`, `describe`, `sources`, `get_skill`               |
-| Analyse data returned by `get_data`            | `aggregate`, `compare`, `growth`, `rank`, `share_of`, `filter`, `join` |
-| Turn a result into a chart, table or stat card | `describe_frame`, `write_component`, `describe_component`              |
-| Take the data away as a file                   | `export_data`                                                          |
+| Purpose                                        | Tools                                         |
+| ---------------------------------------------- | --------------------------------------------- |
+| Find, fetch and explain data                   | `search`, `get_data`, `describe`, `get_skill` |
+| Analyse data returned by `get_data`            | `run_steps`                                   |
+| Turn a result into a chart, table or stat card | `chart`                                       |
+| Take the data away as a file                   | `export_data`                                 |
 
 A few notes:
 
-- `sources` lists the datasets the DFO holds and how each is made.
-- `get_skill` with a `path` reads one file from a skill it loaded.
-- `compare` subtracts one series from another, period by period, or adds them with `operation` set to `sum`.
-- `share_of` gives a share in per cent, or with `operation` set to `quotient` divides one measure by another, such as GDP by population.
+- `run_steps` runs a short plan of analysis steps over the frames `get_data` returns. Each step names one operation: `filter`, `aggregate`, `rank`, `share_of`, `growth`, `compare` or `join`, the shortcuts `top_n`, `share_of_total`, `change_over` and `total_by`, or `chart`. A step's `frame_ref` can name an earlier step's id.
+- A `get_data` result, and each frame a `run_steps` call returns, ends with a `Next:` line that offers the frame's likely next steps, written as `run_steps` steps ready to send where the data states every argument.
+- `describe` explains any id a result names, or an operation. With `ref` set to `sources` it lists the datasets the DFO holds and how each is made.
+- `get_skill` loads the `dfo` skill, which shows how the tools fit together with worked plans. With a `path` it reads one file from a skill.
 - `export_data` writes a fetched or derived frame as CSV, xlsx or Parquet and returns a public link that needs no key and does not expire. CSV and xlsx hold up to 250,000 rows.
 
 ### How components are returned
 
 Clients that support MCP Apps show components as interactive views. Clients that declare their capabilities without MCP Apps get the component's data as a Markdown table in the reply text.
 
-The server treats clients on the 2025-11-25 protocol revision as MCP Apps hosts and leaves the data table out of the reply. Text-only clients should pass `"include_projection": "full"` to `write_component` or `describe_component` to get the table.
+The server treats clients on the 2025-11-25 protocol revision as MCP Apps hosts and leaves the data table out of the reply.
 
 ### Time limits
 

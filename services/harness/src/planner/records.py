@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable, Sequence
 from enum import StrEnum
 from typing import Annotated, Literal, override
 
-from common.hashed_fields import HASHED_WHEN_SET
+from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
 from pydantic import (
     BaseModel,
     ConfigDict,

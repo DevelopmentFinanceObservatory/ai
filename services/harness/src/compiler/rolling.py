@@ -29,7 +29,7 @@ literals rewritten from the period, and the key. `rolling_bounds` lists those
 literals.
 
 `step_populations` builds each group's population from the arguments the
-compiler wrote (`common.rolling.anchor_populations`): one entry for each chain
+compiler wrote (`dfo_analysis_engine.rolling.anchor_populations`): one entry for each chain
 from a terminal step down to a retrieval that passes through a rolling step,
 narrowed by the filters and entity bindings on the way and by the entities the
 retrieval's requirement names. Every rolling step of one group carries the same
@@ -45,7 +45,8 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from common.rolling import anchor_populations, canonical_populations
+from analysis_mcp.op_spec import Verb, compare_on, pairing_mapping
+from dfo_analysis_engine.rolling import anchor_populations, canonical_populations
 from dfo_frame_grammar import ANCHOR_RULE, shift_period
 from planner.plan import anchored_over, reached, rolling_groups
 from planner.records import RelativePeriod, RollingWindow
@@ -59,6 +60,7 @@ from compiler.frame_columns import FRAME_PARAMETER, ROLLING_PARAMETER, rolling_p
 ANCHOR_KEY_PARAMETER = "anchor_key"
 _WINDOW_BOUNDS = ("window_start", "window_end")
 _PREDICATES = "predicates"
+_FILTER = "filter"
 
 
 class PopulationsDifferError(RuntimeError):
@@ -163,11 +165,40 @@ def anchor_groups(workflow: Workflow) -> tuple[AnchorGroup, ...]:
     return tuple(groups)
 
 
+def _op_spec(tool: str, parameters: Mapping[str, Any]) -> dict[str, Any]:
+    """The op-spec a `tool` call with `parameters` sends, as a stored recipe's tree
+    states it. The `compare` tool takes `on` from the left side to the right and an
+    `operation`, so its call sends `sum_of` for a sum, and for a difference a
+    `compare` whose `on` is turned to run from its right side
+    (`analysis_mcp.op_spec.compare_op_spec`). Every other tool sends its own verb
+    with its parameters as written. Either tool's `on` is read by the tool's own
+    rule (`analysis_mcp.op_spec.pairing_mapping`): a list of columns both sides
+    name alike pairs each column with itself.
+
+    Raises:
+        analysis_mcp.op_spec.PairingInvalidError: An `on` lists a column twice or
+            something other than a column name, maps something other than
+            column names, or pairs two columns with one.
+    """
+    fields = dict(parameters)
+    if (on := fields.get("on")) is not None:
+        fields["on"] = pairing_mapping(on)
+    if tool != Verb.COMPARE:
+        return {"verb": tool, "parameters": fields}
+    operation = fields.pop("operation", "difference")
+    if operation == "sum":
+        return {"verb": Verb.SUM_OF.value, "parameters": fields}
+    if isinstance(on := fields.get("on"), Mapping):
+        fields["on"] = compare_on(on)
+    return {"verb": Verb.COMPARE.value, "parameters": fields}
+
+
 def step_populations(
     written: Mapping[str, tuple[Mapping[str, JsonValue], Mapping[str, Binding]]],
     *,
     terminal: Sequence[str],
     roots: Mapping[str, Root],
+    verbs: Mapping[str, str],
     frame_slots: Mapping[str, Collection[str]],
 ) -> dict[str, list[dict[str, Any]]]:
     """The population of each rolling step, from the arguments written for the
@@ -178,15 +209,24 @@ def step_populations(
             rolling step's arguments hold `rolling`, with no population yet.
         terminal: The workflow's terminal steps. Every step feeds one.
         roots: Each retrieval step, by step id.
+        verbs: Each other step's tool. A two-sided verb's output takes its
+            columns from one side (`right_frame_ref` for a `compare`), and the
+            populations read that side by its verb, as they read a stored
+            recipe's tree. A `compare` step's arguments are read as the op-spec
+            its tool sends (`_op_spec`).
         frame_slots: Each other step's frame parameters, bound or not. A
             two-sided verb reads `frame_ref` on both sides when its second
             frame parameter is left out.
 
     Raises:
-        common.rolling.PopulationEmptyError: The bindings on one chain keep no
+        dfo_analysis_engine.rolling.PopulationEmptyError: The bindings on one chain keep no
             series of a retrieval.
-        common.rolling.PopulationLevelColumnMissingError: A place-level filter
+        dfo_analysis_engine.rolling.PopulationLevelColumnMissingError: A place-level filter
             reads a retrieval that carries no place types.
+        dfo_analysis_engine.refusal.AnalysisRefused: `op_spec_invalid`, for a predicate
+            in `written` that is no object.
+        analysis_mcp.op_spec.PairingInvalidError: A paired step's `on` in `written`
+            pairs no columns member by member (`_op_spec`).
     """
     index = {step_id: position for position, step_id in enumerate(roots)}
 
@@ -194,7 +234,9 @@ def step_populations(
         if step_id not in index:
             arguments, bindings = written[step_id]
             return {
-                "op_spec": {"parameters": {**dict.fromkeys(frame_slots[step_id]), **arguments}},
+                "op_spec": _op_spec(
+                    verbs[step_id], {**dict.fromkeys(frame_slots[step_id]), **arguments}
+                ),
                 "inputs": {
                     parameter: node(binding.from_step) for parameter, binding in bindings.items()
                 },
@@ -211,7 +253,7 @@ def step_populations(
             for column, refs in named.items()
         ]
         return {
-            "op_spec": {"parameters": {_PREDICATES: predicates}},
+            "op_spec": {"verb": _FILTER, "parameters": {_PREDICATES: predicates}},
             "inputs": {FRAME_PARAMETER: root},
         }
 

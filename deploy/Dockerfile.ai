@@ -21,9 +21,11 @@ ENV UV_COMPILE_BYTECODE=1 \
 
 WORKDIR /app
 
-# uv needs git on PATH to resolve analysis-mcp's dfo-spec-kit-frame-grammar
-# git dependency, and git's HTTPS transport needs ca-certificates to verify
-# github.com -- neither ships in the base image.
+# uv needs git on PATH to resolve the workspace's git dependencies (the
+# dfo-spec-kit packages and DevelopmentFinanceObservatory/apis'
+# packages/dfo-analysis-engine, both public so the build needs no token), and
+# git's HTTPS transport needs ca-certificates to verify github.com -- neither
+# ships in the base image.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*

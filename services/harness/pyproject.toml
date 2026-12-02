@@ -12,6 +12,9 @@ dependencies = [
     "cloud-sql-python-connector[asyncpg]>=1.15",
     "common",
     "data_mcp",
+    # dfo-apis' analysis engine: the harness imports its `rolling`, `place_type`,
+    # `hashed_fields`, `unit_refs`, `refusal` and `execution_identity`.
+    "dfo-analysis-engine",
     # `compiler.compile` reads the frame grammar's column names, and
     # `compiler.evidence` runs its Arrow kernels over the series-statistics table.
     "dfo-spec-kit-frame-grammar",
@@ -93,5 +96,6 @@ dev = [
 analysis_mcp = { workspace = true }
 common = { workspace = true }
 data_mcp = { workspace = true }
+dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "dd7b984df20d1c1553165a681d2690fc0e1ea916", subdirectory = "packages/dfo-analysis-engine" }
 dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b", subdirectory = "python/frame-grammar" }
 presentation_mcp = { workspace = true }

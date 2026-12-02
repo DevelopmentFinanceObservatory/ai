@@ -21,7 +21,6 @@ import httpx2
 import pytest
 from common.caller import CALLER_HEADER, CALLER_PRINCIPAL_HEADER, SURFACE_HEADER, TURN_HEADER
 from common.materialisation import FrameRef
-from common.row_budget import RowBudget, row_budget
 from compiler.surface import McpSurface, ToolCallResult
 from data_mcp import client_holder, frame_materialisation
 from fastapi import FastAPI
@@ -68,7 +67,6 @@ class Harness:
         self.surface = surface
         self.upstream = upstream
         self.apis = RecordedApis(runner)
-        self.assembler = self.apis.assembler()
         self.verbs: list[str] = []
         self.replays = 0
 
@@ -96,8 +94,6 @@ class Harness:
         options: dict[str, Any] = {
             "apis": self.apis.client(),
             "call_tool": self._analysis,
-            "publish": self.assembler.publish_frame,
-            "row_budget": RowBudget(max_rows=100_000),
             "deadline_s": 45.0,
             "requests_per_s": 100.0,
             "burst": 100,
@@ -189,7 +185,6 @@ async def harness(
         )
         made = Harness(app, surface, upstream, runner)
         yield made
-        await made.assembler.aclose()
         await surface.aclose()
 
 
@@ -234,15 +229,13 @@ async def test_a_moved_card_is_replayed_once_and_later_requests_render_the_store
     assert (harness.replays, harness.verbs) == (1, ["filter", "growth"])
 
     # The same instance and another one find the frame under its replay key.
-    mints, publishes = harness.upstream.mints, len(harness.apis.published())
+    mints = harness.upstream.mints
     again = await harness.refresh(harness.service())
 
     assert again.json() == _REDRAWN
     assert harness.apis.rendered_on() == [target, target]
     assert (harness.replays, harness.verbs) == (1, ["filter", "growth"])
-    assert (harness.upstream.mints, len(harness.apis.published())) == (mints, publishes)
-    # The runner stored the replayed frame as it computed it, so nothing is published.
-    assert publishes == 0
+    assert harness.upstream.mints == mints
 
 
 async def test_a_refresh_names_the_website_on_its_root_mint(harness: Harness) -> None:
@@ -296,24 +289,6 @@ async def test_a_deadline_too_short_to_mint_waits_and_the_next_call_redraws(
     assert harness.apis.calls("/render") == []
 
     assert (await harness.refresh(harness.service())).json() == _REDRAWN
-
-
-async def test_a_refresh_the_runner_computes_claims_no_refresh_rows(
-    harness: Harness,
-) -> None:
-    """The runner computes every step and apis already holds its frame, so nothing
-    is published and the refresh row budget is never claimed."""
-    await harness.draw_card()
-    harness.move_dataset()
-
-    # Another replay holds every row of the refresh budget.
-    budget = RowBudget(max_rows=1_000)
-    with budget.claim(budget.max_rows):
-        response = await harness.refresh(harness.service(row_budget=budget))
-
-    assert (response.status_code, response.json()["status"]) == (200, "redrawn")
-    assert harness.verbs != []
-    assert row_budget().in_flight == 0
 
 
 async def test_a_card_whose_frame_has_no_recipe_and_a_bad_credential_are_refused(

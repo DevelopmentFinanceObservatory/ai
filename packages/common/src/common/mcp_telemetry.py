@@ -15,7 +15,9 @@ SERVER span as the Langfuse observation's input and output, on the same trust
 boundary: a public caller's arguments are not exported. The exported values
 carry no component write token: `WRITE_TOKEN_KEY` is dropped at any depth of
 the arguments and structured content, and the line naming the token is cut
-from text.
+from text. The exported arguments carry no `goal` either: it only orders a
+digest's `Next:` line, and `common.next_moves` sends it to Jev and writes it
+nowhere.
 
 This module imports fastmcp. `import common` and `common.telemetry` do not.
 """
@@ -154,9 +156,15 @@ def _without_write_token(value: Any) -> Any:
     return value
 
 
+# The tool argument naming what the user wants to find out (`common.next_moves`).
+_GOAL_ARGUMENT = "goal"
+
+
 def _arguments_text(arguments: dict[str, Any] | None) -> str:
-    """The call's arguments as JSON without the write token, `{}` when it sent none."""
-    return json.dumps(_without_write_token(arguments or {}), ensure_ascii=False, default=str)
+    """The call's arguments as JSON without the write token or the `goal`, `{}` when it
+    sent none."""
+    kept = {key: value for key, value in (arguments or {}).items() if key != _GOAL_ARGUMENT}
+    return json.dumps(_without_write_token(kept), ensure_ascii=False, default=str)
 
 
 def _result_text(result: ToolResult) -> str:

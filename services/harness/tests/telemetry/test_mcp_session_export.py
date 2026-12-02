@@ -283,7 +283,7 @@ async def test_a_call_through_the_public_combined_mount_has_no_session_input_or_
     async with Client(_asgi_transport(composed_app, f"{COMBINED_MCP_MOUNT_PATH}/")) as client:
         await client.call_tool(
             "describe",
-            {"ids": ["not a dcid"]},
+            {"ref": "not a dcid"},
             meta={SESSION_META_KEY: "forged"},
             raise_on_error=False,
         )

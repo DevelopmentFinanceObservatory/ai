@@ -47,11 +47,13 @@ from common.breakdown_labels import NO_LABELS, NODES_READ_TIMEOUT_S, label_cells
 from common.call_limit import current_call_deadline
 from common.materialisation import FrameRef
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
+from common.next_moves import moves_meta
 from common.refusal import REPOST_RECOVERS_CODES
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ValidationError
 
 from analysis_mcp.digest import digest_cells, render_summary_digest
+from analysis_mcp.output_shape import output_shape
 from analysis_mcp.runner_client import Pair, read_graph_nodes, replay_derived, run_tree
 from analysis_mcp.runner_tree import Tree, newest_ref, record_spec_reads, spec_root, verb_tree
 from analysis_mcp.summary import VerbSummary
@@ -60,7 +62,7 @@ from analysis_mcp.tool_errors import ToolErrorCode, ToolRefusal, to_tool_result
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection, Mapping
 
-    from common.place_type import PlaceLevel
+    from dfo_analysis_engine.place_type import PlaceLevel
 
     from analysis_mcp.identity import OpSpecVariant
 
@@ -266,7 +268,9 @@ async def run_on_runner(
     name.
 
     `structured_content` is the summary's `VerbResult` fields and `content` the
-    digest rendered from its facts, as the in-process tools built both. A frame
+    digest rendered from its facts, as the in-process tools built both. `_meta` names
+    the moves of the result's frame (`_moves_meta`), which `run_steps` renders as a
+    returned step's `Next:` line. A frame
     the tree cannot name, and every runner refusal, comes back as its refusal
     (`runner_client`).
     """
@@ -341,6 +345,10 @@ async def run_on_runner(
         if lost is not None and answer.lost_frames:
             return to_tool_result(answer.not_rebuilt())
         return to_tool_result(answer if refine is None else refine(answer))
+    digest, cells = digest_cells(answer, heading=heading)
+    # The moves carry the digest as it stands before the labels and sentences, which Jev
+    # reads.
+    meta = _moves_meta(answer, digest=digest)
     # A Spec read left unrecorded costs its sentence and a later call's record, not the
     # answer, so the records give way to the label read and the label read to the deadline.
     read = (
@@ -364,7 +372,6 @@ async def run_on_runner(
         )
         if sentence is not None
     ]
-    digest, cells = digest_cells(answer, heading=heading)
     labels = await _by_deadline(
         label_cells(cells, read_nodes=read_graph_nodes),
         reserve_s=0.0,
@@ -372,9 +379,26 @@ async def run_on_runner(
         what="reading the cell labels",
     )
     if labels.labels:
-        digest = render_summary_digest(answer, heading=heading, labels=labels)
+        digest = render_summary_digest(answer, heading=heading, labels=labels, decided=True)
+    content = "\n\n".join([" ".join(sentences), digest]) if sentences else digest
     return ToolResult(
-        content="\n\n".join([" ".join(sentences), digest]) if sentences else digest,
+        content=content,
         structured_content=answer.verb_result().model_dump(mode="json"),
         is_error=False,
+        meta=meta,
     )
+
+
+def _moves_meta(answer: VerbSummary, *, digest: str) -> dict[str, Any] | None:
+    """The `_meta` entry naming the moves of the frame `answer` describes
+    (`common.next_moves.moves_meta`), which `run_steps` renders as a returned step's
+    `Next:` line, with `digest`, the digest Jev reads, or `None`.
+
+    The moves are advice on a call that already succeeded, so a fault while reading the
+    summary's facts or building the moves gives no entry and one warning, and the call
+    answers as it would without one."""
+    try:
+        return moves_meta(output_shape(answer), digest=digest)
+    except Exception:
+        logger.warning("%s: no moves for %s", answer.verb, answer.spec_id, exc_info=True)
+        return None

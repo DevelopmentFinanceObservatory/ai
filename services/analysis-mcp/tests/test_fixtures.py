@@ -1,5 +1,7 @@
 """The worked fixtures: a fully expanded op-spec and the trace it produces,
-cross-checked against the identity functions rather than trusted verbatim.
+cross-checked against the identity functions rather than trusted verbatim, and
+the recorded runner replies, held to the dfo-apis and spec-kit commits the
+package pins.
 """
 
 from __future__ import annotations
@@ -7,6 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from analysis_mcp.identity import (
     canonicalize_op_spec,
     op_spec_hash_for,
@@ -15,8 +18,10 @@ from analysis_mcp.identity import (
 )
 from analysis_mcp.op_spec import OpSpecAdapter
 from analysis_mcp.trace import Trace
+from runner_replay import engine_pin, recorded_with, spec_kit_pins
 
 _FIXTURES = Path(__file__).parent / "fixtures"
+_SERVICES = Path(__file__).resolve().parents[2]
 
 
 def _load(name: str) -> dict[str, object]:
@@ -65,3 +70,33 @@ def test_trace_fixture_recomputes_the_content_version() -> None:
         execution_identity=trace.execution_identity,
     )
     assert recomputed == trace.content_version
+
+
+_HARNESS_RECORD = (
+    " --package harness --fixture services/harness/tests/fixtures/runner_replies.json"
+    " services/harness/tests"
+)
+
+
+@pytest.mark.parametrize(
+    ("package", "suite", "suite_args"),
+    [("analysis_mcp", "analysis-mcp", ""), ("harness", "harness", _HARNESS_RECORD)],
+)
+def test_runner_replies_are_recorded_at_the_engine_pin(
+    package: str, suite: str, suite_args: str
+) -> None:
+    replies = _SERVICES / suite / "tests" / "fixtures" / "runner_replies.json"
+    pyproject = _SERVICES / suite / "pyproject.toml"
+    engine, spec_kit = engine_pin(pyproject), spec_kit_pins(pyproject)
+    recorded = recorded_with(replies)
+    # Every spec-kit source in the pyproject names one commit, the one the replies name.
+    assert (recorded.get("dfo_apis"), {recorded.get("dfo_spec_kit")}) == (engine, spec_kit), (
+        f"services/{suite}/tests/fixtures/runner_replies.json holds replies from {recorded}, "
+        f"and services/{suite}/pyproject.toml pins dfo-analysis-engine at {engine} and "
+        f"spec-kit at {sorted(spec_kit)}. Pin spec-kit at the commit that dfo-apis commit "
+        f"locks, and re-record the replies from a clean dfo-apis checkout at {engine}, "
+        "synced as services/analysis-mcp/tests/runner_record/record.py "
+        f"says: uv run --package {package} python "
+        "services/analysis-mcp/tests/runner_record/record.py "
+        f"<dfo-apis checkout> <scratch dir>{suite_args}"
+    )

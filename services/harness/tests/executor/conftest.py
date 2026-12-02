@@ -232,11 +232,12 @@ def refusal(code: str, retry_mode: str, **extra: Any) -> ToolCallResult:
 
 
 def runner_problem(
-    *, status: int, code: str, title: str, retryable: bool = True
+    *, status: int, code: str, title: str, retryable: bool = True, retry_after: int | None = None
 ) -> httpx2.Response:
     """A refusal as dfo-apis' analysis route renders one its own handling does not
     name (`datasets_api.doors.analysis._refused`, through `Envelope.render`): the
-    problem document with `retryable` and no `retry_mode` or `fix`."""
+    problem document with `retryable` and no `retry_mode` or `fix`, and a
+    `Retry-After` of `retry_after` seconds when given."""
     body = {
         "type": f"/codes/{code}",
         "title": title,
@@ -250,17 +251,27 @@ def runner_problem(
     return httpx2.Response(
         status,
         json=body,
-        headers={"content-type": "application/problem+json", "cache-control": "no-store"},
+        headers={
+            "content-type": "application/problem+json",
+            "cache-control": "no-store",
+            **({} if retry_after is None else {"retry-after": str(retry_after)}),
+        },
     )
 
 
 async def runner_refused(
-    *, status: int, code: str, title: str, retryable: bool = True
+    *, status: int, code: str, title: str, retryable: bool = True, retry_after: int | None = None
 ) -> ToolCallResult:
     """The result an analysis-mcp tool returns for `runner_problem`'s refusal."""
     served = to_tool_result(
         await refusal_for(
-            runner_problem(status=status, code=code, title=title, retryable=retryable),
+            runner_problem(
+                status=status,
+                code=code,
+                title=title,
+                retryable=retryable,
+                retry_after=retry_after,
+            ),
             refs_by_root={},
         )
     )

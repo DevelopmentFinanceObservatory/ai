@@ -576,7 +576,7 @@ stable across a JSON round trip and across approval, and changes whenever any
 reviewed content does.
 
 **A saved plan keeps its revision when a model gains a field.** A field added to
-any model a plan holds carries `HASHED_WHEN_SET` (`common.hashed_fields`) in its
+any model a plan holds carries `HASHED_WHEN_SET` (`dfo_analysis_engine.hashed_fields`) in its
 annotation and declares a default. `revision_content()`, which `plan_revision()`
 and `translator.discovery.requirement_revision()` hash, leaves such a field out
 while it holds that default, so a plan saved without the field hashes as it did,

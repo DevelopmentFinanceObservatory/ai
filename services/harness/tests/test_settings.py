@@ -23,6 +23,7 @@ _FIELDS = (
     "MCP_LIST_TIMEOUT_S",
     "MCP_INIT_TIMEOUT_S",
     "EXECUTOR_MAX_CONCURRENT_STEPS",
+    "COMBINED_MCP_MAX_IN_FLIGHT",
 )
 
 
@@ -51,6 +52,7 @@ def test_defaults_without_env() -> None:
     assert settings.mcp_list_timeout_s == 15.0
     assert settings.mcp_init_timeout_s == 10.0
     assert settings.executor_max_concurrent_steps == 4
+    assert settings.combined_mcp_max_in_flight == 16
 
 
 def test_mcp_timeouts_read_from_env(monkeypatch) -> None:

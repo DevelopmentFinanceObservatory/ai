@@ -41,7 +41,6 @@ from common.materialisation.holder import (
 from common.materialisation.memory_store import InMemoryMaterialisationStore
 from common.materialisation.mint_record import (
     MintRecord,
-    MintRecordUnrecoverableError,
     decode_mint_record,
     encode_mint_record,
     groupby_axes,
@@ -60,6 +59,7 @@ from common.materialisation.rendering import (
     write_mint_record,
 )
 from common.materialisation.store import (
+    PERMANENT_STORE_ERRORS,
     FrameExpired,
     FrameIntegrityError,
     FrameListing,
@@ -78,6 +78,7 @@ from common.materialisation.trace_codec import (
 __all__ = [
     "DEFAULT_MINT_OPTIONS",
     "KIND_COLUMNS",
+    "PERMANENT_STORE_ERRORS",
     "WITHOUT_PARTY_TOTALS",
     "AnchorPopulation",
     "AnchorRecord",
@@ -96,7 +97,6 @@ __all__ = [
     "MaterialisationStore",
     "MaterialisationTrace",
     "MintRecord",
-    "MintRecordUnrecoverableError",
     "RecordUnread",
     "RenderingUnknown",
     "StoredFrameTrace",

@@ -8,7 +8,9 @@ to warnings about the caller's own input. Beneath
 every block come the skills the envelope attaches to its specs, then the
 envelope's diagnostics warnings as a shared trailer. `render_digest(envelope)`
 is the public entry point: the digest corpus imports it to exercise rendering with no
-network and no tool. `render_answer(envelope)` is its data-shaped twin: the
+network and no tool. A catalogue answer ends with where to read what DFO holds, the
+`sources` tool by default (`SOURCES_POINTER`); a server that lists another call for it
+passes its own sentence. `render_answer(envelope)` is its data-shaped twin: the
 identifiers, labels, statuses, skill ids and warnings the digest names, as the
 small `structuredContent` a host may hand a model.
 """
@@ -24,6 +26,9 @@ from common.refusal import detail_sentence
 from common.skills import ordered_skill_ids
 
 from data_mcp.scope import REASON_COPY
+
+# Where a catalogue answer says to read what DFO holds, on a server that lists `sources`.
+SOURCES_POINTER = "The `sources` tool lists what DFO holds and documents each dataset."
 
 # Up to two nearest-real suggestions are ever rendered on a no_data part,
 # matching the engine's own cap on how many it returns.
@@ -110,7 +115,7 @@ _BASIS_DISPLAY: dict[str, str] = {
 }
 
 
-def render_digest(envelope: Mapping[str, Any]) -> str:
+def render_digest(envelope: Mapping[str, Any], *, sources_pointer: str = SOURCES_POINTER) -> str:
     """Render the resolve door's envelope into the model-facing digest.
 
     One block per entry in `envelope["parts"]`, in query order, each shaped
@@ -134,14 +139,16 @@ def render_digest(envelope: Mapping[str, Any]) -> str:
     input. The skills the envelope's specs name render next, each with its
     id and description, most specific first and capped at `_SKILL_CAP`, so a
     model can load one with `get_skill`. The envelope's diagnostics warnings
-    render as a shared trailer beneath everything. The digest surfaces
-    summaries and metadata only; `resolved.observations` values never reach
-    it, regardless of what an envelope happens to carry.
+    render as a shared trailer beneath everything. A catalogue answer ends with
+    `sources_pointer`, the sentence saying where to read what DFO holds. The
+    digest surfaces summaries and metadata only; `resolved.observations` values
+    never reach it, regardless of what an envelope happens to carry.
     """
     kind = _answer_kind(envelope)
     if kind != "resolution":
         trailer = [_warning_line(warning) for warning in _diagnostics_warnings(envelope)]
-        return "\n\n".join([_render_answer_kind(envelope, kind), *trailer])
+        answer = _render_answer_kind(envelope, kind, sources_pointer=sources_pointer)
+        return "\n\n".join([answer, *trailer])
     parts = envelope.get("parts") or []
     if not parts:
         return "No parts were returned; the envelope could not be summarised."
@@ -1115,7 +1122,7 @@ def _scope_place(envelope: Mapping[str, Any]) -> dict[str, Any] | None:
     return {"ref": place["ref"], "label": place.get("label") or place["ref"]}
 
 
-def _render_answer_kind(envelope: Mapping[str, Any], kind: str) -> str:
+def _render_answer_kind(envelope: Mapping[str, Any], kind: str, *, sources_pointer: str) -> str:
     """What a `catalogue` or `declined` answer means, stated as search's own
     reading of the question: it names no part to retrieve, so a model
     chooses what to do with that. An unknown kind names itself."""
@@ -1124,8 +1131,7 @@ def _render_answer_kind(envelope: Mapping[str, Any], kind: str) -> str:
     if kind == "catalogue":
         return (
             "Search read this question as asking what data DFO holds, not as naming data "
-            f"to retrieve, so it resolved no parts.{named} The `sources` tool lists what "
-            "DFO holds and documents each dataset."
+            f"to retrieve, so it resolved no parts.{named} {sources_pointer}"
         )
     if kind == "declined":
         reason = envelope.get("reason")

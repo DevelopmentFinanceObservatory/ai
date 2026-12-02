@@ -1,0 +1,68 @@
+# Using the Development Finance Observatory
+
+The Development Finance Observatory (DFO) serves aid, debt, investment and economic data from the OECD, World Bank, IMF and others. Rows stay on the server. Every tool answers with a digest: a short text naming what was found, its coverage, units, statistics and source, and the handle the next call takes.
+
+The server lists seven tools:
+
+```
+{{tools}}
+```
+
+`run_steps` runs a plan of up to {{max_steps}} operations in one call. Its operations:
+
+| Op | What it does |
+| --- | --- |
+{{ops_table}}
+
+[references/operations.md](references/operations.md) has every operation's arguments, the plan rules and worked plans. `describe("op:<name>")` returns one operation's full input schema.
+
+## From question to cited figure
+
+1. `search` with the user's own words, one part per measure. It returns a `spec_id` per answer, or candidates to choose from, and names the source skills that apply.
+2. Read the search digest: its sentence says what the spec measures, and the `Scope choice` lines say which default it took.
+3. `get_data` on each `spec_id`. Its digest gives coverage, statistics, held-back years, the source line and the frame: a `{spec_id, content_version}` pair.
+4. `run_steps` over those frames. `get_data` is a tool of its own and never a step: a plan reads frames a result already returned, and never fetches.
+5. `chart` a frame when a picture helps, as a tool or as a step.
+6. Answer with figures the digests printed, and cite the source line.
+
+A question about the catalogue itself (what datasets exist, who publishes them, how far back) goes to `describe("sources")`.
+
+## Identifiers
+
+Use only ids a result printed. A guessed dcid refuses `node_not_held`; a guessed argument name refuses `request_invalid`.
+
+- `spec_id` (`spec_` and 32 hex characters) names a dataset definition from `search`. `get_data` with a changed `scope` mints a new definition under a new `spec_id`; use the one it returns.
+- A frame is the pair `{spec_id, content_version}`: `spec_` with `cv_` for a fetched frame, `ops_` with `ocv_` for an analysis result. Pass both halves. A bare `spec_` id in a plan refuses, since it would fetch; a bare `ops_` id names no frame.
+- Inside a plan, a step's id stands for the frame that step returns.
+- A dcid such as `country/KEN` comes from a digest, a refusal's candidates, or `describe`.
+- A chart's `component_id` (`cmp_`) and `write_token` (`cmw_`) come from the reply that drew it. The token lets anyone revise the chart, so it stays out of the reply to the user.
+
+## Reading a digest
+
+- Totals against members. A named population ("all donors", "Africa") binds the source's published total, which the sum of its members does not equal. Where the source publishes no total, search reports `whole_total_unpublished` and returns the members. Say which one a figure is.
+- Group totals in a frame. A flow frame marks each provider and recipient as `party`, `residual` or `total` (such as DAC Countries Total) in `*_party_kind` columns. Where members sit beside a group total, `rank`, `aggregate` and `share_of` leave the total out and list it under exclusions.
+- Gross against net, bilateral against inclusive. `Scope choice measure_basis: net disbursements ... [measure_basis:gross]` means net is the default and gross exists; `Scope choice provider: bilateral flows ... [provider:inclusive]` means core contributions to multilateral agencies are out. Search again with the user's words for the other option in `variable` ("gross ODA", "ODA including imputed multilateral"). Name the basis in the reply.
+- Held-back years. Partial and projected years are left out by default, and a `held:` line names them. They are served when the user names those years or asks about projections, through `get_data` with a `scope.window` range carrying `"include": ["partial"]` or `["projected"]`.
+- Measure breaks. "The measure changes between X and Y" on a `Components:` line means a change across those years compares two measures.
+- Units. Statistics are abbreviated (`125.4m` is 125.4 million) in the frame's unit, usually current US dollars. A share is in `Percent`: 5.3 means 5.3%.
+- Place levels. A spec naming no place covers every level: world, regions, income groups, countries, subdivisions. `rank`, `aggregate` and `share_of` refuse `place_levels_mixed` there until `place_level` is set to a level the refusal's `fix` names, such as `"Country"`.
+- `Next:` lines name operations that fit the frame, with arguments filled. Each is a `run_steps` step: give it an `id` and send it, alone or in a plan. A `chart` call there can also go to the `chart` tool.
+
+## Refusals
+
+A refusal carries `code`, `retry_mode` and `fix`; `fix.problems` names each fault with its path.
+
+- `correct_and_retry`: change the call as `fix` says and send it again.
+- `retry_after_delay`: wait `retry_after_s`, then send the same call. `operation_still_processing` means a build is running.
+- `refresh_then_retry`: fetch the frame again and use the new pair.
+- `do_not_retry`: take another route or tell the user.
+- `entity_ambiguous` and `source_ambiguous` list candidates; the user chooses, and the next call sends that candidate's `dcid` or `ref`.
+- `steps_invalid`: the plan ran nothing. Fix every problem it lists and send the whole plan again.
+
+## Citing
+
+A figure in a reply names its measure, basis and unit, its years, and the source line from the `get_data` digest, such as "Source: OECD DAC2A (2026), via the Development Finance Observatory; latest period 2024." A derived figure cites the frames it came from. Quote only numbers a digest or a chart's table printed. `export_data` with `bundle: true` adds a README and `CITATION.cff`.
+
+## Source skills
+
+`search` names the source skills that fit each answer, and `get_skill(skill_id)` loads one. A skill matters when a figure depends on how its source counts. Where a skill and a digest disagree about what DFO holds, the digest is current.{{source_skill_index}}

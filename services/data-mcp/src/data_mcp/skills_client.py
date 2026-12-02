@@ -114,6 +114,8 @@ class SkillSummary(BaseModel):
     id: str
     frontmatter: dict[str, Any]
     frontmatter_text: str | None = None
+    attached: bool
+    excluded: bool
     resources: list[SkillFile]
 
     @model_validator(mode="after")
@@ -131,6 +133,12 @@ class SkillSummary(BaseModel):
     def other_files(self) -> list[SkillFile]:
         """Every manifest entry after `SKILL.md`, in path order."""
         return self.resources[1:]
+
+    @property
+    def searchable(self) -> bool:
+        """Whether search can name this skill: attached and not excluded. The `dfo`
+        skill's source-skill index lists these (`harness.public_mcp.skill.generate`)."""
+        return self.attached and not self.excluded
 
     @property
     def advertised(self) -> bool:

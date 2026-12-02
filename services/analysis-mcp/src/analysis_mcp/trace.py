@@ -26,17 +26,17 @@ Everything past `upstream_trace` is what only the toolkit knows:
   per verb -- every field is optional here since each verb's own policy
   decides what it fills in (see `AppliedPolicy`'s own docstring).
 - `exclusions`: every row this result's verb narrowed away, and why
-  (`analysis_mcp.artifact.Exclusion`). `()` when nothing was dropped, or on
+  (`dfo_analysis_engine.artifact.Exclusion`). `()` when nothing was dropped, or on
   a `Trace` predating this field.
 - `steps`: the step record of this result's own operation
-  (`analysis_mcp.steps.Step`), its inputs naming the frames it read.
-  Frames the in-process verbs stored carry it. No identity field reads
-  it. `()` on a `Trace` stored without the field. `common.steps.assemble_steps` joins the steps along a frame's
-  ancestry.
+  (`dfo_analysis_engine.steps.Step`), its inputs naming the frames it read.
+  dfo-apis' analysis runner builds the step where its engine result meets
+  its trace (`dfo_analysis_engine.steps`). No identity field reads it. `()`
+  on a `Trace` stored without the field.
 - `time`: whether this result's `time_period` names a genuine single
-  observation (`analysis_mcp.artifact.Observation`, the default) or stands
+  observation (`dfo_analysis_engine.artifact.Observation`, the default) or stands
   for a collapsed span of more than one real period
-  (`analysis_mcp.artifact.Interval`).
+  (`dfo_analysis_engine.artifact.Interval`).
 - The identity fields: `op_spec_hash` (also above), `content_version` (the
   toolkit's own `ocv_` family, not frame-grammar's `cv_`),
   `input_content_versions` (the `cv_` content_version(s) `content_version`
@@ -49,12 +49,12 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 
 from common.materialisation import register_trace_codec
+from dfo_analysis_engine.artifact import Exclusion, Observation, Time
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
+from dfo_analysis_engine.steps import Step
 from pydantic import BaseModel, ConfigDict, Field
 
-from analysis_mcp.artifact import Exclusion, Observation, Time
-from analysis_mcp.execution_identity import ExecutionIdentity
 from analysis_mcp.identity import OP_SPEC_HASH_PATTERN, TOOLKIT_CONTENT_VERSION_PATTERN
-from analysis_mcp.steps import Step
 
 # Matches `identity._INPUT_CONTENT_VERSION_PATTERN` -- duplicated here rather
 # than imported, since that name is private to `identity.py`. Both patterns

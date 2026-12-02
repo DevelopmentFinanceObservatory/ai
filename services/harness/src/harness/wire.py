@@ -39,8 +39,8 @@ import logging
 from enum import StrEnum
 from typing import Annotated, Any, Literal, TypedDict, cast, get_args
 
-from common.place_type import PartyClass
 from common.refusal import RetryMode
+from dfo_analysis_engine.place_type import PartyClass
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -665,7 +665,7 @@ MAX_SEED_GROUP_LABEL_CHARS = 120
 
 
 # The most classes a whole total's `whole_of` or its side's `side_classes` names: every
-# `common.place_type.PartyClass`.
+# `dfo_analysis_engine.place_type.PartyClass`.
 MAX_SEED_PARTY_CLASSES = len(get_args(PartyClass))
 
 # The most members a set's `members` lists, and residual labels its `left_out` names,

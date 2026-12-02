@@ -18,9 +18,10 @@ it and get back a `Manifest` with every artifact's URL gone and
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from common.held_back import HeldBack, ReportedShare, valid_entries
+from common.move_facts import LineOnly, MoveFacts
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -366,6 +367,9 @@ class Manifest(BaseModel):
     incomplete_after: list[IncompleteAfter] = Field(
         default_factory=list, exclude_if=lambda v: not v
     )
+    # The facts the `Next:` line reads (`common.move_facts`), left out of the dump, which
+    # is apis' document as the harness reads it.
+    move_facts: Annotated[MoveFacts | None, LineOnly] = Field(default=None, exclude=True)
 
     @model_validator(mode="before")
     @classmethod

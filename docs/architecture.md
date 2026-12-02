@@ -98,8 +98,9 @@ the model to compute a number directly, the model emits an op-spec against a
 closed verb set (`aggregate`, `compare`, `growth`, `rank`, `share_of`,
 `quotient_of`, `sum_of`, `join`, `filter`). Deterministic code executes that spec and returns a
 frame reference, a summary, and a trace (instead of raw bulk data back into the model's
-context). The public tool list serves `sum_of` as `compare`'s sum form and `quotient_of` as
-`share_of`'s quotient form.
+context). The public endpoint at `/mcp/` lists none of these verbs: an outside client runs
+them as `run_steps` steps, where `compare` takes `sum_of`'s place with `operation="sum"`
+and `share_of` takes `quotient_of`'s with `operation="quotient"`.
 
 **`packages/common`** holds the small pieces of shared internals every
 service needs: a settings base class, a logging setup, a telemetry
@@ -268,7 +269,7 @@ A tool result has three places for information, and each has its own reader.
 
 The result's `_meta` carries machinery for code and views, and hosts keep it from the model.
 
-- `org.one.dfo/search_envelope` (`data_mcp.search_result.SEARCH_ENVELOPE_META_KEY`) holds the full upstream resolve envelope from `search`. The harness's `McpResolver` and translator discovery read it from the data-mcp mount. The combined server at `/mcp/` drops it, with `structuredContent`, before a result reaches an outside client. It passes an MCP App tool's result whole, found by the `_meta.ui.resourceUri` the tool declares in `tools/list`, so `write_component` and `describe_component` keep their view in `structuredContent` and `_meta`.
+- `org.one.dfo/search_envelope` (`data_mcp.search_result.SEARCH_ENVELOPE_META_KEY`) holds the full upstream resolve envelope from `search`. The harness's `McpResolver` and translator discovery read it from the data-mcp mount. The combined server at `/mcp/` drops it, with `structuredContent`, before a result reaches an outside client. It passes an MCP App tool's result whole, found by the `_meta.ui.resourceUri` the tool declares in `tools/list`, so `chart` keeps the view `write_component` returns in `structuredContent` and `_meta`.
 - `org.one.dfo/resolved_payload` (`presentation_mcp.platform_contract.RESOLVED_PAYLOAD_META_KEY`) holds the platform's resolved revision from `write_component` and `describe_component`.
 - `org.one.dfo/view_state` (`presentation_mcp.platform_contract.VIEW_STATE_META_KEY`) holds the values the view binds. The renderer page's script merges it into the view's state.
 

@@ -19,7 +19,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from common.hashed_fields import HASHED_WHEN_SET
+from dfo_analysis_engine.hashed_fields import HASHED_WHEN_SET
 from pydantic import Field, model_validator
 
 from planner.records import (

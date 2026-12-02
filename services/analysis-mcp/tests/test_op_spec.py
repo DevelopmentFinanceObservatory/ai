@@ -18,16 +18,20 @@ from analysis_mcp.op_spec import (
     JoinOpSpec,
     OpSpecAdapter,
     OrderedThresholdPredicate,
+    PairingInvalidError,
     PlaceLevelPredicate,
     QuotientOfOpSpec,
     RankOpSpec,
     RollingRef,
     ShareOfOpSpec,
     Verb,
+    compare_on,
+    compare_tool_on,
+    pairing_mapping,
     with_anchor_key,
 )
 from common.materialisation import FrameRef
-from common.rolling import canonical_populations
+from dfo_analysis_engine.rolling import canonical_populations
 from dfo_frame_grammar import ANCHOR_RULE
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitRequest
 from pydantic import ValidationError
@@ -729,7 +733,7 @@ def test_populations_have_one_spelling() -> None:
     ]
     assert op_spec_hash_for(growth_over(listed)) == op_spec_hash_for(growth_over(respelled))
     assert op_spec_hash_for(growth_over(listed)) != op_spec_hash_for(growth_over([usa]))
-    # A pairing is spelled as `common.rolling` spells it, after every flat entry.
+    # A pairing is spelled as `dfo_analysis_engine.rolling` spells it, after every flat entry.
     paired = [_pairing(left=listed, keys={"recipient": "observationAbout"}), *listed]
     assert build_op_spec_preimage(growth_over(paired))["parameters"]["rolling"]["population"] == (
         canonical_populations(paired)
@@ -847,3 +851,40 @@ def test_an_anchor_key_accompanies_exactly_a_rolling_op_spec() -> None:
     ]:
         with pytest.raises(ValidationError):
             with_anchor_key(op_spec, anchor_key)
+
+
+def test_a_pairing_reads_a_list_as_each_column_with_itself_and_keeps_a_mapping() -> None:
+    assert pairing_mapping(["recipient", "donor"]) == {"recipient": "recipient", "donor": "donor"}
+    assert pairing_mapping({"recipient": "destination"}) == {"recipient": "destination"}
+
+
+@pytest.mark.parametrize(
+    ("read", "on"),
+    [
+        (pairing_mapping, ["recipient", "recipient"]),
+        (pairing_mapping, [{"a": "b"}]),
+        (pairing_mapping, "recipient"),
+        (pairing_mapping, {"recipient": "place", "donor": "place"}),
+        (pairing_mapping, {"recipient": 1}),
+        (pairing_mapping, {1: "recipient"}),
+        (compare_on, {"recipient": "place", "donor": "place"}),
+        (compare_tool_on, {"recipient": "place", "donor": "place"}),
+    ],
+    ids=[
+        "list-repeats",
+        "list-not-a-column",
+        "not-a-list-or-mapping",
+        "mapping-two-to-one",
+        "mapping-value-not-a-column",
+        "mapping-key-not-a-column",
+        "compare-on-two-to-one",
+        "compare-tool-on-two-to-one",
+    ],
+)
+def test_a_pairing_of_no_columns_member_by_member_refuses_where_it_is_read(
+    read: Callable[[object], dict[str, str]], on: object
+) -> None:
+    """A mapping pairing two columns with one is refused, not collapsed to one
+    pair when it is turned (`compare_on`, `compare_tool_on`)."""
+    with pytest.raises(PairingInvalidError):
+        read(on)

@@ -9,10 +9,10 @@ from typing import Any
 
 import pytest
 from analysis_mcp import digest as digest_module
-from analysis_mcp.artifact import Exclusion, Interval
 from analysis_mcp.digest import (
     _absent_clause,
     _format_number,
+    _two_sided_pooled_lines,
     render_aggregate_digest,
     render_compare_digest,
     render_filter_digest,
@@ -22,10 +22,10 @@ from analysis_mcp.digest import (
     render_rank_digest,
     render_share_of_digest,
 )
-from analysis_mcp.execution_identity import ExecutionIdentity
 from analysis_mcp.summary import (
     LIST_CAP,
     AggregateFacts,
+    Bounded,
     CompareFacts,
     EntityGrowth,
     EntityRank,
@@ -39,13 +39,17 @@ from analysis_mcp.summary import (
     PeriodComparison,
     PeriodQuotient,
     PeriodShare,
+    PooledParties,
+    QuotientOfFacts,
     RankFacts,
     ShareOfFacts,
 )
 from common.echoed_text import escape_control_chars, truncate_value
+from dfo_analysis_engine.artifact import Exclusion, Interval
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_frame_grammar import Frame
 from digest_corpus import quotient_of_result, share_of_result
-from digest_facts import computed, facts
+from digest_facts import computed, computed_json, facts
 from party_frames import (
     GROUP_TOTAL,
     OFFICIAL,
@@ -538,13 +542,14 @@ def test_absolute_growth_digest_over_an_ordinal_input_states_no_change_at_zero()
 
 
 @pytest.mark.parametrize(
-    ("left_stat_vars", "right_stat_vars", "left_entities", "right_entities", "label"),
+    ("left_stat_vars", "right_stat_vars", "left_entities", "right_entities", "same", "label"),
     [
         (
             ("dcid:DebtService",),
             ("dcid:Disbursements",),
             {},
             {},
+            0,
             "dcid:Disbursements minus dcid:DebtService",
         ),
         (
@@ -552,46 +557,86 @@ def test_absolute_growth_digest_over_an_ordinal_input_states_no_change_at_zero()
             ("dcid:ODA",),
             {"donor": "dcid:GBR", "recipient": "dcid:KEN"},
             {"donor": "dcid:FRA", "recipient": "dcid:KEN"},
-            "dcid:ODA, dcid:FRA minus dcid:GBR",
+            1,
+            "difference in dcid:ODA, donor=dcid:FRA minus donor=dcid:GBR",
         ),
         (
             ("dcid:ODA",),
             ("dcid:ODA",),
             {"donor": "dcid:GBR", "recipient": "dcid:KEN"},
             {"donor": "dcid:FRA", "recipient": "dcid:UGA"},
-            "difference in dcid:ODA",
+            1,
+            "difference in dcid:ODA, (donor=dcid:FRA, recipient=dcid:UGA) minus "
+            "(donor=dcid:GBR, recipient=dcid:KEN)",
         ),
         (
             ("dcid:ODA",),
             ("dcid:ODA",),
             {"donor": "dcid:GBR"},
             {"recipient": "dcid:KEN"},
-            "difference in dcid:ODA",
+            1,
+            "difference in dcid:ODA, (not narrowed to one donor, recipient=dcid:KEN) minus "
+            "(donor=dcid:GBR, not narrowed to one recipient)",
         ),
-        (("dcid:ODA",), ("dcid:ODA",), {}, {}, "difference in dcid:ODA"),
+        (
+            ("dcid:ODA",),
+            ("dcid:ODA",),
+            {"donor": "dcid:GBR", "recipient": "dcid:KEN"},
+            {"donor": "dcid:FRA"},
+            1,
+            "difference in dcid:ODA, (donor=dcid:FRA, not narrowed to one recipient) minus "
+            "(donor=dcid:GBR, recipient=dcid:KEN)",
+        ),
+        (("dcid:ODA",), ("dcid:ODA",), {}, {}, 1, "difference in dcid:ODA"),
         (
             ("dcid:A0", "dcid:A1", "dcid:A2"),
             ("dcid:B0", "dcid:B1", "dcid:B2"),
             {},
             {},
-            "dcid:B0 and 2 more minus dcid:A0 and 2 more",
+            0,
+            "3 StatVars (dcid:B0, dcid:B1 and dcid:B2) minus "
+            "3 StatVars (dcid:A0, dcid:A1 and dcid:A2); "
+            "each cell pairs one StatVar from each side, never the same one",
         ),
         (
             ("dcid:A0", "dcid:A1", "dcid:A2"),
             ("dcid:A0", "dcid:A1", "dcid:A2"),
             {"donor": "dcid:GBR"},
             {"donor": "dcid:FRA"},
-            "dcid:A0 and 2 more, dcid:FRA minus dcid:GBR",
+            1,
+            "difference in each of 3 StatVars (dcid:A0, dcid:A1 and dcid:A2), "
+            "donor=dcid:FRA minus donor=dcid:GBR",
+        ),
+        (
+            tuple(f"dcid:A{at}" for at in range(LIST_CAP + 5)),
+            (*(f"dcid:A{at}" for at in range(LIST_CAP)), *(f"dcid:B{at}" for at in range(5))),
+            {"donor": "dcid:GBR"},
+            {"donor": "dcid:FRA"},
+            0,
+            f"{LIST_CAP + 5} StatVars (dcid:A0 and {LIST_CAP + 4} more) (donor=dcid:FRA) minus "
+            f"{LIST_CAP + 5} StatVars (dcid:A0 and {LIST_CAP + 4} more) (donor=dcid:GBR); "
+            "each cell pairs one StatVar from each side, never the same one",
+        ),
+        (
+            ("dcid:ODA",),
+            ("dcid:ODA",),
+            {"donor": "dcid:GBR"},
+            {"donor": "dcid:FRA"},
+            None,
+            "dcid:ODA (donor=dcid:FRA) minus dcid:ODA (donor=dcid:GBR)",
         ),
     ],
     ids=[
         "two-variables",
         "one-variable-two-entities",
         "two-columns-differ",
-        "no-column-on-both-sides",
+        "columns-on-one-side-each",
+        "column-on-one-side",
         "one-variable",
         "several-variables-per-side",
         "several-variables-two-entities",
+        "cut-sides-alike-in-what-they-show",
+        "count-unstated",
     ],
 )
 def test_compare_digest_names_its_difference_and_carries_the_identity_block(
@@ -599,10 +644,12 @@ def test_compare_digest_names_its_difference_and_carries_the_identity_block(
     right_stat_vars: tuple[str, ...],
     left_entities: dict[str, str],
     right_entities: dict[str, str],
+    same: int | None,
     label: str,
 ) -> None:
     """The label line names the result's own StatVar right side minus left,
-    the order `delta` subtracts."""
+    the order `delta` subtracts, as `_sides_label` reads the sides: the StatVars once
+    when every compared period pairs one with itself, else per side."""
     digest = render_compare_digest(
         result=facts(
             CompareFacts,
@@ -612,6 +659,7 @@ def test_compare_digest_names_its_difference_and_carries_the_identity_block(
             right_stat_vars=right_stat_vars,
             left_entities=left_entities,
             right_entities=right_entities,
+            same_stat_var_cell_count=same,
             left_resolved_unit="dcid:USDollar",
             right_resolved_unit="dcid:USDollar",
             left_facet_selections=(),
@@ -678,25 +726,31 @@ def test_rank_digest_carries_the_identity_block() -> None:
     assert "execution_identity: 0.1.0|1.0.0|0.1.0" in digest
 
 
-def _partitioned_ranks(partitions: int, donors: int) -> RankFacts:
+def _partitioned_ranks(
+    partitions: int,
+    donors: int,
+    *,
+    partition_by: tuple[str, ...] = ("destination",),
+    **overrides: object,
+) -> RankFacts:
     """A top-`donors` ranking of `donors` donors within each of `partitions`
-    recipients, ordered by recipient then rank, as the runner states it."""
-    return facts(
-        RankFacts,
-        per_period=False,
-        frame=None,
-        resolved_unit="dcid:USDollar",
-        facet_selections=(),
-        warnings=(),
-        aggregation="sum",
-        window_start="2024",
-        window_end="2024",
-        periods_in_window=("2024",),
-        expected_cell_count=partitions * donors,
-        present_cell_count=partitions * donors,
-        overall_coverage_fraction=1.0,
-        limit=donors,
-        entity_ranks=tuple(
+    recipients, ordered by recipient then rank, as the runner states it, with
+    `overrides` set, for a call ranked within `partition_by`."""
+    fields: dict[str, object] = {
+        "per_period": False,
+        "frame": None,
+        "resolved_unit": "dcid:USDollar",
+        "facet_selections": (),
+        "warnings": (),
+        "aggregation": "sum",
+        "window_start": "2024",
+        "window_end": "2024",
+        "periods_in_window": ("2024",),
+        "expected_cell_count": partitions * donors,
+        "present_cell_count": partitions * donors,
+        "overall_coverage_fraction": 1.0,
+        "limit": donors,
+        "entity_ranks": tuple(
             EntityRank(
                 entity_key=(("destination", f"country/R{p}"), ("origin", f"donor/D{p}{d}")),
                 value=float(100 - d),
@@ -708,7 +762,8 @@ def _partitioned_ranks(partitions: int, donors: int) -> RankFacts:
             for p in range(partitions)
             for d in range(donors)
         ),
-    )
+    }
+    return facts(RankFacts, partition_by=partition_by, **(fields | overrides))
 
 
 def _partitioned_digest(partitions: int, donors: int) -> str:
@@ -762,24 +817,30 @@ def _tagged_rank_digest(
     private: tuple[tuple[str, str], ...],
     per_period: bool = False,
 ) -> str:
-    ranks = tuple(
-        EntityRank(
-            entity_key=key,
-            value=float(100 - index),
-            rank=index + 1,
-            row_count=1,
-            coverage_fraction=1.0,
-            time_period="2024",
+    # Each partition is its own ranking, numbered from 1.
+    numbers: dict[KeyPairs, int] = {}
+    ranks = []
+    for index, key in enumerate(keys):
+        partition = tuple(pair for pair in key if pair[0] in partition_by)
+        numbers[partition] = numbers.get(partition, 0) + 1
+        ranks.append(
+            EntityRank(
+                entity_key=key,
+                value=float(100 - index),
+                rank=numbers[partition],
+                row_count=1,
+                coverage_fraction=1.0,
+                time_period="2024",
+            )
         )
-        for index, key in enumerate(keys)
-    )
-    result = _partitioned_ranks(1, 1).model_copy(
-        update={
-            "entity_ranks": ranks,
-            "private_parties": private,
-            "per_period": per_period,
-            "limit": None,
-        }
+    result = _partitioned_ranks(
+        1,
+        1,
+        partition_by=partition_by,
+        entity_ranks=tuple(ranks),
+        private_parties=private,
+        per_period=per_period,
+        limit=None,
     )
     return render_rank_digest(
         rank_by=rank_by,
@@ -916,8 +977,8 @@ def test_a_rank_digest_tags_a_labelled_private_pair_after_its_dcid() -> None:
 def test_a_partitioned_rank_digest_tags_a_private_partition_it_leaves_out() -> None:
     """A partition past the cap is named with its tag, so a follow-up on it reads the
     party as private."""
-    result = _partitioned_ranks(LIST_CAP + 2, 3).model_copy(
-        update={"private_parties": (("destination", f"country/R{LIST_CAP}"),)}
+    result = _partitioned_ranks(
+        LIST_CAP + 2, 3, private_parties=(("destination", f"country/R{LIST_CAP}"),)
     )
 
     digest = render_rank_digest(
@@ -998,9 +1059,10 @@ def test_a_long_label_is_cut_and_its_dcid_is_shown_whole(label: str, shown: str)
     assert f"recipient={shown} (dcid:R0)" in digest
 
 
-def _per_period_rank_result() -> RankFacts:
+def _per_period_rank_result(*, limit: int | None = None) -> RankFacts:
     return facts(
         RankFacts,
+        limit=limit,
         frame=None,
         resolved_unit="dcid:USDollar",
         facet_selections=(),
@@ -1068,6 +1130,18 @@ def test_per_period_rank_digest_shows_one_block_per_period_in_rank_order() -> No
     assert "2021:" in digest
 
 
+def test_a_per_period_rank_whose_limit_keeps_no_rank_renders_no_empty_section() -> None:
+    digest = render_rank_digest(
+        rank_by=("reporter",),
+        result=_per_period_rank_result(limit=0),
+        op_spec_hash="ops_" + "a" * 32,
+        content_version="ocv_" + "b" * 32,
+        execution_identity=_EI,
+    )
+    assert "\n\n\n" not in digest
+    assert "0 ranked entit(y/ies):" in digest
+
+
 def test_per_period_rank_digest_time_line_states_the_periods_ranked() -> None:
     digest = render_rank_digest(
         rank_by=("reporter",),
@@ -1107,7 +1181,7 @@ def test_rank_digest_header_names_no_limit_when_none_was_set() -> None:
 def test_rank_digest_header_states_the_limit_and_the_kept_count() -> None:
     digest = render_rank_digest(
         rank_by=("reporter",),
-        result=_per_period_rank_result().model_copy(update={"limit": 1}),
+        result=_per_period_rank_result(limit=1),
         op_spec_hash="ops_" + "a" * 32,
         content_version="ocv_" + "b" * 32,
         execution_identity=_EI,
@@ -1184,6 +1258,31 @@ def test_keyed_share_of_digest_renders_a_block_per_key() -> None:
     )
     assert "donor=dcid:USA [2 period(s)], first 2020: 10.000%; latest 2021: 12.000%:" in digest
     assert "donor=dcid:GBR [1 period(s)], only 2021: 10.000%:" in digest
+
+
+@pytest.mark.parametrize(("periods", "lines"), [(LIST_CAP, LIST_CAP), (LIST_CAP + 1, 0)])
+def test_a_keyed_share_of_prints_period_lines_only_within_the_list_cap(
+    periods: int, lines: int
+) -> None:
+    """A keyed share of at most `LIST_CAP` (key, period) pairs prints every period
+    line; one more prints the key's heading alone, with its count and its first,
+    largest and latest share."""
+    key = (("donor", "dcid:USA"),)
+    shares = tuple(
+        PeriodShare(
+            time_period=str(2000 + year),
+            numerator_value=float(year + 1),
+            denominator_value=100.0,
+            percent=float(year + 1),
+            key=key,
+        )
+        for year in range(periods)
+    )
+    digest = _share_of_digest(share_of_result(shares))
+
+    assert len(re.findall(r"^  \d{4}: ", digest, flags=re.MULTILINE)) == lines
+    assert f"donor=dcid:USA [{periods} period(s)], first 2000: 1.000%" in digest
+    assert f"latest {1999 + periods}: {periods}.000%" in digest
 
 
 def test_unkeyed_share_of_digest_leads_with_the_first_and_latest_share_in_per_cent() -> None:
@@ -1366,16 +1465,19 @@ def test_every_cell_a_keyed_quotient_leaves_out_is_named_by_one_left_out_line() 
         "E": {"2020": 0.0},
         "F": {"2020": 2.0, "2021": 0.0},
     }
-    result = computed(
-        "quotient_of",
+    arguments: dict[str, Any] = {
+        "stat_var": "dcid:ops_" + "a" * 32,
+        "numerator_entity": {},
+        "denominator_entity": {},
+        "numerator_by": ["recipient"],
+        "denominator_by": {"recipient": "observationAbout"},
+    }
+    frames = (
         _keyed_frame("dcid:Aid", "recipient", numerator),
         _keyed_frame("dcid:Count_Person", "observationAbout", denominator),
-        stat_var="dcid:ops_" + "a" * 32,
-        numerator_entity={},
-        denominator_entity={},
-        numerator_by=["recipient"],
-        denominator_by={"recipient": "observationAbout"},
     )
+    result = computed("quotient_of", *frames, **arguments)
+    whole = computed_json("quotient_of", *frames, **arguments)
     lines = render_quotient_of_digest(
         result=result,
         op_spec_hash="ops_" + "a" * 32,
@@ -1397,22 +1499,24 @@ def test_every_cell_a_keyed_quotient_leaves_out_is_named_by_one_left_out_line() 
     def one_sided(by_key: tuple) -> set[tuple[str, str]]:
         return {(key[0][1], period) for key, periods in by_key for period in periods}
 
-    in_a_quotient = {(entry.key[0][1], entry.time_period) for entry in result.period_quotients}
+    in_a_quotient = {
+        (entry["key"][0][1], entry["time_period"]) for entry in whole["period_quotients"]
+    }
     dropped_keys = {
         key[0][1]
         for key in (
-            *result.unmatched_keys,
-            *result.keys_without_shared_period,
-            *result.keys_with_zero_denominator,
+            *whole["unmatched_keys"],
+            *whole["keys_without_shared_period"],
+            *whole["keys_with_zero_denominator"],
         )
     }
     assert dropped_keys == {"C", "D", "E"}
-    zero = {(cell.key[0][1], cell.time_period) for cell in result.zero_denominator_cells}
+    zero = {(cell["key"][0][1], cell["time_period"]) for cell in whole["zero_denominator_cells"]}
     # Each side's left-out cells are those of the dropped keys, the zero
     # cells and the one-sided cells the two lines above name, with no overlap.
     for offered, by_key in (
-        (cells(numerator), result.numerator_only_periods),
-        (cells(denominator), result.denominator_only_periods),
+        (cells(numerator), whole["numerator_only_periods"]),
+        (cells(denominator), whole["denominator_only_periods"]),
     ):
         of_dropped_keys = {cell for cell in offered if cell[0] in dropped_keys}
         accounted = [of_dropped_keys, zero - of_dropped_keys, one_sided(by_key)]
@@ -1424,7 +1528,27 @@ def test_quotient_of_digest_has_no_pairs_line_when_no_key_holds_a_one_sided_peri
     assert "pairs left out" not in _quotient_digest()
 
 
-def test_join_digest_carries_the_identity_block() -> None:
+# A join on more key columns than a list shows, each holding one entity.
+_MANY_JOIN_KEYS = ("reporter", *(f"role{at}" for at in range(LIST_CAP + 2)))
+
+
+@pytest.mark.parametrize(
+    ("join_keys", "header"),
+    [
+        (("reporter",), "join: on reporter + time_period, 1 matched key(s)"),
+        (
+            _MANY_JOIN_KEYS,
+            "join: on "
+            + ", ".join(_MANY_JOIN_KEYS[:LIST_CAP])
+            + " and 3 more + time_period, 1 matched key(s)",
+        ),
+    ],
+    ids=["whole", "cut"],
+)
+def test_join_digest_names_its_keys_and_carries_the_identity_block(
+    join_keys: tuple[str, ...], header: str
+) -> None:
+    """The header names the join's key columns, and how many more past the list's cap."""
     digest = render_join_digest(
         result=facts(
             JoinFacts,
@@ -1434,12 +1558,12 @@ def test_join_digest_carries_the_identity_block() -> None:
             left_facet_selections=(),
             right_facet_selections=(),
             warnings=(),
-            join_keys=("reporter",),
-            right_key_columns=("reporter",),
+            join_keys=join_keys,
+            right_key_columns=join_keys,
             matched_keys=(
                 (
                     MatchedKey(
-                        key=(("reporter", "dcid:USA"),),
+                        key=tuple((column, "dcid:USA") for column in join_keys),
                         time_period="2021",
                         left_value=100.0,
                         right_value=200.0,
@@ -1455,6 +1579,7 @@ def test_join_digest_carries_the_identity_block() -> None:
         content_version="ocv_" + "b" * 32,
         execution_identity=_EI,
     )
+    assert digest.startswith(header)
     assert "frame reference: spec_id=ops_" + "a" * 32 in digest
     assert "content_version=ocv_" + "b" * 32 in digest
     assert "execution_identity: 0.1.0|1.0.0|0.1.0" in digest
@@ -1514,7 +1639,7 @@ def test_absent_clause_says_every_period_is_present_when_contiguous() -> None:
 def test_exclusions_block_hides_entity_and_period_reasons_but_shows_others() -> None:
     """`entity_not_selected` and `period_unmatched` are recorded for the
     trace and `structuredContent`, never for this block -- see
-    `analysis_mcp.artifact`'s own module docstring for why. A reason this
+    `dfo_analysis_engine.artifact`'s own module docstring for why. A reason this
     block does render (`unit_unbound`) must still appear."""
     digest = render_aggregate_digest(
         group_by=("reporter",),
@@ -1640,7 +1765,7 @@ def test_a_sum_over_donors_states_how_many_private_donors_it_holds_and_their_val
         group_by=("time_period",),
         aggregation="sum",
     )
-    assert [pooled.role for pooled in result.pooled_parties] == [role]
+    assert [pooled.role for pooled in result.pooled_parties.shown] == [role]
 
     digest = render_aggregate_digest(
         group_by=("time_period",), aggregation="sum", result=result, **_identity()
@@ -1776,7 +1901,7 @@ def _keyed_share_digest(
     )
     return (
         render_share_of_digest(result=result, **_identity()),
-        [share.percent for share in result.period_shares],
+        [share.percent for share in result.period_shares.shown],
     )
 
 
@@ -1830,6 +1955,50 @@ def test_a_quotient_over_the_pooled_donors_names_the_denominators_private_donors
     assert "The denominator sum of 3 providers includes 1 private donor (30)." in digest
 
 
+def _pools(count: int) -> Bounded[PooledParties]:
+    """`count` pooled roles with no private party, cut as the rule cuts them."""
+    shown = tuple(
+        PooledParties(role=f"role{at}", count=2, total_count=2, periods=1)
+        for at in range(min(count, LIST_CAP))
+    )
+    return Bounded(shown=shown, count=count, cap=LIST_CAP)
+
+
+@pytest.mark.parametrize(
+    ("member", "subject"),
+    [
+        ("numerator_pooled", "The numerator sum"),
+        ("denominator_pooled", "The denominator sum"),
+    ],
+)
+@pytest.mark.parametrize("model", [QuotientOfFacts, ShareOfFacts])
+def test_a_two_sided_sum_counts_the_pooled_roles_it_does_not_show(
+    model: type[QuotientOfFacts | ShareOfFacts], member: str, subject: str
+) -> None:
+    whole = {"numerator_pooled": _pools(1), "denominator_pooled": _pools(1)}
+    cut = model.model_construct(**{**whole, member: _pools(LIST_CAP + 3)})
+
+    assert _two_sided_pooled_lines(model.model_construct(**whole)) == []
+    assert _two_sided_pooled_lines(cut) == [f"{subject} pools 3 more role(s) not shown."]
+
+
+def test_an_aggregate_sum_counts_the_pooled_roles_it_does_not_show() -> None:
+    result = _result(group_summaries=(_summary("dcid:USA", 100.0),))
+
+    def digest(pooled: Bounded[PooledParties]) -> list[str]:
+        return render_aggregate_digest(
+            group_by=("reporter",),
+            aggregation="sum",
+            result=result.model_copy(update={"pooled_parties": pooled}),
+            op_spec_hash="ops_" + "a" * 32,
+            content_version="ocv_" + "b" * 32,
+            execution_identity=_EI,
+        ).split("\n\n")
+
+    assert "This sum pools 3 more role(s) not shown." in digest(_pools(LIST_CAP + 3))
+    assert not any("more role(s)" in section for section in digest(_pools(1)))
+
+
 @pytest.mark.parametrize(
     ("verb", "render"),
     [("quotient_of", render_quotient_of_digest), ("share_of", render_share_of_digest)],
@@ -1853,7 +2022,7 @@ def test_a_private_donor_only_in_a_period_left_out_is_not_disclosed(verb, render
         denominator_entity={},
     )
 
-    (pooled,) = result.numerator_pooled
+    (pooled,) = result.numerator_pooled.shown
     assert (pooled.count, pooled.periods, pooled.private_count, pooled.private_value) == (
         2,
         1,

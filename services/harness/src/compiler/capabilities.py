@@ -139,8 +139,10 @@ _FRAME_IN = ToolInput(parameter="frame_ref", artifact=ArtifactKind.FRAME_REF)
 _FRAME_OUT = ToolOutput(extract=Extract.FRAME_REF_PAIR, artifact=ArtifactKind.FRAME_REF)
 # The nine analysis verbs declare one output schema (`analysis_mcp.result.VERB_OUTPUT_SCHEMA`),
 # so they share this one pin.
-_VERB_RESULT_HASH = "4f9997de1b48f20fd8c74ae214ec097ebcc0df1579feb92c11fc236fc58a55ba"
+_VERB_RESULT_HASH = "103dd6bab48ec0b2d990eab80e0ae45032d3e549db10eb0f37d0f6c8202c6e40"
 
+# The pin of `get_data` covers its `goal` parameter, which orders the `Next:` line its
+# digest ends with on `/mcp` (`harness.next_line`).
 CAPABILITIES: tuple[ToolCapability, ...] = (
     ToolCapability(
         tool=_data("search"),
@@ -188,7 +190,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         ),
         implementation_version="1",
         # Pins the `place_types`, `without_party_totals` and `breakdown` parameters.
-        input_schema_hash="13cd0c1c3b23c5aa16a963a0a5c6d185292841b69ee4101cd4321e73dd3ab32b",
+        input_schema_hash="d8b8dd9059baef635de51d8fcf56737a47d7a5ea5e9488edd61ae62a423ca736",
         # A mint is not safely retryable (`data_mcp.get_data_tool._post_mint`).
         # The call timeout sits above data-mcp's `Settings.get_data_deadline_s`,
         # so get_data returns a result or a typed refusal before it fires.
@@ -223,7 +225,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         inputs=(_FRAME_IN, ToolInput(parameter="right_frame_ref", artifact=ArtifactKind.FRAME_REF)),
         outputs=(_FRAME_OUT,),
         implementation_version="1",
-        input_schema_hash="8564c9b316a80da09bfd53109843eb249116d2a1dfdf7797238852c62196ef5c",
+        input_schema_hash="360ede112c513b1ab578b017b83fd0fe2f2e9d5cd27780da2b9db506c6c3e1c5",
         output_schema_hash=_VERB_RESULT_HASH,
     ),
     ToolCapability(
@@ -294,7 +296,7 @@ CAPABILITIES: tuple[ToolCapability, ...] = (
         inputs=(_FRAME_IN, ToolInput(parameter="right_frame_ref", artifact=ArtifactKind.FRAME_REF)),
         outputs=(_FRAME_OUT,),
         implementation_version="1",
-        input_schema_hash="de78c9001279d6809fbdaa7664ee6220d63adbba57991611adddeafef2a6d1a3",
+        input_schema_hash="6c8dfced5d51511e2e9c7c8a583a8ae36c085ab82c5b1687505f0e5121c003dd",
         output_schema_hash=_VERB_RESULT_HASH,
     ),
     # Finds the latest period a workflow's rolling steps follow. It implements no

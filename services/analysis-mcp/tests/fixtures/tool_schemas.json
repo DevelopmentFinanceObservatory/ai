@@ -321,7 +321,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -334,12 +334,18 @@
           "type": "integer"
         },
         "exclusions": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/Exclusion"
-          },
-          "title": "Exclusions",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Exclusion"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exclusions"
         },
         "frame_content_version": {
           "title": "Frame Content Version",
@@ -365,12 +371,18 @@
           "type": "integer"
         },
         "role_keys": {
-          "default": [],
-          "items": {
-            "type": "string"
-          },
-          "title": "Role Keys",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Role Keys"
         },
         "rows": {
           "minimum": 0,
@@ -395,19 +407,26 @@
           "type": "array"
         },
         "time": {
-          "discriminator": {
-            "mapping": {
-              "interval": "#/$defs/Interval",
-              "observation": "#/$defs/Observation"
-            },
-            "propertyName": "kind"
-          },
-          "oneOf": [
+          "anyOf": [
             {
-              "$ref": "#/$defs/Observation"
+              "discriminator": {
+                "mapping": {
+                  "interval": "#/$defs/Interval",
+                  "observation": "#/$defs/Observation"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Observation"
+                },
+                {
+                  "$ref": "#/$defs/Interval"
+                }
+              ]
             },
             {
-              "$ref": "#/$defs/Interval"
+              "type": "null"
             }
           ],
           "title": "Time"
@@ -426,7 +445,10 @@
         "content_version",
         "frame_content_version",
         "rows",
-        "stat_var_count"
+        "role_keys",
+        "stat_var_count",
+        "exclusions",
+        "time"
       ],
       "title": "VerbResult",
       "type": "object"
@@ -447,7 +469,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "Subtract or add two slices, period by period, over the periods both report.\n\nEach side is `frame_ref` (or `right_frame_ref`) narrowed by an `entity`\nbinding down to one row per `time_period`. `operation` picks the form:\n`difference` (the default) gives `delta`, `right - left`, at each period;\n`sum` adds the two sides. A period only one side reports is left out,\nnever counted as zero; the digest names those periods and each side's\ncoverage. Periods with no overlap refuse (`comparison_periods_disjoint`),\nnaming each side's own available periods. A sum needs both sides in the\nsame unit (`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`);\ndiffering provenance or measurement method is a warning, and the result\nleaves that facet unbound. The result is one series under its own\nstat_var. Use `join` instead to set two different variables side by side\nfor one entity.",
+    "description": "Subtract or add two slices, period by period, over the periods both report.\n\nWith `on`, the result holds one series per paired member; without it,\neach side is `frame_ref` (or `right_frame_ref`) narrowed by an `entity`\nbinding down to one row per `time_period`, and the result is one series.\n`operation` picks the form: `difference` (the default) gives `delta`,\n`right - left`, at each period; `sum` adds the two sides. A period only\none side reports is left out of the result; the digest names those\nperiods and each side's coverage. Periods with no overlap refuse\n(`comparison_periods_disjoint`), naming each side's own available\nperiods. A sum needs both sides in the same unit\n(`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`); differing\nprovenance or measurement method is a warning, and the result leaves\nthat facet unbound. A member one side lacks is left out and named, and a\npairing in which no member matches refuses (`compare_no_key_matched`;\n`sum_of_no_key_matched` for a sum). Use `join` to set two variables side\nby side for one entity.",
     "execution": null,
     "icons": null,
     "inputSchema": {
@@ -473,7 +495,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "{role_column: value} narrowing the left side to one entity's own time series. Empty when frame_ref already names exactly one entity. Role columns only -- stat_var and time_period are not accepted selectors.",
+          "description": "{role_column: value} narrowing the left side's rows: to one entity's own time series, or with on to the members to pair. Empty when frame_ref needs no narrowing. Role columns only -- stat_var and time_period are not accepted selectors.",
           "type": "object"
         },
         "left_unit": {
@@ -522,9 +544,26 @@
           ],
           "description": "Pins the left side's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
         },
+        "on": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "Pairs the sides member by member: maps each left-side column to the right-side column holding the same entities, as {\"destination\": \"observationAbout\"}, or lists columns both sides name alike. Omit for one series a side."
+        },
         "operation": {
           "default": "difference",
-          "description": "difference (the default): right minus left at each period. sum: left plus right at each period, as one series.",
+          "description": "difference (the default): right minus left at each period. sum: left plus right at each period.",
           "enum": [
             "difference",
             "sum"
@@ -804,7 +843,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -817,12 +856,18 @@
           "type": "integer"
         },
         "exclusions": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/Exclusion"
-          },
-          "title": "Exclusions",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Exclusion"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exclusions"
         },
         "frame_content_version": {
           "title": "Frame Content Version",
@@ -848,12 +893,18 @@
           "type": "integer"
         },
         "role_keys": {
-          "default": [],
-          "items": {
-            "type": "string"
-          },
-          "title": "Role Keys",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Role Keys"
         },
         "rows": {
           "minimum": 0,
@@ -878,19 +929,26 @@
           "type": "array"
         },
         "time": {
-          "discriminator": {
-            "mapping": {
-              "interval": "#/$defs/Interval",
-              "observation": "#/$defs/Observation"
-            },
-            "propertyName": "kind"
-          },
-          "oneOf": [
+          "anyOf": [
             {
-              "$ref": "#/$defs/Observation"
+              "discriminator": {
+                "mapping": {
+                  "interval": "#/$defs/Interval",
+                  "observation": "#/$defs/Observation"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Observation"
+                },
+                {
+                  "$ref": "#/$defs/Interval"
+                }
+              ]
             },
             {
-              "$ref": "#/$defs/Interval"
+              "type": "null"
             }
           ],
           "title": "Time"
@@ -909,7 +967,10 @@
         "content_version",
         "frame_content_version",
         "rows",
-        "stat_var_count"
+        "role_keys",
+        "stat_var_count",
+        "exclusions",
+        "time"
       ],
       "title": "VerbResult",
       "type": "object"
@@ -930,7 +991,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "Keep only the rows of `frame_ref` satisfying every predicate in `predicates`.\n\nUse it to keep the rows of a frame that pass a condition.\n\nRow-value predicates only. An `ordered_threshold` compares a column's\nown ordered cell against a threshold, numerically against `value`, or\nlexically against `time_period`'s own period string at any grain\n(`YYYY`, `YYYY-MM`, `YYYY-MM-DD`). A `category_match` tests a column's\nown string cell against a closed set of values. This includes the\n`unit` column itself. A `place_level` reads a place's types, such as\na frame's `observationAbout_type` column,\nby `common.place_type.levels_of`: a frame that names no place holds\nevery level of place, and `place_level` on it with `\"Country\"` keeps\nthe countries. A `category_match` on `unit` is an ordinary way\nto narrow a heterogeneous-unit frame down to one unit, since filter\ninspects each row in isolation and never combines two rows' own values\n(unlike `aggregate`/`compare`/`growth`/`rank`/`share_of`, filter resolves\nno unit or facet before running). An empty result is valid, and the\nframe grammar accepts a columns-only empty frame. `frame_ref` may\nitself name a prior `aggregate`, `rank` or `growth` result whose\n`time_period` is one span such as `2018/2022`. An `ordered_threshold` on\n`time_period` refuses over it (`filter_predicate_type_mismatch`, `actual_type` `interval`),\nsince the span's string says nothing about the periods it covers. A\n`category_match` on the exact span string keeps its rows, and a predicate\non any other column filters as usual.\n\nA `time_period` threshold's value may be {anchor: 'latest', offset: n},\nwhich follows the data as growth's window years do.",
+    "description": "Keep only the rows of `frame_ref` satisfying every predicate in `predicates`.\n\nUse it to keep the rows of a frame that pass a condition.\n\nRow-value predicates only. An `ordered_threshold` compares a column's\nown ordered cell against a threshold, numerically against `value`, or\nlexically against `time_period`'s own period string at any grain\n(`YYYY`, `YYYY-MM`, `YYYY-MM-DD`). A `category_match` tests a column's\nown string cell against a closed set of values. This includes the\n`unit` column itself. A `place_level` reads a place's types, such as\na frame's `observationAbout_type` column: a frame that names no place holds\nevery level of place, and `place_level` on it with `\"Country\"` keeps\nthe countries. A `category_match` on `unit` is an ordinary way\nto narrow a heterogeneous-unit frame down to one unit, since filter\ninspects each row in isolation and never combines two rows' own values\n(unlike `aggregate`/`compare`/`growth`/`rank`/`share_of`, filter resolves\nno unit or facet before running). An empty result is valid, and the\nframe grammar accepts a columns-only empty frame. `frame_ref` may\nitself name a prior `aggregate`, `rank` or `growth` result whose\n`time_period` is one span such as `2018/2022`. An `ordered_threshold` on\n`time_period` refuses over it (`filter_predicate_type_mismatch`, `actual_type` `interval`),\nsince the span's string says nothing about the periods it covers. A\n`category_match` on the exact span string keeps its rows, and a predicate\non any other column filters as usual.\n\nA `time_period` threshold's value may be {anchor: 'latest', offset: n},\nwhich follows the data as growth's window years do.",
     "execution": null,
     "icons": null,
     "inputSchema": {
@@ -1080,7 +1141,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "`column`, a place's type enrichment, names a place at `level`.\n\nReads a `{role}_type` column such as a frame's `observationAbout_type`\ncolumn (`Country`,\n`AdministrativeArea1,State`), by `common.place_type.levels_of`: a place sits\nat each of its types, except that one carrying a Eurostat NUTS type is not\nat `Country`. `level=\"Country\"` keeps every country and territory and\nleaves out \u00c5land (`nuts/FI2`), whose figures Finland's include.",
+                "description": "`column`, a place's type enrichment, names a place at `level`.\n\nReads a `{role}_type` column such as a frame's `observationAbout_type`\ncolumn (`Country`, `AdministrativeArea1,State`): a place sits\nat each of its types, except that one carrying a Eurostat NUTS type is not\nat `Country`. `level=\"Country\"` keeps every country and territory and\nleaves out \u00c5land (`nuts/FI2`), whose figures Finland's include.",
                 "properties": {
                   "column": {
                     "maxLength": 200,
@@ -1193,7 +1254,7 @@
                   },
                   {
                     "additionalProperties": false,
-                    "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, left then right,\neach flat or pairing. `keys` maps each key column of the left side's frame\nto the right side's column holding the same entities, as the verb's own\narguments state them (`common.rolling.anchor_populations`).",
+                    "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`, `compare` or `sum_of` with `on`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, `frame_ref` side\nfirst, each flat or pairing. `keys` maps each key column of the `frame_ref`\nside's frame to the other side's column holding the same entities, as the\nverb's own arguments state them. A `compare`'s `on` runs the other way, so\nits keys are `on` turned.",
                     "properties": {
                       "keys": {
                         "additionalProperties": {
@@ -1440,7 +1501,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -1453,12 +1514,18 @@
           "type": "integer"
         },
         "exclusions": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/Exclusion"
-          },
-          "title": "Exclusions",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Exclusion"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exclusions"
         },
         "frame_content_version": {
           "title": "Frame Content Version",
@@ -1484,12 +1551,18 @@
           "type": "integer"
         },
         "role_keys": {
-          "default": [],
-          "items": {
-            "type": "string"
-          },
-          "title": "Role Keys",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Role Keys"
         },
         "rows": {
           "minimum": 0,
@@ -1514,19 +1587,26 @@
           "type": "array"
         },
         "time": {
-          "discriminator": {
-            "mapping": {
-              "interval": "#/$defs/Interval",
-              "observation": "#/$defs/Observation"
-            },
-            "propertyName": "kind"
-          },
-          "oneOf": [
+          "anyOf": [
             {
-              "$ref": "#/$defs/Observation"
+              "discriminator": {
+                "mapping": {
+                  "interval": "#/$defs/Interval",
+                  "observation": "#/$defs/Observation"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Observation"
+                },
+                {
+                  "$ref": "#/$defs/Interval"
+                }
+              ]
             },
             {
-              "$ref": "#/$defs/Interval"
+              "type": "null"
             }
           ],
           "title": "Time"
@@ -1545,7 +1625,10 @@
         "content_version",
         "frame_content_version",
         "rows",
-        "stat_var_count"
+        "role_keys",
+        "stat_var_count",
+        "exclusions",
+        "time"
       ],
       "title": "VerbResult",
       "type": "object"
@@ -1683,7 +1766,7 @@
                   },
                   {
                     "additionalProperties": false,
-                    "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, left then right,\neach flat or pairing. `keys` maps each key column of the left side's frame\nto the right side's column holding the same entities, as the verb's own\narguments state them (`common.rolling.anchor_populations`).",
+                    "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`, `compare` or `sum_of` with `on`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, `frame_ref` side\nfirst, each flat or pairing. `keys` maps each key column of the `frame_ref`\nside's frame to the other side's column holding the same entities, as the\nverb's own arguments state them. A `compare`'s `on` runs the other way, so\nits keys are `on` turned.",
                     "properties": {
                       "keys": {
                         "additionalProperties": {
@@ -2079,7 +2162,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -2092,12 +2175,18 @@
           "type": "integer"
         },
         "exclusions": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/Exclusion"
-          },
-          "title": "Exclusions",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Exclusion"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exclusions"
         },
         "frame_content_version": {
           "title": "Frame Content Version",
@@ -2123,12 +2212,18 @@
           "type": "integer"
         },
         "role_keys": {
-          "default": [],
-          "items": {
-            "type": "string"
-          },
-          "title": "Role Keys",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Role Keys"
         },
         "rows": {
           "minimum": 0,
@@ -2153,19 +2248,26 @@
           "type": "array"
         },
         "time": {
-          "discriminator": {
-            "mapping": {
-              "interval": "#/$defs/Interval",
-              "observation": "#/$defs/Observation"
-            },
-            "propertyName": "kind"
-          },
-          "oneOf": [
+          "anyOf": [
             {
-              "$ref": "#/$defs/Observation"
+              "discriminator": {
+                "mapping": {
+                  "interval": "#/$defs/Interval",
+                  "observation": "#/$defs/Observation"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Observation"
+                },
+                {
+                  "$ref": "#/$defs/Interval"
+                }
+              ]
             },
             {
-              "$ref": "#/$defs/Interval"
+              "type": "null"
             }
           ],
           "title": "Time"
@@ -2184,7 +2286,10 @@
         "content_version",
         "frame_content_version",
         "rows",
-        "stat_var_count"
+        "role_keys",
+        "stat_var_count",
+        "exclusions",
+        "time"
       ],
       "title": "VerbResult",
       "type": "object"
@@ -2555,7 +2660,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -2568,12 +2673,18 @@
           "type": "integer"
         },
         "exclusions": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/Exclusion"
-          },
-          "title": "Exclusions",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Exclusion"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exclusions"
         },
         "frame_content_version": {
           "title": "Frame Content Version",
@@ -2599,12 +2710,18 @@
           "type": "integer"
         },
         "role_keys": {
-          "default": [],
-          "items": {
-            "type": "string"
-          },
-          "title": "Role Keys",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Role Keys"
         },
         "rows": {
           "minimum": 0,
@@ -2629,19 +2746,26 @@
           "type": "array"
         },
         "time": {
-          "discriminator": {
-            "mapping": {
-              "interval": "#/$defs/Interval",
-              "observation": "#/$defs/Observation"
-            },
-            "propertyName": "kind"
-          },
-          "oneOf": [
+          "anyOf": [
             {
-              "$ref": "#/$defs/Observation"
+              "discriminator": {
+                "mapping": {
+                  "interval": "#/$defs/Interval",
+                  "observation": "#/$defs/Observation"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Observation"
+                },
+                {
+                  "$ref": "#/$defs/Interval"
+                }
+              ]
             },
             {
-              "$ref": "#/$defs/Interval"
+              "type": "null"
             }
           ],
           "title": "Time"
@@ -2660,7 +2784,10 @@
         "content_version",
         "frame_content_version",
         "rows",
-        "stat_var_count"
+        "role_keys",
+        "stat_var_count",
+        "exclusions",
+        "time"
       ],
       "title": "VerbResult",
       "type": "object"
@@ -3043,7 +3170,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -3056,12 +3183,18 @@
           "type": "integer"
         },
         "exclusions": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/Exclusion"
-          },
-          "title": "Exclusions",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Exclusion"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exclusions"
         },
         "frame_content_version": {
           "title": "Frame Content Version",
@@ -3087,12 +3220,18 @@
           "type": "integer"
         },
         "role_keys": {
-          "default": [],
-          "items": {
-            "type": "string"
-          },
-          "title": "Role Keys",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Role Keys"
         },
         "rows": {
           "minimum": 0,
@@ -3117,19 +3256,26 @@
           "type": "array"
         },
         "time": {
-          "discriminator": {
-            "mapping": {
-              "interval": "#/$defs/Interval",
-              "observation": "#/$defs/Observation"
-            },
-            "propertyName": "kind"
-          },
-          "oneOf": [
+          "anyOf": [
             {
-              "$ref": "#/$defs/Observation"
+              "discriminator": {
+                "mapping": {
+                  "interval": "#/$defs/Interval",
+                  "observation": "#/$defs/Observation"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Observation"
+                },
+                {
+                  "$ref": "#/$defs/Interval"
+                }
+              ]
             },
             {
-              "$ref": "#/$defs/Interval"
+              "type": "null"
             }
           ],
           "title": "Time"
@@ -3148,7 +3294,10 @@
         "content_version",
         "frame_content_version",
         "rows",
-        "stat_var_count"
+        "role_keys",
+        "stat_var_count",
+        "exclusions",
+        "time"
       ],
       "title": "VerbResult",
       "type": "object"
@@ -3324,7 +3473,7 @@
                   },
                   {
                     "additionalProperties": false,
-                    "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, left then right,\neach flat or pairing. `keys` maps each key column of the left side's frame\nto the right side's column holding the same entities, as the verb's own\narguments state them (`common.rolling.anchor_populations`).",
+                    "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`, `compare` or `sum_of` with `on`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, `frame_ref` side\nfirst, each flat or pairing. `keys` maps each key column of the `frame_ref`\nside's frame to the other side's column holding the same entities, as the\nverb's own arguments state them. A `compare`'s `on` runs the other way, so\nits keys are `on` turned.",
                     "properties": {
                       "keys": {
                         "additionalProperties": {
@@ -3719,7 +3868,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -3732,12 +3881,18 @@
           "type": "integer"
         },
         "exclusions": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/Exclusion"
-          },
-          "title": "Exclusions",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Exclusion"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exclusions"
         },
         "frame_content_version": {
           "title": "Frame Content Version",
@@ -3763,12 +3918,18 @@
           "type": "integer"
         },
         "role_keys": {
-          "default": [],
-          "items": {
-            "type": "string"
-          },
-          "title": "Role Keys",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Role Keys"
         },
         "rows": {
           "minimum": 0,
@@ -3793,19 +3954,26 @@
           "type": "array"
         },
         "time": {
-          "discriminator": {
-            "mapping": {
-              "interval": "#/$defs/Interval",
-              "observation": "#/$defs/Observation"
-            },
-            "propertyName": "kind"
-          },
-          "oneOf": [
+          "anyOf": [
             {
-              "$ref": "#/$defs/Observation"
+              "discriminator": {
+                "mapping": {
+                  "interval": "#/$defs/Interval",
+                  "observation": "#/$defs/Observation"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Observation"
+                },
+                {
+                  "$ref": "#/$defs/Interval"
+                }
+              ]
             },
             {
-              "$ref": "#/$defs/Interval"
+              "type": "null"
             }
           ],
           "title": "Time"
@@ -3824,7 +3992,10 @@
         "content_version",
         "frame_content_version",
         "rows",
-        "stat_var_count"
+        "role_keys",
+        "stat_var_count",
+        "exclusions",
+        "time"
       ],
       "title": "VerbResult",
       "type": "object"
@@ -3916,7 +4087,7 @@
               },
               {
                 "additionalProperties": false,
-                "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, left then right,\neach flat or pairing. `keys` maps each key column of the left side's frame\nto the right side's column holding the same entities, as the verb's own\narguments state them (`common.rolling.anchor_populations`).",
+                "description": "The series a keyed verb (`share_of` with `denominator_by`, `join` with\n`join_keys`, `compare` or `sum_of` with `on`) pairs key by key.\n\n`pair` holds the populations of the verb's two sides, `frame_ref` side\nfirst, each flat or pairing. `keys` maps each key column of the `frame_ref`\nside's frame to the other side's column holding the same entities, as the\nverb's own arguments state them. A `compare`'s `on` runs the other way, so\nits keys are `on` turned.",
                 "properties": {
                   "keys": {
                     "additionalProperties": {
@@ -4444,7 +4615,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -4457,12 +4628,18 @@
           "type": "integer"
         },
         "exclusions": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/Exclusion"
-          },
-          "title": "Exclusions",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Exclusion"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exclusions"
         },
         "frame_content_version": {
           "title": "Frame Content Version",
@@ -4488,12 +4665,18 @@
           "type": "integer"
         },
         "role_keys": {
-          "default": [],
-          "items": {
-            "type": "string"
-          },
-          "title": "Role Keys",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Role Keys"
         },
         "rows": {
           "minimum": 0,
@@ -4518,19 +4701,26 @@
           "type": "array"
         },
         "time": {
-          "discriminator": {
-            "mapping": {
-              "interval": "#/$defs/Interval",
-              "observation": "#/$defs/Observation"
-            },
-            "propertyName": "kind"
-          },
-          "oneOf": [
+          "anyOf": [
             {
-              "$ref": "#/$defs/Observation"
+              "discriminator": {
+                "mapping": {
+                  "interval": "#/$defs/Interval",
+                  "observation": "#/$defs/Observation"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Observation"
+                },
+                {
+                  "$ref": "#/$defs/Interval"
+                }
+              ]
             },
             {
-              "$ref": "#/$defs/Interval"
+              "type": "null"
             }
           ],
           "title": "Time"
@@ -4549,7 +4739,10 @@
         "content_version",
         "frame_content_version",
         "rows",
-        "stat_var_count"
+        "role_keys",
+        "stat_var_count",
+        "exclusions",
+        "time"
       ],
       "title": "VerbResult",
       "type": "object"
@@ -4570,7 +4763,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "Add two single-series slices, period by period, over the periods both report.\n\nEach side is `frame_ref` (or `right_frame_ref`) narrowed by an `entity`\nbinding down to one row per `time_period`. A period only one side\nreports is left out, never counted as zero; the digest names those\nperiods and each side's coverage. Periods with no overlap refuse\n(`comparison_periods_disjoint`), and the two sides must resolve to the\nsame unit (`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`).\nDiffering provenance or measurement method is a warning, and the result\nleaves that facet unbound. The result is one series under its own\nstat_var. Use `compare` for the difference between two slices.",
+    "description": "Add two slices, period by period, over the periods both report.\n\nWith `on`, the result holds one series per paired member; without it,\neach side is `frame_ref` (or `right_frame_ref`) narrowed by an `entity`\nbinding down to one row per `time_period`, and the result is one series.\nA period only one side reports is left out of the result; the digest\nnames those periods and each side's coverage. Periods with no\noverlap refuse (`comparison_periods_disjoint`), and the two sides must\nresolve to the same unit (`cross_frame_unit_mismatch`,\n`cross_frame_unit_unbound`). Differing provenance or measurement method\nis a warning, and the result leaves that facet unbound. A member one\nside lacks is left out and named, and a pairing in which no member\nmatches refuses (`sum_of_no_key_matched`). Use `compare` for the\ndifference between two slices.",
     "execution": null,
     "icons": null,
     "inputSchema": {
@@ -4596,7 +4789,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "{role_column: value} narrowing the left side to one entity's own time series. Empty when frame_ref already names exactly one entity. Role columns only -- stat_var and time_period are not accepted selectors.",
+          "description": "{role_column: value} narrowing the left side's rows: to one entity's own time series, or with on to the members to pair. Empty when frame_ref needs no narrowing. Role columns only -- stat_var and time_period are not accepted selectors.",
           "type": "object"
         },
         "left_unit": {
@@ -4644,6 +4837,23 @@
             }
           ],
           "description": "Pins the left side's unit: one of a unit_heterogeneous refusal's fix.units values, a unit ref, a converted unit's {currency, prices, base_year, deflation_basis} object, or a composed unit's {numerator, denominator} object."
+        },
+        "on": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "Pairs the sides member by member: maps each left-side column to the right-side column holding the same entities, as {\"destination\": \"observationAbout\"}, or lists columns both sides name alike. Omit for one series a side."
         },
         "rebuild_lost_frames": {
           "default": false,
@@ -4918,7 +5128,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. 0 for an\n  un-keyed call and for every other verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period. 0 for a join on\n  `time_period` alone and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
+      "description": "What every verb tool returns as `structuredContent`.\n\n- `spec_id`/`content_version`: the `{spec_id, content_version}` pair the\n  next chained call's own `frame_ref` binds to.\n- `frame_content_version`: the stored output frame's own frame-grammar `cv_`.\n- `rows`: the stored frame's own row count, including 0. Named `rows` to\n  match `Exclusion.rows` and data-mcp's `Manifest.rows` -- one name for\n  the same concept across both servers.\n- `role_keys`: the frame's own role columns, sorted as `Frame.build` sorts\n  them -- `()` for a keyless verb output, and `None` when the result\n  does not state them: a result too large to state is cut to its\n  identity and counts, and its role keys are then unknown.\n- `stat_var_count`: distinct `stat_var`s the frame carries; 0 when\n  `rows` is 0.\n- `dropped_key_count`: how many keys of the first input (`frame_ref`)\n  the result holds no row for. For a keyed `quotient_of` or `share_of`,\n  the numerator keys with no denominator group, those sharing no period\n  with their group, and for `quotient_of` also those whose every\n  matched cell has a zero denominator. For a `join` on role columns,\n  the left side's entities that matched in no period. For a `compare`\n  or `sum_of` with `on`, the left side's members with no partner or no\n  period both sides report. 0 for an un-keyed call and for every other\n  verb.\n- `right_dropped_key_count`: how many of a `join`'s right-side\n  (`right_frame_ref`) entities matched in no period, or of a paired\n  `compare`'s or `sum_of`'s right-side members with no partner or no\n  shared period. 0 for a join on `time_period` alone, for a `compare`\n  or `sum_of` without `on`, and for every other verb.\n- `ranked_before_limit`: how many entries a `rank` call with a `limit`\n  ranked before the limit cut them to `rows`: entities, or entity\n  periods with `per_period`. `None` for a call with no `limit` and for\n  every other verb.\n- `exclusions`/`time`: as `Trace` carries them, each `None` when the\n  result does not state it, as one cut to its identity and counts does\n  not.\n- `stat_vars_summed`: each dataset version the call read summed over\n  more than one StatVar, with how many it summed. Empty when the call\n  summed none.\n- `warnings`: each warning dfo-apis raised for the whole answer\n  (`AnalysisWarning`), whichever step it holds for. Empty when it\n  raised none.",
       "properties": {
         "content_version": {
           "title": "Content Version",
@@ -4931,12 +5141,18 @@
           "type": "integer"
         },
         "exclusions": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/Exclusion"
-          },
-          "title": "Exclusions",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Exclusion"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exclusions"
         },
         "frame_content_version": {
           "title": "Frame Content Version",
@@ -4962,12 +5178,18 @@
           "type": "integer"
         },
         "role_keys": {
-          "default": [],
-          "items": {
-            "type": "string"
-          },
-          "title": "Role Keys",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Role Keys"
         },
         "rows": {
           "minimum": 0,
@@ -4992,19 +5214,26 @@
           "type": "array"
         },
         "time": {
-          "discriminator": {
-            "mapping": {
-              "interval": "#/$defs/Interval",
-              "observation": "#/$defs/Observation"
-            },
-            "propertyName": "kind"
-          },
-          "oneOf": [
+          "anyOf": [
             {
-              "$ref": "#/$defs/Observation"
+              "discriminator": {
+                "mapping": {
+                  "interval": "#/$defs/Interval",
+                  "observation": "#/$defs/Observation"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Observation"
+                },
+                {
+                  "$ref": "#/$defs/Interval"
+                }
+              ]
             },
             {
-              "$ref": "#/$defs/Interval"
+              "type": "null"
             }
           ],
           "title": "Time"
@@ -5023,7 +5252,10 @@
         "content_version",
         "frame_content_version",
         "rows",
-        "stat_var_count"
+        "role_keys",
+        "stat_var_count",
+        "exclusions",
+        "time"
       ],
       "title": "VerbResult",
       "type": "object"

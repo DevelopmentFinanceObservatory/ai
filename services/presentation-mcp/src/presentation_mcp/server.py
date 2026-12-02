@@ -63,7 +63,7 @@ from common.mcp_telemetry import (
     LangfuseSessionMiddleware,
     LangfuseToolIoMiddleware,
 )
-from common.public_shape import PublicShape
+from common.public_shape import PublicShape, is_public_surface
 from common.refusal import (
     detail_sentence,
     internal_error_message,
@@ -88,6 +88,7 @@ from mcp.types import ClientCapabilities, ImageContent, TextContent, ToolAnnotat
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from presentation_mcp import theme
 from presentation_mcp.app_view import app_shell, notice_view, plots_as_chart, view_state
 from presentation_mcp.assembler_holder import get_assembler, set_assembler
 from presentation_mcp.chart_worker import ChartWorker
@@ -107,7 +108,13 @@ from presentation_mcp.projection import (
     text_projection,
 )
 from presentation_mcp.settings import Settings
-from presentation_mcp.theme import THEME_CSS, THEME_HASH, renderer_csp, renderer_html, renderer_uri
+from presentation_mcp.theme import (
+    THEME_CSS,
+    THEME_HASH,
+    renderer_csp,
+    renderer_html,
+    renderer_uri,
+)
 from presentation_mcp.tool_schema import (
     REBUILD_LOST_FRAMES,
     describe_component_schema,
@@ -143,9 +150,11 @@ def _transport_caller() -> Caller:
 # caches resources by URI fetches a changed page or CSP. The CSP admits
 # jsDelivr, the font hosts, and the origin `settings.presentation_public_url`
 # names, where the view's iframe loads the theme stylesheet from.
-# write_component and describe_component open it.
+# write_component and describe_component open it, declaring it in their listing's
+# `_meta` (`APP_META`), and so does the harness's `/mcp` `chart`, which writes
+# through write_component.
 _RENDERER_URI = renderer_uri(settings.presentation_public_url)
-_APP_META = {"ui": app_config_to_meta_dict(AppConfig(resource_uri=_RENDERER_URI))}
+APP_META = {"ui": app_config_to_meta_dict(AppConfig(resource_uri=_RENDERER_URI))}
 
 # `write_component` creates a component or appends a revision to one, and
 # earlier revisions stay readable, so the write is additive. A second call
@@ -179,7 +188,7 @@ _PRESENTATION_ONLY_FIELDS: dict[str, frozenset[str]] = {
 
 type IncludeProjection = Literal["auto", "full", "none"]
 
-# The public form of each tool the combined server lists differently from this
+# The public form of each tool `/mcp`'s `chart` calls, where it differs from this
 # mount (`common.public_shape`). A public describe_frame or create builds a frame
 # the platform no longer holds again. The harness keeps `frame_unavailable` and
 # replays the frame itself.
@@ -189,6 +198,9 @@ _PUBLIC_FRAME_TOOL = PublicShape(
 PUBLIC_SHAPES: Mapping[str, PublicShape] = dict.fromkeys(
     ("write_component", "describe_frame"), _PUBLIC_FRAME_TOOL
 )
+# The call a view read through `/mcp` re-reads its component with: `/mcp`'s
+# `describe`, since `/mcp` lists none of this mount's tools.
+PUBLIC_REREAD = theme.PUBLIC_REREAD
 
 # Draws the chart images, in a worker process the lifespan starts and stops.
 _chart_worker = ChartWorker(
@@ -233,8 +245,10 @@ def _refusal_result(
     `values`. These are the refusal's detail, display-text fix and mapping fix
     as the assembler gave them, which the harness reads, so a Studio retry merges
     `values` alone and no `pointer` into its arguments. A `resource_exhausted`
-    refusal that names its limit adds `limit_name` there, and not to `values`,
-    which a retry would merge into the call's arguments.
+    refusal that names its limit adds `limit_name` there, and an `over_ceiling`
+    refusal that names its ceiling adds `ceiling`, its `kind` with the `cap` and
+    `count` the refusal states. Neither goes in `values`, which a retry would merge
+    into the call's arguments.
     """
     advice = refusal.fix if isinstance(refusal.fix, str) else None
     values = dict(refusal.fix) if isinstance(refusal.fix, Mapping) else None
@@ -243,6 +257,11 @@ def _refusal_result(
         fix: dict[str, Any] = _request_invalid_fix(refusal, tool=tool)
     else:
         fix = {**(values or {}), **({"pointer": refusal.pointer} if refusal.pointer else {})}
+    ceiling = (
+        None
+        if refusal.ceiling is None
+        else {key: value for key, value in asdict(refusal.ceiling).items() if value is not None}
+    )
     return refusal_result(
         code=refusal.error,
         retry_mode=refusal.retry,
@@ -251,7 +270,8 @@ def _refusal_result(
         retry_after_s=refusal.retry_after_s,
         structured_content=view,
         meta_extra={"detail": refusal.detail, "advice": advice, "values": values}
-        | ({} if refusal.limit_name is None else {"limit_name": refusal.limit_name}),
+        | ({} if refusal.limit_name is None else {"limit_name": refusal.limit_name})
+        | ({} if ceiling is None else {"ceiling": ceiling}),
     )
 
 
@@ -716,7 +736,7 @@ def _register_tools(
             write_component,
             title="Create or revise a chart, table or card",
             annotations=_WRITE_ANNOTATIONS,
-            meta=_APP_META,
+            meta=APP_META,
         )
         write_tool.parameters = declared_schema(
             write_schema, description=write_tool.description or ""
@@ -741,7 +761,7 @@ def _register_tools(
             describe_component,
             title="Describe a saved component",
             annotations=READ_ONLY_CATALOGUE,
-            meta=_APP_META,
+            meta=APP_META,
         )
         describe_tool.parameters = declared_schema(
             describe_schema, description=describe_tool.description or ""
@@ -912,7 +932,7 @@ async def _platform_lifespan() -> AsyncIterator[None]:
     of this service against a durable bucket. This service never installs
     the in-memory fallback itself and never closes what it did not
     install -- reading through the holder's own lazy default (`get_store()`)
-    is enough for the publish hook below, and whichever of the other two
+    is enough for the mint record a bare read writes, and whichever of the other two
     services' lifespans installed a real store also owns closing it.
 
     That install can raise `ContentVersionDeriverUnregistered` -- a
@@ -974,12 +994,14 @@ mcp.add_middleware(LangfuseToolIoMiddleware())
 def _renderer_result() -> ResourceResult:
     """The current renderer page, as `text/html;profile=mcp-app` with the CSP
     `renderer_csp` declares in the content's `_meta.ui.csp`. The page's script
-    and stylesheet, and the payload's stylesheets, load from those origins."""
+    and stylesheet, and the payload's stylesheets, load from those origins. Read
+    through a public parent (`common.public_shape.is_public_surface`), the page's
+    re-read calls the parent's `describe`."""
     csp = ResourceCSP.model_validate(renderer_csp(settings.presentation_public_url))
     return ResourceResult(
         [
             ResourceContent(
-                renderer_html(settings.presentation_public_url),
+                renderer_html(settings.presentation_public_url, public=is_public_surface()),
                 mime_type=UI_MIME_TYPE,
                 meta={"ui": {"csp": csp.model_dump(by_alias=True, exclude_none=True)}},
             )

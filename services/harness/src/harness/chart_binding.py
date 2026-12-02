@@ -7,13 +7,35 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+import pyarrow as pa
 from analysis_mcp.coordinates import coordinate_text
-from common.place_type import PARTY_ROLES, PLACE_LEVELS, levels_of
-from dfo_frame_grammar.grammar import FACET_IDENTITY_COLUMNS, UNIT_COLUMN
+from dfo_analysis_engine.place_type import (
+    PARTY_ROLES,
+    PLACE_LEVELS,
+    kind_column,
+    levels_of,
+    type_column,
+)
+from dfo_frame_grammar import (
+    Frame,
+    FrameError,
+    array_kernel,
+    scalar_kernel,
+    unit_cells,
+    unit_codes,
+)
+from dfo_frame_grammar.grammar import (
+    FACET_IDENTITY_COLUMNS,
+    STATUS_COLUMN,
+    TIME_PERIOD_COLUMN,
+    UNIT_COLUMN,
+    VALUE_COLUMN,
+    parse_time_period,
+)
 from dfo_frame_grammar.rolling import latest_anchor
 
 from harness.tool_contracts import HarnessCode, harness_refusal
@@ -56,22 +78,40 @@ def _plural_dimension_names(view: dict[str, Any]) -> set[str]:
     }
 
 
-def periods_covered(view: Mapping[str, Any]) -> int:
+def periods_covered(view: Mapping[str, Any]) -> int | None:
     """The periods a table of a frame with `view` draws rows at: every period
     from the first to the last the frame covers, gaps included, as apis
     binds a table's window. A day counts as up to 31 a month, so the count
-    errs high, never low. A span frame (`2020/2024`) has one period."""
+    errs high, never low. A span frame (`2020/2024`) has one period, and so
+    does a view stating no coverage. `None` for a coverage it cannot count:
+    a bound no `time_period` spells (`dfo_frame_grammar.parse_time_period`),
+    such as `2020-Q1`, a span beside a point, or two points of different
+    grains."""
     coverage = view.get("coverage") or []
-    if len(coverage) != 2 or "/" in coverage[0]:
+    if len(coverage) != 2:
         return 1
-    first, last = ([int(part) for part in bound.split("-")] for bound in coverage)
-    years = last[0] - first[0]
-    if len(first) == len(last) == 1:
+    try:
+        first, last = (parse_time_period(str(bound)) for bound in coverage)
+    except FrameError:
+        return None
+    spans = [period.start != period.end for period in (first, last)]
+    if all(spans):
+        return 1
+    if any(spans) or len(first.start) != len(last.start):
+        return None
+    return _periods_between(first.start, last.start)
+
+
+def _periods_between(first: str, last: str) -> int:
+    """The periods from `first` to `last`, two points of one grain, both counted."""
+    start, end = ([int(part) for part in bound.split("-")] for bound in (first, last))
+    years = end[0] - start[0]
+    if len(start) == 1:
         return years + 1
-    months = years * 12 + last[1] - first[1]
-    if len(first) == len(last) == 2:
+    months = years * 12 + end[1] - start[1]
+    if len(start) == 2:
         return months + 1
-    return months * 31 + last[-1] - first[-1] + 1
+    return months * 31 + end[-1] - start[-1] + 1
 
 
 def unsplit_facets(view: Mapping[str, Any]) -> frozenset[str]:
@@ -93,11 +133,13 @@ def chart_draws(*, type_: str, view: Mapping[str, Any]) -> int:
     """The most members of one dimension a `type_` chart of a frame with
     `view` draws: `LINE_CHART_MAX_VALUES` lines, `MAX_SERIES_PER_COMPONENT`
     bars or table series, and for a table no more than fit `MAX_TABLE_ROWS`
-    over the periods it covers (`periods_covered`)."""
+    over the periods it covers (`periods_covered`). A table over periods it
+    cannot count draws `MAX_SERIES_PER_COMPONENT`, and the platform judges its
+    rows."""
     if type_ == "line_chart":
         return LINE_CHART_MAX_VALUES
-    if type_ == "table":
-        return max(1, min(MAX_SERIES_PER_COMPONENT, MAX_TABLE_ROWS // periods_covered(view)))
+    if type_ == "table" and (periods := periods_covered(view)) is not None:
+        return max(1, min(MAX_SERIES_PER_COMPONENT, MAX_TABLE_ROWS // periods))
     return MAX_SERIES_PER_COMPONENT
 
 
@@ -176,7 +218,7 @@ def every_series_selects(*, type_: str, view: dict[str, Any]) -> list[dict[str, 
 
     The view counts a dimension's values without its empty cells, and a row
     with no value on the bound dimension is not named, so a select here names
-    every series only when `covers_every_row` says so of the frame's rows.
+    every series only when `frame_covers_every_row` says so of the frame.
     """
     listed = [
         (str(dim["name"]), list(dim["values"]))
@@ -197,13 +239,6 @@ def every_series_selects(*, type_: str, view: dict[str, Any]) -> list[dict[str, 
         for select in selects
         if select_binding_ok(type_=type_, select=select, view=view) is None
     ]
-
-
-def covers_every_row(select: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> bool:
-    """Whether every one of `rows` holds a value on each dimension `select`
-    binds, so that a select listing every value of those dimensions names
-    every row."""
-    return all(row.get(name) is not None for row in rows for name in select)
 
 
 def empty_select_refusal(
@@ -276,7 +311,7 @@ class TopMembers:
 
 
 # The frame columns that are not coordinates of a series.
-_NOT_COORDINATES = frozenset({"time_period", "value", "status"})
+_NOT_COORDINATES = frozenset({TIME_PERIOD_COLUMN, VALUE_COLUMN, STATUS_COLUMN})
 
 
 def top_members(
@@ -375,34 +410,256 @@ def _differing(matching: Sequence[Mapping[str, Any]], *, dimension: str) -> list
     return sorted(name for name in coordinates if len({row.get(name) for row in matching}) > 1)
 
 
-def latest_shared_period(
-    *, rows: Sequence[Mapping[str, Any]], select: dict[str, Any]
+@dataclass(frozen=True)
+class CodedColumn:
+    """One frame column as codes: row `i` holds `cells[codes[i]]`, and rows
+    that share a code hold equal cells."""
+
+    codes: pa.Array
+    cells: list[Any]
+
+
+class FrameColumns:
+    """A frame's table read one column at a time, for the checks `make_charts`
+    runs over a stored frame without turning its rows into Python. Each
+    column's distinct cells are read once, in the form `Frame.rows` gives
+    them (`cells`) or spelled as a view and a select spell them
+    (`coordinate_text`, `texts`). The `unit` column is decoded on
+    construction, so a stored unit cell outside its forms raises
+    `FrameError` here, as `Frame.rows` would."""
+
+    def __init__(self, frame: Frame) -> None:
+        self.columns = frame.columns
+        self.table = frame.table
+        self.num_rows = frame.num_rows
+        self._cells: dict[str, CodedColumn] = {}
+        self._texts: dict[str, CodedColumn] = {}
+        self._periods: CodedColumn | None = None
+        self._columns: dict[str, pa.Array] = {}
+        if UNIT_COLUMN in self.columns:
+            self.cells(UNIT_COLUMN)
+
+    def column(self, name: str) -> pa.Array:
+        """Column `name` as one array."""
+        held = self._columns.get(name)
+        if held is None:
+            held = self._columns[name] = self.table.column(name).combine_chunks()
+        return held
+
+    def cells(self, name: str) -> CodedColumn:
+        """Column `name`'s rows as codes into its distinct cells, as
+        `Frame.rows` gives them. Floats are told apart by bit pattern."""
+        held = self._cells.get(name)
+        if held is None:
+            column = self.column(name)
+            codes = unit_codes(column)
+            distinct = (
+                unit_cells(column, codes)
+                if name == UNIT_COLUMN
+                else array_kernel("take", column, codes.first_rows).to_pylist()
+            )
+            held = self._cells[name] = CodedColumn(codes=codes.codes, cells=list(distinct))
+        return held
+
+    def texts(self, name: str) -> CodedColumn:
+        """Column `name`'s rows as codes into its distinct `coordinate_text`
+        spellings. Cells spelled alike share a code."""
+        held = self._texts.get(name)
+        if held is None:
+            held = self._texts[name] = _recoded(self.cells(name), coordinate_text)
+        return held
+
+    def periods(self) -> CodedColumn:
+        """The `time_period` column's rows as codes into their distinct texts
+        (`str` of the cell)."""
+        if self._periods is None:
+            self._periods = _recoded(self.cells(TIME_PERIOD_COLUMN), str)
+        return self._periods
+
+    def matching(self, select: Mapping[str, Any], *, skip: Collection[str] = ()) -> pa.Array:
+        """Whether each row's cells, spelled as `texts`, match every value
+        `select` binds outside `skip`, either one of a listed array or the
+        one value. A name the frame has no column for holds None on every row."""
+        mask = array_kernel("is_null", pa.nulls(self.num_rows))
+        for name, value in select.items():
+            if name in skip:
+                continue
+            if name in self.columns:
+                mask = array_kernel(
+                    "and", mask, self.where(name, lambda cell, value=value: _bound(cell, value))
+                )
+            elif not _bound(None, value):
+                return array_kernel("is_valid", pa.nulls(self.num_rows))
+        return mask
+
+    def where(self, name: str, test: Callable[[Any], bool]) -> pa.Array:
+        """`test` of each row's `texts` cell in column `name`, run once per
+        distinct cell."""
+        coded = self.texts(name)
+        hits = pa.array([test(cell) for cell in coded.cells], pa.bool_())
+        return array_kernel("take", hits, coded.codes)
+
+
+def _recoded(coded: CodedColumn, spell: Callable[[Any], Any]) -> CodedColumn:
+    """`coded` with its cells as `spell` gives them, cells spelled alike
+    merged into one code."""
+    index: dict[Any, int] = {}
+    remap = [index.setdefault(spell(cell), len(index)) for cell in coded.cells]
+    return CodedColumn(
+        codes=array_kernel("take", pa.array(remap, pa.int64()), coded.codes), cells=list(index)
+    )
+
+
+def _bound(cell: Any, value: Any) -> bool:
+    """Whether `cell` matches a select's `value`, by being in it when it is a
+    list and by equalling it otherwise."""
+    return cell in value if isinstance(value, list) else cell == value
+
+
+def _positions(mask: pa.Array) -> pa.Array:
+    """The `int64` positions of the rows `mask` holds true."""
+    return array_kernel("cast", array_kernel("indices_nonzero", mask), pa.int64())
+
+
+def series_codes(frame: FrameColumns, names: Iterable[str], rows: pa.Array) -> pa.Array:
+    """One dense code for each of `rows` (positions). Rows share a code
+    exactly when every column in `names` spells them alike (`texts`)."""
+    codes = array_kernel("subtract", rows, rows)
+    for name in names:
+        part = array_kernel("take", frame.texts(name).codes, rows)
+        if not len(part):
+            return part
+        width = scalar_kernel("max", part).as_py() + 1
+        key = array_kernel(
+            "add", array_kernel("multiply", codes, pa.scalar(width, pa.int64())), part
+        )
+        # Re-encoding keeps every key below `rows * rows`, so no product overflows.
+        encoded = array_kernel("dictionary_encode", key)
+        assert isinstance(encoded, pa.DictionaryArray)
+        codes = array_kernel("cast", encoded.indices, pa.int64())
+    return codes
+
+
+def frame_covers_every_row(select: Mapping[str, Any], frame: FrameColumns) -> bool:
+    """Whether every row of `frame` holds a value on each dimension `select`
+    binds, so that a select listing every value of those dimensions names
+    every row. A dimension the frame has no column for holds none."""
+    if frame.num_rows == 0:
+        return True
+    return all(name in frame.columns and None not in frame.cells(name).cells for name in select)
+
+
+def frame_latest_shared_period(
+    frame: FrameColumns, *, select: dict[str, Any], columns: Collection[str]
 ) -> str | None:
-    """The latest period at which every series among `rows` matching `select`
+    """The latest period at which every series of `frame` matching `select`
     holds a value, the period apis draws a bar chart or a stat card at when
     its intent names no window; None when no rows match or the series share
-    no period. A series is the rows sharing every coordinate, and cells are
-    compared as apis spells them in a select (`coordinate_text`)."""
-    held: dict[tuple[tuple[str, Any], ...], set[str]] = {}
-    for row in rows:
-        keyed = {
-            name: cell if name in _NOT_COORDINATES else coordinate_text(cell)
-            for name, cell in row.items()
+    no period. A series is the rows sharing every coordinate among `columns`,
+    and cells are compared as apis spells them in a select (`coordinate_text`)."""
+    valued = array_kernel("is_valid", frame.column(VALUE_COLUMN))
+    rows = _positions(array_kernel("and", valued, frame.matching(select)))
+    if not len(rows):
+        return None
+    coordinates = [name for name in columns if name not in _NOT_COORDINATES]
+    periods = frame.periods()
+    held = pa.table(
+        {
+            "series": series_codes(frame, coordinates, rows),
+            "period": array_kernel("take", periods.codes, rows),
         }
-        if keyed.get("value") is None or not all(
-            keyed.get(name) in value if isinstance(value, list) else keyed.get(name) == value
-            for name, value in select.items()
-        ):
+    )
+    count = scalar_kernel("max", held["series"].combine_chunks()).as_py() + 1
+    pairs = held.group_by(["series", "period"], use_threads=False).aggregate([])
+    holding = pairs.group_by("period", use_threads=False).aggregate([("series", "count")])
+    shared = holding.filter(array_kernel("equal", holding["series_count"].combine_chunks(), count))[
+        "period"
+    ].to_pylist()
+    return max((periods.cells[code] for code in shared), default=None)
+
+
+def frame_ranking_rows(
+    frame: FrameColumns, *, select: dict[str, Any], dimension: str, columns: Collection[str]
+) -> list[dict[str, Any]]:
+    """The rows of `frame`, read with only `columns`, that `top_members`
+    ranks for `select` and `dimension`, each holding `dimension`, the period,
+    the value and the columns `select` binds, its cells spelled as
+    `top_members` compares them. The rows are those that name a member and
+    match `select`, or none when they differ on any other coordinate."""
+    if dimension not in columns:
+        return []
+    listed = select.get(dimension)
+    mask = array_kernel(
+        "and",
+        frame.where(dimension, lambda cell: cell is not None),
+        frame.matching(select, skip={dimension}),
+    )
+    if isinstance(listed, list):
+        mask = array_kernel("and", mask, frame.where(dimension, lambda cell: cell in listed))
+    rows = _positions(mask)
+    if not len(rows):
+        return []
+    for name in columns:
+        if name in _NOT_COORDINATES or name == dimension:
             continue
-        series = tuple(sorted((n, c) for n, c in keyed.items() if n not in _NOT_COORDINATES))
-        held.setdefault(series, set()).add(str(keyed["time_period"]))
-    shared = set.intersection(*held.values()) if held else set()
-    return max(shared, default=None)
+        codes = array_kernel("take", frame.texts(name).codes, rows)
+        if scalar_kernel("min", codes).as_py() != scalar_kernel("max", codes).as_py():
+            return []
+    names = list(
+        dict.fromkeys(
+            [
+                dimension,
+                *(name for name in select if name in columns),
+                TIME_PERIOD_COLUMN,
+                VALUE_COLUMN,
+            ]
+        )
+    )
+    read = [frame.cells(name) if name in _NOT_COORDINATES else frame.texts(name) for name in names]
+    cells = [
+        [coded.cells[code] for code in array_kernel("take", coded.codes, rows).to_pylist()]
+        for coded in read
+    ]
+    return [dict(zip(names, row, strict=True)) for row in zip(*cells, strict=True)]
+
+
+def member_cells(frame: FrameColumns, dimension: str) -> dict[str, str]:
+    """Each `dimension` member's kind or type cell among the rows of `frame`,
+    as a mapping filled row by row holds them: the cell of the last row
+    holding either, the kind where that row holds both, keyed in the order
+    the members first hold one. Empty when the rows carry neither column. A
+    party's class and whole cells take no part in a ranking."""
+    held = [
+        frame.column(column)
+        for column in (kind_column(dimension), type_column(dimension))
+        if column in frame.columns
+    ]
+    if dimension not in frame.columns or not held:
+        return {}
+    members = frame.column(dimension)
+    cells = array_kernel("coalesce", *held)
+    rows = _positions(
+        array_kernel("and", array_kernel("is_valid", members), array_kernel("is_valid", cells))
+    )
+    spans = (
+        pa.table({"member": array_kernel("take", members, rows), "row": rows})
+        .group_by("member", use_threads=False)
+        .aggregate([("row", "min"), ("row", "max")])
+        .sort_by("row_min")
+    )
+    return {
+        str(member): str(cell)
+        for member, cell in zip(
+            spans["member"].to_pylist(),
+            array_kernel("take", cells, spans["row_max"].combine_chunks()).to_pylist(),
+            strict=True,
+        )
+    }
 
 
 def comparable_members(cells: Mapping[str, str], *, dimension: str) -> frozenset[str]:
     """The members of `dimension` that one ranking compares, from each member's
-    served kind or type cell (`common.place_type`): on a flow party role, the
+    served kind or type cell (`dfo_analysis_engine.place_type`): on a flow party role, the
     members of kind `party`, official and private alike, so a group total such
     as the G7, a whole-population total and an unallocated residual are left out; on a
     place role, the members at the level in `PLACE_LEVELS` most of them sit

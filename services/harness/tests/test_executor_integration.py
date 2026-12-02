@@ -27,7 +27,6 @@ import pytest
 from common.call_limit import CallDeadline
 from common.materialisation import FrameRef
 from common.materialisation import get_store as get_frame_store
-from common.row_budget import RowBudget
 from compiler.compile import compile_plan
 from compiler.sources import member_digest
 from compiler.surface import (
@@ -40,6 +39,7 @@ from compiler.surface import (
 from data_mcp import client_holder, frame_materialisation
 from data_mcp.definition_store import canonicalize, spec_id_for
 from data_mcp.frame_materialisation import KIND_COLUMNS, frame_ref_for
+from data_mcp.get_data_tool import RootMint
 from data_mcp.manifest import SeriesStatisticsModel
 from data_mcp.series_statistics import series_statistics_table
 from executor.completion import ResultPublisher
@@ -133,13 +133,11 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-async def publisher() -> AsyncIterator[ResultPublisher]:
+def publisher() -> ResultPublisher:
     """The completion gate's publisher as the deployed app has it,
     `McpExecutor.publish_result`, which finds each derived frame the runner
     computed stored with its recipe, and publishes nothing."""
-    assembler = FakeApis().assembler()
-    yield McpExecutor(settings=Settings(), publish_frame=assembler.publish_frame).publish_result
-    await assembler.aclose()
+    return McpExecutor(settings=Settings()).publish_result
 
 
 @pytest.fixture(autouse=True)
@@ -1822,7 +1820,6 @@ async def _studio_session(
     answers data-mcp's mints."""
     client_holder.set_client(data_mcp_client(mint_handler))
     apis = FakeApis(runner)
-    assembler = apis.assembler()
     replays: list[Sequence[Mapping[str, Any]]] = []
     replay_calls: list[str] = []
     pending: list[bool] = []
@@ -1851,6 +1848,7 @@ async def _studio_session(
             deadline: CallDeadline,
             surface: str,
             populations: Sequence[Mapping[str, Any]],
+            minted: Sequence[RootMint | None],
         ) -> Replayed | Pending | ReplayRefused:
             replays.append(populations)
             if pending:
@@ -1862,10 +1860,9 @@ async def _studio_session(
                     call_tool=analysis,
                     store=get_frame_store(),
                     apis=client,
-                    publish=assembler.publish_frame,
-                    row_budget=RowBudget(max_rows=100_000),
                     surface=surface,
                     populations=populations,
+                    minted=minted,
                 )
 
         platform = _Platform(surface)
@@ -1901,7 +1898,6 @@ async def _studio_session(
             pending=pending,
             closed_end=closed_end,
         )
-        await assembler.aclose()
 
 
 async def _no_search(**_kwargs: Any) -> dict[str, Any]:

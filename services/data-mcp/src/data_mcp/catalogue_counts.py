@@ -5,8 +5,8 @@ indicators, datasets, publishers, countries, and the donors, recipients and
 years of aid data. It answers 503 while no catalogue is published. This
 module is data-mcp's one reader of that route. The `sources` tool opens its
 catalogue digest with `counts_sentence`, and the harness reads the same
-sentence through the `catalogue_counts` tool, which the combined server
-outside clients reach leaves out (`harness.combined_mcp.HARNESS_ONLY_TOOLS`).
+sentence through the `catalogue_counts` tool, which `/mcp`, the server outside
+clients reach, does not list (`harness.combined_mcp.PUBLIC_TOOLS`).
 
 A failed read gives no count. `COUNTS_UNAVAILABLE` says so in place of the
 sentence, so every figure quoted comes from a live catalogue.

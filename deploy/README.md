@@ -24,9 +24,13 @@ ${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/dfo-ai:<tag>
 ```
 
 `<tag>` is the git SHA the image was built from. Dev builds one image per
-commit to `dev` that touched packages/, services/, deploy/Dockerfile.ai, or
-either deploy workflow. Production builds one per push to `main`, into
-prod's own registry.
+commit to `dev` that touched packages/, services/, deploy/Dockerfile.ai,
+deploy/recipe-reader-version, .github/scripts/recipe_gate.sh, or either
+deploy workflow, and one per manual dispatch. Production builds one per push
+to `main`, into prod's own registry. Cloud Run records the image a revision
+runs by digest, and each image carries the label
+`org.developmentfinance.ai.recipe-reader-version` (see "Live references apis
+cannot refresh").
 
 ## GitHub vars and secrets
 
@@ -36,15 +40,16 @@ and secret _names_ in each environment with per-environment values. The
 workflow YAML doesn't change between environments. Only the environment it
 targets does.
 
-| Name                  | Kind   | Example value                                                                               | Who provides it                                                   |
-| --------------------- | ------ | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `WIF_PROVIDER`        | secret | `projects/123456789/locations/global/workloadIdentityPools/github/providers/github-actions` | the infra repository's handoff (WIF pool/provider)                |
-| `WIF_SA`              | secret | `dfo-ai-deployer@dev-fin-observatory.iam.gserviceaccount.com`                               | the infra repository's handoff (deployer service account)         |
-| `REGION`              | var    | `northamerica-northeast1` (dev), `europe-west1` (production)                                | the infra repository's handoff                                    |
-| `PROJECT_ID`          | var    | `dev-fin-observatory` (dev); the prod project ID in production                              | the infra repository's handoff                                    |
-| `AR_REPO`             | var    | `datacommons`                                                                               | the infra repository's handoff (Artifact Registry repo)           |
-| `SERVICE_AI`          | var    | `dfo-dev-ai`                                                                                | the infra repository's handoff, once the Cloud Run service exists |
-| `JOB_LANGFUSE_EXPORT` | var    | `dfo-prod-langfuse-export` (production only)                                                | the infra repository's handoff, once the job exists               |
+| Name                          | Kind   | Example value                                                                                   | Who provides it                                                   |
+| ----------------------------- | ------ | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `WIF_PROVIDER`                | secret | `projects/123456789/locations/global/workloadIdentityPools/github/providers/github-actions`     | the infra repository's handoff (WIF pool/provider)                |
+| `WIF_SA`                      | secret | `dfo-ai-deployer@dev-fin-observatory.iam.gserviceaccount.com`                                   | the infra repository's handoff (deployer service account)         |
+| `REGION`                      | var    | `northamerica-northeast1` (dev), `europe-west1` (production)                                    | the infra repository's handoff                                    |
+| `PROJECT_ID`                  | var    | `dev-fin-observatory` (dev); the prod project ID in production                                  | the infra repository's handoff                                    |
+| `AR_REPO`                     | var    | `datacommons`                                                                                   | the infra repository's handoff (Artifact Registry repo)           |
+| `SERVICE_AI`                  | var    | `dfo-dev-ai`                                                                                    | the infra repository's handoff, once the Cloud Run service exists |
+| `JOB_LANGFUSE_EXPORT`         | var    | `dfo-prod-langfuse-export` (production only)                                                    | the infra repository's handoff, once the job exists               |
+| `JOB_DATASETS_REFERENCE_GATE` | var    | `dfo-dev-datasets-reference-gate`, dfo-apis' reference gate job, which the recipe gate executes | the infra repository's handoff                                    |
 
 The Cloud Run service itself also needs `STUDIO_API_TOKEN` mounted as a
 secret (infra, in the service definition next to `GOOGLE_API_KEY`). It
@@ -79,7 +84,7 @@ A refresh answers within 53 seconds, the deadline `LIVE_REFRESH_DEADLINE_S`
 fails for a deadline above 52 or below 30, and the Cloud Run request timeout,
 set in infra, must be above the deadline plus 8. The other
 refresh settings (`LIVE_REFRESH_REQUESTS_PER_S`, `LIVE_REFRESH_BURST`,
-`LIVE_REFRESH_MAX_IN_FLIGHT`, `LIVE_REFRESH_ROWS_IN_FLIGHT_MAX`) have defaults
+`LIVE_REFRESH_MAX_IN_FLIGHT`) have defaults
 sized for one instance and are described in `services/harness/README.md`.
 
 `MCP_API_TOKEN` needs no secret on this one-Cloud-Run-service deployment.
@@ -92,19 +97,61 @@ its own Cloud Run service (see "Splitting a service out later" below).
 loopback, and startup refuses that combination without a shared
 `MCP_API_TOKEN` the split-out service also has.
 
-The workspace's `dfo-spec-kit` git dependencies come from the public
-`DevelopmentFinanceObservatory/spec-kit` repo, so `ci.yml`, `build-deploy.yml`,
-and `deploy/Dockerfile.ai` need no token to install them.
+The workspace's git dependencies are the `dfo-spec-kit` packages from the public
+`DevelopmentFinanceObservatory/spec-kit` repo and `dfo-analysis-engine`
+(`packages/dfo-analysis-engine`) from the public
+`DevelopmentFinanceObservatory/apis` repo, so `ci.yml`, `build-deploy.yml`, and
+`deploy/Dockerfile.ai` need no token to install them. `apis` must stay public
+for those builds to stay tokenless.
 
 The service name value above is a placeholder for illustration. infra
 names the actual service, and whatever they pick goes in this var verbatim.
 
 infra sets every variable and secret in the Environment: `SERVICE_AI`,
-`JOB_LANGFUSE_EXPORT` (production), `WIF_PROVIDER`, `WIF_SA`, `REGION`, `PROJECT_ID`, and `AR_REPO`. Run
+`JOB_LANGFUSE_EXPORT` (production), `JOB_DATASETS_REFERENCE_GATE`, `WIF_PROVIDER`, `WIF_SA`, `REGION`, `PROJECT_ID`, and `AR_REPO`. Run
 `just ENV=dfo-dev handoff ai` from the infra repo for the `dev`
 Environment, and `just ENV=dfo-prod handoff ai` for `production`. The
 script also sets the deployment branch policy. The values stay reproducible
 and the Environment has one writer.
+
+## Recipe schema version
+
+A stored recipe replays only at `schema_version` 2. Live refresh of a card on an older recipe answers 503 `recipe_not_migrated`, or 422 `recipe_frozen` when dfo-apis' `normalise-recipes --accept` marked the row `frozen`, and that card keeps its frame. Every image built before this release replays version 1 alone, and no image replays both, so the cutover is one short window in each environment:
+
+1. dfo-apis deploys the release that writes version 2.
+1. dfo-apis' `normalise-recipes` sweep rewrites every stored recipe to version 2, and its reference gate job passes.
+1. This release deploys straight after, and its recipe gate passes on that job ("Live references apis cannot refresh").
+
+Between steps 2 and 3 the ai image still serving replays version 1 alone. It refuses the refresh of every migrated recipe as 422 `recipe_invalid`, and each card keeps its last chart until this release serves. Once the sweep has run, a rollback of ai to an image from before this release does the same: each migrated card stays stale, its refresh refused as 422 `recipe_invalid`, until ai rolls forward, and the roll forward runs the recipe gate again. Whether a gate stops the rollback depends on how it is made:
+
+- A traffic move to an older revision runs no `build-deploy.yml`, so no gate runs.
+- A deploy from a commit without `.github/scripts/recipe_gate.sh` runs no gate.
+- A deploy of a level 1 image from a commit that has the script is refused while any serving revision reads level 2, unless it names `recipe_gate_override`. After a traffic move back to level 1 revisions, it passes.
+
+dfo-apis' `deploy/README.md` holds its side of the order.
+
+## Live references apis cannot refresh
+
+A saved card or a live share refreshes from the recipe apis holds for the derived (`ops_`) frame it draws on. This image cannot store a recipe apis lacks. An image built from commit `a6fe350f` can: it is the last that ships `services/harness/src/harness/recipe_backfill.py` with `--publish-unserved`, which no `dev` or `main` image has. Run `python -m harness.recipe_backfill --publish-unserved` in it, and read that commit's `deploy/README.md` for the job's settings, refusals and report. A card whose frame apis serves without a recipe answers 422 `recipe_missing` on every refresh once this image serves, so the gate below runs against each environment's apis and materialisation bucket.
+
+dfo-apis' `list-frame-references` maintenance task reads every frame pair a card's head revision or a live share's latest slot draws on, and writes one JSON line per reference with its `disposition`, then a totals line. It exits 0 once every reference is `served` or its pair is accepted, by an `--accept SPEC_ID@CONTENT_VERSION=DISPOSITION`, in the disposition it takes.
+
+| `disposition`       | Meaning                                                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `served`            | apis serves the artifact and holds a recipe a replay accepts                                                                                    |
+| `recipe_missing`    | apis serves the artifact and holds no recipe for the pair                                                                                       |
+| `recipe_unmigrated` | apis holds a recipe its `normalise-recipes` migration has not made replayable                                                                   |
+| `recipe_frozen`     | apis will not replay the recipe: a root is marked `rendering_shared`, or the row's owner accepted it as `frozen`; the card keeps its last frame |
+| `artifact_missing`  | apis serves no artifact for the pair                                                                                                            |
+| `artifact_expired`  | the pair's stored frame aged out of apis' working tier; a refresh of the card restores it from its recipe                                       |
+
+`build-deploy.yml` enforces the gate. An image's recipe reader level is the one recipe schema version it replays. `deploy/recipe-reader-version` holds 2: this image replays version 2 alone. An image built from a commit without the file replays version 1 alone, which is level 1, as every image built before this release is. The build stamps the level on the image as the label `org.developmentfinance.ai.recipe-reader-version`, and an image without the label reads level 1. The step "Recipe gate" (`.github/scripts/recipe_gate.sh`) runs before the service moves. It reads the serving images from the service's traffic split: each revision `status.traffic` gives more than 0 percent, with that revision's own image and label, so a revision that holds a tag and no traffic does not count, and neither does the latest revision unless it takes traffic. When every serving image states level 2, the step passes without running anything. When the image being deployed states level 1, the step passes while no serving image states level 2, and refuses with an `::error::` naming `recipe_gate_override` when one does, since that image would refuse every migrated recipe, or when it cannot read every serving image's level. When the service describes no `status.traffic`, the step refuses with an `::error::`. Otherwise, including a split across revisions of two levels and any serving revision, image or label it cannot read, it executes `JOB_DATASETS_REFERENCE_GATE`, dfo-apis' reference gate job, with `gcloud run jobs execute --wait` and no override, and passes only when the execution succeeds, which it does only when the job's `datasets-maintenance reference-gate` exits 0. That task runs `list-frame-references` with the exceptions the job's own definition holds, and also fails on any recipe row no sweep has settled, so it refuses while an image built before commit `0230fc9c` has written a version 1 recipe since the last sweep. Every other outcome refuses the deploy with an `::error::` naming its cause: a missing `JOB_DATASETS_REFERENCE_GATE`, a permission the deploy identity lacks, or a task that exits 1 or 2.
+
+This image retires the version 1 writer in dfo-apis' runbook (`deploy/README.md`, "Recipe migration to schema version 2"). Images built before commit `0230fc9c` write version 1 recipes. This image writes none and replays none, so it deploys in the same window as the sweep ("Recipe schema version"). A card whose recipe an older image wrote after the sweep answers retryable `recipe_not_migrated` until dfo-apis' sweep runs again.
+
+The gate's exceptions are dfo-apis' to set: `SPEC_ID@CONTENT_VERSION=DISPOSITION` entries, one per frame pair the owner has settled, in the reference gate job's `REFERENCE_GATE_ACCEPTS`, which dfo-infra's apis stack sets per environment from `datasets_reference_gate_accepts`. A bare disposition is no exception, and the task exits 2 on one.
+
+To deploy without the gate, run the listing by hand, then dispatch `deploy-dev.yml` or `deploy-prod.yml` with `recipe_gate_override` set to the environment's name (`dev` or `production`). The step then runs nothing and writes a `::warning::` to the run. A push cannot carry the input, so every deploy that skips the gate is a dispatch.
 
 ## GCP prerequisites (infra)
 
@@ -120,6 +167,9 @@ Before the first real deploy, infra needs to set up, per environment:
   - in production, `roles/run.developer` on the Langfuse export job, to
     point it at each new image, and `roles/iam.serviceAccountUser` on the
     job's service account
+  - `roles/run.invoker` and `roles/run.viewer` on dfo-apis' reference gate
+    job, so the recipe gate can execute it, with no override, and wait for
+    the execution. Without them the gate refuses on a denied permission.
 - ONE Cloud Run service for the `ai` image (the harness process that
   mounts data-mcp, analysis-mcp, and presentation-mcp in-process, per
   docs/architecture.md),
@@ -204,66 +254,6 @@ The triggers for actually doing this: external MCP traffic (through the
 website proxy) interfering with chat-session latency on the shared
 instance, or the search/analysis and harness workloads needing to scale
 independently of each other.
-
-## Recipe backfill
-
-`python -m harness.recipe_backfill` stores in apis the recipe of every derived frame in the materialisation bucket. A derived frame published without its recipe can only be replayed from the traces in that bucket, so run this job to completion before the bucket's 30-day age rule is restored.
-
-The module ships in the image (`services/harness/src/harness/recipe_backfill.py`) and starts no service, no model, and no MCP server. It reads three settings from the environment or `.env`, under the names the services use, and exits 2 naming any that is unset:
-
-| Setting                          | Use                                              |
-| -------------------------------- | ------------------------------------------------ |
-| `DFO_APIS_URL`                   | apis' origin                                     |
-| `DATASETS_FIRST_PARTY_PRINCIPAL` | the publish principal, sent on the recipe routes |
-| `FRAME_STORE_BUCKET`             | the materialisation bucket                       |
-
-The identity it runs as needs to list and read objects in the bucket. `--write` also creates `mints/v5/` objects, so it needs object create.
-
-From a workstation, set `DFO_APIS_URL=http://localhost:8083` and run `just apis-proxy` beside it, since the job sends a Cloud Run ID token only on Cloud Run, in a service (`K_SERVICE` set) or a job (`CLOUD_RUN_JOB` set).
-
-```
-uv run --package harness python -m harness.recipe_backfill               # dry run, the default
-uv run --package harness python -m harness.recipe_backfill --write
-uv run --package harness python -m harness.recipe_backfill --write --since 2026-09-14 --until 2026-09-21
-uv run --package harness python -m harness.recipe_backfill --limit 50
-```
-
-A dry run builds every recipe and compares it with what apis holds. It sends no `PUT` and writes nothing to the bucket. `--write` puts each recipe to `PUT /api/datasets/frames/{spec_id}/{content_version}/recipe` and writes each recovered mint record to the bucket. `--since` and `--until` bound the frames by the time their object was written, and `--limit` takes the oldest N in range, so the job can run in parts. A run can be repeated: apis keeps a pair's first recipe, and a second `--write` run reports `already_stored` for each.
-
-The job walks the frames oldest first and works on four at a time. For each derived frame it downloads the frame's object once (at most 64 MiB), checks its digest, and reads the trace from the Parquet footer. It decodes no rows, writes no frame object, and deletes nothing.
-
-The report lists every derived frame with one reason:
-
-| Reason               | Meaning                                                                             | Detail                                                     |
-| -------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `stored`             | this run stored the recipe                                                          |                                                            |
-| `already_stored`     | apis holds the recipe, with the same two hashes when it could be rebuilt            | `not rebuilt: <reason> ...` when it could not              |
-| `would_store`        | dry run only: the recipe was built and apis holds none                              |                                                            |
-| `not_published`      | apis has no version of the frame (404 `snapshot_not_found`), so no card draws on it |                                                            |
-| `missing_ancestor`   | a frame it was computed from is gone from the bucket                                | the missing pair                                           |
-| `root_unrecoverable` | a root dataset frame has no mint record and none could be rebuilt                   | the root pair and the reason, such as `no_version_matches` |
-| `trace_unusable`     | a stored trace on the way yields no op-spec                                         | the pair and why                                           |
-| `anchor_unresolved`  | a rolling frame's latest period cannot be stated from what the bucket holds         | the pair and the reason, such as `no_anchor_record`        |
-| `conflict`           | apis refused the recipe (409 `publish_conflict`)                                    | the `constraint_id`                                        |
-| `apis_failure`       | an apis service call failed after the client's retries                              | `status=` and `code=`                                      |
-| `unexpected_error`   | reading the frame raised; the traceback is logged                                   | the exception type                                         |
-
-Exit status is 0 when every frame ended on a settled reason, and 1 when any ended `apis_failure` or `unexpected_error`, which a rerun may clear.
-
-The report closes with the numbers to read before the age rule returns:
-
-```
-Derived frames with a recipe stored in apis: 3 (stored 3, already stored 0)
-Derived frames without a stored recipe: 3
-  missing_ancestor   1
-  root_unrecoverable 1
-  conflict           1
-  (2 of these had no recipe to send, so apis was not asked whether they are published)
-Not published in apis, so no card draws on them: 1
-Oldest frame object: 23.0 days (written 2026-09-14T00:01:00Z)
-```
-
-The first number is the frames whose cards can be refreshed after the bucket's objects are deleted. Every frame under the second is listed above with its reason, and a card drawn from one of them cannot be refreshed. A `conflict` whose detail is `recipe_requires_matching_normal_form_hash` or `recipe_requires_matching_replay_key` means apis holds another recipe for the pair. The last line is the age of the oldest object the walk saw: a restored 30-day rule deletes every object older than 30 days on its next pass.
 
 ## Conversation import
 
@@ -463,7 +453,7 @@ Each later verb is an execution of the same job with its own arguments, for exam
 
 ### Rollback
 
-The only supported rollback target is the release before this one. It reads conversations from the harness tables only, and reads neither ADK's tables nor `adk_ledger_imports`, so it serves with the archive in place. Its startup logs `0005_rename_adk_tables.sql` as applied by a later release and carries on. Moving traffic back to it needs no step here.
+The only supported rollback target is the release before this one. It reads conversations from the harness tables only, and reads neither ADK's tables nor `adk_ledger_imports`, so it serves with the archive in place. Its startup logs `0005_rename_adk_tables.sql` as applied by a later release and carries on. Moving traffic back to it needs no step here. Once dfo-apis' recipe sweep has run, that release replays no migrated recipe: no gate stops the rollback, and each migrated card stays stale, its refresh refused as 422 `recipe_invalid`, until ai rolls forward ("Recipe schema version" above names the order).
 
 An image refuses to start with `MigrationChecksumError` when an applied file's bytes changed, which no release does, or when the database recorded a migration file the image lacks whose name sorts at or below the image's own newest file. This image also refuses with `DFA05` beside ADK's live tables (above). The image that added the conversation tables holds 0001 and 0002, the release before this one 0001 to 0004, and this image 0001 to 0005, and the checks that run before `0003_turns.sql` and `0005_rename_adk_tables.sql` (`harness.db.cutover_gates`) add no file. So every rollback starts:
 

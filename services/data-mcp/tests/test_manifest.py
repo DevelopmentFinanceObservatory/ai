@@ -17,6 +17,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+from typing import Any
 
 import pytest
 from common.refusal import render_validation_errors_without_input
@@ -315,6 +316,84 @@ def test_a_manifest_without_held_back_or_incomplete_after_dumps_neither() -> Non
 
     assert manifest.coverage.held_back == []
     assert manifest.incomplete_after == []
+    assert manifest.model_dump(mode="json").keys() == _DEFINITION_MANIFEST.keys()
+
+
+# `move_facts` as dfo-apis states it on a mint manifest
+# (`datasets_api.manifest_models.MoveFactsModel`).
+# Move facts as a mint manifest states them: every field of dfo-apis'
+# `datasets_api.manifest_models.MoveFactsModel`, which forbids any other, with `checked`
+# left out as apis leaves it out when true.
+MOVE_FACTS = {
+    "version": 2,
+    "rows": 120,
+    "periods": {"count": 3, "first": "2022", "last": "2024", "complete_through": "2023"},
+    "units": 1,
+    "stat_vars": 1,
+    "facets_uniform": True,
+    "additive_across_entities": True,
+    "dimensionless": False,
+    "ordinal": False,
+    "composed_unit": False,
+    "summed_read": None,
+    "sum_all": None,
+    "roles": [{"column": "financingProvider", "count": 40, "sum_over": None}],
+    "calls": [
+        {
+            "verb": "rank",
+            "arguments": {
+                "rank_by": ["financingProvider"],
+                "aggregation": "sum",
+                "window_start": "2023",
+                "window_end": "2023",
+            },
+            "code": None,
+        },
+        {
+            "verb": "growth",
+            "arguments": {
+                "window_start": "2022",
+                "window_end": "2023",
+                "entity_by": ["financingProvider"],
+                "change": "relative",
+            },
+            "code": None,
+        },
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("move_facts", "complete_through", "additive", "warnings"),
+    [
+        (MOVE_FACTS, "2023", True, 0),
+        ({"periods": 3}, None, None, 1),
+        ({"additive_across_entities": True}, None, True, 0),
+        ({**MOVE_FACTS, "periods": {"complete_through": 2023}}, None, True, 1),
+        ({**MOVE_FACTS, "additive_across_entities": "maybe"}, "2023", None, 1),
+    ],
+    ids=[
+        "stated",
+        "periods-malformed",
+        "periods-absent",
+        "complete-through-malformed",
+        "additive-malformed",
+    ],
+)
+def test_move_facts_read_their_complete_period_and_stay_out_of_the_dump(
+    move_facts: dict[str, Any],
+    complete_through: str | None,
+    additive: bool | None,
+    warnings: int,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="common.move_facts"):
+        manifest = strip_manifest({**_DEFINITION_MANIFEST, "move_facts": move_facts})
+
+    read = manifest.move_facts
+    assert (None if read is None else read.periods.complete_through) == complete_through
+    assert (None if read is None else read.additive_across_entities) == additive
+    assert len(caplog.records) == warnings
     assert manifest.model_dump(mode="json").keys() == _DEFINITION_MANIFEST.keys()
 
 
