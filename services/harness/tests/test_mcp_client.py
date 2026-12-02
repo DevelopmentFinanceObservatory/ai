@@ -67,9 +67,15 @@ from harness.provenance import (
 )
 from harness.rolling_cards import AdmittedWrite, RollingCards
 from harness.settings import Settings
-from harness.studio_state import DatabaseUnavailable
+from harness.studio_state import ConversationState, DatabaseUnavailable, land_component
 from harness.tool_contracts import HarnessCode, ResolverError, graph_envelope
-from harness.wire import FactSummary, component_created, component_fault
+from harness.wire import (
+    STREAM_PERIOD_KEY,
+    FactSummary,
+    component_created,
+    component_fault,
+    component_revised,
+)
 from mcp import MCPError
 from mcp.types import INVALID_PARAMS, REQUEST_TIMEOUT, ErrorData
 from presentation_mcp import server as presentation_server
@@ -2576,22 +2582,49 @@ async def test_the_platform_defaults_reach_the_wire_fact_summary() -> None:
     FactSummary.model_validate(with_defaults["fact_summary"])
 
 
-@pytest.mark.parametrize("period_mode", ["rolling", "fixed", None])
-async def test_the_platform_period_mode_reaches_the_created_frames_fact_summary(
-    period_mode: str | None,
+_PERIOD = {"period_mode": "rolling", "latest_periods": 5, "period_grain": "year"}
+_PERIOD_KEYS = ("period_mode", "latest_periods", "period_grain")
+
+
+@pytest.mark.parametrize(
+    ("reply_period", "frame_period"),
+    [
+        (_PERIOD, _PERIOD),
+        (
+            {"period_mode": "fixed", "latest_periods": None, "period_grain": None},
+            {"period_mode": "fixed"},
+        ),
+        ({}, {}),
+    ],
+    ids=["latest-five-years", "fixed", "absent"],
+)
+async def test_the_period_members_reach_the_card_frames_alone(
+    reply_period: dict[str, object], frame_period: dict[str, object]
 ) -> None:
+    """The platform's period members ride the `component.created` and
+    `component.revised` frames' `fact_summary`, and neither the stored entry
+    nor the planner's canvas digest holds them."""
     store, envelope, facts = _assembled_summary(drawn=1, resolved=1, series_cut=0)
     executor = McpExecutor(settings=Settings(), provenance=store)
-    reply = {"component_id": "cmp_1", "revision": 1, "fact_summary": facts}
-    if period_mode is not None:
-        reply["period_mode"] = period_mode
+    reply = {"component_id": "cmp_1", "revision": 1, "fact_summary": facts, **reply_period}
 
     component = await _assembled_component(executor, reply=reply, envelope=envelope)
-
     assert component is not None
-    frame = component_created(component, step_id="s1").model_dump(mode="json", exclude_none=True)
-    assert frame["fact_summary"].get("period_mode") == period_mode
-    assert ("period_mode" in frame["fact_summary"]) is (period_mode is not None)
+    created = component_created(component, step_id="s1").model_dump(mode="json", exclude_none=True)
+    revised = component_revised({**component, "revision": 2}, "cmp_1", {"title": "t"}).model_dump(
+        mode="json", exclude_none=True
+    )
+    state = ConversationState(conversation_id="conv_1")
+    land_component(state, component)
+
+    def period(summary: dict[str, object]) -> dict[str, object]:
+        return {key: summary[key] for key in _PERIOD_KEYS if key in summary}
+
+    assert period(created["fact_summary"]) == period(revised["fact_summary"]) == frame_period
+    held = json.dumps(
+        [state.components, state.canvas_summary_state(), state.conversation_digest_state()]
+    )
+    assert not any(f'"{key}"' in held for key in (*_PERIOD_KEYS, STREAM_PERIOD_KEY))
 
 
 @pytest.mark.parametrize(

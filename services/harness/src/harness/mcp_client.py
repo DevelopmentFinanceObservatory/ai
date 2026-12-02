@@ -140,6 +140,7 @@ from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT, ErrorData
 from presentation_mcp.platform_contract import (
     RESOLVED_PAYLOAD_META_KEY,
+    period_members,
 )
 
 from harness.conversation import (
@@ -183,8 +184,8 @@ from harness.tool_contracts import (
     harness_refusal,
     resolver_digest,
 )
+from harness.wire import STREAM_PERIOD_KEY, log_unreadable_card, stored_card_fault
 from harness.wire import RetryMode as WireRetryMode
-from harness.wire import log_unreadable_card, stored_card_fault
 
 logger = logging.getLogger(__name__)
 
@@ -1272,7 +1273,9 @@ class McpExecutor:
         that frame's manifest (`_derived_frame_warnings`), then those the
         step that produced the frame raised (`ProvenanceStore.warnings`),
         after the retrievals' own and each code once, so a failed manifest
-        read still states what the step raised.
+        read still states what the step raised. The period members the reply
+        states (`period_members`) ride under `STREAM_PERIOD_KEY`, which only
+        the stream frames read.
 
         A frame resting on several retrievals (a join, a compare) has a
         lineage of several manifests (`harness.provenance.ProvenanceStore`),
@@ -1340,7 +1343,6 @@ class McpExecutor:
                 component_id=component_id,
                 revision=revision,
                 manifest=manifest,
-                period_mode=reply.get("period_mode"),
                 indicator_count=(
                     frame_stat_var_count
                     if frame_stat_var_count is not None
@@ -1357,6 +1359,8 @@ class McpExecutor:
                 frame_warnings=frame_warnings,
             ),
         }
+        if period := period_members(reply):
+            component[STREAM_PERIOD_KEY] = period
         return _Assembled(
             component=component,
             frame=(frame_ref.get("spec_id"), frame_ref.get("content_version")),
@@ -1588,11 +1592,9 @@ def _wire_fact_summary(
     revision: int,
     manifest: dict[str, Any] | None,
     indicator_count: int,
-    period_mode: object = None,
 ) -> dict[str, Any]:
     """The wire fact summary. `indicator_count` is the frame's StatVar count,
-    which the label states. `period_mode` is the write reply's own, forwarded
-    when it names `fixed` or `rolling` and left out otherwise. Each series carries
+    which the label states. Each series carries
     the periods of its first and last values, read from the drawn points:
     a series with gaps starts or ends inside the window. `series_truncated`
     states how many of the card's series the platform's list holds when it
@@ -1645,8 +1647,6 @@ def _wire_fact_summary(
         summary["defaults"] = [
             {"pointer": str(entry["pointer"]), "detail": str(entry["detail"])} for entry in defaults
         ]
-    if period_mode in ("fixed", "rolling"):
-        summary["period_mode"] = period_mode
     return summary
 
 

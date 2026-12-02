@@ -40,6 +40,28 @@ VIEW_SHELL_META_KEY = "org.one.dfo/view_shell"
 # `rebuild_lost_frames`.
 FRAME_NOTE_KEY = "frame_note"
 
+type PeriodMode = Literal["fixed", "rolling"]
+type PeriodGrain = Literal["year", "month", "day"]
+
+_PERIOD_MODES: frozenset[str] = frozenset({"fixed", "rolling"})
+_PERIOD_GRAINS: frozenset[str] = frozenset({"year", "month", "day"})
+
+
+def period_members(body: Mapping[str, Any]) -> dict[str, Any]:
+    """The period members a platform write reply states, each kept only when it is one this
+    service knows: `period_mode` when it is `fixed` or `rolling`, `latest_periods` when it is
+    a positive int, and `period_grain` when it is `year`, `month` or `day`. A member the
+    reply leaves out, sets to null or states otherwise is left out."""
+    members: dict[str, Any] = {}
+    if body.get("period_mode") in _PERIOD_MODES:
+        members["period_mode"] = body["period_mode"]
+    latest = body.get("latest_periods")
+    if isinstance(latest, int) and not isinstance(latest, bool) and latest > 0:
+        members["latest_periods"] = latest
+    if body.get("period_grain") in _PERIOD_GRAINS:
+        members["period_grain"] = body["period_grain"]
+    return members
+
 
 class Caller(StrEnum):
     """Who is calling, determined by transport, never by a client claim."""
@@ -120,9 +142,13 @@ class WriteReply:
     # `FRAME_NOTE_KEY`. `None` otherwise.
     frame_note: str | None = None
     # Whether the span of periods the revision draws stays put (`fixed`) or
-    # moves with newer data (`rolling`), as the platform states it. Model
-    # vocabulary. `None` when the platform's reply carried none.
-    period_mode: Literal["fixed", "rolling"] | None = None
+    # moves with newer data (`rolling`), and for a window of the latest N
+    # periods that count and the periods' grain, as the platform states them
+    # (`period_members`). Model vocabulary. Each is `None` when the
+    # platform's reply carried no value this service knows.
+    period_mode: PeriodMode | None = None
+    latest_periods: int | None = None
+    period_grain: PeriodGrain | None = None
 
 
 class Assembler(Protocol):

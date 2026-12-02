@@ -807,12 +807,34 @@ async def test_write_reply_maps_and_drops_composition_and_affordance_fields() ->
 
 
 @pytest.mark.parametrize(
-    ("sent", "period_mode"),
-    [({"period_mode": "rolling"}, "rolling"), ({"period_mode": "fixed"}, "fixed"), ({}, None)],
-    ids=["rolling", "fixed", "absent"],
+    ("sent", "kept"),
+    [
+        (
+            {"period_mode": "rolling", "latest_periods": 5, "period_grain": "year"},
+            {"period_mode": "rolling", "latest_periods": 5, "period_grain": "year"},
+        ),
+        (
+            {"period_mode": "fixed", "latest_periods": None, "period_grain": None},
+            {"period_mode": "fixed", "latest_periods": None, "period_grain": None},
+        ),
+        ({}, {"period_mode": None, "latest_periods": None, "period_grain": None}),
+        (
+            {"period_mode": "sliding", "latest_periods": 0, "period_grain": "quarter"},
+            {"period_mode": None, "latest_periods": None, "period_grain": None},
+        ),
+        (
+            {"period_mode": "rolling", "latest_periods": True, "period_grain": "month"},
+            {"period_mode": "rolling", "latest_periods": None, "period_grain": "month"},
+        ),
+        (
+            {"latest_periods": "5", "period_grain": 1},
+            {"period_mode": None, "latest_periods": None, "period_grain": None},
+        ),
+    ],
+    ids=["rolling", "fixed", "absent", "unknown-values", "bool-count", "wrong-types"],
 )
-async def test_write_reply_carries_the_platforms_period_mode(
-    sent: dict[str, str], period_mode: str | None
+async def test_write_reply_keeps_only_the_period_members_it_knows(
+    sent: dict[str, object], kept: dict[str, object]
 ) -> None:
     _requests, handler = _counting_handler(httpx2.Response(201, json=WRITE_BODY | sent))
 
@@ -820,7 +842,7 @@ async def test_write_reply_carries_the_platforms_period_mode(
         reply = await assembler.create_component(intent=INTENT, caller=Caller.EXTERNAL)
 
     assert isinstance(reply, WriteReply)
-    assert reply.period_mode == period_mode
+    assert {key: getattr(reply, key) for key in kept} == kept
 
 
 async def test_write_reply_keeps_the_resolved_payload_verbatim() -> None:
