@@ -6,8 +6,7 @@ package imports (`record.py` runs it so). Reads the accumulated requests
 the answers: each request runs through `datasets_api.analysis.run_analysis` or
 `run_anchor` over a root source holding the recorded frames, in round order and
 over one set of stores, so a derived root finds the recipe of the call that
-returned it, and a recipe check through `check_recipe`, which reads nothing. A
-refusal or a pending root is the analysis door's own body.
+returned it. A refusal or a pending root is the analysis door's own body.
 
 A root's frame is recorded under its pair and the columns it is read with, and a
 root read with columns, a groupby or the party-totals cut is the read
@@ -61,11 +60,8 @@ from datasets_api.analysis import (
     AnalysisStoreDiverges,
     AnchorRequest,
     DatasetRoot,
-    RecipeCheck,
-    RecipeOutdated,
     ResolvedRoot,
     SpecRoot,
-    check_recipe,
     derived_facts_stamp,
     overlapping_reporters,
     run_analysis,
@@ -87,7 +83,6 @@ from datasets_api.doors.analysis import (
     AnalysisReady,
     AnchorAnswer,
     LeftOutSeriesBody,
-    RecipeChecked,
     _pending,
     _refused,
 )
@@ -110,7 +105,6 @@ from tests.graph_release.support import build_session_release
 _DERIVED = re.compile(r"/api/datasets/derived/(ops_\w+)/(\w+)(/file)?")
 _RECIPE = re.compile(r"/api/datasets/frames/(ops_\w+)/(ocv_\w+)/recipe")
 _REPLAY = re.compile(r"/api/datasets/recipes/replays/(rpk_\w+)")
-_RECIPE_CHECK = "/api/datasets/analysis/recipe-check"
 _SITE = PublicSiteSettings(public_site_url="https://dfo.test")
 
 
@@ -274,21 +268,10 @@ def _problem(exc: Exception) -> dict[str, Any]:
     return {"status": spec.status, "body": problem, "retry_after": None}
 
 
-def _checked(body: dict[str, Any]) -> dict[str, Any]:
-    """The recipe check's answer (`analysis.check_recipe`), which reads no store."""
-    try:
-        check_recipe(RecipeCheck.model_validate(body))
-    except RecipeOutdated as outdated:
-        return _door_answer(_refused(outdated))
-    return {"status": 200, "body": RecipeChecked().model_dump(mode="json"), "retry_after": None}
-
-
 def _answer(entry: dict[str, Any], *, source: FakeRootSource, stores: Stores) -> dict[str, Any]:
     if entry.get("method") == "GET":
         return _read(entry, stores=stores)
     body = entry["body"]
-    if entry["path"] == _RECIPE_CHECK:
-        return _checked(body)
     try:
         if entry["path"].endswith("/anchor"):
             anchor, roots = run_anchor(AnchorRequest.model_validate(body), source=source)

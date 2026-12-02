@@ -26,11 +26,7 @@ from data_mcp.definition_store import (
 from data_mcp.definition_store import set_store as set_definition_store
 from data_mcp.frame_materialisation import KIND_COLUMNS, frame_ref_for
 from data_mcp.get_data_tool import RootMint
-from dfo_analysis_engine.execution_identity import (
-    VERB_OUTPUT_VERSIONS,
-    ExecutionIdentity,
-    current_execution_identity,
-)
+from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from harness import server as server_module
@@ -42,7 +38,7 @@ from harness.live_refresh import (
     build_live_refresh,
     create_live_refresh_router,
 )
-from harness.recipe_replay import Pending, Refused, Replayed, verb_output_metadata
+from harness.recipe_replay import Pending, Refused, Replayed
 from harness.server import create_app
 from harness.settings import (
     LIVE_REFRESH_CALLER_TIMEOUT_S,
@@ -597,67 +593,6 @@ async def test_a_frame_already_replayed_from_these_root_versions_is_rendered_wit
     assert apis.rendered_on() == [REPLAYED]
     assert replayer.entered == 0
     assert flow_definition.reads == []
-
-
-@pytest.mark.parametrize("versions_served", [True, False], ids=["versions", "no-versions"])
-async def test_a_growth_recipe_is_looked_up_under_the_identity_its_tree_states(
-    apis: RecordedApis, versions_served: bool
-) -> None:
-    """The runner states a frame computed by a growth, or over one, under its engine
-    version with growth's output version as build metadata (`0.9.1+growth-1`), and keys
-    the frame's replay by it. The capabilities document names the bare version and each
-    verb's output version, so a growth recipe is looked up under the bare version with
-    that metadata added. An apis whose document names no verb output versions runs a
-    runner that adds none, so the growth recipe is looked up under the bare version."""
-    apis.recipes[STORED]["tree"] = {
-        "op_spec": {"verb": "growth", "parameters": {}},
-        "inputs": {"frame_ref": {"root": 0}},
-    }
-    apis.versions[SPEC] = listed((SECOND, None), (FIRST, None))
-    if not versions_served:
-        apis.verb_output_versions = None
-    metadata = (
-        current_execution_identity(verbs=["growth"]).engine_version.removeprefix(
-            current_execution_identity().engine_version
-        )
-        if versions_served
-        else ""
-    )
-    growth_identity = ExecutionIdentity(
-        **{
-            **RUNNER_EXECUTION_IDENTITY,
-            "engine_version": RUNNER_EXECUTION_IDENTITY["engine_version"] + metadata,
-        }
-    ).canonical_string()
-    key = replay_key(
-        normal_form_hash=NORMAL_FORM,
-        root_datasets=[{"spec_id": SPEC, "content_version": SECOND}],
-        execution_identities=[growth_identity],
-    )
-    apis.recipes[REPLAYED] = recipe_of(REPLAYED) | {"replay_key": key}
-    replayer = Replayer(apis)
-    async with client_of(service_over(apis, replayer)) as client:
-        response = await refresh(client)
-
-    assert response.json() == {"status": "redrawn", "render": RECORDED_RENDER}
-    assert [request.url.path for request in apis.calls("/recipes/replays/")] == [
-        f"/api/datasets/recipes/replays/{key}"
-    ]
-    assert replayer.entered == 0
-
-
-@pytest.mark.parametrize(
-    "verbs", [(), ("rank",), ("growth",), ("growth", "rank", "growth"), ("share_of", "growth")]
-)
-def test_the_build_metadata_reads_as_the_pinned_engine_writes_it(verbs: tuple[str, ...]) -> None:
-    """`verb_output_metadata` under the pinned engine's own verb output versions gives
-    the build metadata the engine adds to its `engine_version` for the same verbs."""
-    engine = current_execution_identity(verbs=verbs).engine_version
-
-    assert verb_output_metadata(VERB_OUTPUT_VERSIONS, verbs=verbs) == engine.partition("+")[2]
-    assert verb_output_metadata({"share_of": 2}, verbs=verbs) == (
-        "share-of-2" if "share_of" in verbs else ""
-    )
 
 
 async def test_without_an_execution_identity_from_dfo_apis_no_replay_is_looked_up(

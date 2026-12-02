@@ -57,7 +57,6 @@ from .replay_support import (
     FIRST,
     FIRST_VALUES,
     OPTIONS,
-    RECIPE_CHECK_PATH,
     REPORTERS,
     SECOND,
     SECOND_VALUES,
@@ -401,11 +400,10 @@ async def test_a_replay_on_moved_data_gives_the_new_frame_under_the_same_normal_
     assert replayed.recipe["roots"][0]["dataset"] == {"spec_id": SPEC, "content_version": SECOND}
     # The replay names the version it read its root at.
     assert replayed.roots == (FrameRef(spec_id=SPEC, content_version=SECOND),)
-    # 2019 to 2022 is 100 to 130 in the first version and 150 to 180 in the second, a
-    # growth in per cent.
-    assert await scene.growth_of(original) == pytest.approx({"dcid:FRA": 30.0, "dcid:GBR": 15.0})
+    # 2019 to 2022 is 100 to 130 in the first version and 150 to 180 in the second.
+    assert await scene.growth_of(original) == pytest.approx({"dcid:FRA": 0.3, "dcid:GBR": 0.15})
     assert await scene.growth_of(replayed.frame) == pytest.approx(
-        {"dcid:FRA": 20.0, "dcid:GBR": 10.0}
+        {"dcid:FRA": 0.2, "dcid:GBR": 0.1}
     )
     # The root is minted as recorded, and a tree of fixed periods resolves no anchor.
     assert scene.dataset.minted == [MintRecord.model_validate(recipe["roots"][0])]
@@ -582,60 +580,6 @@ async def test_a_verbs_refusal_on_current_data_is_returned_under_its_code(scene:
     assert isinstance(refused, Refused)
     assert (refused.code, refused.stage) == ("growth_gap_year", "verb")
     assert scene.tools.names == ["filter", "growth"]
-
-
-async def test_an_outdated_recipe_is_refused_under_its_code_and_not_retried(
-    scene: Scene,
-) -> None:
-    """dfo-apis refuses a stored recipe whose saved threshold reads a growth recorded
-    as a fraction (`recipe_outdated`, `correct_and_retry`). No wait clears it, so the
-    replay ends refused under that code after one call."""
-    _, recipe = await scene.fixed()
-    scene.dataset.move(SECOND_VALUES)
-    scene.tools.answers["growth"] = SimpleNamespace(
-        is_error=True,
-        structured_content={
-            "code": "recipe_outdated",
-            "retry_mode": "correct_and_retry",
-            "fix": {"verbs": ["growth"]},
-            "message": "saved on an earlier scale",
-        },
-    )
-
-    refused = await scene.replay(recipe)
-
-    assert isinstance(refused, Refused)
-    assert (refused.code, refused.stage) == ("recipe_outdated", "verb")
-    assert scene.tools.names.count("growth") == 1
-
-
-@pytest.mark.parametrize(
-    ("versions_named", "identity_named", "asked"),
-    [
-        pytest.param(True, True, True, id="an-apis-naming-verb-versions"),
-        pytest.param(False, True, False, id="an-apis-before-verb-versions"),
-        pytest.param(False, False, True, id="capabilities-naming-neither"),
-    ],
-)
-async def test_the_recipe_check_is_skipped_only_for_an_apis_before_verb_versions(
-    scene: Scene, versions_named: bool, identity_named: bool, asked: bool
-) -> None:
-    """An apis whose capabilities name an execution identity and no verb output version
-    computes every verb on the scale any stored recipe was saved at and serves no recipe
-    check, so the replay asks none. Capabilities naming neither, as an unreadable document
-    reads, say nothing of the scale, so the check is asked."""
-    _, recipe = await scene.fixed()
-    scene.dataset.move(SECOND_VALUES)
-    if not versions_named:
-        scene.apis.verb_output_versions = None
-    if not identity_named:
-        scene.apis.execution_identity = None
-
-    replayed = await scene.replay(recipe)
-
-    assert isinstance(replayed, Replayed), replayed
-    checks = [request for request in scene.apis.requests if request.url.path == RECIPE_CHECK_PATH]
-    assert len(checks) == asked
 
 
 async def test_a_refusal_that_names_a_wait_is_pending(scene: Scene) -> None:

@@ -2,8 +2,7 @@
 on the live-refresh routes are the ones apis recorded.
 
 `RecordedApis` extends `replay_support.FakeApis` (the versions route) with the component read, the recipe read, the frame refresh, the replay
-lookup, and the render, and with no runner, the recipe check, which then answers that
-every recipe applies. Each answer is a response body of
+lookup, and the render. Each answer is a response body of
 `packages/common/tests/fixtures/dfo_apis_live_refresh_wire_pairs.json`, with
 only the ids a scenario names put in. The recording holds no component read of a
 derived card and no `not_found` refusal, so two answers are derived:
@@ -26,7 +25,7 @@ import httpx2
 from common.live_apis import PRINCIPAL_HEADER, LiveApisClient
 from common.materialisation import FrameRef
 
-from .replay_support import PRINCIPAL, RECIPE_CHECK_PATH, FakeApis, Pair, pair
+from .replay_support import PRINCIPAL, FakeApis, Pair, pair
 
 LIVE_PRINCIPAL = "live-refresh-principal-91bc"
 CARD = "cmp_000000000000000000000002"
@@ -87,11 +86,7 @@ class RecordedApis(FakeApis):
         self.versions_answer: httpx2.Response | None = None
 
     async def __call__(self, request: httpx2.Request) -> httpx2.Response:
-        answer = (
-            recorded("recipe_check.applies")
-            if request.url.path == RECIPE_CHECK_PATH and self.runner is None
-            else await self._recorded_answer(request)
-        )
+        answer = await self._recorded_answer(request)
         if answer is None:
             return await super().__call__(request)
         self.requests.append(request)

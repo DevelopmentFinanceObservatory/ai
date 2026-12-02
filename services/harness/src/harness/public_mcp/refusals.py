@@ -433,10 +433,6 @@ _ANALYSIS_MESSAGES: dict[str, str | Row] = {
     "recipe_not_found": _LOST,
     "spec_not_found": _LOST,
     "recipe_frozen": f"A result {{name}} reads can never be computed again. {_FETCH_AGAIN}",
-    "recipe_outdated": (
-        f"A result {{name}} reads was saved on an earlier scale and is not computed again. "
-        f"{_FETCH_AGAIN}"
-    ),
     "recipe_not_migrated": (
         "A result {name} reads cannot be computed again yet. Repeat the call later."
     ),

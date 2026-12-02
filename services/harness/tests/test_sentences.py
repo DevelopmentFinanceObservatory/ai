@@ -379,10 +379,6 @@ def test_a_recipe_no_retry_settles_reads_neither_as_gone_data_nor_a_moments_wait
     waiting = RetryMode.RETRY_AFTER_DELAY
 
     assert FAILURE_CLASS["recipe_frozen"] is FailureClass.CANNOT_CALCULATE
-    assert FAILURE_CLASS["recipe_outdated"] is FailureClass.CANNOT_CALCULATE
-    assert failure_sentence("recipe_outdated", RetryMode.CORRECT_AND_RETRY) != failure_sentence(
-        "recipe_frozen", RetryMode.CORRECT_AND_RETRY
-    )
     assert failure_sentence("recipe_not_migrated", waiting) != failure_sentence(
         "service_unavailable", waiting
     )

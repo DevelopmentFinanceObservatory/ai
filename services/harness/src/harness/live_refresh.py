@@ -24,26 +24,20 @@ One refresh (`LiveRefresh._refresh`):
    and the stamp a kind root is named under) is the one its mint record holds. A
    replay mints each root with its recorded options, so a root recorded without
    kinds mints none.
-4. Asks apis whether the recipe's saved parameters still apply
-   (`harness.recipe_replay.check_recipe_applies`). A recipe that saves a threshold
-   over a value its verb now writes on another scale, such as `value >= 0.25` over a
-   growth recorded as a fraction, is refused `recipe_outdated` with no lookup and no
-   replay, since a frame stored under its replay key, or computed by a replay, would
-   read that threshold at the current scale.
-5. Computes the replay key of the recipe on the roots' current identities and the
+4. Computes the replay key of the recipe on the roots' current identities and the
    execution identity apis' capabilities document names for its analysis runner
    (`common.recipe.replay_key`, `harness.recipe_replay.runner_execution_identity`)
    and asks apis for the frame stored under it. An apis that names no identity
    gets no lookup, and the card is replayed. A hit is rendered without replaying, so a card
    replays once for each change of a root's pair or stamp: the runner stores the
    replay under the key the next refresh looks up.
-6. Otherwise replays the recipe (`harness.recipe_replay.replay_recipe`), which
+5. Otherwise replays the recipe (`harness.recipe_replay.replay_recipe`), which
    mints the roots and runs the verbs on dfo-apis' analysis runner, which stores
    the frame with its recipe.
    The replay serves the website, where the share is viewed, so its dfo-apis
    calls name the `website` surface with no caller: each run is shared work
    (`common.caller.shared_work_context`), joined by every request for the card.
-7. Has apis render the stored revision on the frame, and answers the render
+6. Has apis render the stored revision on the frame, and answers the render
    as apis gave it.
 
 Time. A refresh starts a deadline of `Settings.live_refresh_deadline_s`. The
@@ -109,7 +103,6 @@ from harness.recipe_replay import (
     Refused,
     Replayed,
     ToolAnswer,
-    check_recipe_applies,
     replay_recipe,
     retried_on_upstream_change,
     runner_execution_identity,
@@ -632,12 +625,8 @@ class LiveRefresh:
         ):
             return _CURRENT
         identities = [check.identity() for check in checks]
-        # A frame stored under the replay key may hold the saved parameters read at the
-        # current scale, so apis says whether they still apply before the lookup.
-        if (stopped := await check_recipe_applies(recipe, apis=self._apis)) is not None:
-            return _answer_of(stopped)
         # With no execution identity from apis the key cannot be known, so the card replays.
-        execution_identity = await runner_execution_identity(self._apis, tree=recipe.get("tree"))
+        execution_identity = await runner_execution_identity(self._apis)
         key = (
             None
             if execution_identity is None

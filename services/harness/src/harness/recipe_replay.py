@@ -4,15 +4,6 @@ A recipe (`common.recipe`) is the tree of op-specs that computed a derived frame
 down to the mint records of its root datasets. `replay_recipe` computes that tree
 again on the data apis holds now:
 
-Before any of these steps, and before a caller looks up a frame stored under the
-recipe's replay key, dfo-apis is asked whether the recipe's saved parameters still
-apply (`check_recipe_applies`, `LiveApisClient.check_recipe`). Each step below reads
-fresh frames recorded at the current scale, so none of them reads the scale the
-recipe was saved at: a filter of `value >= 0.25` saved over a growth recorded as a
-fraction would keep rows of a growth now written in per cent. apis answers such a
-recipe `recipe_outdated`, the answer a derived root of that recipe gets on its
-analysis door, and the replay refuses with that code before any mint.
-
 1. Every root is minted again with its recorded `options` and `scope`
    (`data_mcp.get_data_tool.mint_recorded_root`), which registers the current frame
    of that rendering in the materialisation store. A recipe dfo-apis' recipe
@@ -78,9 +69,8 @@ from __future__ import annotations
 
 import asyncio
 import copy
-import dataclasses
 import logging
-from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
@@ -130,7 +120,6 @@ __all__ = [
     "Refused",
     "Replayed",
     "ToolAnswer",
-    "check_recipe_applies",
     "minted_root_refusal",
     "recipe_refusal",
     "refusal_outcome",
@@ -865,8 +854,8 @@ async def replay_recipe(
         call_tool: Calls an analysis-mcp tool by name: the eight verbs and
             `resolve_anchor`.
         store: The process's materialisation store, `common.materialisation.get_store()`.
-        apis: The apis client. `check_recipe` is called first, and
-            `read_recipe` under the datasets principal.
+        apis: The apis client. `read_recipe` is called under the datasets
+            principal.
         surface: The surface the replay serves, one of
             `common.caller.SHARED_SURFACES`, which its derived nodes' dfo-apis
             calls name with no caller (`common.caller.shared_work_context`):
@@ -883,9 +872,7 @@ async def replay_recipe(
             twice, or `None` for a root to mint. Empty mints every root.
 
     Returns:
-        `Replayed`, `Pending`, or `Refused`. dfo-apis' `recipe_outdated`, for a
-        recipe whose saved parameters no longer apply (`check_recipe_applies`),
-        ends the replay before any mint. Own refusal codes: `recipe_invalid`,
+        `Replayed`, `Pending`, or `Refused`. Own refusal codes: `recipe_invalid`,
         `recipe_not_migrated`, `recipe_frozen`, `root_rendering_ambiguous`, `root_dataset_changed`,
         `stored_frame_unusable`, `populations_not_applicable`, `rolling_populations_differ`,
         `rolling_period_invalid`, `op_spec_invalid`, `recipe_unbuildable`, and
@@ -902,7 +889,6 @@ async def replay_recipe(
         tree, roots = _parsed(recipe)
         if minted and len(minted) != len(roots):
             raise ValueError(f"{len(minted)} root mints were given for {len(roots)} roots")
-        await _check_applies(recipe, apis=apis)
         replay = _Replay(
             tree=tree,
             roots=roots,
@@ -922,45 +908,6 @@ async def replay_recipe(
         )
     except _Stopped as stopped:
         return stopped.outcome
-
-
-async def _check_applies(recipe: Mapping[str, Any], *, apis: LiveApisClient) -> None:
-    """Return when dfo-apis says the saved parameters of `recipe` still apply
-    (`LiveApisClient.check_recipe`), or when its capabilities document names an
-    execution identity and no verb output version: such an apis predates the check
-    and every verb version, so its runner computes every verb on the scale any stored
-    recipe was saved at. A document that cannot be read names neither, and the check
-    is asked.
-
-    Raises:
-        _Stopped: `recipe_outdated` for a recipe that saves a threshold over a value
-            recorded on a scale its verb has since left, and any other dfo-apis
-            failure as `_apis_stop` reads it, a wait for a retryable one.
-    """
-    if not await apis.analysis_verb_output_versions() and (
-        await apis.analysis_execution_identity() is not None
-    ):
-        return
-    try:
-        await apis.check_recipe(recipe)
-    except LiveApisError as exc:
-        raise _apis_stop(exc, stage="recipe") from exc
-
-
-async def check_recipe_applies(
-    recipe: Mapping[str, Any], *, apis: LiveApisClient
-) -> Pending | Refused | None:
-    """`None` when dfo-apis says the saved parameters of the stored recipe `recipe`
-    still apply, else the outcome `replay_recipe` gives it before any mint:
-    `recipe_outdated`, another refusal under apis' code, or a wait. A caller that
-    looks up a frame stored under the recipe's replay key asks this first, since
-    such a frame may have been computed from the saved parameters at the current
-    scale."""
-    try:
-        await _check_applies(recipe, apis=apis)
-    except _Stopped as stopped:
-        return stopped.outcome
-    return None
 
 
 def _upstream_changed(answer: object) -> bool:
@@ -1015,19 +962,9 @@ def recipe_refusal(recipe: Mapping[str, Any]) -> Refused | None:
     return None
 
 
-async def runner_execution_identity(
-    apis: LiveApisClient, *, tree: Mapping[str, Any] | None = None
-) -> ExecutionIdentity | None:
+async def runner_execution_identity(apis: LiveApisClient) -> ExecutionIdentity | None:
     """The execution identity dfo-apis' analysis runner computes with, as apis'
-    capabilities document names it (`LiveApisClient.analysis_execution_identity`),
-    for a frame computed by the recipe `tree` when one is given.
-
-    The runner states a frame computed by a verb at a non-zero output version, or over
-    one, with that verb's version as semver build metadata on its engine version
-    (`0.9.1+growth-1`, `verb_output_metadata`). The capabilities document names the
-    version with none, and each verb's output version beside it
-    (`LiveApisClient.analysis_verb_output_versions`), so the metadata of the verbs of
-    `tree` (`tree_verbs`) is added.
+    capabilities document names it (`LiveApisClient.analysis_execution_identity`).
 
     `None` when apis names none, cannot be read, or names one that is not an
     `ExecutionIdentity`, which is logged. A caller then predicts no pair or replay
@@ -1037,48 +974,7 @@ async def runner_execution_identity(
     if named is None:
         return None
     try:
-        identity = ExecutionIdentity(**named)
+        return ExecutionIdentity(**named)
     except ValidationError:
         logger.warning("dfo-apis names an execution identity of fields %s", sorted(named))
         return None
-    if tree is None:
-        return identity
-    metadata = verb_output_metadata(
-        await apis.analysis_verb_output_versions(), verbs=tree_verbs(tree)
-    )
-    if not metadata:
-        return identity
-    base = identity.engine_version.partition("+")[0]
-    return dataclasses.replace(identity, engine_version=f"{base}+{metadata}")
-
-
-def verb_output_metadata(versions: Mapping[str, int], *, verbs: Iterable[str]) -> str:
-    """The build metadata the runner adds to `engine_version` for a tree holding `verbs`,
-    under the output versions `versions` (a verb not listed at 0): one identifier per
-    verb at a non-zero version, the verb with `_` written `-`, a `-` and its version,
-    in name order and joined by `.`. Empty when no verb is versioned."""
-    return ".".join(
-        sorted(
-            f"{verb.replace('_', '-')}-{versions[verb]}"
-            for verb in set(verbs)
-            if versions.get(verb, 0)
-        )
-    )
-
-
-def tree_verbs(tree: Mapping[str, Any]) -> frozenset[str]:
-    """The verbs a recipe tree's op-spec nodes name, every input walked."""
-    verbs: set[str] = set()
-    pending: list[Any] = [tree]
-    while pending:
-        node = pending.pop()
-        if not isinstance(node, Mapping):
-            continue
-        op_spec = node.get("op_spec")
-        verb = op_spec.get("verb") if isinstance(op_spec, Mapping) else None
-        if isinstance(verb, str):
-            verbs.add(verb)
-        inputs = node.get("inputs")
-        if isinstance(inputs, Mapping):
-            pending.extend(inputs.values())
-    return frozenset(verbs)
