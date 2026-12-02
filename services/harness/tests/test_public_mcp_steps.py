@@ -173,7 +173,8 @@ async def test_every_problem_comes_back_and_nothing_runs(catalogue: Catalogue) -
     # A get_data step's remedy is a fetched frame, as a bare spec_id's is.
     assert ("d", "op", "frame_ref_incomplete", "get_data") in found
     assert ("r", "args.rank_by", "request_invalid", "'rank_by'") in found
-    assert ("r", "args", "request_invalid", "Additional") in found
+    # An argument the op does not take is named on its own.
+    assert ("r", "args.over", "request_invalid", "is") in found
     # A bare spec_id would fetch.
     assert ("u", "args.frame_ref", "frame_ref_incomplete", SPEC) in found
     # A repeated id names each step that carries it by its place.
@@ -267,6 +268,23 @@ async def test_a_step_whose_id_names_it_ambiguously_is_named_by_its_place(
     _, problems = validate_plan({"steps": steps}, catalogue=catalogue, ops={"filter"})
 
     assert [p["step"] for p in problems if p["field"] == "op"] == named
+
+
+async def test_every_problem_of_a_step_whose_op_is_known_names_its_op(
+    catalogue: Catalogue,
+) -> None:
+    """A step's own problems, an unexpected key or a malformed id, name its op as its
+    argument problems do, so each shows the op's signature."""
+    plan = {"steps": [{"id": "Bad!", "op": "filter", "args": {"frame_ref": PAIR}, "x": 1}]}
+
+    result = await run_steps(
+        plan, catalogue=catalogue, handlers={"filter": _Held("").handler()}, executor=_NoExecutor()
+    )
+
+    problems = _envelope(result)["fix"]["problems"]
+    assert {p["field"] for p in problems} == {"x", "id"}
+    assert all(p["op"] == "filter" for p in problems), problems
+    assert all(p["signature"].startswith("filter(") for p in problems), problems
 
 
 @pytest.mark.parametrize("step_id", [["a"], {"a": 1}, 7])

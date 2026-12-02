@@ -574,7 +574,7 @@ async def test_the_plan_check_refuses_a_step_a_corrupt_call_would_render(
 
     _, problems = validate_plan(_plan_of(step), catalogue=catalogue, ops=OPS)
 
-    assert [(problem["step"], problem["field"]) for problem in problems] == [("s1", "args")]
+    assert [(problem["step"], problem["field"]) for problem in problems] == [("s1", "args.limit")]
 
 
 # ----------------------------------------------------------------------------

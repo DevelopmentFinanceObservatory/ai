@@ -65,7 +65,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Literal, override
 
-from analysis_mcp.digest import result_warnings
+from analysis_mcp.digest import LEAD_CHARS, result_warnings
 from common.call_limit import (
     EXTERNAL_CALL_LIMIT_S,
     EXTERNAL_CALL_MARGIN_S,
@@ -125,9 +125,10 @@ _PLAN_KEYS = ("steps", "return", GOAL)
 # What a resolved frame argument is checked as, so a step reference passes its op's
 # schema.
 _PLACEHOLDER = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
-# The longest problem text, step line lead and refusal message an answer carries.
+# The longest problem text and refusal message an answer carries. A step line's lead is
+# the first `LEAD_CHARS` of its digest's first line, within which a digest header names
+# what must reach it.
 _PROBLEM_CHARS = 300
-_LEAD_CHARS = 200
 # How many failing ops' schemas a `steps_invalid` refusal shows.
 _SCHEMAS_SHOWN = 2
 # How many of a step's caveats its line shows, each capped as its digest caps it.
@@ -383,6 +384,10 @@ def _checked_step(
             _problem("op", f"{op!r} is not an op this server runs", step=where, code=OP_UNKNOWN)
         )
         return step, problems
+    # Every problem of a step whose op this server runs names the op, so the refusal
+    # shows its signature beside each.
+    for found in problems:
+        found["op"] = op
     if args is None and "frame_ref" in sent:
         args = {}
     if not isinstance(args, dict):
@@ -486,7 +491,7 @@ def _returns(value: Any, steps: Sequence[Mapping[str, Any]]) -> tuple[list[str],
 def schema_problems(schema: Mapping[str, Any], args: Any, *, prefix: str) -> list[Problem]:
     """Every Draft 2020-12 error of `args` against `schema`, each a `request_invalid`
     `Problem` in no step, its field under `prefix`. A missing required argument's field
-    names it. A value matching none of a discriminated union's forms is reported against
+    names it, and so does each argument the schema does not take. A value matching none of a discriminated union's forms is reported against
     the form its discriminator names, or as an unknown discriminator value."""
     problems = []
     errors = Draft202012Validator(schema).iter_errors(args)
@@ -494,6 +499,16 @@ def schema_problems(schema: Mapping[str, Any], args: Any, *, prefix: str) -> lis
         path = prefix + "".join(
             f"[{part}]" if isinstance(part, int) else f".{part}" for part in error.path
         )
+        if (
+            error.validator == "additionalProperties"
+            and isinstance(error.instance, dict)
+            and (unexpected := _unexpected(error.instance, error.schema))
+        ):
+            problems.extend(
+                _problem(f"{path}.{key}".removeprefix("."), "is not an argument this takes")
+                for key in unexpected
+            )
+            continue
         message = error.message
         if error.validator in ("anyOf", "oneOf") and error.context:
             path, message = _form_problem(error, path)
@@ -503,6 +518,18 @@ def schema_problems(schema: Mapping[str, Any], args: Any, *, prefix: str) -> lis
                 path += f".{missing[0]}"
         problems.append(_problem(path.removeprefix("."), message[:_PROBLEM_CHARS]))
     return problems
+
+
+def _unexpected(instance: Mapping[str, Any], schema: Mapping[str, Any]) -> list[str]:
+    """The keys of `instance` that `schema`, an object refusing additional properties,
+    neither lists nor matches by pattern."""
+    listed = schema.get("properties", {})
+    patterns = list(schema.get("patternProperties", {}))
+    return [
+        key
+        for key in instance
+        if key not in listed and not any(re.search(pattern, key) for pattern in patterns)
+    ]
 
 
 def argument_problems(schema: Mapping[str, Any], args: Any) -> list[dict[str, str]]:
@@ -882,7 +909,7 @@ def _lead(outcome: OpResult) -> str:
     """A finished step's line: its digest's first line, its frame, and the codes of its
     warnings (`harness.public_mcp.ops.OpResult.warnings`)."""
     text = outcome.text
-    parts = [text.strip().split("\n", 1)[0][:_LEAD_CHARS]]
+    parts = [text.strip().split("\n", 1)[0][:LEAD_CHARS]]
     if outcome.frame_ref is not None:
         frame = outcome.frame_ref
         parts.append(f"spec_id={frame['spec_id']}, content_version={frame['content_version']}")

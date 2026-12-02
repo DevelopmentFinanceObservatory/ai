@@ -1441,23 +1441,44 @@ async def test_describe_of_an_unknown_op_names_every_op(catalogue: Catalogue) ->
     assert (result.refusal or {})["fix"]["ops"] == list(catalogue.ops)
 
 
+@pytest.mark.parametrize(
+    ("tool", "arguments", "field"),
+    [
+        pytest.param("chart", {"frame_ref": DEU, "recipe": "pie"}, "recipe", id="chart-value"),
+        pytest.param(
+            "chart",
+            {"frame_ref": DEU, "recipe": "trend", "recpie": "trend"},  # codespell:ignore recpie
+            "recpie",  # codespell:ignore recpie
+            id="chart-unexpected",
+        ),
+        pytest.param("describe", {"ref": 5}, "ref", id="describe-value"),
+        pytest.param(
+            "describe",
+            {"ref": "op:top_n", "revison": 1},  # codespell:ignore revison
+            "revison",  # codespell:ignore revison
+            id="describe-unexpected",
+        ),
+    ],
+)
 async def test_chart_and_describe_name_each_argument_problem_by_its_field_alone(
-    catalogue: Catalogue,
+    catalogue: Catalogue, tool: str, arguments: dict[str, Any], field: str
 ) -> None:
-    """A tool's own argument problems name the argument as the caller sent it, with no
-    step and no code beside the refusal's one `request_invalid`."""
-    chart = ChartTool.build(executor=_Recorder(), facts_of=_no_facts, catalogue=_source(catalogue))
-    describe = DescribeTool.build(catalogue=_source(catalogue), executor=_Recorder())
+    """A tool's own argument problems name the argument as the caller sent it, an
+    unexpected one included, with no step and no code beside the refusal's one
+    `request_invalid`."""
+    built = (
+        ChartTool.build(executor=_Recorder(), facts_of=_no_facts, catalogue=_source(catalogue))
+        if tool == "chart"
+        else DescribeTool.build(catalogue=_source(catalogue), executor=_Recorder())
+    )
 
-    charted = await chart.run({"frame_ref": DEU, "recipe": "pie"})
-    described = await describe.run({"ref": 5})
+    result = await built.run(arguments)
 
-    for result, field in ((charted, "recipe"), (described, "ref")):
-        envelope = json.loads(result.content[-1].text.splitlines()[-1])
-        assert envelope["code"] == "request_invalid"
-        problems = envelope["fix"]["problems"]
-        assert field in [problem["field"] for problem in problems]
-        assert all(set(problem) == {"field", "say"} for problem in problems), problems
+    envelope = json.loads(result.content[-1].text.splitlines()[-1])
+    assert envelope["code"] == "request_invalid"
+    problems = envelope["fix"]["problems"]
+    assert field in [problem["field"] for problem in problems], problems
+    assert all(set(problem) == {"field", "say"} for problem in problems), problems
 
 
 _LONG = "x" * 5000

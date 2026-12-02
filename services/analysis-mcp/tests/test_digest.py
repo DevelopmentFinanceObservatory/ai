@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from analysis_mcp import digest as digest_module
 from analysis_mcp.digest import (
+    LEAD_CHARS,
     _absent_clause,
     _format_number,
     _two_sided_pooled_lines,
@@ -48,6 +49,7 @@ from common.echoed_text import escape_control_chars, truncate_value
 from dfo_analysis_engine.artifact import Exclusion, Interval
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_frame_grammar import Frame
+from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
 from digest_corpus import quotient_of_result, share_of_result
 from digest_facts import computed, computed_json, facts
 from party_frames import (
@@ -1332,16 +1334,24 @@ _SOURCES_WARNING = {
     "denominator {d!r}); the quotient carries no value for this axis.",
 }
 _OTHER_WARNING = "facet 'measurementMethod' was left unbound on the denominator's own rows"
-# The most characters of a digest's first line a run_steps step line shows
-# (`harness.public_mcp.steps._LEAD_CHARS`).
-_STEP_LEAD_CHARS = 200
+# A per-capita unit whose text runs past a step line's lead on its own.
+_LONG_UNIT = ComposedUnit(
+    numerator="dcid:USDollar", denominator=StatVarPart("dcid:" + "Count_Person_" * 16)
+)
 
 
 def _two_sided_digest(
-    verb: str, numerator: str | None, denominator: str | None, *, keyed: bool
+    verb: str,
+    numerator: str | None,
+    denominator: str | None,
+    *,
+    keyed: bool,
+    unit: ComposedUnit | None = None,
+    heading: str = "quotient_of",
 ) -> str:
     """A `verb` digest of one or two periods whose sides were read from the sources
-    `numerator` and `denominator`, stating the engine's warning when they differ."""
+    `numerator` and `denominator`, stating the engine's warning when they differ. A
+    quotient is in `unit` when given, and opens with `heading`."""
     picks = {
         "numerator_facet_selections": [] if numerator is None else [_pick(numerator)],
         "denominator_facet_selections": [] if denominator is None else [_pick(denominator)],
@@ -1370,8 +1380,11 @@ def _two_sided_digest(
         )
         for key in keys
     )
+    overrides = {} if unit is None else {"unit": unit}
     return render_quotient_of_digest(
-        result=quotient_of_result(quotients, warnings=warnings, **picks), **_identity()
+        result=quotient_of_result(quotients, warnings=warnings, **picks, **overrides),
+        heading=heading,
+        **_identity(),
     )
 
 
@@ -1387,7 +1400,7 @@ def _pick(source: str) -> dict[str, str]:
         pytest.param(
             _CRS,
             _DAC2A,
-            "; numerator from dcid:OECD_CRS, denominator from dcid:OECD_DAC2a",
+            " (numerator from dcid:OECD_CRS, denominator from dcid:OECD_DAC2a)",
             id="sources-differ",
         ),
         pytest.param(_CRS, _CRS, "", id="one-source"),
@@ -1398,28 +1411,67 @@ def test_a_two_sided_result_over_two_sources_names_both_once_on_its_first_line(
     verb: str, keyed: bool, numerator: str, denominator: str | None, clause: str
 ) -> None:
     """A share or quotient whose numerator and denominator were read from different
-    sources, a CRS sector over a DAC2a total, says so on its first line, the line a
-    run_steps step line carries, and its warnings do not repeat it. One read from one
-    source, or a side that states none, adds nothing."""
+    sources, a CRS sector over a DAC2a total, says so within the lead of its first line,
+    the part a run_steps step line carries, and its warnings do not repeat it. One read
+    from one source, or a side that states none, adds nothing."""
     digest = _two_sided_digest(verb, numerator, denominator, keyed=keyed)
 
     first = digest.splitlines()[0]
     assert first.startswith(f"{verb}: ")
-    assert first.endswith(clause) if clause else "numerator from" not in first
+    assert clause in first[:LEAD_CHARS] if clause else "numerator from" not in first
     assert "facet 'provenance' differs" not in digest
     assert _OTHER_WARNING in digest
 
 
-@pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
-def test_two_long_sources_both_fit_the_step_line_lead(verb: str) -> None:
+@pytest.mark.parametrize(
+    ("verb", "unit"),
+    [("share_of", None), ("quotient_of", None), ("quotient_of", _LONG_UNIT)],
+    ids=["share_of", "quotient_of", "quotient_of-long-unit"],
+)
+def test_two_long_sources_both_fit_the_step_line_lead(verb: str, unit: ComposedUnit | None) -> None:
     """Sources of 60 characters each are cut so a keyed header names both within the
-    lead a run_steps step line shows of it."""
+    lead a run_steps step line shows of it, whatever the length of the unit after them."""
     numerator, denominator = "dcid:" + "N" * 55, "dcid:" + "D" * 55
 
-    first = _two_sided_digest(verb, numerator, denominator, keyed=True).splitlines()[0]
+    digest = _two_sided_digest(verb, numerator, denominator, keyed=True, unit=unit)
 
-    assert len(first) <= _STEP_LEAD_CHARS, first
-    assert re.search(r"; numerator from dcid:N+\.\.\., denominator from dcid:D+\.\.\.$", first)
+    assert re.search(
+        r" \(numerator from dcid:N+\.\.\., denominator from dcid:D+\.\.\.\)",
+        digest.splitlines()[0][:LEAD_CHARS],
+    )
+    assert "facet 'provenance' differs" not in digest
+
+
+@pytest.mark.parametrize(
+    ("numerator", "denominator", "heading"),
+    [
+        pytest.param(
+            "dcid:" + "P" * 40 + "A", "dcid:" + "P" * 40 + "B", "quotient_of", id="cut-alike"
+        ),
+        pytest.param(_CRS, _DAC2A, "quotient_of " + "x" * 170, id="past-the-lead"),
+    ],
+)
+def test_sources_a_header_cannot_tell_apart_stay_in_the_warnings(
+    numerator: str, denominator: str, heading: str
+) -> None:
+    """Sources whose shortened names read alike, or a header with no room for them
+    within the lead, name no sources there; the engine's warning keeps them."""
+    digest = _two_sided_digest("quotient_of", numerator, denominator, keyed=True, heading=heading)
+
+    assert "numerator from" not in digest.splitlines()[0]
+    # The warnings block caps each warning as it caps every one.
+    warning = truncate_value(_SOURCES_WARNING["quotient_of"].format(n=numerator, d=denominator))
+    assert f"  - {warning}" in digest.splitlines()
+
+
+def test_a_source_with_a_control_character_stays_on_the_first_line() -> None:
+    """A source holding a newline is escaped, so the header keeps both sources on its
+    first line."""
+    digest = _two_sided_digest("share_of", "dcid:A\nB", _DAC2A, keyed=False)
+
+    assert digest.splitlines()[0].endswith(
+        " (numerator from dcid:A\\u000aB, denominator from dcid:OECD_DAC2a), in per cent (Percent)"
+    )
 
 
 def test_quotient_of_digest_carries_the_identity_block_and_the_composed_unit() -> None:
