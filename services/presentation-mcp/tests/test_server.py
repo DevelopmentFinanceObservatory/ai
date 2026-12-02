@@ -882,7 +882,8 @@ _PERIOD = {
 
 
 class _PeriodStatingAssembler(StubAssembler):
-    """The stub, with every write and read reply stating `_PERIOD` as the platform does."""
+    """The stub, with every write reply stating `_PERIOD` as the platform does, and every
+    component read stating `period_mode` alone, as a platform before the window fields did."""
 
     async def create_component(self, **kwargs: Any) -> Any:
         reply = await super().create_component(**kwargs)
@@ -895,34 +896,35 @@ class _PeriodStatingAssembler(StubAssembler):
         return dataclasses.replace(reply, **_PERIOD)
 
     async def get_component(self, **kwargs: Any) -> Any:
-        return {**await super().get_component(**kwargs), **_PERIOD}
+        return {**await super().get_component(**kwargs), "period_mode": "rolling"}
 
 
 async def test_the_period_members_ride_in_meta_and_leave_the_model_surface_unchanged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A write and a read whose platform reply states the period members answer the
-    same `content` and `structuredContent` as replies stating none, and carry the members
-    in `_meta` under `PERIOD_META_KEY` alone."""
+    """A write whose platform reply states the period members answers the same `content`
+    and `structuredContent` as one stating none, and carries the members in `_meta` under
+    `PERIOD_META_KEY` alone. A read passes the platform's body to the model whole, the
+    `period_mode` an older platform states included, and carries no period `_meta`."""
     intent = RELEASE["minimal_intents"]["line_chart"]
-    calls = (
+    writes = (
         ("write_component", {"intent": intent}),
         (
             "write_component",
             {"component_id": "cmp_1", "write_token": "cmw_1", "intent": {"title": "New"}},
         ),
-        ("describe_component", {"component_id": "cmp_1"}),
     )
+    calls = (*writes, ("describe_component", {"component_id": "cmp_1"}))
 
     async def replies(assembler: Assembler) -> list[CallToolResult]:
         monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(assembler))
         async with _client() as client:
             return [await _call_result(client, name, args) for name, args in calls]
 
-    plain = await replies(StubAssembler())
-    stating = await replies(_PeriodStatingAssembler())
+    *plain_writes, plain_read = await replies(StubAssembler())
+    *stating_writes, stating_read = await replies(_PeriodStatingAssembler())
 
-    for without, with_period in zip(plain, stating, strict=True):
+    for without, with_period in zip(plain_writes, stating_writes, strict=True):
         assert [block.model_dump() for block in with_period.content] == [
             block.model_dump() for block in without.content
         ]
@@ -932,6 +934,12 @@ async def test_the_period_members_ride_in_meta_and_leave_the_model_surface_uncha
         assert {
             key: value for key, value in (with_period.meta or {}).items() if key != PERIOD_META_KEY
         } == (without.meta or {})
+    assert stating_read.structured_content == {
+        **(plain_read.structured_content or {}),
+        "period_mode": "rolling",
+    }
+    assert json.loads(_text(stating_read)) == stating_read.structured_content
+    assert stating_read.meta == plain_read.meta
 
 
 async def test_a_write_without_an_envelope_still_succeeds_and_logs_a_warning(

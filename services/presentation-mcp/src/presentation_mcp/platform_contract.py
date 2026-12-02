@@ -40,10 +40,11 @@ VIEW_SHELL_META_KEY = "org.one.dfo/view_shell"
 # `rebuild_lost_frames`.
 FRAME_NOTE_KEY = "frame_note"
 
-# The tool result `_meta` key under which write_component and describe_component
-# carry the period members the platform's reply states (`period_members`). The
-# harness reads them for the website's cards; they stay out of `content` and
-# `structuredContent`, so no model reads them.
+# The tool result `_meta` key under which write_component carries the period
+# members the platform's write reply states (`period_members`). The harness reads
+# them for the website's cards; they stay out of `content` and
+# `structuredContent`, so no model reads them. describe_component passes the
+# platform's read body to the model whole and carries none here.
 PERIOD_META_KEY = "org.one.dfo/period"
 
 # The members of a platform write or read reply that `period_members` reads.
@@ -67,10 +68,12 @@ def period_members(body: Mapping[str, Any]) -> dict[str, Any]:
     one this service knows: `period_mode` when it is `fixed` or `rolling`, `period_start` and
     `period_end` when both are strings, `latest_periods` when it is a positive int, and
     `period_grain` when it is `year`, `month` or `day`. A member the reply leaves out, sets to
-    null or states otherwise is left out."""
+    null or states otherwise, a list or an object included, is left out."""
     members: dict[str, Any] = {}
-    if body.get("period_mode") in _PERIOD_MODES:
-        members["period_mode"] = body["period_mode"]
+    mode, grain = body.get("period_mode"), body.get("period_grain")
+    # A list or a dict cannot be tested against a set, so each value is a string first.
+    if isinstance(mode, str) and mode in _PERIOD_MODES:
+        members["period_mode"] = mode
     start, end = body.get("period_start"), body.get("period_end")
     if isinstance(start, str) and isinstance(end, str):
         members["period_start"] = start
@@ -78,8 +81,8 @@ def period_members(body: Mapping[str, Any]) -> dict[str, Any]:
     latest = body.get("latest_periods")
     if isinstance(latest, int) and not isinstance(latest, bool) and latest > 0:
         members["latest_periods"] = latest
-    if body.get("period_grain") in _PERIOD_GRAINS:
-        members["period_grain"] = body["period_grain"]
+    if isinstance(grain, str) and grain in _PERIOD_GRAINS:
+        members["period_grain"] = grain
     return members
 
 

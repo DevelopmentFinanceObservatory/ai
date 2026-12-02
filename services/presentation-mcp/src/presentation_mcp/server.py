@@ -402,8 +402,9 @@ async def _component_reply(
     """A write_component or describe_component reply, from `tool`, as a `ToolResult`.
 
     A successful reply's `resolved_payload` leaves the payload and rides in
-    `_meta` under `RESOLVED_PAYLOAD_META_KEY`, and its period members
-    (`period_members`) under `PERIOD_META_KEY`, so neither reaches a model. `content` is the projection
+    `_meta` under `RESOLVED_PAYLOAD_META_KEY`. A write reply's period members
+    (`period_members`) ride in `_meta` under `PERIOD_META_KEY`, out of the
+    model vocabulary; a read's body reaches the model whole. `content` is the projection
     `_projection` picks, when it picks one, then the payload, the model
     vocabulary, as JSON, then a create's write token (`_write_result`).
     `structuredContent` is the envelope's Prefab shell for an Apps client,
@@ -430,9 +431,12 @@ async def _component_reply(
     payload = _payload(reply)
     write_token = payload.pop(WRITE_TOKEN_KEY, None) if isinstance(reply, WriteReply) else None
     envelope = payload.pop("resolved_payload", None)
-    period = period_members(payload)
-    for key in PERIOD_KEYS:
-        payload.pop(key, None)
+    # A write reply's period members leave the model vocabulary for `_meta`. A read passes
+    # the platform's body to the model whole, as it did before writes stated them.
+    period = period_members(payload) if isinstance(reply, WriteReply) else {}
+    if isinstance(reply, WriteReply):
+        for key in PERIOD_KEYS:
+            payload.pop(key, None)
     period_meta = {PERIOD_META_KEY: period} if period else {}
     component_id = payload.get("component_id")
     if envelope is None:
