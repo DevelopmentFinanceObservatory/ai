@@ -93,6 +93,10 @@ def _summary(
 _EI = ExecutionIdentity(
     engine_version="0.1.0", frame_grammar_version="1.0.0", reduction_policy_version="0.1.0"
 )
+# A runner that states a relative growth in per cent names growth's output version.
+_EI_GROWTH_IN_PER_CENT = ExecutionIdentity(
+    engine_version="0.1.0+growth-1", frame_grammar_version="1.0.0", reduction_policy_version="0.1.0"
+)
 
 
 def test_format_number_normalises_negative_zero() -> None:
@@ -428,8 +432,8 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
             "Percent",
             {"dimensionless": True},
             105.0,
-            "  reporter=dcid:USA: +5 (100 -> 105)",
-            "unit: absolute change (percentage points)",
+            "  reporter=dcid:USA: +5.0 pp (100 -> 105)",
+            "unit: Percentage points (an absolute change)",
             id="share",
         ),
         # A published "% of GDP" series.
@@ -438,29 +442,28 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
             "Percent",
             None,
             105.0,
-            "  reporter=dcid:USA: +5 (100 -> 105)",
-            "unit: absolute change (percentage points)",
+            "  reporter=dcid:USA: +5.0 pp (100 -> 105)",
+            "unit: Percentage points (an absolute change)",
             id="published",
         ),
-        # Two relative growth rates, each a unit-less fraction.
+        # Two relative growth rates, each in per cent change.
         pytest.param(
             "absolute",
-            None,
+            "PercentChange",
             {"dimensionless": True},
             105.0,
-            "  reporter=dcid:USA: +5 (100 -> 105)",
-            "unit: absolute change (a difference of rates stated as fractions: "
-            "0.02 is 2 percentage points)",
+            "  reporter=dcid:USA: +5.0 pp (100 -> 105)",
+            "unit: Percentage points (an absolute change)",
             id="relative-growth",
         ),
-        # USD 100 -> 110 is a rate of +10 per cent, which carries no unit.
+        # USD 100 -> 131.58 is a rate of +31.58 per cent, stated in PercentChange.
         pytest.param(
             "relative",
             "CurrencyUSD",
             None,
-            110.0,
-            "  reporter=dcid:USA: +10.0% (100 -> 110)",
-            "unit: none (a relative change; input in CurrencyUSD)",
+            131.58,
+            "  reporter=dcid:USA: +31.6% (100 -> 131.58)",
+            "unit: Percent change (a relative change; input in CurrencyUSD)",
             id="relative-growth-of-dollars",
         ),
     ],
@@ -480,17 +483,87 @@ def test_growth_digest_over_a_ratio_or_rate_states_how_the_change_reads(
         result=_growth_result(
             change=change,
             resolved_unit=resolved_unit,
-            growth_rate=(value_end - 100.0) / 100.0 if change == "relative" else value_end - 100.0,
+            growth_rate=(value_end - 100.0) / 100.0 * 100.0
+            if change == "relative"
+            else value_end - 100.0,
             value_end=value_end,
         ),
         op_spec_hash="ops_" + "a" * 32,
         content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        execution_identity=_EI_GROWTH_IN_PER_CENT,
         derived=derived,
     )
     sections = digest.split("\n\n")
     assert sections[1].splitlines()[1:] == [entity_line]
     assert unit_line in sections
+
+
+@pytest.mark.parametrize(
+    ("execution_identity", "change", "resolved_unit", "derived", "growth_rate", "entity_line"),
+    [
+        pytest.param(
+            _EI,
+            "relative",
+            "CurrencyUSD",
+            None,
+            0.3158,
+            "  reporter=dcid:USA: +31.6% (100 -> 131.58)",
+            id="relative-as-a-fraction",
+        ),
+        pytest.param(
+            _EI_GROWTH_IN_PER_CENT,
+            "relative",
+            "CurrencyUSD",
+            None,
+            31.58,
+            "  reporter=dcid:USA: +31.6% (100 -> 131.58)",
+            id="relative-in-per-cent",
+        ),
+        pytest.param(
+            _EI,
+            "absolute",
+            None,
+            {"dimensionless": True},
+            0.021,
+            "  reporter=dcid:USA: +2.1 pp (100 -> 131.58)",
+            id="change-of-rates-as-fractions",
+        ),
+        pytest.param(
+            _EI_GROWTH_IN_PER_CENT,
+            "absolute",
+            "PercentChange",
+            {"dimensionless": True},
+            2.1,
+            "  reporter=dcid:USA: +2.1 pp (100 -> 131.58)",
+            id="change-of-rates-in-per-cent",
+        ),
+    ],
+)
+def test_a_growth_reads_alike_whichever_scale_the_runner_states_it_in(
+    execution_identity: ExecutionIdentity,
+    change: str,
+    resolved_unit: str | None,
+    derived: dict[str, object] | None,
+    growth_rate: float,
+    entity_line: str,
+) -> None:
+    """A runner whose engine_version names no growth output version states a relative
+    growth as a fraction with no unit, and a newer one in per cent: one growth reads
+    the same from either."""
+    digest = render_growth_digest(
+        window_start="2020",
+        window_end="2023",
+        entity_by=("reporter",),
+        result=_growth_result(
+            change=change, resolved_unit=resolved_unit, growth_rate=growth_rate, value_end=131.58
+        ),
+        op_spec_hash="ops_" + "a" * 32,
+        content_version="ocv_" + "b" * 32,
+        execution_identity=execution_identity,
+        derived=derived,
+    )
+
+    assert digest.split("\n\n")[1].splitlines()[1:] == [entity_line]
 
 
 def test_absolute_growth_digest_over_an_ordinal_input_states_the_move_in_places() -> None:

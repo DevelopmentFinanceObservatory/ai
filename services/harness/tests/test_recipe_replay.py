@@ -400,10 +400,11 @@ async def test_a_replay_on_moved_data_gives_the_new_frame_under_the_same_normal_
     assert replayed.recipe["roots"][0]["dataset"] == {"spec_id": SPEC, "content_version": SECOND}
     # The replay names the version it read its root at.
     assert replayed.roots == (FrameRef(spec_id=SPEC, content_version=SECOND),)
-    # 2019 to 2022 is 100 to 130 in the first version and 150 to 180 in the second.
-    assert await scene.growth_of(original) == pytest.approx({"dcid:FRA": 0.3, "dcid:GBR": 0.15})
+    # 2019 to 2022 is 100 to 130 in the first version and 150 to 180 in the second, a
+    # growth in per cent.
+    assert await scene.growth_of(original) == pytest.approx({"dcid:FRA": 30.0, "dcid:GBR": 15.0})
     assert await scene.growth_of(replayed.frame) == pytest.approx(
-        {"dcid:FRA": 0.2, "dcid:GBR": 0.1}
+        {"dcid:FRA": 20.0, "dcid:GBR": 10.0}
     )
     # The root is minted as recorded, and a tree of fixed periods resolves no anchor.
     assert scene.dataset.minted == [MintRecord.model_validate(recipe["roots"][0])]

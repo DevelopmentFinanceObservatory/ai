@@ -60,7 +60,8 @@ class ValueKind(StrEnum):
     `MEASURED` is a value in a unit: the source's own, or for a quotient of
     two measures the unit the two compose (`FrameShape.composed_unit`).
     `RATIO` is a ratio of two values, either a share, in per cent
-    (`dfo_analysis_engine.unit_refs.PERCENT_UNIT`), or a relative growth, with no unit.
+    (`dfo_analysis_engine.unit_refs.PERCENT_UNIT`), or a relative growth, in per cent
+    change (`PERCENT_CHANGE_UNIT`).
     `DIFFERENCE` is a change in the input's
     unit -- an absolute growth. `ORDINAL` is a rank position, or a change in
     one counted in places: no unit, no zero, no ratio. It matches
@@ -326,8 +327,8 @@ class FrameShape:
     `composed_unit` is whether the frame's values are in a unit two measures
     compose, dollars per person: a `quotient_of`'s result, and whatever a
     later step computes in that same unit, such as an average of it or its
-    absolute change. A step whose result is a share (in per cent) or has no
-    unit (a relative growth or a rank position) clears it. Such a value
+    absolute change. A step whose result is a share or a relative growth (in
+    per cent) or has no unit (a rank position) clears it. Such a value
     ranks, grows, averages and compares as any value in a unit does. It neither adds up,
     in a `sum_of`, under a `sum` reduction or on a `share_of` side summing
     several rows, nor divides again in a `quotient_of`, and a `compare` or
@@ -1269,7 +1270,7 @@ def grown(
     points when the input was a `RATIO`. An absolute change over an
     `ORDINAL` input is a count of places and stays `ORDINAL`.
     An absolute change stays in its input's unit, a composed one included;
-    a relative change has none. `rolling` names the window's ends that
+    a relative change is in per cent change. `rolling` names the window's ends that
     follow the newest data, and the frame moves as the years of `shape` the
     window keeps do (`windowed`), though the window, and so the label, is
     stated whatever years the data leaves. The span is named for `step_id`.
@@ -2640,7 +2641,7 @@ def _rejects_one_sided_rate(verb: str, shape: FrameShape, other: FrameShape | No
 
     analysis-mcp pairs two sides only when their units are equal
     (`cross_frame_unit_mismatch`), and a composed unit equals no source's
-    own unit, no share's per cent and no unit-less side.
+    own unit, no ratio's per cent and no unit-less side.
     """
     if other is None or shape.composed_unit is other.composed_unit:
         return None

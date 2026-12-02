@@ -225,7 +225,7 @@ async def test_a_moved_card_is_replayed_once_and_later_requests_render_the_store
     assert replayed["normal_form_hash"] == stored["normal_form_hash"]
     assert replayed["roots"][0]["dataset"] == {"spec_id": SPEC, "content_version": SECOND}
     # 2019 to 2022 is 150 to 180 for France and 300 to 330 for Britain at the second version.
-    assert await harness.growth_of(target) == pytest.approx({"dcid:FRA": 0.2, "dcid:GBR": 0.1})
+    assert await harness.growth_of(target) == pytest.approx({"dcid:FRA": 20.0, "dcid:GBR": 10.0})
     assert (harness.replays, harness.verbs) == (1, ["filter", "growth"])
 
     # The same instance and another one find the frame under its replay key.

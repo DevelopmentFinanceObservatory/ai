@@ -1373,7 +1373,7 @@ class GrowthRequirement(TaggedModel):
         default=GrowthChange.RELATIVE,
         description=(
             "How the two endpoint values are compared: 'relative' divides the difference by the "
-            "start value and reads a dimensionless ratio, so a share moving 10% to 15% reads +50%; "
+            "start value and reads a change in per cent, so a share moving 10% to 15% reads +50%; "
             "'absolute' subtracts and reads a difference in the input's own unit, so the same move "
             "reads +5 percentage points."
         ),

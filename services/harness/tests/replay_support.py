@@ -22,6 +22,7 @@ from common.live_apis import PRINCIPAL_HEADER, LiveApisClient
 from common.materialisation import FrameRef, frame_to_parquet_bytes
 from data_mcp.client import DATASETS_PREFIX, GATED_PREFIXES, UpstreamClient
 from data_mcp.settings import Settings as DataMcpSettings
+from dfo_analysis_engine.execution_identity import VERB_OUTPUT_VERSIONS
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
 
 PRINCIPAL = "datasets-principal-7f3a"
@@ -108,8 +109,14 @@ def _recorded_identities(node: object) -> Iterator[tuple[str, ...]]:
 
 def _runner_execution_identity() -> dict[str, str]:
     """The execution identity of the runner `fixtures/runner_replies.json` was
-    recorded from. Every reply must name the same one."""
-    identities = set(_recorded_identities(json.loads(_RUNNER_REPLIES.read_text())))
+    recorded from, as its capabilities document names it. A frame computed by a
+    verb at a non-zero output version states that version as semver build metadata
+    on the engine version (`0.9.1+growth-1`), so every reply must name the same one
+    once its build metadata is left out."""
+    identities = {
+        (engine_version.partition("+")[0], *rest)
+        for engine_version, *rest in _recorded_identities(json.loads(_RUNNER_REPLIES.read_text()))
+    }
     assert len(identities) == 1, f"{_RUNNER_REPLIES.name} names {sorted(identities)}"
     (identity,) = identities
     return dict(zip(_IDENTITY_FIELDS, identity, strict=True))
@@ -162,7 +169,7 @@ class FakeApis:
     key these dicts do not hold is read from it (`held_recipe`, `held_replay`),
     and a recipe it holds is kept in `recipes`. A pair `withhold` names holds no
     recipe. The capabilities document names `execution_identity` as its runner's,
-    and no identity when it is `None`.
+    with `verb_output_versions` beside it, and neither when it is `None`.
     """
 
     def __init__(self, runner: Any = None) -> None:
@@ -173,6 +180,7 @@ class FakeApis:
         self.runner = runner
         self.withheld: set[Pair] = set()
         self.execution_identity: dict[str, str] | None = dict(RUNNER_EXECUTION_IDENTITY)
+        self.verb_output_versions: dict[str, int] = dict(VERB_OUTPUT_VERSIONS)
 
     def withhold(self, key: Pair) -> None:
         """Answer `key` as a frame stored without a recipe."""
@@ -251,7 +259,10 @@ class FakeApis:
         named = (
             {}
             if self.execution_identity is None
-            else {"analysis_execution_identity": self.execution_identity}
+            else {
+                "analysis_execution_identity": self.execution_identity,
+                "analysis_verb_output_versions": self.verb_output_versions,
+            }
         )
         return httpx2.Response(
             200,

@@ -69,8 +69,9 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import dataclasses
 import logging
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
@@ -963,9 +964,19 @@ def recipe_refusal(recipe: Mapping[str, Any]) -> Refused | None:
     return None
 
 
-async def runner_execution_identity(apis: LiveApisClient) -> ExecutionIdentity | None:
+async def runner_execution_identity(
+    apis: LiveApisClient, *, tree: Mapping[str, Any] | None = None
+) -> ExecutionIdentity | None:
     """The execution identity dfo-apis' analysis runner computes with, as apis'
-    capabilities document names it (`LiveApisClient.analysis_execution_identity`).
+    capabilities document names it (`LiveApisClient.analysis_execution_identity`),
+    for a frame computed by the recipe `tree` when one is given.
+
+    The runner states a frame computed by a verb at a non-zero output version, or over
+    one, with that verb's version as semver build metadata on its engine version
+    (`0.9.1+growth-1`, `verb_output_metadata`). The capabilities document names the
+    version with none, and each verb's output version beside it
+    (`LiveApisClient.analysis_verb_output_versions`), so the metadata of the verbs of
+    `tree` (`tree_verbs`) is added.
 
     `None` when apis names none, cannot be read, or names one that is not an
     `ExecutionIdentity`, which is logged. A caller then predicts no pair or replay
@@ -975,7 +986,48 @@ async def runner_execution_identity(apis: LiveApisClient) -> ExecutionIdentity |
     if named is None:
         return None
     try:
-        return ExecutionIdentity(**named)
+        identity = ExecutionIdentity(**named)
     except ValidationError:
         logger.warning("dfo-apis names an execution identity of fields %s", sorted(named))
         return None
+    if tree is None:
+        return identity
+    metadata = verb_output_metadata(
+        await apis.analysis_verb_output_versions(), verbs=tree_verbs(tree)
+    )
+    if not metadata:
+        return identity
+    base = identity.engine_version.partition("+")[0]
+    return dataclasses.replace(identity, engine_version=f"{base}+{metadata}")
+
+
+def verb_output_metadata(versions: Mapping[str, int], *, verbs: Iterable[str]) -> str:
+    """The build metadata the runner adds to `engine_version` for a tree holding `verbs`,
+    under the output versions `versions` (a verb not listed at 0): one identifier per
+    verb at a non-zero version, the verb with `_` written `-`, a `-` and its version,
+    in name order and joined by `.`. Empty when no verb is versioned."""
+    return ".".join(
+        sorted(
+            f"{verb.replace('_', '-')}-{versions[verb]}"
+            for verb in set(verbs)
+            if versions.get(verb, 0)
+        )
+    )
+
+
+def tree_verbs(tree: Mapping[str, Any]) -> frozenset[str]:
+    """The verbs a recipe tree's op-spec nodes name, every input walked."""
+    verbs: set[str] = set()
+    pending: list[Any] = [tree]
+    while pending:
+        node = pending.pop()
+        if not isinstance(node, Mapping):
+            continue
+        op_spec = node.get("op_spec")
+        verb = op_spec.get("verb") if isinstance(op_spec, Mapping) else None
+        if isinstance(verb, str):
+            verbs.add(verb)
+        inputs = node.get("inputs")
+        if isinstance(inputs, Mapping):
+            pending.extend(inputs.values())
+    return frozenset(verbs)

@@ -7607,22 +7607,28 @@ def _reading_the_division(kind: str) -> tuple[EvidenceRequirement, Operation]:
     )
 
 
+_KEYED_READERS: dict[str, dict[str, Any]] = {
+    "compare": {"left_entity": _KENYA_ON_KEY, "right_entity": _UGANDA_ON_KEY},
+    "share_of": {"numerator_entity": _KENYA_ON_KEY, "denominator_entity": _UGANDA_ON_KEY},
+    "filter": {
+        "predicates": [
+            {"kind": "category_match", "column": "destination", "values": ["country/KEN"]}
+        ]
+    },
+}
+
+
+# analysis-mcp divides no share again, so a share_of reading a share is no reader
+# here (`_check_ratio_sides`).
 @pytest.mark.parametrize(
-    ("kind", "args"),
+    ("verb", "kind", "args"),
     [
-        ("compare", {"left_entity": _KENYA_ON_KEY, "right_entity": _UGANDA_ON_KEY}),
-        ("share_of", {"numerator_entity": _KENYA_ON_KEY, "denominator_entity": _UGANDA_ON_KEY}),
-        (
-            "filter",
-            {
-                "predicates": [
-                    {"kind": "category_match", "column": "destination", "values": ["country/KEN"]}
-                ]
-            },
-        ),
+        (verb, kind, args)
+        for verb in ("quotient_of", "share_of")
+        for kind, args in _KEYED_READERS.items()
+        if (verb, kind) != ("share_of", "share_of")
     ],
 )
-@pytest.mark.parametrize("verb", ["quotient_of", "share_of"])
 def test_an_entity_named_on_a_keyed_division_binds_on_its_key_column(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
@@ -8660,19 +8666,31 @@ _SPEC_FOURTH = "spec_" + "d" * 32
             "of_gdp",
             "output",
             None,
-            [(Code.FRAME_UNIT_UNBOUND, "again", "gdp")],
+            [(Code.FRAME_UNIT_UNBOUND, "again", None)],
             id="share-over-a-side-in-dollars",
         ),
-        pytest.param("share_of", "of_gdp", "other_share", None, [], id="share-over-another-share"),
         pytest.param(
-            "share_of", "of_gdp", "published", PERCENT_UNIT, [], id="share-over-a-published-share"
+            "share_of",
+            "of_gdp",
+            "other_share",
+            None,
+            [(Code.FRAME_UNIT_UNBOUND, "again", None)],
+            id="share-over-another-share",
+        ),
+        pytest.param(
+            "share_of",
+            "of_gdp",
+            "published",
+            PERCENT_UNIT,
+            [(Code.FRAME_UNIT_UNBOUND, "again", None)],
+            id="share-over-a-published-share",
         ),
         pytest.param(
             "share_of",
             "of_gdp",
             "published",
             None,
-            [(Code.FRAME_UNIT_UNBOUND, "again", "published")],
+            [(Code.FRAME_UNIT_UNBOUND, "again", None)],
             id="share-over-a-unitless-side",
         ),
         pytest.param(
@@ -8700,6 +8718,22 @@ _SPEC_FOURTH = "spec_" + "d" * 32
             id="change-in-a-share-compared-with-a-relative-growth",
         ),
         pytest.param(
+            "compare",
+            "gdp_growth",
+            "published_change",
+            PERCENT_UNIT,
+            [(Code.FRAME_UNIT_UNBOUND, "again", None)],
+            id="relative-growth-compared-with-a-change-in-a-published-per-cent",
+        ),
+        pytest.param(
+            "compare",
+            "share_change",
+            "published_change",
+            PERCENT_UNIT,
+            [],
+            id="change-in-a-share-compared-with-a-change-in-a-published-per-cent",
+        ),
+        pytest.param(
             "compare", "gdp_growth", "exports_growth", None, [], id="two-relative-growths"
         ),
         pytest.param(
@@ -8723,14 +8757,17 @@ def test_a_share_pairs_only_with_another_side_in_percent(
     published_unit: str | None,
     issues: list[tuple[Code, str, str | None]],
 ) -> None:
-    # Kenya's debt service as a share of its GDP is in per cent, and so is
-    # its change in percentage points. It divides by, or compares with,
-    # another share or a published series in per cent as it stands. Against
-    # GDP in dollars, a unit-less count or a relative growth analysis-mcp
-    # refuses the units, and `quotient_of` takes no ratio, so no operation
-    # computes the pair; the issue names the side a source in per cent
-    # would clear. A relative growth has no unit: it pairs with another and
-    # not with a change in dollars.
+    # Kenya's debt service as a share of its GDP is in per cent, and its
+    # change is in percentage points. It compares with a published series in
+    # per cent as it stands, and analysis-mcp divides no share again, so no
+    # share_of takes it as a side (`quotient_of_side_unit_unsupported`). Against
+    # GDP in dollars or a unit-less count analysis-mcp refuses the units, and
+    # `quotient_of` takes no ratio, so no operation computes the pair; the
+    # issue names the side a source in per cent would clear. A relative
+    # growth is in per cent change and pairs only with another, and an
+    # absolute change of any value in per cent is in percentage points, so a
+    # growth rate, a share and a change of either refuse one another
+    # (`cross_frame_unit_mismatch`).
     requirement_of = {"output": "gdp"}
     gdp = requirement(id="gdp", measure="gross domestic product")
     exports = requirement(id="exports", measure="exports of goods and services")
@@ -8741,8 +8778,11 @@ def test_a_share_pairs_only_with_another_side_in_percent(
         "gdp_growth": ("gdp", "output", GrowthChange.RELATIVE),
         "gdp_change": ("gdp", "output", GrowthChange.ABSOLUTE),
         "exports_growth": ("exports", "sold", GrowthChange.RELATIVE),
+        "published_change": ("published", "published", GrowthChange.ABSOLUTE),
     }
     used = {left, right}
+    if "published_change" in used:
+        used.add("published")
 
     def share(share_id: str, numerator: str, denominator: str) -> EvidenceRequirement:
         return ShareOfRequirement(
@@ -9567,7 +9607,9 @@ def test_a_share_reads_no_filter_behind_a_share_it_divides_by(
     """The United States' share of G7 aid to Kenya and the United States, over Kenya's
     share of the same from two other sources. The denominator rests on a filter to
     Kenya on its own numerator; that filter says nothing of the denominator's
-    denominator, which binds the United States, so the outer share is not refused."""
+    denominator, which binds the United States, so the outer share is not refused for
+    the part it reads. analysis-mcp divides no share again, so it is refused as a share
+    of a share alone (`_check_ratio_sides`)."""
     g7 = Entity(name="G7", role="donor")
     kenya, united_states = (
         Entity(name="Kenya", role="recipient"),
@@ -9643,7 +9685,7 @@ def test_a_share_reads_no_filter_behind_a_share_it_divides_by(
         },
     )
 
-    assert _codes(result) == [], result.issues
+    assert _codes(result) == [Code.FRAME_UNIT_UNBOUND], result.issues
 
 
 @pytest.mark.parametrize(
