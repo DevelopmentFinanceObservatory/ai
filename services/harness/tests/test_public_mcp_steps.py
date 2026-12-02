@@ -432,8 +432,10 @@ async def test_steps_the_deadline_cuts_are_not_run_and_finished_ones_return(
 async def test_a_chart_step_the_deadline_cuts_while_it_runs_is_not_resent_blindly(
     catalogue: Catalogue,
 ) -> None:
-    """A chart cut while it ran may have written its component, so the envelope lists it
-    as `unsure`, outside `completed`, and says to check with describe before resending."""
+    """A chart cut while it ran may have written its component, and a resend mints a
+    new write token, so it can write a second one: the envelope lists the chart as
+    `unsure`, outside `completed`, and the message says so, naming no tool to look the
+    chart up with, since the caller holds no id for it."""
     now = [0.0]
     deadline = CallDeadline.after(42.0, clock=lambda: now[0])
     held = _Held("f")
@@ -462,7 +464,8 @@ async def test_a_chart_step_the_deadline_cuts_while_it_runs_is_not_resent_blindl
     assert envelope["code"] == "steps_not_run"
     assert envelope["completed"] == {"f": _frame_of("f")}
     assert envelope["unsure"] == ["c"]
-    assert "describe" in envelope["message"]
+    assert "second" in envelope["message"]
+    assert "describe" not in envelope["message"]
 
 
 async def test_a_resend_built_from_completed_passes_validation(catalogue: Catalogue) -> None:

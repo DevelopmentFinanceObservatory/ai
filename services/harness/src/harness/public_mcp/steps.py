@@ -47,11 +47,15 @@ of which did not end `ok` is an error: it refuses with the retry mode, message a
 of its first refused step, or with its own when the deadline cut the steps that did not
 end `ok`. Its envelope maps each step that did to the frame it returned as `completed`
 (null for a step that returns none), and lists as `unsure` each writing step
-(`WRITING_OPS`) the deadline cut while it ran, which may have written. Its message,
-when the retry mode allows a retry, says to resend only the steps in neither, with
-`completed`'s frames in place of the finished steps' ids, and to check an `unsure`
-step with `describe` first, so a retry writes no chart it knows was written. The
-digests of the returned steps that ran stay in the content. `_meta["dfo/steps"]` lists every step as `{id, op,
+(`WRITING_OPS`) the deadline cut while it ran. Its message, when the retry mode allows
+a retry, says to resend only the steps not in `completed`, with its frames in place of
+the finished steps' ids, so a retry writes no chart a finished step wrote. An `unsure`
+chart may already exist, and the message says resending it can write a second one: a
+create is idempotent only within one presentation-mcp `create_component` call, which
+mints the `cmw_` write token dfo-apis `assembler.pipeline.write.write_component` keys
+its replay on, so a resent step mints a new token and writes a new component. The
+caller holds no id to look such a chart up with. The digests of the returned steps that
+ran stay in the content. `_meta["dfo/steps"]` lists every step as `{id, op,
 state, code, expansion}` for hosts and the eval, `expansion` naming the analysis verbs
 the step ran.
 
@@ -113,7 +117,8 @@ RUN_STEPS = "run_steps"
 MAX_STEPS = 12
 # How many steps run at once, which is also the most in-flight slots a plan holds.
 CONCURRENCY = 2
-# The ops that write: a step of one the deadline cut while it ran may have written.
+# The ops that write: a step of one the deadline cut while it ran may have written, and
+# a resend of it writes again.
 WRITING_OPS = frozenset({CHART})
 # The deadline of a plan run with none set, as the public parent sets one: the call
 # limit less the margin a refusal needs to reach the caller.
@@ -773,26 +778,23 @@ def _resend_advice(
     retry: bool,
 ) -> str:
     """The sentences a plan's message ends with: the steps the deadline cut beside a
-    refusal, and, when its retry mode allows a retry, which steps to resend. A writing
-    step the deadline cut while it ran (`unsure`) may have written, so it is checked
-    before it is resent; a finished step needs no resend, and a resent step that named
-    one takes the frame `completed` holds for it in place of its id."""
+    refusal, that a writing step the deadline cut while it ran (`unsure`) may already
+    have written, and, when its retry mode allows a retry, which steps to resend. A
+    finished step needs no resend, and a resent step that named one takes the frame
+    `completed` holds for it in place of its id."""
     advice = ""
     cut = [r.id for r in results if r.state == "not_run"]
     if cut and any(r.state == "refused" for r in results):
         advice += f" The call's deadline cut {', '.join(cut)}."
-    if not retry:
-        return advice
     if unsure:
         advice += (
-            f" {', '.join(unsure)} may have written before the deadline cut it: check "
-            "with describe before resending it."
+            f" The deadline cut {', '.join(unsure)} while it wrote: its chart may already "
+            "exist, and resending it can write a second one."
         )
-    if completed:
+    if retry and completed:
         advice += (
-            f" {', '.join(completed)} finished: resend only the steps not in completed"
-            + (" or unsure" if unsure else "")
-            + ", with completed's frames where they named those steps' ids."
+            f" {', '.join(completed)} finished: resend only the steps not in completed, "
+            "with completed's frames where they named those steps' ids."
         )
     return advice
 
