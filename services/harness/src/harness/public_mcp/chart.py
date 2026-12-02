@@ -496,12 +496,15 @@ class _Run:
             arguments = {**arguments, "include_projection": self.projection}
         return await self.executor.call(tool, arguments)
 
-    def answer(self, lead: str, result: OpResult) -> OpResult:
+    def answer(
+        self, lead: str, result: OpResult, *, component: Mapping[str, str] | None = None
+    ) -> OpResult:
         """The chart's answer: `lead`, then `result`'s content in `/mcp`'s words, or
         `result`'s refusal as the chart's own. A write's `structuredContent` (the view's
         layout) and `_meta` (the values the view binds) pass through, since `chart`
         declares the view `write_component` does (`APP_META`). The caveats of the card
-        it wrote are its warnings (`card_warnings`)."""
+        it wrote are its warnings (`card_warnings`), and `component` is the handle of the
+        component it wrote or left as it was."""
         if not result.ok:
             return self.child_refused(result)
         return OpResult(
@@ -514,6 +517,7 @@ class _Run:
             structured_content=result.structured_content,
             expansion=tuple(self.expansion),
             warnings=card_warnings(result.meta),
+            component=component,
         )
 
     def child_refused(self, result: OpResult, *, argument: str | None = None) -> OpResult:
@@ -651,7 +655,7 @@ async def _create(arguments: Mapping[str, Any], frame: Mapping[str, str], run: _
     written = await run.call(_WRITE, {"intent": intent})
     bound = f"compare={compare}" if compare else "one series"
     lead = f"chart: {recipe} as {MEMBER[recipe]}, {bound}; {_handles(written)}."
-    return run.answer(f"{lead} {note}".strip(), written)
+    return run.answer(f"{lead} {note}".strip(), written, component=_component_of(written))
 
 
 async def _drawn(
@@ -878,6 +882,7 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     type changes."""
     component_id = str(arguments["component_id"])
     write_token = arguments["write_token"]
+    handle = {"component_id": component_id, "write_token": str(write_token)}
     read = await run.call(
         "describe_component", {"component_id": component_id, "include_projection": "none"}
     )
@@ -946,12 +951,12 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
             "describe_component", {"component_id": component_id, **pinned, **projection}
         )
         lead = f"chart: no change to {component_id}; the revision matches the stored chart."
-        return run.answer(lead, stored_chart)
+        return run.answer(lead, stored_chart, component=handle)
     written = await run.call(
         _WRITE, {"intent": patch, "component_id": component_id, "write_token": write_token}
     )
     lead = f"chart: patched {', '.join(sorted(patch))} of {component_id}."
-    return run.answer(f"{lead} {note}".strip(), written)
+    return run.answer(f"{lead} {note}".strip(), written, component=handle)
 
 
 def _stored_revision(read: OpResult) -> int | None:
@@ -1012,16 +1017,25 @@ def _checked_pair(value: Any, *, argument: str = "frame_ref") -> dict[str, str]:
     return pair
 
 
+def _component_of(written: OpResult) -> dict[str, str] | None:
+    """The `{component_id, write_token}` a `write_component` create reply names, with
+    the keys it names, `None` for a refusal or a reply naming neither."""
+    if not written.ok:
+        return None
+    handle = {}
+    if component := _COMPONENT.search(written.text):
+        handle["component_id"] = component.group(0)
+    if token := _TOKEN.search(written.text):
+        handle["write_token"] = token.group(0)
+    return handle or None
+
+
 def _handles(written: OpResult) -> str:
     """The component_id and write_token a `write_component` reply names."""
     if not written.ok:
         return "the write refused"
-    parts = []
-    if component := _COMPONENT.search(written.text):
-        parts.append(f"component_id={component.group(0)}")
-    if token := _TOKEN.search(written.text):
-        parts.append(f"write_token={token.group(0)}")
-    return ", ".join(parts) or "written"
+    handle = _component_of(written) or {}
+    return ", ".join(f"{key}={value}" for key, value in handle.items()) or "written"
 
 
 # ----------------------------------------------------------------------------

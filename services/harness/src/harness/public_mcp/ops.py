@@ -94,6 +94,8 @@ class OpResult:
         warnings: The caveats a success states: an analysis verb's structured
             `warnings` (`op_result`), and a chart's caveats on the card it wrote
             (`harness.public_mcp.chart`).
+        component: The `{component_id, write_token}` handle of the component a chart
+            wrote or left as it was, `None` for any other op.
     """
 
     op: str
@@ -106,6 +108,7 @@ class OpResult:
     structured_content: Mapping[str, Any] | None = None
     expansion: tuple[str, ...] = ()
     warnings: tuple[OpWarning, ...] = ()
+    component: Mapping[str, str] | None = None
 
     @property
     def ok(self) -> bool:

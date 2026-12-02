@@ -28,7 +28,7 @@ from harness.combined_mcp import CHILDREN, HANDLERS, build_combined_mcp
 from harness.public_mcp.catalogue import CHART, DESCRIBE_SCHEMA, Catalogue, read_catalogue
 from harness.public_mcp.chart import CAPS, ChartTool, _is_latest, chart_handler, run_chart
 from harness.public_mcp.describe import describe_ref
-from harness.public_mcp.ops import OpResult, op_result, verb_handler
+from harness.public_mcp.ops import OpResult, op_result, refused_op, verb_handler
 from harness.public_mcp.steps import STEPS_META_KEY, run_steps
 from harness.public_parent import public_tool, shape_result
 from harness.settings import Settings
@@ -1245,6 +1245,46 @@ async def test_a_chart_step_the_plan_does_not_return_names_its_cards_caveats(
         "caveats: provisional: Values of infectious disease control in 2024 are provisional."
         in line
     )
+
+
+async def test_a_failed_plan_hands_back_a_finished_charts_component_in_completed(
+    catalogue: Catalogue,
+) -> None:
+    """A host's model may read `structuredContent` alone, so a failed plan's `completed`
+    maps a finished chart to its `component_id` and `write_token`, the handle its step
+    line prints, and the chart's digest stays in the content."""
+
+    async def refused(arguments: Mapping[str, Any], executor: Any) -> OpResult:
+        return refused_op(
+            "filter",
+            code="frame_not_held",
+            retry_mode=RetryMode.CORRECT_AND_RETRY,
+            message="Not held.",
+            fix={},
+        )
+
+    plan = {
+        "steps": [
+            {"id": "c", "op": "chart", "args": DEU_TREND_ARGS},
+            {"id": "g", "op": "filter", "args": {"frame_ref": DEU, "predicates": []}},
+        ],
+        "return": ["c"],
+    }
+
+    result = await run_steps(
+        plan,
+        catalogue=catalogue,
+        handlers={"chart": chart_handler(facts_of=_no_facts), "filter": refused},
+        executor=_Replay(full_writes=True),
+    )
+
+    text = result.content[0].text
+    [line] = [ln for ln in text.splitlines() if ln.startswith("- c chart ok")]
+    printed = dict(re.findall(r"(component_id|write_token)=([\w-]+)", line))
+    assert result.is_error is True
+    assert (result.structured_content or {})["completed"] == {"c": printed}
+    assert set(printed) == {"component_id", "write_token"}
+    assert "[c] chart:\n" in text
 
 
 async def test_a_chart_step_refused_beside_an_ok_step_makes_the_plan_an_error(

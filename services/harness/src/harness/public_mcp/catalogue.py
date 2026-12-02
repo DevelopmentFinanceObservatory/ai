@@ -461,7 +461,7 @@ RUN_STEPS_HEAD = (
     + STEP_SHAPE
     + " Every step is checked before any runs, and all problems come back at once with "
     "their paths. A failed step skips its readers; the rest run, and the call is an error "
-    "whose resend, when present, is the plan to send again."
+    "whose completed maps each finished step to its handle."
     + HANDLE_SENTENCE
     + " Ops, with named args:"
 )
