@@ -108,7 +108,7 @@ from harness.public_mcp.ops import (
     refused_op,
 )
 from harness.public_mcp.stated import PickedCall, PickRefusal, choose, columns_of, menu, resolve
-from harness.public_mcp.steps import CatalogueSource, FactsOf, schema_problems
+from harness.public_mcp.steps import CatalogueSource, FactsOf, argument_problems
 
 # Each recipe's presentation-mcp member type, one to one.
 MEMBER = {
@@ -1104,8 +1104,8 @@ class ChartTool(Tool):
     @override
     async def run(self, arguments: dict[str, Any]) -> ToolResult:
         catalogue: Catalogue = await self._catalogue()
-        if problems := schema_problems(catalogue.op_schema(CHART), arguments, prefix="chart"):
-            lines = "; ".join(f"{p['path']}: {p['problem']}" for p in problems)
+        if problems := argument_problems(catalogue.op_schema(CHART), arguments):
+            lines = "; ".join(f"{p['field']}: {p['say']}" for p in problems)
             result = refused_op(
                 CHART,
                 code="request_invalid",

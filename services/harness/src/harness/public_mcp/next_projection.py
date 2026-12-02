@@ -127,7 +127,7 @@ def offered_moves(
                 "a stated %s call fails as a %s step (%s); named",
                 move.verb,
                 op,
-                problems[0]["path"],
+                problems[0]["field"],
             )
         named.setdefault(move.verb, ReadyStep(move.verb, name=op))
     return (*complete, *(named[verb] for verb in _NAMED_ORDER if verb in named))

@@ -27,7 +27,7 @@ from harness.chart_binding import chart_draws
 from harness.combined_mcp import CHILDREN, HANDLERS, build_combined_mcp
 from harness.public_mcp.catalogue import CHART, DESCRIBE_SCHEMA, Catalogue, read_catalogue
 from harness.public_mcp.chart import CAPS, ChartTool, _is_latest, chart_handler, run_chart
-from harness.public_mcp.describe import describe_ref
+from harness.public_mcp.describe import DescribeTool, describe_ref
 from harness.public_mcp.ops import (
     OpResult,
     op_result,
@@ -1544,6 +1544,46 @@ async def test_describe_of_an_unknown_op_names_every_op(catalogue: Catalogue) ->
 
     assert result.code == "op_unknown"
     assert (result.refusal or {})["fix"]["ops"] == list(catalogue.ops)
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments", "field"),
+    [
+        pytest.param("chart", {"frame_ref": DEU, "recipe": "pie"}, "recipe", id="chart-value"),
+        pytest.param(
+            "chart",
+            {"frame_ref": DEU, "recipe": "trend", "recpie": "trend"},  # codespell:ignore recpie
+            "recpie",  # codespell:ignore recpie
+            id="chart-unexpected",
+        ),
+        pytest.param("describe", {"ref": 5}, "ref", id="describe-value"),
+        pytest.param(
+            "describe",
+            {"ref": "op:top_n", "revison": 1},  # codespell:ignore revison
+            "revison",  # codespell:ignore revison
+            id="describe-unexpected",
+        ),
+    ],
+)
+async def test_chart_and_describe_name_each_argument_problem_by_its_field_alone(
+    catalogue: Catalogue, tool: str, arguments: dict[str, Any], field: str
+) -> None:
+    """A tool's own argument problems name the argument as the caller sent it, an
+    unexpected one included, with no step and no code beside the refusal's one
+    `request_invalid`."""
+    built = (
+        ChartTool.build(executor=_Recorder(), facts_of=_no_facts, catalogue=_source(catalogue))
+        if tool == "chart"
+        else DescribeTool.build(catalogue=_source(catalogue), executor=_Recorder())
+    )
+
+    result = await built.run(arguments)
+
+    envelope = json.loads(result.content[-1].text.splitlines()[-1])
+    assert envelope["code"] == "request_invalid"
+    problems = envelope["fix"]["problems"]
+    assert field in [problem["field"] for problem in problems], problems
+    assert all(set(problem) == {"field", "say"} for problem in problems), problems
 
 
 _LONG = "x" * 5000
