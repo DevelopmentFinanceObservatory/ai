@@ -429,91 +429,182 @@ async def test_steps_the_deadline_cuts_are_not_run_and_finished_ones_return(
     assert result.is_error is True
 
 
-async def test_a_chart_step_the_deadline_cuts_while_it_runs_is_not_resent_blindly(
-    catalogue: Catalogue,
+_COMPONENT = "cmp_01ABCDEFGHJKMNPQRSTVWXYZ00"
+_REVISE = {"component_id": _COMPONENT, "write_token": "cmw_abcdefghijklmnopqrstuv", "title": "t"}
+
+
+class _Scripted:
+    """Op handlers whose `filter` step does what `filters[<note>]` names and whose
+    `chart` step does what `chart` names, under a deadline at 42 on a clock they move:
+
+    - `ok`: answers its frame; `ok_late`: moves the clock past the deadline, then
+      answers; `ok_after_cut`: answers once a step has moved the clock;
+    - `retry` and `never`: refuse, retryable or `do_not_retry`;
+    - `cut`: moves the clock past the deadline and never answers;
+    - `drawn`: a chart that answers with no frame."""
+
+    def __init__(self, filters: Mapping[str, str], chart: str | None) -> None:
+        self.filters = filters
+        self.chart = chart
+        self.now = [0.0]
+        self.cut = asyncio.Event()
+        self.deadline = CallDeadline.after(42.0, clock=lambda: self.now[0])
+
+    async def _act(self, step: str, behaviour: str) -> OpResult:
+        if behaviour == "ok_late":
+            self.now[0] = 43.0
+        if behaviour == "ok_after_cut":
+            await self.cut.wait()
+        if behaviour == "cut":
+            self.now[0] = 43.0
+            self.cut.set()
+            await asyncio.Event().wait()
+        if behaviour in ("retry", "never"):
+            return refused_op(
+                "filter",
+                code="frame_not_held",
+                retry_mode=(
+                    RetryMode.CORRECT_AND_RETRY if behaviour == "retry" else RetryMode.DO_NOT_RETRY
+                ),
+                message=f"{step} refused.",
+                fix={},
+            )
+        if behaviour == "drawn":
+            return OpResult(op="chart", content=[TextContent(type="text", text="drawn")])
+        return op_result(
+            "filter",
+            ToolResult(
+                content=[TextContent(type="text", text=f"{step} digest")],
+                structured_content=_frame_of(step),
+            ),
+        )
+
+    def handlers(self) -> dict[str, OpHandler]:
+        async def filter_step(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+            return await self._act(arguments["note"], self.filters[arguments["note"]])
+
+        async def chart_step(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+            assert self.chart is not None
+            return await self._act("c", self.chart)
+
+        return {"filter": filter_step, "chart": chart_step}
+
+
+def _chart(args: Mapping[str, Any]) -> dict[str, Any]:
+    return {"id": "c", "op": "chart", "args": dict(args)}
+
+
+# Each case: the plan, each filter step's behaviour, the chart's, and the resend's step
+# ids and `return` (None when the envelope carries no resend or the resend no
+# `return`), and the `unsure` ids.
+_RESEND_CASES: dict[str, tuple[dict[str, Any], dict[str, str], str | None, Any, Any, Any]] = {
+    "refused, skipped and ok": (
+        {"steps": [_step("a", PAIR), _step("r", "a"), _step("s", "r")]},
+        {"a": "ok", "r": "retry", "s": "ok"},
+        None,
+        ["r", "s"],
+        ["s"],
+        None,
+    ),
+    "not_run after ok": (
+        {"steps": [_step("a", PAIR), _step("n", "a")]},
+        {"a": "ok_late", "n": "ok"},
+        None,
+        ["n"],
+        ["n"],
+        None,
+    ),
+    "a retryable refusal before a do_not_retry one": (
+        {"steps": [_step("a", PAIR), _step("b", PAIR)]},
+        {"a": "retry", "b": "never"},
+        None,
+        ["a"],
+        None,
+        None,
+    ),
+    "return naming a finished step": (
+        {"steps": [_step("a", PAIR), _step("r", "a")], "return": ["a", "r"]},
+        {"a": "ok", "r": "retry"},
+        None,
+        ["r"],
+        ["r"],
+        None,
+    ),
+    "a chart create cut mid-write": (
+        {"steps": [_step("f", PAIR), _chart({"frame_ref": PAIR})]},
+        {"f": "ok_after_cut"},
+        "cut",
+        None,
+        None,
+        ["c"],
+    ),
+    "a chart revise cut mid-write": (
+        {"steps": [_step("f", PAIR), _chart(_REVISE)]},
+        {"f": "ok_after_cut"},
+        "cut",
+        ["c"],
+        ["c"],
+        None,
+    ),
+    "a reader of a step with no frame": (
+        {"steps": [_chart({"frame_ref": PAIR}), _step("r", "c"), _step("x", PAIR)]},
+        {"r": "ok", "x": "retry"},
+        "drawn",
+        ["x"],
+        ["x"],
+        None,
+    ),
+    "every refusal do_not_retry": (
+        {"steps": [_step("a", PAIR), _step("b", PAIR)]},
+        {"a": "never", "b": "never"},
+        None,
+        None,
+        None,
+        None,
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(_RESEND_CASES))
+async def test_a_failed_plan_carries_the_plan_to_send_again(
+    case: str, catalogue: Catalogue
 ) -> None:
-    """A chart cut while it ran may have written its component, and a resend mints a
-    new write token, so it can write a second one: the envelope lists the chart as
-    `unsure`, outside `completed`, and the message says so, naming no tool to look the
-    chart up with, since the caller holds no id for it."""
-    now = [0.0]
-    deadline = CallDeadline.after(42.0, clock=lambda: now[0])
-    held = _Held("f")
+    """A failed plan's envelope carries `resend`, the plan of the steps that may be sent
+    again, which passes validation: refused steps whose own refusal allows a retry,
+    skipped and cut steps, each reading a finished step through the frame `completed`
+    holds for it, and `return` kept to the ids left. A step whose own refusal is
+    `do_not_retry`, a reader of a finished step with no frame, and a chart create the
+    deadline cut while it wrote, which may already exist (`unsure`), are left out; a
+    cut revise patches, so it is sent again."""
+    plan, filters, chart, ids, returns, unsure = _RESEND_CASES[case]
+    scripted = _Scripted(filters, chart)
+    schema = _NoteSchema.of(catalogue)
 
-    async def writing(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
-        now[0] = 43.0
-        held.release["f"].set()
-        await asyncio.Event().wait()
-        raise AssertionError("the deadline cuts the write")
-
-    plan = {
-        "steps": [_step("f", PAIR), {"id": "c", "op": "chart", "args": {"frame_ref": PAIR}}],
-        "return": ["f"],
-    }
-
-    with use_call_deadline(deadline):
+    with use_call_deadline(scripted.deadline):
         result = await run_steps(
-            plan,
-            catalogue=_NoteSchema.of(catalogue),
-            handlers={"filter": held.handler(), "chart": writing},
-            executor=_NoExecutor(),
+            plan, catalogue=schema, handlers=scripted.handlers(), executor=_NoExecutor()
         )
 
     envelope = _envelope(result)
     assert result.is_error is True
-    assert envelope["code"] == "steps_not_run"
-    assert envelope["completed"] == {"f": _frame_of("f")}
-    assert envelope["unsure"] == ["c"]
-    assert "second" in envelope["message"]
-    assert "describe" not in envelope["message"]
+    resend = envelope.get("resend")
+    assert (None if resend is None else [s["id"] for s in resend["steps"]]) == ids
+    assert (None if resend is None else resend.get("return")) == returns
+    assert envelope.get("unsure") == unsure
+    assert ("send resend as the plan" in envelope["message"]) is (resend is not None)
+    assert ("second" in envelope["message"]) is (unsure is not None)
+    if resend is not None:
+        assert validate_plan(resend, catalogue=schema, ops={"filter", "chart"})[1] == []
 
 
-async def test_a_resend_built_from_completed_passes_validation(catalogue: Catalogue) -> None:
-    """`completed` maps each finished step to the frame it returned, so the steps that
-    did not finish, sent again with those frames in place of the finished steps' ids,
-    form a valid plan."""
-    held = _Held("ars", refuse=frozenset({"r"}))
-    for event in held.release.values():
-        event.set()
-    steps = [_step("a", PAIR), _step("r", "a"), _step("s", "r")]
-    schema = _NoteSchema.of(catalogue)
-
-    result = await run_steps(
-        {"steps": steps},
-        catalogue=schema,
-        handlers={"filter": held.handler()},
-        executor=_NoExecutor(),
-    )
-
-    completed = _envelope(result)["completed"]
-    assert completed == {"a": _frame_of("a")}
-    resend = [
-        {
-            **step,
-            "args": {
-                **step["args"],
-                "frame_ref": completed.get(step["args"]["frame_ref"], step["args"]["frame_ref"]),
-            },
-        }
-        for step in steps
-        if step["id"] not in completed
-    ]
-    assert validate_plan({"steps": resend}, catalogue=schema, ops={"filter"})[1] == []
-    assert validate_plan({"steps": steps[1:]}, catalogue=schema, ops={"filter"})[1] != []
-
-
-@pytest.mark.parametrize("mode", [RetryMode.CORRECT_AND_RETRY, RetryMode.DO_NOT_RETRY])
-async def test_resend_advice_follows_the_retry_mode_and_names_the_cut_steps(
-    mode: RetryMode, catalogue: Catalogue, caplog: pytest.LogCaptureFixture
+async def test_a_deadline_cut_beside_a_refusal_is_named_and_logged_as_an_error(
+    catalogue: Catalogue, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A plan whose first refusal allows a retry is told which steps to resend; one that
-    does not is told none. Beside a refusal, the steps the deadline cut are named in the
-    message, and the cut is logged as an error, since the plan answers the refusal's
-    code."""
+    """Beside a refusal, the steps the deadline cut are named in the message, and the
+    cut is logged as an error, since the plan answers the refusal's code."""
     now = [0.0]
     deadline = CallDeadline.after(42.0, clock=lambda: now[0])
     held = _Held("arn", refuse=frozenset({"r"}))
-    held.refuse_mode = mode
     for event in held.release.values():
         event.set()
 
@@ -536,7 +627,6 @@ async def test_resend_advice_follows_the_retry_mode_and_names_the_cut_steps(
     assert states == {"a": "ok", "r": "refused", "n": "not_run"}
     envelope = _envelope(result)
     assert envelope["code"] == "frame_not_held"
-    assert ("resend" in envelope["message"]) is (mode != RetryMode.DO_NOT_RETRY)
     assert re.search(r"\bn\b", envelope["message"])
     assert [r.levelno for r in caplog.records if "deadline cut" in r.getMessage()] == [
         logging.ERROR

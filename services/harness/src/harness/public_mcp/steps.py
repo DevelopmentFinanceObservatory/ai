@@ -47,14 +47,17 @@ of which did not end `ok` is an error: it refuses with the retry mode, message a
 of its first refused step, or with its own when the deadline cut the steps that did not
 end `ok`. Its envelope maps each step that did to the frame it returned as `completed`
 (null for a step that returns none), and lists as `unsure` each writing step
-(`WRITING_OPS`) the deadline cut while it ran. Its message, when the retry mode allows
-a retry, says to resend only the steps not in `completed`, with its frames in place of
-the finished steps' ids, so a retry writes no chart a finished step wrote. An `unsure`
-chart may already exist, and the message says resending it can write a second one: a
-create is idempotent only within one presentation-mcp `create_component` call, which
-mints the `cmw_` write token dfo-apis `assembler.pipeline.write.write_component` keys
-its replay on, so a resent step mints a new token and writes a new component. The
-caller holds no id to look such a chart up with. The digests of the returned steps that
+(`WRITING_OPS`) the deadline cut while it ran, a create (a revise names its
+`component_id` and patches). It carries `resend`, the plan to send again, when a step
+may be sent again (`_resend_plan`): the refused steps whose own retry mode allows a
+retry, and the skipped and cut steps, each reading a finished step through the frame
+`completed` holds for it, so a retry runs no finished step again and writes no chart
+twice. An `unsure` chart is left out of it: it may already exist, and the message says
+sending it again can write a second one, since a create is idempotent only within one
+presentation-mcp `create_component` call, which mints the `cmw_` write token dfo-apis
+`assembler.pipeline.write.write_component` keys its replay on. The caller holds no id
+to look such a chart up with. `resend` passes `validate_plan` before it is sent, and
+is left out, logged as an error, when it does not. The digests of the returned steps that
 ran stay in the content. `_meta["dfo/steps"]` lists every step as `{id, op,
 state, code, expansion}` for hosts and the eval, `expansion` naming the analysis verbs
 the step ran.
@@ -117,8 +120,8 @@ RUN_STEPS = "run_steps"
 MAX_STEPS = 12
 # How many steps run at once, which is also the most in-flight slots a plan holds.
 CONCURRENCY = 2
-# The ops that write: a step of one the deadline cut while it ran may have written, and
-# a resend of it writes again.
+# The ops that write: a create of one the deadline cut while it ran may have written,
+# and sending it again can write a second component.
 WRITING_OPS = frozenset({CHART})
 # The deadline of a plan run with none set, as the public parent sets one: the call
 # limit less the margin a refusal needs to reach the caller.
@@ -678,8 +681,9 @@ def render_plan(
     returned step that ran, each followed by its `Next:` line in `next_of`, by step id,
     and, when a step did not end `ok`, an error whose envelope, also the last line,
     carries the plan's retry guidance (`_plan_guidance`, `_not_run_guidance`,
-    `_resend_advice`), the frame of each step that ended `ok` as `completed`, the
-    writing steps the deadline cut while they ran as `unsure`, and each other step. A step's refusal
+    `_message_tail`), the frame of each step that ended `ok` as `completed`, the
+    creates the deadline cut while they wrote as `unsure`, the plan to send again as
+    `resend` (`_resend_plan`), and each other step. A step's refusal
     is its op's own (`_public_refusal`)."""
     next_of = next_of or {}
     refusals = {result.id: _public_refusal(result, catalogue) for result in results}
@@ -706,23 +710,27 @@ def render_plan(
     completed = {
         r.id: None if r.result is None else r.result.frame_ref for r in results if r.state == "ok"
     }
-    unsure = [r.id for r in results if r.state == "not_run" and r.started and r.op in WRITING_OPS]
+    unsure = [r.id for step, r in zip(plan.steps, results, strict=True) if _unsure(step, r)]
+    resend = _resend_plan(plan, results, refusals=refusals, completed=completed)
+    if resend is not None:
+        _, problems = validate_plan(
+            resend, catalogue=catalogue, ops={step["op"] for step in plan.steps}
+        )
+        if problems:
+            logger.error("run_steps: the resend plan built is invalid: %s", problems)
+            resend = None
     guidance = (
         _plan_guidance(refused[0], refusals[refused[0].id])
         if refused
         else _not_run_guidance(results)
     )
-    guidance["message"] += _resend_advice(
-        results,
-        completed=completed,
-        unsure=unsure,
-        retry=guidance["retry_mode"] != RetryMode.DO_NOT_RETRY.value,
-    )
+    guidance["message"] += _message_tail(results, unsure=unsure, resend=resend is not None)
     envelope = {
         "code": code,
         **guidance,
         **({"completed": completed} if completed else {}),
         **({"unsure": unsure} if unsure else {}),
+        **({"resend": resend} if resend is not None else {}),
         "steps": [_summary(r, refusals[r.id]) for r in results if r.state != "ok"],
     }
     blocks.append(json.dumps(envelope, separators=(",", ":"), ensure_ascii=False))
@@ -770,33 +778,80 @@ def _not_run_guidance(results: Sequence[StepResult]) -> dict[str, Any]:
     }
 
 
-def _resend_advice(
+def _unsure(step: Mapping[str, Any], result: StepResult) -> bool:
+    """Whether `step` is a create of a writing op (`WRITING_OPS`) the deadline cut while
+    it ran, which may have written. A revise names its `component_id` and patches, so
+    sending it again writes nothing twice."""
+    return (
+        result.state == "not_run"
+        and result.started
+        and result.op in WRITING_OPS
+        and "component_id" not in step["args"]
+    )
+
+
+def _resendable(
+    step: Mapping[str, Any], result: StepResult, refusal: Mapping[str, Any] | None
+) -> bool:
+    """Whether `step`, read alone, may be sent again: a refusal whose own retry mode
+    allows a retry, a skipped step, or a cut one that is not `_unsure`."""
+    if result.state == "refused":
+        mode = (refusal or {}).get("retry_mode") or RetryMode.DO_NOT_RETRY.value
+        return mode != RetryMode.DO_NOT_RETRY.value
+    return result.state == "skipped" or (result.state == "not_run" and not _unsure(step, result))
+
+
+def _resend_plan(
+    plan: Plan,
     results: Sequence[StepResult],
     *,
+    refusals: Mapping[str, Mapping[str, Any] | None],
     completed: Mapping[str, Mapping[str, str] | None],
-    unsure: Sequence[str],
-    retry: bool,
-) -> str:
-    """The sentences a plan's message ends with: the steps the deadline cut beside a
-    refusal, that a writing step the deadline cut while it ran (`unsure`) may already
-    have written, and, when its retry mode allows a retry, which steps to resend. A
-    finished step needs no resend, and a resent step that named one takes the frame
-    `completed` holds for it in place of its id."""
-    advice = ""
+) -> dict[str, Any] | None:
+    """The plan to send again, `None` when no step may be: each `_resendable` step in
+    order, its frame arguments naming a finished step replaced by the frame `completed`
+    holds for it, and `return` kept to the ids left. A step that reads a step left out,
+    or a finished step that returned no frame, is left out too, since its read would
+    fail again."""
+    kept: set[str] = set()
+    steps: list[dict[str, Any]] = []
+    for index, (step, result) in enumerate(zip(plan.steps, results, strict=True)):
+        if not _resendable(step, result, refusals.get(result.id)):
+            continue
+        args = dict(step["args"])
+        reads = [(k, f.step) for k, f in plan.frames[index].items() if isinstance(f, StepRef)]
+        if any(dep not in kept and completed.get(dep) is None for _, dep in reads):
+            continue
+        args.update({key: dict(completed[dep] or {}) for key, dep in reads if dep not in kept})
+        kept.add(result.id)
+        steps.append({"id": step["id"], "op": step["op"], "args": args})
+    if not steps:
+        return None
+    returns = [step_id for step_id in plan.returns if step_id in kept]
+    return {"steps": steps, **({"return": returns} if returns else {})}
+
+
+def _message_tail(results: Sequence[StepResult], *, unsure: Sequence[str], resend: bool) -> str:
+    """The sentences a failed plan's message ends with: the steps the deadline cut
+    beside a refusal, that each `unsure` chart may already exist, and, when the envelope
+    carries `resend`, to send it."""
+    tail = ""
     cut = [r.id for r in results if r.state == "not_run"]
     if cut and any(r.state == "refused" for r in results):
-        advice += f" The call's deadline cut {', '.join(cut)}."
-    if unsure:
-        advice += (
-            f" The deadline cut {', '.join(unsure)} while it wrote: its chart may already "
-            "exist, and resending it can write a second one."
+        tail += f" The call's deadline cut {', '.join(cut)}."
+    if len(unsure) == 1:
+        tail += (
+            f" The deadline cut {unsure[0]} while it wrote: its chart may already exist, "
+            "and sending it again can write a second one."
         )
-    if retry and completed:
-        advice += (
-            f" {', '.join(completed)} finished: resend only the steps not in completed, "
-            "with completed's frames where they named those steps' ids."
+    elif unsure:
+        tail += (
+            f" The deadline cut {', '.join(unsure)} while they wrote: their charts may "
+            "already exist, and sending them again can write second ones."
         )
-    return advice
+    if resend:
+        tail += " To retry, send resend as the plan."
+    return tail
 
 
 def _plan_guidance(result: StepResult, refusal: Mapping[str, Any] | None) -> dict[str, Any]:
