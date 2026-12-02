@@ -450,9 +450,10 @@ _REVISE = {
 @pytest.mark.parametrize("cut", ["refused", "deadline"])
 async def test_each_step_of_a_failed_plan_says_how_it_ended(cut: str, catalogue: Catalogue) -> None:
     """Each step's entry of a failed plan carries its own refusal's retry mode and
-    message, or the reason the deadline cut it, and a step that sent no write carries no
-    `may_have_written`. The top level carries the guidance of the step it answers as,
-    the first refused step whose own retry mode allows a retry, or the deadline's."""
+    message, or its cut state, and a step that sent no write carries no
+    `may_have_written`. A plan no step of which finished answers at the top level as
+    its first refused step whose own retry mode allows a retry; one with a finished step
+    names the steps to resend in `fix.resend`."""
     held = _Held("abf", refuse=frozenset({"a", "b"}) if cut == "refused" else frozenset())
     held.modes = {"a": RetryMode.DO_NOT_RETRY, "b": RetryMode.CORRECT_AND_RETRY}
     now = [0.0]
@@ -495,25 +496,29 @@ async def test_each_step_of_a_failed_plan_says_how_it_ended(cut: str, catalogue:
     else:
         assert envelope["code"] == "steps_not_run"
         assert envelope["completed"] == {"f": _frame_of("f")}
-        assert entries["b"]["reason"] == "the call's deadline passed before it finished"
+        assert (entries["b"]["state"], envelope["fix"]) == ("not_run", {"resend": ["b"]})
 
 
 def _writing(
-    *, now: list[float], released: asyncio.Event, sent: Any, refuse: bool = False
+    *,
+    now: list[float],
+    released: asyncio.Event,
+    sent: Any,
+    refuse: str | None = None,
 ) -> OpHandler:
     """A chart handler that sends the write `sent` names (`(kind, component_id)`, or
-    `None` for none), then refuses as a lost transport would or, past the deadline it
+    `None` for none), then refuses with the code `refuse` names or, past the deadline it
     moves the clock to, never answers, releasing the plan's other step."""
 
     async def chart(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
         if sent is not None:
             note_write(sent[0], component_id=sent[1])
-        if refuse:
+        if refuse is not None:
             return refused_op(
                 "chart",
-                code="transient_unavailable",
+                code=refuse,
                 retry_mode=RetryMode.RETRY_AFTER_DELAY,
-                message="The platform call failed before a response arrived.",
+                message="Refused.",
                 fix={},
             )
         now[0] = 43.0
@@ -525,30 +530,32 @@ def _writing(
 
 
 # Each row: the chart step's args, the write it sends before the deadline cuts it,
-# whether its entry may have written, a phrase its reason holds, and the top level's
-# retry mode.
-_CUT_WRITES: dict[str, tuple[dict[str, Any], Any, Any, str, str]] = {
+# its entry's `may_have_written` and `may_have_patched`, and the top level's retry mode
+# and `fix`.
+_CUT_WRITES: dict[str, tuple[dict[str, Any], Any, Any, Any, str, dict[str, Any]]] = {
     "a create cut before its write": (
         {"frame_ref": PAIR},
         None,
         None,
-        "before it finished",
+        None,
         "correct_and_retry",
+        {"resend": ["c"]},
     ),
     "a create cut after its write": (
         {"frame_ref": PAIR},
         ("create", None),
         True,
-        "can write a second one",
+        None,
         "do_not_retry",
+        {"resend": []},
     ),
     "a patch cut after its write": (
         _REVISE,
         ("patch", _REVISE["component_id"]),
         None,
-        f"the patch may have landed on {_REVISE['component_id']}, and sending the step again "
-        "is safe",
+        _REVISE["component_id"],
         "correct_and_retry",
+        {"resend": ["c"]},
     ),
 }
 
@@ -557,10 +564,10 @@ _CUT_WRITES: dict[str, tuple[dict[str, Any], Any, Any, str, str]] = {
 async def test_a_chart_the_deadline_cuts_may_have_written_only_once_it_sent_a_create(
     row: str, catalogue: Catalogue
 ) -> None:
-    """A chart step says it may have written only when the deadline cut it after it
-    sent a create; a sent patch may have landed and is safe to send again. A plan whose
-    only cut step may have written answers `do_not_retry` at the top level, naming it."""
-    args, sent, may_have_written, reason, top = _CUT_WRITES[row]
+    """A chart step may have written only when the deadline cut it after it sent a
+    create; a sent patch may have landed on its component, and is sent again. A plan
+    with a finished step names the steps to resend, and none that may have written."""
+    args, sent, may_have_written, may_have_patched, mode, fix = _CUT_WRITES[row]
     now = [0.0]
     held = _Held("f")
     plan = {"steps": [_step("f", PAIR), {"id": "c", "op": "chart", "args": args}]}
@@ -580,19 +587,59 @@ async def test_a_chart_the_deadline_cuts_may_have_written_only_once_it_sent_a_cr
     [entry] = envelope["steps"]
     assert entry["state"] == "not_run"
     assert entry.get("may_have_written") is may_have_written
-    assert reason in entry["reason"]
-    assert envelope["retry_mode"] == top
-    if top == "do_not_retry":
-        assert envelope["fix"] == {"step": "c"}
+    assert entry.get("may_have_patched") == may_have_patched
+    assert (envelope["retry_mode"], envelope["fix"]) == (mode, fix)
 
 
-@pytest.mark.parametrize("beside", [True, False])
-async def test_a_create_refused_by_a_lost_transport_may_have_written(
-    beside: bool, catalogue: Catalogue
+async def test_a_plan_whose_cut_create_may_have_written_resends_only_the_other_cut_step(
+    catalogue: Catalogue,
 ) -> None:
-    """A create whose write was sent and refused with a transport code may have landed:
-    its entry says so, and the top level answers as another refused step or, with none,
-    `do_not_retry` naming it."""
+    """A create the deadline cut after it sent its write is left out of `fix.resend`,
+    and the plan is told to resend only the cut step that wrote nothing, never to send
+    fewer steps or the plan again."""
+    now = [0.0]
+    held = _Held("fn")
+    plan = {
+        "steps": [
+            _step("f", PAIR),
+            {"id": "c", "op": "chart", "args": {"frame_ref": PAIR}},
+            _step("n", PAIR),
+        ]
+    }
+
+    with use_call_deadline(CallDeadline.after(42.0, clock=lambda: now[0])):
+        result = await run_steps(
+            plan,
+            catalogue=_NoteSchema.of(catalogue),
+            handlers={
+                "filter": held.handler(),
+                "chart": _writing(now=now, released=held.release["f"], sent=("create", None)),
+            },
+            executor=_NoExecutor(),
+        )
+
+    envelope = _envelope(result)
+    states = {e["id"]: (e["state"], e.get("may_have_written")) for e in envelope["steps"]}
+    assert states == {"c": ("not_run", True), "n": ("not_run", None)}
+    assert (envelope["retry_mode"], envelope["fix"]) == ("correct_and_retry", {"resend": ["n"]})
+    assert "fewer" not in envelope["message"]
+
+
+@pytest.mark.parametrize(
+    ("code", "beside", "may_have_written"),
+    [
+        ("transient_unavailable", True, True),
+        ("transient_unavailable", False, True),
+        ("service_unavailable", False, True),
+        ("allowance_exhausted", False, None),
+    ],
+)
+async def test_a_refused_create_may_have_written_unless_refused_before_its_write(
+    code: str, beside: bool, may_have_written: Any, catalogue: Catalogue
+) -> None:
+    """A create whose write was sent and then refused may have landed, unless its code
+    is one the write's checks answer before it is stored. A step that may have written
+    is never the one the top level answers as, and is left out of `fix.resend`."""
     held = _Held("a", refuse=frozenset({"a"}))
     held.release["a"].set()
     plan = {
@@ -608,7 +655,7 @@ async def test_a_create_refused_by_a_lost_transport_may_have_written(
         handlers={
             "filter": held.handler(),
             "chart": _writing(
-                now=[0.0], released=asyncio.Event(), sent=("create", None), refuse=True
+                now=[0.0], released=asyncio.Event(), sent=("create", None), refuse=code
             ),
         },
         executor=_NoExecutor(),
@@ -616,13 +663,17 @@ async def test_a_create_refused_by_a_lost_transport_may_have_written(
 
     envelope = _envelope(result)
     entries = {entry["id"]: entry for entry in envelope["steps"]}
-    assert entries["c"]["may_have_written"] is True
-    assert "second one" in entries["c"]["reason"]
+    assert entries["c"].get("may_have_written") is may_have_written
     if beside:
-        assert (envelope["code"], envelope["fix"]["step"]) == ("frame_not_held", "a")
+        assert (envelope["code"], envelope["fix"]) == ("frame_not_held", {"resend": ["a"]})
+    elif may_have_written:
+        assert (envelope["code"], envelope["retry_mode"], envelope["fix"]) == (
+            code,
+            "do_not_retry",
+            {"resend": []},
+        )
     else:
-        assert envelope["code"] == "transient_unavailable"
-        assert (envelope["retry_mode"], envelope["fix"]) == ("do_not_retry", {"step": "c"})
+        assert (envelope["code"], envelope["fix"]["step"]) == (code, "c")
 
 
 async def test_a_deadline_cut_beside_a_refusal_is_named_and_logged_as_an_error(

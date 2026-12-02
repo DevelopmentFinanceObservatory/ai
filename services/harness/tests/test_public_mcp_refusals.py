@@ -75,6 +75,7 @@ from harness.public_mcp.ops import (
     as_tool_result,
     op_result,
     public_refusal,
+    recording_writes,
     verb_handler,
 )
 from harness.public_mcp.refusals import (
@@ -598,6 +599,54 @@ async def test_the_executor_refuses_a_tool_no_child_serves_as_unavailable() -> N
         "capability_unavailable",
         RetryMode.DO_NOT_RETRY,
     )
+
+
+class _WriteServer:
+    """A child server serving `write_component`, recording the writes noted by the time
+    each of its calls arrives."""
+
+    def __init__(self, noted: list[tuple[str, str | None]]) -> None:
+        self.noted = noted
+        self.seen: list[list[tuple[str, str | None]]] = []
+
+    async def get_tool(self, name: str) -> object | None:
+        return object() if name == "write_component" else None
+
+    async def call_tool(self, name: str, arguments: Mapping[str, Any]) -> ToolResult:
+        self.seen.append(list(self.noted))
+        return ToolResult(content=[TextContent(type="text", text="written")])
+
+
+@pytest.mark.parametrize(
+    ("arguments", "kind"),
+    [
+        ({"intent": {"type": "line_chart"}}, ("create", None)),
+        (
+            {"intent": {"title": "t"}, "component_id": "cmp_1", "write_token": "cmw_1"},
+            ("patch", "cmp_1"),
+        ),
+    ],
+)
+async def test_the_executor_notes_a_write_only_as_it_goes_out(
+    arguments: dict[str, Any], kind: tuple[str, str | None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A step cut while the executor still checks a write, such as while it registers
+    the write's bare frames, sent nothing, so the write is noted only as the call goes
+    to the child, a patch with the component it names."""
+    noted: list[tuple[str, str | None]] = []
+    at_registration: list[list[tuple[str, str | None]]] = []
+
+    async def registering(tool: str, sent: Mapping[str, Any]) -> None:
+        at_registration.append(list(noted))
+
+    monkeypatch.setattr(public_mcp.ops, "register_bare_specs", registering)
+    server = _WriteServer(noted)
+
+    with recording_writes(lambda written, component_id: noted.append((written, component_id))):
+        await ChildExecutor(servers=[server]).call("write_component", arguments)
+
+    assert at_registration == [[]]
+    assert server.seen == [[kind]]
 
 
 # ----------------------------------------------------------------------------

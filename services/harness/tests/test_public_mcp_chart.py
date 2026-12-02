@@ -31,7 +31,6 @@ from harness.public_mcp.describe import describe_ref
 from harness.public_mcp.ops import (
     OpResult,
     op_result,
-    recording_writes,
     refused_op,
     verb_handler,
 )
@@ -747,17 +746,12 @@ async def test_a_new_frame_ref_creates_a_new_component_from_the_stored_recipe() 
         }
     )
 
-    sent: list[tuple[str, str | None]] = []
-
-    with recording_writes(lambda kind, component_id: sent.append((kind, component_id))):
-        result = await run_chart(
-            {"component_id": old, "write_token": "cmw_MDTOf7Fz73I4K55hE928rg", "frame_ref": GBR},
-            replay,
-        )
+    result = await run_chart(
+        {"component_id": old, "write_token": "cmw_MDTOf7Fz73I4K55hE928rg", "frame_ref": GBR},
+        replay,
+    )
 
     assert result.ok, result.text
-    # A revise routed through a create sends a create.
-    assert sent == [("create", None)]
     # The model sent only frame_ref; the stored recipe and title reach the new frame.
     assert replay.sent("write_component") == [{"intent": {**stored, "frame_ref": GBR}}]
     lead, handles = result.text.splitlines()[:2]
@@ -1140,15 +1134,11 @@ async def test_a_headline_revise_of_show_alone_keeps_its_compare() -> None:
         write_component=[_written("cmp_1", "cmw_1")],
     )
 
-    sent: list[tuple[str, str | None]] = []
-
-    with recording_writes(lambda kind, component_id: sent.append((kind, component_id))):
-        result = await run_chart(
-            {"component_id": "cmp_1", "write_token": "cmw_1", "show": [_MEMBERS[1]]}, executor
-        )
+    result = await run_chart(
+        {"component_id": "cmp_1", "write_token": "cmw_1", "show": [_MEMBERS[1]]}, executor
+    )
 
     assert result.ok, result.text
-    assert sent == [("patch", "cmp_1")]
     [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
     assert write["intent"] == {"select": {"financingProvider": _MEMBERS[1]}}
 
@@ -1273,7 +1263,7 @@ async def test_a_failed_plan_hands_back_a_finished_charts_component_in_completed
         return refused_op(
             "filter",
             code="frame_not_held",
-            retry_mode=RetryMode.CORRECT_AND_RETRY,
+            retry_mode=RetryMode.RETRY_AFTER_DELAY,
             message="Not held.",
             fix={},
         )
@@ -1297,7 +1287,9 @@ async def test_a_failed_plan_hands_back_a_finished_charts_component_in_completed
     [line] = [ln for ln in text.splitlines() if ln.startswith("- c chart ok")]
     printed = dict(re.findall(r"(component_id|write_token)=([\w-]+)", line))
     assert result.is_error is True
-    assert (result.structured_content or {})["completed"] == {"c": printed}
+    envelope = result.structured_content or {}
+    assert envelope["completed"] == {"c": printed}
+    assert (envelope["retry_mode"], envelope["fix"]) == ("correct_and_retry", {"resend": ["g"]})
     assert set(printed) == {"component_id", "write_token"}
     assert "[c] chart:\n" in text
 
@@ -1338,8 +1330,11 @@ async def test_a_chart_step_refused_beside_an_ok_step_makes_the_plan_an_error(
     envelope = result.structured_content or {}
     assert result.is_error is True
     assert envelope["code"] == "allowance_exhausted"
-    assert envelope["retry_mode"] == RetryMode.RETRY_AFTER_DELAY
-    assert envelope["fix"]["step"] == "c"
+    # A finished step makes resending the call whole wrong, so the top level names the
+    # steps to resend and keeps the refusal's delay.
+    assert envelope["retry_mode"] == RetryMode.CORRECT_AND_RETRY
+    assert envelope["retry_after_s"] == 3600.0
+    assert envelope["fix"] == {"resend": ["c"]}
     assert envelope["completed"] == {"f": None}
     assert "[f] filter:\nfilter: kept." in result.content[0].text
 

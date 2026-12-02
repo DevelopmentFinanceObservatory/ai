@@ -63,6 +63,8 @@ from harness.public_parent import public_arguments, register_bare_specs
 
 logger = logging.getLogger(__name__)
 
+# The child tool that writes a component: a create, or a patch of the one it names.
+_WRITE_TOOL = "write_component"
 # What a write an op sends does: makes a new component, or patches the one it names.
 type WriteKind = Literal["create", "patch"]
 type WriteSink = Callable[[WriteKind, str | None], None]
@@ -71,8 +73,8 @@ _WRITE_SINK: ContextVar[WriteSink | None] = ContextVar("write_sink", default=Non
 
 def note_write(kind: WriteKind, *, component_id: str | None = None) -> None:
     """Tell the step running this op that it is sending a write of `kind`, a patch
-    naming `component_id`, just before the write is sent, so a step cut or refused
-    after it knows its write may have landed (`recording_writes`)."""
+    naming `component_id`, as the write goes to the child (`ChildExecutor.call`), so a
+    step cut or refused after it knows its write may have landed (`recording_writes`)."""
     if (sink := _WRITE_SINK.get()) is not None:
         sink(kind, component_id)
 
@@ -205,6 +207,14 @@ class ChildExecutor:
         try:
             sent = public_arguments(tool, arguments)
             refused = await register_bare_specs(tool, sent)
+            if refused is None and tool == _WRITE_TOOL:
+                # Noted as the write goes to the child, after every check of the
+                # executor's own, so a step cut before this point sent nothing.
+                component_id = sent.get("component_id")
+                note_write(
+                    "create" if component_id is None else "patch",
+                    component_id=None if component_id is None else str(component_id),
+                )
             result = refused or await server.call_tool(tool, sent)
         except ValidationError as exc:
             return _refused_child(

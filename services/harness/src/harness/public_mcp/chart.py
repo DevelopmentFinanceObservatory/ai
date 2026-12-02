@@ -104,7 +104,6 @@ from harness.public_mcp.ops import (
     OpResult,
     OpWarning,
     as_tool_result,
-    note_write,
     public_refusal,
     refused_op,
 )
@@ -493,15 +492,8 @@ class _Run:
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
         if tool not in _READS:
             self.expansion.append(tool)
-        if tool == _WRITE:
-            if self.projection is not None:
-                arguments = {**arguments, "include_projection": self.projection}
-            # A write naming a component patches it; any other makes a new one.
-            component_id = arguments.get("component_id")
-            note_write(
-                "create" if component_id is None else "patch",
-                component_id=None if component_id is None else str(component_id),
-            )
+        if tool == _WRITE and self.projection is not None:
+            arguments = {**arguments, "include_projection": self.projection}
         return await self.executor.call(tool, arguments)
 
     def answer(

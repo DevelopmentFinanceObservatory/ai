@@ -58,6 +58,7 @@ A refusal carries `code`, `retry_mode` and `fix`; `fix.problems` names each faul
 - `do_not_retry`: take another route or tell the user.
 - `entity_ambiguous` and `source_ambiguous` list candidates; the user chooses, and the next call sends that candidate's `dcid` or `ref`.
 - `steps_invalid`: the plan ran nothing. Fix every problem it lists and send the whole plan again.
+- A `run_steps` error whose `fix` lists `resend` is retried step by step: send only the steps whose ids `fix.resend` lists, with the handles in `completed` in place of the finished steps' ids. A step marked `may_have_written` is never resent blindly: its chart may already exist.
 
 ## Citing
 
