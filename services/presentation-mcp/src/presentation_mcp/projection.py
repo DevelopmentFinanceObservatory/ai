@@ -36,6 +36,7 @@ import json
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Context, Decimal
 from typing import Any, Literal
 
 MAX_ROWS = 20
@@ -52,6 +53,8 @@ MAX_URL_CHARS = 300
 # caps it at 2,000 characters.
 MAX_NOTE_CHARS = 2000
 MAX_PROJECTION_BYTES = 12 * 1024
+# Wide enough to round any finite float's exact expansion to one decimal.
+_EXACT = Context(prec=400)
 # What closes a projection cut at `MAX_PROJECTION_BYTES`.
 PROJECTION_CUT_NOTICE = "The rest of this projection is cut at its 12 KiB bound."
 # What stands in for a line_chart, bar_chart, or table body in a projection
@@ -187,16 +190,24 @@ def title_text(component: Mapping[str, Any]) -> str | None:
     return None if title is None else _clip(title["text"], MAX_TEXT_CHARS)
 
 
+# The words the analysis engine's own per-cent units read as, as dfo-apis labels them:
+# a relative growth, and a difference of two values in per cent.
+_UNIT_LABELS: Mapping[str, str] = {
+    "PercentChange": "Percent change",
+    "PercentagePoints": "Percentage points",
+}
+
+
 def unit_text(unit: Any) -> str:
     """A unit slot as words on one line, whole: `""` for null, a string as
-    given, a structured unit as currency, magnitude, and price basis (a
+    given or by its label (`_UNIT_LABELS`), a structured unit as currency, magnitude, and price basis (a
     constant basis ends with its deflation basis, ", donor prices"),
     and a composed unit as `<numerator> per <denominator>`, each side worded the
     same way and a StatVar side by its label."""
     if unit is None:
         return ""
     if isinstance(unit, str):
-        return _one_line(unit)
+        return _UNIT_LABELS.get(unit) or _one_line(unit)
     if "numerator" in unit:
         return f"{_unit_part_text(unit['numerator'])} per {_unit_part_text(unit['denominator'])}"
     parts = [unit.get("currency", "")]
@@ -225,10 +236,20 @@ def _unit_part_text(part: Any) -> str:
 
 
 def number_text(value: float) -> str:
-    """A value as digits with thousands separators, integral values without a decimal."""
+    """A value as digits with thousands separators, to at most two decimals and integral
+    values without one. It rounds half away from zero from the value's shortest decimal
+    form, as website's `compact()` rounds a value under 1,000, so 1.005 gives "1.01"."""
     if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:
         value = int(value)
-    return f"{value:,}"
+    if isinstance(value, int):
+        return f"{value:,}"
+    text = f"{half_up(Decimal(repr(value)), 2):,f}".rstrip("0").rstrip(".")
+    return "0" if text == "-0" else text
+
+
+def half_up(value: Decimal, places: int) -> Decimal:
+    """`value` rounded half away from zero to `places` decimals."""
+    return value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP, context=_EXACT)
 
 
 def signed_text(value: float, *, number: Callable[[float], str] = number_text) -> str:

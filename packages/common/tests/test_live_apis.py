@@ -930,7 +930,11 @@ async def test_the_execution_identity_is_read_without_a_credential_and_kept_for_
 ):
     calls = Calls(
         capabilities(
-            {"capability_version": "1", "analysis_execution_identity": IDENTITY},
+            {
+                "capability_version": "1",
+                "analysis_execution_identity": IDENTITY,
+                "analysis_verb_output_versions": {"growth": 1},
+            },
             cache_control="public, max-age=300",
         )
     )
@@ -942,10 +946,12 @@ async def test_the_execution_identity_is_read_without_a_credential_and_kept_for_
         first = await client.analysis_execution_identity()
         now[0] = 299.0
         kept = await client.analysis_execution_identity()
+        versions = await client.analysis_verb_output_versions()
         now[0] = 300.0
         read_again = await client.analysis_execution_identity()
 
     assert first == kept == read_again == IDENTITY
+    assert versions == {"growth": 1}
     assert [request.url.path for request in calls.requests] == ["/api/datasets/capabilities"] * 2
     assert PRINCIPAL_HEADER not in calls.requests[0].headers
 
@@ -966,6 +972,22 @@ async def test_a_document_naming_no_execution_identity_answers_none(
 ) -> None:
     async with make_client(Calls(answer)) as client:
         assert await client.analysis_execution_identity() is None
+
+
+@pytest.mark.parametrize(
+    "versions",
+    [None, {"growth": "1"}, {"growth": -1}, [["growth", 1]]],
+    ids=["absent", "not-a-number", "negative", "not-an-object"],
+)
+async def test_a_document_naming_no_verb_output_versions_answers_none_versioned(
+    versions: object,
+) -> None:
+    document: dict[str, Any] = {"analysis_execution_identity": IDENTITY}
+    if versions is not None:
+        document["analysis_verb_output_versions"] = versions
+
+    async with make_client(Calls(capabilities(document, cache_control=None))) as client:
+        assert await client.analysis_verb_output_versions() == {}
 
 
 @pytest.mark.parametrize(

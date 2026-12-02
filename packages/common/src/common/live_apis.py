@@ -34,9 +34,10 @@ failures and `retryable` 5xx, 408, 425 and 429 answers are retried up to `max_at
 each after a jittered backoff.
 `stream_render_data` sends one attempt, since a body already begun cannot be resent.
 
-`analysis_execution_identity` reads apis' capabilities document and keeps its answer
-for the `max-age` the document's `Cache-Control` names (300 seconds as apis serves it),
-so a new apis deployment's identity is read within that long of its first answer.
+`analysis_execution_identity` and `analysis_verb_output_versions` read apis' capabilities
+document and keep its answer for the `max-age` the document's `Cache-Control` names (300
+seconds as apis serves it), so a new apis deployment's identity is read within that long
+of its first answer.
 """
 
 from __future__ import annotations
@@ -76,6 +77,8 @@ _SEARCH_OPTIONS_PATH = "/api/search/options"
 
 # The capabilities field naming the engine apis' analysis runner computes with.
 _EXECUTION_IDENTITY_FIELD = "analysis_execution_identity"
+# The capabilities field naming each analysis verb's output version, a verb not listed at 0.
+_VERB_OUTPUT_VERSIONS_FIELD = "analysis_verb_output_versions"
 _MAX_AGE = re.compile(r"(?:^|,)\s*max-age\s*=\s*(\d+)\s*(?:,|$)", re.IGNORECASE)
 
 # Codes apis registers that a caller branches on.
@@ -481,8 +484,10 @@ class LiveApisClient:
         self._backoff_base_s = backoff_base_s
         self._sleep = sleep
         self._clock = clock
-        # The last capabilities answer's execution identity and when it goes stale.
+        # The last capabilities answer's execution identity and verb output versions,
+        # and when they go stale.
         self._execution_identity: dict[str, str] | None = None
+        self._verb_output_versions: dict[str, int] = {}
         self._execution_identity_expires = float("-inf")
         self._capabilities_read = asyncio.Lock()
         self._client = httpx2.AsyncClient(
@@ -683,14 +688,30 @@ class LiveApisClient:
         kept for the `max-age` of its `Cache-Control`, and concurrent callers share
         one read; a failed read is not kept.
         """
+        return (await self._analysis_capabilities())[0]
+
+    async def analysis_verb_output_versions(self) -> dict[str, int]:
+        """Each analysis verb's output version, as the capabilities document's
+        `analysis_verb_output_versions` states it, a verb not listed at 0. The runner
+        names each verb of a frame's tree at a non-zero version in the frame's
+        `engine_version`, as build metadata.
+
+        Empty when the document has no such object of whole numbers, which an apis
+        deployed before it served one answers, or when the document cannot be read.
+        Kept and shared as `analysis_execution_identity` is.
+        """
+        return dict((await self._analysis_capabilities())[1])
+
+    async def _analysis_capabilities(self) -> tuple[dict[str, str] | None, dict[str, int]]:
+        """The capabilities document's execution identity and verb output versions."""
         async with self._capabilities_read:
             if self._clock() < self._execution_identity_expires:
-                return self._execution_identity
+                return self._execution_identity, self._verb_output_versions
             try:
                 response = await self._send("GET", _CAPABILITIES_PATH)
                 document = _json_object(response, "capabilities document")
             except LiveApisError:
-                return None
+                return None, {}
             identity = document.get(_EXECUTION_IDENTITY_FIELD)
             if not (
                 isinstance(identity, dict)
@@ -698,9 +719,16 @@ class LiveApisClient:
                 and all(isinstance(value, str) for value in identity.values())
             ):
                 identity = None
+            versions = document.get(_VERB_OUTPUT_VERSIONS_FIELD)
+            if not (
+                isinstance(versions, dict)
+                and all(type(version) is int and version >= 0 for version in versions.values())
+            ):
+                versions = {}
             self._execution_identity = identity
+            self._verb_output_versions = versions
             self._execution_identity_expires = self._clock() + _max_age(response)
-            return identity
+            return identity, versions
 
     async def read_search_doors(self) -> frozenset[str]:
         """The names of the doors Search's capabilities document lists as live

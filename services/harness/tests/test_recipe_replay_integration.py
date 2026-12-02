@@ -202,9 +202,9 @@ async def test_a_filter_then_growth_recipe_is_replayed_after_its_dataset_moves(
     assert replayed.recipe["roots"][0]["dataset"] == {"spec_id": SPEC, "content_version": SECOND}
     assert replayed.recipe["anchor"] is None
     # 2019 to 2022 is 100 to 130 in the first version and 150 to 180 in the second.
-    assert await services.growth_of(original) == pytest.approx({"dcid:FRA": 0.3, "dcid:GBR": 0.15})
+    assert await services.growth_of(original) == pytest.approx({"dcid:FRA": 30.0, "dcid:GBR": 15.0})
     assert await services.growth_of(replayed.frame) == pytest.approx(
-        {"dcid:FRA": 0.2, "dcid:GBR": 0.1}
+        {"dcid:FRA": 20.0, "dcid:GBR": 10.0}
     )
     assert [name for name, _ in services.verbs] == ["filter", "growth"]
 
@@ -268,7 +268,7 @@ async def test_a_rolling_recipe_keeps_its_latest_year_until_half_the_series_hold
     assert (stood["window_start"], stood["window_end"]) == ("2019", "2022")
     assert stood["anchor_key"].startswith("rak_")
     assert await services.growth_of(held.frame) == pytest.approx(
-        {france: 0.2, britain: 0.1, america: 30.0 / 450.0}
+        {france: 20.0, britain: 10.0, america: 3000.0 / 450.0}
     )
 
     # Two of three hold 2023: at least half, so the window moves a year on, and
@@ -295,7 +295,7 @@ async def test_a_rolling_recipe_keeps_its_latest_year_until_half_the_series_hold
     assert rolled["anchor_key"] != stood["anchor_key"]
     # 2020 to 2023 is 160 to 190 for France and 310 to 340 for Britain.
     assert await services.growth_of(moved.frame) == pytest.approx(
-        {france: 30.0 / 160.0, britain: 30.0 / 310.0}
+        {france: 3000.0 / 160.0, britain: 3000.0 / 310.0}
     )
 
 

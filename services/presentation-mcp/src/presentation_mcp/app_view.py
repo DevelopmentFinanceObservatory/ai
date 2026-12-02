@@ -74,7 +74,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Context, Decimal
+from decimal import Decimal
 from typing import Any, Literal
 
 from prefab_ui.components import (
@@ -104,6 +104,8 @@ from presentation_mcp.projection import (
     citation_text,
     describe,
     freshness_text,
+    half_up,
+    number_text,
     shared_unit,
     source_url,
     sources_for,
@@ -120,8 +122,6 @@ _LONG_LABEL = 12
 _TABLE_PAGE_SIZE = 20
 # website's `compact()` steps.
 _COMPACT_STEPS = ((1e9, "B"), (1e6, "M"), (1e3, "K"))
-# Wide enough to round any finite float's exact expansion to one decimal.
-_EXACT = Context(prec=400)
 
 _LOG_AXIS_NOTE = (
     "The value axis is logarithmic, which this view cannot draw, so the values show as a table."
@@ -560,12 +560,8 @@ def _compact(value: float) -> str:
     """
     for step, letter in _COMPACT_STEPS:
         if abs(value) >= step:
-            return f"{_half_up(Decimal(value / step), 1)} {letter}"
-    return f"{_half_up(Decimal(repr(value)), 2):,f}".rstrip("0").rstrip(".")
-
-
-def _half_up(value: Decimal, places: int) -> Decimal:
-    return value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP, context=_EXACT)
+            return f"{half_up(Decimal(value / step), 1)} {letter}"
+    return number_text(value)
 
 
 def _source_label(facts: CardFacts) -> str:

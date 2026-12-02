@@ -626,7 +626,7 @@ class LiveRefresh:
             return _CURRENT
         identities = [check.identity() for check in checks]
         # With no execution identity from apis the key cannot be known, so the card replays.
-        execution_identity = await runner_execution_identity(self._apis)
+        execution_identity = await runner_execution_identity(self._apis, tree=recipe.get("tree"))
         key = (
             None
             if execution_identity is None

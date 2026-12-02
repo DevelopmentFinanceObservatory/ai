@@ -27,6 +27,7 @@ from presentation_mcp.projection import (
     card_facts,
     delta_projection,
     describe,
+    number_text,
     shared_unit,
     text_projection,
     unit_text,
@@ -201,6 +202,8 @@ _RECIPIENT_EUR = {**_CONSTANT_EUR, "deflation_basis": "recipient"}
     [
         (None, ""),
         ("US Dollar", "US Dollar"),
+        ("PercentChange", "Percent change"),
+        ("PercentagePoints", "Percentage points"),
         (
             "Metric tonnes of carbon dioxide\nequivalent",
             "Metric tonnes of carbon dioxide equivalent",
@@ -225,6 +228,8 @@ _RECIPIENT_EUR = {**_CONSTANT_EUR, "deflation_basis": "recipient"}
     ids=[
         "none",
         "string",
+        "percent-change",
+        "percentage-points",
         "long-string",
         "structured",
         "donor-basis",
@@ -237,6 +242,22 @@ _RECIPIENT_EUR = {**_CONSTANT_EUR, "deflation_basis": "recipient"}
 )
 def test_unit_text_words_every_unit_form_whole_on_one_line(unit: object, text: str) -> None:
     assert unit_text(unit) == text
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [
+        (31.57894736842105, "31.58"),
+        (-0.7673417, "-0.77"),
+        (1.005, "1.01"),
+        (2.5, "2.5"),
+        (17_200_000_000.0, "17,200,000,000"),
+        (1234.5678, "1,234.57"),
+        (-123456789.123456, "-123,456,789.12"),
+    ],
+)
+def test_number_text_rounds_to_two_decimals_as_the_view_does(value: float, text: str) -> None:
+    assert number_text(value) == text
 
 
 @pytest.mark.parametrize(
