@@ -33,7 +33,6 @@ from starlette.responses import JSONResponse
 
 from data_mcp import search_tool
 from data_mcp.artifact_resource import serve_artifact
-from data_mcp.catalogue_counts import catalogue_counts
 from data_mcp.client_holder import aclose_client, build_client, set_client
 from data_mcp.definition_store import (
     CachingDefinitionStore,
@@ -157,9 +156,8 @@ def _add_declared(
 # `compiler.capabilities`, which lists `get_skill` among the tools no
 # workflow step calls. No `output_schema=`: each tool's
 # structured result is the full `Manifest`, and deriving and validating that
-# schema on every call is a risk left untaken here. `resolve_definition` and
-# `catalogue_counts` are the harness's: the combined server outside clients
-# reach leaves them out (`harness.combined_mcp`).
+# schema on every call is a risk left untaken here. `resolve_definition` is the
+# harness's: the combined server outside clients reach leaves it out (`harness.combined_mcp`).
 _add_declared(search_tool.search, title="Search DFO data")
 _add_declared(get_data, title="Get data")
 _add_declared(describe, title="Explain a data identifier")
@@ -167,7 +165,6 @@ _add_declared(get_skill, title="Load a skill")
 _add_declared(sources, title="List data sources")
 _add_declared(export_data, title="Export data as a file", annotations=_EXPORT)
 mcp.tool(resolve_definition, version="1")
-mcp.tool(catalogue_counts, version="1")
 
 # The public form of each tool the combined server lists differently from this
 # mount (`common.public_shape`). Every public `get_data` frame carries the type
