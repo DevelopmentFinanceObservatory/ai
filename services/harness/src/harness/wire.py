@@ -282,6 +282,9 @@ class FactSummary(_WireModel):
     series_truncated: SeriesTruncated | None = None
     countries: list[str] | None = None
     defaults: list[AppliedDefault] = Field(default_factory=list)
+    # Whether `window` stays as published or moves with newer data, as the
+    # platform's write reply states it. Absent when the reply carried none.
+    period_mode: Literal["fixed", "rolling"] | None = None
 
 
 # ---------------------------------------------------------------------------

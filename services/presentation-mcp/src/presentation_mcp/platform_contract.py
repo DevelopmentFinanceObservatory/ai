@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from common.refusal import RetryMode
 
@@ -119,6 +119,10 @@ class WriteReply:
     # held the one asked for. Model vocabulary, under
     # `FRAME_NOTE_KEY`. `None` otherwise.
     frame_note: str | None = None
+    # Whether the span of periods the revision draws stays put (`fixed`) or
+    # moves with newer data (`rolling`), as the platform states it. Model
+    # vocabulary. `None` when the platform's reply carried none.
+    period_mode: Literal["fixed", "rolling"] | None = None
 
 
 class Assembler(Protocol):

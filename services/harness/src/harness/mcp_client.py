@@ -1340,6 +1340,7 @@ class McpExecutor:
                 component_id=component_id,
                 revision=revision,
                 manifest=manifest,
+                period_mode=reply.get("period_mode"),
                 indicator_count=(
                     frame_stat_var_count
                     if frame_stat_var_count is not None
@@ -1587,9 +1588,11 @@ def _wire_fact_summary(
     revision: int,
     manifest: dict[str, Any] | None,
     indicator_count: int,
+    period_mode: object = None,
 ) -> dict[str, Any]:
     """The wire fact summary. `indicator_count` is the frame's StatVar count,
-    which the label states. Each series carries
+    which the label states. `period_mode` is the write reply's own, forwarded
+    when it names `fixed` or `rolling` and left out otherwise. Each series carries
     the periods of its first and last values, read from the drawn points:
     a series with gaps starts or ends inside the window. `series_truncated`
     states how many of the card's series the platform's list holds when it
@@ -1642,6 +1645,8 @@ def _wire_fact_summary(
         summary["defaults"] = [
             {"pointer": str(entry["pointer"]), "detail": str(entry["detail"])} for entry in defaults
         ]
+    if period_mode in ("fixed", "rolling"):
+        summary["period_mode"] = period_mode
     return summary
 
 

@@ -166,6 +166,8 @@ pause; `plan.proposed` has a second showing a failed switch).
 
 `fact_summary.unit` is the Presentation contract's unit slot, and this contract does not restate its shape either: a unit name string of 1 to 200 characters, or the platform's unit object forwarded with every member it states (an empty object included). The key is absent, or null, when the platform states no unit; the harness reads a null as absent. The harness refuses an empty or longer string and any other JSON type, and does not read the object's members, so a member the platform adds reaches the website unchanged.
 
+`fact_summary.period_mode` is `fixed` when the card's span of periods stays as published and `rolling` when it moves with newer data, as the Presentation write reply states it on a create or revise. The key is absent when that reply states none.
+
 ### Interrupt resume protocol (delta 1)
 
 `plan.proposed` and `elicitation.request` are **terminal for their HTTP

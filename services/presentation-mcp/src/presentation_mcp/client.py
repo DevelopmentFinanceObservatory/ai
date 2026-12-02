@@ -1058,6 +1058,7 @@ class PlatformAssembler:
             fact_summary=body["fact_summary"],
             resolved_payload=body.get("resolved_payload"),
             write_token=body.get("write_token"),
+            period_mode=body.get("period_mode"),
         )
 
     def _refusal(self, exc: PlatformError) -> Refusal:

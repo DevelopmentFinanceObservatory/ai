@@ -806,6 +806,23 @@ async def test_write_reply_maps_and_drops_composition_and_affordance_fields() ->
     assert "affordance" not in field_names
 
 
+@pytest.mark.parametrize(
+    ("sent", "period_mode"),
+    [({"period_mode": "rolling"}, "rolling"), ({"period_mode": "fixed"}, "fixed"), ({}, None)],
+    ids=["rolling", "fixed", "absent"],
+)
+async def test_write_reply_carries_the_platforms_period_mode(
+    sent: dict[str, str], period_mode: str | None
+) -> None:
+    _requests, handler = _counting_handler(httpx2.Response(201, json=WRITE_BODY | sent))
+
+    async with _assembler(handler) as assembler:
+        reply = await assembler.create_component(intent=INTENT, caller=Caller.EXTERNAL)
+
+    assert isinstance(reply, WriteReply)
+    assert reply.period_mode == period_mode
+
+
 async def test_write_reply_keeps_the_resolved_payload_verbatim() -> None:
     _requests, handler = _counting_handler(httpx2.Response(201, json=WRITE_BODY))
 

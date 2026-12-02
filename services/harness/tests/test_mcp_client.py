@@ -69,7 +69,7 @@ from harness.rolling_cards import AdmittedWrite, RollingCards
 from harness.settings import Settings
 from harness.studio_state import DatabaseUnavailable
 from harness.tool_contracts import HarnessCode, ResolverError, graph_envelope
-from harness.wire import FactSummary, component_fault
+from harness.wire import FactSummary, component_created, component_fault
 from mcp import MCPError
 from mcp.types import INVALID_PARAMS, REQUEST_TIMEOUT, ErrorData
 from presentation_mcp import server as presentation_server
@@ -2574,6 +2574,24 @@ async def test_the_platform_defaults_reach_the_wire_fact_summary() -> None:
     # The strict wire model sees only the members `_wire_fact_summary` names, so a
     # member the platform adds later does not break the frame.
     FactSummary.model_validate(with_defaults["fact_summary"])
+
+
+@pytest.mark.parametrize("period_mode", ["rolling", "fixed", None])
+async def test_the_platform_period_mode_reaches_the_created_frames_fact_summary(
+    period_mode: str | None,
+) -> None:
+    store, envelope, facts = _assembled_summary(drawn=1, resolved=1, series_cut=0)
+    executor = McpExecutor(settings=Settings(), provenance=store)
+    reply = {"component_id": "cmp_1", "revision": 1, "fact_summary": facts}
+    if period_mode is not None:
+        reply["period_mode"] = period_mode
+
+    component = await _assembled_component(executor, reply=reply, envelope=envelope)
+
+    assert component is not None
+    frame = component_created(component, step_id="s1").model_dump(mode="json", exclude_none=True)
+    assert frame["fact_summary"].get("period_mode") == period_mode
+    assert ("period_mode" in frame["fact_summary"]) is (period_mode is not None)
 
 
 @pytest.mark.parametrize(

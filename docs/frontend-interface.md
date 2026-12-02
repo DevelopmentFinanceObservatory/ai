@@ -656,7 +656,7 @@ The frame is published to the platform, but
 it, so its raw frame is not served. The card's own points are in `payload.component` either way.
 
 - `fact_summary` holds `component_id`, `revision`, `series[]` (`{id, label, point_count, coordinates?, first?, first_period?, last?, last_period?, change?}`; `first_period` and `last_period` are the periods of the first and last drawn points that hold a value; each is absent when its point carries no period, and both are absent for a stat card or table, which draw no series), `attribution` (`{label, source_count, indicator_count, source_detail_url?}`), `window?`, `unit?` (the unit slot of the card's payload, repeated as the platform states it, with its shape below),
-  `series_truncated?`, `countries?`, `defaults?` (`[{pointer, detail}]`: the choices the platform made where the card's intent left one open, each naming the intent field it filled by JSON Pointer; absent means it made none). By design, the numbers in the message
+  `series_truncated?`, `countries?`, `defaults?` (`[{pointer, detail}]`: the choices the platform made where the card's intent left one open, each naming the intent field it filled by JSON Pointer; absent means it made none), `period_mode?` (`fixed` when the card's span of periods stays as published, `rolling` when it moves with newer data, as the platform's write reply states it; absent when the reply states none). By design, the numbers in the message
   text come from fact summaries; the models are constrained to them. A chart's `window` is the one the
   platform states, or else the periods its axis draws: a bar chart of
   entities at one period has that period as both `start` and `end`. A
