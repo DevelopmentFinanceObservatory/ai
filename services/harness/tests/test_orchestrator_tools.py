@@ -2595,6 +2595,61 @@ async def test_a_table_of_breakdown_codes_names_its_series_by_their_labels(
     assert frame_reads == []
 
 
+async def test_a_table_of_places_names_its_series_by_the_place_names() -> None:
+    """A table whose role cells hold place dcids names each series by the place's
+    name with its dcid after it, read from the graph in one batch, and leaves out
+    the role's class column."""
+    envelope = resolved_revision("table")
+    template = envelope["component"]["rows"][0]
+    envelope["component"]["rows"] = [
+        {
+            **template,
+            "series_id": f"s_{number}",
+            "dimensions": {
+                "financingRecipient": cell,
+                "financingRecipient_party_class": "official",
+            },
+            "period": "2024",
+            "value": value,
+        }
+        for number, (cell, value) in enumerate([("country/UKR", 7.0), ("country/GBR", 3.0)])
+    ]
+    executor = FakeExecutor()
+    executor.written = drawn_cards.write_reply(envelope)
+    asked: list[list[str]] = []
+    places = {
+        "country/UKR": {"ref": "country/UKR", "kind": "country", "label": "Ukraine"},
+        "country/GBR": {"ref": "country/GBR", "kind": "country", "label": "United Kingdom"},
+    }
+
+    def graph(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/api/graph/nodes"
+        dcids = json.loads(request.content)["dcids"]
+        asked.append(dcids)
+        return httpx2.Response(200, json={"nodes": [places[dcid] for dcid in dcids]})
+
+    runner_holder.set(
+        RunnerClient(
+            base_url="http://runner.test",
+            timeout_s=5.0,
+            read_timeout_s=5.0,
+            caller_principal=None,
+            auth=_no_token,
+            transport=httpx2.MockTransport(graph),
+        )
+    )
+    tools, ctx = _tools(executor=executor)
+    await tools["fetch"](SPEC_LIFE, ctx)
+
+    (card,) = (await tools["make_charts"](_one_chart(frame_id_for(REF)), ctx))["charts"]
+
+    assert card["holds"]["series"] == [
+        "Ukraine (country/UKR) / official",
+        "United Kingdom (country/GBR) / official",
+    ]
+    assert asked == [["country/UKR", "country/GBR"]]
+
+
 async def _no_token() -> dict[str, str]:
     return {}
 

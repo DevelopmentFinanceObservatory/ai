@@ -31,7 +31,12 @@ from typing import Annotated, Any, Literal
 
 import httpx2
 import pyarrow as pa
-from common.breakdown_labels import NODES_READ_TIMEOUT_S, CellLabels, label_cells
+from common.breakdown_labels import (
+    NODES_READ_TIMEOUT_S,
+    CellLabels,
+    entity_role_columns,
+    label_cells,
+)
 from common.call_limit import CallDeadline, Clock
 from common.caller import current_writer
 from common.logging import JSON_FIELDS
@@ -202,7 +207,7 @@ _DEFINITION_STORE_SERVICE_NAME = "the definition store"
 # reserve unspent.
 _STATISTICS_FLOOR_S = 8.0
 _STATISTICS_RESERVE_S = 3.0
-# The breakdown cells' label read runs after the statistics read, inside its reserve. It
+# The series cells' label read runs after the statistics read, inside its reserve. It
 # must end with `_LABELS_RENDER_FLOOR_S` left for rendering and waits at most
 # `NODES_READ_TIMEOUT_S`, so a statistics read that spent its whole share still leaves
 # the labels about 2s.
@@ -836,11 +841,13 @@ async def _fetch_warning_labels(manifest: Manifest, *, deadline: CallDeadline) -
     return labels
 
 
-async def _fetch_breakdown_labels(
+async def _fetch_cell_labels(
     series_stats: Sequence[SeriesStatisticsModel] | None, *, deadline: CallDeadline
 ) -> CellLabels:
-    """The labels of the breakdown cells `series_stats` name (`stat_var_<axis>` entities),
-    read through `node_lookup.describe_nodes` (`common.breakdown_labels.label_cells`).
+    """The labels of the cells `series_stats` name: the breakdown cells (`stat_var_<axis>`
+    entities), and the place and party cells of their role columns
+    (`common.breakdown_labels.entity_role_columns`), read through
+    `node_lookup.describe_nodes` (`common.breakdown_labels.label_cells`).
 
     The read waits at most `NODES_READ_TIMEOUT_S` and must end with
     `_LABELS_RENDER_FLOOR_S` of `deadline` still left. A failed or late read is logged
@@ -856,7 +863,7 @@ async def _fetch_breakdown_labels(
             async with asyncio.timeout(wait_s):
                 outcomes = await node_lookup.describe_nodes(dcids)
         except (UpstreamError, ValueError, TimeoutError) as exc:
-            logger.warning("get_data: could not label the breakdown cells: %s", exc)
+            logger.warning("get_data: could not label the series cells: %s", exc)
             return []
         return [
             node.model_dump(mode="json")
@@ -864,7 +871,11 @@ async def _fetch_breakdown_labels(
             if not isinstance(node, NotHeldEntry)
         ]
 
-    return await label_cells(cells, read_nodes=read_nodes)
+    return await label_cells(
+        cells,
+        read_nodes=read_nodes,
+        entity_columns=entity_role_columns(column for column, _ in cells),
+    )
 
 
 def _mint_json_or_refusal(response: httpx2.Response) -> dict[str, Any] | ToolResult:
@@ -1095,7 +1106,7 @@ async def _finish_mint_response(
     )
     # Only a registered frame is held, so only its moves can run: on a degraded one every
     # verb would refuse `frame_not_held`. When a server renders the line, the moves go to
-    # it before the breakdown labels are read, with the digest as it stands before them,
+    # it before the cell labels are read, with the digest as it stands before them,
     # so Jev ranks the moves during the read (`common.next_moves.MovesTaker`). A digest
     # that cannot render hands over no moves; the render below refuses the call.
     meta: dict[str, Any] | None = None
@@ -1108,7 +1119,7 @@ async def _finish_mint_response(
         meta = _moves_meta(manifest, frame_ref, digest=label_free)
         if taker is not None and meta is not None and label_free is not None:
             await taker.take(meta)
-    cell_labels = await _fetch_breakdown_labels(series_stats, deadline=deadline)
+    cell_labels = await _fetch_cell_labels(series_stats, deadline=deadline)
     if label_free is not None and not cell_labels.labels:
         # No cell was labelled, so the label-free render is the digest.
         content = label_free

@@ -3423,13 +3423,24 @@ async def test_statistics_are_fetched_and_rendered_in_the_digest(
         ]
 
     monkeypatch.setattr(get_data_tool, "fetch_series_statistics", fake_fetch)
+    country = load_node_fixture("node_country")
+    mint = _manifest_response_with_statistics(spec_id=stored.spec_id)
 
-    handler = _mint_only_handler(200, _manifest_response_with_statistics(spec_id=stored.spec_id))
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/datasets":
+            return httpx2.Response(200, json=mint)
+        if request.url.path == _NODES_PATH:
+            assert json.loads(request.content)["dcids"] == [country["ref"]]
+            return httpx2.Response(200, json={"nodes": [country]})
+        raise AssertionError(f"unexpected call to {request.url.path}")
+
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
     assert result.is_error is False
     assert "MalariaGrantDisbursements" in text_of(result)
     assert "first 1.0k (2015)" in text_of(result)
+    # The place a series is keyed on is named, with its dcid after it.
+    assert "recipient Kenya (country/KEN)" in text_of(result)
 
 
 @pytest.mark.parametrize("statistics_spent_their_share", [False, True])
@@ -3491,7 +3502,7 @@ async def test_a_breakdown_code_cell_is_named_by_its_label_and_a_label_cell_stay
         "(CRSPurposeCode15220) · " in text
     )
     assert "stat_var_crsPurpose agriculture · " in text
-    assert node_requests == [list(cells)]
+    assert node_requests == [["country/KEN", *cells]]
 
 
 async def test_a_statistics_fetch_failure_degrades_to_a_count_only_line(
