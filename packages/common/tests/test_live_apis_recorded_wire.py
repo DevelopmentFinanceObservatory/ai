@@ -86,10 +86,17 @@ def _read_recipe(frame: FramePair) -> Call:
     )
 
 
+def _check_recipe(name: str) -> Call:
+    """The recipe check of the recipe whose tree and identity the pair `name` sent."""
+    return lambda client: client.check_recipe(PAIRS[name]["request"]["body"])
+
+
 CALLS: dict[str, Call] = {
     "component_read.at_revision": lambda c: c.read_component(component_id=CARD, revision=1),
     "recipe_read.found": _read_recipe(DERIVED_FIRST),
     "recipe_read.recipe_not_found": _read_recipe(DERIVED_SECOND),
+    "recipe_check.applies": _check_recipe("recipe_check.applies"),
+    "recipe_check.recipe_outdated": _check_recipe("recipe_check.recipe_outdated"),
     "replay_lookup.found": lambda c: c.find_replay(replay_key=REPLAY_KEY),
     "replay_lookup.recipe_not_found": lambda c: c.find_replay(replay_key=REPLAY_KEY),
     "versions_list": lambda c: c.list_versions(spec_id=DATASET),
@@ -144,6 +151,7 @@ def _export(response: dict[str, Any]) -> object:
 RESULTS: dict[str, Callable[[dict[str, Any]], object]] = {
     "component_read": _component,
     "recipe_read": lambda response: response["body"],
+    "recipe_check": lambda response: None,
     "replay_lookup": lambda response: FramePair(**response["body"]),
     "versions_list": _versions,
     "frame_refresh": _refreshed,

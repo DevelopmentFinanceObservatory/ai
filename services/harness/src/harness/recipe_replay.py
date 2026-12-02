@@ -4,6 +4,15 @@ A recipe (`common.recipe`) is the tree of op-specs that computed a derived frame
 down to the mint records of its root datasets. `replay_recipe` computes that tree
 again on the data apis holds now:
 
+Before any of these steps, and before a caller looks up a frame stored under the
+recipe's replay key, dfo-apis is asked whether the recipe's saved parameters still
+apply (`check_recipe_applies`, `LiveApisClient.check_recipe`). Each step below reads
+fresh frames recorded at the current scale, so none of them reads the scale the
+recipe was saved at: a filter of `value >= 0.25` saved over a growth recorded as a
+fraction would keep rows of a growth now written in per cent. apis answers such a
+recipe `recipe_outdated`, the answer a derived root of that recipe gets on its
+analysis door, and the replay refuses with that code before any mint.
+
 1. Every root is minted again with its recorded `options` and `scope`
    (`data_mcp.get_data_tool.mint_recorded_root`), which registers the current frame
    of that rendering in the materialisation store. A recipe dfo-apis' recipe
@@ -121,6 +130,7 @@ __all__ = [
     "Refused",
     "Replayed",
     "ToolAnswer",
+    "check_recipe_applies",
     "minted_root_refusal",
     "recipe_refusal",
     "refusal_outcome",
@@ -856,8 +866,8 @@ async def replay_recipe(
         call_tool: Calls an analysis-mcp tool by name: the eight verbs and
             `resolve_anchor`.
         store: The process's materialisation store, `common.materialisation.get_store()`.
-        apis: The apis client. `read_recipe` is called under the datasets
-            principal.
+        apis: The apis client. `check_recipe` is called first, and
+            `read_recipe` under the datasets principal.
         surface: The surface the replay serves, one of
             `common.caller.SHARED_SURFACES`, which its derived nodes' dfo-apis
             calls name with no caller (`common.caller.shared_work_context`):
@@ -874,7 +884,9 @@ async def replay_recipe(
             twice, or `None` for a root to mint. Empty mints every root.
 
     Returns:
-        `Replayed`, `Pending`, or `Refused`. Own refusal codes: `recipe_invalid`,
+        `Replayed`, `Pending`, or `Refused`. dfo-apis' `recipe_outdated`, for a
+        recipe whose saved parameters no longer apply (`check_recipe_applies`),
+        ends the replay before any mint. Own refusal codes: `recipe_invalid`,
         `recipe_not_migrated`, `recipe_frozen`, `root_rendering_ambiguous`, `root_dataset_changed`,
         `stored_frame_unusable`, `populations_not_applicable`, `rolling_populations_differ`,
         `rolling_period_invalid`, `op_spec_invalid`, `recipe_unbuildable`, and
@@ -891,6 +903,7 @@ async def replay_recipe(
         tree, roots = _parsed(recipe)
         if minted and len(minted) != len(roots):
             raise ValueError(f"{len(minted)} root mints were given for {len(roots)} roots")
+        await _check_applies(recipe, apis=apis)
         replay = _Replay(
             tree=tree,
             roots=roots,
@@ -910,6 +923,45 @@ async def replay_recipe(
         )
     except _Stopped as stopped:
         return stopped.outcome
+
+
+async def _check_applies(recipe: Mapping[str, Any], *, apis: LiveApisClient) -> None:
+    """Return when dfo-apis says the saved parameters of `recipe` still apply
+    (`LiveApisClient.check_recipe`), or when its capabilities document names an
+    execution identity and no verb output version: such an apis predates the check
+    and every verb version, so its runner computes every verb on the scale any stored
+    recipe was saved at. A document that cannot be read names neither, and the check
+    is asked.
+
+    Raises:
+        _Stopped: `recipe_outdated` for a recipe that saves a threshold over a value
+            recorded on a scale its verb has since left, and any other dfo-apis
+            failure as `_apis_stop` reads it, a wait for a retryable one.
+    """
+    if not await apis.analysis_verb_output_versions() and (
+        await apis.analysis_execution_identity() is not None
+    ):
+        return
+    try:
+        await apis.check_recipe(recipe)
+    except LiveApisError as exc:
+        raise _apis_stop(exc, stage="recipe") from exc
+
+
+async def check_recipe_applies(
+    recipe: Mapping[str, Any], *, apis: LiveApisClient
+) -> Pending | Refused | None:
+    """`None` when dfo-apis says the saved parameters of the stored recipe `recipe`
+    still apply, else the outcome `replay_recipe` gives it before any mint:
+    `recipe_outdated`, another refusal under apis' code, or a wait. A caller that
+    looks up a frame stored under the recipe's replay key asks this first, since
+    such a frame may have been computed from the saved parameters at the current
+    scale."""
+    try:
+        await _check_applies(recipe, apis=apis)
+    except _Stopped as stopped:
+        return stopped.outcome
+    return None
 
 
 def _upstream_changed(answer: object) -> bool:

@@ -57,6 +57,7 @@ from .replay_support import (
     FIRST,
     FIRST_VALUES,
     OPTIONS,
+    RECIPE_CHECK_PATH,
     REPORTERS,
     SECOND,
     SECOND_VALUES,
@@ -606,6 +607,35 @@ async def test_an_outdated_recipe_is_refused_under_its_code_and_not_retried(
     assert isinstance(refused, Refused)
     assert (refused.code, refused.stage) == ("recipe_outdated", "verb")
     assert scene.tools.names.count("growth") == 1
+
+
+@pytest.mark.parametrize(
+    ("versions_named", "identity_named", "asked"),
+    [
+        pytest.param(True, True, True, id="an-apis-naming-verb-versions"),
+        pytest.param(False, True, False, id="an-apis-before-verb-versions"),
+        pytest.param(False, False, True, id="capabilities-naming-neither"),
+    ],
+)
+async def test_the_recipe_check_is_skipped_only_for_an_apis_before_verb_versions(
+    scene: Scene, versions_named: bool, identity_named: bool, asked: bool
+) -> None:
+    """An apis whose capabilities name an execution identity and no verb output version
+    computes every verb on the scale any stored recipe was saved at and serves no recipe
+    check, so the replay asks none. Capabilities naming neither, as an unreadable document
+    reads, say nothing of the scale, so the check is asked."""
+    _, recipe = await scene.fixed()
+    scene.dataset.move(SECOND_VALUES)
+    if not versions_named:
+        scene.apis.verb_output_versions = None
+    if not identity_named:
+        scene.apis.execution_identity = None
+
+    replayed = await scene.replay(recipe)
+
+    assert isinstance(replayed, Replayed), replayed
+    checks = [request for request in scene.apis.requests if request.url.path == RECIPE_CHECK_PATH]
+    assert len(checks) == asked
 
 
 async def test_a_refusal_that_names_a_wait_is_pending(scene: Scene) -> None:

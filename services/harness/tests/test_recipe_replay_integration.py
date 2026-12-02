@@ -341,3 +341,48 @@ async def test_a_rolling_step_is_replayed_with_the_anchor_roots_the_runner_store
         if request.get("tree", {}).get("verb") == "growth"
     ]
     assert "anchor_roots" in sent
+
+
+async def test_a_threshold_saved_over_a_fraction_scaled_growth_refuses_before_any_mint(
+    services: Services,
+) -> None:
+    """A caller that replays a recipe without a replay lookup, as a rolling card does, meets
+    the same answer as a share's refresh: `value >= 0.25` saved over a growth recorded as a
+    fraction refuses `recipe_outdated` before the replay mints a root or runs a step."""
+    root = (await services.call("data-mcp", "get_data", {"spec_id": SPEC}))["frame_ref"]
+    grown = await services.call(
+        "analysis-mcp",
+        "growth",
+        {
+            "frame_ref": root,
+            "window_start": "2019",
+            "window_end": "2022",
+            "entity_by": ["reporter"],
+        },
+    )
+    _, recipe = await services.published(
+        await services.call(
+            "analysis-mcp",
+            "filter",
+            {
+                "frame_ref": {key: grown[key] for key in ("spec_id", "content_version")},
+                "predicates": [
+                    {"kind": "ordered_threshold", "column": "value", "op": "gte", "value": 0.25}
+                ],
+            },
+        )
+    )
+    engine_version, *versions = recipe["execution_identity"].split("|")
+    recorded_before = {
+        **recipe,
+        "execution_identity": "|".join([engine_version.partition("+")[0], *versions]),
+    }
+    services.upstream.move(SECOND_VALUES)
+    services.verbs.clear()
+    mints = services.upstream.mints
+
+    replayed = await services.replay(recorded_before)
+
+    assert isinstance(replayed, Refused), replayed
+    assert (replayed.code, replayed.stage) == ("recipe_outdated", "recipe")
+    assert (services.verbs, services.upstream.mints) == ([], mints)

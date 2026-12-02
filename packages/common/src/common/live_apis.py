@@ -12,7 +12,7 @@ Two credentials, sent in apis' principal header (`PRINCIPAL_HEADER`):
 - `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) on `refresh_frame`,
   `render` and `stream_render_data`.
 
-`read_component`, `list_versions`, `analysis_execution_identity`,
+`read_component`, `list_versions`, `analysis_execution_identity`, `check_recipe`,
 `read_stated_scopes` and `read_search_doors` need neither.
 A call whose principal is unset or blank raises `LiveApisNotConfigured` before any
 request is made. Neither value appears in an exception message, an attribute or a
@@ -71,6 +71,7 @@ _COMPONENT_PATH = "/api/presentation/components/{component_id}"
 _RENDER_PATH = "/api/presentation/components/{component_id}/revisions/{revision}/render"
 _RENDER_DATA_PATH = f"{_RENDER_PATH}/data"
 _CAPABILITIES_PATH = "/api/datasets/capabilities"
+_RECIPE_CHECK_PATH = "/api/datasets/analysis/recipe-check"
 _STATED_SCOPE_PATH = "/api/search/stated-scope"
 _SEARCH_CAPABILITIES_PATH = "/api/search/capabilities"
 _SEARCH_OPTIONS_PATH = "/api/search/options"
@@ -537,6 +538,27 @@ class LiveApisClient:
                 return None
             raise
         return _required_frame(response, _json_object(response, "replay answer"), "replay answer")
+
+    async def check_recipe(self, recipe: RecipeBody) -> None:
+        """Ask apis whether the saved parameters of the stored recipe `recipe` still apply,
+        sending its `tree` and `execution_identity` as stored. Returns when they do.
+
+        Raises:
+            LiveApisError: `recipe_outdated` for a recipe that saves a threshold over a value
+                recorded on a scale its verb has since left, apis' code for any other
+                refusal, and `response_invalid` for a 2xx that does not say the recipe
+                applies.
+        """
+        response = await self._send(
+            "POST",
+            _RECIPE_CHECK_PATH,
+            json={
+                "tree": recipe.get("tree"),
+                "execution_identity": recipe.get("execution_identity"),
+            },
+        )
+        if _json_object(response, "recipe check").get("applies") is not True:
+            raise _invalid(response, "recipe check")
 
     # Refresh and render routes, called with the live-refresh principal.
 

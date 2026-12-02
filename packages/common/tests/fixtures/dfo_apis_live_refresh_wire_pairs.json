@@ -415,7 +415,7 @@
             "schema_version": 1,
             "normal_form_hash": "rnf_00000000000000000000000000000001",
             "replay_key": "rpk_00000000000000000000000000000001",
-            "execution_identity": "engine-test|grammar-1.0.0|reduction-test",
+            "execution_identity": "0.9.1+growth-1|1.3.0|0.3.0",
             "tree": {
               "frame": {
                 "spec_id": "ops_00000000000000000000000000000001",
@@ -522,7 +522,7 @@
           "schema_version": 2,
           "normal_form_hash": "rnf_00000000000000000000000000000001",
           "replay_key": "rpk_00000000000000000000000000000001",
-          "execution_identity": "engine-test|grammar-1.0.0|reduction-test",
+          "execution_identity": "0.9.1+growth-1|1.3.0|0.3.0",
           "tree": {
             "frame": {
               "spec_id": "ops_00000000000000000000000000000001",
@@ -583,6 +583,141 @@
                 },
                 "label": null
               }
+            ]
+          }
+        }
+      }
+    },
+    "recipe_check.applies": {
+      "request": {
+        "method": "POST",
+        "path": "/api/datasets/analysis/recipe-check",
+        "body": {
+          "tree": {
+            "frame": {
+              "spec_id": "ops_00000000000000000000000000000001",
+              "content_version": "ocv_00000000000000000000000000000001"
+            },
+            "op_spec": {
+              "identity_version": "ops1",
+              "verb": "growth",
+              "frame_ref": {
+                "spec_id": "spec_176b1b132147fff98b37810b759f6f90",
+                "content_version": "cv_00000000000000000000000000000001"
+              },
+              "parameters": {
+                "window_start": "2023",
+                "window_end": "2024",
+                "entity_by": [
+                  "recipient"
+                ]
+              }
+            },
+            "inputs": {
+              "frame_ref": {
+                "frame": {
+                  "spec_id": "spec_176b1b132147fff98b37810b759f6f90",
+                  "content_version": "cv_00000000000000000000000000000001"
+                },
+                "root": 0
+              }
+            }
+          },
+          "execution_identity": "0.9.1+growth-1|1.3.0|0.3.0"
+        },
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "cache-control": "no-store"
+        },
+        "body": {
+          "applies": true
+        }
+      }
+    },
+    "recipe_check.recipe_outdated": {
+      "request": {
+        "method": "POST",
+        "path": "/api/datasets/analysis/recipe-check",
+        "body": {
+          "tree": {
+            "op_spec": {
+              "identity_version": "ops1",
+              "verb": "filter",
+              "parameters": {
+                "predicates": [
+                  {
+                    "kind": "ordered_threshold",
+                    "column": "value",
+                    "op": "gte",
+                    "value": 0.25
+                  }
+                ]
+              }
+            },
+            "inputs": {
+              "data": {
+                "frame": {
+                  "spec_id": "ops_00000000000000000000000000000001",
+                  "content_version": "ocv_00000000000000000000000000000001"
+                },
+                "op_spec": {
+                  "identity_version": "ops1",
+                  "verb": "growth",
+                  "frame_ref": {
+                    "spec_id": "spec_176b1b132147fff98b37810b759f6f90",
+                    "content_version": "cv_00000000000000000000000000000001"
+                  },
+                  "parameters": {
+                    "window_start": "2023",
+                    "window_end": "2024",
+                    "entity_by": [
+                      "recipient"
+                    ]
+                  }
+                },
+                "inputs": {
+                  "frame_ref": {
+                    "frame": {
+                      "spec_id": "spec_176b1b132147fff98b37810b759f6f90",
+                      "content_version": "cv_00000000000000000000000000000001"
+                    },
+                    "root": 0
+                  }
+                }
+              }
+            }
+          },
+          "execution_identity": "0.9.1|1.3.0|0.3.0"
+        },
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "response": {
+        "status": 422,
+        "headers": {
+          "content-type": "application/problem+json",
+          "cache-control": "no-store"
+        },
+        "body": {
+          "type": "/codes/recipe_outdated",
+          "title": "Recipe Outdated",
+          "status": 422,
+          "detail": "the recipe saves a threshold over the output of growth recorded on an earlier scale, so it would keep other rows now; build the frame again from its question and name the new frame",
+          "code": "recipe_outdated",
+          "trace_id": "<trace_id>",
+          "capability_version": "<capability_version>",
+          "retryable": false,
+          "retry_mode": "correct_and_retry",
+          "fix": {
+            "verbs": [
+              "growth"
             ]
           }
         }

@@ -72,7 +72,7 @@ On Langfuse a turn is one trace, seeded on its wire `trace_id`, and no span outl
 
 `POST /api/studio/refresh` (`harness.live_refresh`) redraws one card of a live share on current data. The website calls it server to server for a card drawn on a derived (`ops_`) frame. It takes `Authorization: Bearer <LIVE_REFRESH_PRINCIPAL>` and nothing else. `STUDIO_API_TOKEN` does not open it, the live-refresh principal opens no other route, and with the setting unset every call answers 401. It uses no conversation, model, or session.
 
-The body is `{"component_id": "cmp_...", "revision": N}`. The route reads the revision's stored intent and its frame's recipe from apis, asks apis' frame refresh about each root dataset, and answers 200 with one of:
+The body is `{"component_id": "cmp_...", "revision": N}`. The route reads the revision's stored intent and its frame's recipe from apis, asks apis' frame refresh about each root dataset, and answers 200 with one of the answers below. Before it looks up a replay or replays, it asks apis whether the recipe's saved parameters still apply (`POST /api/datasets/analysis/recipe-check`): a recipe that saves a threshold over a value its verb now writes on another scale, such as `value >= 0.25` over a growth recorded as a fraction, is refused `recipe_outdated`, since each replayed step reads frames at the current scale.
 
 - `{"status": "current"}`: no root has moved, so the stored card stands.
 - `{"status": "pending", "retry_after_s": N}`: a root is rebuilding, the replay has not finished, or the route is over its rate or in-flight cap. Call again after the wait; dfo-apis' analysis runner answers each finished step from the frame it stored.
@@ -95,7 +95,7 @@ A refusal is `{"code", "detail"}`. `harness.live_refresh.REFRESH_CODES` lists th
 | `upstream_unavailable`   | 503    | yes               | apis did not answer, answered 5xx, or marked its refusal retryable; or a tool call did not complete                                                                   |
 | `refresh_not_configured` | 503    | no                | `DATASETS_FIRST_PARTY_PRINCIPAL` is unset, so recipes cannot be read                                                                                                  |
 
-Any other code arrives under 422 and is permanent. It is passed through unchanged from the service that refused: an apis service refusal that is not retryable (`render_target_mismatch`, `binding_invalid`, `rendering_not_recorded`, `refresh_not_permitted`), or a replay refusal (`recipe_normal_form_changed`, `root_rendering_ambiguous`, a verb's own code such as `growth_gap_year`).
+Any other code arrives under 422 and is permanent. It is passed through unchanged from the service that refused: an apis service refusal that is not retryable (`render_target_mismatch`, `binding_invalid`, `rendering_not_recorded`, `refresh_not_permitted`, `recipe_outdated`), or a replay refusal (`recipe_normal_form_changed`, `root_rendering_ambiguous`, a verb's own code such as `growth_gap_year`).
 
 A refresh has `live_refresh_deadline_s` (45 s) before its replay starts no new mint, verb, or anchor call, and the run is cancelled 8 s later with a `pending` answer, so no request runs past 53 s. Requests for one `(component_id, revision)` share one run in a process. Two instances replaying one card send the runner the same trees, and it stores one frame for each.
 

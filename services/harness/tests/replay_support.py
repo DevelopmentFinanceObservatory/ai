@@ -158,8 +158,12 @@ def data_mcp_client(
     return UpstreamClient(settings=settings, transport=httpx2.MockTransport(answer))
 
 
+RECIPE_CHECK_PATH = "/api/datasets/analysis/recipe-check"
+
+
 class FakeApis:
-    """The apis service's recipe read, replay lookup and versions route over plain dicts.
+    """The apis service's recipe read, replay lookup, recipe check and versions route over
+    plain dicts.
 
     `recipes` holds each pair's recipe, `versions` each dataset's listed versions,
     and `enrichment_stamp` the stamp the versions answer lists, none when `None`.
@@ -168,7 +172,8 @@ class FakeApis:
     every frame a verb of this test returned with its recipe: a recipe or replay
     key these dicts do not hold is read from it (`held_recipe`, `held_replay`),
     and a recipe it holds is kept in `recipes`. A pair `withhold` names holds no
-    recipe. The capabilities document names `execution_identity` as its runner's,
+    recipe. The recipe check (`POST /api/datasets/analysis/recipe-check`) is the
+    runner's analysis door, so it answers as the runner was recorded answering. The capabilities document names `execution_identity` as its runner's,
     with `verb_output_versions` beside it, and neither when it is `None`. A
     `verb_output_versions` of `None` leaves that field out, as an apis deployed before
     it served one answers.
@@ -219,6 +224,8 @@ class FakeApis:
             return self._capabilities()
         if path.endswith("/versions"):
             return self._versions(path.split("/")[-2])
+        if path == RECIPE_CHECK_PATH and self.runner is not None:
+            return await self.runner.handle(request)
         if request.headers.get(PRINCIPAL_HEADER) != PRINCIPAL:
             return problem(403, "publish_not_permitted")
         if path.startswith("/api/datasets/recipes/replays/"):

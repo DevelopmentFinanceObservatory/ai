@@ -143,6 +143,42 @@ class Harness:
         self.apis.heads[SPEC] = FIRST
         return frame
 
+    async def draw_threshold_card(self, verb: str, *, at_least: float) -> FrameRef:
+        """Compute `verb` over every reporter of the dataset, a growth from 2019 to 2022 or
+        each reporter's share, keep the rows whose value is `at_least` or more, and store
+        the card on the result. Returns the frame."""
+        root = (await self.call("data-mcp", "get_data", {"spec_id": SPEC}))["frame_ref"]
+        arguments: dict[str, Any] = (
+            {"window_start": "2019", "window_end": "2022", "entity_by": ["reporter"]}
+            if verb == "growth"
+            else {"numerator_by": ["reporter"]}
+        )
+        computed = await self.call("analysis-mcp", verb, {"frame_ref": root, **arguments})
+        kept = await self.call(
+            "analysis-mcp",
+            "filter",
+            {
+                "frame_ref": {key: computed[key] for key in ("spec_id", "content_version")},
+                "predicates": [
+                    {"kind": "ordered_threshold", "column": "value", "op": "gte", "value": at_least}
+                ],
+            },
+        )
+        frame = FrameRef(spec_id=kept["spec_id"], content_version=kept["content_version"])
+        assert await self.apis.held_recipe(pair(frame)) is not None
+        self.apis.store_card(frame)
+        self.apis.heads[SPEC] = FIRST
+        return frame
+
+    def record_before_output_versions(self, frame: FrameRef) -> None:
+        """Make the stored recipe of `frame` one the runner recorded before any verb's output
+        version moved, as a growth stored as a fraction was: its `engine_version` names no
+        verb."""
+        recipe = self.apis.recipes[pair(frame)]
+        engine_version, *versions = recipe["execution_identity"].split("|")
+        assert "+" in engine_version, engine_version
+        recipe["execution_identity"] = "|".join([engine_version.partition("+")[0], *versions])
+
     def move_dataset(self) -> None:
         self.upstream.move(SECOND_VALUES)
         self.apis.heads[SPEC] = SECOND
@@ -308,3 +344,50 @@ async def test_a_card_whose_frame_has_no_recipe_and_a_bad_credential_are_refused
 
     assert (missing.status_code, missing.json()["code"]) == (422, "recipe_missing")
     assert (harness.replays, harness.apis.calls("/frames/refresh")) == (0, [])
+
+
+async def test_a_threshold_saved_over_a_fraction_scaled_growth_refuses_and_admits_no_row(
+    harness: Harness,
+) -> None:
+    """`value >= 0.25` saved over a growth recorded as a fraction kept France (0.30) alone.
+    Replayed step by step on the moved data, the growth writes 20, 10 and 6.7 per cent, so the
+    filter would admit every reporter. apis answers the recipe `recipe_outdated` before any
+    replay lookup, mint or step, and the card is not redrawn."""
+    original = await harness.draw_threshold_card("growth", at_least=0.25)
+    harness.record_before_output_versions(original)
+    harness.move_dataset()
+    mints = harness.upstream.mints
+
+    response = await harness.refresh(harness.service())
+
+    assert (response.status_code, response.json()["code"]) == (422, "recipe_outdated")
+    assert (harness.replays, harness.verbs, harness.upstream.mints) == (0, [], mints)
+    assert harness.apis.calls("/recipes/replays/") == []
+    assert harness.apis.calls("/render") == []
+
+
+@pytest.mark.parametrize(
+    "draw",
+    [
+        pytest.param(lambda harness: harness.draw_card(), id="growth-alone"),
+        pytest.param(
+            lambda harness: harness.draw_threshold_card("share_of", at_least=30.0),
+            id="threshold-over-a-share",
+        ),
+    ],
+)
+async def test_a_recipe_whose_saved_parameters_still_apply_refreshes_though_recorded_before(
+    harness: Harness, draw: Callable[[Harness], Any]
+) -> None:
+    """A growth with no threshold on its value computes at the new scale, and a share writes
+    the numbers it wrote before, so each is replayed on the moved data and redrawn."""
+    original = await draw(harness)
+    harness.record_before_output_versions(original)
+    harness.move_dataset()
+
+    response = await harness.refresh(harness.service())
+
+    assert response.json() == _REDRAWN
+    assert harness.replays == 1
+    (target,) = harness.apis.rendered_on()
+    assert target != pair(original)
