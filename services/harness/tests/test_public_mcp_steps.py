@@ -273,6 +273,33 @@ async def test_a_chart_step_takes_a_null_show_as_the_chart_tool_does(catalogue: 
     assert problems == []
 
 
+@pytest.mark.parametrize("argument", ["frame_ref", "show"])
+async def test_a_step_reading_a_chart_step_as_a_frame_is_refused_before_any_runs(
+    argument: str, catalogue: Catalogue
+) -> None:
+    """A chart answers a component and no frame, so a step naming a chart step where a
+    frame goes is refused with the plan, before any step runs or writes."""
+    reader = (
+        {"id": "f", "op": "filter", "args": {"frame_ref": "c", "predicates": []}}
+        if argument == "frame_ref"
+        else {"id": "f", "op": "chart", "args": {"frame_ref": PAIR, "show": "c"}}
+    )
+    plan = {"steps": [{"id": "c", "op": "chart", "args": {"frame_ref": PAIR}}, reader]}
+    executor = _NoExecutor()
+
+    result = await run_steps(
+        plan,
+        catalogue=catalogue,
+        handlers={"filter": _Held("").handler(), "chart": _Held("").handler()},
+        executor=executor,
+    )
+
+    envelope = _envelope(result)
+    assert envelope["code"] == "steps_invalid"
+    assert [p["path"] for p in envelope["fix"]["problems"]] == [f"steps[1].args.{argument}"]
+    assert executor.calls == []
+
+
 async def test_an_op_this_server_does_not_run_is_refused(catalogue: Catalogue) -> None:
     plan = {"steps": [{"id": "t", "op": "top_n", "frame_ref": PAIR, "args": {"by": "donor"}}]}
 
@@ -565,8 +592,8 @@ _CUT_WRITES: dict[str, tuple[dict[str, Any], Any, Any, Any, str, dict[str, Any]]
         ("patch", _REVISE["component_id"]),
         None,
         _REVISE["component_id"],
-        "correct_and_retry",
-        {"resend": ["c"]},
+        "do_not_retry",
+        {"resend": []},
     ),
 }
 
@@ -634,6 +661,47 @@ async def test_a_plan_whose_cut_create_may_have_written_resends_only_the_other_c
     assert states == {"c": ("not_run", True), "n": ("not_run", None)}
     assert (envelope["retry_mode"], envelope["fix"]) == ("correct_and_retry", {"resend": ["n"]})
     assert "fewer" not in envelope["message"]
+
+
+async def test_a_patch_whose_reply_was_lost_is_not_resent_over_a_later_edit(
+    catalogue: Catalogue,
+) -> None:
+    """A patch whose reply was lost may have landed, and a later patch of the same chart
+    did: resending the first would put its old title back over the second. So it is
+    left out of `fix.resend`, and its entry says to read the component first."""
+    held = _Held("")
+
+    async def patching(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+        note_write("patch", component_id=_REVISE["component_id"])
+        if arguments["title"] == "first":
+            return refused_op(
+                "chart",
+                code="transient_unavailable",
+                retry_mode=RetryMode.RETRY_AFTER_DELAY,
+                message="The platform call failed before a response arrived.",
+                fix={},
+            )
+        return OpResult(op="chart", content=[TextContent(type="text", text="patched")])
+
+    plan = {
+        "steps": [
+            {"id": "p", "op": "chart", "args": {**_REVISE, "title": "first"}},
+            {"id": "q", "op": "chart", "args": {**_REVISE, "title": "second"}},
+        ]
+    }
+
+    result = await run_steps(
+        plan,
+        catalogue=catalogue,
+        handlers={"filter": held.handler(), "chart": patching},
+        executor=_NoExecutor(),
+    )
+
+    envelope = _envelope(result)
+    [entry] = envelope["steps"]
+    assert (entry["id"], entry["may_have_patched"]) == ("p", _REVISE["component_id"])
+    assert entry["retry_mode"] == "retry_after_delay"
+    assert (envelope["retry_mode"], envelope["fix"]) == ("do_not_retry", {"resend": []})
 
 
 @pytest.mark.parametrize(
@@ -706,6 +774,7 @@ _OUTCOMES: tuple[tuple[str, RetryMode | None, float | None], ...] = (
     ("skipped", None, None),
     ("not_run", None, None),
     ("may_have_written", None, None),
+    ("may_have_patched", None, None),
 )
 # The plan's `return`, which a retry keeps to the ids it resends.
 _RETURN = ["a", "c"]
@@ -739,6 +808,15 @@ def _outcome(step: str, op: str, outcome: tuple[str, Any, Any]) -> StepResult:
         )
     if state == "may_have_written":
         return StepResult(id=step, op=op, state="not_run", started=True, write="create")
+    if state == "may_have_patched":
+        return StepResult(
+            id=step,
+            op=op,
+            state="not_run",
+            started=True,
+            write="patch",
+            write_component=f"cmp_{step}",
+        )
     return StepResult(id=step, op=op, state=state, reason="r")
 
 
@@ -747,49 +825,54 @@ def _feasible(
 ) -> bool:
     """Whether `outcomes` can happen. A step reading one that did not end `ok` is skipped,
     or, when what it reads was cut, may itself be cut while it waits; a step reading
-    nothing unfinished is never skipped. A finished chart returns no frame, so a step
-    reading it does not finish. Only a chart may have written."""
+    nothing unfinished is never skipped. Only a chart may have written."""
     for step, dep in reads.items():
         state = outcomes[step][0]
         dep_state = None if dep is None else outcomes[dep][0]
-        if dep is not None and dep_state == "ok" and ops[dep] == "chart" and state == "ok":
-            return False
         if dep_state is not None and dep_state != "ok":
-            cut = dep_state in ("not_run", "may_have_written") and state == "not_run"
-            if state != "skipped" and not cut:
+            cut = dep_state in ("not_run", "may_have_written", "may_have_patched")
+            if state != "skipped" and not (cut and state == "not_run"):
                 return False
         elif state == "skipped":
             return False
-        if state == "may_have_written" and ops[step] != "chart":
+        if state.startswith("may_have_") and ops[step] != "chart":
             return False
     return True
 
 
-def _upstream(reads: Mapping[str, str | None], step: str) -> list[str]:
-    """The steps `step` reads, transitively, nearest first."""
-    found: list[str] = []
-    dep = reads[step]
-    while dep is not None:
-        found.append(dep)
-        dep = reads[dep]
-    return found
+async def _ok_filter(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+    """A filter that answers a frame."""
+    return OpResult(
+        op="filter",
+        content=[TextContent(type="text", text="kept")],
+        frame_ref=OPS_PAIR,
+    )
+
+
+async def _ok_chart(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+    """A chart that answers a component and no frame."""
+    return OpResult(
+        op="chart",
+        content=[TextContent(type="text", text="drawn")],
+        component={"component_id": "cmp_r", "write_token": "cmw_r"},
+    )
 
 
 async def test_fix_resend_is_a_valid_retry_for_every_outcome_of_small_plans(
     catalogue: Catalogue,
 ) -> None:
     """For every feasible outcome of every step of a chain, a fork and two roots of
-    three steps, with a chart at each position or none, a failed plan's top level holds
-    these properties. Its code is a refused step's whenever a step refused, else
-    `steps_not_run`. Every non-ok step's entry carries a retry mode, `do_not_retry`
-    exactly when the step is not resent, and every resent step's agrees with the top
-    level's unless that is `correct_and_retry`. It is
-    `do_not_retry` exactly when `fix.resend` is empty, and its `retry_after_s` is the
-    largest of the resent steps'. `fix.resend` holds no step that may have written, no
-    `do_not_retry` step, and no finished step but one a resent `refresh_then_retry` step
-    reads, all of whose in-plan upstream other than charts is resent. The retry it
-    describes, each read of a finished step not resent replaced by that step's frame and
-    `return` kept to resent ids, passes `validate_plan`."""
+    three steps, with a chart at each position or none, a failed plan's envelope holds
+    these properties. A plan with a step reading a chart is refused before it runs. Each
+    refused step's entry keeps its own retry mode, and every non-ok entry carries one.
+    The top level's code is a refused step's whenever a step refused, else
+    `steps_not_run`; its mode is `do_not_retry` exactly when `fix.resend` is empty, and
+    every resent step's mode agrees with it unless it is `correct_and_retry`; its
+    `retry_after_s` is the largest of the resent steps'. `fix.resend` holds no finished
+    step, none that may have written or patched, no `do_not_retry` step, and no
+    `refresh_then_retry` step reading a finished step. The retry it describes, each read
+    of a finished step replaced by that step's frame and `return` kept to resent ids,
+    runs through the plan runner with every op answering, and every step finishes."""
     checked = resent = 0
     for (shape, reads), chart_at in itertools.product(_SHAPES.items(), [None, "a", "b", "c"]):
         ops = {step: "chart" if step == chart_at else "filter" for step in reads}
@@ -807,6 +890,9 @@ async def test_fix_resend_is_a_valid_retry_for_every_outcome_of_small_plans(
         plan, problems = validate_plan(
             {"steps": steps, "return": _RETURN}, catalogue=catalogue, ops={"filter", "chart"}
         )
+        if chart_at is not None and chart_at in reads.values():
+            assert problems, (shape, chart_at)
+            continue
         assert problems == [], (shape, chart_at, problems)
         for combination in itertools.product(_OUTCOMES, repeat=len(reads)):
             outcomes = dict(zip(reads, combination, strict=True))
@@ -828,25 +914,23 @@ async def test_fix_resend_is_a_valid_retry_for_every_outcome_of_small_plans(
                 {f"{s}_refused" for s in refused} if refused else {"steps_not_run"}
             ), case
             assert all("retry_mode" in entry for entry in entries.values()), case
-            assert all(
-                (entry["retry_mode"] == "do_not_retry") is (step not in resend)
-                for step, entry in entries.items()
-            ), case
-            assert all(
-                mode in (entries[s]["retry_mode"], "correct_and_retry")
-                for s in resend
-                if s in entries
-            ), case
+            assert all(entries[s]["retry_mode"] == outcomes[s][1] for s in refused), case
+            assert all(s in entries for s in resend), case
+            assert all(mode in (entries[s]["retry_mode"], "correct_and_retry") for s in resend), (
+                case
+            )
             assert (mode == "do_not_retry") is (not resend), case
             delays = [outcomes[s][2] for s in resend if outcomes[s][2] is not None]
             assert envelope.get("retry_after_s") == (max(delays) if delays else None), case
-            written = {s for s in reads if outcomes[s][0] == "may_have_written"}
-            never = {s for s in reads if outcomes[s][1] == RetryMode.DO_NOT_RETRY}
-            refreshed = [s for s in resend if outcomes[s][1] == RetryMode.REFRESH_THEN_RETRY]
-            pulled = {u for s in refreshed for u in _upstream(reads, s) if ops[u] != "chart"}
             finished = {s for s in reads if outcomes[s][0] == "ok"}
-            assert not set(resend) & (written | never), case
-            assert set(resend) & finished <= pulled <= set(resend), case
+            uncertain = {s for s in reads if outcomes[s][0].startswith("may_have_")}
+            never = {s for s in reads if outcomes[s][1] == RetryMode.DO_NOT_RETRY}
+            stale = {
+                s
+                for s in reads
+                if outcomes[s][1] == RetryMode.REFRESH_THEN_RETRY and reads[s] in finished
+            }
+            assert not set(resend) & (finished | uncertain | never | stale), case
             if not resend:
                 continue
             resent += 1
@@ -857,9 +941,7 @@ async def test_fix_resend_is_a_valid_retry_for_every_outcome_of_small_plans(
                     "args": {
                         **step["args"],
                         "frame_ref": completed[ref]
-                        if isinstance(ref := step["args"]["frame_ref"], str)
-                        and ref in completed
-                        and ref not in resend
+                        if isinstance(ref := step["args"]["frame_ref"], str) and ref in completed
                         else ref,
                     },
                 }
@@ -868,9 +950,14 @@ async def test_fix_resend_is_a_valid_retry_for_every_outcome_of_small_plans(
             ]
             returns = [step for step in _RETURN if step in resend]
             retry = {"steps": retry_steps, **({"return": returns} if returns else {})}
-            problems = validate_plan(retry, catalogue=catalogue, ops={"filter", "chart"})[1]
-            assert problems == [], (case, problems)
-    assert checked > 400 and resent > 250, (checked, resent)
+            replayed = await run_steps(
+                retry,
+                catalogue=catalogue,
+                handlers={"filter": _ok_filter, "chart": _ok_chart},
+                executor=_NoExecutor(),
+            )
+            assert replayed.is_error is False, (case, replayed.content[0].text)
+    assert checked > 400 and resent > 150, (checked, resent)
 
 
 async def test_a_deadline_cut_beside_a_refusal_is_named_and_logged_as_an_error(
