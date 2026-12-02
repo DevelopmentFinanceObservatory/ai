@@ -4683,7 +4683,7 @@ async def test_jev_reads_the_label_free_get_data_digest_during_the_label_read(
 
     monkeypatch.setattr(next_moves, "_shared_client", shared)
     monkeypatch.setattr(next_moves, "jev_settings", lambda: JevSettings(dfo_jev_api_key="k"))
-    monkeypatch.setattr(get_data_tool, "_fetch_breakdown_labels", labels)
+    monkeypatch.setattr(get_data_tool, "_fetch_cell_labels", labels)
     monkeypatch.setattr(get_data_tool, "render_get_data_digest", render)
     result = await _get_data_served(
         monkeypatch,
