@@ -872,7 +872,7 @@ async def _fetch_cell_labels(
         timeout_s=min(
             LABELS_READ_DEADLINE_S, deadline.reserving(_LABELS_RENDER_FLOOR_S).remaining()
         ),
-        expected=(UpstreamError,),
+        expected=(UpstreamError, ValidationError, ValueError),
     )
 
 

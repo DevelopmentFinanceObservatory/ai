@@ -26,7 +26,7 @@ from analysis_mcp.runner_client import (
 )
 from analysis_mcp.summary import LIST_CAP, VerbSummary
 from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
-from common.breakdown_labels import NODES_PATH, NODES_READ_TIMEOUT_S
+from common.breakdown_labels import LABELS_READ_DEADLINE_S, NODES_PATH, NODES_READ_TIMEOUT_S
 from common.call_limit import CallDeadline, use_call_deadline
 from common.materialisation import (
     DEFAULT_MINT_OPTIONS,
@@ -2286,7 +2286,7 @@ async def test_a_lost_frame_fetched_again_is_named_when_its_read_goes_unrecorded
 
     _install(answer)
     # The deadline leaves the label read its time and the record step none.
-    deadline = CallDeadline(expires_at=NODES_READ_TIMEOUT_S, clock=lambda: 0.0)
+    deadline = CallDeadline(expires_at=LABELS_READ_DEADLINE_S, clock=lambda: 0.0)
     with (
         caplog.at_level(logging.WARNING, logger="analysis_mcp.tool_pipeline"),
         use_call_deadline(deadline),
@@ -2810,7 +2810,7 @@ async def test_recording_a_spec_read_gives_way_to_the_deadline_and_the_answer_st
     monkeypatch.setattr(tool_pipeline, "record_spec_reads", slow_record)
     _install(httpx2.Response(200, json=_recorded_ready("aggregate")))
     started = time.monotonic()
-    deadline = CallDeadline(expires_at=NODES_READ_TIMEOUT_S + 0.2, clock=lambda: 0.0)
+    deadline = CallDeadline(expires_at=LABELS_READ_DEADLINE_S + 0.2, clock=lambda: 0.0)
     with use_call_deadline(deadline):
         result = await verbs.aggregate(
             frame_ref={"spec_id": _SPEC},

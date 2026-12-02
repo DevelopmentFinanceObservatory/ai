@@ -44,8 +44,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from common.breakdown_labels import (
+    LABELS_READ_DEADLINE_S,
     NO_LABELS,
-    NODES_READ_TIMEOUT_S,
     entity_role_columns,
     label_cells,
 )
@@ -129,7 +129,7 @@ def _transient(refusal: ToolRefusal) -> bool:
 # it read (`runner_tree.record_spec_reads`) and read the labels of its cells
 # (`common.breakdown_labels.label_cells`), each under its own bound. Both run inside the
 # call's deadline too (`_by_deadline`), so this is all the time they take.
-_AFTER_ANSWER_S = RECORD_WRITE_TIMEOUT_S + NODES_READ_TIMEOUT_S
+_AFTER_ANSWER_S = RECORD_WRITE_TIMEOUT_S + LABELS_READ_DEADLINE_S
 
 
 def _now() -> float:
@@ -159,6 +159,14 @@ async def _by_deadline[T](work: Awaitable[T], *, reserve_s: float, missed: T, wh
             raise
         logger.warning("%s cut short by the call's deadline", what)
         return missed
+
+
+def _label_read_s() -> float:
+    """How long the cell label read may take: `LABELS_READ_DEADLINE_S`, or what the call's
+    deadline leaves when that is shorter, so the read's own deadline ends it first and
+    keeps the batches that answered."""
+    left = _seconds_left()
+    return LABELS_READ_DEADLINE_S if left is None else min(LABELS_READ_DEADLINE_S, left)
 
 
 def _time_for(seconds: float) -> bool:
@@ -362,7 +370,7 @@ async def run_on_runner(
                 FrameRef(spec_id=answer.spec_id, content_version=answer.content_version),
                 sent.node,
             ),
-            reserve_s=NODES_READ_TIMEOUT_S,
+            reserve_s=LABELS_READ_DEADLINE_S,
             missed={},
             what="recording the Spec reads",
         )
@@ -382,6 +390,7 @@ async def run_on_runner(
             cells,
             read_nodes=read_graph_nodes,
             entity_columns=entity_role_columns(answer.role_keys or ()),
+            timeout_s=_label_read_s(),
         ),
         reserve_s=0.0,
         missed=NO_LABELS,

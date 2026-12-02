@@ -4,6 +4,7 @@ gets, and how many node reads one call makes."""
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -18,7 +19,7 @@ from common.breakdown_labels import (
     label_cells,
 )
 from common.echoed_text import MAX_LABEL_CHARS
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 _PEACE = "civilian peace-building, conflict prevention and resolution"
 
@@ -262,30 +263,72 @@ async def _broken() -> Sequence[Mapping[str, Any]]:
 
 
 @pytest.mark.parametrize(
-    ("failure", "level"),
+    ("failure", "expected", "levels"),
     [
-        pytest.param(_invalid, logging.WARNING, id="invalid answer"),
-        pytest.param(_hangs, logging.WARNING, id="slow beside fast"),
-        pytest.param(_broken, logging.ERROR, id="unexpected error"),
+        pytest.param(
+            _invalid, (ValidationError,), [logging.WARNING], id="invalid answer the caller expects"
+        ),
+        pytest.param(_hangs, (), [logging.WARNING], id="slow beside fast"),
+        pytest.param(_broken, (), [logging.ERROR, logging.WARNING], id="unexpected error"),
+        pytest.param(
+            _invalid, (), [logging.ERROR, logging.WARNING], id="invalid answer not expected"
+        ),
     ],
 )
 async def test_a_failed_place_batch_leaves_the_codes_labelled(
-    caplog: pytest.LogCaptureFixture, failure: Any, level: int
+    caplog: pytest.LogCaptureFixture,
+    failure: Any,
+    expected: tuple[type[Exception], ...],
+    levels: list[int],
 ) -> None:
     """Codes and entity dcids are read in separate batches, so a place batch that fails,
-    runs past the deadline or breaks costs only its own labels. An expected failure logs
-    one warning; any other logs one error with its traceback."""
+    runs past the deadline or breaks costs only its own labels. Every failure is counted
+    in one warning; an unexpected one also logs an error with its traceback."""
     with caplog.at_level(logging.WARNING, logger="common.breakdown_labels"):
         labels = await label_cells(
             _CODE_AND_PLACE,
             read_nodes=_failing_places(failure),
             entity_columns=("financingRecipient",),
             timeout_s=0.05,
+            expected=expected,
         )
 
     assert labels.labels == {("stat_var_crsPurpose", "CRSPurposeCode15220"): _PEACE}
-    assert [record.levelno for record in caplog.records] == [level]
-    assert (caplog.records[0].exc_info is not None) is (level == logging.ERROR)
+    assert [record.levelno for record in caplog.records] == levels
+    assert [record.exc_info is not None for record in caplog.records] == [
+        level == logging.ERROR for level in levels
+    ]
+
+
+async def test_a_cancelled_call_leaves_no_batch_running() -> None:
+    """Cancelling the caller mid-read cancels and collects every batch read."""
+    started: list[asyncio.Task[Any]] = []
+    reading = asyncio.Event()
+
+    async def hangs(_dcids: list[str]) -> Sequence[Mapping[str, Any]]:
+        task = asyncio.current_task()
+        assert task is not None
+        started.append(task)
+        if len(started) == 2:
+            reading.set()
+        return await _hangs()
+
+    loop = asyncio.get_running_loop()
+    unhandled: list[dict[str, Any]] = []
+    loop.set_exception_handler(lambda _loop, context: unhandled.append(context))
+    call = asyncio.create_task(
+        label_cells(_CODE_AND_PLACE, read_nodes=hangs, entity_columns=("financingRecipient",))
+    )
+    await reading.wait()
+    call.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await call
+    del call
+    gc.collect()
+
+    assert len(started) == 2
+    assert all(task.done() for task in started)
+    assert unhandled == []
 
 
 async def test_a_read_that_hangs_labels_nothing_by_the_deadline(

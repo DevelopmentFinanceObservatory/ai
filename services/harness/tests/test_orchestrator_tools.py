@@ -2660,12 +2660,22 @@ async def _raises(_dcids: list[str]) -> list[dict[str, Any]]:
     raise ValueError("graph read broke")
 
 
-@pytest.mark.parametrize("read", [_hangs, _raises], ids=["hangs", "raises"])
+@pytest.mark.parametrize(
+    ("read", "levels"),
+    [
+        pytest.param(_hangs, [logging.WARNING], id="hangs"),
+        pytest.param(_raises, [logging.ERROR, logging.WARNING], id="stray ValueError"),
+    ],
+)
 async def test_a_card_whose_name_read_fails_keeps_its_ids(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, read: Any
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    read: Any,
+    levels: list[int],
 ) -> None:
     """A names read that outlasts its deadline or raises leaves the series named by
-    their ids, logs one warning, and the card is drawn all the same."""
+    their ids, and the card is drawn all the same. A late read logs one warning; a
+    stray `ValueError`, which the harness read does not expect, also logs an error."""
     envelope = resolved_revision("table")
     template = envelope["component"]["rows"][0]
     envelope["component"]["rows"] = [
@@ -2689,8 +2699,7 @@ async def test_a_card_whose_name_read_fails_keeps_its_ids(
 
     assert card["holds"]["series"] == ["country/UKR"]
     assert "error" not in card
-    warned = [r for r in caplog.records if r.levelno == logging.WARNING]
-    assert len(warned) == 1
+    assert [record.levelno for record in caplog.records] == levels
 
 
 async def test_a_coordinate_the_frame_adds_is_named_by_its_place() -> None:

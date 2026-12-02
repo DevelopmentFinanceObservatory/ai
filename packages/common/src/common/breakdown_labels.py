@@ -46,7 +46,6 @@ from typing import Any
 
 import httpx2
 from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES
-from pydantic import ValidationError
 
 from common.apis_auth import ApisAuthError
 from common.dcid import bare_dcid, has_dot_segment, is_dcid
@@ -90,15 +89,10 @@ NODES_READ_TIMEOUT_S = 2.5
 # stuck read hold the answer much past the read's own bound.
 LABELS_READ_DEADLINE_S = NODES_READ_TIMEOUT_S + 0.5
 
-# The read failures a graph or network fault gives, logged as a warning. A service adds its
-# own client's error types (`label_cells(expected=...)`).
-EXPECTED_READ_ERRORS: tuple[type[Exception], ...] = (
-    TimeoutError,
-    httpx2.HTTPError,
-    ApisAuthError,
-    ValidationError,
-    ValueError,
-)
+# The read failures a slow graph or a network fault gives, counted in one warning. A service
+# adds its own client's error types (`label_cells(expected=...)`); any other failure is a bug
+# and also logs an error with its traceback.
+EXPECTED_READ_ERRORS: tuple[type[Exception], ...] = (TimeoutError, httpx2.HTTPError, ApisAuthError)
 
 type Cell = tuple[str, str]
 # Reads one batch of at most `NODE_BATCH_DCIDS` bare dcids, answering the node entries the
@@ -213,10 +207,11 @@ async def label_cells(
     entity cells', in batches of their own, so entity cells never crowd out or fail a
     code. A cell past them keeps its value.
 
-    The read takes at most `timeout_s`, by default `LABELS_READ_DEADLINE_S`. A batch
-    that answered keeps its labels; one that failed or is still reading at the deadline
-    labels nothing. A failure of `EXPECTED_READ_ERRORS` or `expected` logs one warning
-    for the call, and any other an error with its traceback.
+    Each batch reads within `timeout_s`, by default `LABELS_READ_DEADLINE_S`. A batch
+    that answered keeps its labels; one that failed or ran past it labels nothing. One
+    warning counts the failed batches; a failure outside `EXPECTED_READ_ERRORS` and
+    `expected` also logs an error with its traceback. Cancelling the call cancels and
+    collects every batch read.
     """
     wanted = [cell for cell in dict.fromkeys(cells) if _labellable(cell, entity_columns)]
     codes = [bare_dcid(value) for column, value in wanted if breakdown_axis(column) is not None]
@@ -263,34 +258,31 @@ async def _read_batches(
     timeout_s: float,
     expected: tuple[type[Exception], ...],
 ) -> list[Sequence[Mapping[str, Any]]]:
-    """The answers of the `batches` that `read_nodes` read within `timeout_s`, each batch
-    on its own. A batch still reading at the deadline is cancelled."""
+    """The answers of the `batches` that `read_nodes` read, each within `timeout_s` and
+    on its own, with one warning for those that read none."""
+    timeout_s = max(timeout_s, 0.0)
 
-    async def read(batch: list[str]) -> Sequence[Mapping[str, Any]]:
-        return await read_nodes(batch)
+    async def read(batch: list[str]) -> Sequence[Mapping[str, Any]] | str:
+        try:
+            async with asyncio.timeout(timeout_s):
+                return await read_nodes(batch)
+        except expected as exc:
+            return repr(exc)
+        except Exception as exc:
+            logger.error("graph node labels: a batch read failed", exc_info=exc)
+            return f"unexpected {exc!r}"
 
-    tasks = [asyncio.create_task(read(batch)) for batch in batches]
-    done, pending = await asyncio.wait(tasks, timeout=max(timeout_s, 0.0))
-    for task in pending:
-        task.cancel()
-    answers: list[Sequence[Mapping[str, Any]]] = []
-    failures = [f"ran past {timeout_s:.2f}s"] * len(pending)
-    for task in tasks:
-        if task not in done:
-            continue
-        if task.cancelled():
-            failures.append("cancelled")
-        elif (error := task.exception()) is None:
-            answers.append(task.result())
-        elif isinstance(error, expected):
-            failures.append(repr(error))
-        else:
-            logger.error("graph node labels: a batch read failed", exc_info=error)
+    async with asyncio.TaskGroup() as group:
+        tasks = [group.create_task(read(batch)) for batch in batches]
+    results = [task.result() for task in tasks]
+    failures = [result for result in results if isinstance(result, str)]
     if failures:
         logger.warning(
-            "graph node labels: %d of %d batch(es) read none: %s",
+            "graph node labels: %d of %d batch(es) read none within %.2fs, %d unexpected: %s",
             len(failures),
             len(batches),
+            timeout_s,
+            sum(failure.startswith("unexpected ") for failure in failures),
             "; ".join(dict.fromkeys(failures)),
         )
-    return answers
+    return [result for result in results if not isinstance(result, str)]
