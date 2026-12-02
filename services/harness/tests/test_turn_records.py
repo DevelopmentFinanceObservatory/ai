@@ -2308,3 +2308,18 @@ def test_prices_form_is_closed_unless_the_harness_can_serve_both_bases(
     assert bool(open_prices(block, window=_SEVERAL_YEARS, other_prices=other_prices)) == (
         form != "closed"
     )
+
+
+def test_a_stored_reading_carrying_a_category_reads_back() -> None:
+    """A turn record that a newer revision wrote with `category` still loads."""
+    reading = SearchReading.model_validate(
+        {
+            "text": "aid",
+            "status": "no_data",
+            "refusal_code": "role_not_resolved",
+            "category": "unresolved",
+        }
+    )
+
+    assert reading.category == "unresolved"
+    assert SearchReading.model_validate(reading.model_dump()) == reading
