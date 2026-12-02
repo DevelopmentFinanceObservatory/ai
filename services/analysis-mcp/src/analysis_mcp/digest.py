@@ -41,8 +41,8 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from contextvars import ContextVar
 from typing import Any, Literal
 
-from common.breakdown_labels import NO_LABELS, Cell, CellLabels
-from common.echoed_text import MAX_LABEL_CHARS, escape_control_chars, truncate_value
+from common.breakdown_labels import NO_LABELS, Cell, CellLabels, cell_text, widest_cell_text
+from common.echoed_text import escape_control_chars, truncate_value
 from dfo_analysis_engine.artifact import Exclusion, Interval, Time
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.place_type import party_roles_on
@@ -101,7 +101,7 @@ logger = logging.getLogger(__name__)
 
 # The most characters a verb digest renders before it falls back to its header
 # (`_render_summary_digest`), counted before the preface sentences and the `Next:` line
-# a caller adds. Rendered with every breakdown cell labelled at `MAX_LABEL_CHARS` (200),
+# a caller adds. Rendered with every cell labelled at `MAX_LABEL_CHARS` (200),
 # the largest digest of every spec-kit `analysis-summary` vector, every recorded bounded
 # summary and every recorded runner reply in analysis-mcp's and the harness's
 # `runner_replies.json`, in its normal, omitted and minimal forms, is 48,196 characters:
@@ -191,26 +191,10 @@ def result_warnings(digest: str) -> tuple[str, ...]:
 
 
 def _cell(column: str, value: str) -> str:
-    """The text of the cell `value` of `column`: a breakdown cell's label with its
-    value after it where one was read (`_cell_label`), else the value, capped
-    (`truncate_value`). A label and its value share the `MAX_LABEL_CHARS` cap, the value
-    first, so a long label is cut and the value a selection binds is shown whole."""
-    label = _cell_label.get()(column, value)
-    shown = truncate_value(value)
-    if label is None:
-        return shown
-    suffix = f" ({shown})"
-    text = escape_control_chars(label)
-    room = max(MAX_LABEL_CHARS - len(suffix), 0)
-    if len(text) > room:
-        text = text[:room] + _TRUNCATED
-    return text + suffix
-
-
-def _widest_cell(value: str) -> int:
-    """The most characters `_cell` writes for `value` under any label: a label cut to
-    the room its value leaves, `_TRUNCATED`, then the value in brackets."""
-    return max(MAX_LABEL_CHARS, len(truncate_value(value)) + len(" ()")) + len(_TRUNCATED)
+    """The text of the cell `value` of `column`: a cell's label with its value after it
+    where one was read (`_cell_label`), else the value, escaped and capped
+    (`common.breakdown_labels.cell_text`)."""
+    return cell_text(_cell_label.get()(column, value), value)
 
 
 # Follows a rank key pair whose party the frame's `{role}_party_class` column marks
@@ -2108,7 +2092,7 @@ def render_summary_digest(
     answer raised for the whole answer follows the digest's first section
     (`_answer_warnings_section`), whichever result the verb gives.
     `heading`, when given, opens a `sum_of` or `quotient_of` digest in the verb's
-    place. Every key's breakdown cell reads as its label in `labels`, else as its
+    place. Every key's cell reads as its label in `labels`, else as its
     value. `decided` says `digest_cells` already settled that the verb digest fits
     with every named cell at its widest labelled text, so only the final length is
     checked against `DIGEST_MAX_CHARS`."""
@@ -2228,14 +2212,14 @@ def _render_summary_digest(
     (`render_header_digest`), which keeps the counts, the line pointing to the frame
     and the identity, logged as one error. While `digest_cells` collects the cells
     (`_named_cells`), the size counted is the digest with each named cell at the most
-    `_cell` writes under any label (`_widest_cell`), so the call's one decision holds
+    `_cell` writes under any label (`widest_cell_text`), so the call's one decision holds
     for the labelled render (`decided`). The labelled render is checked again, and a
     digest past the ceiling still renders as its header. The cells the verb digest
     named are forgotten on a fallback, since the header digest shows none of them."""
     digest = _render_verb_digest(summary, heading=heading)
     named = None if decided else _named_cells.get()
     worst = len(digest) + sum(
-        _widest_cell(value) - len(truncate_value(value)) for _, value in named or ()
+        widest_cell_text(value) - len(truncate_value(value)) for _, value in named or ()
     )
     if worst <= DIGEST_MAX_CHARS:
         return digest

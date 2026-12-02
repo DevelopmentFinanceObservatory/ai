@@ -11,10 +11,11 @@ count, extreme or value here is read from it. It supplies only identity,
 where the payload carries none: a stat card's series id, and the coordinates
 of the series it lists, which a series is named by.
 
-A breakdown cell (`stat_var_<axis>`) may hold a code's dcid. `labelled` names a
-table's series by the texts of its cells, a dcid cell as its label with the dcid
-after it, and a name matches a series or a coordinate by that text, by the label
-alone or by the cell value (`common.breakdown_labels`).
+A breakdown cell (`stat_var_<axis>`) may hold a code's dcid, and a place or party
+role cell (`financingRecipient`) a place's or a party's. `labelled` names a table's
+series by the texts of its cells, a dcid cell as its label with the dcid after it,
+and a name matches a series or a coordinate by that text, by the label alone or by
+the cell value (`common.breakdown_labels`).
 """
 
 from __future__ import annotations
@@ -215,8 +216,8 @@ def _series_names(series: DrawnSeries, labels: CellLabels) -> set[str]:
 
 def series_cells(series: Sequence[DrawnSeries]) -> list[Cell]:
     """Every cell `series` are labelled or named by: a table series' dimension
-    cells and each series' coordinates, whose breakdown cells `labelled` and
-    `card_result` read labels for."""
+    cells and each series' coordinates, whose breakdown cells and place and party
+    role cells `labelled` and `card_result` read labels for."""
     return [cell for one in series for cell in (*one.cells, *(one.coordinates or {}).items())]
 
 

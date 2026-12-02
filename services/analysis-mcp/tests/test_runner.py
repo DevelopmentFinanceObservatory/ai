@@ -26,7 +26,7 @@ from analysis_mcp.runner_client import (
 )
 from analysis_mcp.summary import LIST_CAP, VerbSummary
 from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
-from common.breakdown_labels import NODES_READ_TIMEOUT_S
+from common.breakdown_labels import LABELS_READ_DEADLINE_S, NODES_PATH, NODES_READ_TIMEOUT_S
 from common.call_limit import CallDeadline, use_call_deadline
 from common.materialisation import (
     DEFAULT_MINT_OPTIONS,
@@ -97,15 +97,24 @@ async def _no_token() -> dict[str, str]:
 
 class _Runner:
     """A runner answering every request with `answer`, or with what `answer` gives
-    for the request's body, keeping each request."""
+    for the request's body, keeping each request. A graph nodes read is answered apart,
+    from `nodes` by dcid with `not_held` for the rest, or with `nodes` when it is a
+    response, and kept in `node_reads` alone."""
 
     def __init__(
-        self, answer: httpx2.Response | Callable[[dict[str, Any]], httpx2.Response]
+        self,
+        answer: httpx2.Response | Callable[[dict[str, Any]], httpx2.Response],
+        *,
+        nodes: Mapping[str, Mapping[str, Any]] | httpx2.Response,
     ) -> None:
         self.answer = answer
+        self.nodes = nodes
         self.requests: list[httpx2.Request] = []
+        self.node_reads: list[list[str]] = []
 
     def handle(self, request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == NODES_PATH:
+            return self._read_nodes(request)
         self.requests.append(request)
         if isinstance(self.answer, httpx2.Response):
             return self.answer
@@ -113,6 +122,16 @@ class _Runner:
         return self.answer(
             json.loads(request.content) if request.content else {"get": request.url.path}
         )
+
+    def _read_nodes(self, request: httpx2.Request) -> httpx2.Response:
+        dcids = json.loads(request.content)["dcids"]
+        self.node_reads.append(dcids)
+        assert request.extensions["timeout"]["read"] == NODES_READ_TIMEOUT_S
+        if isinstance(self.nodes, httpx2.Response):
+            return self.nodes
+        held = self.nodes
+        nodes = [held.get(dcid, {"ref": dcid, "status": "not_held"}) for dcid in dcids]
+        return httpx2.Response(200, json={"nodes": nodes})
 
     @property
     def body(self) -> dict[str, Any]:
@@ -125,8 +144,9 @@ def _install(
     answer: httpx2.Response | Callable[[dict[str, Any]], httpx2.Response],
     *,
     principal: str | None = None,
+    nodes: Mapping[str, Mapping[str, Any]] | httpx2.Response | None = None,
 ) -> _Runner:
-    runner = _Runner(answer)
+    runner = _Runner(answer, nodes={} if nodes is None else nodes)
     runner_holder.set(
         RunnerClient(
             base_url="http://runner.test",
@@ -1134,21 +1154,10 @@ async def test_a_digest_names_a_breakdown_code_cell_by_its_label_and_value(
     which a filter or a select still binds, and a label cell as it is. The digest is
     rendered once with no labels and once with them, and the nodes read is bounded by
     its own short timeout."""
-    stated = answer()
     renders = _count_renders(monkeypatch)
-
-    def reply(request: dict[str, Any]) -> httpx2.Response:
-        if "dcids" in request:
-            held = [
-                _PURPOSE_NODE
-                if dcid == _PURPOSE_NODE["ref"]
-                else {"ref": dcid, "status": "not_held"}
-                for dcid in request["dcids"]
-            ]
-            return httpx2.Response(200, json={"nodes": held})
-        return httpx2.Response(200, json=stated)
-
-    runner = _install(reply)
+    runner = _install(
+        httpx2.Response(200, json=answer()), nodes={_PURPOSE_NODE["ref"]: _PURPOSE_NODE}
+    )
 
     result = await call()
 
@@ -1156,10 +1165,122 @@ async def test_a_digest_names_a_breakdown_code_cell_by_its_label_and_value(
     text = result.content[0].text
     for line in shown:
         assert line in text
-    reads = [request for request in runner.requests if request.url.path == "/api/graph/nodes"]
-    assert [json.loads(request.content) for request in reads] == [{"dcids": _CELLS}]
-    assert reads[0].extensions["timeout"]["read"] == NODES_READ_TIMEOUT_S
+    assert runner.node_reads == [_CELLS]
     assert renders == [None, None]
+
+
+def _rank_of_recipients(
+    column: str = "financingRecipient", cells: tuple[str, str] = ("country/UKR", "country/GBR")
+) -> dict[str, Any]:
+    """A recorded rank answer over `column`, keyed on `cells`, by default
+    `financingRecipient` with `country/UKR` first."""
+    body = _recorded_ready("rank")
+    summary = body["summary"]
+    ranks = [
+        {**rank, "entity_key": [[column, cell]]}
+        for rank, cell in zip(summary["bounded"]["entity_ranks"], cells, strict=True)
+    ]
+    result = {**summary["bounded"], "entity_ranks": ranks}
+    parameters = {**summary["parameters"], "rank_by": [column]}
+    return {
+        **body,
+        "summary": {
+            **summary,
+            "parameters": parameters,
+            "role_keys": [column],
+            "exclusions": [],
+            "bounded": result,
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("column", "cells"),
+    [
+        pytest.param("financingProvider_party_class", ("official", "private"), id="party class"),
+        pytest.param("channel", ("dcid:Channel41000", "dcid:Channel21000"), id="channel codes"),
+    ],
+)
+async def test_a_rank_over_no_place_or_party_role_reads_no_names(
+    store: InMemoryMaterialisationStore, column: str, cells: tuple[str, str]
+) -> None:
+    runner = _install(httpx2.Response(200, json=_rank_of_recipients(column, cells)))
+
+    result = await verbs.rank(frame_ref=_FRAME, rank_by=[column])
+
+    assert result.is_error is False, result.content
+    assert f"#1 {column}={cells[0]}:" in result.content[0].text
+    assert runner.node_reads == []
+
+
+_PLACES = {
+    "country/UKR": {"ref": "country/UKR", "kind": "country", "label": "Ukraine"},
+    "country/GBR": {"ref": "country/GBR", "kind": "country", "label": "United Kingdom"},
+}
+
+
+async def test_a_rank_digest_names_each_place_it_ranks(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """A place cell of a role column reads as the place's name with its dcid after
+    it, from one nodes read for the whole digest."""
+    runner = _install(httpx2.Response(200, json=_rank_of_recipients()), nodes=_PLACES)
+
+    result = await verbs.rank(frame_ref=_FRAME, rank_by=["financingRecipient"])
+
+    assert result.is_error is False, result.content
+    text = result.content[0].text
+    assert "#1 financingRecipient=Ukraine (country/UKR)" in text
+    assert "#2 financingRecipient=United Kingdom (country/GBR)" in text
+    assert runner.node_reads == [["country/UKR", "country/GBR"]]
+
+
+async def test_a_failed_place_name_read_leaves_the_rank_digest_naming_ids(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    runner = _install(
+        httpx2.Response(200, json=_rank_of_recipients()),
+        nodes=httpx2.Response(503, json={"code": "upstream_unavailable"}),
+    )
+
+    result = await verbs.rank(frame_ref=_FRAME, rank_by=["financingRecipient"])
+
+    assert result.is_error is False, result.content
+    text = result.content[0].text
+    assert "#1 financingRecipient=country/UKR:" in text
+    assert "#2 financingRecipient=country/GBR:" in text
+    assert runner.node_reads == [["country/UKR", "country/GBR"]]
+
+
+async def test_a_code_label_that_answered_survives_a_place_batch_the_deadline_cuts(
+    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With 2 s left on the call, a code batch that answers in 0.2 s keeps its label
+    while the place batch beside it hangs: the read's own deadline, set just inside the
+    call's, ends the hanging batch before the call's deadline drops every label. The
+    test waits out the real 2 s, since the deadline runs on the loop's clock."""
+    stated = _rank_of_recipients()
+    summary = stated["summary"]
+    for rank in summary["bounded"]["entity_ranks"]:
+        rank["entity_key"] = [["stat_var_crsPurpose", "CRSPurposeCode15220"], *rank["entity_key"]]
+    summary["role_keys"] = ["financingRecipient", "stat_var_crsPurpose"]
+    _install(httpx2.Response(200, json=stated))
+
+    async def read(dcids: list[str]) -> list[dict[str, Any]]:
+        if dcids == ["CRSPurposeCode15220"]:
+            await asyncio.sleep(0.2)
+            return [_PURPOSE_NODE]
+        await asyncio.Event().wait()
+        return []
+
+    monkeypatch.setattr(tool_pipeline, "read_graph_nodes", read)
+    with use_call_deadline(CallDeadline.after(2.0)):
+        result = await verbs.rank(frame_ref=_FRAME, rank_by=["financingRecipient"])
+
+    assert result.is_error is False, result.content
+    text = result.content[0].text
+    assert f"stat_var_crsPurpose={_PEACE} (CRSPurposeCode15220)" in text
+    assert "financingRecipient=country/UKR" in text
 
 
 async def test_a_digest_with_no_cell_labelled_is_rendered_once(
@@ -2196,7 +2317,7 @@ async def test_a_lost_frame_fetched_again_is_named_when_its_read_goes_unrecorded
 
     _install(answer)
     # The deadline leaves the label read its time and the record step none.
-    deadline = CallDeadline(expires_at=NODES_READ_TIMEOUT_S, clock=lambda: 0.0)
+    deadline = CallDeadline(expires_at=LABELS_READ_DEADLINE_S, clock=lambda: 0.0)
     with (
         caplog.at_level(logging.WARNING, logger="analysis_mcp.tool_pipeline"),
         use_call_deadline(deadline),
@@ -2720,7 +2841,7 @@ async def test_recording_a_spec_read_gives_way_to_the_deadline_and_the_answer_st
     monkeypatch.setattr(tool_pipeline, "record_spec_reads", slow_record)
     _install(httpx2.Response(200, json=_recorded_ready("aggregate")))
     started = time.monotonic()
-    deadline = CallDeadline(expires_at=NODES_READ_TIMEOUT_S + 0.2, clock=lambda: 0.0)
+    deadline = CallDeadline(expires_at=LABELS_READ_DEADLINE_S + 0.2, clock=lambda: 0.0)
     with use_call_deadline(deadline):
         result = await verbs.aggregate(
             frame_ref={"spec_id": _SPEC},
