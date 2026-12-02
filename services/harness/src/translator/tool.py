@@ -401,8 +401,8 @@ _PERMITTED_REPAIRS: Mapping[CompileIssueCode, str] = {
         "`denominator_axis`, a share with a `pooled` denominator"
     ),
     CompileIssueCode.SOURCE_WIDER_THAN_REQUIREMENT: (
-        "name the entities the requirement needs, or filter the series to them before the "
-        "calculation pools them"
+        "name on the read the reason names each party the question asks for on that column; "
+        "where it names them already, filter that read to them before the step that pools them"
     ),
     CompileIssueCode.WINDOW_OUTSIDE_PERIOD: (
         "move the growth window inside the requirement's period, or widen the period"

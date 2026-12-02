@@ -41,12 +41,17 @@ A record holds:
   `dataset.spec_id` leaves that identity as it is.
 - `stat_var_count`: how many distinct StatVars the frame's rows hold, read off
   the frame (`data_mcp.frame_materialisation.observed_shape`). `None` on a record
-  written before the count was kept, on one a bare read wrote
+  written before the count was kept, on one a `get_data` mint wrote that read no
+  frame (a `"fetch"` or `"store_unchecked"` degrade), on one a bare read wrote
   (`rendering.record_bare_read`), which saw no frame, and on one a frame refresh
   moved (`presentation_mcp.client._record_moved_pair`), which saw none of the
-  new version. A record without the
-  count stands for good once written. A bare read's is safe, since it holds no
-  `groupby`, and a moved frame's since its pair names its rendering.
+  new version. A record without the count stands for good once written. No reader in
+  this repository gates on the count. dfo-apis reads `stat_var_count` only on a recipe
+  root copied from a mint record (`datasets_api.maintenance._is_copy` and
+  `_rendering_shared`), and a recorded root holds none: the analysis runner
+  records its roots itself (`analysis_roots._root`) and `analysis_mcp.runner_tree.root_node`
+  sends a dataset pair and a rendering, not a record. So a count-less record serves
+  only as the mapping from a frame reference to its dataset pair and rendering.
 - `enrichment_stamp`: the `enrichment_stamp` of the artifact the frame was read from
   (`data_mcp.manifest.ArtifactEntry.enrichment_stamp`) when `options.columns` asks for
   a `{role}_party_kind` column, else `None`. It is also `None` on a record written

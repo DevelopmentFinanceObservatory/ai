@@ -989,9 +989,10 @@ async def _finish_mint_response(
     `options.groupby` has a `content_version` of its own, and the manifest keeps
     apis' pair, which its artifacts are read under. A failed fetch or an unconfirmed
     store write degrades this call's own digest rather than refusing it (see
-    `render_get_data_digest`'s `degraded_frame`), except that a call asking for the kinds
-    whose frame's columns were never read refuses `service_unavailable` with a wait; a
-    genuinely unusable artifact or manifest still refuses.
+    `render_get_data_digest`'s `degraded_frame`), and `materialise_and_register` writes
+    its mint record at the end of the call. A call asking for the kinds whose frame's
+    columns were never read refuses `service_unavailable` with a wait; an unusable
+    artifact or manifest refuses.
 
     Args:
         payload: The mint route's own manifest payload -- either an ordinary 200
@@ -1101,6 +1102,7 @@ async def _finish_mint_response(
         dropped_roles=dropped_roles,
         remint_persist_failed=remint_persist_failed,
         degraded_frame=outcome if outcome.status == "degraded" else None,
+        record_unstored=outcome.record_unstored,
         series_stats=series_stats,
         statistics_fetch_failed=statistics_fetch_failed,
         operation_poll=operation_poll,
@@ -1108,11 +1110,12 @@ async def _finish_mint_response(
         description=description,
         summed=summed,
     )
-    # Only a registered frame is held, so only its moves can run: on a degraded one every
-    # verb would refuse `frame_not_held`. When a server renders the line, the moves go to
-    # it before the cell labels are read, with the digest as it stands before them,
-    # so Jev ranks the moves during the read (`common.next_moves.MovesTaker`). A digest
-    # that cannot render hands over no moves; the render below refuses the call.
+    # Only a registered frame gets moves: a degraded one is not confirmed held, and on a
+    # `"fetch"` or `"store_unchecked"` degrade its columns were never read, which the
+    # moves are built from. When a server renders the line, the moves go to it before the
+    # cell labels are read, with the digest as it stands before them, so Jev ranks the
+    # moves during the read (`common.next_moves.MovesTaker`). A digest that cannot render
+    # hands over no moves; the render below refuses the call.
     meta: dict[str, Any] | None = None
     label_free: str | None = None
     if outcome.status == "registered":

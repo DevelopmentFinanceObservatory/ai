@@ -32,6 +32,7 @@ from common.materialisation import (
     record_bare_read,
 )
 from common.materialisation import set_store as set_frame_store
+from common.next_moves import MOVES_META_KEY
 from common.supplied_call import supplying_call
 from data_mcp import client_holder, get_data_tool, mint_admission
 from data_mcp.client import UpstreamClient
@@ -60,6 +61,7 @@ from data_mcp.frame_materialisation import (
     frame_from_parquet_bytes,
     frame_ref_for,
 )
+from data_mcp.get_data_digest import _DEGRADED_FRAME_NOTE
 from data_mcp.get_data_tool import RootMint
 from data_mcp.manifest import Manifest, SeriesStatisticsModel, strip_manifest
 from data_mcp.mint_admission import (
@@ -2620,7 +2622,7 @@ async def test_remint_persist_past_its_deadline_reserve_degrades_the_same_way(
     assert frame_remaining == [pytest.approx(30.05, abs=0.01)]
 
 
-async def test_an_unconfirmed_frame_store_write_returns_the_digest_with_a_note(
+async def test_an_unconfirmed_frame_store_write_returns_the_digest_without_a_note(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stored = _stored_definition()
@@ -2635,6 +2637,8 @@ async def test_an_unconfirmed_frame_store_write_returns_the_digest_with_a_note(
             status="degraded",
             attempts=1,
             degraded_reason="store_write",
+            role_keys=("observationAbout",),
+            stat_var_count=1,
             frame_ref=mint_pair(manifest),
         )
 
@@ -2643,8 +2647,11 @@ async def test_an_unconfirmed_frame_store_write_returns_the_digest_with_a_note(
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
     assert result.is_error is False
-    assert "the frame store did not confirm the write" in text_of(result)
-    assert "could not be retrieved" not in text_of(result)
+    assert result.structured_content is not None
+    assert result.structured_content["frame_ref"]["spec_id"] == stored.spec_id
+    assert result.structured_content["role_keys"] == ["observationAbout"]
+    assert MOVES_META_KEY not in (result.meta or {})
+    assert _DEGRADED_FRAME_NOTE not in text_of(result)
 
 
 async def test_the_result_reports_the_frames_role_keys_and_stat_var_count_beside_the_manifest(

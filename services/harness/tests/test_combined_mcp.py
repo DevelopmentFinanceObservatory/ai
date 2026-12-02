@@ -1308,7 +1308,9 @@ async def test_mcp_refuses_the_vouched_rolling_argument() -> None:
     assert _envelope(direct)["code"] == "request_invalid"
     assert _envelope(direct)["fix"]["tool"] == "growth"
     assert _envelope(step)["code"] == "steps_invalid"
-    assert [problem["path"] for problem in _envelope(step)["fix"]["problems"]] == ["steps[0].args"]
+    assert [(p["step"], p["field"]) for p in _envelope(step)["fix"]["problems"]] == [
+        ("s", "args.rolling")
+    ]
     assert forwarded.arguments == [{**admitted, FOLLOWS_TREE: True, "rebuild_lost_frames": True}]
 
 

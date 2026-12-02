@@ -2,7 +2,9 @@
 data-mcp tool. Built on `common.holder.Holder`, giving every consumer the
 same `get_store`/`set_store`/`aclose_store` module-function surface.
 `frame_mint_record` reads a frame's mint record from that store, and `dataset_pair` maps
-the frame to the dataset pair it names."""
+the frame to the dataset pair it names. Closing the store (`aclose_store`) clears the
+holder, so the next `get_store()` builds an empty in-memory store holding no frame and no
+mint record; the close is logged at INFO."""
 
 from __future__ import annotations
 
@@ -15,6 +17,8 @@ from common.materialisation.frame_ref import FrameRef
 from common.materialisation.memory_store import InMemoryMaterialisationStore
 from common.materialisation.mint_record import MintRecord
 from common.materialisation.store import MaterialisationStore
+
+logger = logging.getLogger(__name__)
 
 _holder: Holder[MaterialisationStore] = Holder(default_factory=InMemoryMaterialisationStore)
 
@@ -38,7 +42,14 @@ def store_is_set() -> bool:
 
 
 async def aclose_store() -> None:
-    """Close the materialisation store, if one was ever set or lazily built."""
+    """Close the materialisation store, if one was ever set or lazily built, and log the
+    close at INFO with the store's type. The next `get_store()` builds an empty one."""
+    if not _holder.is_set():
+        return
+    logger.info(
+        "closing the materialisation store (%s); the next read builds an empty one",
+        type(_holder.get()).__name__,
+    )
     await _holder.aclose()
 
 
