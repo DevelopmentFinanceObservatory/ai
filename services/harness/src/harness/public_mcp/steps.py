@@ -54,17 +54,17 @@ idempotent only within one presentation-mcp `create_component` call, which mints
 on, so its chart may already exist and sending the step again can write a second one;
 a patch `may_have_patched` its component, and sending it again is safe. `completed`
 maps each finished step to its handle: a chart's `{component_id, write_token}`, another
-step's frame, null for a step that returned neither. The top level answers as the
-first refused step that may not have written and whose own retry mode allows a retry,
-else the first such, else the first refused step, and carries its guidance, or the
-deadline's, beside `fix.resend`, the steps to send again (`_resend_guidance`): each
-refused with a retry mode of its own that allows a retry, skipped, or cut without
-sending a create, whose reads are resent too or finished with a frame. A retry so runs
-no finished step again, writes no chart that may exist, and sends no `do_not_retry`
-step. Its retry mode is `do_not_retry` when no step can be resent, the answering
-step's when every step is, else `correct_and_retry`, with the largest `retry_after_s`
-of the steps resent. The digests of the returned steps that ran stay in the
-content. `_meta["dfo/steps"]` lists every step as `{id, op, state, code, expansion}`
+step's frame, null for a step that returned neither. The top level is derived from
+`fix.resend` alone, the steps to send again (`_resend_ids`): each refused with a retry
+mode of its own that allows a retry, skipped, or cut without sending a create, whose
+reads are resent too or finished with a frame. A retry so runs no finished step again,
+writes no chart that may exist, and sends no `do_not_retry` step. The retry mode is
+`do_not_retry` when no step can be resent, else `correct_and_retry`, with the largest
+`retry_after_s` of the resent steps; `fix` is `resend`, with `"steps": "fewer"` when the
+deadline cut a step and more than one is resent; the code is the first resent step's,
+or the first refused step's when none is resent, or `steps_not_run` (`_coded`). Each
+step's own code, retry mode, wait and `fix` stay in its entry. The digests of the
+returned steps that ran stay in the content. `_meta["dfo/steps"]` lists every step as `{id, op, state, code, expansion}`
 for hosts and the eval, `expansion` naming the analysis verbs the step ran.
 
 A plan holds `min(CONCURRENCY, steps)` in-flight slots and draws one token per step
@@ -761,11 +761,10 @@ def render_plan(
     """The answer to a plan that ran: a line per step, the whole digest of each
     returned step that ran, each followed by its `Next:` line in `next_of`, by step id,
     and, when a step did not end `ok`, an error whose envelope, also the last line,
-    carries the steps to resend when a step finished or may have written
-    (`_resend_guidance`), else the retry guidance of the refused step it answers as
-    (`_answering`, `_plan_guidance`) or the deadline's (`_not_run_guidance`), each
-    finished step's handle as `completed` (`_handle`), and each other step. A step's refusal is its op's
-    own (`_public_refusal`)."""
+    carries a top level derived from the steps to resend alone (`_resend_ids`,
+    `_coded`, `_resend_guidance`), each finished step's handle as `completed`
+    (`_handle`), and an entry for each other step with its own refusal. A step's
+    refusal is its op's own (`_public_refusal`)."""
     next_of = next_of or {}
     refusals = {result.id: _public_refusal(result, catalogue) for result in results}
     counts = {state: sum(r.state == state for r in results) for state in _STATES}
@@ -786,12 +785,10 @@ def render_plan(
     meta: dict[str, Any] = {STEPS_META_KEY: [r.account() for r in results]}
     if all(r.state == "ok" for r in results):
         return ToolResult(content=[TextContent(type="text", text="\n\n".join(blocks))], meta=meta)
-    refused = [r for r in results if r.state == "refused"]
-    # The step the top level answers as: a refused step that may not have written, else
-    # a refused step that may have.
-    answering = _answering(refused, refusals) or (refused[0] if refused else None)
-    guidance = _resend_guidance(plan, results, answering=answering, refusals=refusals)
-    code = _code_of(answering) if answering is not None else "steps_not_run"
+    resend = _resend_ids(plan, results, refusals)
+    coded = _coded(results, resend)
+    code = _code_of(coded) if coded is not None else "steps_not_run"
+    guidance = _resend_guidance(results, resend, refusals)
     completed = {r.id: _handle(r.result) for r in results if r.state == "ok"}
     envelope = {
         "code": code,
@@ -800,7 +797,7 @@ def render_plan(
         "steps": [_summary(r, refusals[r.id]) for r in results if r.state != "ok"],
     }
     blocks.append(json.dumps(envelope, separators=(",", ":"), ensure_ascii=False))
-    upstream = _upstream_code_of(answering) if answering is not None else None
+    upstream = _upstream_code_of(coded) if coded is not None else None
     meta.update(refusal_meta(code=code, upstream_code=upstream))
     return ToolResult(
         content=[TextContent(type="text", text="\n\n".join(blocks))],
@@ -810,104 +807,48 @@ def render_plan(
     )
 
 
-def _not_run_guidance(results: Sequence[StepResult]) -> dict[str, Any]:
-    """The retry guidance of a plan the deadline cut, none of whose steps refused,
-    finished or may have written. A plan of several steps can
-    send fewer per call; a plan of one step can only narrow its frame, or be sent again
-    once the services behind it answer faster."""
-    if len(results) == 1:
-        [result] = results
-        return {
-            "retry_mode": RetryMode.CORRECT_AND_RETRY.value,
-            "message": (
-                f"run_steps: the call's deadline passed before its one step, {result.id}, "
-                "finished. Narrow that step's frame, or send the plan again later."
-            ),
-            "fix": {"step": result.id},
-        }
-    return {
-        "retry_mode": RetryMode.CORRECT_AND_RETRY.value,
-        "message": (
-            "run_steps: the call's deadline passed before any step finished. Send fewer "
-            "steps per call, passing the frames earlier calls returned, or narrow each "
-            "step's frame."
-        ),
-        "fix": {"steps": "fewer"},
-    }
-
-
-def _answering(
-    refused: Sequence[StepResult], refusals: Mapping[str, Mapping[str, Any] | None]
-) -> StepResult | None:
-    """The refused step a plan answers as at the top level: of those that may not have
-    written (`StepResult.may_have_written`), so no retry points at a chart that may
-    already exist, the first whose own retry mode allows a retry, else the first;
-    `None` when there is none."""
-    candidates = [r for r in refused if not r.may_have_written]
-    retryable = (
-        r
-        for r in candidates
-        if (refusals.get(r.id) or {}).get("retry_mode") not in (None, RetryMode.DO_NOT_RETRY.value)
-    )
-    return next(retryable, candidates[0] if candidates else None)
+def _coded(results: Sequence[StepResult], resend: Sequence[str]) -> StepResult | None:
+    """The step whose refusal code the plan answers with: the first resent step, in
+    plan order, when it refused, else the first refused step when none is resent;
+    `None` when the code is the deadline's, `steps_not_run`. The first resent step is
+    never a skipped one, since a resent step reads only resent or finished steps."""
+    first = next((r for r in results if r.id in resend), None)
+    if first is not None:
+        return first if first.state == "refused" else None
+    return next((r for r in results if r.state == "refused"), None)
 
 
 def _resend_guidance(
-    plan: Plan,
     results: Sequence[StepResult],
-    *,
-    answering: StepResult | None,
+    resend: Sequence[str],
     refusals: Mapping[str, Mapping[str, Any] | None],
 ) -> dict[str, Any]:
-    """The guidance of a failed plan: the steps to send again as `fix.resend`
-    (`_resend_ids`), beside the `fix` and message of the step it answers as
-    (`_plan_guidance`), or of the deadline (`_not_run_guidance`), whose `"steps":
-    "fewer"` stays when more than one step is resent, so they go over more than one
-    call. The retry mode is `do_not_retry` when no step can be resent; the answering
-    step's, or the deadline's, when every step is; else `correct_and_retry`, since the
-    call changes. `retry_after_s` is the largest of the resent steps'."""
-    resend = _resend_ids(plan, results, refusals)
+    """The top level of a failed plan, derived from the steps to send again, `resend`,
+    alone: `do_not_retry` when none can be, else `correct_and_retry`, with the largest
+    `retry_after_s` of the resent steps when one has a delay; `fix` names `resend`, and
+    `"steps": "fewer"` when the deadline cut a step and more than one is resent, so they
+    go over more than one call. Each step's own code, retry mode, wait and `fix` stay in
+    its entry."""
     written = [r.id for r in results if r.may_have_written]
-    base: dict[str, Any]
-    if answering is not None and not answering.may_have_written:
-        base = _plan_guidance(answering, refusals[answering.id])
-    elif answering is not None:
-        refusal = refusals.get(answering.id) or {}
-        base = {
-            "retry_mode": RetryMode.DO_NOT_RETRY.value,
-            "message": f"{answering.id} {answering.op} refused: {refusal.get('message') or ''}",
-            "fix": {},
-        }
-    elif any(r.state == "ok" or r.may_have_written for r in results):
-        base = {
-            "retry_mode": RetryMode.CORRECT_AND_RETRY.value,
-            "message": "run_steps: the call's deadline passed before every step finished.",
-            "fix": {"steps": "fewer"},
-        }
+    fewer = len(resend) > 1 and any(r.state == "not_run" for r in results)
+    if resend:
+        message = (
+            f"run_steps: resend {', '.join(resend)}, each as its entry in steps says, with "
+            "the handles in completed in place of the finished steps' ids"
+            + ("; the deadline passed, so send fewer steps per call." if fewer else ".")
+        )
     else:
-        base = _not_run_guidance(results)
-    fix = {**base["fix"], "resend": resend}
-    if answering is None and len(resend) <= 1:
-        fix.pop("steps", None)
-    message = base["message"].strip()
+        message = "run_steps: no step can be sent again unchanged; each entry in steps says why."
     if written:
         message += (
             f" {', '.join(written)} sent a chart's write whose outcome is unknown: the chart "
             "may already exist, and sending the step again can write a second one."
         )
-    whole = len(resend) == len(results)
-    if resend and not whole:
-        message += (
-            f" Resend only {', '.join(resend)}, with the handles in completed in place of "
-            "the finished steps' ids."
-        )
-    if not resend:
-        mode = RetryMode.DO_NOT_RETRY.value
-    elif whole:
-        mode = base["retry_mode"]
-    else:
-        mode = RetryMode.CORRECT_AND_RETRY.value
-    guidance: dict[str, Any] = {"retry_mode": mode, "message": message, "fix": fix}
+    guidance: dict[str, Any] = {
+        "retry_mode": (RetryMode.CORRECT_AND_RETRY if resend else RetryMode.DO_NOT_RETRY).value,
+        "message": message,
+        "fix": {"resend": list(resend), **({"steps": "fewer"} if fewer else {})},
+    }
     delays = [
         delay
         for step in resend
@@ -960,21 +901,6 @@ def _handle(outcome: OpResult | None) -> Mapping[str, str] | None:
     if outcome is None:
         return None
     return outcome.component or outcome.frame_ref
-
-
-def _plan_guidance(result: StepResult, refusal: Mapping[str, Any] | None) -> dict[str, Any]:
-    """The retry mode, `retry_after_s`, message and `fix` of a plan with a refused step:
-    those of the refused step it answers as, `result` (`_answering`), whose id `fix.step`
-    names."""
-    refusal = refusal or {}
-    guidance: dict[str, Any] = {
-        "retry_mode": refusal.get("retry_mode") or RetryMode.DO_NOT_RETRY.value,
-        "message": f"{result.id} {result.op} refused: {refusal.get('message') or ''}".strip(),
-        "fix": {**(refusal.get("fix") or {}), "step": result.id},
-    }
-    if refusal.get("retry_after_s") is not None:
-        guidance["retry_after_s"] = refusal["retry_after_s"]
-    return guidance
 
 
 def _returned(plan: Plan, results: Sequence[StepResult]) -> list[tuple[str, OpResult]]:
