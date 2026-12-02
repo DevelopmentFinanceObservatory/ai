@@ -23,13 +23,13 @@ from analysis_mcp.digest import (
     DETAIL_OMITTED_LINE,
     FRAME_REFERENCE_PREFIX,
     digest_cells,
-    render_full_summary_digest,
     render_header_digest,
     render_summary_digest,
 )
 from analysis_mcp.summary import LIST_CAP, VerbSummary
 from dfo_client_contract import rule
 from dfo_client_contract.analysis_summary import DETAIL_OMITTED_MEMBER, bound_summary
+from digest_corpus import render_full_summary_digest
 
 
 def _days(start: str, count: int) -> list[str]:

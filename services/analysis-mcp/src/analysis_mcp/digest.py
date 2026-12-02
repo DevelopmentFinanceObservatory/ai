@@ -2105,18 +2105,6 @@ def render_summary_digest(
         _cell_label.reset(token)
 
 
-def render_full_summary_digest(
-    summary: VerbSummary, *, heading: str | None = None, labels: CellLabels = NO_LABELS
-) -> str:
-    """`render_summary_digest` of `summary` before its `DIGEST_MAX_CHARS` backstop: the
-    text the budget gate (`tests/test_digest_budget.py`) measures."""
-    token = _cell_label.set(labels.label)
-    try:
-        return _render_verb_digest(summary, heading=heading)
-    finally:
-        _cell_label.reset(token)
-
-
 # The line a digest states in place of a result past the summary's byte ceiling.
 DETAIL_OMITTED_LINE = "the result's detail is too large to state; read the frame"
 

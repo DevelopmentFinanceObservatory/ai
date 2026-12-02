@@ -43,6 +43,7 @@ from pydantic import BaseModel
 
 FACTS_PATH = Path(__file__).resolve().parent / "fixtures" / "digest_engine_facts.json"
 
+
 # The facts model of each verb `computed` replays.
 _MODELS: Mapping[str, type[BaseModel]] = {
     "aggregate": AggregateFacts,

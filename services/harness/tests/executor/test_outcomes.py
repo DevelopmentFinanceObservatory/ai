@@ -1,4 +1,4 @@
-"""Tests for `executor.outcomes`: the run's record in session state."""
+"""Tests for `executor.outcomes`: the run record's outcome and its stop causes."""
 
 from __future__ import annotations
 
@@ -24,7 +24,6 @@ from executor.classify import (
 )
 from executor.outcomes import (
     _DATA_STOP_REMEDY,
-    RUN_STATE_KEY,
     STOP_CAUSES,
     Accepted,
     AnchorResult,
@@ -38,9 +37,8 @@ from executor.outcomes import (
     StepRecord,
     StopCause,
     failed_step,
-    load_outcome,
+    outcome_from_json,
     remedy,
-    save_outcome,
     stop_cause,
     stop_remedy,
 )
@@ -51,22 +49,21 @@ from planner.workflow import ToolId
 from pydantic import ValidationError
 
 
-def test_an_outcome_survives_a_round_trip_through_session_state() -> None:
-    state: dict[str, str] = {}
+def _round_trip(outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded) -> object:
+    return outcome_from_json(json.loads(outcome.model_dump_json()))
+
+
+def test_an_outcome_survives_a_round_trip_through_its_json() -> None:
     outcome = Refused(revision="r" * 64, refusal=RefusalKind.SURFACE_CHANGED, detail="changed")
 
-    save_outcome(state, outcome)
-
-    assert RUN_STATE_KEY in state
-    assert load_outcome(state) == outcome
+    assert _round_trip(outcome) == outcome
     # A refusal that names no source stores no `spec_id`, so an older release still reads it.
     assert "spec_id" not in outcome.model_dump(mode="json")
     named = outcome.model_copy(update={"spec_id": "spec_" + "a" * 32})
     assert named.model_dump(mode="json")["spec_id"] == "spec_" + "a" * 32
 
 
-def test_a_rediscovery_needed_outcome_survives_a_round_trip_through_session_state() -> None:
-    state: dict[str, str] = {}
+def test_a_rediscovery_needed_outcome_survives_a_round_trip() -> None:
     outcome = RediscoveryNeeded(
         revision="r" * 64,
         step_id="debt",
@@ -79,9 +76,7 @@ def test_a_rediscovery_needed_outcome_survives_a_round_trip_through_session_stat
         completed=(),
     )
 
-    save_outcome(state, outcome)
-
-    assert load_outcome(state) == outcome
+    assert _round_trip(outcome) == outcome
 
 
 def test_a_rolling_runs_anchor_survives_a_round_trip() -> None:
@@ -101,11 +96,8 @@ def test_a_rolling_runs_anchor_survives_a_round_trip() -> None:
             ),
         ),
     )
-    state: dict[str, str] = {}
 
-    save_outcome(state, outcome)
-
-    assert load_outcome(state) == outcome
+    assert _round_trip(outcome) == outcome
 
 
 def test_an_outcome_stored_before_a_gap_named_its_series_still_loads() -> None:
@@ -132,11 +124,11 @@ def test_an_outcome_stored_before_a_gap_named_its_series_still_loads() -> None:
         citation="OECD",
     )
     outcome = Accepted(revision="r" * 64, evidence=(record,), steps=(), results={"aid": frame})
-    state = {RUN_STATE_KEY: outcome.model_dump_json()}
+    stored_outcome = json.loads(outcome.model_dump_json())
 
-    loaded = load_outcome(state)
+    loaded = outcome_from_json(stored_outcome)
 
-    (stored,) = json.loads(state[RUN_STATE_KEY])["evidence"][0]["gaps"]
+    (stored,) = stored_outcome["evidence"][0]["gaps"]
     assert set(stored) == {"code", "severity", "requirement_id", "detail", "found", "required"}
     assert loaded == outcome
     assert isinstance(loaded, Accepted)
@@ -157,10 +149,6 @@ def test_a_rediscovery_must_name_what_to_rediscover() -> None:
             ),
             completed=(),
         )
-
-
-def test_no_outcome_reads_as_none() -> None:
-    assert load_outcome({}) is None
 
 
 def test_every_kind_of_stop_has_a_cause() -> None:
