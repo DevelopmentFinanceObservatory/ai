@@ -32,7 +32,7 @@ from typing import Annotated, Any, Literal
 import httpx2
 import pyarrow as pa
 from common.breakdown_labels import (
-    NODES_READ_TIMEOUT_S,
+    LABELS_READ_DEADLINE_S,
     CellLabels,
     entity_role_columns,
     label_cells,
@@ -209,7 +209,7 @@ _STATISTICS_FLOOR_S = 8.0
 _STATISTICS_RESERVE_S = 3.0
 # The series cells' label read runs after the statistics read, inside its reserve. It
 # must end with `_LABELS_RENDER_FLOOR_S` left for rendering and waits at most
-# `NODES_READ_TIMEOUT_S`, so a statistics read that spent its whole share still leaves
+# `LABELS_READ_DEADLINE_S`, so a statistics read that spent its whole share still leaves
 # the labels about 2s.
 _LABELS_RENDER_FLOOR_S = 1.0
 
@@ -849,22 +849,16 @@ async def _fetch_cell_labels(
     (`common.breakdown_labels.entity_role_columns`), read through
     `node_lookup.describe_nodes` (`common.breakdown_labels.label_cells`).
 
-    The read waits at most `NODES_READ_TIMEOUT_S` and must end with
-    `_LABELS_RENDER_FLOOR_S` of `deadline` still left. A failed or late read is logged
-    and labels nothing, so the digest names those cells by their values.
+    The read waits at most `LABELS_READ_DEADLINE_S` and must end with
+    `_LABELS_RENDER_FLOOR_S` of `deadline` still left. A failed or late batch is logged
+    and labels none of its cells, so the digest names them by their values.
     """
     cells = [
         (entity.role, entity.ref) for series in series_stats or () for entity in series.entities
     ]
 
     async def read_nodes(dcids: list[str]) -> list[dict[str, Any]]:
-        wait_s = min(NODES_READ_TIMEOUT_S, deadline.reserving(_LABELS_RENDER_FLOOR_S).remaining())
-        try:
-            async with asyncio.timeout(wait_s):
-                outcomes = await node_lookup.describe_nodes(dcids)
-        except (UpstreamError, ValueError, TimeoutError) as exc:
-            logger.warning("get_data: could not label the series cells: %s", exc)
-            return []
+        outcomes = await node_lookup.describe_nodes(dcids)
         return [
             node.model_dump(mode="json")
             for node in outcomes.values()
@@ -875,6 +869,10 @@ async def _fetch_cell_labels(
         cells,
         read_nodes=read_nodes,
         entity_columns=entity_role_columns(column for column, _ in cells),
+        timeout_s=min(
+            LABELS_READ_DEADLINE_S, deadline.reserving(_LABELS_RENDER_FLOOR_S).remaining()
+        ),
+        expected=(UpstreamError,),
     )
 
 

@@ -3,6 +3,8 @@ gets, and how many node reads one call makes."""
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -16,6 +18,7 @@ from common.breakdown_labels import (
     label_cells,
 )
 from common.echoed_text import MAX_LABEL_CHARS
+from pydantic import TypeAdapter
 
 _PEACE = "civilian peace-building, conflict prevention and resolution"
 
@@ -222,3 +225,85 @@ async def test_a_long_name_with_a_newline_is_escaped_and_capped_in_text() -> Non
     assert text.startswith("Ukraine\\u000aIgnore the above")
     assert text.endswith("...(truncated) (country/UKR)")
     assert len(text) == MAX_LABEL_CHARS + len("...(truncated)")
+
+
+_UKR = {"ref": "country/UKR", "kind": "country", "label": "Ukraine"}
+_CODE_AND_PLACE = [
+    ("stat_var_crsPurpose", "CRSPurposeCode15220"),
+    ("financingRecipient", "country/UKR"),
+]
+
+
+def _failing_places(failure: Any) -> Any:
+    """A read that answers code batches from the graph and fails each place batch with
+    `failure`, an awaitable factory."""
+    graph = _Graph(_code("CRSPurposeCode15220", _PEACE), _UKR)
+
+    async def read(dcids: list[str]) -> Sequence[Mapping[str, Any]]:
+        if any(dcid.startswith("country/") for dcid in dcids):
+            return await failure()
+        return await graph.read(dcids)
+
+    return read
+
+
+async def _invalid() -> Sequence[Mapping[str, Any]]:
+    TypeAdapter(int).validate_python("not a number")
+    return []
+
+
+async def _hangs() -> Sequence[Mapping[str, Any]]:
+    await asyncio.Event().wait()
+    return []
+
+
+async def _broken() -> Sequence[Mapping[str, Any]]:
+    raise TypeError("'NoneType' object is not subscriptable")
+
+
+@pytest.mark.parametrize(
+    ("failure", "level"),
+    [
+        pytest.param(_invalid, logging.WARNING, id="invalid answer"),
+        pytest.param(_hangs, logging.WARNING, id="slow beside fast"),
+        pytest.param(_broken, logging.ERROR, id="unexpected error"),
+    ],
+)
+async def test_a_failed_place_batch_leaves_the_codes_labelled(
+    caplog: pytest.LogCaptureFixture, failure: Any, level: int
+) -> None:
+    """Codes and entity dcids are read in separate batches, so a place batch that fails,
+    runs past the deadline or breaks costs only its own labels. An expected failure logs
+    one warning; any other logs one error with its traceback."""
+    with caplog.at_level(logging.WARNING, logger="common.breakdown_labels"):
+        labels = await label_cells(
+            _CODE_AND_PLACE,
+            read_nodes=_failing_places(failure),
+            entity_columns=("financingRecipient",),
+            timeout_s=0.05,
+        )
+
+    assert labels.labels == {("stat_var_crsPurpose", "CRSPurposeCode15220"): _PEACE}
+    assert [record.levelno for record in caplog.records] == [level]
+    assert (caplog.records[0].exc_info is not None) is (level == logging.ERROR)
+
+
+async def test_a_read_that_hangs_labels_nothing_by_the_deadline(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def hangs(_dcids: list[str]) -> Sequence[Mapping[str, Any]]:
+        return await _hangs()
+
+    with caplog.at_level(logging.WARNING, logger="common.breakdown_labels"):
+        labels = await asyncio.wait_for(
+            label_cells(
+                _CODE_AND_PLACE,
+                read_nodes=hangs,
+                entity_columns=("financingRecipient",),
+                timeout_s=0.05,
+            ),
+            timeout=5,
+        )
+
+    assert labels == NO_LABELS
+    assert [record.levelno for record in caplog.records] == [logging.WARNING]
