@@ -781,8 +781,9 @@ async def test_fix_resend_is_a_valid_retry_for_every_outcome_of_small_plans(
     """For every feasible outcome of every step of a chain, a fork and two roots of
     three steps, with a chart at each position or none, a failed plan's top level holds
     these properties. Its code is a refused step's whenever a step refused, else
-    `steps_not_run`. Every non-ok step's entry carries a retry mode, and every resent
-    step's agrees with the top level's unless that is `correct_and_retry`. It is
+    `steps_not_run`. Every non-ok step's entry carries a retry mode, `do_not_retry`
+    exactly when the step is not resent, and every resent step's agrees with the top
+    level's unless that is `correct_and_retry`. It is
     `do_not_retry` exactly when `fix.resend` is empty, and its `retry_after_s` is the
     largest of the resent steps'. `fix.resend` holds no step that may have written, no
     `do_not_retry` step, and no finished step but one a resent `refresh_then_retry` step
@@ -827,6 +828,10 @@ async def test_fix_resend_is_a_valid_retry_for_every_outcome_of_small_plans(
                 {f"{s}_refused" for s in refused} if refused else {"steps_not_run"}
             ), case
             assert all("retry_mode" in entry for entry in entries.values()), case
+            assert all(
+                (entry["retry_mode"] == "do_not_retry") is (step not in resend)
+                for step, entry in entries.items()
+            ), case
             assert all(
                 mode in (entries[s]["retry_mode"], "correct_and_retry")
                 for s in resend

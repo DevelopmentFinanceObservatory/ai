@@ -67,9 +67,10 @@ can be resent, the resent steps' when they share one, else `correct_and_retry`, 
 the largest `retry_after_s` of the resent steps; `fix` is `resend`, with `"steps":
 "fewer"` when the deadline cut a step and more than one is resent; the code and
 upstream code are the first resent refused step's, else the first refused step's,
-else `steps_not_run` (`_coded`). The digests of the returned steps that ran stay in the
-content. `_meta["dfo/steps"]` lists every step as `{id, op, state, code, expansion}`
-for hosts and the eval, `expansion` naming the analysis verbs the step ran.
+else `steps_not_run` (`_coded`). An entry not in `fix.resend` is `do_not_retry`
+(`_held_back`). The digests of the returned steps that ran stay in the content.
+`_meta["dfo/steps"]` lists every step as `{id, op, state, code, expansion}` for hosts
+and the eval, `expansion` naming the analysis verbs the step ran.
 
 A plan holds `min(CONCURRENCY, steps)` in-flight slots and draws one token per step
 (`RUN_STEPS_COST`), admitted whole before it runs. Its ops run in process through an
@@ -795,7 +796,9 @@ def render_plan(
     code = _code_of(coded) if coded is not None else "steps_not_run"
     completed = {r.id: _handle(r.result) for r in results if r.state == "ok"}
     entries = {
-        r.id: _summary(r, refusals[r.id], reads=sorted(plan.deps[index]))
+        r.id: _held_back(
+            _summary(r, refusals[r.id], reads=sorted(plan.deps[index])), result=r, resend=resend
+        )
         for index, r in enumerate(results)
         if r.state != "ok"
     }
@@ -1036,6 +1039,24 @@ def _upstream_code_of(result: StepResult) -> str | None:
     if outcome.upstream_code is not None:
         return outcome.upstream_code
     return outcome.child.upstream_code if outcome.child is not None else None
+
+
+def _held_back(
+    entry: dict[str, Any], *, result: StepResult, resend: Collection[str]
+) -> dict[str, Any]:
+    """`entry`, of a step not in `resend`, as `do_not_retry` with its own code, saying
+    why it is not sent again: a create that may have written, or a step it reads that
+    cannot be retried. A `do_not_retry` refusal keeps its own message."""
+    if result.id in resend or entry.get("retry_mode") == RetryMode.DO_NOT_RETRY.value:
+        return entry
+    entry = {k: v for k, v in entry.items() if k != "retry_after_s"}
+    entry["retry_mode"] = RetryMode.DO_NOT_RETRY.value
+    entry["message"] = (
+        "Its chart may already exist; check it before sending this step again."
+        if result.may_have_written
+        else "A step it reads cannot be retried, so it is not sent again."
+    )
+    return entry
 
 
 def _own_guidance(result: StepResult, *, reads: Sequence[str]) -> dict[str, Any]:
