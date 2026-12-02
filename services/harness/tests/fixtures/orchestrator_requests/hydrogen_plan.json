@@ -886,7 +886,7 @@
               "name": "explain_dfo"
             },
             {
-              "description": "List every dataset DFO holds, by publisher, or document one; the only proof DFO lacks a dataset, unless the catalogue says it is cut.",
+              "description": "List the datasets DFO holds by publisher, or document one. Only an uncut list proves DFO lacks a dataset.",
               "name": "sources",
               "parameters_json_schema": {
                 "properties": {
@@ -1932,7 +1932,7 @@
               "name": "explain_dfo"
             },
             {
-              "description": "List every dataset DFO holds, by publisher, or document one; the only proof DFO lacks a dataset, unless the catalogue says it is cut.",
+              "description": "List the datasets DFO holds by publisher, or document one. Only an uncut list proves DFO lacks a dataset.",
               "name": "sources",
               "parameters_json_schema": {
                 "properties": {
@@ -3013,7 +3013,7 @@
               "name": "explain_dfo"
             },
             {
-              "description": "List every dataset DFO holds, by publisher, or document one; the only proof DFO lacks a dataset, unless the catalogue says it is cut.",
+              "description": "List the datasets DFO holds by publisher, or document one. Only an uncut list proves DFO lacks a dataset.",
               "name": "sources",
               "parameters_json_schema": {
                 "properties": {
