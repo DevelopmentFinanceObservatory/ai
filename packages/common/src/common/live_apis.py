@@ -80,11 +80,8 @@ _MAX_AGE = re.compile(r"(?:^|,)\s*max-age\s*=\s*(\d+)\s*(?:,|$)", re.IGNORECASE)
 
 # Codes apis registers that a caller branches on.
 RECIPE_NOT_FOUND = "recipe_not_found"
-REFRESH_NOT_PERMITTED = "refresh_not_permitted"
 SPEC_NOT_FOUND = "spec_not_found"
-FRAME_NOT_REFRESHABLE = "frame_not_refreshable"
 RENDERING_NOT_RECORDED = "rendering_not_recorded"
-RENDER_TARGET_MISMATCH = "render_target_mismatch"
 
 # The one code this module mints itself, for a 2xx answer outside the contract.
 RESPONSE_INVALID = "response_invalid"

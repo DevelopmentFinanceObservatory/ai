@@ -12,9 +12,9 @@ from pathlib import Path
 import pytest
 from analysis_mcp.identity import (
     canonicalize_op_spec,
+    mint_toolkit_content_version,
     op_spec_hash_for,
     recompute_op_spec_hash,
-    recompute_toolkit_content_version,
 )
 from analysis_mcp.op_spec import OpSpecAdapter
 from analysis_mcp.trace import Trace
@@ -64,7 +64,7 @@ def test_trace_fixture_recomputes_the_content_version() -> None:
     this is a single-input `aggregate` call, so there is exactly one."""
     op_spec = OpSpecAdapter.validate_python(_load("op_spec.json"))
     trace = Trace.model_validate(_load("trace.json"))
-    recomputed = recompute_toolkit_content_version(
+    recomputed = mint_toolkit_content_version(
         op_spec_hash=trace.op_spec_hash,
         input_content_versions=[op_spec.frame_ref.content_version],
         execution_identity=trace.execution_identity,

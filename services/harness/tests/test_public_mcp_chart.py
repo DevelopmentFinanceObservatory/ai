@@ -28,13 +28,18 @@ from harness.combined_mcp import CHILDREN, HANDLERS, build_combined_mcp
 from harness.public_mcp.catalogue import CHART, DESCRIBE_SCHEMA, Catalogue, read_catalogue
 from harness.public_mcp.chart import CAPS, ChartTool, _is_latest, chart_handler, run_chart
 from harness.public_mcp.describe import DescribeTool, describe_ref
-from harness.public_mcp.ops import OpResult, op_result, verb_handler
+from harness.public_mcp.ops import (
+    OpResult,
+    op_result,
+    refused_op,
+    verb_handler,
+)
 from harness.public_mcp.steps import STEPS_META_KEY, run_steps
 from harness.public_parent import public_tool, shape_result
 from harness.settings import Settings
 from mcp.types import TextContent
 from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY
-from presentation_mcp.server import APP_META
+from presentation_mcp.server import APP_META, _write_result
 
 from .test_chart_binding import COVERAGES
 
@@ -1245,6 +1250,106 @@ async def test_a_chart_step_the_plan_does_not_return_names_its_cards_caveats(
         "caveats: provisional: Values of infectious disease control in 2024 are provisional."
         in line
     )
+
+
+async def test_a_failed_plan_hands_back_a_finished_charts_component_in_completed(
+    catalogue: Catalogue,
+) -> None:
+    """A host's model may read `structuredContent` alone, so a failed plan's `completed`
+    maps a finished chart to its `component_id` and `write_token`, read from the fields
+    presentation-mcp's reply carries them in, whatever a series label in its text says,
+    and the chart's digest stays in the content."""
+    replay = _Replay(full_writes=True)
+    token = "cmw_TheTokenTheRendererGot1"
+    component = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
+    decoy = "cmw_series"
+    replay.replies[_key("write_component", {"intent": DEU_TREND})] = _write_result(
+        {
+            "component_id": component,
+            "revision": 1,
+            "fact_summary": {"series": [{"label": decoy}]},
+        },
+        write_token=token,
+        lead=f"Line chart of {decoy}, write_token: {decoy}",
+        view={"view": "shell"},
+    )
+
+    async def refused(arguments: Mapping[str, Any], executor: Any) -> OpResult:
+        return refused_op(
+            "filter",
+            code="frame_not_held",
+            retry_mode=RetryMode.RETRY_AFTER_DELAY,
+            message="Not held.",
+            fix={},
+        )
+
+    plan = {
+        "steps": [
+            {"id": "c", "op": "chart", "args": DEU_TREND_ARGS},
+            {"id": "g", "op": "filter", "args": {"frame_ref": DEU, "predicates": []}},
+        ],
+        "return": ["c"],
+    }
+
+    result = await run_steps(
+        plan,
+        catalogue=catalogue,
+        handlers={"chart": chart_handler(facts_of=_no_facts), "filter": refused},
+        executor=replay,
+    )
+
+    text = result.content[0].text
+    assert result.is_error is True
+    envelope = result.structured_content or {}
+    assert envelope["completed"] == {"c": {"component_id": component, "write_token": token}}
+    # The one resent step's own mode is the top level's.
+    assert (envelope["retry_mode"], envelope["fix"]) == ("retry_after_delay", {"resend": ["g"]})
+    assert "[c] chart:\n" in text
+
+
+async def test_a_chart_step_refused_beside_an_ok_step_makes_the_plan_an_error(
+    catalogue: Catalogue,
+) -> None:
+    """A chart step whose write is refused for a spent allowance makes the plan an
+    error with the allowance's retry guidance, and names the step that finished, whose
+    digest stays in the content, so a retry resends the chart alone."""
+    replay = _Replay(full_writes=True)
+    replay.replies[_key("write_component", {"intent": DEU_TREND})] = refusal_result(
+        code="allowance_exhausted",
+        retry_mode=RetryMode.RETRY_AFTER_DELAY,
+        message="Spent.",
+        fix={},
+        retry_after_s=3600.0,
+    )
+
+    async def kept(arguments: Mapping[str, Any], executor: Any) -> OpResult:
+        return OpResult(op="filter", content=[TextContent(type="text", text="filter: kept.")])
+
+    plan = {
+        "steps": [
+            {"id": "f", "op": "filter", "args": {"frame_ref": DEU, "predicates": []}},
+            {"id": "c", "op": "chart", "args": DEU_TREND_ARGS},
+        ],
+        "return": ["f", "c"],
+    }
+
+    result = await run_steps(
+        plan,
+        catalogue=catalogue,
+        handlers={"chart": chart_handler(facts_of=_no_facts), "filter": kept},
+        executor=replay,
+    )
+
+    envelope = result.structured_content or {}
+    assert result.is_error is True
+    assert envelope["code"] == "allowance_exhausted"
+    # A finished step makes resending the call whole wrong, so the top level names the
+    # step to resend, with its own retry mode and delay.
+    assert envelope["retry_mode"] == RetryMode.RETRY_AFTER_DELAY
+    assert envelope["retry_after_s"] == 3600.0
+    assert envelope["fix"] == {"resend": ["c"]}
+    assert envelope["completed"] == {"f": None}
+    assert "[f] filter:\nfilter: kept." in result.content[0].text
 
 
 async def _no_facts(frame: Mapping[str, str]) -> MoveFacts | None:

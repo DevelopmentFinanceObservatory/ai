@@ -6,14 +6,14 @@ stub -- an author could type a spec_id that discovery never returns, or a
 `group_by` the requirement doesn't state. The translation cases run no model
 at all, so this module is the only thing that checks them.
 
-For every case in `harness-translator-v1.evalset.json`, it loads the seeded
+For every case in `fixtures/harness-translator-v1.evalset.json`, it loads the seeded
 plan and drives the real `discover_source` and
 `propose_operations`/`return_to_planner` functions
 (`translator.tool.build_translator_core`, the same three translation drives
-directly, in Python) against `harness_translator_v1.discovery_stub.EvalSurface`
+directly, in Python) against `translator.discovery_stub.EvalSurface`
 on a fake call context (`FakeToolContext`), and asserts the result against the
 case's own expected `tool_responses` entry with
-`harness_translator_v1.outcome_metric.matches_subset`.
+`translator.outcome_metric.matches_subset`.
 
 A mapping case's translation is built by `mirror`: one `retrieve` per dataset
 requirement, naming the spec_id discovery found for it, and one operation of
@@ -39,21 +39,12 @@ mapping case.
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
-_AGENTS_DIR = REPO_ROOT / "evals" / "agents"
-if str(_AGENTS_DIR) not in sys.path:
-    sys.path.insert(0, str(_AGENTS_DIR))
-
-from data_mcp.node_lookup import described_variable_text  # noqa: E402
-from harness_translator_v1.discovery_stub import EvalSurface  # noqa: E402
-from harness_translator_v1.outcome_metric import matches_subset  # noqa: E402
-from planner.operations import (  # noqa: E402
+from data_mcp.node_lookup import described_variable_text
+from planner.operations import (
     AggregateOperation,
     CompareOperation,
     GrowthOperation,
@@ -64,7 +55,7 @@ from planner.operations import (  # noqa: E402
     Side,
     Translation,
 )
-from planner.plan import (  # noqa: E402
+from planner.plan import (
     PLAN_STATE_KEY,
     AggregateRequirement,
     ComparisonRequirement,
@@ -77,17 +68,19 @@ from planner.plan import (  # noqa: E402
     ShareOfRequirement,
     inputs_of,
 )
-from planner.specs import planner_tool_specs  # noqa: E402
-from planner.workflow import ArtifactKind, Binding, ToolId, WorkflowStep  # noqa: E402
-from translator.mechanical import TranslatorCore  # noqa: E402
-from translator.referral import ReferralKind  # noqa: E402
-from translator.tool import build_translate, build_translator_core  # noqa: E402
+from planner.specs import planner_tool_specs
+from planner.workflow import ArtifactKind, Binding, ToolId, WorkflowStep
+from translator.mechanical import TranslatorCore
+from translator.referral import ReferralKind
+from translator.tool import build_translate, build_translator_core
 
-from .decision_drafts import drafts  # noqa: E402
-from .planner_tools import call_planner_tool  # noqa: E402
-from .translator.conftest import FakeCall  # noqa: E402
+from .decision_drafts import drafts
+from .planner_tools import call_planner_tool
+from .translator.conftest import FakeCall
+from .translator.discovery_stub import EvalSurface
+from .translator.outcome_metric import matches_subset
 
-_TRANSLATOR_DIR = REPO_ROOT / "evals" / "agents" / "harness_translator_v1"
+_TRANSLATOR_CASES_FILE = Path(__file__).parent / "fixtures" / "harness-translator-v1.evalset.json"
 
 
 def _cases(path: Path) -> dict[str, dict[str, Any]]:
@@ -95,7 +88,7 @@ def _cases(path: Path) -> dict[str, dict[str, Any]]:
     return {case["eval_id"]: case for case in eval_set["eval_cases"]}
 
 
-_TRANSLATOR_CASES = _cases(_TRANSLATOR_DIR / "harness-translator-v1.evalset.json")
+_TRANSLATOR_CASES = _cases(_TRANSLATOR_CASES_FILE)
 
 
 class FakeToolContext:

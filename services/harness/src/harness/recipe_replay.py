@@ -146,7 +146,6 @@ UPSTREAM_CHANGE_ATTEMPTS = 2
 
 RESOLVE_ANCHOR_TOOL = "resolve_anchor"
 
-_PRIMARY_SLOT = "frame_ref"
 _ROLLING = "rolling"
 _ANCHOR_ROOTS = "anchor_roots"
 _RETRY_AFTER_DELAY = "retry_after_delay"
