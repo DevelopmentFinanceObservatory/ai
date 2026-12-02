@@ -89,8 +89,9 @@ class ToolCapability(StrictModel):
     calculation is idempotent under a retry (the frame store is keyed by
     content, `common.materialisation`), so the default holds. `call_timeout_s`
     is the per-call deadline `harness.mcp_deadlines.McpTimeoutPolicy` reads
-    through `call_timeouts()`, for both `compiler.surface.McpSurface` (wired
-    in by `harness.agents.build_tool_surface`) and `harness.mcp_client`'s
+    through `call_timeouts()`, for Studio's surface, `compiler.surface.McpSurface`
+    or `compiler.parent_surface.ParentSurface` (wired in by
+    `harness.agents.build_studio_surface`), and `harness.mcp_client`'s
     `McpResolver` / `McpExecutor`; `None` leaves the tool at the general
     default (`Settings.mcp_call_timeout_s`). Must be a finite number greater
     than zero when set -- see `_finite_positive_when_set` below.
@@ -368,8 +369,8 @@ def call_timeouts(capabilities: Sequence[ToolCapability] = CAPABILITIES) -> dict
     """The per-tool call deadline each row states, for a surface to be built with.
 
     Only rows that pin `call_timeout_s` appear; a tool absent from the
-    mapping gets the surface's own default (`harness.agents.build_tool_surface`
-    wires this in as `McpSurface`'s `call_timeouts`).
+    mapping gets the surface's own default (`harness.agents.build_studio_surface`
+    wires this in as the surface's `call_timeouts`).
     """
     return {
         capability.tool: capability.call_timeout_s

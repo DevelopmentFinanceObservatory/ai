@@ -5,8 +5,9 @@ data-mcp (`get_data`) and presentation-mcp (`describe_frame` /
 `write_component` / `describe_component`), and publishes a run's derived
 results with their replay recipes (`publish_result`, the completion gate's
 `executor.completion.ResultPublisher`). The analysis verbs reach
-analysis-mcp through the execute node's `ToolSurface` (see
-`harness.agents.build_tool_surface`); this module never sees them. Both
+analysis-mcp through the execute node's `ToolSurface`, which
+`harness.agents.build_studio_surface` builds over loopback or in process by
+`STUDIO_TOOL_TRANSPORT`; this module never sees them. Both clients here
 speak MCP over streamable HTTP to the mounts `harness.server.create_app`
 hosts in-process -- the same interface a split-out deployment would use, just
 loopback.

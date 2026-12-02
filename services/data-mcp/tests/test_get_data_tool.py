@@ -33,6 +33,7 @@ from common.materialisation import (
 )
 from common.materialisation import set_store as set_frame_store
 from common.next_moves import MOVES_META_KEY
+from common.supplied_call import supplying_call
 from data_mcp import client_holder, get_data_tool, mint_admission
 from data_mcp.client import UpstreamClient
 from data_mcp.deadline import (
@@ -1289,11 +1290,13 @@ async def test_shutdown_closes_a_background_post_apis_has_not_answered() -> None
     assert not get_data_tool._background_mints
 
 
-async def test_get_data_reports_progress_during_a_polled_mint() -> None:
+@pytest.mark.parametrize("supplied", [False, True], ids=["client", "supplied"])
+async def test_get_data_reports_progress_during_a_polled_mint(supplied: bool) -> None:
     """A real FastMCP in-memory client wired with a `progress_handler` sees at least
     one progress notification while `get_data` polls a queued operation to done --
     proof the callback reaches `Context.report_progress` end to end, not just that
-    `resolve_operation_response`'s own `on_poll` fires."""
+    `resolve_operation_response`'s own `on_poll` fires. The harness's in-process call
+    hears the same reports through the sink it supplies (`common.supplied_call`)."""
     stored = _stored_definition()
     manifest = _manifest_response(spec_id=stored.spec_id)
 
@@ -1329,12 +1332,16 @@ async def test_get_data_reports_progress_during_a_polled_mint() -> None:
         client_holder.set_client(upstream)
         async with Client(mcp) as client:
             set_store(_StubStore(stored))
-            result = await client.call_tool(
-                "get_data",
-                {"spec_id": stored.spec_id},
-                raise_on_error=False,
-                progress_handler=progress_handler,
-            )
+            if supplied:
+                with supplying_call(meta=None, on_progress=progress_handler):
+                    result = await mcp.call_tool("get_data", {"spec_id": stored.spec_id})
+            else:
+                result = await client.call_tool(
+                    "get_data",
+                    {"spec_id": stored.spec_id},
+                    raise_on_error=False,
+                    progress_handler=progress_handler,
+                )
 
     assert result.is_error is False
     assert progress_reports, "expected at least one progress notification during the polled mint"

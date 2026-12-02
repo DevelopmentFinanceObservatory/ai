@@ -114,7 +114,7 @@ from harness.combined_mcp import (
 )
 from harness.next_line import NextLine
 from harness.public_mcp.catalogue import DESCRIBE_SCHEMA, read_catalogue
-from harness.public_mcp.ops import ChildExecutor, OpResult, as_tool_result
+from harness.public_mcp.ops import ChildExecutor, OpResult, Profile, as_tool_result
 from harness.public_mcp.refusals import public_message
 from harness.public_mcp.steps import schema_problems
 from harness.public_parent import (
@@ -1232,28 +1232,44 @@ _GROWTH = {"frame_ref": UNHELD_FRAME, "window_start": "2015"}
 
 
 @pytest.mark.parametrize(
-    ("sent", "forwarded_as", "refused"),
+    ("profile", "sent", "forwarded_as", "refused"),
     [
         (
+            Profile.PUBLIC,
             {**_GROWTH, "rebuild_lost_frames": False},
             {**_GROWTH, FOLLOWS_TREE: True, "rebuild_lost_frames": True},
             None,
         ),
-        ({**_GROWTH, "rolling": {"x": 1}}, None, "rolling"),
+        (Profile.PUBLIC, {**_GROWTH, "rolling": {"x": 1}}, None, "rolling"),
+        (
+            Profile.VOUCHED,
+            {**_GROWTH, "rebuild_lost_frames": False},
+            {**_GROWTH, "rebuild_lost_frames": False},
+            None,
+        ),
+        (
+            Profile.VOUCHED,
+            {**_GROWTH, "rolling": {"x": 1}, "anchor_key": "k"},
+            {**_GROWTH, "rolling": {"x": 1}, "anchor_key": "k"},
+            None,
+        ),
     ],
-    ids=["forced", "hidden"],
+    ids=["forced", "hidden", "vouched-unforced", "vouched-hidden"],
 )
 async def test_a_step_refuses_a_hidden_argument_and_overwrites_a_forced_one(
-    sent: dict[str, Any], forwarded_as: dict[str, Any] | None, refused: str | None
+    profile: Profile,
+    sent: dict[str, Any],
+    forwarded_as: dict[str, Any] | None,
+    refused: str | None,
 ) -> None:
     """`run_steps` calls a verb as a public call does (`ChildExecutor`). A forced
     argument is accepted with the forced value written over it. A hidden one the
     public form does not force is refused as unknown before the child's schema reads
-    it, and the call never runs."""
+    it, and the call never runs. Studio's vouched executor sends both as sent."""
     forwarded = _ForwardedArguments()
     analysis_server.mcp.middleware.insert(0, forwarded)
     try:
-        result = await ChildExecutor(servers=CHILDREN).call("growth", sent)
+        result = await ChildExecutor(servers=CHILDREN, profile=profile).call("growth", sent)
     finally:
         analysis_server.mcp.middleware.remove(forwarded)
 
@@ -1268,6 +1284,34 @@ async def test_a_step_refuses_a_hidden_argument_and_overwrites_a_forced_one(
         refused,
     )
     assert forwarded.arguments == []
+
+
+async def test_mcp_refuses_the_vouched_rolling_argument() -> None:
+    """`/mcp` builds its executor under the public profile, so `rolling` reaches no
+    child through it: a call naming the verb refuses `request_invalid`, a
+    `run_steps` step refuses it against the op's schema, and only the step the schema
+    admits reaches the child, with the public form's forced arguments."""
+    forwarded = _ForwardedArguments()
+    analysis_server.mcp.middleware.insert(0, forwarded)
+    admitted = {**_GROWTH, "window_end": "2020"}
+    rolling = {**admitted, "rolling": {"x": 1}}
+    try:
+        async with Client(build_combined_mcp(settings=Settings(mcp_api_token=TOKEN))) as client:
+            direct = await client.call_tool("growth", rolling, raise_on_error=False)
+            step = await client.call_tool(
+                "run_steps", _one_step("growth", rolling), raise_on_error=False
+            )
+            await client.call_tool("run_steps", _one_step("growth", admitted), raise_on_error=False)
+    finally:
+        analysis_server.mcp.middleware.remove(forwarded)
+
+    assert _envelope(direct)["code"] == "request_invalid"
+    assert _envelope(direct)["fix"]["tool"] == "growth"
+    assert _envelope(step)["code"] == "steps_invalid"
+    assert [(p["step"], p["field"]) for p in _envelope(step)["fix"]["problems"]] == [
+        ("s", "args.rolling")
+    ]
+    assert forwarded.arguments == [{**admitted, FOLLOWS_TREE: True, "rebuild_lost_frames": True}]
 
 
 _LOST_SPEC = {"spec_id": "spec_" + "1" * 32, "content_version": "cv_" + "d" * 32}

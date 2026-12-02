@@ -43,6 +43,7 @@ from common.logging import JSON_FIELDS
 from common.materialisation import FrameRef, MintRecord
 from common.next_moves import GOAL_DESCRIPTION, FrameFacts, moves_meta, moves_taker
 from common.refusal import render_validation_errors_without_input
+from common.supplied_call import supplied_progress
 from fastmcp import Context
 from fastmcp.exceptions import ResourceError
 from fastmcp.tools import ToolResult
@@ -1937,9 +1938,10 @@ def _report_progress(ctx: Context) -> OnPoll:
 
     `progress` is elapsed seconds: an operation's own remaining time isn't known
     upstream, so there's nothing to report as `total`. The message is shown to a
-    Studio user as it stands, so it names no service and no raw status.
-    `Context.report_progress` is a no-op when this call carried no progress
-    token, and `resolve_operation_response`'s own `on_poll` wrapper already logs
+    Studio user as it stands, so it names no service and no raw status. An
+    in-process call's supplied sink (`common.supplied_call.supplied_progress`) hears
+    it in place of `Context.report_progress`, which is a no-op when this call
+    carried no progress token, and `resolve_operation_response`'s own `on_poll` wrapper already logs
     and swallows anything this raises -- a Studio user who can't see progress
     never turns into a failed mint.
     """
@@ -1947,6 +1949,9 @@ def _report_progress(ctx: Context) -> OnPoll:
     async def on_poll(update: PollUpdate) -> None:
         status = _POLL_STATUS_WORDS[update.status]
         message = f"Preparing the dataset ({status}, {update.elapsed_s:.0f}s)"
+        if (supplied := supplied_progress()) is not None:
+            await supplied(update.elapsed_s, None, message)
+            return
         await ctx.report_progress(progress=update.elapsed_s, total=None, message=message)
 
     return on_poll

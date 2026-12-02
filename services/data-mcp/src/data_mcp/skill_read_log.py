@@ -13,7 +13,7 @@ from typing import Literal
 
 from common.caller import current_caller, current_mcp_client, current_turn
 from common.logging import JSON_FIELDS
-from common.mcp_telemetry import is_loopback_request
+from common.mcp_telemetry import from_harness
 
 from data_mcp.tool_errors import ToolErrorCode
 
@@ -38,13 +38,6 @@ def refused_skill_id(code: str, skill_id: str) -> str | None:
     return None
 
 
-def _on_loopback() -> bool:
-    try:
-        return is_loopback_request()
-    except RuntimeError:  # no HTTP request in flight
-        return False
-
-
 def log_skill_read(
     *,
     via: SkillReadVia,
@@ -56,11 +49,11 @@ def log_skill_read(
     """Write the `skill.read` line for one logical read.
 
     `skill_id` and `path` are the values the Skills API confirmed, or `None`.
-    `surface` is `studio` on a request the harness marked as loopback and
-    `external` otherwise; `turn` is logged on loopback only, where the
-    harness sets it. `outcome` is `ok` or the refusal code.
+    `surface` is `studio` on the harness's own call, over loopback or in
+    process (`common.mcp_telemetry.from_harness`), and `external` otherwise;
+    `turn` is logged on the harness's calls only, where it sets it. `outcome` is `ok` or the refusal code.
     """
-    loopback = _on_loopback()
+    loopback = from_harness()
     surface = "studio" if loopback else "external"
     logger.info(
         "%s skill_id=%s kind=%s outcome=%s surface=%s via=%s",

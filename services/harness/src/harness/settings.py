@@ -58,6 +58,30 @@ type StudioHistorySetting = Literal["digest", "full", "split"]
 DEFAULT_STUDIO_HISTORY: StudioHistorySetting = "split"
 DEFAULT_STUDIO_HISTORY_FULL_SHARE = 0.5
 
+# How Studio reaches data-mcp's and analysis-mcp's tools (`harness.agents.
+# build_studio_surface`): `loopback`, over streamable HTTP to the per-server mounts
+# (`compiler.surface.McpSurface`), or `in_process`, on the child servers the public
+# parent mounts, under the vouched argument profile
+# (`compiler.parent_surface.ParentSurface`). `in_process` calls the copies this
+# process mounts, so Settings refuses it beside a DATA_MCP_URL or ANALYSIS_MCP_URL
+# other than this process's own mount URL, which can name a split-out server.
+type StudioToolTransport = Literal["loopback", "in_process"]
+
+
+class SplitOutServerError(ValueError):
+    """`studio_tool_transport="in_process"` beside an MCP URL that can name a server
+    split out of this process. `settings` names the refused URL settings, such as
+    `DATA_MCP_URL`; pydantic keeps the error under the validation error's `ctx`."""
+
+    def __init__(self, settings: tuple[str, ...]) -> None:
+        self.settings = settings
+        super().__init__(
+            f"STUDIO_TOOL_TRANSPORT=in_process calls the data-mcp and analysis-mcp this "
+            f"process mounts, but {', '.join(settings)} names another server. Use "
+            "STUDIO_TOOL_TRANSPORT=loopback, or leave DATA_MCP_URL and ANALYSIS_MCP_URL "
+            "unset."
+        )
+
 
 class HistorySettings(BaseServiceSettings):
     """`STUDIO_HISTORY`, read case-insensitively; blank means the default and
@@ -157,9 +181,13 @@ class Settings(BaseServiceSettings):
     `harness.mcp_deadlines.McpTimeoutPolicy`, the one place that turns them
     (plus `compiler.capabilities.call_timeouts()`'s per-tool overrides) into
     the deadlines every FastMCP `Client` this service constructs carries:
-    `compiler.surface.McpSurface` (`harness.agents.build_tool_surface`, the
-    translator/compiler's discovery surface) and `harness.mcp_client`'s
-    `McpResolver` / `McpExecutor` (the served request path) alike.
+    the surface `harness.agents.build_studio_surface` builds for the
+    translator, compiler and `execute` node, and `harness.mcp_client`'s
+    `McpResolver` / `McpExecutor` (the served request path) alike. That surface
+    is `compiler.surface.McpSurface` under `studio_tool_transport="loopback"`,
+    which takes all three, and `compiler.parent_surface.ParentSurface` under
+    `"in_process"`, which opens no client and so takes only the per-tool call
+    deadlines and `mcp_list_timeout_s`.
     `mcp_call_timeout_s` bounds a tool call a capability row's own
     `call_timeout_s` does not override; `mcp_list_timeout_s` bounds a
     `list_tools` read; `mcp_init_timeout_s` bounds a client's handshake.
@@ -322,6 +350,9 @@ class Settings(BaseServiceSettings):
     # The shared cache of the agents' static prompt prefixes; see the class
     # docstring.
     studio_prefix_cache: bool = True
+    # How Studio reaches the child tools (`StudioToolTransport`,
+    # `STUDIO_TOOL_TRANSPORT`).
+    studio_tool_transport: StudioToolTransport = "loopback"
     # How many of one plan's wave's tool calls `executor.run._Run` may hold
     # in flight against the MCP servers at once (`harness.graph.workflow.
     # studio_graph(max_concurrent_steps=...)`); a wave wider than
@@ -438,20 +469,18 @@ class Settings(BaseServiceSettings):
             )
         return self
 
+    def _loopback_mount_url(self, mount_path: str) -> str:
+        """The URL of the MCP server this process mounts at `mount_path`."""
+        return f"http://127.0.0.1:{self.port}{mount_path}{_MCP_PROTOCOL_SUFFIX}"
+
     @model_validator(mode="after")
     def _default_mcp_urls_to_loopback(self) -> Settings:
         if not self.data_mcp_url:
-            self.data_mcp_url = (
-                f"http://127.0.0.1:{self.port}{DATA_MCP_MOUNT_PATH}{_MCP_PROTOCOL_SUFFIX}"
-            )
+            self.data_mcp_url = self._loopback_mount_url(DATA_MCP_MOUNT_PATH)
         if not self.analysis_mcp_url:
-            self.analysis_mcp_url = (
-                f"http://127.0.0.1:{self.port}{ANALYSIS_MCP_MOUNT_PATH}{_MCP_PROTOCOL_SUFFIX}"
-            )
+            self.analysis_mcp_url = self._loopback_mount_url(ANALYSIS_MCP_MOUNT_PATH)
         if not self.presentation_mcp_url:
-            self.presentation_mcp_url = (
-                f"http://127.0.0.1:{self.port}{PRESENTATION_MCP_MOUNT_PATH}{_MCP_PROTOCOL_SUFFIX}"
-            )
+            self.presentation_mcp_url = self._loopback_mount_url(PRESENTATION_MCP_MOUNT_PATH)
         return self
 
     @model_validator(mode="after")
@@ -495,6 +524,25 @@ class Settings(BaseServiceSettings):
                 "(harness.mcp_client) and would go out in cleartext: use https for these "
                 "URLs before pointing them at a split-out deployment."
             )
+        return self
+
+    @model_validator(mode="after")
+    def _refuse_in_process_beside_a_split_out_server(self) -> Settings:
+        # Runs after `_default_mcp_urls_to_loopback`, so an unset URL is already
+        # this process's mount and never trips it. Any other URL, a loopback one on
+        # another port included, can name a server split out of this process.
+        if self.studio_tool_transport != "in_process":
+            return self
+        elsewhere = tuple(
+            name
+            for name, url, mount_path in (
+                ("DATA_MCP_URL", self.data_mcp_url, DATA_MCP_MOUNT_PATH),
+                ("ANALYSIS_MCP_URL", self.analysis_mcp_url, ANALYSIS_MCP_MOUNT_PATH),
+            )
+            if url != self._loopback_mount_url(mount_path)
+        )
+        if elsewhere:
+            raise SplitOutServerError(elsewhere)
         return self
 
     @model_validator(mode="after")
