@@ -357,7 +357,7 @@ async def test_a_refused_step_skips_its_readers_and_the_rest_run(catalogue: Cata
     )
 
     assert held.started == ["a", "c"]
-    assert result.is_error is False
+    assert result.is_error is True
     assert (result.meta or {})[STEPS_META_KEY] == [
         {
             "id": "a",
@@ -369,9 +369,10 @@ async def test_a_refused_step_skips_its_readers_and_the_rest_run(catalogue: Cata
         {"id": "b", "op": "filter", "state": "skipped", "code": None, "expansion": []},
         {"id": "c", "op": "filter", "state": "ok", "code": None, "expansion": ["filter"]},
     ]
-    assert REFUSAL_META_KEY not in (result.meta or {})
+    assert (result.meta or {})[REFUSAL_META_KEY]["code"] == "frame_not_held"
     envelope = _envelope(result)
     assert envelope["code"] == "frame_not_held"
+    assert envelope["completed"] == ["c"]
     assert [(s["id"], s["state"]) for s in envelope["steps"]] == [
         ("a", "refused"),
         ("b", "skipped"),
@@ -421,8 +422,9 @@ async def test_steps_the_deadline_cuts_are_not_run_and_finished_ones_return(
         "b": "the call's deadline passed before it finished",
         "c": "the call's deadline passed before it started",
     }
+    assert envelope["completed"] == ["a"]
     assert "[a] filter:\na digest" in _text(result)
-    assert result.is_error is False
+    assert result.is_error is True
 
 
 async def test_a_step_the_plan_does_not_return_carries_its_caveats_on_its_line(

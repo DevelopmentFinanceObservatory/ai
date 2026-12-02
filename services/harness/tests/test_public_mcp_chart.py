@@ -1247,6 +1247,48 @@ async def test_a_chart_step_the_plan_does_not_return_names_its_cards_caveats(
     )
 
 
+async def test_a_chart_step_refused_beside_an_ok_step_makes_the_plan_an_error(
+    catalogue: Catalogue,
+) -> None:
+    """A chart step whose write is refused for a spent allowance makes the plan an
+    error with the allowance's retry guidance, and names the step that finished, whose
+    digest stays in the content, so a retry resends the chart alone."""
+    replay = _Replay(full_writes=True)
+    replay.replies[_key("write_component", {"intent": DEU_TREND})] = refusal_result(
+        code="allowance_exhausted",
+        retry_mode=RetryMode.RETRY_AFTER_DELAY,
+        message="Spent.",
+        fix={},
+        retry_after_s=3600.0,
+    )
+
+    async def kept(arguments: Mapping[str, Any], executor: Any) -> OpResult:
+        return OpResult(op="filter", content=[TextContent(type="text", text="filter: kept.")])
+
+    plan = {
+        "steps": [
+            {"id": "f", "op": "filter", "args": {"frame_ref": DEU, "predicates": []}},
+            {"id": "c", "op": "chart", "args": DEU_TREND_ARGS},
+        ],
+        "return": ["f", "c"],
+    }
+
+    result = await run_steps(
+        plan,
+        catalogue=catalogue,
+        handlers={"chart": chart_handler(facts_of=_no_facts), "filter": kept},
+        executor=replay,
+    )
+
+    envelope = result.structured_content or {}
+    assert result.is_error is True
+    assert envelope["code"] == "allowance_exhausted"
+    assert envelope["retry_mode"] == RetryMode.RETRY_AFTER_DELAY
+    assert envelope["fix"]["step"] == "c"
+    assert envelope["completed"] == ["f"]
+    assert "[f] filter:\nfilter: kept." in result.content[0].text
+
+
 async def _no_facts(frame: Mapping[str, str]) -> MoveFacts | None:
     return None
 

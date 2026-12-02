@@ -42,9 +42,12 @@ behind them shared and bounded by `plan_reads`), and, when a step did not end `o
 envelope of the steps that did not as the last line, each with its refusal's code, retry
 mode and `fix`, which names the op (`fix.op`) and lists its arguments (`fix.accepted`).
 A step that ran and is not returned names its warning codes on its line, with the
-caveats its digest lists or, for a chart, the caveats its card states. A plan no step of which ended `ok` refuses with the retry mode,
-message and `fix` of its first refused step, or with its own when the deadline cut
-every step. `_meta["dfo/steps"]` lists every step as `{id, op,
+caveats its digest lists or, for a chart, the caveats its card states. A plan any step
+of which did not end `ok` is an error: it refuses with the retry mode, message and `fix`
+of its first refused step, or with its own when the deadline cut the steps that did not
+end `ok`, and its envelope lists the steps that did as `completed`, so a retry resends
+only the others and writes no chart twice. The digests of the returned steps that ran
+stay in the content. `_meta["dfo/steps"]` lists every step as `{id, op,
 state, code, expansion}` for hosts and the eval, `expansion` naming the analysis verbs
 the step ran.
 
@@ -653,9 +656,10 @@ def render_plan(
 ) -> ToolResult:
     """The answer to a plan that ran: a line per step, the whole digest of each
     returned step that ran, each followed by its `Next:` line in `next_of`, by step id,
-    and, when a step did not end `ok`, the envelope naming each such step as the last
-    line, with the plan's retry guidance when no step ended `ok` (`_plan_guidance`). A
-    step's refusal is its op's own (`_public_refusal`)."""
+    and, when a step did not end `ok`, an error whose envelope, also the last line,
+    carries the plan's retry guidance (`_plan_guidance`, `_not_run_guidance`), the ids
+    of the steps that ended `ok` as `completed`, and each other step. A step's refusal
+    is its op's own (`_public_refusal`)."""
     next_of = next_of or {}
     refusals = {result.id: _public_refusal(result, catalogue) for result in results}
     counts = {state: sum(r.state == state for r in results) for state in _STATES}
@@ -673,40 +677,52 @@ def render_plan(
         + (f"\n\n{next_of[step]}" if step in next_of else "")
         for step, outcome in _returned(plan, results)
     )
-    refused = [r for r in results if r.state == "refused"]
-    code = _code_of(refused[0]) if refused else None
-    if code is None and any(r.state != "ok" for r in results):
-        code = "steps_not_run"
-    failed = not any(r.state == "ok" for r in results)
-    envelope = None
-    if code is not None:
-        guidance = (
-            _plan_guidance(refused[0], refusals[refused[0].id])
-            if refused
-            else _not_run_guidance(results)
-        )
-        envelope = {
-            "code": code,
-            **(guidance if failed else {}),
-            "steps": [_summary(r, refusals[r.id]) for r in results if r.state != "ok"],
-        }
-        blocks.append(json.dumps(envelope, separators=(",", ":"), ensure_ascii=False))
     meta: dict[str, Any] = {STEPS_META_KEY: [r.account() for r in results]}
-    if failed and code is not None:
-        upstream = _upstream_code_of(refused[0]) if refused else None
-        meta.update(refusal_meta(code=code, upstream_code=upstream))
+    if all(r.state == "ok" for r in results):
+        return ToolResult(content=[TextContent(type="text", text="\n\n".join(blocks))], meta=meta)
+    refused = [r for r in results if r.state == "refused"]
+    code = _code_of(refused[0]) if refused else "steps_not_run"
+    completed = [r.id for r in results if r.state == "ok"]
+    guidance = (
+        _plan_guidance(refused[0], refusals[refused[0].id])
+        if refused
+        else _not_run_guidance(results)
+    )
+    if completed:
+        guidance["message"] += (
+            f" Steps {', '.join(completed)} ran and need no resend: send only the others."
+        )
+    envelope = {
+        "code": code,
+        **guidance,
+        **({"completed": completed} if completed else {}),
+        "steps": [_summary(r, refusals[r.id]) for r in results if r.state != "ok"],
+    }
+    blocks.append(json.dumps(envelope, separators=(",", ":"), ensure_ascii=False))
+    upstream = _upstream_code_of(refused[0]) if refused else None
+    meta.update(refusal_meta(code=code, upstream_code=upstream))
     return ToolResult(
         content=[TextContent(type="text", text="\n\n".join(blocks))],
-        structured_content=envelope if failed else None,
+        structured_content=envelope,
         meta=meta,
-        is_error=failed,
+        is_error=True,
     )
 
 
 def _not_run_guidance(results: Sequence[StepResult]) -> dict[str, Any]:
-    """The retry guidance of a plan the deadline cut before any step ended `ok`. A plan
-    of several steps can send fewer per call; a plan of one step can only narrow its
-    frame, or be sent again once the services behind it answer faster."""
+    """The retry guidance of a plan the deadline cut, none of whose steps refused. A
+    plan of several steps can send fewer per call; a plan of one step can only narrow
+    its frame, or be sent again once the services behind it answer faster."""
+    if any(r.state == "ok" for r in results):
+        return {
+            "retry_mode": RetryMode.CORRECT_AND_RETRY.value,
+            "message": (
+                "run_steps: the call's deadline passed before every step finished. Send "
+                "the steps that did not finish again, passing the frames the finished "
+                "steps returned, or narrow each step's frame."
+            ),
+            "fix": {"steps": "fewer"},
+        }
     if len(results) == 1:
         [result] = results
         return {
@@ -729,8 +745,8 @@ def _not_run_guidance(results: Sequence[StepResult]) -> dict[str, Any]:
 
 
 def _plan_guidance(result: StepResult, refusal: Mapping[str, Any] | None) -> dict[str, Any]:
-    """The retry mode, `retry_after_s`, message and `fix` of a plan none of whose steps
-    ended `ok`: those of its first refused step, `result`, whose id `fix.step` names."""
+    """The retry mode, `retry_after_s`, message and `fix` of a plan with a refused step:
+    those of its first refused step, `result`, whose id `fix.step` names."""
     refusal = refusal or {}
     guidance: dict[str, Any] = {
         "retry_mode": refusal.get("retry_mode") or RetryMode.DO_NOT_RETRY.value,
