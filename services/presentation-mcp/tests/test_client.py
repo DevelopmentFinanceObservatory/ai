@@ -810,12 +810,28 @@ async def test_write_reply_maps_and_drops_composition_and_affordance_fields() ->
     ("sent", "kept"),
     [
         (
-            {"period_mode": "rolling", "latest_periods": 5, "period_grain": "year"},
-            {"period_mode": "rolling", "latest_periods": 5, "period_grain": "year"},
+            {
+                "period_mode": "rolling",
+                "period_start": "2020",
+                "period_end": "2024",
+                "latest_periods": 5,
+                "period_grain": "year",
+            },
+            {
+                "period_mode": "rolling",
+                "period_start": "2020",
+                "period_end": "2024",
+                "latest_periods": 5,
+                "period_grain": "year",
+            },
         ),
         (
             {"period_mode": "fixed", "latest_periods": None, "period_grain": None},
             {"period_mode": "fixed", "latest_periods": None, "period_grain": None},
+        ),
+        (
+            {"period_start": "2020", "period_end": None},
+            {"period_start": None, "period_end": None},
         ),
         ({}, {"period_mode": None, "latest_periods": None, "period_grain": None}),
         (
@@ -831,7 +847,15 @@ async def test_write_reply_maps_and_drops_composition_and_affordance_fields() ->
             {"period_mode": None, "latest_periods": None, "period_grain": None},
         ),
     ],
-    ids=["rolling", "fixed", "absent", "unknown-values", "bool-count", "wrong-types"],
+    ids=[
+        "rolling",
+        "fixed",
+        "one-sided-window",
+        "absent",
+        "unknown-values",
+        "bool-count",
+        "wrong-types",
+    ],
 )
 async def test_write_reply_keeps_only_the_period_members_it_knows(
     sent: dict[str, object], kept: dict[str, object]

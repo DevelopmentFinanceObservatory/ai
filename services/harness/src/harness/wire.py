@@ -283,11 +283,14 @@ class FactSummary(_WireModel):
     countries: list[str] | None = None
     defaults: list[AppliedDefault] = Field(default_factory=list)
     # Set on a `component.created` or `component.revised` frame alone, from
-    # the platform's write reply (`STREAM_PERIOD_KEY`): whether `window`
-    # stays as published or moves with newer data, and for a window of the
-    # latest N periods that count and the periods' grain. Absent where the
+    # the platform's write reply (`STREAM_PERIOD_KEY`): whether the card's
+    # span stays as published or moves with newer data, the first and last
+    # period of the window the card draws, in the frame's grain, that grain,
+    # and for a window of the latest N periods that count. Absent where the
     # reply stated none, and on every stored card.
     period_mode: Literal["fixed", "rolling"] | None = None
+    period_start: str | None = None
+    period_end: str | None = None
     latest_periods: int | None = Field(default=None, ge=1)
     period_grain: Literal["year", "month", "day"] | None = None
 
@@ -2023,8 +2026,8 @@ class ComponentCreated(_WireModel):
 
 
 # The key of an assembled `write_component` card (`harness.mcp_client`) under
-# which the platform's period members ride (`period_mode`, `latest_periods`,
-# `period_grain`). `component_created` and `component_revised` move them into
+# which the platform's period members ride (`period_mode`, `period_start`,
+# `period_end`, `latest_periods`, `period_grain`). `component_created` and `component_revised` move them into
 # the frame's `fact_summary`; no stored entry, digest or model view reads the
 # key, so they reach the website on the live frame alone.
 STREAM_PERIOD_KEY = "stream_period"
