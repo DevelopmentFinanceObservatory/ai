@@ -673,7 +673,7 @@ async def test_a_refused_create_may_have_written_unless_refused_before_its_write
     entries = {entry["id"]: entry for entry in envelope["steps"]}
     assert entries["c"].get("may_have_written") is may_have_written
     if beside:
-        assert (envelope["code"], envelope["fix"]) == ("frame_not_held", {"resend": ["a"]})
+        assert (envelope["code"], envelope["fix"]["resend"]) == ("frame_not_held", ["a"])
     elif may_have_written:
         assert (envelope["code"], envelope["retry_mode"], envelope["fix"]) == (
             code,
@@ -750,8 +750,7 @@ async def test_fix_resend_is_a_valid_retry_for_every_outcome_of_small_plans(
     with each read of a finished step replaced by that step's frame, passes
     `validate_plan`. It holds no finished step and none that may have written, its
     `retry_after_s` is the largest of its steps', and it is `do_not_retry` exactly when
-    it is empty. A plan with no finished step and none that may have written names no
-    `resend`: sending it again whole runs nothing twice."""
+    it is empty, whether or not a step finished. No `do_not_retry` step is resent."""
     checked = resent = 0
     for (shape, reads), chart_at in itertools.product(_SHAPES.items(), [None, "a", "b", "c"]):
         ops = {step: "chart" if step == chart_at else "filter" for step in reads}
@@ -784,12 +783,10 @@ async def test_fix_resend_is_a_valid_retry_for_every_outcome_of_small_plans(
             finished = {r.id for r in results if r.state == "ok"}
             written = {r.id for r in results if r.may_have_written}
             checked += 1
-            if not finished and not written:
-                assert "resend" not in envelope["fix"], case
-                continue
             resend = envelope["fix"]["resend"]
             completed = envelope.get("completed", {})
             assert not set(resend) & (finished | written), case
+            assert not {s for s in resend if outcomes[s][1] == RetryMode.DO_NOT_RETRY}, case
             assert (envelope["retry_mode"] == "do_not_retry") is (not resend), case
             delays = [outcomes[step][2] for step in resend if outcomes[step][2] is not None]
             assert envelope.get("retry_after_s") == (max(delays) if delays else None), case
@@ -936,8 +933,9 @@ async def test_a_plan_no_step_of_which_ends_ok_refuses_with_retry_guidance(
     ending: str, steps: int, catalogue: Catalogue, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A plan none of whose steps ends `ok` answers a refusal like every other: a code,
-    a retry mode, a message and a fix, beside the steps. A plan the deadline cut whole
-    is told to send fewer steps, or, of one step, to narrow it or send it again later.
+    a retry mode, a message and a fix naming the steps to resend, beside the steps. A
+    plan the deadline cut whole is told to send fewer steps, or, of one step, to narrow
+    it or send it again later.
     Its `steps_not_run` is recorded as an error on the call's span, so the line naming
     the cut steps is a warning and the cut is an error once."""
     held = _Held("ab", refuse=frozenset({"a"}))
@@ -962,8 +960,14 @@ async def test_a_plan_no_step_of_which_ends_ok_refuses_with_retry_guidance(
     assert envelope["message"]
     assert isinstance(envelope["fix"], dict)
     assert [s["id"] for s in envelope["steps"]] == ["a", "b"][:steps]
+    # Every failed plan names the steps to send again; the reader `b` of `a` follows it.
+    assert envelope["fix"]["resend"] == ["a", "b"][:steps]
     if ending == "deadline":
-        assert envelope["fix"] == ({"step": "a"} if steps == 1 else {"steps": "fewer"})
+        assert envelope["fix"] == (
+            {"step": "a", "resend": ["a"]}
+            if steps == 1
+            else {"steps": "fewer", "resend": ["a", "b"]}
+        )
         assert ("fewer steps" in envelope["message"]) is (steps > 1)
     assert [r.levelno for r in caplog.records if r.levelno >= logging.WARNING] == (
         [logging.WARNING] if ending == "deadline" else []

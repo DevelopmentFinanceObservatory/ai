@@ -1289,7 +1289,7 @@ async def test_a_failed_plan_hands_back_a_finished_charts_component_in_completed
     assert result.is_error is True
     envelope = result.structured_content or {}
     assert envelope["completed"] == {"c": printed}
-    assert (envelope["retry_mode"], envelope["fix"]) == ("correct_and_retry", {"resend": ["g"]})
+    assert (envelope["retry_mode"], envelope["fix"]["resend"]) == ("correct_and_retry", ["g"])
     assert set(printed) == {"component_id", "write_token"}
     assert "[c] chart:\n" in text
 
@@ -1334,7 +1334,7 @@ async def test_a_chart_step_refused_beside_an_ok_step_makes_the_plan_an_error(
     # steps to resend and keeps the refusal's delay.
     assert envelope["retry_mode"] == RetryMode.CORRECT_AND_RETRY
     assert envelope["retry_after_s"] == 3600.0
-    assert envelope["fix"] == {"resend": ["c"]}
+    assert envelope["fix"]["resend"] == ["c"]
     assert envelope["completed"] == {"f": None}
     assert "[f] filter:\nfilter: kept." in result.content[0].text
 
