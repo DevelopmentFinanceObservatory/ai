@@ -151,7 +151,7 @@ from translator.referral import ReferralKind
 from translator.tool import Translate, build_translate, permitted_repair
 
 from harness import gemini_wire, plan_display
-from harness.agents import build_tool_surface
+from harness.agents import build_studio_surface
 from harness.decision_pick import DecisionPick
 from harness.gemini_wire import StreamResumedError, Usage, resumed_over_output
 from harness.graph.events import GraphEvent
@@ -398,7 +398,7 @@ class PlannerAdapter:
         self._prefix_cache = prefix_cache
         # The surface and translation `propose_plan` runs, kept for `revise`,
         # which records a proposal of its own with no model call.
-        self._surface = surface if surface is not None else build_tool_surface(settings=settings)
+        self._surface = surface if surface is not None else build_studio_surface(settings=settings)
         self._translate = (
             translate if translate is not None else build_translate(surface=self._surface)
         )

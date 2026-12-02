@@ -44,7 +44,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
 from harness import __version__
-from harness.agents import build_tool_surface
+from harness.agents import build_studio_surface
 from harness.combined_mcp import build_combined_mcp
 from harness.db.adk_archive import PREFIX, archive_state, ledger_resolves, live_adk_tables
 from harness.db.cutover_gates import LAPSED_LEDGER_LEASES
@@ -670,12 +670,15 @@ def create_app(
         )
     else:
         logger.info("early mints: off (EARLY_MINT=false)")
+    logger.info(
+        "studio tool transport: %s (STUDIO_TOOL_TRANSPORT)", resolved_settings.studio_tool_transport
+    )
     # Built once and threaded into both the `execute` node below and
     # `build_planner`'s planner (which reads skills through it and
     # passes it on to the translator), so the two compile against one set
     # of schemas, read once, rather than each fetching its own copy
     # through a separate `McpSurface`. Opens no connection at construction.
-    tool_surface = build_tool_surface(settings=resolved_settings)
+    tool_surface = build_studio_surface(settings=resolved_settings)
     # One for the process, shared by the planner and the orchestrator
     # across every conversation (`harness.prefix_cache`), when the surface's
     # model accepts one.

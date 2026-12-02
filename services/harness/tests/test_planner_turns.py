@@ -285,7 +285,7 @@ def test_the_planners_model_is_refused_before_the_adapter_builds_anything(
     model_name: str, refused: type[Exception]
 ) -> None:
     with (
-        mock.patch.object(planner_adapter, "build_tool_surface") as surface,
+        mock.patch.object(planner_adapter, "build_studio_surface") as surface,
         mock.patch.object(planner_adapter, "planner_specs") as specs,
         pytest.raises(refused),
     ):
