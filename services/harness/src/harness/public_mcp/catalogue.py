@@ -460,10 +460,9 @@ RUN_STEPS_HEAD = (
     "Run a short plan of operations over frames in one call. "
     + STEP_SHAPE
     + " Every step is checked before any runs, and all problems come back at once with "
-    "their paths. A failed step skips its readers; the rest run and return their handles, "
-    "and the call is an error: resend only the steps not in completed."
-    + HANDLE_SENTENCE
-    + " Ops, with named args:"
+    "their paths. A failed step skips its readers; the rest run and return handles, and "
+    "the call is an error: resend the steps not in completed, its frames replacing their "
+    "ids." + HANDLE_SENTENCE + " Ops, with named args:"
 )
 
 # The most graph ids one `describe` call takes.

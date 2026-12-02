@@ -1285,7 +1285,7 @@ async def test_a_chart_step_refused_beside_an_ok_step_makes_the_plan_an_error(
     assert envelope["code"] == "allowance_exhausted"
     assert envelope["retry_mode"] == RetryMode.RETRY_AFTER_DELAY
     assert envelope["fix"]["step"] == "c"
-    assert envelope["completed"] == ["f"]
+    assert envelope["completed"] == {"f": None}
     assert "[f] filter:\nfilter: kept." in result.content[0].text
 
 

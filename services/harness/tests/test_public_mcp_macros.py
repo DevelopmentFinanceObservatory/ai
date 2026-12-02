@@ -988,7 +988,7 @@ async def test_a_refused_macro_step_names_its_op_and_the_verb_in_the_plan(
     assert result.is_error is True
     assert result.structured_content == envelope
     assert envelope["code"] == "growth_gap_year"
-    assert envelope["completed"] == ["t"]
+    assert set(envelope["completed"]) == {"t"}
     assert envelope["fix"]["step"] == "g"
     assert (result.meta or {})[REFUSAL_META_KEY]["code"] == "growth_gap_year"
 

@@ -1036,7 +1036,7 @@ async def test_a_plan_with_an_unfinished_step_beside_an_ok_one_is_an_error_on_th
     assert state in states.values()
     assert wire["isError"] is True
     assert wire["structuredContent"]["code"] == code
-    assert wire["structuredContent"]["completed"] == ["a"]
+    assert wire["structuredContent"]["completed"] == {"a": _RANKED}
     assert wire["_meta"][REFUSAL_META_KEY]["code"] == code
     assert "[a] filter:\ndigest" in wire["content"][0]["text"]
     _assert_steps_name_ops_alone(wire)

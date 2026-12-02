@@ -45,9 +45,13 @@ A step that ran and is not returned names its warning codes on its line, with th
 caveats its digest lists or, for a chart, the caveats its card states. A plan any step
 of which did not end `ok` is an error: it refuses with the retry mode, message and `fix`
 of its first refused step, or with its own when the deadline cut the steps that did not
-end `ok`, and its envelope lists the steps that did as `completed`, so a retry resends
-only the others and writes no chart twice. The digests of the returned steps that ran
-stay in the content. `_meta["dfo/steps"]` lists every step as `{id, op,
+end `ok`. Its envelope maps each step that did to the frame it returned as `completed`
+(null for a step that returns none), and lists as `unsure` each writing step
+(`WRITING_OPS`) the deadline cut while it ran, which may have written. Its message,
+when the retry mode allows a retry, says to resend only the steps in neither, with
+`completed`'s frames in place of the finished steps' ids, and to check an `unsure`
+step with `describe` first, so a retry writes no chart it knows was written. The
+digests of the returned steps that ran stay in the content. `_meta["dfo/steps"]` lists every step as `{id, op,
 state, code, expansion}` for hosts and the eval, `expansion` naming the analysis verbs
 the step ran.
 
@@ -91,7 +95,14 @@ from mcp import types as mt
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import PrivateAttr
 
-from harness.public_mcp.catalogue import VERBS, Catalogue, discriminator, frame_pair, trim
+from harness.public_mcp.catalogue import (
+    CHART,
+    VERBS,
+    Catalogue,
+    discriminator,
+    frame_pair,
+    trim,
+)
 from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, public_refusal, refused_op
 from harness.public_mcp.refusals import stamped
 from harness.public_parent import AdmissionCost, ToolCost
@@ -102,6 +113,8 @@ RUN_STEPS = "run_steps"
 MAX_STEPS = 12
 # How many steps run at once, which is also the most in-flight slots a plan holds.
 CONCURRENCY = 2
+# The ops that write: a step of one the deadline cut while it ran may have written.
+WRITING_OPS = frozenset({CHART})
 # The deadline of a plan run with none set, as the public parent sets one: the call
 # limit less the margin a refusal needs to reach the caller.
 DEFAULT_DEADLINE_S = EXTERNAL_CALL_LIMIT_S - EXTERNAL_CALL_MARGIN_S
@@ -508,6 +521,7 @@ class StepResult:
     state: StepState = "not_run"
     result: OpResult | None = None
     reason: str = ""
+    started: bool = False
 
     def account(self) -> dict[str, Any]:
         """The step as `_meta["dfo/steps"]` lists it: its `expansion` names the
@@ -539,7 +553,6 @@ async def run_plan(
     results = {s["id"]: StepResult(id=s["id"], op=s["op"]) for s in plan.steps}
     held: dict[tuple[str, str], MoveFacts | None] = {}
     ended = {s["id"]: asyncio.Event() for s in plan.steps}
-    started: set[str] = set()
     gate = asyncio.Semaphore(concurrency)
 
     async def run_step(index: int) -> None:
@@ -557,7 +570,7 @@ async def run_plan(
                 if deadline.remaining() <= 0:
                     result.reason = "the call's deadline passed before it started"
                     return
-                started.add(result.id)
+                result.started = True
                 arguments = _resolved(step, plan.frames[index], results)
                 if isinstance(arguments, OpResult):
                     outcome = arguments
@@ -603,15 +616,17 @@ async def run_plan(
         if not result.reason:
             result.reason = (
                 "the call's deadline passed before it finished"
-                if result.id in started
+                if result.started
                 else "the call's deadline passed before it started"
             )
     if cut:
-        # A plan no step of which ended `ok` or refused answers `steps_not_run`, whose
-        # span the parent records as an `ERROR`; this line names the steps, once.
-        whole = not any(r.state in ("ok", "refused") for r in results.values())
+        # A plan none of whose steps refused answers `steps_not_run`, whose span the
+        # parent records as an `ERROR`, so this line naming the steps is a warning.
+        # Beside a refusal the plan answers the refusal's code, and this line is the
+        # error.
+        refused = any(r.state == "refused" for r in results.values())
         logger.log(
-            logging.WARNING if whole else logging.ERROR,
+            logging.ERROR if refused else logging.WARNING,
             "run_steps: the call's deadline cut %d of %d step(s): %s",
             len(cut),
             len(results),
@@ -657,8 +672,9 @@ def render_plan(
     """The answer to a plan that ran: a line per step, the whole digest of each
     returned step that ran, each followed by its `Next:` line in `next_of`, by step id,
     and, when a step did not end `ok`, an error whose envelope, also the last line,
-    carries the plan's retry guidance (`_plan_guidance`, `_not_run_guidance`), the ids
-    of the steps that ended `ok` as `completed`, and each other step. A step's refusal
+    carries the plan's retry guidance (`_plan_guidance`, `_not_run_guidance`,
+    `_resend_advice`), the frame of each step that ended `ok` as `completed`, the
+    writing steps the deadline cut while they ran as `unsure`, and each other step. A step's refusal
     is its op's own (`_public_refusal`)."""
     next_of = next_of or {}
     refusals = {result.id: _public_refusal(result, catalogue) for result in results}
@@ -682,20 +698,26 @@ def render_plan(
         return ToolResult(content=[TextContent(type="text", text="\n\n".join(blocks))], meta=meta)
     refused = [r for r in results if r.state == "refused"]
     code = _code_of(refused[0]) if refused else "steps_not_run"
-    completed = [r.id for r in results if r.state == "ok"]
+    completed = {
+        r.id: None if r.result is None else r.result.frame_ref for r in results if r.state == "ok"
+    }
+    unsure = [r.id for r in results if r.state == "not_run" and r.started and r.op in WRITING_OPS]
     guidance = (
         _plan_guidance(refused[0], refusals[refused[0].id])
         if refused
         else _not_run_guidance(results)
     )
-    if completed:
-        guidance["message"] += (
-            f" Steps {', '.join(completed)} ran and need no resend: send only the others."
-        )
+    guidance["message"] += _resend_advice(
+        results,
+        completed=completed,
+        unsure=unsure,
+        retry=guidance["retry_mode"] != RetryMode.DO_NOT_RETRY.value,
+    )
     envelope = {
         "code": code,
         **guidance,
         **({"completed": completed} if completed else {}),
+        **({"unsure": unsure} if unsure else {}),
         "steps": [_summary(r, refusals[r.id]) for r in results if r.state != "ok"],
     }
     blocks.append(json.dumps(envelope, separators=(",", ":"), ensure_ascii=False))
@@ -718,8 +740,7 @@ def _not_run_guidance(results: Sequence[StepResult]) -> dict[str, Any]:
             "retry_mode": RetryMode.CORRECT_AND_RETRY.value,
             "message": (
                 "run_steps: the call's deadline passed before every step finished. Send "
-                "the steps that did not finish again, passing the frames the finished "
-                "steps returned, or narrow each step's frame."
+                "fewer steps per call, or narrow each step's frame."
             ),
             "fix": {"steps": "fewer"},
         }
@@ -742,6 +763,38 @@ def _not_run_guidance(results: Sequence[StepResult]) -> dict[str, Any]:
         ),
         "fix": {"steps": "fewer"},
     }
+
+
+def _resend_advice(
+    results: Sequence[StepResult],
+    *,
+    completed: Mapping[str, Mapping[str, str] | None],
+    unsure: Sequence[str],
+    retry: bool,
+) -> str:
+    """The sentences a plan's message ends with: the steps the deadline cut beside a
+    refusal, and, when its retry mode allows a retry, which steps to resend. A writing
+    step the deadline cut while it ran (`unsure`) may have written, so it is checked
+    before it is resent; a finished step needs no resend, and a resent step that named
+    one takes the frame `completed` holds for it in place of its id."""
+    advice = ""
+    cut = [r.id for r in results if r.state == "not_run"]
+    if cut and any(r.state == "refused" for r in results):
+        advice += f" The call's deadline cut {', '.join(cut)}."
+    if not retry:
+        return advice
+    if unsure:
+        advice += (
+            f" {', '.join(unsure)} may have written before the deadline cut it: check "
+            "with describe before resending it."
+        )
+    if completed:
+        advice += (
+            f" {', '.join(completed)} finished: resend only the steps not in completed"
+            + (" or unsure" if unsure else "")
+            + ", with completed's frames where they named those steps' ids."
+        )
+    return advice
 
 
 def _plan_guidance(result: StepResult, refusal: Mapping[str, Any] | None) -> dict[str, Any]:
