@@ -289,7 +289,7 @@ async def test_a_failed_place_batch_leaves_the_codes_labelled(
             _CODE_AND_PLACE,
             read_nodes=_failing_places(failure),
             entity_columns=("financingRecipient",),
-            timeout_s=0.05,
+            deadline_at=asyncio.get_running_loop().time() + 0.05,
             expected=expected,
         )
 
@@ -343,7 +343,7 @@ async def test_a_read_that_hangs_labels_nothing_by_the_deadline(
                 _CODE_AND_PLACE,
                 read_nodes=hangs,
                 entity_columns=("financingRecipient",),
-                timeout_s=0.05,
+                deadline_at=asyncio.get_running_loop().time() + 0.05,
             ),
             timeout=5,
         )

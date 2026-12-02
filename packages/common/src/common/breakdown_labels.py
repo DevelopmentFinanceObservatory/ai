@@ -27,12 +27,13 @@ A label comes from the graph, so `cell_text` escapes and caps it with the cell v
 Each service passes its own `ReadNodes`, its client's post of one batch. At most
 `MAX_LABELLED_CELLS` distinct dcids are read per call, breakdown codes before entity cells,
 which bounds one answer to `MAX_LABELLED_CELLS / NODE_BATCH_DCIDS` node requests. Codes and
-entity dcids go in separate batches, and `label_cells` bounds the whole read by
-`LABELS_READ_DEADLINE_S`. A batch that fails, answers something invalid or runs past the
-deadline labels none of its own cells and costs no other batch its labels, so text falls
-back to those cells' values and the answer it labels stands. An expected read failure
-(`EXPECTED_READ_ERRORS`) is logged as one warning; any other as an error with its
-traceback, so a bug shows.
+entity dcids go in separate batches, and `label_cells` bounds every batch by one deadline,
+by default `LABELS_READ_DEADLINE_S` from the read's start. A batch that fails, answers
+something invalid or runs past the deadline labels none of its own cells and costs no other
+batch its labels, so text falls back to those cells' values and the answer it labels
+stands. Every failed batch is counted in one warning; a failure outside
+`EXPECTED_READ_ERRORS` and the caller's own also logs an error with its traceback, so a
+bug shows.
 """
 
 from __future__ import annotations
@@ -196,7 +197,7 @@ async def label_cells(
     read_nodes: ReadNodes,
     entity_columns: Collection[str] = (),
     max_cells: int = MAX_LABELLED_CELLS,
-    timeout_s: float | None = None,
+    deadline_at: float | None = None,
     expected: tuple[type[Exception], ...] = (),
 ) -> CellLabels:
     """The labels of those of `cells` that are code dcids of their breakdown axis, or
@@ -207,8 +208,9 @@ async def label_cells(
     entity cells', in batches of their own, so entity cells never crowd out or fail a
     code. A cell past them keeps its value.
 
-    Each batch reads within `timeout_s`, by default `LABELS_READ_DEADLINE_S`. A batch
-    that answered keeps its labels; one that failed or ran past it labels nothing. One
+    Every batch reads by `deadline_at`, an instant on the running loop's clock
+    (`loop.time()`), by default `LABELS_READ_DEADLINE_S` from now. A batch that answered
+    keeps its labels; one that failed or ran past it labels nothing. One
     warning counts the failed batches; a failure outside `EXPECTED_READ_ERRORS` and
     `expected` also logs an error with its traceback. Cancelling the call cancels and
     collects every batch read.
@@ -230,7 +232,11 @@ async def label_cells(
     answers = await _read_batches(
         batches,
         read_nodes=read_nodes,
-        timeout_s=LABELS_READ_DEADLINE_S if timeout_s is None else timeout_s,
+        deadline_at=(
+            asyncio.get_running_loop().time() + LABELS_READ_DEADLINE_S
+            if deadline_at is None
+            else deadline_at
+        ),
         expected=(*EXPECTED_READ_ERRORS, *expected),
     )
     nodes = {
@@ -255,16 +261,16 @@ async def _read_batches(
     batches: list[list[str]],
     *,
     read_nodes: ReadNodes,
-    timeout_s: float,
+    deadline_at: float,
     expected: tuple[type[Exception], ...],
 ) -> list[Sequence[Mapping[str, Any]]]:
-    """The answers of the `batches` that `read_nodes` read, each within `timeout_s` and
-    on its own, with one warning for those that read none."""
-    timeout_s = max(timeout_s, 0.0)
+    """The answers of the `batches` that `read_nodes` read, each by `deadline_at` on the
+    loop's clock and on its own, with one warning for those that read none."""
+    timeout_s = max(deadline_at - asyncio.get_running_loop().time(), 0.0)
 
     async def read(batch: list[str]) -> Sequence[Mapping[str, Any]] | str:
         try:
-            async with asyncio.timeout(timeout_s):
+            async with asyncio.timeout_at(deadline_at):
                 return await read_nodes(batch)
         except expected as exc:
             return repr(exc)

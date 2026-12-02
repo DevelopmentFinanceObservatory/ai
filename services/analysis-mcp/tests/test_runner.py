@@ -1252,6 +1252,37 @@ async def test_a_failed_place_name_read_leaves_the_rank_digest_naming_ids(
     assert runner.node_reads == [["country/UKR", "country/GBR"]]
 
 
+async def test_a_code_label_that_answered_survives_a_place_batch_the_deadline_cuts(
+    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With 2 s left on the call, a code batch that answers in 0.2 s keeps its label
+    while the place batch beside it hangs: the read's own deadline, set just inside the
+    call's, ends the hanging batch before the call's deadline drops every label. The
+    test waits out the real 2 s, since the deadline runs on the loop's clock."""
+    stated = _rank_of_recipients()
+    summary = stated["summary"]
+    for rank in summary["bounded"]["entity_ranks"]:
+        rank["entity_key"] = [["stat_var_crsPurpose", "CRSPurposeCode15220"], *rank["entity_key"]]
+    summary["role_keys"] = ["financingRecipient", "stat_var_crsPurpose"]
+    _install(httpx2.Response(200, json=stated))
+
+    async def read(dcids: list[str]) -> list[dict[str, Any]]:
+        if dcids == ["CRSPurposeCode15220"]:
+            await asyncio.sleep(0.2)
+            return [_PURPOSE_NODE]
+        await asyncio.Event().wait()
+        return []
+
+    monkeypatch.setattr(tool_pipeline, "read_graph_nodes", read)
+    with use_call_deadline(CallDeadline.after(2.0)):
+        result = await verbs.rank(frame_ref=_FRAME, rank_by=["financingRecipient"])
+
+    assert result.is_error is False, result.content
+    text = result.content[0].text
+    assert f"stat_var_crsPurpose={_PEACE} (CRSPurposeCode15220)" in text
+    assert "financingRecipient=country/UKR" in text
+
+
 async def test_a_digest_with_no_cell_labelled_is_rendered_once(
     store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:

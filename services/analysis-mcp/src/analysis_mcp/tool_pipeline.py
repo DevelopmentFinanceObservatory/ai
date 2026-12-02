@@ -161,12 +161,23 @@ async def _by_deadline[T](work: Awaitable[T], *, reserve_s: float, missed: T, wh
         return missed
 
 
-def _label_read_s() -> float:
-    """How long the cell label read may take: `LABELS_READ_DEADLINE_S`, or what the call's
-    deadline leaves when that is shorter, so the read's own deadline ends it first and
-    keeps the batches that answered."""
-    left = _seconds_left()
-    return LABELS_READ_DEADLINE_S if left is None else min(LABELS_READ_DEADLINE_S, left)
+# How long before the call's deadline the cell label read must end, so its own deadline
+# fires before `_by_deadline`'s and the batches that answered keep their labels. Leaving
+# the task group and building the labels takes well under a millisecond; 0.1 s also
+# covers the loop running late on a busy instance.
+_LABELS_BEFORE_DEADLINE_S = 0.1
+
+
+def _label_deadline_at() -> float:
+    """The instant, on the running loop's clock, by which the cell label read ends:
+    `LABELS_READ_DEADLINE_S` from now, or `_LABELS_BEFORE_DEADLINE_S` before the call's
+    deadline when that is sooner. The call's deadline runs on its own clock, so the time
+    it leaves is measured now and added to the loop's."""
+    read_s = LABELS_READ_DEADLINE_S
+    left = _seconds_left(_LABELS_BEFORE_DEADLINE_S)
+    if left is not None:
+        read_s = min(read_s, left)
+    return asyncio.get_running_loop().time() + read_s
 
 
 def _time_for(seconds: float) -> bool:
@@ -390,7 +401,7 @@ async def run_on_runner(
             cells,
             read_nodes=read_graph_nodes,
             entity_columns=entity_role_columns(answer.role_keys or ()),
-            timeout_s=_label_read_s(),
+            deadline_at=_label_deadline_at(),
         ),
         reserve_s=0.0,
         missed=NO_LABELS,

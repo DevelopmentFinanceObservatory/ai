@@ -3506,6 +3506,56 @@ async def test_a_breakdown_code_cell_is_named_by_its_label_and_a_label_cell_stay
     assert sorted(node_requests) == [list(cells), ["country/KEN"]]
 
 
+class _DumpFails:
+    """A node whose dump raises, standing for a fault in get_data's own code."""
+
+    def model_dump(self, **_kwargs: Any) -> dict[str, Any]:
+        raise ValueError("a bug outside parsing")
+
+
+async def _invalid_answer(_dcids: Any) -> Any:
+    raise ValueError("the nodes route answered 'x' for a request for 'country/KEN'")
+
+
+async def _dump_fails(_dcids: Any) -> Any:
+    return {"country/KEN": _DumpFails()}
+
+
+@pytest.mark.parametrize(
+    ("describe", "levels"),
+    [
+        pytest.param(_invalid_answer, [logging.WARNING], id="invalid answer"),
+        pytest.param(_dump_fails, [logging.ERROR, logging.WARNING], id="bug outside parsing"),
+    ],
+)
+async def test_a_label_read_fault_is_a_warning_only_when_the_answer_was_invalid(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    describe: Any,
+    levels: list[int],
+) -> None:
+    """An answer the nodes route got wrong reads as an upstream failure, one warning. A
+    `ValueError` from get_data's own code is a bug, logged as an error with its traceback.
+    Either way the cell keeps its value."""
+    monkeypatch.setattr(get_data_tool.node_lookup, "describe_nodes", describe)
+    point = {"value": 1000.0, "period": "2015"}
+    series = SeriesStatisticsModel.model_validate(
+        {
+            "stat_var": "dcid:MalariaGrantDisbursements",
+            "entities": [{"role": "recipient", "ref": "country/KEN"}],
+            "facet": {"unit": "USD"},
+            "observations": 1,
+            **dict.fromkeys(("first", "latest", "minimum", "maximum"), point),
+        }
+    )
+
+    with caplog.at_level(logging.WARNING, logger="common.breakdown_labels"):
+        labels = await get_data_tool._fetch_cell_labels([series], deadline=CallDeadline.after(10.0))
+
+    assert labels.labels == {}
+    assert [record.levelno for record in caplog.records] == levels
+
+
 async def test_a_statistics_fetch_failure_degrades_to_a_count_only_line(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

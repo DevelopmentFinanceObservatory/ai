@@ -858,7 +858,11 @@ async def _fetch_cell_labels(
     ]
 
     async def read_nodes(dcids: list[str]) -> list[dict[str, Any]]:
-        outcomes = await node_lookup.describe_nodes(dcids)
+        try:
+            outcomes = await node_lookup.describe_nodes(dcids)
+        except (ValidationError, ValueError) as exc:
+            # `describe_nodes` raises these for an answer the nodes route got wrong.
+            raise UpstreamError(status=None, code=None, detail=str(exc)) from exc
         return [
             node.model_dump(mode="json")
             for node in outcomes.values()
@@ -869,10 +873,11 @@ async def _fetch_cell_labels(
         cells,
         read_nodes=read_nodes,
         entity_columns=entity_role_columns(column for column, _ in cells),
-        timeout_s=min(
-            LABELS_READ_DEADLINE_S, deadline.reserving(_LABELS_RENDER_FLOOR_S).remaining()
-        ),
-        expected=(UpstreamError, ValidationError, ValueError),
+        # The call's deadline runs on its own clock: the time it leaves is measured now
+        # and added to the loop's.
+        deadline_at=asyncio.get_running_loop().time()
+        + min(LABELS_READ_DEADLINE_S, deadline.reserving(_LABELS_RENDER_FLOOR_S).remaining()),
+        expected=(UpstreamError,),
     )
 
 
