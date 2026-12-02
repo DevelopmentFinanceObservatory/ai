@@ -39,7 +39,7 @@ from harness.public_parent import public_tool, shape_result
 from harness.settings import Settings
 from mcp.types import TextContent
 from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY
-from presentation_mcp.server import APP_META
+from presentation_mcp.server import APP_META, _write_result
 
 from .test_chart_binding import COVERAGES
 
@@ -1256,8 +1256,23 @@ async def test_a_failed_plan_hands_back_a_finished_charts_component_in_completed
     catalogue: Catalogue,
 ) -> None:
     """A host's model may read `structuredContent` alone, so a failed plan's `completed`
-    maps a finished chart to its `component_id` and `write_token`, the handle its step
-    line prints, and the chart's digest stays in the content."""
+    maps a finished chart to its `component_id` and `write_token`, read from the fields
+    presentation-mcp's reply carries them in, whatever a series label in its text says,
+    and the chart's digest stays in the content."""
+    replay = _Replay(full_writes=True)
+    token = "cmw_TheTokenTheRendererGot1"
+    component = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
+    decoy = "cmw_series"
+    replay.replies[_key("write_component", {"intent": DEU_TREND})] = _write_result(
+        {
+            "component_id": component,
+            "revision": 1,
+            "fact_summary": {"series": [{"label": decoy}]},
+        },
+        write_token=token,
+        lead=f"Line chart of {decoy}, write_token: {decoy}",
+        view={"view": "shell"},
+    )
 
     async def refused(arguments: Mapping[str, Any], executor: Any) -> OpResult:
         return refused_op(
@@ -1280,18 +1295,15 @@ async def test_a_failed_plan_hands_back_a_finished_charts_component_in_completed
         plan,
         catalogue=catalogue,
         handlers={"chart": chart_handler(facts_of=_no_facts), "filter": refused},
-        executor=_Replay(full_writes=True),
+        executor=replay,
     )
 
     text = result.content[0].text
-    [line] = [ln for ln in text.splitlines() if ln.startswith("- c chart ok")]
-    printed = dict(re.findall(r"(component_id|write_token)=([\w-]+)", line))
     assert result.is_error is True
     envelope = result.structured_content or {}
-    assert envelope["completed"] == {"c": printed}
+    assert envelope["completed"] == {"c": {"component_id": component, "write_token": token}}
     # The one resent step's own mode is the top level's.
     assert (envelope["retry_mode"], envelope["fix"]) == ("retry_after_delay", {"resend": ["g"]})
-    assert set(printed) == {"component_id", "write_token"}
     assert "[c] chart:\n" in text
 
 

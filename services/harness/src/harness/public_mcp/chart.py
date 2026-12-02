@@ -72,12 +72,12 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, override
 
 from common.echoed_text import truncate_value
+from common.mcp_telemetry import WRITE_TOKEN_KEY
 from common.move_facts import MoveFacts
 from common.refusal import RetryMode
 from fastmcp.tools.base import Tool, ToolResult
@@ -138,8 +138,6 @@ _DERIVED_SUFFIXES = ("_type", "_party_class", "_party_kind", "_party_whole", "_p
 _NON_SERIES = frozenset({"provenance", "measurementMethod"})
 # The most values of a dimension a refusal lists.
 _LISTED_VALUES = 10
-_COMPONENT = re.compile(r"\bcmp_[A-Za-z0-9_-]{1,64}\b")
-_TOKEN = re.compile(r"\bcmw_[A-Za-z0-9_-]{1,64}\b")
 _WRITE = "write_component"
 # The child calls that bind a chart, which its expansion leaves out.
 _READS = frozenset({"describe_frame", "describe_component"})
@@ -1018,15 +1016,35 @@ def _checked_pair(value: Any, *, argument: str = "frame_ref") -> dict[str, str]:
 
 
 def _component_of(written: OpResult) -> dict[str, str] | None:
-    """The `{component_id, write_token}` a `write_component` create reply names, with
-    the keys it names, `None` for a refusal or a reply naming neither."""
+    """The `{component_id, write_token}` a `write_component` reply names, with the keys it
+    names, `None` for a refusal or a reply naming neither. Each is read from the place
+    presentation-mcp writes it (`presentation_mcp.server._write_result`): the top level
+    of `structuredContent` when that carries the payload; else the payload's JSON block
+    for the id and the last line of the reply's last text block, the token block, for
+    the token. No other text is read, since a series label can look like either."""
     if not written.ok:
         return None
+    structured = written.structured_content or {}
+    component_id = structured.get("component_id")
+    token = structured.get(WRITE_TOKEN_KEY)
+    texts = [block.text for block in written.content if isinstance(block, TextContent)]
+    if component_id is None:
+        for text in texts:
+            try:
+                body = json.loads(text)
+            except ValueError:
+                continue
+            if isinstance(body, dict) and "component_id" in body:
+                component_id = body["component_id"]
+                break
+    if token is None and texts:
+        key, _, value = texts[-1].rsplit("\n", 1)[-1].partition(": ")
+        token = value.strip() if key == WRITE_TOKEN_KEY else None
     handle = {}
-    if component := _COMPONENT.search(written.text):
-        handle["component_id"] = component.group(0)
-    if token := _TOKEN.search(written.text):
-        handle["write_token"] = token.group(0)
+    if isinstance(component_id, str) and COMPONENT_ID_PATTERN.fullmatch(component_id):
+        handle["component_id"] = component_id
+    if isinstance(token, str) and WRITE_TOKEN_PATTERN.fullmatch(token):
+        handle["write_token"] = token
     return handle or None
 
 

@@ -55,10 +55,8 @@ on, so its chart may already exist and sending the step again can write a second
 a patch `may_have_patched` its component, and sending it again is safe. `completed`
 maps each finished step to its handle: a chart's `{component_id, write_token}`, another
 step's frame, null for a step that returned neither. Each non-ok step's entry carries its
-own code, retry mode and `fix` as diagnosed: a refusal's; a skipped step's, to resend it
-with the steps it reads; a cut step's, to narrow its frame or send it again later; a
-create that may have landed, not to retry; a patch that may have landed, to read the
-component before any further edit. The top level is derived from `fix.resend` alone,
+code, retry mode and `fix`: a refusal's; a skipped step's, to resend it with the steps it
+reads; a cut step's, to narrow its frame or send it again later. The top level is derived from `fix.resend` alone,
 the steps a retry sends again (`_resend_ids`), each one whose own entry gives the action:
 refused with a retry mode of its own that allows a retry, skipped, or cut, whose reads
 are resent too or finished with a frame. Left out, for the caller's judgement, are a
@@ -70,8 +68,12 @@ resent steps' when they share one, else `correct_and_retry`, with the largest
 `retry_after_s` of the resent steps; `fix` is `resend`, with `"steps": "fewer"` when the
 deadline cut a step and more than one is resent; the code and upstream code are the
 first resent refused step's, else the first refused step's, else `steps_not_run`
-(`_coded`); the message names the steps left out. A step reading a chart step as a
-frame is refused with the plan (`validate_plan`), since a chart returns no frame. The digests of the returned steps that ran stay in the content.
+(`_coded`); the message names the steps left out. An entry left out of `fix.resend` is
+`do_not_retry`, saying why: a create that may have landed may have made its chart; a
+patch that may have landed needs its component read before any further edit. A
+refused step's own diagnosis stays in its entry as `upstream` (`_held_back`). A step
+reading a chart step as a frame is refused with the plan (`validate_plan`), since a
+chart returns no frame. The digests of the returned steps that ran stay in the content.
 `_meta["dfo/steps"]` lists every step as `{id, op, state, code, expansion}` for hosts
 and the eval, `expansion` naming the analysis verbs the step ran.
 
@@ -812,7 +814,12 @@ def render_plan(
     code = _code_of(coded) if coded is not None else "steps_not_run"
     completed = {r.id: _handle(r.result) for r in results if r.state == "ok"}
     entries = {
-        r.id: _summary(r, refusals[r.id], reads=sorted(plan.deps[index]))
+        r.id: _held_back(
+            _summary(r, refusals[r.id], reads=sorted(plan.deps[index])),
+            result=r,
+            resend=resend,
+            reads_finished=any(results[i].state == "ok" for i in _indexes(plan, index)),
+        )
         for index, r in enumerate(results)
         if r.state != "ok"
     }
@@ -1046,6 +1053,50 @@ def _upstream_code_of(result: StepResult) -> str | None:
     if outcome.upstream_code is not None:
         return outcome.upstream_code
     return outcome.child.upstream_code if outcome.child is not None else None
+
+
+def _indexes(plan: Plan, index: int) -> list[int]:
+    """The indexes of the steps the step at `index` reads."""
+    ids = [step["id"] for step in plan.steps]
+    return [ids.index(dep) for dep in plan.deps[index]]
+
+
+def _held_back(
+    entry: dict[str, Any], *, result: StepResult, resend: Collection[str], reads_finished: bool
+) -> dict[str, Any]:
+    """`entry`, of a step left out of `resend`, as `do_not_retry`, so its own advice
+    agrees with the plan's, saying why it is left out. A refused step's own diagnosis,
+    its code, retry mode, wait and message, stays in the entry as `upstream`."""
+    if result.id in resend:
+        return entry
+    entry = dict(entry)
+    if result.state == "refused":
+        entry["upstream"] = {
+            key: entry[key]
+            for key in ("code", "retry_mode", "retry_after_s", "message")
+            if key in entry
+        }
+        entry.pop("retry_after_s", None)
+    own_mode = (entry.get("upstream") or {}).get("retry_mode")
+    if result.may_have_written:
+        message = "Its chart may already exist; sending it again can write a second one."
+    elif result.may_have_patched is not None:
+        message = (
+            f"Its patch may have landed on {result.may_have_patched}: read the component "
+            "before any further edit."
+        )
+    elif own_mode == RetryMode.DO_NOT_RETRY.value:
+        message = entry.get("message", "")
+    elif own_mode == RetryMode.REFRESH_THEN_RETRY.value and reads_finished:
+        message = (
+            "It reads a finished step's frame, which a retry would pass unrefreshed: send "
+            "it again with the steps it reads."
+        )
+    else:
+        message = "A step it reads is not resent, so neither is this one."
+    entry["retry_mode"] = RetryMode.DO_NOT_RETRY.value
+    entry["message"] = message
+    return entry
 
 
 def _own_guidance(result: StepResult, *, reads: Sequence[str]) -> dict[str, Any]:

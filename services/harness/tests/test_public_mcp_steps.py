@@ -700,7 +700,9 @@ async def test_a_patch_whose_reply_was_lost_is_not_resent_over_a_later_edit(
     envelope = _envelope(result)
     [entry] = envelope["steps"]
     assert (entry["id"], entry["may_have_patched"]) == ("p", _REVISE["component_id"])
-    assert entry["retry_mode"] == "retry_after_delay"
+    # The step is not resent, so its entry says not to retry it, beside the refusal.
+    assert entry["retry_mode"] == "do_not_retry"
+    assert entry["upstream"]["retry_mode"] == "retry_after_delay"
     assert (envelope["retry_mode"], envelope["fix"]) == ("do_not_retry", {"resend": []})
 
 
@@ -863,8 +865,9 @@ async def test_fix_resend_is_a_valid_retry_for_every_outcome_of_small_plans(
 ) -> None:
     """For every feasible outcome of every step of a chain, a fork and two roots of
     three steps, with a chart at each position or none, a failed plan's envelope holds
-    these properties. A plan with a step reading a chart is refused before it runs. Each
-    refused step's entry keeps its own retry mode, and every non-ok entry carries one.
+    these properties. A plan with a step reading a chart is refused before it runs. Every
+    non-ok entry carries a retry mode: a resent step's its own, any other `do_not_retry`,
+    with a refused step's own diagnosis kept as `upstream`.
     The top level's code is a refused step's whenever a step refused, else
     `steps_not_run`; its mode is `do_not_retry` exactly when `fix.resend` is empty, and
     every resent step's mode agrees with it unless it is `correct_and_retry`; its
@@ -914,7 +917,16 @@ async def test_fix_resend_is_a_valid_retry_for_every_outcome_of_small_plans(
                 {f"{s}_refused" for s in refused} if refused else {"steps_not_run"}
             ), case
             assert all("retry_mode" in entry for entry in entries.values()), case
-            assert all(entries[s]["retry_mode"] == outcomes[s][1] for s in refused), case
+            assert all(
+                (entries[s] if s in resend else entries[s]["upstream"])["retry_mode"]
+                == outcomes[s][1]
+                for s in refused
+            ), case
+            assert all(
+                entry["retry_mode"] == "do_not_retry"
+                for step, entry in entries.items()
+                if step not in resend
+            ), case
             assert all(s in entries for s in resend), case
             assert all(mode in (entries[s]["retry_mode"], "correct_and_retry") for s in resend), (
                 case
