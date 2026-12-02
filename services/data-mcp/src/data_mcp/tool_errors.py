@@ -146,7 +146,6 @@ TOOL_ARGUMENTS: Mapping[str, tuple[str, ...]] = {
     "sources": ("ref",),
     "export_data": ("frame_ref", "format", "bundle"),
     "resolve_definition": ("spec_id", "identity", "entity_groups", "scope_entries", "whole"),
-    "catalogue_counts": (),
 }
 
 # Five keeps `entity_ambiguous` payloads bounded without starving the model

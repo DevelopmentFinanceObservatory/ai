@@ -264,8 +264,17 @@ async def test_a_search_catalogue_that_cannot_be_read_opens_the_digest_with_no_c
     search_catalogue: Handler,
 ) -> None:
     """The source catalogue still answers; the counts line says the counts are
-    unavailable, and no count comes from anywhere else."""
-    result = await _call_sources(_serving(_catalogue(), search_catalogue=search_catalogue))
+    unavailable, and no count comes from anywhere else. The counts route is read
+    once: a refusal there is not retried."""
+    reads: list[httpx2.Request] = []
+
+    def counted(request: httpx2.Request) -> httpx2.Response:
+        reads.append(request)
+        return search_catalogue(request)
+
+    result = await _call_sources(_serving(_catalogue(), search_catalogue=counted))
+
+    assert len(reads) == 1
 
     assert result.is_error is False
     assert text_of(result).startswith(COUNTS_UNAVAILABLE + "\n")
