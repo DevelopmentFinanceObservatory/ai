@@ -1407,6 +1407,58 @@ def _key_share_heading(
     )
 
 
+# The facet axis naming the source a side was read from.
+PROVENANCE_AXIS = "provenance"
+# The most characters of each source a header names, so a header naming two stays within
+# the lead a `run_steps` step line shows of it.
+_SOURCE_CHARS = 36
+_CUT = "..."
+
+
+def _two_sources(result: QuotientOfFacts | ShareOfFacts) -> tuple[str, str] | None:
+    """The sources (`provenance`) of a two-sided result's numerator and denominator when
+    they differ; `None` when they share one or a side states none."""
+    numerator, denominator = (
+        {pick.axis: pick.ref for pick in picks.shown}.get(PROVENANCE_AXIS)
+        for picks in (result.numerator_facet_selections, result.denominator_facet_selections)
+    )
+    if numerator is None or denominator is None or numerator == denominator:
+        return None
+    return numerator, denominator
+
+
+def _source_text(source: str) -> str:
+    if len(source) <= _SOURCE_CHARS:
+        return source
+    return source[: _SOURCE_CHARS - len(_CUT)] + _CUT
+
+
+def _sources_clause(result: QuotientOfFacts | ShareOfFacts) -> str:
+    """The clause a two-sided header ends with when its sides were read from different
+    sources (`_two_sources`), such as a sector's flows over another dataset's total,
+    naming each, cut to `_SOURCE_CHARS`; empty otherwise."""
+    sources = _two_sources(result)
+    if sources is None:
+        return ""
+    numerator, denominator = (_source_text(source) for source in sources)
+    return f"; numerator from {numerator}, denominator from {denominator}"
+
+
+def _shown_warnings(result: QuotientOfFacts | ShareOfFacts) -> tuple[str, ...]:
+    """The result's warnings, less the engine's warning that the sides' sources differ
+    when the header names both (`_sources_clause`): the one that opens with that axis
+    and quotes both sources."""
+    sources = _two_sources(result)
+    if sources is None:
+        return result.warnings
+    opening = f"facet {PROVENANCE_AXIS!r} differs"
+    return tuple(
+        warning
+        for warning in result.warnings
+        if not (warning.startswith(opening) and all(repr(source) in warning for source in sources))
+    )
+
+
 def render_share_of_digest(
     *,
     result: ShareOfFacts,
@@ -1446,7 +1498,7 @@ def render_share_of_digest(
         counts = {entry.key: entry.count for entry in result.key_share_counts}
         header = (
             f"share_of: {result.key_count} key(s), {shares.count} matched "
-            f"(key, period) pair(s), in per cent ({unit_text})"
+            f"(key, period) pair(s), in per cent ({unit_text}){_sources_clause(result)}"
         )
         if shares.count <= LIST_CAP:
             shares_block = "\n\n".join(
@@ -1468,7 +1520,10 @@ def render_share_of_digest(
             list(grouped), result.key_count, selection=_MAGNITUDE_SELECTION
         )
     else:
-        header = f"share_of: {shares.count} matched period(s), in per cent ({unit_text})"
+        header = (
+            f"share_of: {shares.count} matched period(s), in per cent ({unit_text})"
+            f"{_sources_clause(result)}"
+        )
         if result.first_share is not None and result.latest_share is not None:
             lead.append(
                 _first_latest_text(result.first_share, result.latest_share, count=shares.count)
@@ -1508,8 +1563,8 @@ def render_share_of_digest(
         shares_block,
         coverage_line,
     ]
-    if result.warnings:
-        sections.append(result_warnings_block(result.warnings))
+    if warnings := _shown_warnings(result):
+        sections.append(result_warnings_block(warnings))
     sections.extend(
         _artifact_sections(
             exclusions=[
@@ -1831,7 +1886,7 @@ def render_quotient_of_digest(
         if keyed
         else f"{count} matched period(s)"
     )
-    header = f"{heading}: {counted}, in {unit_text}"
+    header = f"{heading}: {counted}, in {unit_text}{_sources_clause(result)}"
     label_line = (
         f"stat_var {result.stat_var}: "
         f"{_side_text(result.numerator_stat_var, result.numerator_resolved_unit)} divided by "
@@ -1853,8 +1908,8 @@ def render_quotient_of_digest(
     sections = [header, label_line, *_two_sided_pooled_lines(result)]
     sections += _quotient_left_out_lines(result)
     sections += [quotients_block, coverage_line]
-    if result.warnings:
-        sections.append(result_warnings_block(result.warnings))
+    if warnings := _shown_warnings(result):
+        sections.append(result_warnings_block(warnings))
     sections.extend(
         _artifact_sections(
             exclusions=[

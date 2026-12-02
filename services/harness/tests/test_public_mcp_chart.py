@@ -27,7 +27,7 @@ from harness.chart_binding import chart_draws
 from harness.combined_mcp import CHILDREN, HANDLERS, build_combined_mcp
 from harness.public_mcp.catalogue import CHART, DESCRIBE_SCHEMA, Catalogue, read_catalogue
 from harness.public_mcp.chart import CAPS, ChartTool, _is_latest, chart_handler, run_chart
-from harness.public_mcp.describe import describe_ref
+from harness.public_mcp.describe import DescribeTool, describe_ref
 from harness.public_mcp.ops import OpResult, op_result, verb_handler
 from harness.public_mcp.steps import STEPS_META_KEY, run_steps
 from harness.public_parent import public_tool, shape_result
@@ -1439,6 +1439,25 @@ async def test_describe_of_an_unknown_op_names_every_op(catalogue: Catalogue) ->
 
     assert result.code == "op_unknown"
     assert (result.refusal or {})["fix"]["ops"] == list(catalogue.ops)
+
+
+async def test_chart_and_describe_name_each_argument_problem_by_its_field_alone(
+    catalogue: Catalogue,
+) -> None:
+    """A tool's own argument problems name the argument as the caller sent it, with no
+    step and no code beside the refusal's one `request_invalid`."""
+    chart = ChartTool.build(executor=_Recorder(), facts_of=_no_facts, catalogue=_source(catalogue))
+    describe = DescribeTool.build(catalogue=_source(catalogue), executor=_Recorder())
+
+    charted = await chart.run({"frame_ref": DEU, "recipe": "pie"})
+    described = await describe.run({"ref": 5})
+
+    for result, field in ((charted, "recipe"), (described, "ref")):
+        envelope = json.loads(result.content[-1].text.splitlines()[-1])
+        assert envelope["code"] == "request_invalid"
+        problems = envelope["fix"]["problems"]
+        assert field in [problem["field"] for problem in problems]
+        assert all(set(problem) == {"field", "say"} for problem in problems), problems
 
 
 _LONG = "x" * 5000

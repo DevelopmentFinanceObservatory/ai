@@ -34,7 +34,7 @@ run_steps {"steps": [{"id": ..., "op": ..., "args": {...}}, ...], "return": [...
 - At most {{max_steps}} steps. An `id` matches `{{step_id_pattern}}`.
 - A frame argument (`{{frame_arguments}}`) is an earlier step's id, or a `{spec_id, content_version}` pair a `get_data` or analysis result printed. A step reads only earlier steps. `get_data` is no op: fetch each frame with the `get_data` tool first.
 - `chart`'s `show` takes a list of values to draw, or a frame whose members to draw, such as a `top_n` step's id.
-- Every step is checked before any runs. `steps_invalid` lists every problem with its path, such as `steps[2].args.rank_by`, and the full schema of the first failing operations. Nothing runs.
+- Every step is checked before any runs. `steps_invalid` lists every problem with its `step`, `field` and `code`, such as step `top`, field `args.rank_by`, and the full schema of the first failing operations. Nothing runs.
 - Steps run as their references allow, {{concurrency}} at a time, within {{deadline_s}} seconds. Each ends `ok`, `refused`, `skipped` (a step it reads ended `refused`, `skipped` or `not_run`; the reason names which) or `not_run` (the time ran out). Steps that read no failed step still run. Nothing is retried: resend the steps that failed, pointing at the frames the others printed.
 - The reply has one line per step with its frame, then the full digest and `Next:` line of each `return` step (the last step when `return` is left out).
 
@@ -46,7 +46,7 @@ run_steps {"steps": [{"id": ..., "op": ..., "args": {...}}, ...], "return": [...
 
 {{types}}
 
-A step's `args` take the names its signature lists; a wrong name refuses `steps_invalid` with its path. The macros take a column name or a role word for `by`, `over` and the key of `part`:
+A step's `args` take the names its signature lists; a wrong name refuses `steps_invalid` with its field. The macros take a column name or a role word for `by`, `over` and the key of `part`:
 
 {{role_words}}
 

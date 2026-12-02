@@ -971,7 +971,7 @@ async def test_a_refused_macro_step_names_its_op_and_the_verb_in_the_plan(
     ]
     text = result.content[0].text
     message = public_message("growth", "growth_gap_year", name="change_over")
-    assert f"g change_over refused (growth_gap_year) at steps[1]: {message}" in text
+    assert f"g change_over refused (growth_gap_year): {message}" in text
     envelope = json.loads(text.rsplit("\n\n", 1)[-1])
     assert [(s["id"], s["fix"]) for s in envelope["steps"]] == [
         (

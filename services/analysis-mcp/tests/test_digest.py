@@ -1321,6 +1321,107 @@ def test_unkeyed_share_of_digest_leads_with_the_first_and_latest_share_in_per_ce
     assert "derived result" not in digest
 
 
+_CRS = "dcid:OECD_CRS"
+_DAC2A = "dcid:OECD_DAC2a"
+# The engine's warnings that a share's and a quotient's sides were read from different
+# sources (`share_of._differing_facet_warning`, `common.agreed_facets` in dfo-apis).
+_SOURCES_WARNING = {
+    "share_of": "facet 'provenance' differs: numerator {n!r}, denominator {d!r}; two "
+    "stat_vars, each keeps its own",
+    "quotient_of": "facet 'provenance' differs between the sides (numerator {n!r}, "
+    "denominator {d!r}); the quotient carries no value for this axis.",
+}
+_OTHER_WARNING = "facet 'measurementMethod' was left unbound on the denominator's own rows"
+# The most characters of a digest's first line a run_steps step line shows
+# (`harness.public_mcp.steps._LEAD_CHARS`).
+_STEP_LEAD_CHARS = 200
+
+
+def _two_sided_digest(
+    verb: str, numerator: str | None, denominator: str | None, *, keyed: bool
+) -> str:
+    """A `verb` digest of one or two periods whose sides were read from the sources
+    `numerator` and `denominator`, stating the engine's warning when they differ."""
+    picks = {
+        "numerator_facet_selections": [] if numerator is None else [_pick(numerator)],
+        "denominator_facet_selections": [] if denominator is None else [_pick(denominator)],
+    }
+    differ = None not in (numerator, denominator) and numerator != denominator
+    warnings = (
+        *([_SOURCES_WARNING[verb].format(n=numerator, d=denominator)] if differ else []),
+        _OTHER_WARNING,
+    )
+    keys = ((("donor", "dcid:USA"),), (("donor", "dcid:GBR"),)) if keyed else ((),)
+    if verb == "share_of":
+        shares = tuple(
+            PeriodShare(
+                time_period="2022",
+                numerator_value=6.5,
+                denominator_value=26.27,
+                percent=24.7,
+                key=key,
+            )
+            for key in keys
+        )
+        return _share_of_digest(share_of_result(shares, warnings=warnings, **picks))
+    quotients = tuple(
+        PeriodQuotient(
+            time_period="2022", numerator_value=10.0, denominator_value=4.0, quotient=2.5, key=key
+        )
+        for key in keys
+    )
+    return render_quotient_of_digest(
+        result=quotient_of_result(quotients, warnings=warnings, **picks), **_identity()
+    )
+
+
+def _pick(source: str) -> dict[str, str]:
+    return {"axis": "provenance", "ref": source}
+
+
+@pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
+@pytest.mark.parametrize("keyed", [False, True], ids=["unkeyed", "keyed"])
+@pytest.mark.parametrize(
+    ("numerator", "denominator", "clause"),
+    [
+        pytest.param(
+            _CRS,
+            _DAC2A,
+            "; numerator from dcid:OECD_CRS, denominator from dcid:OECD_DAC2a",
+            id="sources-differ",
+        ),
+        pytest.param(_CRS, _CRS, "", id="one-source"),
+        pytest.param(_CRS, None, "", id="denominator-states-none"),
+    ],
+)
+def test_a_two_sided_result_over_two_sources_names_both_once_on_its_first_line(
+    verb: str, keyed: bool, numerator: str, denominator: str | None, clause: str
+) -> None:
+    """A share or quotient whose numerator and denominator were read from different
+    sources, a CRS sector over a DAC2a total, says so on its first line, the line a
+    run_steps step line carries, and its warnings do not repeat it. One read from one
+    source, or a side that states none, adds nothing."""
+    digest = _two_sided_digest(verb, numerator, denominator, keyed=keyed)
+
+    first = digest.splitlines()[0]
+    assert first.startswith(f"{verb}: ")
+    assert first.endswith(clause) if clause else "numerator from" not in first
+    assert "facet 'provenance' differs" not in digest
+    assert _OTHER_WARNING in digest
+
+
+@pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
+def test_two_long_sources_both_fit_the_step_line_lead(verb: str) -> None:
+    """Sources of 60 characters each are cut so a keyed header names both within the
+    lead a run_steps step line shows of it."""
+    numerator, denominator = "dcid:" + "N" * 55, "dcid:" + "D" * 55
+
+    first = _two_sided_digest(verb, numerator, denominator, keyed=True).splitlines()[0]
+
+    assert len(first) <= _STEP_LEAD_CHARS, first
+    assert re.search(r"; numerator from dcid:N+\.\.\., denominator from dcid:D+\.\.\.$", first)
+
+
 def test_quotient_of_digest_carries_the_identity_block_and_the_composed_unit() -> None:
     digest = render_quotient_of_digest(
         result=quotient_of_result(

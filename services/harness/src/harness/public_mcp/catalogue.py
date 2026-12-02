@@ -460,7 +460,7 @@ RUN_STEPS_HEAD = (
     "Run a short plan of operations over frames in one call. "
     + STEP_SHAPE
     + " a frame_ref may name an earlier step's id. Every step is checked before any runs, "
-    "and all problems come back at once with their paths. A step that fails skips only the "
+    "and all problems come back at once with their fields. A step that fails skips only the "
     "steps that read it; the others run, and each returns its handle."
     + HANDLE_SENTENCE
     + " Ops, with named args:"

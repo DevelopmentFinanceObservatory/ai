@@ -28,12 +28,11 @@ tool that explains it:
 `dimension` and `query` apply to a frame and `revision` to a component; any of them
 beside another form of reference refuses `request_invalid`, naming it in `fix.argument`
 (`_stray_argument`). The call built for the child is checked against that child tool's
-listed schema
-(`Catalogue.child_schema`) before it is sent, and a problem refuses `request_invalid`,
-each path named by the public argument it came from (`_PUBLIC_ARGUMENT`). Every child
-call runs through an `harness.public_mcp.ops.OpExecutor`. A child's success comes back
-as it gave it, and its refusal as `describe`'s own
-(`harness.public_mcp.ops.public_refusal`).
+listed schema (`Catalogue.child_schema`) before it is sent, and a problem refuses
+`request_invalid`, each problem's field named by the public argument it came from
+(`_PUBLIC_ARGUMENT`). Every child call runs through an
+`harness.public_mcp.ops.OpExecutor`. A child's success comes back as it gave it, and its
+refusal as `describe`'s own (`harness.public_mcp.ops.public_refusal`).
 """
 
 from __future__ import annotations
@@ -67,7 +66,7 @@ from harness.public_mcp.ops import (
     public_refusal,
     refused_op,
 )
-from harness.public_mcp.steps import schema_problems
+from harness.public_mcp.steps import argument_problems
 
 OP_PREFIX = "op:"
 SKILL_PREFIX = "skill:"
@@ -107,7 +106,7 @@ async def describe_ref(
         return refused
     tool, call = _route(ref, arguments)
     schema = catalogue.child_schema(tool)
-    if schema is not None and (problems := schema_problems(schema, call, prefix="")):
+    if schema is not None and (problems := argument_problems(schema, call)):
         return _refused_call(problems)
     result = public_refusal(await executor.call(tool, call), name=DESCRIBE)
     return _with_shell_in_meta(result) if tool == "describe_component" else result
@@ -205,15 +204,15 @@ def _refused_ref(problem: str) -> OpResult:
 
 def _refused_call(problems: list[dict[str, str]]) -> OpResult:
     """`describe`'s refusal of a child call it built that the child's schema refuses,
-    each problem's path named by the public argument it came from."""
-    public = [{**problem, "path": _public_path(problem["path"])} for problem in problems]
-    lines = "; ".join(f"{p['path']}: {p['problem']}" for p in public)
+    each problem's field named by the public argument it came from."""
+    public = [{**problem, "field": _public_path(problem["field"])} for problem in problems]
+    lines = "; ".join(f"{p['field']}: {p['say']}" for p in public)
     return refused_op(
         DESCRIBE,
         code="request_invalid",
         retry_mode=RetryMode.CORRECT_AND_RETRY,
         message=f"The arguments to describe do not name a reference it explains: {lines}",
-        fix={"argument": _SEGMENT.split(public[0]["path"], maxsplit=1)[0], "problems": public},
+        fix={"argument": _SEGMENT.split(public[0]["field"], maxsplit=1)[0], "problems": public},
     )
 
 
@@ -300,8 +299,8 @@ class DescribeTool(Tool):
 
     @override
     async def run(self, arguments: dict[str, Any]) -> ToolResult:
-        if problems := schema_problems(DESCRIBE_SCHEMA, arguments, prefix=DESCRIBE):
-            lines = "; ".join(f"{p['path']}: {p['problem']}" for p in problems)
+        if problems := argument_problems(DESCRIBE_SCHEMA, arguments):
+            lines = "; ".join(f"{p['field']}: {p['say']}" for p in problems)
             result = refused_op(
                 DESCRIBE,
                 code="request_invalid",

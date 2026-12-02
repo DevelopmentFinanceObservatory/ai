@@ -14,8 +14,8 @@ step's id or the `{spec_id, content_version}` pair a result returned; a `chart` 
 as the step's `frame_ref`, which moves into `args` when `args` names none.
 
 `validate_plan` checks every step before any runs and reports every problem at once,
-each with its path: ids, ops, references and frames, and each step's `args` against its
-op's schema in the catalogue (`harness.public_mcp.catalogue.Catalogue.op_schema`). A plan
+each naming its step, field and code: ids, ops, references and frames, and each step's
+`args` against its op's schema in the catalogue (`harness.public_mcp.catalogue.Catalogue.op_schema`). A plan
 never fetches: `get_data` is no op, and a frame passed without its `content_version` is
 refused, since a bare `spec_` id would fetch inside the plan and a bare `ops_` id names
 no frame on its own. A list of more than `MAX_STEPS` steps is refused before any step is
@@ -59,6 +59,7 @@ import asyncio
 import json
 import logging
 import re
+from collections import Counter
 from collections.abc import Awaitable, Callable, Collection, Coroutine, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -253,35 +254,76 @@ def _goal(arguments: Mapping[str, Any]) -> str | None:
     return goal if isinstance(goal, str) else None
 
 
+# The codes of a plan's problems. `request_invalid` is an invalid argument.
+# `frame_ref_incomplete` is a frame the plan lacks, passed as less than the whole pair a
+# result returned or asked of a `get_data` step, and is fixed by fetching the frame first.
+# `op_unknown` is an op the server does not run.
+REQUEST_INVALID = "request_invalid"
+FRAME_REF_INCOMPLETE = "frame_ref_incomplete"
+OP_UNKNOWN = "op_unknown"
+
+# One problem of a plan. `step` is the step it is in, by its id, or as `steps[i]` when its
+# id is malformed, repeated or a plan key, and `None` for the plan's own keys. `field` is
+# the field within that step, or the plan's own key. `say` is what is wrong and `code` its
+# code. A problem in a step whose op is known also names it (`op`).
+type Problem = dict[str, Any]
+
+
+def _problem(at: str, say: str, *, step: str | None = None, code: str = REQUEST_INVALID) -> Problem:
+    """One problem, `{step, field, say, code}`, its field `at`."""
+    return {"step": step, "field": at, "say": say, "code": code}
+
+
+def _where(found: Mapping[str, Any]) -> str:
+    """Where a problem is, as one path of its step and its field."""
+    step = found.get("step")
+    return f"{step}.{found['field']}" if step else str(found["field"])
+
+
+@dataclass(frozen=True, slots=True)
+class _Fault:
+    """What is wrong with one frame argument, and its code."""
+
+    say: str
+    code: str = REQUEST_INVALID
+
+
 def validate_plan(
     arguments: Mapping[str, Any], *, catalogue: Catalogue, ops: Collection[str]
-) -> tuple[Plan, list[dict[str, Any]]]:
-    """`arguments` as a `Plan`, and every problem found in them, each a `{path,
-    problem}` with the `op` of the step it is in. `ops` are the ops this server runs."""
-    problems: list[dict[str, Any]] = [
-        {"path": key, "problem": f"run_steps takes {', '.join(sorted(_PLAN_KEYS))}"}
+) -> tuple[Plan, list[Problem]]:
+    """`arguments` as a `Plan`, and every problem found in them (`Problem`), each in a
+    step also naming the `op` of that step when it is one. `ops` are the ops this server
+    runs."""
+    problems: list[Problem] = [
+        _problem(key, f"run_steps takes {', '.join(sorted(_PLAN_KEYS))}")
         for key in arguments
         if key not in _PLAN_KEYS
     ]
     sent_steps = arguments.get("steps")
     if isinstance(sent_steps, list) and len(sent_steps) > MAX_STEPS:
         # Refused whole before any step is read, so the refusal stays one line long.
-        problems.append(
-            {"path": "steps", "problem": f"{len(sent_steps)} steps; at most {MAX_STEPS}"}
-        )
+        problems.append(_problem("steps", f"{len(sent_steps)} steps; at most {MAX_STEPS}"))
         return Plan(), problems
     steps: list[dict[str, Any]] = (
         [s for s in sent_steps if isinstance(s, dict)] if isinstance(sent_steps, list) else []
     )
     if not steps or len(steps) != len(sent_steps or ()):
-        problems.append({"path": "steps", "problem": "steps is a list of {id, op, args}"})
+        problems.append(_problem("steps", "steps is a list of {id, op, args}"))
         return Plan(), problems
     plan = Plan()
-    all_ids = {step_id for step in steps if isinstance(step_id := step.get("id"), str)}
+    ids = Counter(step_id for step in steps if isinstance(step_id := step.get("id"), str))
+    # A step whose id repeats, or reads as a plan key, is named by its place.
+    by_place = {step_id for step_id, count in ids.items() if count > 1} | set(_PLAN_KEYS)
     seen: set[str] = set()
     for index, sent in enumerate(steps):
         step, step_problems = _checked_step(
-            index, sent, catalogue=catalogue, ops=ops, earlier=seen, all_ids=all_ids
+            index,
+            sent,
+            catalogue=catalogue,
+            ops=ops,
+            earlier=seen,
+            all_ids=set(ids),
+            by_place=by_place,
         )
         problems.extend(step_problems)
         plan.steps.append(step)
@@ -302,41 +344,49 @@ def _checked_step(
     ops: Collection[str],
     earlier: set[str],
     all_ids: set[str],
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    where = f"steps[{index}]"
+    by_place: set[str],
+) -> tuple[dict[str, Any], list[Problem]]:
     sent = {key: value for key, value in sent.items() if key != GOAL}
     step_id, op, args = sent.get("id"), sent.get("op"), sent.get("args")
+    # A step's problems name it by its id, or by its place when the id cannot name it
+    # alone.
+    named = isinstance(step_id, str) and _STEP_ID.match(step_id) and step_id not in by_place
+    where = step_id if named else f"steps[{index}]"
     if isinstance(args, dict):
         args = {key: value for key, value in args.items() if key != GOAL}
     step: dict[str, Any] = {"id": step_id, "op": op, "args": args, "_frames": {}}
-    problems: list[dict[str, Any]] = [
-        {"path": f"{where}.{key}", "problem": "a step is {id, op, args}"}
+    problems: list[Problem] = [
+        _problem(key, "a step is {id, op, args}", step=where)
         for key in sent
         if key not in _STEP_KEYS
     ]
     if not isinstance(step_id, str) or not _STEP_ID.match(step_id):
-        problems.append(
-            {"path": f"{where}.id", "problem": "an id is a-z then up to 15 of a-z, 0-9, _"}
-        )
+        problems.append(_problem("id", "an id is a-z then up to 15 of a-z, 0-9, _", step=where))
     elif step_id in earlier:
-        problems.append({"path": f"{where}.id", "problem": f"duplicate id {step_id!r}"})
+        problems.append(_problem("id", f"duplicate id {step_id!r}", step=where))
     if op == "get_data":
         problems.append(
             {
-                "path": f"{where}.op",
+                **_problem(
+                    "op",
+                    "get_data does not run inside a plan: call the get_data tool, read its "
+                    "digest, then pass the frame it returns to the steps",
+                    step=where,
+                    code=FRAME_REF_INCOMPLETE,
+                ),
                 "op": op,
-                "problem": "get_data does not run inside a plan: call the get_data tool, read "
-                "its digest, then pass the frame it returns to the steps",
             }
         )
         return step, problems
     if not isinstance(op, str) or op not in ops:
-        problems.append({"path": f"{where}.op", "problem": f"{op!r} is not an op this server runs"})
+        problems.append(
+            _problem("op", f"{op!r} is not an op this server runs", step=where, code=OP_UNKNOWN)
+        )
         return step, problems
     if args is None and "frame_ref" in sent:
         args = {}
     if not isinstance(args, dict):
-        problems.append({"path": f"{where}.args", "op": op, "problem": "args is an object"})
+        problems.append({**_problem("args", "args is an object", step=where), "op": op})
         return step, problems
     if "frame_ref" in sent and "frame_ref" not in args:
         args = {"frame_ref": sent["frame_ref"], **args}
@@ -351,85 +401,93 @@ def _checked_step(
             continue
         # The schema reads a placeholder pair, so a frame argument's problem is told once.
         checked[key] = dict(_PLACEHOLDER)
-        resolved, problem = _frame_argument(args[key], earlier=earlier, later=later)
-        if problem is not None:
-            problems.append({"path": f"{where}.args.{key}", "op": op, "problem": problem})
+        resolved, fault = _frame_argument(args[key], earlier=earlier, later=later)
+        if fault is not None:
+            problems.append(
+                {**_problem(f"args.{key}", fault.say, step=where, code=fault.code), "op": op}
+            )
         elif resolved is not None:
             step["_frames"][key] = resolved
     problems.extend(
-        {**problem, "op": op}
-        for problem in schema_problems(catalogue.op_schema(op), checked, prefix=f"{where}.args")
+        {**found, "step": where, "op": op}
+        for found in schema_problems(catalogue.op_schema(op), checked, prefix="args")
     )
     return step, problems
 
 
 def _frame_argument(
     value: Any, *, earlier: set[str], later: set[str]
-) -> tuple[FrameArgument | None, str | None]:
-    """A frame argument as a pair or a `StepRef`, or the problem with it."""
+) -> tuple[FrameArgument | None, _Fault | None]:
+    """A frame argument as a pair or a `StepRef`, or what is wrong with it."""
     if isinstance(value, str):
         return _named_frame(value, earlier=earlier, later=later)
     if not isinstance(value, dict):
-        return None, "is neither an earlier step's id nor a frame a result returned"
+        return None, _Fault("is neither an earlier step's id nor a frame a result returned")
     spec_id, content_version = value.get("spec_id"), value.get("content_version")
     if isinstance(spec_id, str) and spec_id in earlier | later:
-        return None, (
+        return None, _Fault(
             f"a step id is passed as a plain string: frame_ref={spec_id!r}, not {{spec_id: ...}}"
         )
     if isinstance(spec_id, str) and content_version is None:
         # Only a spec_ frame comes from get_data; a derived one only from the result
         # that returned it.
         return None, (
-            "a frame without its content_version would fetch inside the plan; call get_data "
-            "and pass the frame it returns"
+            _Fault(
+                "a frame without its content_version would fetch inside the plan; call "
+                "get_data and pass the frame it returns",
+                FRAME_REF_INCOMPLETE,
+            )
             if spec_id.startswith("spec_")
             else _named_frame(spec_id, earlier=set(), later=set())[1]
         )
     if (pair := frame_pair(value)) is not None:
         return pair, None
-    return None, "is not a {spec_id, content_version} frame a result returned"
+    return None, _Fault("is not a {spec_id, content_version} frame a result returned")
 
 
 def _named_frame(
     value: str, *, earlier: set[str], later: set[str]
-) -> tuple[StepRef | None, str | None]:
-    """A frame argument given as a string: an earlier step's id, or the problem."""
+) -> tuple[StepRef | None, _Fault | None]:
+    """A frame argument given as a string: an earlier step's id, or what is wrong with
+    it."""
     if value in earlier:
         return StepRef(value), None
     if value in later:
-        return None, f"names step {value!r}, which comes later; a step reads only earlier steps"
-    if value.startswith("spec_"):
-        problem = (
-            f"{value} alone would fetch inside the plan; call get_data(spec_id={value!r}), "
-            "read its digest, then pass the {spec_id, content_version} frame it returns"
+        return None, _Fault(
+            f"names step {value!r}, which comes later; a step reads only earlier steps"
         )
-    elif value.startswith("ops_"):
-        problem = f"{value} alone names no frame; pass its whole {{spec_id, content_version}}"
-    else:
-        problem = "is neither an earlier step's id nor a frame a result returned"
-    return None, problem
+    if value.startswith("spec_"):
+        return None, _Fault(
+            f"{value} alone would fetch inside the plan; call get_data(spec_id={value!r}), "
+            "read its digest, then pass the {spec_id, content_version} frame it returns",
+            FRAME_REF_INCOMPLETE,
+        )
+    if value.startswith("ops_"):
+        return None, _Fault(
+            f"{value} alone names no frame; pass its whole {{spec_id, content_version}}",
+            FRAME_REF_INCOMPLETE,
+        )
+    return None, _Fault("is neither an earlier step's id nor a frame a result returned")
 
 
-def _returns(
-    value: Any, steps: Sequence[Mapping[str, Any]]
-) -> tuple[list[str], list[dict[str, Any]]]:
+def _returns(value: Any, steps: Sequence[Mapping[str, Any]]) -> tuple[list[str], list[Problem]]:
     ids = [step.get("id") for step in steps]
     if value is None:
         last = ids[-1]
         return ([last] if isinstance(last, str) else []), []
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-        return [], [{"path": "return", "problem": "return is a list of step ids"}]
+        return [], [_problem("return", "return is a list of step ids")]
     unknown = [v for v in value if v not in ids]
     if unknown:
-        return [], [{"path": "return", "problem": f"names no step: {', '.join(unknown)}"}]
+        return [], [_problem("return", f"names no step: {', '.join(unknown)}")]
     return [v for v in value if isinstance(v, str)], []
 
 
-def schema_problems(schema: Mapping[str, Any], args: Any, *, prefix: str) -> list[dict[str, str]]:
-    """Every Draft 2020-12 error of `args` against `schema`, each as `{path, problem}`
-    under `prefix`. A missing required argument's path names it. A value matching none
-    of a discriminated union's forms is reported against the form its discriminator
-    names, or as an unknown discriminator value."""
+def schema_problems(schema: Mapping[str, Any], args: Any, *, prefix: str) -> list[Problem]:
+    """Every Draft 2020-12 error of `args` against `schema`, each a `request_invalid`
+    `Problem` in no step, its field under `prefix`. A missing required argument's field
+    names it. A value matching none of a discriminated union's forms is reported against
+    the form its discriminator names, or as an unknown discriminator value."""
     problems = []
     errors = Draft202012Validator(schema).iter_errors(args)
     for error in sorted(errors, key=lambda e: [str(part) for part in e.path]):
@@ -443,8 +501,17 @@ def schema_problems(schema: Mapping[str, Any], args: Any, *, prefix: str) -> lis
             missing = [k for k in error.validator_value if k not in error.instance]
             if missing:
                 path += f".{missing[0]}"
-        problems.append({"path": path, "problem": message[:_PROBLEM_CHARS]})
+        problems.append(_problem(path.removeprefix("."), message[:_PROBLEM_CHARS]))
     return problems
+
+
+def argument_problems(schema: Mapping[str, Any], args: Any) -> list[dict[str, str]]:
+    """`schema_problems` of a tool's own arguments, each as `{field, say}`. A tool's
+    refusal is one `request_invalid` and names no step, so neither is repeated."""
+    return [
+        {"field": found["field"], "say": found["say"]}
+        for found in schema_problems(schema, args, prefix="")
+    ]
 
 
 def _form_problem(error: SchemaError, path: str) -> tuple[str, str]:
@@ -468,9 +535,9 @@ def _form_problem(error: SchemaError, path: str) -> tuple[str, str]:
     return path, message
 
 
-def steps_invalid(problems: list[dict[str, Any]], catalogue: Catalogue) -> ToolResult:
-    """The `steps_invalid` refusal of a plan: every problem with its path and its op's
-    signature, and the schemas of the first `_SCHEMAS_SHOWN` failing ops."""
+def steps_invalid(problems: list[Problem], catalogue: Catalogue) -> ToolResult:
+    """The `steps_invalid` refusal of a plan: every problem with its op's signature, and
+    the schemas of the first `_SCHEMAS_SHOWN` failing ops."""
     failing: list[str] = []
     for problem in problems:
         op = problem.get("op")
@@ -478,7 +545,7 @@ def steps_invalid(problems: list[dict[str, Any]], catalogue: Catalogue) -> ToolR
             problem["signature"] = catalogue.signature(op)
             if op not in failing:
                 failing.append(op)
-    lines = "\n".join(f"{p['path']}: {p['problem']}" for p in problems)
+    lines = "\n".join(f"{_where(p)}: {p['say']}" for p in problems)
     fix = {
         "problems": problems,
         "schemas": {op: trim(catalogue.op_schema(op)) for op in failing[:_SCHEMAS_SHOWN]},
@@ -663,8 +730,8 @@ def render_plan(
     lines = [
         head,
         *(
-            _step_line(index, result, refusals[result.id], returned=result.id in plan.returns)
-            for index, result in enumerate(results)
+            _step_line(result, refusals[result.id], returned=result.id in plan.returns)
+            for result in results
         ),
     ]
     blocks = ["\n".join(lines)]
@@ -789,9 +856,7 @@ def _public_refusal(result: StepResult, catalogue: Catalogue) -> dict[str, Any] 
     return stamped(converted.refusal or {}, kind="op", name=result.op, accepted=accepted)
 
 
-def _step_line(
-    index: int, result: StepResult, refusal: Mapping[str, Any] | None, *, returned: bool
-) -> str:
+def _step_line(result: StepResult, refusal: Mapping[str, Any] | None, *, returned: bool) -> str:
     """One step's line: how it ended, and for a step that ran its lead (`_lead`), with
     the caveats its digest lists and those its warnings state in words when the answer
     does not carry that digest."""
@@ -809,7 +874,7 @@ def _step_line(
         return line
     if result.state == "refused" and outcome is not None:
         message = str((refusal or {}).get("message") or "")[:_PROBLEM_CHARS]
-        return f"- {result.id} {result.op} refused ({outcome.code}) at steps[{index}]: {message}"
+        return f"- {result.id} {result.op} refused ({outcome.code}): {message}"
     return f"- {result.id} {result.op} {result.state}: {result.reason}"
 
 

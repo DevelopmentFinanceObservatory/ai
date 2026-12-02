@@ -574,7 +574,7 @@ async def test_the_plan_check_refuses_a_step_a_corrupt_call_would_render(
 
     _, problems = validate_plan(_plan_of(step), catalogue=catalogue, ops=OPS)
 
-    assert [problem["path"] for problem in problems] == ["steps[0].args"]
+    assert [(problem["step"], problem["field"]) for problem in problems] == [("s1", "args")]
 
 
 # ----------------------------------------------------------------------------
@@ -793,7 +793,7 @@ async def test_goal_is_taken_once_on_run_steps(
     steps = [{"id": "s1", "op": "filter", "args": {"frame_ref": PAIR}}]
     _, problems = validate_plan({"steps": steps, **plan}, catalogue=catalogue, ops=OPS)
 
-    assert [problem["path"] for problem in problems] == paths
+    assert [problem["field"] for problem in problems] == paths
 
 
 _STEP = {"id": "s1", "op": "filter", "args": {"frame_ref": PAIR}}

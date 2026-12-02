@@ -292,6 +292,14 @@ class SummaryInterval(Interval):
 SummaryTime = Annotated[SummaryObservation | SummaryInterval, Field(discriminator="kind")]
 
 
+class FacetPick(_Facts):
+    """One facet axis a side resolved to one declared value (`ref`), such as the
+    `provenance` it was read from."""
+
+    axis: str
+    ref: str
+
+
 class PooledParties(_Facts):
     role: str
     count: int
@@ -585,6 +593,8 @@ class _TwoSidedFacts(_BoundedFacts):
     denominator_stat_var: str
     numerator_resolved_unit: Unit = None
     denominator_resolved_unit: Unit = None
+    numerator_facet_selections: Bounded[FacetPick] = Field(default_factory=_none)
+    denominator_facet_selections: Bounded[FacetPick] = Field(default_factory=_none)
     warnings: tuple[str, ...] = ()
     numerator_periods: Bounded[str]
     denominator_periods: Bounded[str]
