@@ -39,10 +39,12 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from analysis_mcp.result import IMPLEMENTATION_VERSIONS
 from common.move_facts import MoveFacts
@@ -67,6 +69,31 @@ from harness.public_mcp.refusals import (
 from harness.public_parent import public_arguments, register_bare_specs
 
 logger = logging.getLogger(__name__)
+
+# The child tool that writes a component: a create, or a patch of the one it names.
+_WRITE_TOOL = "write_component"
+# What a write an op sends does: makes a new component, or patches the one it names.
+type WriteKind = Literal["create", "patch"]
+type WriteSink = Callable[[WriteKind, str | None], None]
+_WRITE_SINK: ContextVar[WriteSink | None] = ContextVar("write_sink", default=None)
+
+
+def note_write(kind: WriteKind, *, component_id: str | None = None) -> None:
+    """Tell the step running this op that it is sending a write of `kind`, a patch
+    naming `component_id`, as the write goes to the child (`ChildExecutor.call`), so a
+    step cut or refused after it knows its write may have landed (`recording_writes`)."""
+    if (sink := _WRITE_SINK.get()) is not None:
+        sink(kind, component_id)
+
+
+@contextmanager
+def recording_writes(sink: WriteSink) -> Iterator[None]:
+    """Pass each write an op notes (`note_write`) within the block to `sink`."""
+    token = _WRITE_SINK.set(sink)
+    try:
+        yield
+    finally:
+        _WRITE_SINK.reset(token)
 
 
 @dataclass(frozen=True)
@@ -101,6 +128,8 @@ class OpResult:
         warnings: The caveats a success states: an analysis verb's structured
             `warnings` (`op_result`), and a chart's caveats on the card it wrote
             (`harness.public_mcp.chart`).
+        component: The `{component_id, write_token}` handle of the component a chart
+            wrote or left as it was, `None` for any other op.
     """
 
     op: str
@@ -113,6 +142,7 @@ class OpResult:
     structured_content: Mapping[str, Any] | None = None
     expansion: tuple[str, ...] = ()
     warnings: tuple[OpWarning, ...] = ()
+    component: Mapping[str, str] | None = None
 
     @property
     def ok(self) -> bool:
@@ -265,9 +295,19 @@ class ChildExecutor:
         """Call `tool` on `server` with `arguments` as this executor's profile sends
         them, raising what the call raises."""
         if self._profile == Profile.VOUCHED:
-            return await server.call_tool(tool, dict(arguments))
-        sent = public_arguments(tool, arguments)
-        refused = await register_bare_specs(tool, sent)
+            sent = dict(arguments)
+            refused = None
+        else:
+            sent = public_arguments(tool, arguments)
+            refused = await register_bare_specs(tool, sent)
+        if refused is None and tool == _WRITE_TOOL:
+            # Noted as the write goes to the child, after every check of the
+            # executor's own, so a step cut before this point sent nothing.
+            component_id = sent.get("component_id")
+            note_write(
+                "create" if component_id is None else "patch",
+                component_id=None if component_id is None else str(component_id),
+            )
         return refused or await server.call_tool(tool, sent)
 
     async def _server_of(self, tool: str) -> FastMCP | None:

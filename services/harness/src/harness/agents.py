@@ -35,7 +35,7 @@ def build_tool_surface(*, settings: Settings) -> McpSurface:
     Deadlines come from `harness.mcp_deadlines.McpTimeoutPolicy` -- the same
     policy `harness.mcp_client`'s `McpResolver` and `McpExecutor` build their
     own clients from, so the two paths can't drift apart. A surface built any
-    other way -- `evals/agents/harness_translator_v1/discovery_stub.py`,
+    other way -- `tests/translator/discovery_stub.py`,
     `tests/test_executor_integration.py` -- gets the 60 s default for every
     tool, `get_data` included, which only matters against a transport slower
     than an in-memory one.

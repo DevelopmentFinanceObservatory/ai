@@ -16,7 +16,6 @@ from typing import Annotated, Any, Literal
 
 from common.materialisation import FrameRef
 from compiler.evidence import EvidenceIssue, EvidenceIssueCode, errors
-from planner.plan import SessionState
 from planner.records import Identifier, Period, SpecId, StrictModel
 from planner.workflow import ToolId
 from pydantic import Field, JsonValue, TypeAdapter
@@ -29,10 +28,6 @@ from executor.classify import (
     classify_refusal,
     is_harness_fault,
 )
-
-# The session-state slot holding the latest `RunOutcome`. Separate from the
-# plan's own slot, so the plan stays a control record.
-RUN_STATE_KEY = "executor:run"
 
 logger = logging.getLogger(__name__)
 
@@ -406,21 +401,6 @@ def with_step_warnings[Outcome: Accepted | MethodChoiceNeeded | Refused | Redisc
             )
         }
     )
-
-
-def load_outcome(
-    state: SessionState,
-) -> Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded | None:
-    """Return the latest run outcome held in session `state`, or `None` when none is."""
-    raw = state.get(RUN_STATE_KEY)
-    return _OUTCOME_ADAPTER.validate_json(raw) if raw else None
-
-
-def save_outcome(
-    state: SessionState, outcome: Accepted | MethodChoiceNeeded | Refused | RediscoveryNeeded
-) -> None:
-    """Record `outcome` as the latest run in session `state`."""
-    state[RUN_STATE_KEY] = outcome.model_dump_json()
 
 
 # What the orchestrator is told of a stop no tool refused and no evidence check

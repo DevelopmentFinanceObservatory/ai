@@ -755,15 +755,6 @@ async def test_unset_mcp_api_token_mints_one_the_harness_can_call_itself_with(
         pass
 
 
-def test_run_sse_is_retired_in_favour_of_the_studio_routes(pg_database_url: str) -> None:
-    client = TestClient(create_app(settings=Settings(database_url=pg_database_url)))
-
-    response = client.post("/run_sse")
-
-    assert response.status_code == 410
-    assert "/api/studio/turn" in response.json()["detail"]
-
-
 def test_studio_routes_are_mounted(pg_database_url: str) -> None:
     """The studio surface is part of the served app: an unauthenticated turn
     against `create_app` hits the auth check and gets a 401."""

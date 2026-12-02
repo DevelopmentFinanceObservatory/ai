@@ -15,7 +15,7 @@
         "body": {
           "component_id": "cmp_000000000000000000000001",
           "revision": 1,
-          "catalog_version": "2026.11.3",
+          "catalog_version": "2026.11.4",
           "composition_id": null,
           "composition_revision": null,
           "stored_intent": {
@@ -77,7 +77,7 @@
           },
           "resolved_payload": {
             "schema_version": 1,
-            "catalog_version": "2026.11.3",
+            "catalog_version": "2026.11.4",
             "component_id": "cmp_000000000000000000000001",
             "revision": 1,
             "provenance": {
@@ -272,12 +272,16 @@
                 "cite.title"
               ],
               "built_from": {
-                "facts_schema": 3,
+                "facts_schema": 4,
                 "vocabulary": "voc_00000000000000000000000000000001"
               }
             }
           },
           "period_mode": "rolling",
+          "period_start": "2022",
+          "period_end": "2024",
+          "latest_periods": null,
+          "period_grain": "year",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
@@ -492,6 +496,10 @@
             "content_version": "ocv_00000000000000000000000000000001",
             "artifact_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
             "created": true
+          },
+          "recipe": {
+            "normal_form_hash": "rnf_00000000000000000000000000000001",
+            "replay_key": "rpk_00000000000000000000000000000001"
           }
         }
       }
@@ -689,7 +697,7 @@
         "body": {
           "component_id": "cmp_000000000000000000000001",
           "revision": 1,
-          "catalog_version": "2026.11.3",
+          "catalog_version": "2026.11.4",
           "composition_id": null,
           "composition_revision": null,
           "stored_intent": {
@@ -751,7 +759,7 @@
           },
           "resolved_payload": {
             "schema_version": 1,
-            "catalog_version": "2026.11.3",
+            "catalog_version": "2026.11.4",
             "component_id": "cmp_000000000000000000000001",
             "revision": 1,
             "provenance": {
@@ -954,7 +962,7 @@
                 "cite.title"
               ],
               "built_from": {
-                "facts_schema": 3,
+                "facts_schema": 4,
                 "vocabulary": "voc_00000000000000000000000000000001"
               },
               "rendering": "live",
@@ -965,6 +973,10 @@
             }
           },
           "period_mode": "rolling",
+          "period_start": "2022",
+          "period_end": "2025",
+          "latest_periods": null,
+          "period_grain": "year",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
@@ -1138,7 +1150,7 @@
         "body": {
           "component_id": "cmp_000000000000000000000002",
           "revision": 1,
-          "catalog_version": "2026.11.3",
+          "catalog_version": "2026.11.4",
           "composition_id": null,
           "composition_revision": null,
           "stored_intent": {
@@ -1225,7 +1237,7 @@
           },
           "resolved_payload": {
             "schema_version": 1,
-            "catalog_version": "2026.11.3",
+            "catalog_version": "2026.11.4",
             "component_id": "cmp_000000000000000000000002",
             "revision": 1,
             "provenance": {
@@ -1431,7 +1443,7 @@
                 "cite.inputs.0.label"
               ],
               "built_from": {
-                "facts_schema": 3,
+                "facts_schema": 4,
                 "vocabulary": "voc_00000000000000000000000000000001"
               },
               "rendering": "live",
@@ -1442,6 +1454,10 @@
             }
           },
           "period_mode": "rolling",
+          "period_start": "2024",
+          "period_end": "2025",
+          "latest_periods": 2,
+          "period_grain": "year",
           "retention": {
             "pinned": false,
             "held_until": "<timestamp>"
@@ -1495,7 +1511,7 @@
         "body": {
           "schema_version": 1,
           "spec_id": "spec_176b1b132147fff98b37810b759f6f90",
-          "enrichment_stamp": "b066aa5989a7d3b84fa72245f36d0693ccea89509ecf7c6754a92ebbd5c37e34",
+          "enrichment_stamp": "45a741161d4ac272501ae38b5b952c87a2307f2a2a02daeb0ee850c9c236e332",
           "versions": [
             {
               "content_version": "cv_00000000000000000000000000000003",
@@ -1507,28 +1523,28 @@
                 ],
                 "op": "sum"
               },
-              "enrichment_stamp": "b066aa5989a7d3b84fa72245f36d0693ccea89509ecf7c6754a92ebbd5c37e34"
+              "enrichment_stamp": "45a741161d4ac272501ae38b5b952c87a2307f2a2a02daeb0ee850c9c236e332"
             },
             {
               "content_version": "cv_00000000000000000000000000000004",
               "base_content_version": null,
               "rendering": "plain",
               "groupby": null,
-              "enrichment_stamp": "b066aa5989a7d3b84fa72245f36d0693ccea89509ecf7c6754a92ebbd5c37e34"
+              "enrichment_stamp": "45a741161d4ac272501ae38b5b952c87a2307f2a2a02daeb0ee850c9c236e332"
             },
             {
               "content_version": "cv_00000000000000000000000000000002",
               "base_content_version": null,
               "rendering": "plain",
               "groupby": null,
-              "enrichment_stamp": "b066aa5989a7d3b84fa72245f36d0693ccea89509ecf7c6754a92ebbd5c37e34"
+              "enrichment_stamp": "45a741161d4ac272501ae38b5b952c87a2307f2a2a02daeb0ee850c9c236e332"
             },
             {
               "content_version": "cv_00000000000000000000000000000001",
               "base_content_version": null,
               "rendering": "plain",
               "groupby": null,
-              "enrichment_stamp": "b066aa5989a7d3b84fa72245f36d0693ccea89509ecf7c6754a92ebbd5c37e34"
+              "enrichment_stamp": "45a741161d4ac272501ae38b5b952c87a2307f2a2a02daeb0ee850c9c236e332"
             }
           ],
           "next_cursor": null,

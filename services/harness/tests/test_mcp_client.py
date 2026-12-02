@@ -67,13 +67,20 @@ from harness.provenance import (
 )
 from harness.rolling_cards import AdmittedWrite, RollingCards
 from harness.settings import Settings
-from harness.studio_state import DatabaseUnavailable
+from harness.studio_state import ConversationState, DatabaseUnavailable, land_component
 from harness.tool_contracts import HarnessCode, ResolverError, graph_envelope
-from harness.wire import FactSummary, component_fault
+from harness.wire import (
+    STREAM_PERIOD_KEY,
+    FactSummary,
+    component_created,
+    component_fault,
+    component_revised,
+)
 from mcp import MCPError
 from mcp.types import INVALID_PARAMS, REQUEST_TIMEOUT, ErrorData
 from presentation_mcp import server as presentation_server
 from presentation_mcp.platform_contract import (
+    PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
     Ceiling,
     Refusal,
@@ -2574,6 +2581,87 @@ async def test_the_platform_defaults_reach_the_wire_fact_summary() -> None:
     # The strict wire model sees only the members `_wire_fact_summary` names, so a
     # member the platform adds later does not break the frame.
     FactSummary.model_validate(with_defaults["fact_summary"])
+
+
+_PERIOD = {
+    "period_mode": "rolling",
+    "period_start": "2020",
+    "period_end": "2024",
+    "latest_periods": 5,
+    "period_grain": "year",
+}
+_PERIOD_KEYS = tuple(_PERIOD)
+
+
+@pytest.mark.parametrize(
+    ("meta_period", "body_period", "frame_period"),
+    [
+        (_PERIOD, {}, _PERIOD),
+        (
+            {
+                "period_mode": "fixed",
+                "period_start": "2023-01",
+                "period_end": "2023-06",
+                "latest_periods": None,
+                "period_grain": "month",
+            },
+            {},
+            {
+                "period_mode": "fixed",
+                "period_start": "2023-01",
+                "period_end": "2023-06",
+                "period_grain": "month",
+            },
+        ),
+        (None, {}, {}),
+        (None, _PERIOD, {}),
+    ],
+    ids=["latest-five-years", "fixed-months", "absent", "in-the-model-vocabulary"],
+)
+async def test_the_period_members_reach_the_card_frames_alone(
+    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
+    meta_period: dict[str, object] | None,
+    body_period: dict[str, object],
+    frame_period: dict[str, object],
+) -> None:
+    """The period members a `write_component` result carries in `_meta` under
+    `PERIOD_META_KEY` ride the `component.created` and `component.revised`
+    frames' `fact_summary`, and neither the stored entry nor the planner's
+    canvas digest holds them. Members in the model vocabulary are not read."""
+    store, envelope, facts = _assembled_summary(drawn=1, resolved=1, series_cut=0)
+    meta: dict[str, Any] = {RESOLVED_PAYLOAD_META_KEY: envelope}
+    if meta_period is not None:
+        meta[PERIOD_META_KEY] = meta_period
+    scripted_presentation_client(
+        [
+            _tool_result(
+                {"component_id": "cmp_1", "revision": 1, "fact_summary": facts, **body_period},
+                meta=meta,
+            )
+        ]
+    )
+    executor = McpExecutor(settings=Settings(), provenance=store)
+
+    result = await executor(
+        tool="write_component", args={"component_id": "cmp_1", "intent": {"title": "t"}}
+    )
+    assert result["outcome"] == "ok"
+    component = result["component"]
+    created = component_created(component, step_id="s1").model_dump(mode="json", exclude_none=True)
+    revised = component_revised({**component, "revision": 2}, "cmp_1", {"title": "t"}).model_dump(
+        mode="json", exclude_none=True
+    )
+    state = ConversationState(conversation_id="conv_1")
+    land_component(state, component)
+
+    def period(summary: dict[str, object]) -> dict[str, object]:
+        return {key: summary[key] for key in _PERIOD_KEYS if key in summary}
+
+    assert period(created["fact_summary"]) == period(revised["fact_summary"]) == frame_period
+    held = json.dumps(
+        [state.components, state.canvas_summary_state(), state.conversation_digest_state()]
+    )
+    assert not any(f'"{key}"' in held for key in (*_PERIOD_KEYS, STREAM_PERIOD_KEY))
 
 
 @pytest.mark.parametrize(

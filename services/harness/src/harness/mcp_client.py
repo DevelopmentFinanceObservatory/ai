@@ -140,7 +140,9 @@ from fastmcp import Client
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT, ErrorData
 from presentation_mcp.platform_contract import (
+    PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
+    period_members,
 )
 
 from harness.conversation import (
@@ -184,8 +186,8 @@ from harness.tool_contracts import (
     harness_refusal,
     resolver_digest,
 )
+from harness.wire import STREAM_PERIOD_KEY, log_unreadable_card, stored_card_fault
 from harness.wire import RetryMode as WireRetryMode
-from harness.wire import log_unreadable_card, stored_card_fault
 
 logger = logging.getLogger(__name__)
 
@@ -540,14 +542,16 @@ def _replay_unavailable(frame: FrameRef, why: str) -> PublishFault:
 class _Written:
     """A `write_component` the platform stored, before its card is
     assembled: the result's model vocabulary, its resolved revision, the
-    create's write token and the arguments sent. `McpExecutor._write`
-    returns it through `_retried` to `__call__` alone, which assembles it
-    (`_drawn`)."""
+    create's write token, the arguments sent and the period members the
+    result carries in `_meta` under `PERIOD_META_KEY` (`period_members`).
+    `McpExecutor._write` returns it through `_retried` to `__call__` alone,
+    which assembles it (`_drawn`)."""
 
     body: dict[str, Any]
     envelope: dict[str, Any]
     write_token: Any
     args: dict[str, Any]
+    period: dict[str, Any] = dataclasses.field(default_factory=dict)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -931,7 +935,9 @@ class McpExecutor:
             card = await self._read_card_lineage(key, frame=frame)
             if card is not None:
                 self._provenance.restore(conversation=current_conversation_id.get(), card=card)
-        assembled = await self._assemble_component(reply=written.body, envelope=envelope)
+        assembled = await self._assemble_component(
+            reply=written.body, envelope=envelope, period=written.period
+        )
         component = assembled.component if assembled is not None else None
         if (withheld := _withheld_card(component, written.args)) is not None:
             return withheld
@@ -1251,10 +1257,21 @@ class McpExecutor:
                     ),
                 ),
             }
-        return _Written(body=body, envelope=envelope, write_token=write_token, args=args)
+        period = (result.meta or {}).get(PERIOD_META_KEY)
+        return _Written(
+            body=body,
+            envelope=envelope,
+            write_token=write_token,
+            args=args,
+            period=period_members(period) if isinstance(period, dict) else {},
+        )
 
     async def _assemble_component(
-        self, *, reply: dict[str, Any], envelope: dict[str, Any]
+        self,
+        *,
+        reply: dict[str, Any],
+        envelope: dict[str, Any],
+        period: Mapping[str, Any] | None = None,
     ) -> _Assembled | None:
         """Build the wire `component.created` body from a `write_component`
         result, with the frame, lineage and stored StatVar count it was built
@@ -1273,7 +1290,9 @@ class McpExecutor:
         that frame's manifest (`_derived_frame_warnings`), then those the
         step that produced the frame raised (`ProvenanceStore.warnings`),
         after the retrievals' own and each code once, so a failed manifest
-        read still states what the step raised.
+        read still states what the step raised. `period`, the period members
+        the result carries in `_meta` (`_Written.period`), rides under
+        `STREAM_PERIOD_KEY`, which only the stream frames read.
 
         A frame resting on several retrievals (a join, a compare) has a
         lineage of several manifests (`harness.provenance.ProvenanceStore`),
@@ -1357,6 +1376,8 @@ class McpExecutor:
                 frame_warnings=frame_warnings,
             ),
         }
+        if period:
+            component[STREAM_PERIOD_KEY] = dict(period)
         return _Assembled(
             component=component,
             frame=(frame_ref.get("spec_id"), frame_ref.get("content_version")),

@@ -100,12 +100,6 @@ logger = logging.getLogger(__name__)
 
 SERVICE_NAME = "harness"
 
-_RUN_SSE_GONE = (
-    "run_sse was a placeholder and is retired. The studio v1 interface "
-    "replaces it: POST /api/studio/turn (SSE stream), /api/studio/interrupt, "
-    "/api/studio/composition -- see docs/studio-contract-v1.md."
-)
-
 
 def _loopback_mcp_client(app: FastAPI, mounted_mcp_path: str, *, statuses: list[int]) -> Client:
     """An MCP client that talks to one mount on `app` over ASGI in-process.
@@ -823,10 +817,6 @@ def create_app(
     @app.get("/status/telemetry")
     async def telemetry_status() -> dict[str, str]:
         return {"telemetry": telemetry_backend()}
-
-    @app.post("/run_sse")
-    async def run_sse() -> JSONResponse:
-        return JSONResponse(status_code=410, content={"detail": _RUN_SSE_GONE})
 
     return app
 

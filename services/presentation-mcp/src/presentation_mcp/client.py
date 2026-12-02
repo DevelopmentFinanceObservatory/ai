@@ -71,6 +71,7 @@ from presentation_mcp.platform_contract import (
     Refusal,
     RetryMode,
     WriteReply,
+    period_members,
 )
 from presentation_mcp.settings import Settings
 
@@ -1058,6 +1059,7 @@ class PlatformAssembler:
             fact_summary=body["fact_summary"],
             resolved_payload=body.get("resolved_payload"),
             write_token=body.get("write_token"),
+            **period_members(body),
         )
 
     def _refusal(self, exc: PlatformError) -> Refusal:
