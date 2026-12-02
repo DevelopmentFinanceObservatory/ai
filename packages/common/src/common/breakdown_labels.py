@@ -1,4 +1,4 @@
-"""The labels of breakdown cells, for text a model or a reader sees.
+"""The labels of breakdown and entity cells, for text a model or a reader sees.
 
 A breakdown column `stat_var_<axis>` (`stat_var_crsPurpose`) holds the code each row sums
 within. dfo-apis writes that cell as the code's label (`civilian peace-building, conflict
@@ -7,12 +7,18 @@ dcid cell as its label with the dcid after it (`civilian peace-building, conflic
 and resolution (CRSPurposeCode15220)`), so a reader still holds the value a selection or a
 filter binds, and a label cell as it is.
 
+A caller may also name the frame's role columns whose cells hold place and party dcids
+(`entity_columns`, such as `financingRecipient` with `country/UKR`), which
+`entity_role_columns` picks out of a frame's columns. Text shows such a cell as the node's
+name with the dcid after it (`Ukraine (country/UKR)`).
+
 `label_cells` reads the dcid cells through dfo-apis' `POST /api/graph/nodes`, in batches of
-`NODE_BATCH_DCIDS`, and keeps a label only from a `code` node of the cell's own axis
-(`code.property`). Any other cell keeps its value: a label cell, which is no dcid or no code
-of the axis, and a dcid the graph does not hold or could not be read. The graph names a code
-with its system after it (`... (CRS Purpose)`). The label drops that suffix, so a dcid cell
-reads as the label cell dfo-apis writes from the code index.
+`NODE_BATCH_DCIDS`. It keeps a breakdown cell's label only from a `code` node of the cell's
+own axis (`code.property`), and an entity cell's only from a place, party or group node
+(`ENTITY_KINDS`). Any other cell keeps its value: a label cell, which is no dcid or no node
+of those kinds, and a dcid the graph does not hold or could not be read. The graph names a
+code with its system after it (`... (CRS Purpose)`). The label drops that suffix, so a dcid
+cell reads as the label cell dfo-apis writes from the code index.
 
 Each service passes its own `ReadNodes`, its client's post of one batch. A read that fails
 returns no entries, so text falls back to the cell values and the answer it labels stands. At most `MAX_LABELLED_CELLS` distinct dcids are read per call, which bounds one answer to
@@ -23,9 +29,12 @@ from __future__ import annotations
 
 import asyncio
 import itertools
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
+
+from dfo_analysis_engine.place_type import enrichment_role
+from dfo_frame_grammar.grammar import derive_columns
 
 from common.dcid import bare_dcid, has_dot_segment, is_dcid
 
@@ -36,6 +45,24 @@ NODE_BATCH_DCIDS = 50
 MAX_LABELLED_CELLS = 4 * NODE_BATCH_DCIDS
 
 NODES_PATH = "/api/graph/nodes"
+
+# The columns every frame holds in a fixed position, none of them a role.
+_FIXED_COLUMNS = frozenset(derive_columns((), reporting_organisation=True))
+
+# The node kinds of `POST /api/graph/nodes` whose label names an entity cell: the place
+# kinds, the party kinds and membership groups.
+ENTITY_KINDS = frozenset(
+    {
+        "country",
+        "continent",
+        "subregion",
+        "continental_union",
+        "place_other",
+        "organisation",
+        "aggregate",
+        "group",
+    }
+)
 
 # How long one nodes read may take. A label only names a cell, so a slow graph costs the
 # labels and leaves the answer's own deadline to the answer.
@@ -54,9 +81,24 @@ def breakdown_axis(column: str) -> str | None:
     return axis if axis and axis != column else None
 
 
+def entity_role_columns(columns: Iterable[str]) -> tuple[str, ...]:
+    """Those of a frame's `columns` that hold entity dcids: its role columns, less its
+    breakdown columns and the enrichment columns of its roles (`financingProvider_party_class`,
+    `observationAbout_type`), which hold class names such as `Country`."""
+    named = list(dict.fromkeys(columns))
+    return tuple(
+        column
+        for column in named
+        if column not in _FIXED_COLUMNS
+        and breakdown_axis(column) is None
+        and enrichment_role(column, roles=named) is None
+    )
+
+
 @dataclass(frozen=True)
 class CellLabels:
-    """The label of each breakdown cell read as a code of its axis, by `(column, value)`."""
+    """The label of each breakdown cell read as a code of its axis, and of each entity
+    cell read as a named entity, by `(column, value)`."""
 
     labels: Mapping[Cell, str] = field(default_factory=dict)
 
@@ -74,10 +116,12 @@ class CellLabels:
 NO_LABELS = CellLabels()
 
 
-def _labellable(cell: Cell) -> bool:
+def _labellable(cell: Cell, entity_columns: Collection[str]) -> bool:
     column, value = cell
     dcid = bare_dcid(value)
-    return breakdown_axis(column) is not None and is_dcid(dcid) and not has_dot_segment(dcid)
+    if not is_dcid(dcid) or has_dot_segment(dcid):
+        return False
+    return breakdown_axis(column) is not None or column in entity_columns
 
 
 def code_label(node: Mapping[str, Any], *, axis: str) -> str | None:
@@ -96,18 +140,29 @@ def code_label(node: Mapping[str, Any], *, axis: str) -> str | None:
     return label or None
 
 
+def entity_label(node: Mapping[str, Any]) -> str | None:
+    """The label of `node`, a `/api/graph/nodes` entry, when it is a place, party or
+    group (`ENTITY_KINDS`), or None for any other node."""
+    label = node.get("label")
+    if node.get("kind") not in ENTITY_KINDS or not isinstance(label, str):
+        return None
+    return label or None
+
+
 async def label_cells(
     cells: Iterable[Cell],
     *,
     read_nodes: ReadNodes,
+    entity_columns: Collection[str] = (),
     max_cells: int = MAX_LABELLED_CELLS,
 ) -> CellLabels:
-    """The labels of those of `cells` that are code dcids of their breakdown axis.
+    """The labels of those of `cells` that are code dcids of their breakdown axis, or
+    place, party or group dcids of one of `entity_columns`.
 
     Only the first `max_cells` distinct dcids, in the order `cells` names them, are read,
     in concurrent batches of `NODE_BATCH_DCIDS`. A cell past them keeps its value.
     """
-    wanted = [cell for cell in dict.fromkeys(cells) if _labellable(cell)]
+    wanted = [cell for cell in dict.fromkeys(cells) if _labellable(cell, entity_columns)]
     dcids = list(dict.fromkeys(bare_dcid(value) for _, value in wanted))[:max_cells]
     if not dcids:
         return NO_LABELS
@@ -122,9 +177,10 @@ async def label_cells(
     labels: dict[Cell, str] = {}
     for column, value in wanted:
         node = nodes.get(bare_dcid(value))
-        axis = breakdown_axis(column)
-        if node is None or axis is None:
+        if node is None:
             continue
-        if (label := code_label(node, axis=axis)) is not None:
+        axis = breakdown_axis(column)
+        label = entity_label(node) if axis is None else code_label(node, axis=axis)
+        if label is not None:
             labels[column, value] = label
     return CellLabels(labels)

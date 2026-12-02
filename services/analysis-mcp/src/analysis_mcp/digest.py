@@ -101,7 +101,7 @@ logger = logging.getLogger(__name__)
 
 # The most characters a verb digest renders before it falls back to its header
 # (`_render_summary_digest`), counted before the preface sentences and the `Next:` line
-# a caller adds. Rendered with every breakdown cell labelled at `MAX_LABEL_CHARS` (200),
+# a caller adds. Rendered with every cell labelled at `MAX_LABEL_CHARS` (200),
 # the largest digest of every spec-kit `analysis-summary` vector, every recorded bounded
 # summary and every recorded runner reply in analysis-mcp's and the harness's
 # `runner_replies.json`, in its normal, omitted and minimal forms, is 48,196 characters:
@@ -191,7 +191,7 @@ def result_warnings(digest: str) -> tuple[str, ...]:
 
 
 def _cell(column: str, value: str) -> str:
-    """The text of the cell `value` of `column`: a breakdown cell's label with its
+    """The text of the cell `value` of `column`: a cell's label with its
     value after it where one was read (`_cell_label`), else the value, capped
     (`truncate_value`). A label and its value share the `MAX_LABEL_CHARS` cap, the value
     first, so a long label is cut and the value a selection binds is shown whole."""
@@ -2108,7 +2108,7 @@ def render_summary_digest(
     answer raised for the whole answer follows the digest's first section
     (`_answer_warnings_section`), whichever result the verb gives.
     `heading`, when given, opens a `sum_of` or `quotient_of` digest in the verb's
-    place. Every key's breakdown cell reads as its label in `labels`, else as its
+    place. Every key's cell reads as its label in `labels`, else as its
     value. `decided` says `digest_cells` already settled that the verb digest fits
     with every named cell at its widest labelled text, so only the final length is
     checked against `DIGEST_MAX_CHARS`."""

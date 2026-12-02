@@ -26,7 +26,7 @@ from analysis_mcp.runner_client import (
 )
 from analysis_mcp.summary import LIST_CAP, VerbSummary
 from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
-from common.breakdown_labels import NODES_READ_TIMEOUT_S
+from common.breakdown_labels import NODES_PATH, NODES_READ_TIMEOUT_S
 from common.call_limit import CallDeadline, use_call_deadline
 from common.materialisation import (
     DEFAULT_MINT_OPTIONS,
@@ -97,15 +97,24 @@ async def _no_token() -> dict[str, str]:
 
 class _Runner:
     """A runner answering every request with `answer`, or with what `answer` gives
-    for the request's body, keeping each request."""
+    for the request's body, keeping each request. A graph nodes read is answered apart,
+    from `nodes` by dcid with `not_held` for the rest, or with `nodes` when it is a
+    response, and kept in `node_reads` alone."""
 
     def __init__(
-        self, answer: httpx2.Response | Callable[[dict[str, Any]], httpx2.Response]
+        self,
+        answer: httpx2.Response | Callable[[dict[str, Any]], httpx2.Response],
+        *,
+        nodes: Mapping[str, Mapping[str, Any]] | httpx2.Response,
     ) -> None:
         self.answer = answer
+        self.nodes = nodes
         self.requests: list[httpx2.Request] = []
+        self.node_reads: list[list[str]] = []
 
     def handle(self, request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == NODES_PATH:
+            return self._read_nodes(request)
         self.requests.append(request)
         if isinstance(self.answer, httpx2.Response):
             return self.answer
@@ -113,6 +122,16 @@ class _Runner:
         return self.answer(
             json.loads(request.content) if request.content else {"get": request.url.path}
         )
+
+    def _read_nodes(self, request: httpx2.Request) -> httpx2.Response:
+        dcids = json.loads(request.content)["dcids"]
+        self.node_reads.append(dcids)
+        assert request.extensions["timeout"]["read"] == NODES_READ_TIMEOUT_S
+        if isinstance(self.nodes, httpx2.Response):
+            return self.nodes
+        held = self.nodes
+        nodes = [held.get(dcid, {"ref": dcid, "status": "not_held"}) for dcid in dcids]
+        return httpx2.Response(200, json={"nodes": nodes})
 
     @property
     def body(self) -> dict[str, Any]:
@@ -125,8 +144,9 @@ def _install(
     answer: httpx2.Response | Callable[[dict[str, Any]], httpx2.Response],
     *,
     principal: str | None = None,
+    nodes: Mapping[str, Mapping[str, Any]] | httpx2.Response | None = None,
 ) -> _Runner:
-    runner = _Runner(answer)
+    runner = _Runner(answer, nodes={} if nodes is None else nodes)
     runner_holder.set(
         RunnerClient(
             base_url="http://runner.test",
@@ -1098,7 +1118,7 @@ def _compare_of_purposes() -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("answer", "call", "shown"),
+    ("answer", "call", "shown", "read"),
     [
         pytest.param(
             _aggregate_by_purpose,
@@ -1107,18 +1127,21 @@ def _compare_of_purposes() -> dict[str, Any]:
                 f"{_BREAKDOWN}={_PEACE} (CRSPurposeCode15220)",
                 f"{_BREAKDOWN}=agriculture",
             ],
+            [*_CELLS, "DonorA", "DonorB"],
             id="group key",
         ),
         pytest.param(
             _rank_excluding_purposes,
             lambda: verbs.rank(frame_ref=_FRAME, rank_by=["donor"]),
             [f"{_BREAKDOWN}={_PEACE} (CRSPurposeCode15220), {_BREAKDOWN}=agriculture"],
+            ["DonorB", "DonorA", *_CELLS],
             id="exclusion",
         ),
         pytest.param(
             _compare_of_purposes,
             lambda: verbs.compare(frame_ref=_FRAME, right_frame_ref=_DERIVED),
             [f", {_BREAKDOWN}={_PEACE} (CRSPurposeCode15220) minus {_BREAKDOWN}=agriculture"],
+            _CELLS,
             id="compare difference",
         ),
     ],
@@ -1129,26 +1152,16 @@ async def test_a_digest_names_a_breakdown_code_cell_by_its_label_and_value(
     answer: Callable[[], dict[str, Any]],
     call: Callable[[], Awaitable[Any]],
     shown: list[str],
+    read: list[str],
 ) -> None:
     """A dcid cell of a breakdown column reads as its label with the dcid after it,
     which a filter or a select still binds, and a label cell as it is. The digest is
     rendered once with no labels and once with them, and the nodes read is bounded by
     its own short timeout."""
-    stated = answer()
     renders = _count_renders(monkeypatch)
-
-    def reply(request: dict[str, Any]) -> httpx2.Response:
-        if "dcids" in request:
-            held = [
-                _PURPOSE_NODE
-                if dcid == _PURPOSE_NODE["ref"]
-                else {"ref": dcid, "status": "not_held"}
-                for dcid in request["dcids"]
-            ]
-            return httpx2.Response(200, json={"nodes": held})
-        return httpx2.Response(200, json=stated)
-
-    runner = _install(reply)
+    runner = _install(
+        httpx2.Response(200, json=answer()), nodes={_PURPOSE_NODE["ref"]: _PURPOSE_NODE}
+    )
 
     result = await call()
 
@@ -1156,10 +1169,71 @@ async def test_a_digest_names_a_breakdown_code_cell_by_its_label_and_value(
     text = result.content[0].text
     for line in shown:
         assert line in text
-    reads = [request for request in runner.requests if request.url.path == "/api/graph/nodes"]
-    assert [json.loads(request.content) for request in reads] == [{"dcids": _CELLS}]
-    assert reads[0].extensions["timeout"]["read"] == NODES_READ_TIMEOUT_S
+    assert runner.node_reads == [read]
     assert renders == [None, None]
+
+
+def _rank_of_recipients() -> dict[str, Any]:
+    """A recorded rank answer over `financingRecipient`, `country/UKR` first."""
+    body = _recorded_ready("rank")
+    summary = body["summary"]
+    ranks = [
+        {**rank, "entity_key": [["financingRecipient", place]]}
+        for rank, place in zip(
+            summary["bounded"]["entity_ranks"], ["country/UKR", "country/GBR"], strict=True
+        )
+    ]
+    result = {**summary["bounded"], "entity_ranks": ranks}
+    parameters = {**summary["parameters"], "rank_by": ["financingRecipient"]}
+    return {
+        **body,
+        "summary": {
+            **summary,
+            "parameters": parameters,
+            "role_keys": ["financingRecipient"],
+            "exclusions": [],
+            "bounded": result,
+        },
+    }
+
+
+_PLACES = {
+    "country/UKR": {"ref": "country/UKR", "kind": "country", "label": "Ukraine"},
+    "country/GBR": {"ref": "country/GBR", "kind": "country", "label": "United Kingdom"},
+}
+
+
+async def test_a_rank_digest_names_each_place_it_ranks(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """A place cell of a role column reads as the place's name with its dcid after
+    it, from one nodes read for the whole digest."""
+    runner = _install(httpx2.Response(200, json=_rank_of_recipients()), nodes=_PLACES)
+
+    result = await verbs.rank(frame_ref=_FRAME, rank_by=["financingRecipient"])
+
+    assert result.is_error is False, result.content
+    text = result.content[0].text
+    assert "#1 financingRecipient=Ukraine (country/UKR)" in text
+    assert "#2 financingRecipient=United Kingdom (country/GBR)" in text
+    assert runner.node_reads == [["country/UKR", "country/GBR"]]
+
+
+async def test_a_failed_place_name_read_leaves_the_rank_digest_naming_ids(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    runner = _install(
+        httpx2.Response(200, json=_rank_of_recipients()),
+        nodes=httpx2.Response(503, json={"code": "upstream_unavailable"}),
+    )
+
+    result = await verbs.rank(frame_ref=_FRAME, rank_by=["financingRecipient"])
+
+    assert result.is_error is False, result.content
+    text = result.content[0].text
+    assert "#1 financingRecipient=country/UKR:" in text
+    assert "#2 financingRecipient=country/GBR:" in text
+    assert runner.node_reads == [["country/UKR", "country/GBR"]]
 
 
 async def test_a_digest_with_no_cell_labelled_is_rendered_once(

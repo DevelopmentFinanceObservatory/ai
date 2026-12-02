@@ -11,6 +11,7 @@ from common.breakdown_labels import (
     NO_LABELS,
     NODE_BATCH_DCIDS,
     breakdown_axis,
+    entity_role_columns,
     label_cells,
 )
 
@@ -128,3 +129,46 @@ def test_breakdown_axis_names_the_axis_of_a_stat_var_column_only() -> None:
     assert breakdown_axis("stat_var") is None
     assert breakdown_axis("stat_var_") is None
     assert breakdown_axis("recipient") is None
+
+
+async def test_a_place_dcid_cell_of_an_entity_column_reads_as_the_place_name() -> None:
+    graph = _Graph(
+        {"ref": "country/UKR", "kind": "country", "label": "Ukraine"},
+        {"ref": "dac/Germany", "kind": "organisation", "label": "Germany"},
+        {"ref": "dc/Aid", "kind": "stat_var", "label": "Aid"},
+    )
+
+    labels = await label_cells(
+        [
+            ("financingRecipient", "country/UKR"),
+            ("financingRecipient", "country/XXX"),
+            ("financingProvider", "dac/Germany"),
+            ("financingRecipient", "dc/Aid"),
+            ("donor", "country/UKR"),
+        ],
+        read_nodes=graph.read,
+        entity_columns={"financingRecipient", "financingProvider"},
+    )
+
+    assert labels.text("financingRecipient", "country/UKR") == "Ukraine (country/UKR)"
+    assert labels.labels == {
+        ("financingRecipient", "country/UKR"): "Ukraine",
+        ("financingProvider", "dac/Germany"): "Germany",
+    }
+    # `donor` is no entity column here, so its cell keeps its value; one read serves all.
+    assert graph.batches == [["country/UKR", "country/XXX", "dac/Germany", "dc/Aid"]]
+
+
+def test_entity_role_columns_leave_out_breakdown_enrichment_and_fixed_columns() -> None:
+    columns = [
+        "financingProvider",
+        "financingProvider_party_class",
+        "financingProvider_party_kind",
+        "observationAbout",
+        "observationAbout_type",
+        "stat_var_crsPurpose",
+        "stat_var",
+        "time_period",
+    ]
+
+    assert entity_role_columns(columns) == ("financingProvider", "observationAbout")

@@ -6,9 +6,9 @@ The registered tools (`verbs`) compute in dfo-apis' analysis runner.
 `run_on_runner` sends a validated op-spec as a one-node tree
 (`runner_tree.verb_tree`) and turns the runner's summary into the reply, its
 `VerbResult` and its digest (`digest.render_summary_digest`), whose breakdown
-cells read as their labels (`common.breakdown_labels`), read from the graph
-nodes of the cells the digest names (`digest.digest_cells`). A digest with no
-cell labelled is rendered once.
+cells, and place and party cells of the frame's role columns, read as their labels
+(`common.breakdown_labels`), read from the graph nodes of the cells the digest names
+(`digest.digest_cells`). A digest with no cell labelled is rendered once.
 
 On a public call (`rebuild_lost_frames`), a call or a replay refused with a code the same
 request can get past (`common.refusal.REPOST_RECOVERS_CODES`, the upstream refreshing under
@@ -43,7 +43,12 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from common.breakdown_labels import NO_LABELS, NODES_READ_TIMEOUT_S, label_cells
+from common.breakdown_labels import (
+    NO_LABELS,
+    NODES_READ_TIMEOUT_S,
+    entity_role_columns,
+    label_cells,
+)
 from common.call_limit import current_call_deadline
 from common.materialisation import FrameRef
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
@@ -373,7 +378,11 @@ async def run_on_runner(
         if sentence is not None
     ]
     labels = await _by_deadline(
-        label_cells(cells, read_nodes=read_graph_nodes),
+        label_cells(
+            cells,
+            read_nodes=read_graph_nodes,
+            entity_columns=entity_role_columns(answer.role_keys or ()),
+        ),
         reserve_s=0.0,
         missed=NO_LABELS,
         what="reading the cell labels",
