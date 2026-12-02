@@ -150,6 +150,15 @@ _MIN_FETCH_BUDGET_S = 5.0
 # rendering of its result.
 _AFTER_WRITE_RESERVE_S = 3.0
 
+# Seconds the mint record write gets, taken out of the deadline before the frame write so
+# that a frame write that runs to its cutoff leaves them: the frame write ends
+# `_RECORD_WRITE_S + _AFTER_WRITE_RESERVE_S` before the deadline, and the record write has
+# its own `_RECORD_WRITE_S`, ending with `_AFTER_WRITE_RESERVE_S` left. Inside the call's
+# 10 s post-mint reserve (`deadline.EXTERNAL_CALL_BUDGET`, 42 s) the fetch ends at 10 s
+# left at the latest, so the parse and frame write have until 5 s left and the record
+# write the 2 s after that.
+_RECORD_WRITE_S = 2.0
+
 # The `rendering` apis links every version's canonical frame under
 # (`datasets_api.render.CANONICAL_FRAME_RENDERING`). The snapshot route lists it,
 # and a mint's own response does not.
@@ -232,7 +241,8 @@ class MaterialisationOutcome:
     on a `"store_write"` degrade. `frame_ref` is the reference the frame is held under
     (`frame_ref_for`), set on every outcome but a refusal. The outcome holds no
     reference to the frame itself, so the frame's rows are freed when the row claim they
-    were read under ends.
+    were read under ends. `record_unstored` is set when the call's mint record write
+    failed or ran out of its slice (`_RECORD_WRITE_S`).
     """
 
     status: Literal["registered", "degraded", "refused"]
@@ -243,6 +253,7 @@ class MaterialisationOutcome:
     stat_var_count: int | None = None
     family_summed: bool | None = None
     frame_ref: FrameRef | None = None
+    record_unstored: bool = False
 
 
 async def materialise_and_register(
@@ -274,13 +285,13 @@ async def materialise_and_register(
     `scope` is the mint request's `scope`, `None` for a mint that sent none. The mint
     record keeps `options` as sent, `groupby.by` in the order given, since apis renders
     the artifact the record's digest names under those options. Every
-    outcome that read or parsed the frame also writes its mint record
-    (`_write_mint_record`), whether this call registered the frame or found it held,
-    so a frame stored without a record gains one the next time it is minted. A refusal writes none, and neither does a degraded outcome that saw no
-    frame: the record states the frame's StatVar count, the store keeps the first
-    record written under a pair, and one written without the count would stand for
-    good. The one record written without a frame in view is a bare read's
-    (`common.materialisation.record_bare_read`), which holds no `groupby`.
+    outcome but a refusal writes its mint record at the end of the call
+    (`_write_mint_record`), whether this call registered the frame, found it held, or
+    degraded, so a frame stored without a record gains one the next time it is minted.
+    The record's `stat_var_count` is `None` when this call read no frame (a `"fetch"` or
+    `"store_unchecked"` degrade). A failed or late write is logged, sets
+    `record_unstored` and changes no other part of the outcome. A bare read's record (`common.materialisation.record_bare_read`) holds no
+    `groupby`.
 
     Called once per successful `get_data` mint, after the manifest itself has already
     validated. Checks the store first: a pair already held, read back under a row claim
@@ -317,9 +328,9 @@ async def materialise_and_register(
     fetch's wall-clock budget is `settings.artifact_fetch_budget_s`, cut to what
     `deadline` leaves once `_STORE_WRITE_RESERVE_S` is held back for the store write;
     under `_MIN_FETCH_BUDGET_S` the fetch is not started and the outcome is degraded.
-    The store write must end with `_AFTER_WRITE_RESERVE_S` left, and one that runs out
-    degrades with `degraded_reason="store_write"`. The mint record write must end by
-    the same instant.
+    The store write must end with `_RECORD_WRITE_S` plus `_AFTER_WRITE_RESERVE_S` left,
+    and one that runs out degrades with `degraded_reason="store_write"`. The mint record
+    write gets `_RECORD_WRITE_S` of its own and ends with `_AFTER_WRITE_RESERVE_S` left.
     """
     stamp = _named_stamp(manifest, options=options)
     ref = _ref_or_refusal(manifest, options=options, stamp=stamp)
@@ -351,42 +362,54 @@ async def materialise_and_register(
                 retry_after_s=DEADLINE_RETRY_AFTER_S,
             ),
         )
-    if outcome.stat_var_count is not None:
-        await _write_mint_record(
-            MintRecord(
-                frame=ref,
-                # The pair `_ref_or_refusal` has already checked against `FrameRef`'s shape.
-                dataset=FrameRef(
-                    spec_id=manifest.definition.spec_id, content_version=manifest.content_version
-                ),
-                options=dict(options),
-                scope=dict(scope or {}),
-                stat_var_count=outcome.stat_var_count,
-                enrichment_stamp=stamp,
-                artifact_digest=_named_digest(manifest, options=options, ref=ref),
+    stored = await _write_mint_record(
+        MintRecord(
+            frame=ref,
+            # The pair `_ref_or_refusal` has already checked against `FrameRef`'s shape.
+            dataset=FrameRef(
+                spec_id=manifest.definition.spec_id, content_version=manifest.content_version
             ),
-            deadline=deadline,
-        )
-    return replace(outcome, frame_ref=ref)
+            options=dict(options),
+            scope=dict(scope or {}),
+            stat_var_count=outcome.stat_var_count,
+            enrichment_stamp=stamp,
+            artifact_digest=_named_digest(manifest, options=options, ref=ref),
+        ),
+    )
+    return replace(outcome, frame_ref=ref, record_unstored=not stored)
 
 
-async def _write_mint_record(record: MintRecord, *, deadline: CallDeadline | None) -> None:
-    """Write `record` to the store while `_AFTER_WRITE_RESERVE_S` of `deadline` remains.
+async def _write_mint_record(record: MintRecord) -> bool:
+    """Write `record` to the store within `_RECORD_WRITE_S`, reporting whether the store
+    took it. The slice is the write's own: the frame write's cutoff leaves it
+    (`_RECORD_WRITE_S`), so a frame write that ran to its cutoff does not starve it.
 
     The store keeps the first record written under a pair, so this is safe on every
-    mint. A write that runs out of deadline is logged and left, since the frame is
-    registered either way, and the next mint of the pair writes the record again.
+    mint. A write that runs out of its slice or that the store fails is logged and left,
+    since the outcome stands either way, and the next mint of the pair writes the record
+    again.
     """
-    write_deadline = deadline.reserving(_AFTER_WRITE_RESERVE_S) if deadline is not None else None
     try:
-        async with asyncio.timeout(_seconds_left(write_deadline)):
+        async with asyncio.timeout(_RECORD_WRITE_S):
             await get_store().put_mint_record(record)
     except TimeoutError:
         logger.warning(
-            "materialise_and_register: the mint record write for %s/%s ran out of deadline",
+            "materialise_and_register: the mint record write for %s/%s ran out of its slice",
             record.frame.spec_id,
             record.frame.content_version,
         )
+        return False
+    except Exception:
+        # Broad on purpose: the store's failure modes belong to its backend, and the
+        # record only improves a later call.
+        logger.warning(
+            "materialise_and_register: the mint record of %s/%s was not stored",
+            record.frame.spec_id,
+            record.frame.content_version,
+            exc_info=True,
+        )
+        return False
+    return True
 
 
 async def _register(
@@ -480,7 +503,11 @@ async def _register(
         writer=writer,
         store=store,
         kinds_asked=kinds_asked,
-        write_deadline=deadline.reserving(_AFTER_WRITE_RESERVE_S) if deadline is not None else None,
+        write_deadline=(
+            deadline.reserving(_RECORD_WRITE_S + _AFTER_WRITE_RESERVE_S)
+            if deadline is not None
+            else None
+        ),
     )
 
 
