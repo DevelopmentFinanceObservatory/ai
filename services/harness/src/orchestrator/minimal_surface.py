@@ -44,6 +44,10 @@ MINIMAL_TOOL_DESCRIPTIONS: dict[str, str] = {
     ),
     GET_SKILL_NAME: GET_SKILL_DESCRIPTION,
     "explain_dfo": "Describe what DFO is and what this assistant can do, with DFO's catalogue counts.",
+    "sources": (
+        "List every dataset DFO holds, by publisher, or document one; "
+        "the only proof DFO lacks a dataset, unless the catalogue says it is cut."
+    ),
     "recall": (
         "Read back in full an earlier turn's plan records or search readings, "
         "or the conversation's canvas cards."
@@ -118,6 +122,9 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "asks.by": "Parties listed one by one, e.g. ['creditor']; [] for a total; not also in over.",
         "asks.over": "Parties totalled across, e.g. ['donor']; a share's whole totals its open side.",
         "asks.across_years": "True for one figure across years the user named; false per year.",
+    },
+    "sources": {
+        "ref": "A catalogue ref; unset for the catalogue.",
     },
     GET_SKILL_NAME: GET_SKILL_PARAM_DESCRIPTIONS,
 }

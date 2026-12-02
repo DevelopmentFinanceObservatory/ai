@@ -35,13 +35,20 @@ from pydantic import (
 )
 
 from data_mcp.client_holder import get_client
+from data_mcp.deadline import within_current_call
 from data_mcp.definition_store import IdentityMismatch, StoredDefinition
 from data_mcp.definition_writes import put_definitions, stored_definition
 from data_mcp.digest import render_answer, render_digest
 from data_mcp.errors import UpstreamError
 from data_mcp.scope import MAX_USER_MESSAGE_CHARS, ScopeEntry
-from data_mcp.search_result import SEARCH_CONTEXT_META_KEY, SEARCH_ENVELOPE_META_KEY
+from data_mcp.search_result import (
+    SEARCH_CONTEXT_META_KEY,
+    SEARCH_DOCUMENTS_META_KEY,
+    SEARCH_ENVELOPE_META_KEY,
+    SEARCH_REFUSED_META_KEY,
+)
 from data_mcp.settings import Settings
+from data_mcp.sources_tool import named_source_documents, never_readable_sources
 from data_mcp.tool_errors import ToolRefusal, from_upstream_error, to_tool_result
 
 logger = logging.getLogger(__name__)
@@ -74,6 +81,11 @@ _LINE_BREAKING_CATEGORIES = frozenset({"Cc", "Zl", "Zp"})
 # timeout (`compiler.capabilities`), so a slow search ends here with apis' own
 # refusal or a typed transport refusal before the harness gives up on it.
 SEARCH_CALL_BUDGET_S = 55.0
+
+# The least time `search` must have left after the resolve to read the
+# documentation of the sources a catalogue answer names; with less, it reads none
+# and the digest names each source unread.
+MIN_DOCUMENTATION_TIME_S = 5.0
 
 # The time phrases the parsed door binds. A phrase outside these draws a
 # `time_text_not_parsed` warning, so the `time` description lists them.
@@ -536,17 +548,25 @@ def _call_deadline(budget_s: float) -> CallDeadline:
     return CallDeadline.after(budget_s)
 
 
+def _search_deadline() -> CallDeadline:
+    """`search`'s own deadline (`SEARCH_CALL_BUDGET_S`), or the deadline of the call
+    running now when that one ends first (`within_current_call`)."""
+    return within_current_call(_call_deadline(SEARCH_CALL_BUDGET_S))
+
+
 async def resolve_and_register(
     wire: Mapping[str, Any],
     *,
     tool: str = "search",
     budget_s: float = SEARCH_CALL_BUDGET_S,
     read_timeout_s: float | None = None,
+    deadline: CallDeadline | None = None,
 ) -> dict[str, Any] | ToolResult:
     """POST `wire` to the Search API's resolve route and register every definition its envelope carries.
 
     `tool` is the calling tool, which an upstream refusal names.
-    `budget_s` bounds the call, retries included (`_call_deadline`).
+    `budget_s` bounds the call, retries included (`_call_deadline`), unless
+    `deadline` is given, a caller's own deadline for work beyond this call.
     `read_timeout_s` overrides the client's read timeout
     for each attempt (`Settings.upstream_read_timeout_s` when `None`).
 
@@ -562,7 +582,7 @@ async def resolve_and_register(
             route="/api/search/resolve",
             json=wire,
             timeout=read_timeout_s,
-            deadline=_call_deadline(budget_s),
+            deadline=deadline or _call_deadline(budget_s),
         )
     except UpstreamError as exc:
         return to_tool_result(from_upstream_error(exc, tool=tool))
@@ -716,8 +736,10 @@ async def search(
         read it.
 
         Search can also read the question as not naming data at all, and then
-        returns no parts: a `catalogue` answer means it asked what DFO holds
-        (the `sources` tool answers that), a `declined` answer means it is out
+        returns no parts: a `catalogue` answer means it asked what DFO holds,
+        and carries a short summary of each dataset it named and the datasets
+        of each publisher it named (the answer's closing pointer names the tool for
+        a dataset's full documentation and for the full catalogue), a `declined` answer means it is out
         of scope or asks for a judgement rather than for data. Each names the
         country the question named, when it named one.
     """
@@ -745,17 +767,25 @@ async def search(
             )
         )
     wire = to_wire_request(parts, raw_query, context=context)
-    envelope = await resolve_and_register(wire)
+    # One deadline bounds the resolve and the documentation reads after it, so
+    # the call ends inside the harness's `search` timeout and the combined
+    # server's own call deadline.
+    deadline = _search_deadline()
+    envelope = await resolve_and_register(wire, deadline=deadline)
     if isinstance(envelope, ToolResult):
         return envelope
+    if deadline.remaining() < MIN_DOCUMENTATION_TIME_S:
+        documents, refused = {}, never_readable_sources(envelope)
+    else:
+        documents, refused = await named_source_documents(envelope, deadline=deadline)
     try:
-        content = render_digest(envelope)
+        content = render_digest(envelope, documents=documents, refused=refused)
         answer = render_answer(envelope)
     except (AttributeError, KeyError, TypeError) as exc:
         return _unusable_envelope(exc)
-    return ToolResult(
-        content=content,
-        structured_content=answer,
-        meta={SEARCH_ENVELOPE_META_KEY: envelope},
-        is_error=False,
-    )
+    meta: dict[str, Any] = {SEARCH_ENVELOPE_META_KEY: envelope}
+    if documents:
+        meta[SEARCH_DOCUMENTS_META_KEY] = documents
+    if refused:
+        meta[SEARCH_REFUSED_META_KEY] = refused
+    return ToolResult(content=content, structured_content=answer, meta=meta, is_error=False)

@@ -860,6 +860,29 @@
     "description": "Describe what DFO is and what this assistant can do, with DFO's catalogue counts.",
     "name": "explain_dfo"
   },
+  "sources": {
+    "description": "List every dataset DFO holds, by publisher, or document one; the only proof DFO lacks a dataset, unless the catalogue says it is cut.",
+    "name": "sources",
+    "parameters_json_schema": {
+      "properties": {
+        "ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A catalogue ref; unset for the catalogue.",
+          "title": "Ref"
+        }
+      },
+      "title": "sourcesParams",
+      "type": "object"
+    }
+  },
   "recall": {
     "description": "Read back in full an earlier turn's plan records or search readings, or the conversation's canvas cards.",
     "name": "recall",

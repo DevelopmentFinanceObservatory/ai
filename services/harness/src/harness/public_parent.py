@@ -124,7 +124,11 @@ from data_mcp.definition_registration import register_held_definition
 from data_mcp.definition_store import get_store as get_definition_store
 from data_mcp.definition_writes import SPEC_ID_PATTERN
 from data_mcp.digest import render_digest
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.search_result import (
+    SEARCH_DOCUMENTS_META_KEY,
+    SEARCH_ENVELOPE_META_KEY,
+    SEARCH_REFUSED_META_KEY,
+)
 from data_mcp.server import PUBLIC_SHAPES as DATA_PUBLIC_SHAPES
 from data_mcp.server import healthz as data_healthz
 from data_mcp.server import mcp as data_mcp
@@ -1089,17 +1093,30 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     from every tool. `search` puts the whole upstream envelope in its result's `_meta`
     under `SEARCH_ENVELOPE_META_KEY` for the harness's own readers, which call the
     data-mcp mount directly. An outside client has no reader for it, and it runs to
-    tens of kilobytes, so the rest of `_meta` passes and that key does not.
+    tens of kilobytes, so the rest of `_meta` passes and that key does not. The
+    documentation of the sources a catalogue answer names
+    (`SEARCH_DOCUMENTS_META_KEY`) and the codes of the reads that were refused
+    (`SEARCH_REFUSED_META_KEY`) go into the digest rendered again, and their keys
+    leave `_meta` too.
     """
     if result.is_error or _declares_app_view(tool):
         return result
     meta = {
-        key: value for key, value in (result.meta or {}).items() if key != SEARCH_ENVELOPE_META_KEY
+        key: value
+        for key, value in (result.meta or {}).items()
+        if key not in (SEARCH_ENVELOPE_META_KEY, SEARCH_DOCUMENTS_META_KEY, SEARCH_REFUSED_META_KEY)
     }
     envelope = (result.meta or {}).get(SEARCH_ENVELOPE_META_KEY)
+    documents = (result.meta or {}).get(SEARCH_DOCUMENTS_META_KEY)
+    refused = (result.meta or {}).get(SEARCH_REFUSED_META_KEY)
     content = result.content
     if tool is not None and tool.name == "search" and isinstance(envelope, Mapping):
-        digest = render_digest(envelope, sources_pointer=PUBLIC_SOURCES_POINTER)
+        digest = render_digest(
+            envelope,
+            sources_pointer=PUBLIC_SOURCES_POINTER,
+            documents=documents if isinstance(documents, Mapping) else None,
+            refused=refused if isinstance(refused, Mapping) else None,
+        )
         content = [TextContent(type="text", text=digest)]
     return ToolResult(content=content, meta=meta or None)
 

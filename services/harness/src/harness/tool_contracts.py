@@ -28,7 +28,13 @@ from compiler.sources import (
     total_reading,
     warning_code,
 )
-from data_mcp.digest import source_codes
+from data_mcp.digest import (
+    catalogue_tail,
+    holding_question,
+    holding_sentence,
+    named_sources,
+    source_codes,
+)
 from pydantic import ValidationError
 
 from harness.scope_choices import PartScope, planner_axes
@@ -358,8 +364,18 @@ def _whole(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def graph_envelope(envelope: dict[str, Any]) -> dict[str, Any]:
+def graph_envelope(
+    envelope: dict[str, Any],
+    *,
+    documents: Mapping[str, str] | None = None,
+    refused: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
     """Map the search resolve envelope to its digest.
+
+    A `catalogue` or `declined` answer carries no parts and digests apart
+    (`_answer_kind_digest`). `documents` holds the documentation of the
+    sources a catalogue answer names, keyed by ref, and `refused` the refusal
+    code of each one the graph refused (`data_mcp.digest.named_sources`).
 
     The envelope carries one part per variable asked, each with its own
     status. The top-level fields read the first part, and the envelope's
@@ -418,7 +434,9 @@ def graph_envelope(envelope: dict[str, Any]) -> dict[str, Any]:
 
     `part_digests` keeps every part, the first included, as a short summary
     (`_part_summary`): what was asked, its status, its spec_id or
-    candidates, what it resolved to, for a `no_data` part its `reason`
+    candidates, what it resolved to, for a `no_data` part its `category`
+    (`unresolved`: search could not read the words, which says nothing of
+    what DFO holds; `absent`: it read them and found nothing) and `reason`
     code (with, for `qualifier_not_bound`, the phrases search could not
     apply and the sentence of the match it found without them), and, when
     search states any, its `departures`, each a `code` and
@@ -441,7 +459,10 @@ def graph_envelope(envelope: dict[str, Any]) -> dict[str, Any]:
     first five and counts the rest, and each stored reading keeps the ids.
     A resolve that names none gives an empty list.
     """
-    return {**_decision_digest(envelope), "skills": _named_skills(envelope)}
+    return {
+        **_decision_digest(envelope, documents or {}, refused or {}),
+        "skills": _named_skills(envelope),
+    }
 
 
 def _named_skills(envelope: Mapping[str, Any]) -> list[dict[str, str]]:
@@ -456,11 +477,13 @@ def _named_skills(envelope: Mapping[str, Any]) -> list[dict[str, str]]:
     ]
 
 
-def _decision_digest(envelope: dict[str, Any]) -> dict[str, Any]:
+def _decision_digest(
+    envelope: dict[str, Any], documents: Mapping[str, str], refused: Mapping[str, str]
+) -> dict[str, Any]:
     """`graph_envelope`'s fields: every one but `skills`."""
     kind = str(envelope.get("kind") or "resolution")
     if kind != "resolution":
-        return _answer_kind_digest(envelope, kind)
+        return _answer_kind_digest(envelope, kind, documents, refused)
     parts = list(envelope.get("parts") or [])
     count = len(parts) or 1
     digest = _part_digest(envelope, parts[0] if parts else {}, count)
@@ -468,7 +491,12 @@ def _decision_digest(envelope: dict[str, Any]) -> dict[str, Any]:
     return digest
 
 
-def resolver_digest(envelope: dict[str, Any]) -> dict[str, Any]:
+def resolver_digest(
+    envelope: dict[str, Any],
+    *,
+    documents: Mapping[str, str] | None = None,
+    refused: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
     """The digest a `harness.orchestrator_tools.Resolver` returns for a search envelope.
 
     `graph_envelope` reduces each spec to its `spec_id`. Each part digest
@@ -485,9 +513,9 @@ def resolver_digest(envelope: dict[str, Any]) -> dict[str, Any]:
     top-level `spec_block` holds the first part's block the same way. `kind` is what the envelope says
     of itself: a resolution, a catalogue, or a declined question, `resolution`
     when it states none. The skills it names for `get_skill` are
-    `graph_envelope`'s own `skills`.
+    `graph_envelope`'s own `skills`. `documents` and `refused` pass to `graph_envelope`.
     """
-    digest = graph_envelope(envelope)
+    digest = graph_envelope(envelope, documents=documents, refused=refused)
     raw_parts = envelope.get("parts") or []
     raw_part = raw_parts[0] if raw_parts else {}
     digest["spec_block"] = (
@@ -644,7 +672,7 @@ def _part_summary(envelope: dict[str, Any], part: dict[str, Any]) -> dict[str, A
     ):
         summary["resolved_sources"] = [mention.model_dump(mode="json") for mention in mentions]
     no_data = part.get("no_data") or {}
-    for key in ("reason", "message"):
+    for key in ("category", "reason", "message"):
         if value := no_data.get(key):
             summary[key] = value
     if no_data.get("reason") == "qualifier_not_bound":
@@ -775,43 +803,92 @@ def series_description(spec: Mapping[str, Any]) -> tuple[str, tuple[str, ...]] |
     return heading.removesuffix("."), byline
 
 
-def _answer_kind_digest(envelope: dict[str, Any], kind: str) -> dict[str, Any]:
+# Where a catalogue answer's reading says to read what DFO holds: the
+# orchestrator's `sources` tool.
+CATALOGUE_POINTER = "The `sources` tool lists the datasets DFO holds and documents each one."
+
+
+def _answer_kind_digest(
+    envelope: dict[str, Any],
+    kind: str,
+    documents: Mapping[str, str],
+    refused: Mapping[str, str],
+) -> dict[str, Any]:
     """The decision inputs for a `catalogue` or `declined` resolve answer.
 
-    A `catalogue` answer (the question asked what DFO holds) and a
-    `declined` answer (out of scope, or a judgement with no data to show)
-    carry no parts, so nothing routes to a fetch or a plan: the status is
-    `unsupported`, with one warning stating search's reading in plain
-    words, which is what the dead end tells the user. `kind`, `reason` and
-    the confirmed country ride along for a caller that answers differently.
+    Neither carries parts, so nothing routes to a fetch or a plan. A
+    `catalogue` answer (the question asked what DFO holds) is an answer, so
+    it has no status, and `reading` states it in plain words. When its scope
+    names sources, `sources` lists each as `{"ref", "label", "kind"}` with
+    what data-mcp read for it from `documents` (`data_mcp.digest.named_sources`):
+    a dataset's `documentation`, a publisher's `datasets`, `unread: True`, or
+    `refused`, the code of a read the graph refused.
+    `reading` says DFO holds only what a read confirmed: a dataset whose
+    documentation was read and a publisher the catalogue lists datasets under
+    (`data_mcp.digest.holding_sentence`). It states the unread, refused and
+    unlisted ones as unknown, and the publishers as possibly held through
+    another publisher. It ends with `CATALOGUE_POINTER`, which names the tool
+    for the full documentation, since the summaries name none. A catalogue
+    answer naming no source ends `reading` with `CATALOGUE_POINTER` and has no
+    `sources`.
+
+    A `declined` answer (out of scope, or a judgement with no data to show)
+    is `unsupported`, with one warning stating search's reading in plain
+    words, which is what the dead end tells the user. The warning names the
+    sources its scope names, and `sources` marks each `unread: True` since
+    none was read. `kind`, `reason` and the confirmed country ride along on
+    both.
     """
     place = (envelope.get("scope") or {}).get("place") or {}
     label = place.get("label") or place.get("ref")
     named = f" It named {label}." if label else ""
     reason = envelope.get("reason")
-    if kind == "catalogue":
-        message = f"Search read this question as asking what data DFO holds, not as naming data to retrieve.{named}"
-    elif reason == "out_of_scope":
-        message = f"Search read this question as not about data DFO holds.{named}"
-    elif reason == "requires_analysis":
-        message = f"Search read this question as asking for a judgement and naming no data to show.{named}"
-    else:
-        message = f"Search answered with kind {kind!r} and resolved no data.{named}"
-    return {
+    digest: dict[str, Any] = {
         "status": "unsupported",
         "spec_id": None,
         "choice_points": 0,
         "parts": 1,
-        "warnings": [
-            *_search_warnings(envelope, {}),
-            {"code": reason or kind, "severity": "warn", "message": message},
-        ],
+        "warnings": _search_warnings(envelope, {}),
         "candidates": [],
         "kind": kind,
         "reason": reason,
         "scope_place": label,
         "part_digests": [],
     }
+    if kind == "catalogue":
+        digest["status"] = None
+        shown, more = named_sources(envelope, documents, refused)
+        if not shown:
+            digest["reading"] = (
+                f"The question asked what data DFO holds.{named} {CATALOGUE_POINTER}"
+            )
+            return digest
+        holding = holding_sentence(shown)
+        if holding:
+            reading = f"{holding} The question asked {holding_question(shown, more)}.{named}"
+        else:
+            asking = holding_question(shown, more, subject="DFO")
+            reading = f"The question asked {asking}.{named}"
+        reading += f" {catalogue_tail(shown, more, pointer=CATALOGUE_POINTER)}"
+        digest["reading"] = reading
+        digest["sources"] = shown
+        return digest
+    # A declined answer reads no documentation, so each source it names is unread.
+    sources, left = named_sources(envelope, {})
+    names = [name for name in (label, *(source["label"] for source in sources)) if name]
+    if left > 0:
+        names.append(f"{left} more the question named")
+    named = f" It named {', '.join(names)}." if names else ""
+    if reason == "out_of_scope":
+        message = f"Search read this question as not about data DFO holds.{named}"
+    elif reason == "requires_analysis":
+        message = f"Search read this question as asking for a judgement and naming no data to show.{named}"
+    else:
+        message = f"Search answered with kind {kind!r} and resolved no data.{named}"
+    digest["warnings"].append({"code": reason or kind, "severity": "warn", "message": message})
+    if sources:
+        digest["sources"] = sources
+    return digest
 
 
 def _part_digest(envelope: dict[str, Any], part: dict[str, Any], count: int) -> dict[str, Any]:
@@ -892,6 +969,7 @@ def _part_digest(envelope: dict[str, Any], part: dict[str, Any], count: int) -> 
 
 
 __all__ = [
+    "CATALOGUE_POINTER",
     "ResolverError",
     "chosen_part",
     "graph_envelope",

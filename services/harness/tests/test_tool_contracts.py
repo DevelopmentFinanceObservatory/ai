@@ -10,10 +10,10 @@ from typing import Any, get_args
 
 import pytest
 from compiler.sources import block_groups, wire_groups
-from data_mcp.digest import _dropped_cause_words
+from data_mcp.digest import MAX_NAMED_SOURCES, _dropped_cause_words
 from data_mcp.search_tool import SearchContext
 from harness.scope_choices import REASON_COPY, PartScope, ScopeEntry, ScopeReasonCode
-from harness.tool_contracts import graph_envelope, reading_facts
+from harness.tool_contracts import CATALOGUE_POINTER, graph_envelope, reading_facts
 from planner.workflow import ResolvedGroup
 from pydantic import ValidationError
 
@@ -524,10 +524,13 @@ def test_absent_no_data_maps_to_unsupported_with_the_reason_as_a_warning() -> No
         },
     ],
 )
-def test_a_no_data_part_summary_carries_the_reason_code(no_data: dict[str, Any]) -> None:
+def test_a_no_data_part_summary_carries_the_reason_and_category(no_data: dict[str, Any]) -> None:
+    """The category tells the model whether search could not read the words
+    (`unresolved`) or read them and found nothing (`absent`)."""
     digest = graph_envelope({"parts": [{"status": "no_data", "no_data": no_data}]})
 
     assert digest["part_digests"][0]["reason"] == no_data["reason"]
+    assert digest["part_digests"][0]["category"] == no_data["category"]
 
 
 def test_a_no_data_part_summary_carries_the_message_when_search_gave_one() -> None:
@@ -1226,7 +1229,7 @@ def test_an_envelope_with_no_skills_map_gives_an_empty_list_on_every_branch() ->
     assert graph_envelope({"kind": "catalogue", "scope": {}})["skills"] == []
 
 
-def test_a_catalogue_answer_is_unsupported_with_searchs_reading_as_its_warning() -> None:
+def test_a_catalogue_answer_naming_no_source_points_at_the_sources_tool() -> None:
     digest = graph_envelope(
         {
             "kind": "catalogue",
@@ -1235,22 +1238,147 @@ def test_a_catalogue_answer_is_unsupported_with_searchs_reading_as_its_warning()
         }
     )
 
-    assert digest["status"] == "unsupported"
+    assert digest["status"] is None
     assert digest["spec_id"] is None
     assert digest["candidates"] == []
     assert digest["kind"] == "catalogue"
     assert digest["scope_place"] == "Kenya"
     assert digest["part_digests"] == []
-    assert digest["warnings"] == [
-        {
-            "code": "catalogue",
-            "severity": "warn",
-            "message": (
-                "Search read this question as asking what data DFO holds, not as naming data "
-                "to retrieve. It named Kenya."
-            ),
-        }
+    assert digest["warnings"] == []
+    assert digest["reading"] == (
+        f"The question asked what data DFO holds. It named Kenya. {CATALOGUE_POINTER}"
+    )
+    assert "sources" not in digest
+
+
+_CENSUS = {"ref": "dc/d/OpenDataForAfrica_KenyaCensus", "label": "Kenya Census", "kind": "dataset"}
+_KNBS = {"ref": "dc/s/KenyaNationalBureauOfStatistics", "label": "KNBS", "kind": "source"}
+
+
+@pytest.mark.parametrize(
+    ("documents", "sources", "reading"),
+    [
+        pytest.param(
+            {_CENSUS["ref"]: "# Kenya Census", _KNBS["ref"]: "# Datasets from KNBS"},
+            [
+                {**_CENSUS, "documentation": "# Kenya Census"},
+                {**_KNBS, "datasets": "# Datasets from KNBS"},
+            ],
+            "DFO holds Kenya Census, data from KNBS. The question asked what it holds from "
+            f"them. {CATALOGUE_POINTER}",
+            id="each-read",
+        ),
+        pytest.param(
+            {_KNBS["ref"]: "# Datasets from KNBS"},
+            [{**_CENSUS, "unread": True}, {**_KNBS, "datasets": "# Datasets from KNBS"}],
+            "DFO holds data from KNBS. The question asked what it holds from them. Could "
+            "not be read just now, so whether DFO holds it is unknown: the documentation of "
+            f"Kenya Census [dc/d/OpenDataForAfrica_KenyaCensus]. {CATALOGUE_POINTER}",
+            id="a-failed-read-is-not-a-publisher-or-held",
+        ),
+        pytest.param(
+            {_CENSUS["ref"]: "# Kenya Census"},
+            [{**_CENSUS, "documentation": "# Kenya Census"}, {**_KNBS, "unread": True}],
+            "DFO holds Kenya Census. The question asked what it holds from them. Could not "
+            "be read just now, so whether DFO holds it is unknown: the datasets listed under "
+            f"KNBS [dc/s/KenyaNationalBureauOfStatistics]. {CATALOGUE_POINTER}",
+            id="a-failed-catalogue-read-does-not-hold-the-publisher",
+        ),
+    ],
+)
+def test_a_catalogue_answer_says_dfo_holds_each_named_source(
+    documents: dict[str, str], sources: list[dict[str, Any]], reading: str
+) -> None:
+    """A dataset carries its documentation and a publisher its datasets. A source whose
+    read failed is marked unread and named as unknown, and the reading never calls it held."""
+    digest = graph_envelope(
+        {"kind": "catalogue", "scope": {"sources": [_CENSUS, _KNBS, _CENSUS]}},
+        documents=documents,
+    )
+
+    assert digest["status"] is None
+    assert digest["sources"] == sources
+    assert digest["reading"] == reading
+
+
+def test_a_catalogue_answer_keeps_its_pointer_when_every_shown_read_succeeded() -> None:
+    sources = [
+        {"ref": f"dc/d/Set{n}", "label": f"Set {n}", "kind": "dataset"}
+        for n in range(MAX_NAMED_SOURCES + 2)
     ]
+    documents = {source["ref"]: f"# {source['label']}" for source in sources}
+
+    digest = graph_envelope(
+        {"kind": "catalogue", "scope": {"sources": sources}}, documents=documents
+    )
+
+    held = ", ".join(f"Set {n}" for n in range(MAX_NAMED_SOURCES))
+    assert digest["reading"].startswith(f"DFO holds {held}. ")
+    assert digest["reading"].endswith(
+        f"The question named 2 more sources, not read here. {CATALOGUE_POINTER}"
+    )
+
+
+def test_a_catalogue_answer_says_a_publisher_with_no_datasets_is_not_held() -> None:
+    digest = graph_envelope(
+        {"kind": "catalogue", "scope": {"sources": [_KNBS]}}, documents={_KNBS["ref"]: ""}
+    )
+
+    assert digest["sources"] == [{**_KNBS, "unlisted": True}]
+    assert digest["reading"] == (
+        "The question asked what DFO holds from it. The catalogue groups no datasets under "
+        "KNBS [dc/s/KenyaNationalBureauOfStatistics]; DFO may hold its data through another "
+        f"publisher. {CATALOGUE_POINTER}"
+    )
+
+
+def test_a_catalogue_answer_does_not_call_a_refused_source_held() -> None:
+    digest = graph_envelope(
+        {"kind": "catalogue", "scope": {"sources": [_CENSUS, _KNBS]}},
+        documents={_KNBS["ref"]: "# Datasets from KNBS"},
+        refused={_CENSUS["ref"]: "node_not_held"},
+    )
+
+    assert digest["sources"] == [
+        {**_CENSUS, "refused": "node_not_held"},
+        {**_KNBS, "datasets": "# Datasets from KNBS"},
+    ]
+    assert digest["reading"] == (
+        "DFO holds data from KNBS. The question asked what it holds from them. "
+        "Could not be read (node_not_held), so whether DFO holds it is unknown: the "
+        "documentation of Kenya Census [dc/d/OpenDataForAfrica_KenyaCensus]. "
+        f"{CATALOGUE_POINTER}"
+    )
+
+
+def test_a_declined_answer_states_how_many_named_sources_it_leaves_out() -> None:
+    sources = [
+        {"ref": f"dc/d/Set{n}", "label": f"Set {n}", "kind": "dataset"}
+        for n in range(MAX_NAMED_SOURCES + 3)
+    ]
+
+    digest = graph_envelope(
+        {"kind": "declined", "reason": "out_of_scope", "scope": {"sources": sources}}
+    )
+
+    assert digest["warnings"][-1]["message"].endswith(", 3 more the question named.")
+    assert len(digest["sources"]) == MAX_NAMED_SOURCES
+
+
+def test_a_declined_answer_names_the_sources_its_scope_names() -> None:
+    digest = graph_envelope(
+        {
+            "kind": "declined",
+            "reason": "requires_analysis",
+            "scope": {"place": {"ref": "country/KEN", "label": "Kenya"}, "sources": [_KNBS]},
+        }
+    )
+
+    assert digest["sources"] == [{**_KNBS, "unread": True}]
+    assert digest["warnings"][-1]["message"] == (
+        "Search read this question as asking for a judgement and naming no data to show. "
+        "It named Kenya, KNBS."
+    )
 
 
 def test_a_declined_answer_carries_its_reason_in_plain_words() -> None:

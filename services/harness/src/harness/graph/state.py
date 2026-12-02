@@ -872,6 +872,8 @@ BUDGETS = {
     "get_skill": 2,
     # `get_skill` with a `path`: a file a skill links, or the next page of a long one.
     "get_skill_file": 4,
+    # The catalogue of what DFO holds, one retry, and one dataset's documentation.
+    "sources": 3,
     "recall": 3,
     # recall(part="canvas") with no component: the canvas listing.
     "recall_canvas": 2,
