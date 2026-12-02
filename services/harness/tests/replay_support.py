@@ -173,7 +173,8 @@ class FakeApis:
     key these dicts do not hold is read from it (`held_recipe`, `held_replay`),
     and a recipe it holds is kept in `recipes`. A pair `withhold` names holds no
     recipe. The recipe check (`POST /api/datasets/analysis/recipe-check`) is the
-    runner's analysis door, so it answers as the runner was recorded answering. The capabilities document names `execution_identity` as its runner's,
+    runner's analysis door, so it answers as the runner was recorded answering. The
+    capabilities document names `execution_identity` as its runner's,
     with `verb_output_versions` beside it, and neither when it is `None`. A
     `verb_output_versions` of `None` leaves that field out, as an apis deployed before
     it served one answers.
