@@ -312,9 +312,9 @@ def render_get_data_digest(
             renders the manifest's citation line alone.
         summed: The family the frame summed (`summed_family`), `None` (the default) for
             a frame that summed none.
-        cell_labels: The labels of the breakdown cells (`stat_var_<axis>` entities) the
-            series statistics name (`common.breakdown_labels`). A cell without one is
-            named by its value.
+        cell_labels: The labels of the cells the series statistics name: breakdown
+            cells (`stat_var_<axis>` entities) and place and party cells
+            (`common.breakdown_labels`). A cell without one is named by its value.
 
     Returns:
         A short prose digest: an acknowledgement of what was retrieved, its

@@ -24,6 +24,7 @@ import pyarrow.parquet as pq
 import pytest
 from analysis_mcp import verbs as analysis_verbs
 from analysis_mcp.runner_client import DerivedUnread, RunnerClient, runner_holder
+from common import breakdown_labels
 from common.live_apis import LiveApisError
 from common.materialisation import (
     FrameExpired,
@@ -2593,6 +2594,148 @@ async def test_a_table_of_breakdown_codes_names_its_series_by_their_labels(
     ]
     assert asked == [["CRSPurposeCode15220"]]
     assert frame_reads == []
+
+
+async def test_a_table_of_places_names_its_series_by_the_place_names() -> None:
+    """A table whose role cells hold place dcids names each series by the place's
+    name with its dcid after it, read from the graph in one batch, and leaves out
+    the role's class column."""
+    envelope = resolved_revision("table")
+    template = envelope["component"]["rows"][0]
+    envelope["component"]["rows"] = [
+        {
+            **template,
+            "series_id": f"s_{number}",
+            "dimensions": {
+                "financingRecipient": cell,
+                "financingRecipient_party_class": "official",
+            },
+            "period": "2024",
+            "value": value,
+        }
+        for number, (cell, value) in enumerate([("country/UKR", 7.0), ("country/GBR", 3.0)])
+    ]
+    executor = FakeExecutor()
+    executor.written = drawn_cards.write_reply(envelope)
+    asked: list[list[str]] = []
+    places = {
+        "country/UKR": {"ref": "country/UKR", "kind": "country", "label": "Ukraine"},
+        "country/GBR": {"ref": "country/GBR", "kind": "country", "label": "United Kingdom"},
+    }
+
+    def graph(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/api/graph/nodes"
+        dcids = json.loads(request.content)["dcids"]
+        asked.append(dcids)
+        return httpx2.Response(200, json={"nodes": [places[dcid] for dcid in dcids]})
+
+    runner_holder.set(
+        RunnerClient(
+            base_url="http://runner.test",
+            timeout_s=5.0,
+            read_timeout_s=5.0,
+            caller_principal=None,
+            auth=_no_token,
+            transport=httpx2.MockTransport(graph),
+        )
+    )
+    tools, ctx = _tools(executor=executor)
+    await tools["fetch"](SPEC_LIFE, ctx)
+
+    (card,) = (await tools["make_charts"](_one_chart(frame_id_for(REF)), ctx))["charts"]
+
+    assert card["holds"]["series"] == [
+        "Ukraine (country/UKR) / official",
+        "United Kingdom (country/GBR) / official",
+    ]
+    assert asked == [["country/UKR", "country/GBR"]]
+
+
+async def _hangs(_dcids: list[str]) -> list[dict[str, Any]]:
+    await asyncio.Event().wait()
+    return []
+
+
+async def _raises(_dcids: list[str]) -> list[dict[str, Any]]:
+    raise ValueError("graph read broke")
+
+
+@pytest.mark.parametrize(
+    ("read", "levels"),
+    [
+        pytest.param(_hangs, [logging.WARNING], id="hangs"),
+        pytest.param(_raises, [logging.ERROR, logging.WARNING], id="stray ValueError"),
+    ],
+)
+async def test_a_card_whose_name_read_fails_keeps_its_ids(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    read: Any,
+    levels: list[int],
+) -> None:
+    """A names read that outlasts its deadline or raises leaves the series named by
+    their ids, and the card is drawn all the same. A late read logs one warning; a
+    stray `ValueError`, which the harness read does not expect, also logs an error."""
+    envelope = resolved_revision("table")
+    template = envelope["component"]["rows"][0]
+    envelope["component"]["rows"] = [
+        {
+            **template,
+            "series_id": "s_0",
+            "dimensions": {"financingRecipient": "country/UKR"},
+            "period": "2024",
+            "value": 7.0,
+        }
+    ]
+    executor = FakeExecutor()
+    executor.written = drawn_cards.write_reply(envelope)
+    monkeypatch.setattr(orchestrator_tools, "read_graph_nodes", read)
+    monkeypatch.setattr(breakdown_labels, "LABELS_READ_DEADLINE_S", 0.05)
+    tools, ctx = _tools(executor=executor)
+    await tools["fetch"](SPEC_LIFE, ctx)
+
+    with caplog.at_level(logging.WARNING, logger=breakdown_labels.__name__):
+        (card,) = (await tools["make_charts"](_one_chart(frame_id_for(REF)), ctx))["charts"]
+
+    assert card["holds"]["series"] == ["country/UKR"]
+    assert "error" not in card
+    assert [record.levelno for record in caplog.records] == levels
+
+
+async def test_a_coordinate_the_frame_adds_is_named_by_its_place() -> None:
+    """A table whose series carry no role column, matched by a place name only the
+    frame's coordinates hold, reads that coordinate's name and states its figure."""
+    envelope = resolved_revision("table")
+    template = envelope["component"]["rows"][0]
+    envelope["component"]["rows"] = [
+        {**template, "series_id": "s_0", "dimensions": {}, "period": "2024", "value": 7.0}
+    ]
+    executor = FakeExecutor()
+    executor.written = drawn_cards.write_reply(envelope)
+    asked: list[list[str]] = []
+
+    async def read(dcids: list[str]) -> list[dict[str, Any]]:
+        asked.append(dcids)
+        return [{"ref": "country/UKR", "kind": "country", "label": "Ukraine"}]
+
+    async def frame_work(ref: object, work: Any) -> list[Any]:
+        return [
+            dataclasses.replace(one, coordinates={"financingRecipient": "country/UKR"})
+            for one in work.keywords["series"]
+        ]
+
+    tools, ctx = _tools(executor=executor)
+    await tools["fetch"](SPEC_LIFE, ctx)
+    chart = _one_chart(frame_id_for(REF))[0] | {"state_values_for": ["Ukraine"]}
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(orchestrator_tools, "read_graph_nodes", read)
+        patch.setattr(orchestrator_tools, "_frame_work", frame_work)
+        (card,) = (await tools["make_charts"]([chart], ctx))["charts"]
+
+    assert asked == [["country/UKR"]]
+    assert "not_matched" not in card
+    assert [figure[1:3] for figure in _figures(card)] == [(7.0, "2024")]
 
 
 async def _no_token() -> dict[str, str]:
