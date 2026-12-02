@@ -790,7 +790,7 @@ def render_plan(
     if any(r.state == "ok" or r.may_have_written for r in results):
         # Sending the call again would run a finished step, or write a chart that may
         # exist, again, so the guidance names the steps to resend.
-        guidance = _resend_guidance(results, answering=answering, refusals=refusals)
+        guidance = _resend_guidance(plan, results, answering=answering, refusals=refusals)
     elif answering is not None:
         guidance = _plan_guidance(answering, refusals[answering.id])
     else:
@@ -857,6 +857,7 @@ def _answering(
 
 
 def _resend_guidance(
+    plan: Plan,
     results: Sequence[StepResult],
     *,
     answering: StepResult | None,
@@ -864,11 +865,9 @@ def _resend_guidance(
 ) -> dict[str, Any]:
     """The guidance of a plan with a finished step or one that may have written, which
     sending the call again would run or write again: the steps to resend instead, as
-    `fix.resend`. A step is resent when it refused with a retry mode of its own that
-    allows a retry, was skipped, or was cut without sending a create, and none may have
-    written. The retry mode is `correct_and_retry`, keeping the `retry_after_s` of the
-    step it answers as, or `do_not_retry` when no step can be resent."""
-    resend = [r.id for r in results if _resendable(r, refusals.get(r.id))]
+    `fix.resend` (`_resend_ids`). The retry mode is `correct_and_retry` with the largest
+    `retry_after_s` of the steps resent, or `do_not_retry` when no step can be resent."""
+    resend = _resend_ids(plan, results, refusals)
     written = [r.id for r in results if r.may_have_written]
     refusal = (refusals.get(answering.id) if answering is not None else None) or {}
     if answering is not None:
@@ -891,13 +890,39 @@ def _resend_guidance(
         ),
         "fix": {"resend": resend},
     }
-    if (
-        resend
-        and refusal.get("retry_mode") == RetryMode.RETRY_AFTER_DELAY.value
-        and refusal.get("retry_after_s") is not None
-    ):
-        guidance["retry_after_s"] = refusal["retry_after_s"]
+    delays = [
+        delay
+        for step in resend
+        if (delay := (refusals.get(step) or {}).get("retry_after_s")) is not None
+    ]
+    if delays:
+        guidance["retry_after_s"] = max(delays)
     return guidance
+
+
+def _resend_ids(
+    plan: Plan, results: Sequence[StepResult], refusals: Mapping[str, Mapping[str, Any] | None]
+) -> list[str]:
+    """The steps a retry sends again, in plan order: each `_resendable` step every step
+    of which it reads is resent too, or finished with a frame, which the retry passes in
+    place of its id. A step reading a step left out, or a finished chart, whose handle is
+    a component and no frame, is left out, since its read would fail."""
+    by_id = {r.id: r for r in results}
+    resend: list[str] = []
+    for index, result in enumerate(results):
+        reads_held = all(
+            dep in resend
+            or (
+                by_id[dep].state == "ok"
+                and (outcome := by_id[dep].result) is not None
+                and outcome.component is None
+                and outcome.frame_ref is not None
+            )
+            for dep in plan.deps[index]
+        )
+        if reads_held and _resendable(result, refusals.get(result.id)):
+            resend.append(result.id)
+    return resend
 
 
 def _resendable(result: StepResult, refusal: Mapping[str, Any] | None) -> bool:
