@@ -14,8 +14,8 @@ step's id or the `{spec_id, content_version}` pair a result returned; a `chart` 
 as the step's `frame_ref`, which moves into `args` when `args` names none.
 
 `validate_plan` checks every step before any runs and reports every problem at once,
-each with its path: ids, ops, references and frames, and each step's `args` against its
-op's schema in the catalogue (`harness.public_mcp.catalogue.Catalogue.op_schema`). A plan
+each naming its step, field and code: ids, ops, references and frames, and each step's
+`args` against its op's schema in the catalogue (`harness.public_mcp.catalogue.Catalogue.op_schema`). A plan
 never fetches: `get_data` is no op, and a frame passed without its `content_version` is
 refused, since a bare `spec_` id would fetch inside the plan and a bare `ops_` id names
 no frame on its own. A list of more than `MAX_STEPS` steps is refused before any step is
@@ -42,11 +42,40 @@ behind them shared and bounded by `plan_reads`), and, when a step did not end `o
 envelope of the steps that did not as the last line, each with its refusal's code, retry
 mode and `fix`, which names the op (`fix.op`) and lists its arguments (`fix.accepted`).
 A step that ran and is not returned names its warning codes on its line, with the
-caveats its digest lists or, for a chart, the caveats its card states. A plan no step of which ended `ok` refuses with the retry mode,
-message and `fix` of its first refused step, or with its own when the deadline cut
-every step. `_meta["dfo/steps"]` lists every step as `{id, op,
-state, code, expansion}` for hosts and the eval, `expansion` naming the analysis verbs
-the step ran.
+caveats its digest lists or, for a chart, the caveats its card states. A plan with a
+step that did not end `ok` is an error. Each step's entry says how it ended and what
+its own refusal advises (code, retry mode, message, `fix`). The executor notes each
+write as it goes to the child (`harness.public_mcp.ops.note_write`): a create, or a
+patch of the component it names. A step whose write's outcome nobody saw, cut by the
+deadline or refused with a code other than those answered before a write is stored
+(`_PRE_WRITE_CODES`), says so: a create `may_have_written`, since a create is
+idempotent only within one presentation-mcp `create_component` call, which mints the
+`cmw_` write token dfo-apis `assembler.pipeline.write.write_component` keys its replay
+on, so its chart may already exist and sending the step again can write a second one;
+a patch `may_have_patched` its component, and sending it again is safe. `completed`
+maps each finished step to its handle: a chart's `{component_id, write_token}`, another
+step's frame, null for a step that returned neither. Each non-ok step's entry carries its
+code, retry mode and `fix`: a refusal's; a skipped step's, to resend it with the steps it
+reads; a cut step's, to narrow its frame or send it again later. The top level is derived from `fix.resend` alone,
+the steps a retry sends again (`_resend_ids`), each one whose own entry gives the action:
+refused with a retry mode of its own that allows a retry, skipped, or cut, whose reads
+are resent too or finished with a frame. Left out, for the caller's judgement, are a
+step whose write may have landed, since a resent patch can undo a later edit and a
+resent create can write a second chart; a `do_not_retry` step; a `refresh_then_retry`
+step reading a finished step, whose frame a retry would pass unrefreshed; and the steps
+reading any of them. The retry mode is `do_not_retry` when no step is resent, the
+resent steps' when they share one, else `correct_and_retry`, with the largest
+`retry_after_s` of the resent steps; `fix` is `resend`, with `"steps": "fewer"` when the
+deadline cut a step and more than one is resent; the code and upstream code are the
+first resent refused step's, else the first refused step's, else `steps_not_run`
+(`_coded`); the message names the steps left out. An entry left out of `fix.resend` is
+`do_not_retry`, saying why: a create that may have landed may have made its chart; a
+patch that may have landed needs its component read before any further edit. A
+refused step's own diagnosis stays in its entry as `upstream` (`_held_back`). A step
+reading a chart step as a frame is refused with the plan (`validate_plan`), since a
+chart returns no frame. The digests of the returned steps that ran stay in the content.
+`_meta["dfo/steps"]` lists every step as `{id, op, state, code, expansion}` for hosts
+and the eval, `expansion` naming the analysis verbs the step ran.
 
 A plan holds `min(CONCURRENCY, steps)` in-flight slots and draws one token per step
 (`RUN_STEPS_COST`), admitted whole before it runs. Its ops run in process through an
@@ -59,12 +88,13 @@ import asyncio
 import json
 import logging
 import re
+from collections import Counter
 from collections.abc import Awaitable, Callable, Collection, Coroutine, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Literal, override
 
-from analysis_mcp.digest import result_warnings
+from analysis_mcp.digest import LEAD_CHARS, result_warnings
 from common.call_limit import (
     EXTERNAL_CALL_LIMIT_S,
     EXTERNAL_CALL_MARGIN_S,
@@ -88,8 +118,23 @@ from mcp import types as mt
 from mcp.types import TextContent, ToolAnnotations
 from pydantic import PrivateAttr
 
-from harness.public_mcp.catalogue import VERBS, Catalogue, discriminator, frame_pair, trim
-from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, public_refusal, refused_op
+from harness.public_mcp.catalogue import (
+    CHART,
+    VERBS,
+    Catalogue,
+    discriminator,
+    frame_pair,
+    trim,
+)
+from harness.public_mcp.ops import (
+    OpExecutor,
+    OpHandler,
+    OpResult,
+    WriteKind,
+    public_refusal,
+    recording_writes,
+    refused_op,
+)
 from harness.public_mcp.refusals import stamped
 from harness.public_parent import AdmissionCost, ToolCost
 
@@ -99,6 +144,36 @@ RUN_STEPS = "run_steps"
 MAX_STEPS = 12
 # How many steps run at once, which is also the most in-flight slots a plan holds.
 CONCURRENCY = 2
+# The codes `write_component` answers only before a write is stored, so a refusal with
+# one of them wrote nothing. They are the rows of `refusals._PRESENTATION_MESSAGES`,
+# every code presentation-mcp's tools answer, less those a lost reply or a failing
+# service answers (`service_unavailable`, `transient_unavailable`, `timeout`,
+# `upstream_error`, `internal_error`) and `not_found`, a read's. Each is a check of the
+# executor (`request_invalid`, `capability_unavailable`), presentation-mcp's own check
+# before it calls the platform (`frame_ref_incomplete`, `rendering_not_recorded`,
+# `schema_invalid`, `method_not_allowed`), or a refusal the dfo-apis components door
+# answers from `assembler.pipeline.write.write_component` or its allowance before the
+# write's transaction commits, which stores nothing: a create that stored its card
+# answers 201 whatever follows (`presentation_api.doors.components`).
+_PRE_WRITE_CODES = frozenset(
+    {
+        "request_invalid",
+        "capability_unavailable",
+        "frame_ref_incomplete",
+        "rendering_not_recorded",
+        "schema_invalid",
+        "method_not_allowed",
+        "frame_unavailable",
+        "allowance_exhausted",
+        "binding_invalid",
+        "constraint_violation",
+        "resource_exhausted",
+        "release_mismatch",
+        "unsupported_schema_version",
+        "write_refused",
+        "edit_conflict",
+    }
+)
 # The deadline of a plan run with none set, as the public parent sets one: the call
 # limit less the margin a refusal needs to reach the caller.
 DEFAULT_DEADLINE_S = EXTERNAL_CALL_LIMIT_S - EXTERNAL_CALL_MARGIN_S
@@ -124,9 +199,10 @@ _PLAN_KEYS = ("steps", "return", GOAL)
 # What a resolved frame argument is checked as, so a step reference passes its op's
 # schema.
 _PLACEHOLDER = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
-# The longest problem text, step line lead and refusal message an answer carries.
+# The longest problem text and refusal message an answer carries. A step line's lead is
+# the first `LEAD_CHARS` of its digest's first line, within which a digest header names
+# what must reach it.
 _PROBLEM_CHARS = 300
-_LEAD_CHARS = 200
 # How many failing ops' schemas a `steps_invalid` refusal shows.
 _SCHEMAS_SHOWN = 2
 # How many of a step's caveats its line shows, each capped as its digest caps it.
@@ -253,37 +329,101 @@ def _goal(arguments: Mapping[str, Any]) -> str | None:
     return goal if isinstance(goal, str) else None
 
 
+# The codes of a plan's problems. `request_invalid` is an invalid argument.
+# `frame_ref_incomplete` is a frame the plan lacks, passed as less than the whole pair a
+# result returned or asked of a `get_data` step, and is fixed by fetching the frame first.
+# `op_unknown` is an op the server does not run.
+REQUEST_INVALID = "request_invalid"
+FRAME_REF_INCOMPLETE = "frame_ref_incomplete"
+OP_UNKNOWN = "op_unknown"
+
+# One problem of a plan. `step` is the step it is in, by its id, or as `steps[i]` when its
+# id is malformed, repeated or a plan key, and `None` for the plan's own keys. `field` is
+# the field within that step, or the plan's own key. `say` is what is wrong and `code` its
+# code. A problem in a step whose op is known also names it (`op`).
+type Problem = dict[str, Any]
+
+
+def _step_where(step_id: object, index: int, by_place: Collection[str]) -> str:
+    """The name a problem gives a step: its id when that is a valid id no plan key
+    takes, else its place in the list."""
+    named = isinstance(step_id, str) and _STEP_ID.match(step_id) and step_id not in by_place
+    return step_id if named and isinstance(step_id, str) else f"steps[{index}]"
+
+
+def _problem(at: str, say: str, *, step: str | None = None, code: str = REQUEST_INVALID) -> Problem:
+    """One problem, `{step, field, say, code}`, its field `at`."""
+    return {"step": step, "field": at, "say": say, "code": code}
+
+
+def _where(found: Mapping[str, Any]) -> str:
+    """Where a problem is, as one path of its step and its field."""
+    step = found.get("step")
+    return f"{step}.{found['field']}" if step else str(found["field"])
+
+
+@dataclass(frozen=True, slots=True)
+class _Fault:
+    """What is wrong with one frame argument, and its code."""
+
+    say: str
+    code: str = REQUEST_INVALID
+
+
 def validate_plan(
     arguments: Mapping[str, Any], *, catalogue: Catalogue, ops: Collection[str]
-) -> tuple[Plan, list[dict[str, Any]]]:
-    """`arguments` as a `Plan`, and every problem found in them, each a `{path,
-    problem}` with the `op` of the step it is in. `ops` are the ops this server runs."""
-    problems: list[dict[str, Any]] = [
-        {"path": key, "problem": f"run_steps takes {', '.join(sorted(_PLAN_KEYS))}"}
+) -> tuple[Plan, list[Problem]]:
+    """`arguments` as a `Plan`, and every problem found in them (`Problem`), each in a
+    step also naming the `op` of that step when it is one. `ops` are the ops this server
+    runs."""
+    problems: list[Problem] = [
+        _problem(key, f"run_steps takes {', '.join(sorted(_PLAN_KEYS))}")
         for key in arguments
         if key not in _PLAN_KEYS
     ]
     sent_steps = arguments.get("steps")
     if isinstance(sent_steps, list) and len(sent_steps) > MAX_STEPS:
         # Refused whole before any step is read, so the refusal stays one line long.
-        problems.append(
-            {"path": "steps", "problem": f"{len(sent_steps)} steps; at most {MAX_STEPS}"}
-        )
+        problems.append(_problem("steps", f"{len(sent_steps)} steps; at most {MAX_STEPS}"))
         return Plan(), problems
     steps: list[dict[str, Any]] = (
         [s for s in sent_steps if isinstance(s, dict)] if isinstance(sent_steps, list) else []
     )
     if not steps or len(steps) != len(sent_steps or ()):
-        problems.append({"path": "steps", "problem": "steps is a list of {id, op, args}"})
+        problems.append(_problem("steps", "steps is a list of {id, op, args}"))
         return Plan(), problems
     plan = Plan()
-    all_ids = {step_id for step in steps if isinstance(step_id := step.get("id"), str)}
+    ids = Counter(step_id for step in steps if isinstance(step_id := step.get("id"), str))
+    # A step whose id repeats, or reads as a plan key, is named by its place.
+    by_place = {step_id for step_id, count in ids.items() if count > 1} | set(_PLAN_KEYS)
     seen: set[str] = set()
+    charts: set[str] = set()
     for index, sent in enumerate(steps):
         step, step_problems = _checked_step(
-            index, sent, catalogue=catalogue, ops=ops, earlier=seen, all_ids=all_ids
+            index,
+            sent,
+            catalogue=catalogue,
+            ops=ops,
+            earlier=seen,
+            all_ids=set(ids),
+            by_place=by_place,
         )
         problems.extend(step_problems)
+        # A chart answers a component and no frame, so no step reads one as a frame.
+        problems.extend(
+            {
+                **_problem(
+                    f"args.{key}",
+                    f"{frame.step} is a chart step, which returns no frame",
+                    step=_step_where(step["id"], index, by_place),
+                ),
+                "op": step["op"],
+            }
+            for key, frame in step["_frames"].items()
+            if isinstance(frame, StepRef) and frame.step in charts
+        )
+        if step["op"] == CHART and isinstance(step["id"], str):
+            charts.add(step["id"])
         plan.steps.append(step)
         plan.frames.append(step.pop("_frames"))
         plan.deps.append({f.step for f in plan.frames[-1].values() if isinstance(f, StepRef)})
@@ -302,41 +442,52 @@ def _checked_step(
     ops: Collection[str],
     earlier: set[str],
     all_ids: set[str],
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    where = f"steps[{index}]"
+    by_place: set[str],
+) -> tuple[dict[str, Any], list[Problem]]:
     sent = {key: value for key, value in sent.items() if key != GOAL}
     step_id, op, args = sent.get("id"), sent.get("op"), sent.get("args")
+    # A step's problems name it by its id, or by its place when the id cannot name it
+    # alone.
+    where = _step_where(step_id, index, by_place)
     if isinstance(args, dict):
         args = {key: value for key, value in args.items() if key != GOAL}
     step: dict[str, Any] = {"id": step_id, "op": op, "args": args, "_frames": {}}
-    problems: list[dict[str, Any]] = [
-        {"path": f"{where}.{key}", "problem": "a step is {id, op, args}"}
+    problems: list[Problem] = [
+        _problem(key, "a step is {id, op, args}", step=where)
         for key in sent
         if key not in _STEP_KEYS
     ]
     if not isinstance(step_id, str) or not _STEP_ID.match(step_id):
-        problems.append(
-            {"path": f"{where}.id", "problem": "an id is a-z then up to 15 of a-z, 0-9, _"}
-        )
+        problems.append(_problem("id", "an id is a-z then up to 15 of a-z, 0-9, _", step=where))
     elif step_id in earlier:
-        problems.append({"path": f"{where}.id", "problem": f"duplicate id {step_id!r}"})
+        problems.append(_problem("id", f"duplicate id {step_id!r}", step=where))
     if op == "get_data":
         problems.append(
             {
-                "path": f"{where}.op",
+                **_problem(
+                    "op",
+                    "get_data does not run inside a plan: call the get_data tool, read its "
+                    "digest, then pass the frame it returns to the steps",
+                    step=where,
+                    code=FRAME_REF_INCOMPLETE,
+                ),
                 "op": op,
-                "problem": "get_data does not run inside a plan: call the get_data tool, read "
-                "its digest, then pass the frame it returns to the steps",
             }
         )
         return step, problems
     if not isinstance(op, str) or op not in ops:
-        problems.append({"path": f"{where}.op", "problem": f"{op!r} is not an op this server runs"})
+        problems.append(
+            _problem("op", f"{op!r} is not an op this server runs", step=where, code=OP_UNKNOWN)
+        )
         return step, problems
+    # Every problem of a step whose op this server runs names the op, so the refusal
+    # shows its signature beside each.
+    for found in problems:
+        found["op"] = op
     if args is None and "frame_ref" in sent:
         args = {}
     if not isinstance(args, dict):
-        problems.append({"path": f"{where}.args", "op": op, "problem": "args is an object"})
+        problems.append({**_problem("args", "args is an object", step=where), "op": op})
         return step, problems
     if "frame_ref" in sent and "frame_ref" not in args:
         args = {"frame_ref": sent["frame_ref"], **args}
@@ -351,91 +502,109 @@ def _checked_step(
             continue
         # The schema reads a placeholder pair, so a frame argument's problem is told once.
         checked[key] = dict(_PLACEHOLDER)
-        resolved, problem = _frame_argument(args[key], earlier=earlier, later=later)
-        if problem is not None:
-            problems.append({"path": f"{where}.args.{key}", "op": op, "problem": problem})
+        resolved, fault = _frame_argument(args[key], earlier=earlier, later=later)
+        if fault is not None:
+            problems.append(
+                {**_problem(f"args.{key}", fault.say, step=where, code=fault.code), "op": op}
+            )
         elif resolved is not None:
             step["_frames"][key] = resolved
     problems.extend(
-        {**problem, "op": op}
-        for problem in schema_problems(catalogue.op_schema(op), checked, prefix=f"{where}.args")
+        {**found, "step": where, "op": op}
+        for found in schema_problems(catalogue.op_schema(op), checked, prefix="args")
     )
     return step, problems
 
 
 def _frame_argument(
     value: Any, *, earlier: set[str], later: set[str]
-) -> tuple[FrameArgument | None, str | None]:
-    """A frame argument as a pair or a `StepRef`, or the problem with it."""
+) -> tuple[FrameArgument | None, _Fault | None]:
+    """A frame argument as a pair or a `StepRef`, or what is wrong with it."""
     if isinstance(value, str):
         return _named_frame(value, earlier=earlier, later=later)
     if not isinstance(value, dict):
-        return None, "is neither an earlier step's id nor a frame a result returned"
+        return None, _Fault("is neither an earlier step's id nor a frame a result returned")
     spec_id, content_version = value.get("spec_id"), value.get("content_version")
     if isinstance(spec_id, str) and spec_id in earlier | later:
-        return None, (
+        return None, _Fault(
             f"a step id is passed as a plain string: frame_ref={spec_id!r}, not {{spec_id: ...}}"
         )
     if isinstance(spec_id, str) and content_version is None:
         # Only a spec_ frame comes from get_data; a derived one only from the result
         # that returned it.
         return None, (
-            "a frame without its content_version would fetch inside the plan; call get_data "
-            "and pass the frame it returns"
+            _Fault(
+                "a frame without its content_version would fetch inside the plan; call "
+                "get_data and pass the frame it returns",
+                FRAME_REF_INCOMPLETE,
+            )
             if spec_id.startswith("spec_")
             else _named_frame(spec_id, earlier=set(), later=set())[1]
         )
     if (pair := frame_pair(value)) is not None:
         return pair, None
-    return None, "is not a {spec_id, content_version} frame a result returned"
+    return None, _Fault("is not a {spec_id, content_version} frame a result returned")
 
 
 def _named_frame(
     value: str, *, earlier: set[str], later: set[str]
-) -> tuple[StepRef | None, str | None]:
-    """A frame argument given as a string: an earlier step's id, or the problem."""
+) -> tuple[StepRef | None, _Fault | None]:
+    """A frame argument given as a string: an earlier step's id, or what is wrong with
+    it."""
     if value in earlier:
         return StepRef(value), None
     if value in later:
-        return None, f"names step {value!r}, which comes later; a step reads only earlier steps"
-    if value.startswith("spec_"):
-        problem = (
-            f"{value} alone would fetch inside the plan; call get_data(spec_id={value!r}), "
-            "read its digest, then pass the {spec_id, content_version} frame it returns"
+        return None, _Fault(
+            f"names step {value!r}, which comes later; a step reads only earlier steps"
         )
-    elif value.startswith("ops_"):
-        problem = f"{value} alone names no frame; pass its whole {{spec_id, content_version}}"
-    else:
-        problem = "is neither an earlier step's id nor a frame a result returned"
-    return None, problem
+    if value.startswith("spec_"):
+        return None, _Fault(
+            f"{value} alone would fetch inside the plan; call get_data(spec_id={value!r}), "
+            "read its digest, then pass the {spec_id, content_version} frame it returns",
+            FRAME_REF_INCOMPLETE,
+        )
+    if value.startswith("ops_"):
+        return None, _Fault(
+            f"{value} alone names no frame; pass its whole {{spec_id, content_version}}",
+            FRAME_REF_INCOMPLETE,
+        )
+    return None, _Fault("is neither an earlier step's id nor a frame a result returned")
 
 
-def _returns(
-    value: Any, steps: Sequence[Mapping[str, Any]]
-) -> tuple[list[str], list[dict[str, Any]]]:
+def _returns(value: Any, steps: Sequence[Mapping[str, Any]]) -> tuple[list[str], list[Problem]]:
     ids = [step.get("id") for step in steps]
     if value is None:
         last = ids[-1]
         return ([last] if isinstance(last, str) else []), []
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-        return [], [{"path": "return", "problem": "return is a list of step ids"}]
+        return [], [_problem("return", "return is a list of step ids")]
     unknown = [v for v in value if v not in ids]
     if unknown:
-        return [], [{"path": "return", "problem": f"names no step: {', '.join(unknown)}"}]
+        return [], [_problem("return", f"names no step: {', '.join(unknown)}")]
     return [v for v in value if isinstance(v, str)], []
 
 
-def schema_problems(schema: Mapping[str, Any], args: Any, *, prefix: str) -> list[dict[str, str]]:
-    """Every Draft 2020-12 error of `args` against `schema`, each as `{path, problem}`
-    under `prefix`. A missing required argument's path names it. A value matching none
-    of a discriminated union's forms is reported against the form its discriminator
-    names, or as an unknown discriminator value."""
+def schema_problems(schema: Mapping[str, Any], args: Any, *, prefix: str) -> list[Problem]:
+    """Every Draft 2020-12 error of `args` against `schema`, each a `request_invalid`
+    `Problem` in no step, its field under `prefix`. A missing required argument's field
+    names it, and so does each argument the schema does not take. A value matching none of a discriminated union's forms is reported against
+    the form its discriminator names, or as an unknown discriminator value."""
     problems = []
     errors = Draft202012Validator(schema).iter_errors(args)
     for error in sorted(errors, key=lambda e: [str(part) for part in e.path]):
         path = prefix + "".join(
             f"[{part}]" if isinstance(part, int) else f".{part}" for part in error.path
         )
+        if (
+            error.validator == "additionalProperties"
+            and isinstance(error.instance, dict)
+            and (unexpected := _unexpected(error.instance, error.schema))
+        ):
+            problems.extend(
+                _problem(f"{path}.{key}".removeprefix("."), "is not an argument this takes")
+                for key in unexpected
+            )
+            continue
         message = error.message
         if error.validator in ("anyOf", "oneOf") and error.context:
             path, message = _form_problem(error, path)
@@ -443,8 +612,29 @@ def schema_problems(schema: Mapping[str, Any], args: Any, *, prefix: str) -> lis
             missing = [k for k in error.validator_value if k not in error.instance]
             if missing:
                 path += f".{missing[0]}"
-        problems.append({"path": path, "problem": message[:_PROBLEM_CHARS]})
+        problems.append(_problem(path.removeprefix("."), message[:_PROBLEM_CHARS]))
     return problems
+
+
+def _unexpected(instance: Mapping[str, Any], schema: Mapping[str, Any]) -> list[str]:
+    """The keys of `instance` that `schema`, an object refusing additional properties,
+    neither lists nor matches by pattern."""
+    listed = schema.get("properties", {})
+    patterns = list(schema.get("patternProperties", {}))
+    return [
+        key
+        for key in instance
+        if key not in listed and not any(re.search(pattern, key) for pattern in patterns)
+    ]
+
+
+def argument_problems(schema: Mapping[str, Any], args: Any) -> list[dict[str, str]]:
+    """`schema_problems` of a tool's own arguments, each as `{field, say}`. A tool's
+    refusal is one `request_invalid` and names no step, so neither is repeated."""
+    return [
+        {"field": found["field"], "say": found["say"]}
+        for found in schema_problems(schema, args, prefix="")
+    ]
 
 
 def _form_problem(error: SchemaError, path: str) -> tuple[str, str]:
@@ -468,9 +658,9 @@ def _form_problem(error: SchemaError, path: str) -> tuple[str, str]:
     return path, message
 
 
-def steps_invalid(problems: list[dict[str, Any]], catalogue: Catalogue) -> ToolResult:
-    """The `steps_invalid` refusal of a plan: every problem with its path and its op's
-    signature, and the schemas of the first `_SCHEMAS_SHOWN` failing ops."""
+def steps_invalid(problems: list[Problem], catalogue: Catalogue) -> ToolResult:
+    """The `steps_invalid` refusal of a plan: every problem with its op's signature, and
+    the schemas of the first `_SCHEMAS_SHOWN` failing ops."""
     failing: list[str] = []
     for problem in problems:
         op = problem.get("op")
@@ -478,7 +668,7 @@ def steps_invalid(problems: list[dict[str, Any]], catalogue: Catalogue) -> ToolR
             problem["signature"] = catalogue.signature(op)
             if op not in failing:
                 failing.append(op)
-    lines = "\n".join(f"{p['path']}: {p['problem']}" for p in problems)
+    lines = "\n".join(f"{_where(p)}: {p['say']}" for p in problems)
     fix = {
         "problems": problems,
         "schemas": {op: trim(catalogue.op_schema(op)) for op in failing[:_SCHEMAS_SHOWN]},
@@ -505,6 +695,39 @@ class StepResult:
     state: StepState = "not_run"
     result: OpResult | None = None
     reason: str = ""
+    started: bool = False
+    # The write the step's op sent (`harness.public_mcp.ops.note_write`), noted as it
+    # is sent, and the component a patch names.
+    write: WriteKind | None = None
+    write_component: str | None = None
+
+    @property
+    def write_unknown(self) -> bool:
+        """Whether the step sent a write whose outcome nobody saw: the deadline cut the
+        step, or it refused with a code other than one answered before a write is stored
+        (`_PRE_WRITE_CODES`)."""
+        if self.write is None:
+            return False
+        code = None if self.result is None else self.result.code
+        return self.state == "not_run" or (self.state == "refused" and code not in _PRE_WRITE_CODES)
+
+    @property
+    def may_have_written(self) -> bool:
+        """Whether a create the step sent may have landed, so its chart may already
+        exist and sending the step again can write a second one. A create is idempotent
+        only within one presentation-mcp `create_component` call, which mints the `cmw_`
+        token dfo-apis `assembler.pipeline.write.write_component` keys its replay on."""
+        return self.write == "create" and self.write_unknown
+
+    @property
+    def may_have_patched(self) -> str | None:
+        """The component a patch the step sent may have landed on, `None` when it sent
+        none or its outcome is known. Sending the patch again is safe."""
+        return self.write_component if self.write == "patch" and self.write_unknown else None
+
+    def note(self, kind: WriteKind, component_id: str | None) -> None:
+        """Record the write the step's op is sending (`recording_writes`)."""
+        self.write, self.write_component = kind, component_id
 
     def account(self) -> dict[str, Any]:
         """The step as `_meta["dfo/steps"]` lists it: its `expansion` names the
@@ -536,7 +759,6 @@ async def run_plan(
     results = {s["id"]: StepResult(id=s["id"], op=s["op"]) for s in plan.steps}
     held: dict[tuple[str, str], MoveFacts | None] = {}
     ended = {s["id"]: asyncio.Event() for s in plan.steps}
-    started: set[str] = set()
     gate = asyncio.Semaphore(concurrency)
 
     async def run_step(index: int) -> None:
@@ -554,12 +776,13 @@ async def run_plan(
                 if deadline.remaining() <= 0:
                     result.reason = "the call's deadline passed before it started"
                     return
-                started.add(result.id)
+                result.started = True
                 arguments = _resolved(step, plan.frames[index], results)
                 if isinstance(arguments, OpResult):
                     outcome = arguments
                 else:
-                    outcome = await handlers[step["op"]](arguments, executor)
+                    with recording_writes(result.note):
+                        outcome = await handlers[step["op"]](arguments, executor)
             result.result = outcome
             result.state = "ok" if outcome.ok else "refused"
             if outcome.ok and outcome.frame_ref is not None:
@@ -600,15 +823,26 @@ async def run_plan(
         if not result.reason:
             result.reason = (
                 "the call's deadline passed before it finished"
-                if result.id in started
+                if result.started
                 else "the call's deadline passed before it started"
             )
+    for result in results.values():
+        if result.write_unknown:
+            said = (
+                "its chart may already exist, and sending the step again can write a second one"
+                if result.may_have_written
+                else f"the patch may have landed on {result.write_component}: read the "
+                "component before any further edit"
+            )
+            result.reason = f"{result.reason}; {said}" if result.reason else said
     if cut:
-        # A plan no step of which ended `ok` or refused answers `steps_not_run`, whose
-        # span the parent records as an `ERROR`; this line names the steps, once.
-        whole = not any(r.state in ("ok", "refused") for r in results.values())
+        # A plan none of whose steps refused answers `steps_not_run`, whose span the
+        # parent records as an `ERROR`, so this line naming the steps is a warning.
+        # Beside a refusal the plan answers the refusal's code, and this line is the
+        # error.
+        refused = any(r.state == "refused" for r in results.values())
         logger.log(
-            logging.WARNING if whole else logging.ERROR,
+            logging.ERROR if refused else logging.WARNING,
             "run_steps: the call's deadline cut %d of %d step(s): %s",
             len(cut),
             len(results),
@@ -653,9 +887,11 @@ def render_plan(
 ) -> ToolResult:
     """The answer to a plan that ran: a line per step, the whole digest of each
     returned step that ran, each followed by its `Next:` line in `next_of`, by step id,
-    and, when a step did not end `ok`, the envelope naming each such step as the last
-    line, with the plan's retry guidance when no step ended `ok` (`_plan_guidance`). A
-    step's refusal is its op's own (`_public_refusal`)."""
+    and, when a step did not end `ok`, an error whose envelope, also the last line,
+    carries a top level derived from the steps to resend alone (`_resend_ids`,
+    `_coded`, `_resend_guidance`), each finished step's handle as `completed`
+    (`_handle`), and an entry for each other step with its own refusal. A step's
+    refusal is its op's own (`_public_refusal`)."""
     next_of = next_of or {}
     refusals = {result.id: _public_refusal(result, catalogue) for result in results}
     counts = {state: sum(r.state == state for r in results) for state in _STATES}
@@ -663,8 +899,8 @@ def render_plan(
     lines = [
         head,
         *(
-            _step_line(index, result, refusals[result.id], returned=result.id in plan.returns)
-            for index, result in enumerate(results)
+            _step_line(result, refusals[result.id], returned=result.id in plan.returns)
+            for result in results
         ),
     ]
     blocks = ["\n".join(lines)]
@@ -673,73 +909,154 @@ def render_plan(
         + (f"\n\n{next_of[step]}" if step in next_of else "")
         for step, outcome in _returned(plan, results)
     )
-    refused = [r for r in results if r.state == "refused"]
-    code = _code_of(refused[0]) if refused else None
-    if code is None and any(r.state != "ok" for r in results):
-        code = "steps_not_run"
-    failed = not any(r.state == "ok" for r in results)
-    envelope = None
-    if code is not None:
-        guidance = (
-            _plan_guidance(refused[0], refusals[refused[0].id])
-            if refused
-            else _not_run_guidance(results)
-        )
-        envelope = {
-            "code": code,
-            **(guidance if failed else {}),
-            "steps": [_summary(r, refusals[r.id]) for r in results if r.state != "ok"],
-        }
-        blocks.append(json.dumps(envelope, separators=(",", ":"), ensure_ascii=False))
     meta: dict[str, Any] = {STEPS_META_KEY: [r.account() for r in results]}
-    if failed and code is not None:
-        upstream = _upstream_code_of(refused[0]) if refused else None
-        meta.update(refusal_meta(code=code, upstream_code=upstream))
+    if all(r.state == "ok" for r in results):
+        return ToolResult(content=[TextContent(type="text", text="\n\n".join(blocks))], meta=meta)
+    resend = _resend_ids(plan, results, refusals)
+    coded = _coded(results, resend)
+    code = _code_of(coded) if coded is not None else "steps_not_run"
+    completed = {r.id: _handle(r.result) for r in results if r.state == "ok"}
+    entries = {
+        r.id: _held_back(
+            _summary(r, refusals[r.id], reads=sorted(plan.deps[index])),
+            result=r,
+            resend=resend,
+            reads_finished=any(results[i].state == "ok" for i in _indexes(plan, index)),
+        )
+        for index, r in enumerate(results)
+        if r.state != "ok"
+    }
+    guidance = _resend_guidance(results, resend, entries, completed=bool(completed))
+    envelope = {
+        "code": code,
+        **guidance,
+        **({"completed": completed} if completed else {}),
+        "steps": list(entries.values()),
+    }
+    blocks.append(json.dumps(envelope, separators=(",", ":"), ensure_ascii=False))
+    upstream = _upstream_code_of(coded) if coded is not None else None
+    meta.update(refusal_meta(code=code, upstream_code=upstream))
     return ToolResult(
         content=[TextContent(type="text", text="\n\n".join(blocks))],
-        structured_content=envelope if failed else None,
+        structured_content=envelope,
         meta=meta,
-        is_error=failed,
+        is_error=True,
     )
 
 
-def _not_run_guidance(results: Sequence[StepResult]) -> dict[str, Any]:
-    """The retry guidance of a plan the deadline cut before any step ended `ok`. A plan
-    of several steps can send fewer per call; a plan of one step can only narrow its
-    frame, or be sent again once the services behind it answer faster."""
-    if len(results) == 1:
-        [result] = results
-        return {
-            "retry_mode": RetryMode.CORRECT_AND_RETRY.value,
-            "message": (
-                f"run_steps: the call's deadline passed before its one step, {result.id}, "
-                "finished. Narrow that step's frame, or send the plan again later."
-            ),
-            "fix": {"step": result.id},
-        }
-    return {
-        "retry_mode": RetryMode.CORRECT_AND_RETRY.value,
-        "message": (
-            "run_steps: the call's deadline passed before any step finished. Send fewer "
-            "steps per call, passing the frames earlier calls returned, or narrow each "
-            "step's frame."
-        ),
-        "fix": {"steps": "fewer"},
-    }
+def _coded(results: Sequence[StepResult], resend: Collection[str]) -> StepResult | None:
+    """The step whose refusal code, and upstream code, the plan answers with: the first
+    refused step, in plan order, among those resent, else the first refused step; `None`
+    when no step refused, whose code is the deadline's, `steps_not_run`."""
+    refused = [r for r in results if r.state == "refused"]
+    return next((r for r in refused if r.id in resend), refused[0] if refused else None)
 
 
-def _plan_guidance(result: StepResult, refusal: Mapping[str, Any] | None) -> dict[str, Any]:
-    """The retry mode, `retry_after_s`, message and `fix` of a plan none of whose steps
-    ended `ok`: those of its first refused step, `result`, whose id `fix.step` names."""
-    refusal = refusal or {}
+def _resend_guidance(
+    results: Sequence[StepResult],
+    resend: Sequence[str],
+    entries: Mapping[str, Mapping[str, Any]],
+    *,
+    completed: bool,
+) -> dict[str, Any]:
+    """The top level of a failed plan, derived from the steps to send again, `resend`,
+    alone: `do_not_retry` when none can be, the resent steps' retry mode when they share
+    one, else `correct_and_retry`, with the largest `retry_after_s` of their entries
+    when one has a delay; `fix` names `resend`, and `"steps": "fewer"` when the deadline
+    cut a step and more than one is resent, so they go over more than one call. Each
+    step's own code, retry mode, wait and `fix` stay in its entry (`_summary`)."""
+    left = [r.id for r in results if r.state != "ok" and r.id not in resend]
+    fewer = len(resend) > 1 and any(r.state == "not_run" for r in results)
+    if resend:
+        message = (
+            f"run_steps: resend {', '.join(resend)}, each as its entry in steps says"
+            + (
+                ", with the handles in completed in place of the ids of finished steps not resent"
+                if completed
+                else ""
+            )
+            + ("; the deadline passed, so send fewer steps per call." if fewer else ".")
+        )
+    else:
+        message = "run_steps: no step is resent."
+    if left:
+        message += (
+            f" {', '.join(left)} {'is' if len(left) == 1 else 'are'} not resent and need "
+            "your judgement; each entry in steps says why."
+        )
+    modes = {entries[step].get("retry_mode") for step in resend if step in entries}
+    if not resend:
+        mode = RetryMode.DO_NOT_RETRY.value
+    elif len(modes) == 1 and None not in modes:
+        [mode] = modes
+    else:
+        mode = RetryMode.CORRECT_AND_RETRY.value
     guidance: dict[str, Any] = {
-        "retry_mode": refusal.get("retry_mode") or RetryMode.DO_NOT_RETRY.value,
-        "message": f"{result.id} {result.op} refused: {refusal.get('message') or ''}".strip(),
-        "fix": {**(refusal.get("fix") or {}), "step": result.id},
+        "retry_mode": mode,
+        "message": message,
+        "fix": {"resend": list(resend), **({"steps": "fewer"} if fewer else {})},
     }
-    if refusal.get("retry_after_s") is not None:
-        guidance["retry_after_s"] = refusal["retry_after_s"]
+    delays = [
+        delay
+        for step in resend
+        if (delay := entries.get(step, {}).get("retry_after_s")) is not None
+    ]
+    if delays:
+        guidance["retry_after_s"] = max(delays)
     return guidance
+
+
+def _resend_ids(
+    plan: Plan, results: Sequence[StepResult], refusals: Mapping[str, Mapping[str, Any] | None]
+) -> list[str]:
+    """The steps a retry sends again, in plan order: each `_resendable` step every step
+    of which it reads is resent too, or finished with a frame, which the retry passes in
+    place of its id. A step reading a step left out, or a finished chart, whose handle is
+    a component and no frame, is left out, since its read would fail. So is a
+    `refresh_then_retry` step reading a finished step, whose frame a retry would pass
+    unrefreshed; its entry keeps its own guidance."""
+    by_id = {r.id: r for r in results}
+    resend: set[str] = set()
+    for index, result in enumerate(results):
+        reads_held = all(
+            dep in resend
+            or (
+                by_id[dep].state == "ok"
+                and (outcome := by_id[dep].result) is not None
+                and outcome.component is None
+                and outcome.frame_ref is not None
+            )
+            for dep in plan.deps[index]
+        )
+        refreshes = (refusals.get(result.id) or {}).get(
+            "retry_mode"
+        ) == RetryMode.REFRESH_THEN_RETRY.value and any(
+            by_id[dep].state == "ok" for dep in plan.deps[index]
+        )
+        if reads_held and not refreshes and _resendable(result, refusals.get(result.id)):
+            resend.add(result.id)
+    return [r.id for r in results if r.id in resend]
+
+
+def _resendable(result: StepResult, refusal: Mapping[str, Any] | None) -> bool:
+    """Whether `result`'s step may be sent again: refused with a retry mode of its own
+    that allows a retry, skipped, or cut, and in no case one whose write may have landed
+    (`StepResult.write_unknown`), since a resent patch can undo a later edit and a
+    resent create can write a second chart."""
+    if result.write_unknown:
+        return False
+    if result.state == "refused":
+        mode = (refusal or {}).get("retry_mode")
+        return mode not in (None, RetryMode.DO_NOT_RETRY.value)
+    return result.state in ("skipped", "not_run")
+
+
+def _handle(outcome: OpResult | None) -> Mapping[str, str] | None:
+    """A finished step's handle: the component a chart wrote, else the frame it
+    returned, `None` when it returned neither."""
+    if outcome is None:
+        return None
+    return outcome.component or outcome.frame_ref
 
 
 def _returned(plan: Plan, results: Sequence[StepResult]) -> list[tuple[str, OpResult]]:
@@ -789,9 +1106,7 @@ def _public_refusal(result: StepResult, catalogue: Catalogue) -> dict[str, Any] 
     return stamped(converted.refusal or {}, kind="op", name=result.op, accepted=accepted)
 
 
-def _step_line(
-    index: int, result: StepResult, refusal: Mapping[str, Any] | None, *, returned: bool
-) -> str:
+def _step_line(result: StepResult, refusal: Mapping[str, Any] | None, *, returned: bool) -> str:
     """One step's line: how it ended, and for a step that ran its lead (`_lead`), with
     the caveats its digest lists and those its warnings state in words when the answer
     does not carry that digest."""
@@ -809,7 +1124,7 @@ def _step_line(
         return line
     if result.state == "refused" and outcome is not None:
         message = str((refusal or {}).get("message") or "")[:_PROBLEM_CHARS]
-        return f"- {result.id} {result.op} refused ({outcome.code}) at steps[{index}]: {message}"
+        return f"- {result.id} {result.op} refused ({outcome.code}): {message}"
     return f"- {result.id} {result.op} {result.state}: {result.reason}"
 
 
@@ -817,7 +1132,7 @@ def _lead(outcome: OpResult) -> str:
     """A finished step's line: its digest's first line, its frame, and the codes of its
     warnings (`harness.public_mcp.ops.OpResult.warnings`)."""
     text = outcome.text
-    parts = [text.strip().split("\n", 1)[0][:_LEAD_CHARS]]
+    parts = [text.strip().split("\n", 1)[0][:LEAD_CHARS]]
     if outcome.frame_ref is not None:
         frame = outcome.frame_ref
         parts.append(f"spec_id={frame['spec_id']}, content_version={frame['content_version']}")
@@ -841,10 +1156,93 @@ def _upstream_code_of(result: StepResult) -> str | None:
     return outcome.child.upstream_code if outcome.child is not None else None
 
 
-def _summary(result: StepResult, refusal: Mapping[str, Any] | None) -> dict[str, Any]:
-    """A step that did not end `ok`, for the envelope, with its refusal's code, retry
-    mode, `retry_after_s` and `fix`."""
+def _indexes(plan: Plan, index: int) -> list[int]:
+    """The indexes of the steps the step at `index` reads."""
+    ids = [step["id"] for step in plan.steps]
+    return [ids.index(dep) for dep in plan.deps[index]]
+
+
+def _held_back(
+    entry: dict[str, Any], *, result: StepResult, resend: Collection[str], reads_finished: bool
+) -> dict[str, Any]:
+    """`entry`, of a step left out of `resend`, as `do_not_retry`, so its own advice
+    agrees with the plan's, saying why it is left out. A refused step's own diagnosis,
+    its code, retry mode, wait and message, stays in the entry as `upstream`."""
+    if result.id in resend:
+        return entry
+    entry = dict(entry)
+    if result.state == "refused":
+        entry["upstream"] = {
+            key: entry[key]
+            for key in ("code", "retry_mode", "retry_after_s", "message")
+            if key in entry
+        }
+        entry.pop("retry_after_s", None)
+    own_mode = (entry.get("upstream") or {}).get("retry_mode")
+    if result.may_have_written:
+        message = "Its chart may already exist; sending it again can write a second one."
+    elif result.may_have_patched is not None:
+        message = (
+            f"Its patch may have landed on {result.may_have_patched}: read the component "
+            "before any further edit."
+        )
+    elif own_mode == RetryMode.DO_NOT_RETRY.value:
+        message = entry.get("message", "")
+    elif own_mode == RetryMode.REFRESH_THEN_RETRY.value and reads_finished:
+        message = (
+            "It reads a finished step's frame, which a retry would pass unrefreshed: send "
+            "it again with the steps it reads."
+        )
+    else:
+        message = "A step it reads is not resent, so neither is this one."
+    entry["retry_mode"] = RetryMode.DO_NOT_RETRY.value
+    entry["message"] = message
+    return entry
+
+
+def _own_guidance(result: StepResult, *, reads: Sequence[str]) -> dict[str, Any]:
+    """The retry mode, `fix` and message of a step that ended without a refusal of its
+    own: skipped, or cut by the deadline. A refused step's come from its refusal."""
+    if result.state == "skipped":
+        return {
+            "retry_mode": RetryMode.CORRECT_AND_RETRY.value,
+            "message": f"Resend it with {', '.join(reads)}, which it reads.",
+            "fix": {"step": result.id, "with": list(reads)},
+        }
+    if result.state != "not_run":
+        return {}
+    if result.may_have_written:
+        return {
+            "retry_mode": RetryMode.DO_NOT_RETRY.value,
+            "message": "Its chart may already exist; sending it again can write a second one.",
+            "fix": {"step": result.id},
+        }
+    if result.may_have_patched is not None:
+        return {
+            "retry_mode": RetryMode.DO_NOT_RETRY.value,
+            "message": (
+                f"Its patch may have landed on {result.may_have_patched}: read the component "
+                "before any further edit."
+            ),
+            "fix": {"step": result.id},
+        }
+    return {
+        "retry_mode": RetryMode.CORRECT_AND_RETRY.value,
+        "message": "The call's deadline cut it. Narrow its frame, or send it again later.",
+        "fix": {"step": result.id},
+    }
+
+
+def _summary(
+    result: StepResult, refusal: Mapping[str, Any] | None, *, reads: Sequence[str]
+) -> dict[str, Any]:
+    """A step that did not end `ok`, for the envelope, with its own retry mode, `fix`
+    and message: a refusal's, with its code and `retry_after_s`; a skipped step's, to
+    resend it with the steps it `reads`; a cut step's, to narrow its frame or send it
+    again later; or, for a create it sent that may have landed
+    (`StepResult.may_have_written`), not to retry."""
     out: dict[str, Any] = {"id": result.id, "op": result.op, "state": result.state}
+    out.update(_own_guidance(result, reads=reads))
     if refusal:
         out.update(
             {
@@ -853,8 +1251,14 @@ def _summary(result: StepResult, refusal: Mapping[str, Any] | None) -> dict[str,
                 if refusal.get(k) is not None
             }
         )
+        if refusal.get("message"):
+            out["message"] = str(refusal["message"])[:_PROBLEM_CHARS]
     if result.reason:
         out["reason"] = result.reason
+    if result.may_have_written:
+        out["may_have_written"] = True
+    if (component_id := result.may_have_patched) is not None:
+        out["may_have_patched"] = component_id
     return out
 
 

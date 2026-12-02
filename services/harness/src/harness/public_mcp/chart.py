@@ -72,12 +72,12 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, override
 
 from common.echoed_text import truncate_value
+from common.mcp_telemetry import WRITE_TOKEN_KEY
 from common.move_facts import MoveFacts
 from common.refusal import RetryMode
 from fastmcp.tools.base import Tool, ToolResult
@@ -108,7 +108,7 @@ from harness.public_mcp.ops import (
     refused_op,
 )
 from harness.public_mcp.stated import PickedCall, PickRefusal, choose, columns_of, menu, resolve
-from harness.public_mcp.steps import CatalogueSource, FactsOf, schema_problems
+from harness.public_mcp.steps import CatalogueSource, FactsOf, argument_problems
 
 # Each recipe's presentation-mcp member type, one to one.
 MEMBER = {
@@ -138,8 +138,6 @@ _DERIVED_SUFFIXES = ("_type", "_party_class", "_party_kind", "_party_whole", "_p
 _NON_SERIES = frozenset({"provenance", "measurementMethod"})
 # The most values of a dimension a refusal lists.
 _LISTED_VALUES = 10
-_COMPONENT = re.compile(r"\bcmp_[A-Za-z0-9_-]{1,64}\b")
-_TOKEN = re.compile(r"\bcmw_[A-Za-z0-9_-]{1,64}\b")
 _WRITE = "write_component"
 # The child calls that bind a chart, which its expansion leaves out.
 _READS = frozenset({"describe_frame", "describe_component"})
@@ -496,12 +494,15 @@ class _Run:
             arguments = {**arguments, "include_projection": self.projection}
         return await self.executor.call(tool, arguments)
 
-    def answer(self, lead: str, result: OpResult) -> OpResult:
+    def answer(
+        self, lead: str, result: OpResult, *, component: Mapping[str, str] | None = None
+    ) -> OpResult:
         """The chart's answer: `lead`, then `result`'s content in `/mcp`'s words, or
         `result`'s refusal as the chart's own. A write's `structuredContent` (the view's
         layout) and `_meta` (the values the view binds) pass through, since `chart`
         declares the view `write_component` does (`APP_META`). The caveats of the card
-        it wrote are its warnings (`card_warnings`)."""
+        it wrote are its warnings (`card_warnings`), and `component` is the handle of the
+        component it wrote or left as it was."""
         if not result.ok:
             return self.child_refused(result)
         return OpResult(
@@ -514,6 +515,7 @@ class _Run:
             structured_content=result.structured_content,
             expansion=tuple(self.expansion),
             warnings=card_warnings(result.meta),
+            component=component,
         )
 
     def child_refused(self, result: OpResult, *, argument: str | None = None) -> OpResult:
@@ -651,7 +653,7 @@ async def _create(arguments: Mapping[str, Any], frame: Mapping[str, str], run: _
     written = await run.call(_WRITE, {"intent": intent})
     bound = f"compare={compare}" if compare else "one series"
     lead = f"chart: {recipe} as {MEMBER[recipe]}, {bound}; {_handles(written)}."
-    return run.answer(f"{lead} {note}".strip(), written)
+    return run.answer(f"{lead} {note}".strip(), written, component=_component_of(written))
 
 
 async def _drawn(
@@ -878,6 +880,7 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     type changes."""
     component_id = str(arguments["component_id"])
     write_token = arguments["write_token"]
+    handle = {"component_id": component_id, "write_token": str(write_token)}
     read = await run.call(
         "describe_component", {"component_id": component_id, "include_projection": "none"}
     )
@@ -946,12 +949,12 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
             "describe_component", {"component_id": component_id, **pinned, **projection}
         )
         lead = f"chart: no change to {component_id}; the revision matches the stored chart."
-        return run.answer(lead, stored_chart)
+        return run.answer(lead, stored_chart, component=handle)
     written = await run.call(
         _WRITE, {"intent": patch, "component_id": component_id, "write_token": write_token}
     )
     lead = f"chart: patched {', '.join(sorted(patch))} of {component_id}."
-    return run.answer(f"{lead} {note}".strip(), written)
+    return run.answer(f"{lead} {note}".strip(), written, component=handle)
 
 
 def _stored_revision(read: OpResult) -> int | None:
@@ -1012,16 +1015,45 @@ def _checked_pair(value: Any, *, argument: str = "frame_ref") -> dict[str, str]:
     return pair
 
 
+def _component_of(written: OpResult) -> dict[str, str] | None:
+    """The `{component_id, write_token}` a `write_component` reply names, with the keys it
+    names, `None` for a refusal or a reply naming neither. Each is read from the place
+    presentation-mcp writes it (`presentation_mcp.server._write_result`): the top level
+    of `structuredContent` when that carries the payload; else the payload's JSON block
+    for the id and the last line of the reply's last text block, the token block, for
+    the token. No other text is read, since a series label can look like either."""
+    if not written.ok:
+        return None
+    structured = written.structured_content or {}
+    component_id = structured.get("component_id")
+    token = structured.get(WRITE_TOKEN_KEY)
+    texts = [block.text for block in written.content if isinstance(block, TextContent)]
+    if component_id is None:
+        for text in texts:
+            try:
+                body = json.loads(text)
+            except ValueError:
+                continue
+            if isinstance(body, dict) and "component_id" in body:
+                component_id = body["component_id"]
+                break
+    if token is None and texts:
+        key, _, value = texts[-1].rsplit("\n", 1)[-1].partition(": ")
+        token = value.strip() if key == WRITE_TOKEN_KEY else None
+    handle = {}
+    if isinstance(component_id, str) and COMPONENT_ID_PATTERN.fullmatch(component_id):
+        handle["component_id"] = component_id
+    if isinstance(token, str) and WRITE_TOKEN_PATTERN.fullmatch(token):
+        handle["write_token"] = token
+    return handle or None
+
+
 def _handles(written: OpResult) -> str:
     """The component_id and write_token a `write_component` reply names."""
     if not written.ok:
         return "the write refused"
-    parts = []
-    if component := _COMPONENT.search(written.text):
-        parts.append(f"component_id={component.group(0)}")
-    if token := _TOKEN.search(written.text):
-        parts.append(f"write_token={token.group(0)}")
-    return ", ".join(parts) or "written"
+    handle = _component_of(written) or {}
+    return ", ".join(f"{key}={value}" for key, value in handle.items()) or "written"
 
 
 # ----------------------------------------------------------------------------
@@ -1072,8 +1104,8 @@ class ChartTool(Tool):
     @override
     async def run(self, arguments: dict[str, Any]) -> ToolResult:
         catalogue: Catalogue = await self._catalogue()
-        if problems := schema_problems(catalogue.op_schema(CHART), arguments, prefix="chart"):
-            lines = "; ".join(f"{p['path']}: {p['problem']}" for p in problems)
+        if problems := argument_problems(catalogue.op_schema(CHART), arguments):
+            lines = "; ".join(f"{p['field']}: {p['say']}" for p in problems)
             result = refused_op(
                 CHART,
                 code="request_invalid",

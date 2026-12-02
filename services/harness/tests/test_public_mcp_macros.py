@@ -20,7 +20,7 @@ from common.materialisation import get_store as get_frame_store
 from common.materialisation.memory_store import InMemoryMaterialisationStore
 from common.move_facts import MoveFacts
 from common.next_moves import FrameFacts, moves_meta
-from common.refusal import RetryMode
+from common.refusal import REFUSAL_META_KEY, RetryMode
 from common.refusal_result import refusal_result
 from data_mcp import client_holder
 from data_mcp.client import UpstreamClient
@@ -971,7 +971,7 @@ async def test_a_refused_macro_step_names_its_op_and_the_verb_in_the_plan(
     ]
     text = result.content[0].text
     message = public_message("growth", "growth_gap_year", name="change_over")
-    assert f"g change_over refused (growth_gap_year) at steps[1]: {message}" in text
+    assert f"g change_over refused (growth_gap_year): {message}" in text
     envelope = json.loads(text.rsplit("\n\n", 1)[-1])
     assert [(s["id"], s["fix"]) for s in envelope["steps"]] == [
         (
@@ -983,6 +983,14 @@ async def test_a_refused_macro_step_names_its_op_and_the_verb_in_the_plan(
             },
         )
     ]
+    # A plan with a step that did not end `ok` is an error, which names the steps that
+    # did, so a retry resends only the others.
+    assert result.is_error is True
+    assert result.structured_content == envelope
+    assert envelope["code"] == "growth_gap_year"
+    assert set(envelope["completed"]) == {"t"}
+    assert envelope["fix"] == {"resend": ["g"]}
+    assert (result.meta or {})[REFUSAL_META_KEY]["code"] == "growth_gap_year"
 
 
 # ----------------------------------------------------------------------------

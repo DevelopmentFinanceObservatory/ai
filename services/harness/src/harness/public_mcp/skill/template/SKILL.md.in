@@ -50,7 +50,7 @@ Use only ids a result printed. A guessed dcid refuses `node_not_held`; a guessed
 
 ## Refusals
 
-A refusal carries `code`, `retry_mode` and `fix`; `fix.problems` names each fault with its path.
+A refusal carries `code`, `retry_mode` and `fix`; `fix.problems` names each fault with its field.
 
 - `correct_and_retry`: change the call as `fix` says and send it again.
 - `retry_after_delay`: wait `retry_after_s`, then send the same call. `operation_still_processing` means a build is running.
@@ -58,6 +58,7 @@ A refusal carries `code`, `retry_mode` and `fix`; `fix.problems` names each faul
 - `do_not_retry`: take another route or tell the user.
 - `entity_ambiguous` and `source_ambiguous` list candidates; the user chooses, and the next call sends that candidate's `dcid` or `ref`.
 - `steps_invalid`: the plan ran nothing. Fix every problem it lists and send the whole plan again.
+- A `run_steps` error is retried by resending only the steps `fix.resend` lists, each corrected by its own entry's `retry_mode` and `fix`, with the handles in `completed` in place of the ids of finished steps not resent. `return` keeps only resent ids; drop it when none of its ids is resent. Wait for the longest `retry_after_s` first. Steps left out of `fix.resend` need your judgement: a step marked `may_have_written` may have made its chart already, and one marked `may_have_patched` needs its component read before any further edit.
 
 ## Citing
 

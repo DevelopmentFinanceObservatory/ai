@@ -98,7 +98,9 @@ async def test_a_plan_reading_a_bare_spec_id_would_fail_the_same_check(
 
     _, problems = validate_plan(plan, catalogue=catalogue, ops=catalogue.ops)
 
-    assert [problem["path"] for problem in problems] == ["steps[0].args.frame_ref"]
+    assert [(problem["field"], problem["code"]) for problem in problems] == [
+        ("args.frame_ref", "frame_ref_incomplete")
+    ]
 
 
 async def test_the_operation_tables_are_the_catalogues(
