@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from common.refusal import RetryMode
 
@@ -39,6 +39,51 @@ VIEW_SHELL_META_KEY = "org.one.dfo/view_shell"
 # platform no longer holds the one asked for and the call set
 # `rebuild_lost_frames`.
 FRAME_NOTE_KEY = "frame_note"
+
+# The tool result `_meta` key under which write_component carries the period
+# members the platform's write reply states (`period_members`). The harness reads
+# them for the website's cards; they stay out of `content` and
+# `structuredContent`, so no model reads them. describe_component passes the
+# platform's read body to the model whole and carries none here.
+PERIOD_META_KEY = "org.one.dfo/period"
+
+# The members of a platform write or read reply that `period_members` reads.
+PERIOD_KEYS: tuple[str, ...] = (
+    "period_mode",
+    "period_start",
+    "period_end",
+    "latest_periods",
+    "period_grain",
+)
+
+type PeriodMode = Literal["fixed", "rolling"]
+type PeriodGrain = Literal["year", "month", "day"]
+
+_PERIOD_MODES: frozenset[str] = frozenset({"fixed", "rolling"})
+_PERIOD_GRAINS: frozenset[str] = frozenset({"year", "month", "day"})
+
+
+def period_members(body: Mapping[str, Any]) -> dict[str, Any]:
+    """The period members a platform write or read reply states, each kept only when it is
+    one this service knows: `period_mode` when it is `fixed` or `rolling`, `period_start` and
+    `period_end` when both are strings, `latest_periods` when it is a positive int, and
+    `period_grain` when it is `year`, `month` or `day`. A member the reply leaves out, sets to
+    null or states otherwise, a list or an object included, is left out."""
+    members: dict[str, Any] = {}
+    mode, grain = body.get("period_mode"), body.get("period_grain")
+    # A list or a dict cannot be tested against a set, so each value is a string first.
+    if isinstance(mode, str) and mode in _PERIOD_MODES:
+        members["period_mode"] = mode
+    start, end = body.get("period_start"), body.get("period_end")
+    if isinstance(start, str) and isinstance(end, str):
+        members["period_start"] = start
+        members["period_end"] = end
+    latest = body.get("latest_periods")
+    if isinstance(latest, int) and not isinstance(latest, bool) and latest > 0:
+        members["latest_periods"] = latest
+    if isinstance(grain, str) and grain in _PERIOD_GRAINS:
+        members["period_grain"] = grain
+    return members
 
 
 class Caller(StrEnum):
@@ -119,6 +164,18 @@ class WriteReply:
     # held the one asked for. Model vocabulary, under
     # `FRAME_NOTE_KEY`. `None` otherwise.
     frame_note: str | None = None
+    # Whether the span of periods the revision draws stays put (`fixed`) or
+    # moves with newer data (`rolling`), the window it draws, that window's
+    # grain, and for a window of the latest N periods that count, as the
+    # platform states them (`period_members`). `server.py` moves them into
+    # the tool result's `_meta` under `PERIOD_META_KEY`, out of the model
+    # vocabulary. Each is `None` when the platform's reply carried no value
+    # this service knows.
+    period_mode: PeriodMode | None = None
+    period_start: str | None = None
+    period_end: str | None = None
+    latest_periods: int | None = None
+    period_grain: PeriodGrain | None = None
 
 
 class Assembler(Protocol):

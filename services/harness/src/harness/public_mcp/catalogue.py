@@ -450,7 +450,7 @@ def _plain(node: Any, definitions: Mapping[str, Any]) -> Any:
 # ----------------------------------------------------------------------------
 # The catalogue
 
-STEP_SHAPE = "Each step is {id, op, args}, id a-z then up to 15 of a-z, 0-9, _;"
+STEP_SHAPE = "Each step is {id, op, args}, id a-z then up to 15 of a-z, 0-9, _."
 FRAME_BESIDE_OP = {"description": "args.frame_ref, when args has none"}
 HANDLE_SENTENCE = (
     " Call get_data first and read its digest: a step's frame is a frame get_data or an "
@@ -459,9 +459,9 @@ HANDLE_SENTENCE = (
 RUN_STEPS_HEAD = (
     "Run a short plan of operations over frames in one call. "
     + STEP_SHAPE
-    + " a frame_ref may name an earlier step's id. Every step is checked before any runs, "
-    "and all problems come back at once with their paths. A step that fails skips only the "
-    "steps that read it; the others run, and each returns its handle."
+    + " Every step is checked before any runs, and all problems come back at once with "
+    "their paths. A failed step skips its readers; the rest run, and the call is an error "
+    "whose completed maps each finished step to its handle."
     + HANDLE_SENTENCE
     + " Ops, with named args:"
 )

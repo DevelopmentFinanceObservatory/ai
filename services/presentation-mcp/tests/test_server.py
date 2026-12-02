@@ -68,6 +68,7 @@ from presentation_mcp.chart_worker import ChartWorker
 from presentation_mcp.client import PlatformAssembler
 from presentation_mcp.errors import PlatformError, PlatformTransportError
 from presentation_mcp.platform_contract import (
+    PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
     VIEW_STATE_META_KEY,
     Assembler,
@@ -869,6 +870,76 @@ async def test_describe_component_carries_the_requested_revisions_envelope_in_me
     assert _envelope(current)["component"]["title"]["text"] == "New"
     assert _envelope(first)["revision"] == 1
     assert _envelope(first)["component"]["title"]["text"] != "New"
+
+
+_PERIOD = {
+    "period_mode": "rolling",
+    "period_start": "2020",
+    "period_end": "2024",
+    "latest_periods": 5,
+    "period_grain": "year",
+}
+
+
+class _PeriodStatingAssembler(StubAssembler):
+    """The stub, with every write reply stating `_PERIOD` as the platform does, and every
+    component read stating `period_mode` alone, as a platform before the window fields did."""
+
+    async def create_component(self, **kwargs: Any) -> Any:
+        reply = await super().create_component(**kwargs)
+        assert isinstance(reply, WriteReply)
+        return dataclasses.replace(reply, **_PERIOD)
+
+    async def revise_component(self, **kwargs: Any) -> Any:
+        reply = await super().revise_component(**kwargs)
+        assert isinstance(reply, WriteReply)
+        return dataclasses.replace(reply, **_PERIOD)
+
+    async def get_component(self, **kwargs: Any) -> Any:
+        return {**await super().get_component(**kwargs), "period_mode": "rolling"}
+
+
+async def test_the_period_members_ride_in_meta_and_leave_the_model_surface_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A write whose platform reply states the period members answers the same `content`
+    and `structuredContent` as one stating none, and carries the members in `_meta` under
+    `PERIOD_META_KEY` alone. A read passes the platform's body to the model whole, the
+    `period_mode` an older platform states included, and carries no period `_meta`."""
+    intent = RELEASE["minimal_intents"]["line_chart"]
+    writes = (
+        ("write_component", {"intent": intent}),
+        (
+            "write_component",
+            {"component_id": "cmp_1", "write_token": "cmw_1", "intent": {"title": "New"}},
+        ),
+    )
+    calls = (*writes, ("describe_component", {"component_id": "cmp_1"}))
+
+    async def replies(assembler: Assembler) -> list[CallToolResult]:
+        monkeypatch.setattr(server, "PlatformAssembler", _stub_platform_assembler(assembler))
+        async with _client() as client:
+            return [await _call_result(client, name, args) for name, args in calls]
+
+    *plain_writes, plain_read = await replies(StubAssembler())
+    *stating_writes, stating_read = await replies(_PeriodStatingAssembler())
+
+    for without, with_period in zip(plain_writes, stating_writes, strict=True):
+        assert [block.model_dump() for block in with_period.content] == [
+            block.model_dump() for block in without.content
+        ]
+        assert with_period.structured_content == without.structured_content
+        assert PERIOD_META_KEY not in (without.meta or {})
+        assert (with_period.meta or {})[PERIOD_META_KEY] == _PERIOD
+        assert {
+            key: value for key, value in (with_period.meta or {}).items() if key != PERIOD_META_KEY
+        } == (without.meta or {})
+    assert stating_read.structured_content == {
+        **(plain_read.structured_content or {}),
+        "period_mode": "rolling",
+    }
+    assert json.loads(_text(stating_read)) == stating_read.structured_content
+    assert stating_read.meta == plain_read.meta
 
 
 async def test_a_write_without_an_envelope_still_succeeds_and_logs_a_warning(

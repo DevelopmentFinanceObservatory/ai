@@ -1,27 +1,15 @@
-"""Unit tests for `harness_translator_v1.outcome_metric.matches_subset`.
+"""Unit tests for `translator.outcome_metric.matches_subset`.
 
 Model-free: this pins the matcher's own rules (keys the expectation leaves
 out are not compared, lists match by position and length, `sources` in any
 order) independently of whether the eval set's cases are internally
 consistent. `test_eval_outcomes.py` proves each case's expected outcome is
 reachable.
-
-`evals/agents` is not on `sys.path` for a normal `pytest` run, so this
-module inserts it, as `test_eval_outcomes.py` does, to import
-`harness_translator_v1` as a top-level package.
 """
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
-_AGENTS_DIR = REPO_ROOT / "evals" / "agents"
-if str(_AGENTS_DIR) not in sys.path:
-    sys.path.insert(0, str(_AGENTS_DIR))
-
-from harness_translator_v1.outcome_metric import matches_subset  # noqa: E402
+from .translator.outcome_metric import matches_subset
 
 DEBT_SPEC = "spec_" + "d" * 32
 OTHER_SPEC = "spec_" + "e" * 32
