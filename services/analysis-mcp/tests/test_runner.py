@@ -632,14 +632,27 @@ def _record(options: dict[str, Any]) -> MintRecord:
     ],
 )
 async def test_a_get_data_frame_is_sent_as_the_dataset_version_its_mint_record_names(
-    store: InMemoryMaterialisationStore, record: MintRecord | None, root: dict[str, Any]
+    store: InMemoryMaterialisationStore,
+    record: MintRecord | None,
+    root: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """A frame without a record is sent as given, with an INFO line naming its pair."""
     if record is not None:
         await store.put_mint_record(record)
     runner = _install(_problem(422, "op_spec_invalid"))
-    await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
+    with caplog.at_level(logging.INFO, logger="analysis_mcp.runner_tree"):
+        await verbs.aggregate(frame_ref=_FRAME, aggregation="sum")
 
     assert runner.body["tree"]["inputs"] == {"data": root}
+    logged = [
+        entry.args
+        for entry in caplog.records
+        if entry.name == "analysis_mcp.runner_tree" and entry.levelno == logging.INFO
+    ]
+    assert logged == (
+        [] if record is not None else [(_FRAME["spec_id"], _FRAME["content_version"])]
+    )
 
 
 async def test_a_frame_fetched_with_an_option_the_runner_does_not_read_refuses_before_any_call(

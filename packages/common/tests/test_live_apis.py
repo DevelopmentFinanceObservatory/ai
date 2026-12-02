@@ -11,11 +11,8 @@ import pytest
 from common import live_apis
 from common.apis_auth import TOKEN_HEADER, ApisAuthError, AuthProvider
 from common.live_apis import (
-    FRAME_NOT_REFRESHABLE,
     PRINCIPAL_HEADER,
     RECIPE_NOT_FOUND,
-    REFRESH_NOT_PERMITTED,
-    RENDER_TARGET_MISMATCH,
     RENDERING_NOT_RECORDED,
     RESPONSE_INVALID,
     SPEC_NOT_FOUND,
@@ -511,8 +508,8 @@ async def test_refresh_frame_answer_outside_the_contract_is_invalid(answer: obje
 @pytest.mark.parametrize(
     ("status", "code"),
     [
-        (403, REFRESH_NOT_PERMITTED),
-        (422, FRAME_NOT_REFRESHABLE),
+        (403, "refresh_not_permitted"),
+        (422, "frame_not_refreshable"),
         (422, RENDERING_NOT_RECORDED),
         (404, "snapshot_not_found"),
         (404, "spec_not_found"),
@@ -555,7 +552,7 @@ async def test_render_returns_the_answer_untouched() -> None:
 
 
 @pytest.mark.parametrize(
-    ("status", "code"), [(409, RENDER_TARGET_MISMATCH), (403, REFRESH_NOT_PERMITTED)]
+    ("status", "code"), [(409, "render_target_mismatch"), (403, "refresh_not_permitted")]
 )
 async def test_render_raises_each_registered_refusal(status: int, code: str) -> None:
     calls = Calls(problem(status, code))
@@ -849,14 +846,14 @@ async def test_stream_render_data_omits_unset_options() -> None:
 
 
 async def test_stream_render_data_refusal_raises_on_entry() -> None:
-    calls = Calls(problem(409, RENDER_TARGET_MISMATCH))
+    calls = Calls(problem(409, "render_target_mismatch"))
 
     async with make_client(calls) as client:
         with pytest.raises(LiveApisError) as raised:
             async with client.stream_render_data(component_id="cmp_1", revision=3, frame=FRAME):
                 pytest.fail("a refused stream must not open")
 
-    assert (raised.value.status, raised.value.code) == (409, RENDER_TARGET_MISMATCH)
+    assert (raised.value.status, raised.value.code) == (409, "render_target_mismatch")
 
 
 async def test_stream_render_data_transport_failure_is_unreachable() -> None:
@@ -1076,7 +1073,7 @@ async def test_the_two_principals_are_not_interchangeable() -> None:
 async def test_no_principal_value_reaches_an_error_message_or_repr() -> None:
     answers: list[tuple[httpx2.Response | Exception, Callable[[LiveApisClient], Any]]] = [
         (
-            problem(403, REFRESH_NOT_PERMITTED),
+            problem(403, "refresh_not_permitted"),
             lambda c: c.refresh_frame(spec_id=SPEC, content_version=CV),
         ),
         (
@@ -1222,7 +1219,7 @@ async def test_a_transient_4xx_is_retried_after_the_jittered_backoff(
 
 @pytest.mark.parametrize(
     "answer",
-    [problem(409, RENDER_TARGET_MISMATCH), problem(500, "internal_error")],
+    [problem(409, "render_target_mismatch"), problem(500, "internal_error")],
     ids=["refusal-4xx", "non-retryable-5xx"],
 )
 async def test_a_refusal_that_repeats_is_not_retried(answer: httpx2.Response) -> None:

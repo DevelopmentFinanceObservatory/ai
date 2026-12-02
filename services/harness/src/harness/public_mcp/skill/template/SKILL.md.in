@@ -50,7 +50,7 @@ Use only ids a result printed. A guessed dcid refuses `node_not_held`; a guessed
 
 ## Refusals
 
-A refusal carries `code`, `retry_mode` and `fix`; `fix.problems` names each fault with its path.
+A refusal carries `code`, `retry_mode` and `fix`; `fix.problems` names each fault with its field.
 
 - `correct_and_retry`: change the call as `fix` says and send it again.
 - `retry_after_delay`: wait `retry_after_s`, then send the same call. `operation_still_processing` means a build is running.

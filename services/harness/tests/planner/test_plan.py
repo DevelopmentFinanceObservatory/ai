@@ -4928,18 +4928,20 @@ def test_every_decision_fixes_field_is_declared_by_a_requirement_class() -> None
 
 # --- Limits on the plan's text and collections -----------------------------------------
 
-_REPO_ROOT = Path(__file__).resolve().parents[4]
+_RECORDED_PLANS_FILE = (
+    Path(__file__).resolve().parents[1] / "fixtures" / "harness-translator-v1.evalset.json"
+)
 
 
 def _recorded_plans() -> list[tuple[str, dict[str, Any]]]:
-    """Every plan the checked-in eval sets record, as `(where, plan)`.
+    """Every plan the checked-in translator eval set records, as `(where, plan)`.
 
     An eval case seeds the planner's session with a plan as JSON text under
     `planner:plan`. These are plans a model wrote, or a maintainer wrote to
     look like one, and a limit must leave them alone.
     """
     found: list[tuple[str, dict[str, Any]]] = []
-    for path in sorted((_REPO_ROOT / "evals").rglob("*.evalset.json")):
+    for path in (_RECORDED_PLANS_FILE,):
         for index, case in enumerate(json.loads(path.read_text())["eval_cases"]):
             recorded = (case.get("session_input") or {}).get("state", {}).get("planner:plan")
             if recorded is not None:
@@ -4948,7 +4950,7 @@ def _recorded_plans() -> list[tuple[str, dict[str, Any]]]:
 
 
 def test_every_recorded_plan_validates_under_the_limits() -> None:
-    # The count is asserted so a moved eval directory cannot leave the loop
+    # The count is asserted so a moved eval set cannot leave the loop
     # below empty and the test green.
     recorded = _recorded_plans()
     assert len(recorded) >= 12, f"found only {len(recorded)} recorded plans"

@@ -11,10 +11,11 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from analysis_mcp.digest import (
+    _cell_label,
+    _render_verb_digest,
     render_aggregate_digest,
     render_compare_digest,
     render_filter_digest,
-    render_full_summary_digest,
     render_growth_digest,
     render_join_digest,
     render_paired_digest,
@@ -45,7 +46,7 @@ from analysis_mcp.summary import (
     SumOfFacts,
     VerbSummary,
 )
-from common.breakdown_labels import CellLabels
+from common.breakdown_labels import NO_LABELS, CellLabels
 from common.echoed_text import MAX_LABEL_CHARS
 from dfo_analysis_engine.artifact import Exclusion
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
@@ -54,6 +55,19 @@ from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart
 from digest_facts import facts
 from paired_frames import recorded_summary
+
+
+def render_full_summary_digest(
+    summary: VerbSummary, *, heading: str | None = None, labels: CellLabels = NO_LABELS
+) -> str:
+    """`render_summary_digest` of `summary` before its `DIGEST_MAX_CHARS` backstop: the
+    text the budget gate (`test_digest_budget.py`) measures."""
+    token = _cell_label.set(labels.label)
+    try:
+        return _render_verb_digest(summary, heading=heading)
+    finally:
+        _cell_label.reset(token)
+
 
 _EI = ExecutionIdentity(
     engine_version="0.1.0", frame_grammar_version="1.0.0", reduction_policy_version="0.1.0"

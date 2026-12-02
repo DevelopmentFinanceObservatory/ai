@@ -365,8 +365,9 @@ MAX_ASK_CHARS = 300
 # Length limits on the plan's free text, and count limits on its collections.
 # Each rides on the JSON schema as `maxLength` or `maxItems`, so the model reads
 # it from the declaration and no field description restates one. Each sits
-# several times above the longest value in the plans the eval sets under `evals/`
-# record, and every one of those plans validates. A plan a limit refuses comes
+# several times above the longest value in the plans the translator eval set
+# (`services/harness/tests/fixtures/harness-translator-v1.evalset.json`)
+# records, and every one of those plans validates. A plan a limit refuses comes
 # back to the model as an invalid plan naming the field, without spending a
 # proposal round. The entity limits sit in `planner.records` beside `EntityIn`,
 # which shares them. Per-field limits multiply through the nesting (a decision's

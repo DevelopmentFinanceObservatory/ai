@@ -12,10 +12,20 @@ and structure stay as `orchestrator.declarations.tool_declaration` builds them.
 a nested field is reached through the list or model its parent holds
 (`parts.entities.role`). Where the schema describes one path twice, as a
 property and as the docstring of the model it holds, the one text replaces
-both.
+both. `ask_user` and `get_skill` take theirs from `harness.shared_tool_texts`,
+which states them for every agent that offers those tools.
 """
 
 from __future__ import annotations
+
+from harness.shared_tool_texts import (
+    ASK_USER_DESCRIPTION,
+    ASK_USER_NAME,
+    ASK_USER_PARAM_DESCRIPTIONS,
+    GET_SKILL_DESCRIPTION,
+    GET_SKILL_NAME,
+    GET_SKILL_PARAM_DESCRIPTIONS,
+)
 
 MINIMAL_TOOL_DESCRIPTIONS: dict[str, str] = {
     "search": (
@@ -27,14 +37,12 @@ MINIMAL_TOOL_DESCRIPTIONS: dict[str, str] = {
         "Draw charts on the user's canvas from frames a fetch or plan returned, "
         "with the figures to state."
     ),
-    "ask_user": (
-        "Ask the user one to three questions with likely answers, and end your turn after calling it."
-    ),
+    ASK_USER_NAME: ASK_USER_DESCRIPTION,
     "plan": (
         "Hand a question whose answer needs a calculation to the planner; "
         "the user approves the plan before it runs."
     ),
-    "get_skill": "Load a skill a search result named, or one of its files, a page at a time.",
+    GET_SKILL_NAME: GET_SKILL_DESCRIPTION,
     "explain_dfo": "Describe what DFO is and what this assistant can do, with DFO's catalogue counts.",
     "recall": (
         "Read back in full an earlier turn's plan records or search readings, "
@@ -103,16 +111,7 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "charts.state_span": "True to return first and last values.",
         "charts.state_period": "One earlier period to return values at.",
     },
-    "ask_user": {
-        "questions": "One question with the answers it offers.",
-        "questions.question": "The question as the user reads it.",
-        "questions.options": "Likely answers; empty for a unit question.",
-        "questions.options.label": "The answer as the user reads it.",
-        "questions.options.spec_id": "The candidate's spec_id, for a candidate answer.",
-        "questions.unit_of": "Spec_id of the part whose unit is asked.",
-        "questions.prices": "Prices a skill prefers, on a unit question.",
-        "questions.multi_select": "True when several answers can hold together.",
-    },
+    ASK_USER_NAME: ASK_USER_PARAM_DESCRIPTIONS,
     "plan": {
         "asks": "One output the user asked for; every open side search goes in its by or over.",
         "asks.text": "The output in the user's terms, one line.",
@@ -120,12 +119,7 @@ MINIMAL_PARAM_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "asks.over": "Parties totalled across, e.g. ['donor']; a share's whole totals its open side.",
         "asks.across_years": "True for one figure across years the user named; false per year.",
     },
-    "get_skill": {
-        "skill_id": "Id of a skill a search result named.",
-        "path": "A file path as the skill lists it.",
-        "offset": "Page start: 0 or a closing line's offset.",
-        "digest": "The digest a closing line names.",
-    },
+    GET_SKILL_NAME: GET_SKILL_PARAM_DESCRIPTIONS,
 }
 
 # The parameter paths whose full text the minimal surface keeps, as the

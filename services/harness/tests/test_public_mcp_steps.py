@@ -190,32 +190,53 @@ async def test_every_problem_comes_back_and_nothing_runs(catalogue: Catalogue) -
     envelope = _envelope(result)
     assert (envelope["code"], envelope["retry_mode"]) == ("steps_invalid", "correct_and_retry")
     problems = envelope["fix"]["problems"]
-    paths = {(p["path"], p["problem"].split(" ")[0]) for p in problems}
-    assert ("steps[0].op", "get_data") in paths
-    assert ("steps[1].args.rank_by", "'rank_by'") in paths
-    assert ("steps[1].args", "Additional") in paths
-    assert ("steps[2].args.frame_ref", SPEC) in paths  # a bare spec_id would fetch
-    assert ("steps[3].args.frame_ref", "names") in paths
-    assert ("steps[5].id", "duplicate") in paths
+    found = {(p["step"], p["field"], p["code"], p["say"].split(" ")[0]) for p in problems}
+    # A get_data step's remedy is a fetched frame, as a bare spec_id's is.
+    assert ("d", "op", "frame_ref_incomplete", "get_data") in found
+    assert ("r", "args.rank_by", "request_invalid", "'rank_by'") in found
+    # An argument the op does not take is named on its own.
+    assert ("r", "args.over", "request_invalid", "is") in found
+    # A bare spec_id would fetch.
+    assert ("u", "args.frame_ref", "frame_ref_incomplete", SPEC) in found
+    # A repeated id names each step that carries it by its place.
+    assert ("steps[3]", "args.frame_ref", "request_invalid", "names") in found
+    assert ("steps[5]", "id", "request_invalid", "duplicate") in found
     assert list(envelope["fix"]["schemas"]) == ["rank", "top_n"]
-    rank_problem = next(p for p in problems if p["path"] == "steps[1].args.rank_by")
+    rank_problem = next(p for p in problems if (p["step"], p["field"]) == ("r", "args.rank_by"))
+    assert f"r.args.rank_by: {rank_problem['say']}" in _text(result).splitlines()
     assert rank_problem["signature"].startswith("rank(frame_ref: frame, rank_by: [str]")
     assert executor.calls == []
 
 
 @pytest.mark.parametrize(
-    ("frame", "opens"),
+    ("frame", "code", "opens"),
     [
-        ({"spec_id": SPEC}, "a frame without its content_version"),
-        ("ops_" + "2" * 32, "ops_" + "2" * 32 + " alone names no frame"),
-        ({"spec_id": "ops_" + "2" * 32}, "ops_" + "2" * 32 + " alone names no frame"),
-        ({"spec_id": "a"}, "a step id is passed as a plain string"),
-        ({**PAIR, "content_version": "cv_x"}, "is not a {spec_id, content_version} frame"),
-        ({**PAIR, "spec_id": ["a"]}, "is not a {spec_id, content_version} frame"),
+        ({"spec_id": SPEC}, "frame_ref_incomplete", "a frame without its content_version"),
+        (
+            "ops_" + "2" * 32,
+            "frame_ref_incomplete",
+            "ops_" + "2" * 32 + " alone names no frame",
+        ),
+        (
+            {"spec_id": "ops_" + "2" * 32},
+            "frame_ref_incomplete",
+            "ops_" + "2" * 32 + " alone names no frame",
+        ),
+        ({"spec_id": "a"}, "request_invalid", "a step id is passed as a plain string"),
+        (
+            {**PAIR, "content_version": "cv_x"},
+            "request_invalid",
+            "is not a {spec_id, content_version} frame",
+        ),
+        (
+            {**PAIR, "spec_id": ["a"]},
+            "request_invalid",
+            "is not a {spec_id, content_version} frame",
+        ),
     ],
 )
 async def test_a_frame_no_result_returned_whole_is_refused_in_a_plan(
-    catalogue: Catalogue, frame: Any, opens: str
+    catalogue: Catalogue, frame: Any, code: str, opens: str
 ) -> None:
     plan = {
         "steps": [
@@ -232,8 +253,8 @@ async def test_a_frame_no_result_returned_whole_is_refused_in_a_plan(
     )
 
     [problem] = _envelope(result)["fix"]["problems"]
-    assert problem["path"] == "steps[1].args.frame_ref"
-    assert problem["problem"].startswith(opens)
+    assert (problem["step"], problem["field"], problem["code"]) == ("b", "args.frame_ref", code)
+    assert problem["say"].startswith(opens)
 
 
 async def test_a_plan_over_the_step_cap_is_refused_before_any_step_is_checked(
@@ -243,8 +264,48 @@ async def test_a_plan_over_the_step_cap_is_refused_before_any_step_is_checked(
 
     plan, problems = validate_plan({"steps": steps}, catalogue=catalogue, ops={"filter"})
 
-    assert problems == [{"path": "steps", "problem": "40 steps; at most 12"}]
+    assert problems == [
+        {"step": None, "field": "steps", "say": "40 steps; at most 12", "code": "request_invalid"}
+    ]
     assert plan.steps == []
+
+
+@pytest.mark.parametrize(
+    ("ids", "named"),
+    [
+        pytest.param(["a", "b"], ["a", "b"], id="unique"),
+        pytest.param(["a", "a"], ["steps[0]", "steps[1]"], id="repeated"),
+        pytest.param(["steps", "b"], ["steps[0]", "b"], id="plan-key-steps"),
+        pytest.param(["return", "b"], ["steps[0]", "b"], id="plan-key-return"),
+    ],
+)
+async def test_a_step_whose_id_names_it_ambiguously_is_named_by_its_place(
+    catalogue: Catalogue, ids: list[str], named: list[str]
+) -> None:
+    """Every step whose id repeats, or reads as a plan key, is named by its place in its
+    problems, so no problem reads as another step's or as the plan's own."""
+    steps = [{"id": step_id, "op": "pivot", "args": {}} for step_id in ids]
+
+    _, problems = validate_plan({"steps": steps}, catalogue=catalogue, ops={"filter"})
+
+    assert [p["step"] for p in problems if p["field"] == "op"] == named
+
+
+async def test_every_problem_of_a_step_whose_op_is_known_names_its_op(
+    catalogue: Catalogue,
+) -> None:
+    """A step's own problems, an unexpected key or a malformed id, name its op as its
+    argument problems do, so each shows the op's signature."""
+    plan = {"steps": [{"id": "Bad!", "op": "filter", "args": {"frame_ref": PAIR}, "x": 1}]}
+
+    result = await run_steps(
+        plan, catalogue=catalogue, handlers={"filter": _Held("").handler()}, executor=_NoExecutor()
+    )
+
+    problems = _envelope(result)["fix"]["problems"]
+    assert {p["field"] for p in problems} == {"x", "id"}
+    assert all(p["op"] == "filter" for p in problems), problems
+    assert all(p["signature"].startswith("filter(") for p in problems), problems
 
 
 @pytest.mark.parametrize("step_id", [["a"], {"a": 1}, 7])
@@ -262,7 +323,7 @@ async def test_a_step_id_that_is_no_string_is_refused_as_a_problem(
 
     envelope = _envelope(result)
     assert envelope["code"] == "steps_invalid"
-    assert "steps[0].id" in [p["path"] for p in envelope["fix"]["problems"]]
+    assert ("steps[0]", "id") in [(p["step"], p["field"]) for p in envelope["fix"]["problems"]]
 
 
 async def test_a_chart_step_takes_a_null_show_as_the_chart_tool_does(catalogue: Catalogue) -> None:
@@ -296,7 +357,9 @@ async def test_a_step_reading_a_chart_step_as_a_frame_is_refused_before_any_runs
 
     envelope = _envelope(result)
     assert envelope["code"] == "steps_invalid"
-    assert [p["path"] for p in envelope["fix"]["problems"]] == [f"steps[1].args.{argument}"]
+    assert [(p["step"], p["field"], p["code"]) for p in envelope["fix"]["problems"]] == [
+        ("f", f"args.{argument}", "request_invalid")
+    ]
     assert executor.calls == []
 
 
@@ -311,9 +374,11 @@ async def test_an_op_this_server_does_not_run_is_refused(catalogue: Catalogue) -
     )
 
     [problem] = _envelope(result)["fix"]["problems"]
-    assert (problem["path"], problem["problem"]) == (
-        "steps[0].op",
+    assert (problem["step"], problem["field"], problem["say"], problem["code"]) == (
+        "t",
+        "op",
         "'top_n' is not an op this server runs",
+        "op_unknown",
     )
 
 
@@ -426,7 +491,7 @@ async def test_a_refused_step_skips_its_readers_and_the_rest_run(catalogue: Cata
         ("b", "skipped"),
     ]
     assert envelope["steps"][1]["reason"] == "reads a (refused)"
-    assert "- a filter refused (frame_not_held) at steps[0]: a refused." in _text(result)
+    assert "- a filter refused (frame_not_held): a refused." in _text(result)
 
 
 async def test_steps_the_deadline_cuts_are_not_run_and_finished_ones_return(

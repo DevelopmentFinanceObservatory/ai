@@ -17,7 +17,6 @@ from analysis_mcp.identity import (
     mint_toolkit_content_version,
     op_spec_hash_for,
     recompute_op_spec_hash,
-    recompute_toolkit_content_version,
 )
 from analysis_mcp.op_spec import (
     AggregateOpSpec,
@@ -221,22 +220,6 @@ def test_duplicate_input_content_version_refuses() -> None:
             execution_identity=EXECUTION_IDENTITY,
         )
     assert exc_info.value.category == "duplicate_member"
-
-
-def test_recompute_toolkit_content_version_matches_mint() -> None:
-    op_spec_hash = op_spec_hash_for(_op_spec(group_by=("reporter",)))
-    ei = EXECUTION_IDENTITY
-    minted = mint_toolkit_content_version(
-        op_spec_hash=op_spec_hash,
-        input_content_versions=[SNAPSHOT_REF["content_version"]],
-        execution_identity=ei,
-    )
-    recomputed = recompute_toolkit_content_version(
-        op_spec_hash=op_spec_hash,
-        input_content_versions=[SNAPSHOT_REF["content_version"]],
-        execution_identity=ei,
-    )
-    assert recomputed == minted
 
 
 class TestOpSpecHashVectors:

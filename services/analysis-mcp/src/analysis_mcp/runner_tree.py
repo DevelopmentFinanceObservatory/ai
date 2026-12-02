@@ -23,8 +23,9 @@ for. These are the spellings a stored recipe's root names
 (`common.materialisation.rendering.root_rendering`). On a public call
 (`default_enrichment`), a record of the plain rendering sends no `columns`, so the root
 takes what a Spec root takes. A `spec_` pair with no mint record is sent as a version
-read with no columns. A record that does not decode
-refuses `frame_integrity_failed`, and any other failed read of it
+read with no columns, and an INFO line names the pair: a canonical frame's pair is its
+own dataset version, and a rendering's pair resolves only through its record. A record
+that does not decode refuses `frame_integrity_failed`, and any other failed read of it
 `service_unavailable`, which a retry may mend. The runner reads a root with
 no other option, so a frame fetched with one refuses `rendering_not_recorded`.
 
@@ -196,6 +197,11 @@ async def root_node(
     if isinstance(record, ToolRefusal):
         return record
     if record is None:
+        logger.info(
+            "no mint record for %s/%s; sending the frame pair as its dataset version",
+            ref.spec_id,
+            ref.content_version,
+        )
         node = {**ref.model_dump(), "rendering": {"without_party_totals": False, "columns": []}}
         return node, (ref.spec_id, ref.content_version)
     if unread := unread_options(record):

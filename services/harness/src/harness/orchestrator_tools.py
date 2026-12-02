@@ -157,7 +157,6 @@ from harness.graph.state import (
     ORCHESTRATOR_SPEC_WARNINGS_KEY,
     ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_UNAVAILABLE_KEY,
-    AskQuestion,
     DescribedFrame,
     PendingAsk,
     PendingPlan,
@@ -189,6 +188,7 @@ from harness.reply_figures import (
 )
 from harness.rolling_cards import named_year
 from harness.scope_choices import PartScope, carried_entries
+from harness.shared_tools import AskQuestion
 from harness.studio_state import CardRemoval, RecallPart, RecallRefusedError
 from harness.surface import studio_surface
 from harness.tool_contracts import (
