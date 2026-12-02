@@ -276,11 +276,10 @@ def render_get_data_digest(
             registered.
         degraded_frame: The `"degraded"` outcome of this call's
             `data_mcp.frame_materialisation.materialise_and_register`: the mint
-            succeeded and the frame reference below is real, but the frame is not
-            confirmed held. Its `degraded_reason` picks the note's wording, and a
-            `"fetch"` or `"store_unchecked"` note reports its `attempts`, which may
-            be `0` (a sign failure or a timeout before the first GET completed).
-            `None` (the default) renders no note.
+            succeeded and the frame reference below names its result, but the frame is not
+            confirmed held. A `"fetch"` or `"store_unchecked"` outcome read no rows,
+            so its note says the columns are unconfirmed. A `"store_write"` outcome
+            read the frame and renders no note, as does `None` (the default).
         series_stats: The rows `data_mcp.series_statistics.fetch_series_statistics`
             read off `manifest`'s own statistics artifact, already fetched
             by the caller -- this function does no I/O of its own. Only
@@ -375,8 +374,8 @@ def render_get_data_digest(
         sections.append(_remint_persist_failed_line())
     if operation_poll is not None:
         sections.append(_operation_poll_line(operation_poll))
-    if degraded_frame is not None:
-        sections.append(_degraded_frame_note(degraded_frame))
+    if degraded_frame is not None and degraded_frame.degraded_reason != "store_write":
+        sections.append(_DEGRADED_FRAME_NOTE)
     sections.extend(_warning_lines(summed_warnings))
     sections.extend(_warning_lines(shown_other))
     if warning_remainder > 0:
@@ -742,46 +741,12 @@ def _operation_poll_line(note: OperationPollNote) -> str:
     )
 
 
-def _degraded_frame_note(outcome: MaterialisationOutcome) -> str:
-    # `materialise_and_register` reads the frame store before it fetches, so a repeat
-    # call finds a frame that has landed since without fetching it, and otherwise
-    # fetches and writes it again.
-    retry = (
-        "Call get_data again with this spec_id to retry: it uses the frame if the store "
-        "holds it by then, and otherwise fetches and writes it again."
-    )
-    if outcome.degraded_reason == "store_write":
-        return (
-            "Note: the artifact behind the frame reference above was fetched, but the "
-            "frame store did not confirm the write before this call's deadline. The mint "
-            "succeeded and the reference names a real, durable result, and the write may "
-            "still land -- until it does, any analysis verb given this frame_ref refuses "
-            f"frame_not_held. {retry}"
-        )
-    # `attempts` can be `0`: a sign failure or a crossed deadline before the first GET
-    # ever completed means no attempt actually landed, and saying "after 0 attempt(s)"
-    # would misstate that as a GET that was tried and failed.
-    retrieval = (
-        "without a single attempt reaching the artifact"
-        if outcome.attempts == 0
-        else f"after {outcome.attempts} attempt(s)"
-    )
-    if outcome.degraded_reason == "store_unchecked":
-        held = (
-            "The frame store did not answer in time either, so this call could not check "
-            "whether it already holds the frame -- if it does not, any analysis verb given "
-            "this frame_ref refuses frame_not_held."
-        )
-    else:
-        held = (
-            "No bytes are held yet -- any analysis verb given this frame_ref will refuse "
-            "frame_not_held until a retry succeeds."
-        )
-    return (
-        f"Note: the artifact behind the frame reference above could not be retrieved "
-        f"{retrieval}. The mint succeeded and the reference names a real, durable result. "
-        f"{held} {retry}"
-    )
+# A `get_data` with the same arguments names the same frame_ref and reads the store
+# first (`materialise_and_register`), so it confirms the columns.
+_DEGRADED_FRAME_NOTE = (
+    "Note: this call could not read the frame's rows, so its columns are unconfirmed. "
+    "Call get_data again with the same arguments to confirm them."
+)
 
 
 def _statistics_sections(

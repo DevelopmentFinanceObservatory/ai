@@ -274,13 +274,13 @@ async def materialise_and_register(
     `scope` is the mint request's `scope`, `None` for a mint that sent none. The mint
     record keeps `options` as sent, `groupby.by` in the order given, since apis renders
     the artifact the record's digest names under those options. Every
-    outcome that read or parsed the frame also writes its mint record
-    (`_write_mint_record`), whether this call registered the frame or found it held,
-    so a frame stored without a record gains one the next time it is minted. A refusal writes none, and neither does a degraded outcome that saw no
-    frame: the record states the frame's StatVar count, the store keeps the first
-    record written under a pair, and one written without the count would stand for
-    good. The one record written without a frame in view is a bare read's
-    (`common.materialisation.record_bare_read`), which holds no `groupby`.
+    outcome but a refusal writes its mint record at the end of the call
+    (`_write_mint_record`), whether this call registered the frame, found it held, or
+    degraded, so a frame stored without a record gains one the next time it is minted.
+    The record's `stat_var_count` is `None` when this call read no frame (a `"fetch"` or
+    `"store_unchecked"` degrade). A failed or late write is logged and changes no
+    outcome. A bare read's record (`common.materialisation.record_bare_read`) holds no
+    `groupby`.
 
     Called once per successful `get_data` mint, after the manifest itself has already
     validated. Checks the store first: a pair already held, read back under a row claim
@@ -351,22 +351,21 @@ async def materialise_and_register(
                 retry_after_s=DEADLINE_RETRY_AFTER_S,
             ),
         )
-    if outcome.stat_var_count is not None:
-        await _write_mint_record(
-            MintRecord(
-                frame=ref,
-                # The pair `_ref_or_refusal` has already checked against `FrameRef`'s shape.
-                dataset=FrameRef(
-                    spec_id=manifest.definition.spec_id, content_version=manifest.content_version
-                ),
-                options=dict(options),
-                scope=dict(scope or {}),
-                stat_var_count=outcome.stat_var_count,
-                enrichment_stamp=stamp,
-                artifact_digest=_named_digest(manifest, options=options, ref=ref),
+    await _write_mint_record(
+        MintRecord(
+            frame=ref,
+            # The pair `_ref_or_refusal` has already checked against `FrameRef`'s shape.
+            dataset=FrameRef(
+                spec_id=manifest.definition.spec_id, content_version=manifest.content_version
             ),
-            deadline=deadline,
-        )
+            options=dict(options),
+            scope=dict(scope or {}),
+            stat_var_count=outcome.stat_var_count,
+            enrichment_stamp=stamp,
+            artifact_digest=_named_digest(manifest, options=options, ref=ref),
+        ),
+        deadline=deadline,
+    )
     return replace(outcome, frame_ref=ref)
 
 
@@ -374,8 +373,9 @@ async def _write_mint_record(record: MintRecord, *, deadline: CallDeadline | Non
     """Write `record` to the store while `_AFTER_WRITE_RESERVE_S` of `deadline` remains.
 
     The store keeps the first record written under a pair, so this is safe on every
-    mint. A write that runs out of deadline is logged and left, since the frame is
-    registered either way, and the next mint of the pair writes the record again.
+    mint. A write that runs out of deadline or that the store fails is logged and left,
+    since the outcome stands either way, and the next mint of the pair writes the record
+    again.
     """
     write_deadline = deadline.reserving(_AFTER_WRITE_RESERVE_S) if deadline is not None else None
     try:
@@ -386,6 +386,15 @@ async def _write_mint_record(record: MintRecord, *, deadline: CallDeadline | Non
             "materialise_and_register: the mint record write for %s/%s ran out of deadline",
             record.frame.spec_id,
             record.frame.content_version,
+        )
+    except Exception:
+        # Broad on purpose: the store's failure modes belong to its backend, and the
+        # record only improves a later call.
+        logger.warning(
+            "materialise_and_register: the mint record of %s/%s was not stored",
+            record.frame.spec_id,
+            record.frame.content_version,
+            exc_info=True,
         )
 
 

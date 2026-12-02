@@ -12,6 +12,7 @@ from common.materialisation import FrameRef
 from common.period_note import period_note
 from data_mcp.frame_materialisation import DegradedReason, MaterialisationOutcome
 from data_mcp.get_data_digest import (
+    _DEGRADED_FRAME_NOTE,
     BreakdownLevel,
     SummedFamily,
     labelled_warnings,
@@ -1482,7 +1483,12 @@ def _degraded(*, attempts: int, reason: DegradedReason) -> MaterialisationOutcom
     return MaterialisationOutcome(status="degraded", attempts=attempts, degraded_reason=reason)
 
 
-def test_a_degraded_fetch_adds_a_note() -> None:
+@pytest.mark.parametrize(
+    ("attempts", "reason"), [(3, "fetch"), (0, "fetch"), (2, "store_unchecked")]
+)
+def test_a_degraded_fetch_adds_the_unconfirmed_columns_note(
+    attempts: int, reason: DegradedReason
+) -> None:
     manifest = strip_manifest(_manifest_payload())
 
     digest = render_get_data_digest(
@@ -1490,16 +1496,13 @@ def test_a_degraded_fetch_adds_a_note() -> None:
         frame_ref=_frame_ref(manifest),
         entity_labels={},
         dropped_roles=[],
-        degraded_frame=_degraded(attempts=3, reason="fetch"),
+        degraded_frame=_degraded(attempts=attempts, reason=reason),
     )
 
-    assert "could not be retrieved after 3 attempt(s)" in digest
-    assert "frame_not_held" in digest
-    assert "Call get_data again" in digest
-    assert "otherwise fetches and writes it again" in digest
+    assert _DEGRADED_FRAME_NOTE in digest
 
 
-def test_an_unconfirmed_store_write_says_the_artifact_was_fetched() -> None:
+def test_an_unconfirmed_store_write_renders_no_note() -> None:
     manifest = strip_manifest(_manifest_payload())
 
     digest = render_get_data_digest(
@@ -1510,43 +1513,7 @@ def test_an_unconfirmed_store_write_says_the_artifact_was_fetched() -> None:
         degraded_frame=_degraded(attempts=1, reason="store_write"),
     )
 
-    assert "was fetched, but the frame store did not confirm the write" in digest
-    assert "the write may still land" in digest
-    assert "could not be retrieved" not in digest
-    assert "frame_not_held" in digest
-    assert "uses the frame if the store holds it by then" in digest
-
-
-def test_a_fetch_after_an_unanswered_store_read_does_not_claim_nothing_is_held() -> None:
-    manifest = strip_manifest(_manifest_payload())
-
-    digest = render_get_data_digest(
-        manifest=manifest,
-        frame_ref=_frame_ref(manifest),
-        entity_labels={},
-        dropped_roles=[],
-        degraded_frame=_degraded(attempts=2, reason="store_unchecked"),
-    )
-
-    assert "could not be retrieved after 2 attempt(s)" in digest
-    assert "could not check whether it already holds the frame" in digest
-    assert "No bytes are held yet" not in digest
-
-
-def test_degraded_fetch_zero_attempts_states_none_landed_rather_than_after_0() -> None:
-    manifest = strip_manifest(_manifest_payload())
-
-    digest = render_get_data_digest(
-        manifest=manifest,
-        frame_ref=_frame_ref(manifest),
-        entity_labels={},
-        dropped_roles=[],
-        degraded_frame=_degraded(attempts=0, reason="fetch"),
-    )
-
-    assert "without a single attempt reaching the artifact" in digest
-    assert "after 0 attempt(s)" not in digest
-    assert "frame_not_held" in digest
+    assert _DEGRADED_FRAME_NOTE not in digest
 
 
 def test_no_degraded_frame_renders_no_note() -> None:
@@ -1560,13 +1527,13 @@ def test_no_degraded_frame_renders_no_note() -> None:
         degraded_frame=None,
     )
 
-    assert "could not be retrieved" not in digest
+    assert _DEGRADED_FRAME_NOTE not in digest
 
 
 def test_ordinary_success_digest_is_unchanged_by_the_new_parameters() -> None:
     """The reference line and every other section render exactly as they do with no
-    optional arguments supplied at all -- only an explicit `degraded_frame` adds
-    anything new.
+    optional arguments supplied at all. Only an explicit `degraded_frame` adds
+    anything.
     """
     manifest = strip_manifest(_manifest_payload())
 
