@@ -262,12 +262,14 @@ type FrameArgument = Mapping[str, str] | StepRef
 @dataclass
 class Plan:
     """A checked plan: its steps, with each step's frame arguments moved into `args`,
-    the ids each step reads, and each frame argument as a pair or a `StepRef`."""
+    the ids each step reads, each frame argument as a pair or a `StepRef`, and its
+    `goal`, `None` when it sends none that is a string."""
 
     steps: list[dict[str, Any]] = field(default_factory=list)
     deps: list[set[str]] = field(default_factory=list)
     frames: list[dict[str, FrameArgument]] = field(default_factory=list)
     returns: list[str] = field(default_factory=list)
+    goal: str | None = None
 
 
 def _goal(arguments: Mapping[str, Any]) -> str | None:
@@ -300,7 +302,7 @@ def validate_plan(
     if not steps or len(steps) != len(sent_steps or ()):
         problems.append({"path": "steps", "problem": "steps is a list of {id, op, args}"})
         return Plan(), problems
-    plan = Plan()
+    plan = Plan(goal=_goal(arguments))
     all_ids = {step_id for step in steps if isinstance(step_id := step.get("id"), str)}
     seen: set[str] = set()
     for index, sent in enumerate(steps):
@@ -810,7 +812,8 @@ def _resend_plan(
 ) -> dict[str, Any] | None:
     """The plan to send again, `None` when no step may be: each `_resendable` step in
     order, its frame arguments naming a finished step replaced by the frame `completed`
-    holds for it, and `return` kept to the ids left. A step that reads a step left out,
+    holds for it, `return` kept to the ids left, and the plan's `goal`, which orders the
+    `Next:` lines of the resent plan as it did the first. A step that reads a step left out,
     or a finished step that returned no frame, is left out too, since its read would
     fail again."""
     kept: set[str] = set()
@@ -828,7 +831,11 @@ def _resend_plan(
     if not steps:
         return None
     returns = [step_id for step_id in plan.returns if step_id in kept]
-    return {"steps": steps, **({"return": returns} if returns else {})}
+    return {
+        "steps": steps,
+        **({"return": returns} if returns else {}),
+        **({GOAL: plan.goal} if plan.goal is not None else {}),
+    }
 
 
 def _message_tail(results: Sequence[StepResult], *, unsure: Sequence[str], resend: bool) -> str:
@@ -1006,11 +1013,7 @@ async def run_steps(
     deadline = current_call_deadline() or CallDeadline.after(DEFAULT_DEADLINE_S)
     with use_call_deadline(deadline):
         results = await run_plan(plan, handlers=handlers, executor=executor, deadline=deadline)
-        lines = (
-            {}
-            if line is None
-            else await next_lines(plan, results, line=line, goal=_goal(arguments))
-        )
+        lines = {} if line is None else await next_lines(plan, results, line=line, goal=plan.goal)
     return render_plan(plan, results, catalogue=catalogue, next_of=lines)
 
 

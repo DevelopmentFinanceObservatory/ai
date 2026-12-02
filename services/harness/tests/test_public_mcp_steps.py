@@ -506,6 +506,14 @@ _RESEND_CASES: dict[str, tuple[dict[str, Any], dict[str, str], str | None, Any, 
         ["s"],
         None,
     ),
+    "a plan with a goal": (
+        {"steps": [_step("a", PAIR), _step("r", "a")], "goal": "Which donors grew most?"},
+        {"a": "ok", "r": "retry"},
+        None,
+        ["r"],
+        ["r"],
+        None,
+    ),
     "not_run after ok": (
         {"steps": [_step("a", PAIR), _step("n", "a")]},
         {"a": "ok_late", "n": "ok"},
@@ -572,7 +580,7 @@ async def test_a_failed_plan_carries_the_plan_to_send_again(
     """A failed plan's envelope carries `resend`, the plan of the steps that may be sent
     again, which passes validation: refused steps whose own refusal allows a retry,
     skipped and cut steps, each reading a finished step through the frame `completed`
-    holds for it, and `return` kept to the ids left. A step whose own refusal is
+    holds for it, `return` kept to the ids left, and the plan's `goal`. A step whose own refusal is
     `do_not_retry`, a reader of a finished step with no frame, and a chart create the
     deadline cut while it wrote, which may already exist (`unsure`), are left out; a
     cut revise patches, so it is sent again."""
@@ -591,6 +599,8 @@ async def test_a_failed_plan_carries_the_plan_to_send_again(
     assert (None if resend is None else [s["id"] for s in resend["steps"]]) == ids
     assert (None if resend is None else resend.get("return")) == returns
     assert envelope.get("unsure") == unsure
+    if resend is not None:
+        assert resend.get("goal") == plan.get("goal")
     assert ("send resend as the plan" in envelope["message"]) is (resend is not None)
     assert ("second" in envelope["message"]) is (unsure is not None)
     if resend is not None:
