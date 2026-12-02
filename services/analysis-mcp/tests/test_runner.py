@@ -1118,7 +1118,7 @@ def _compare_of_purposes() -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("answer", "call", "shown", "read"),
+    ("answer", "call", "shown"),
     [
         pytest.param(
             _aggregate_by_purpose,
@@ -1127,21 +1127,18 @@ def _compare_of_purposes() -> dict[str, Any]:
                 f"{_BREAKDOWN}={_PEACE} (CRSPurposeCode15220)",
                 f"{_BREAKDOWN}=agriculture",
             ],
-            [*_CELLS, "DonorA", "DonorB"],
             id="group key",
         ),
         pytest.param(
             _rank_excluding_purposes,
             lambda: verbs.rank(frame_ref=_FRAME, rank_by=["donor"]),
             [f"{_BREAKDOWN}={_PEACE} (CRSPurposeCode15220), {_BREAKDOWN}=agriculture"],
-            ["DonorB", "DonorA", *_CELLS],
             id="exclusion",
         ),
         pytest.param(
             _compare_of_purposes,
             lambda: verbs.compare(frame_ref=_FRAME, right_frame_ref=_DERIVED),
             [f", {_BREAKDOWN}={_PEACE} (CRSPurposeCode15220) minus {_BREAKDOWN}=agriculture"],
-            _CELLS,
             id="compare difference",
         ),
     ],
@@ -1152,7 +1149,6 @@ async def test_a_digest_names_a_breakdown_code_cell_by_its_label_and_value(
     answer: Callable[[], dict[str, Any]],
     call: Callable[[], Awaitable[Any]],
     shown: list[str],
-    read: list[str],
 ) -> None:
     """A dcid cell of a breakdown column reads as its label with the dcid after it,
     which a filter or a select still binds, and a label cell as it is. The digest is
@@ -1169,32 +1165,52 @@ async def test_a_digest_names_a_breakdown_code_cell_by_its_label_and_value(
     text = result.content[0].text
     for line in shown:
         assert line in text
-    assert runner.node_reads == [read]
+    assert runner.node_reads == [_CELLS]
     assert renders == [None, None]
 
 
-def _rank_of_recipients() -> dict[str, Any]:
-    """A recorded rank answer over `financingRecipient`, `country/UKR` first."""
+def _rank_of_recipients(
+    column: str = "financingRecipient", cells: tuple[str, str] = ("country/UKR", "country/GBR")
+) -> dict[str, Any]:
+    """A recorded rank answer over `column`, keyed on `cells`, by default
+    `financingRecipient` with `country/UKR` first."""
     body = _recorded_ready("rank")
     summary = body["summary"]
     ranks = [
-        {**rank, "entity_key": [["financingRecipient", place]]}
-        for rank, place in zip(
-            summary["bounded"]["entity_ranks"], ["country/UKR", "country/GBR"], strict=True
-        )
+        {**rank, "entity_key": [[column, cell]]}
+        for rank, cell in zip(summary["bounded"]["entity_ranks"], cells, strict=True)
     ]
     result = {**summary["bounded"], "entity_ranks": ranks}
-    parameters = {**summary["parameters"], "rank_by": ["financingRecipient"]}
+    parameters = {**summary["parameters"], "rank_by": [column]}
     return {
         **body,
         "summary": {
             **summary,
             "parameters": parameters,
-            "role_keys": ["financingRecipient"],
+            "role_keys": [column],
             "exclusions": [],
             "bounded": result,
         },
     }
+
+
+@pytest.mark.parametrize(
+    ("column", "cells"),
+    [
+        pytest.param("financingProvider_party_class", ("official", "private"), id="party class"),
+        pytest.param("channel", ("dcid:Channel41000", "dcid:Channel21000"), id="channel codes"),
+    ],
+)
+async def test_a_rank_over_no_place_or_party_role_reads_no_names(
+    store: InMemoryMaterialisationStore, column: str, cells: tuple[str, str]
+) -> None:
+    runner = _install(httpx2.Response(200, json=_rank_of_recipients(column, cells)))
+
+    result = await verbs.rank(frame_ref=_FRAME, rank_by=[column])
+
+    assert result.is_error is False, result.content
+    assert f"#1 {column}={cells[0]}:" in result.content[0].text
+    assert runner.node_reads == []
 
 
 _PLACES = {

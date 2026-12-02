@@ -60,7 +60,14 @@ import pyarrow as pa
 from analysis_mcp.frame_ref_resolution import read_derived_marker
 from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner_client import DerivedUnread, read_graph_nodes
-from common.breakdown_labels import Cell, CellLabels, entity_role_columns, label_cells
+from common.breakdown_labels import (
+    NO_LABELS,
+    NODES_READ_TIMEOUT_S,
+    Cell,
+    CellLabels,
+    entity_role_columns,
+    label_cells,
+)
 from common.held_note import held_lines
 from common.materialisation import PERMANENT_STORE_ERRORS, FrameExpired, FrameRef
 from common.materialisation import get_store as get_frame_store
@@ -2348,11 +2355,20 @@ def _quoted_list(titles: Sequence[str]) -> str:
     return f"{', '.join(quoted[:-1])}, and {quoted[-1]}"
 
 
-async def _labels(cells: Sequence[Cell]) -> CellLabels:
-    """The labels of a card's `cells`: its breakdown cells, and the place and party
-    cells of its role columns (`common.breakdown_labels.entity_role_columns`)."""
-    entity_columns = entity_role_columns(column for column, _ in cells)
-    return await label_cells(cells, read_nodes=read_graph_nodes, entity_columns=entity_columns)
+async def _labels(cells: Sequence[Cell], *, entity_columns: Collection[str]) -> CellLabels:
+    """The labels of a card's `cells`: its breakdown cells, and the cells of its place and
+    party role columns `entity_columns` (`common.breakdown_labels.label_cells`), read
+    within `NODES_READ_TIMEOUT_S`. A label only names a series, so a read that runs past
+    it or fails is logged once and labels nothing, and the card names its series by
+    their values."""
+    try:
+        async with asyncio.timeout(NODES_READ_TIMEOUT_S):
+            return await label_cells(
+                cells, read_nodes=read_graph_nodes, entity_columns=entity_columns
+            )
+    except Exception as exc:
+        logger.warning("make_charts: could not read the card's cell labels: %r", exc)
+        return NO_LABELS
 
 
 def build_orchestrator_tools(
@@ -2829,19 +2845,22 @@ def build_orchestrator_tools(
         the role columns, the series are labelled and named by read as their labels
         with their values after them (`common.breakdown_labels`), read from their
         graph nodes before that match, and again only for the cells the frame's
-        coordinates add."""
+        coordinates add. Each read is bounded, and one that fails leaves the
+        values (`_labels`)."""
         payload = component.get("payload") or {}
         series = drawn_series(payload.get("component") or {}, component.get("fact_summary") or {})
-        labels = await _labels(series_cells(series))
+        cells = series_cells(series)
+        entity_columns = entity_role_columns(column for column, _ in cells)
+        labels = await _labels(cells, entity_columns=entity_columns)
         if unplaced_names(labelled(series, labels), chart.state_values_for, labels=labels):
             placed = await _frame_work(
                 _drawn_store_ref(payload, frame),
                 functools.partial(_coordinate_rows, series=series),
             )
             if placed:
-                read = set(series_cells(series))
+                read = set(cells)
                 added = [cell for cell in series_cells(placed) if cell not in read]
-                more = await _labels(added)
+                more = await _labels(added, entity_columns=entity_columns)
                 labels = CellLabels({**labels.labels, **more.labels})
                 series = placed
         return card_result(

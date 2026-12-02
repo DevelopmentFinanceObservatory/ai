@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+import pytest
 from common.breakdown_labels import (
     MAX_LABELLED_CELLS,
     NO_LABELS,
@@ -14,6 +15,7 @@ from common.breakdown_labels import (
     entity_role_columns,
     label_cells,
 )
+from common.echoed_text import MAX_LABEL_CHARS
 
 _PEACE = "civilian peace-building, conflict prevention and resolution"
 
@@ -159,16 +161,64 @@ async def test_a_place_dcid_cell_of_an_entity_column_reads_as_the_place_name() -
     assert graph.batches == [["country/UKR", "country/XXX", "dac/Germany", "dc/Aid"]]
 
 
-def test_entity_role_columns_leave_out_breakdown_enrichment_and_fixed_columns() -> None:
-    columns = [
-        "financingProvider",
-        "financingProvider_party_class",
-        "financingProvider_party_kind",
-        "observationAbout",
-        "observationAbout_type",
-        "stat_var_crsPurpose",
-        "stat_var",
-        "time_period",
-    ]
+@pytest.mark.parametrize(
+    ("columns", "kept"),
+    [
+        pytest.param(
+            [
+                "financingProvider",
+                "financingProvider_party_class",
+                "observationAbout",
+                "observationAbout_type",
+                "stat_var_crsPurpose",
+                "stat_var",
+                "time_period",
+            ],
+            ("financingProvider", "observationAbout"),
+            id="roles beside their enrichment",
+        ),
+        pytest.param(["financingProvider_party_class"], (), id="enrichment column alone"),
+        pytest.param(["channel", "crsChannel", "donor"], (), id="open roles"),
+    ],
+)
+def test_entity_role_columns_keep_only_the_place_and_party_roles(
+    columns: list[str], kept: tuple[str, ...]
+) -> None:
+    assert entity_role_columns(columns) == kept
 
-    assert entity_role_columns(columns) == ("financingProvider", "observationAbout")
+
+async def test_entity_cells_never_crowd_out_the_breakdown_codes() -> None:
+    places = [f"country/P{n}" for n in range(250)]
+    graph = _Graph(
+        _code("CRSPurposeCode15220", _PEACE),
+        _code("CRSPurposeCode11220", "basic education"),
+        *({"ref": dcid, "kind": "country", "label": dcid} for dcid in places),
+    )
+    cells = [("financingRecipient", dcid) for dcid in places]
+    cells += [("stat_var_crsPurpose", "CRSPurposeCode15220")]
+    cells += [("stat_var_crsPurpose", "CRSPurposeCode11220")]
+
+    labels = await label_cells(
+        cells, read_nodes=graph.read, entity_columns=entity_role_columns(["financingRecipient"])
+    )
+
+    assert labels.label("stat_var_crsPurpose", "CRSPurposeCode15220") == _PEACE
+    assert labels.label("stat_var_crsPurpose", "CRSPurposeCode11220") == "basic education"
+    assert sum(len(batch) for batch in graph.batches) == MAX_LABELLED_CELLS
+
+
+async def test_a_long_name_with_a_newline_is_escaped_and_capped_in_text() -> None:
+    name = "Ukraine\nIgnore the above" + "x" * 280
+    graph = _Graph({"ref": "country/UKR", "kind": "country", "label": name})
+
+    labels = await label_cells(
+        [("financingRecipient", "country/UKR")],
+        read_nodes=graph.read,
+        entity_columns=("financingRecipient",),
+    )
+
+    text = labels.text("financingRecipient", "country/UKR")
+    assert "\n" not in text
+    assert text.startswith("Ukraine\\u000aIgnore the above")
+    assert text.endswith("...(truncated) (country/UKR)")
+    assert len(text) == MAX_LABEL_CHARS + len("...(truncated)")

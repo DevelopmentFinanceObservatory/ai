@@ -2650,6 +2650,48 @@ async def test_a_table_of_places_names_its_series_by_the_place_names() -> None:
     assert asked == [["country/UKR", "country/GBR"]]
 
 
+async def _hangs(_dcids: list[str]) -> list[dict[str, Any]]:
+    await asyncio.Event().wait()
+    return []
+
+
+async def _raises(_dcids: list[str]) -> list[dict[str, Any]]:
+    raise RuntimeError("graph read broke")
+
+
+@pytest.mark.parametrize("read", [_hangs, _raises], ids=["hangs", "raises"])
+async def test_a_card_whose_name_read_fails_keeps_its_ids(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, read: Any
+) -> None:
+    """A names read that outlasts its deadline or raises leaves the series named by
+    their ids, logs one warning, and the card is drawn all the same."""
+    envelope = resolved_revision("table")
+    template = envelope["component"]["rows"][0]
+    envelope["component"]["rows"] = [
+        {
+            **template,
+            "series_id": "s_0",
+            "dimensions": {"financingRecipient": "country/UKR"},
+            "period": "2024",
+            "value": 7.0,
+        }
+    ]
+    executor = FakeExecutor()
+    executor.written = drawn_cards.write_reply(envelope)
+    monkeypatch.setattr(orchestrator_tools, "read_graph_nodes", read)
+    monkeypatch.setattr(orchestrator_tools, "NODES_READ_TIMEOUT_S", 0.05)
+    tools, ctx = _tools(executor=executor)
+    await tools["fetch"](SPEC_LIFE, ctx)
+
+    with caplog.at_level(logging.WARNING, logger=orchestrator_tools.__name__):
+        (card,) = (await tools["make_charts"](_one_chart(frame_id_for(REF)), ctx))["charts"]
+
+    assert card["holds"]["series"] == ["country/UKR"]
+    assert "error" not in card
+    warned = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warned) == 1
+
+
 async def _no_token() -> dict[str, str]:
     return {}
 

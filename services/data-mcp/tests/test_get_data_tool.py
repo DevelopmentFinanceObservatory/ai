@@ -3502,7 +3502,7 @@ async def test_a_breakdown_code_cell_is_named_by_its_label_and_a_label_cell_stay
         "(CRSPurposeCode15220) · " in text
     )
     assert "stat_var_crsPurpose agriculture · " in text
-    assert node_requests == [["country/KEN", *cells]]
+    assert node_requests == [[*cells, "country/KEN"]]
 
 
 async def test_a_statistics_fetch_failure_degrades_to_a_count_only_line(

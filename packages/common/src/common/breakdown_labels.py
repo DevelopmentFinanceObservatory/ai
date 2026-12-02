@@ -7,9 +7,10 @@ dcid cell as its label with the dcid after it (`civilian peace-building, conflic
 and resolution (CRSPurposeCode15220)`), so a reader still holds the value a selection or a
 filter binds, and a label cell as it is.
 
-A caller may also name the frame's role columns whose cells hold place and party dcids
-(`entity_columns`, such as `financingRecipient` with `country/UKR`), which
-`entity_role_columns` picks out of a frame's columns. Text shows such a cell as the node's
+A caller may also name the frame's place and party role columns (`entity_columns`, such as
+`financingRecipient` with `country/UKR`), which `entity_role_columns` picks out of a frame's
+columns: the roles a spec identity places on the place or a flow axis
+(`dfo_analysis_engine.place_type.IDENTITY_KEY_AXES`). Text shows such a cell as the node's
 name with the dcid after it (`Ukraine (country/UKR)`).
 
 `label_cells` reads the dcid cells through dfo-apis' `POST /api/graph/nodes`, in batches of
@@ -20,9 +21,13 @@ of those kinds, and a dcid the graph does not hold or could not be read. The gra
 code with its system after it (`... (CRS Purpose)`). The label drops that suffix, so a dcid
 cell reads as the label cell dfo-apis writes from the code index.
 
+A label comes from the graph, so `cell_text` escapes and caps it with the cell value
+(`common.echoed_text`) before any text a model reads shows it.
+
 Each service passes its own `ReadNodes`, its client's post of one batch. A read that fails
-returns no entries, so text falls back to the cell values and the answer it labels stands. At most `MAX_LABELLED_CELLS` distinct dcids are read per call, which bounds one answer to
-`MAX_LABELLED_CELLS / NODE_BATCH_DCIDS` node requests.
+returns no entries, so text falls back to the cell values and the answer it labels stands.
+At most `MAX_LABELLED_CELLS` distinct dcids are read per call, breakdown codes before entity
+cells, which bounds one answer to `MAX_LABELLED_CELLS / NODE_BATCH_DCIDS` node requests.
 """
 
 from __future__ import annotations
@@ -33,10 +38,10 @@ from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, 
 from dataclasses import dataclass, field
 from typing import Any
 
-from dfo_analysis_engine.place_type import enrichment_role
-from dfo_frame_grammar.grammar import derive_columns
+from dfo_analysis_engine.place_type import IDENTITY_KEY_AXES
 
 from common.dcid import bare_dcid, has_dot_segment, is_dcid
+from common.echoed_text import MAX_LABEL_CHARS, escape_control_chars, truncate_value
 
 BREAKDOWN_COLUMN_PREFIX = "stat_var_"
 
@@ -46,8 +51,8 @@ MAX_LABELLED_CELLS = 4 * NODE_BATCH_DCIDS
 
 NODES_PATH = "/api/graph/nodes"
 
-# The columns every frame holds in a fixed position, none of them a role.
-_FIXED_COLUMNS = frozenset(derive_columns((), reporting_organisation=True))
+# What follows a label cut to fit its cell (`cell_text`).
+_TRUNCATED = "...(truncated)"
 
 # The node kinds of `POST /api/graph/nodes` whose label names an entity cell: the place
 # kinds, the party kinds and membership groups.
@@ -82,17 +87,33 @@ def breakdown_axis(column: str) -> str | None:
 
 
 def entity_role_columns(columns: Iterable[str]) -> tuple[str, ...]:
-    """Those of a frame's `columns` that hold entity dcids: its role columns, less its
-    breakdown columns and the enrichment columns of its roles (`financingProvider_party_class`,
-    `observationAbout_type`), which hold class names such as `Country`."""
-    named = list(dict.fromkeys(columns))
-    return tuple(
-        column
-        for column in named
-        if column not in _FIXED_COLUMNS
-        and breakdown_axis(column) is None
-        and enrichment_role(column, roles=named) is None
-    )
+    """Those of a frame's `columns` that are place or party roles, whose cells hold entity
+    dcids: the roles a spec identity places on the place or a flow axis
+    (`IDENTITY_KEY_AXES`). An enrichment column (`financingProvider_party_class`) or an
+    open role holding codes or numbers is none of them."""
+    return tuple(column for column in dict.fromkeys(columns) if column in IDENTITY_KEY_AXES)
+
+
+def cell_text(label: str | None, value: str) -> str:
+    """The text of a cell holding `value`: its `label` with the value after it, else the
+    value, each escaped and capped (`common.echoed_text`). A label and its value share the
+    `MAX_LABEL_CHARS` cap, the value first, so a long label is cut and the value a selection
+    binds is shown whole."""
+    shown = truncate_value(value)
+    if label is None:
+        return shown
+    suffix = f" ({shown})"
+    text = escape_control_chars(label)
+    room = max(MAX_LABEL_CHARS - len(suffix), 0)
+    if len(text) > room:
+        text = text[:room] + _TRUNCATED
+    return text + suffix
+
+
+def widest_cell_text(value: str) -> int:
+    """The most characters `cell_text` writes for `value` under any label: a label cut to
+    the room its value leaves, `...(truncated)`, then the value in brackets."""
+    return max(MAX_LABEL_CHARS, len(truncate_value(value)) + len(" ()")) + len(_TRUNCATED)
 
 
 @dataclass(frozen=True)
@@ -107,10 +128,9 @@ class CellLabels:
         return self.labels.get((column, value))
 
     def text(self, column: str, value: str) -> str:
-        """The text a cell shows: its label with its value after it where one was read
-        (`basic education (CRSPurposeCode11220)`), else its value."""
-        label = self.label(column, value)
-        return value if label is None else f"{label} ({value})"
+        """The text a cell shows (`cell_text`): its label with its value after it where
+        one was read (`basic education (CRSPurposeCode11220)`), else its value."""
+        return cell_text(self.label(column, value), value)
 
 
 NO_LABELS = CellLabels()
@@ -159,11 +179,13 @@ async def label_cells(
     """The labels of those of `cells` that are code dcids of their breakdown axis, or
     place, party or group dcids of one of `entity_columns`.
 
-    Only the first `max_cells` distinct dcids, in the order `cells` names them, are read,
-    in concurrent batches of `NODE_BATCH_DCIDS`. A cell past them keeps its value.
+    Only the first `max_cells` distinct dcids are read, in concurrent batches of
+    `NODE_BATCH_DCIDS`: the breakdown cells' in the order `cells` names them, then the
+    entity cells', so entity cells never crowd out a code. A cell past them keeps its value.
     """
     wanted = [cell for cell in dict.fromkeys(cells) if _labellable(cell, entity_columns)]
-    dcids = list(dict.fromkeys(bare_dcid(value) for _, value in wanted))[:max_cells]
+    ordered = sorted(wanted, key=lambda cell: breakdown_axis(cell[0]) is None)
+    dcids = list(dict.fromkeys(bare_dcid(value) for _, value in ordered))[:max_cells]
     if not dcids:
         return NO_LABELS
     batches = [list(batch) for batch in itertools.batched(dcids, NODE_BATCH_DCIDS, strict=False)]
