@@ -1289,7 +1289,8 @@ async def test_a_failed_plan_hands_back_a_finished_charts_component_in_completed
     assert result.is_error is True
     envelope = result.structured_content or {}
     assert envelope["completed"] == {"c": printed}
-    assert (envelope["retry_mode"], envelope["fix"]) == ("correct_and_retry", {"resend": ["g"]})
+    # The one resent step's own mode is the top level's.
+    assert (envelope["retry_mode"], envelope["fix"]) == ("retry_after_delay", {"resend": ["g"]})
     assert set(printed) == {"component_id", "write_token"}
     assert "[c] chart:\n" in text
 
@@ -1331,8 +1332,8 @@ async def test_a_chart_step_refused_beside_an_ok_step_makes_the_plan_an_error(
     assert result.is_error is True
     assert envelope["code"] == "allowance_exhausted"
     # A finished step makes resending the call whole wrong, so the top level names the
-    # steps to resend and keeps the refusal's delay.
-    assert envelope["retry_mode"] == RetryMode.CORRECT_AND_RETRY
+    # step to resend, with its own retry mode and delay.
+    assert envelope["retry_mode"] == RetryMode.RETRY_AFTER_DELAY
     assert envelope["retry_after_s"] == 3600.0
     assert envelope["fix"] == {"resend": ["c"]}
     assert envelope["completed"] == {"f": None}
