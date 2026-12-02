@@ -35,9 +35,11 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from analysis_mcp.result import IMPLEMENTATION_VERSIONS
 from common.move_facts import MoveFacts
@@ -60,6 +62,29 @@ from harness.public_mcp.refusals import (
 from harness.public_parent import public_arguments, register_bare_specs
 
 logger = logging.getLogger(__name__)
+
+# What a write an op sends does: makes a new component, or patches the one it names.
+type WriteKind = Literal["create", "patch"]
+type WriteSink = Callable[[WriteKind, str | None], None]
+_WRITE_SINK: ContextVar[WriteSink | None] = ContextVar("write_sink", default=None)
+
+
+def note_write(kind: WriteKind, *, component_id: str | None = None) -> None:
+    """Tell the step running this op that it is sending a write of `kind`, a patch
+    naming `component_id`, just before the write is sent, so a step cut or refused
+    after it knows its write may have landed (`recording_writes`)."""
+    if (sink := _WRITE_SINK.get()) is not None:
+        sink(kind, component_id)
+
+
+@contextmanager
+def recording_writes(sink: WriteSink) -> Iterator[None]:
+    """Pass each write an op notes (`note_write`) within the block to `sink`."""
+    token = _WRITE_SINK.set(sink)
+    try:
+        yield
+    finally:
+        _WRITE_SINK.reset(token)
 
 
 @dataclass(frozen=True)

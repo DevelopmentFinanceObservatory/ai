@@ -22,7 +22,14 @@ from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.tools.base import ToolResult
 from harness.combined_mcp import CHILDREN, build_combined_mcp
 from harness.public_mcp.catalogue import Catalogue, read_catalogue
-from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, op_result, refused_op
+from harness.public_mcp.ops import (
+    OpExecutor,
+    OpHandler,
+    OpResult,
+    note_write,
+    op_result,
+    refused_op,
+)
 from harness.public_mcp.steps import STEPS_META_KEY, plan_cost, run_steps, validate_plan
 from harness.public_parent import AdmissionCost, PublicLimits, public_tool
 from harness.server import create_app
@@ -438,78 +445,184 @@ _REVISE = {
     "component_id": "cmp_01ABCDEFGHJKMNPQRSTVWXYZ00",
     "write_token": "cmw_abcdefghijklmnopqrstuv",
 }
-# Each row: the plan's steps, each refusing step's retry mode, the step that moves the
-# clock past the deadline as it starts and never ends, and what the envelope answers:
-# its top-level retry mode and `fix.step`, and whether step `c` may have written.
-_FAILED_PLANS: dict[str, tuple[list[dict[str, Any]], dict[str, RetryMode], Any, Any]] = {
-    "a do_not_retry refusal before a retryable one": (
-        [_step("a", PAIR), _step("b", PAIR)],
-        {"a": RetryMode.DO_NOT_RETRY, "b": RetryMode.CORRECT_AND_RETRY},
-        ("correct_and_retry", "b"),
-        None,
-    ),
-    "a chart create cut mid-write": (
-        [_step("f", PAIR), {"id": "c", "op": "chart", "args": {"frame_ref": PAIR, "note": "c"}}],
-        {},
-        None,
-        True,
-    ),
-    "a chart revise cut mid-write": (
-        [_step("f", PAIR), {"id": "c", "op": "chart", "args": {**_REVISE, "note": "c"}}],
-        {},
-        None,
-        True,
-    ),
-    "a filter cut mid-run": ([_step("f", PAIR), _step("c", PAIR)], {}, None, None),
-}
 
 
-@pytest.mark.parametrize("row", list(_FAILED_PLANS))
-async def test_each_step_of_a_failed_plan_says_how_it_ended(row: str, catalogue: Catalogue) -> None:
-    """A failed plan states facts and computes no retry. Each step's entry carries its
-    own refusal's retry mode and message, and a writing step the deadline cut after it
-    started, a create or a revise, says it may have written. The top level answers as
-    the first refused step whose own retry mode allows a retry."""
-    steps, modes, top, may_have_written = _FAILED_PLANS[row]
-    refusing = frozenset(modes)
-    held = _Held("abcf", refuse=refusing)
-    held.modes = modes
+@pytest.mark.parametrize("cut", ["refused", "deadline"])
+async def test_each_step_of_a_failed_plan_says_how_it_ended(cut: str, catalogue: Catalogue) -> None:
+    """Each step's entry of a failed plan carries its own refusal's retry mode and
+    message, or the reason the deadline cut it, and a step that sent no write carries no
+    `may_have_written`. The top level carries the guidance of the step it answers as,
+    the first refused step whose own retry mode allows a retry, or the deadline's."""
+    held = _Held("abf", refuse=frozenset({"a", "b"}) if cut == "refused" else frozenset())
+    held.modes = {"a": RetryMode.DO_NOT_RETRY, "b": RetryMode.CORRECT_AND_RETRY}
     now = [0.0]
     deadline = CallDeadline.after(42.0, clock=lambda: now[0])
-    if refusing:
+    if cut == "refused":
         for event in held.release.values():
             event.set()
     else:
 
-        def cut_c(step: str) -> None:
-            if step == "c":
+        def cut_b(step: str) -> None:
+            if step == "b":
                 now[0] = 43.0
                 held.release["f"].set()
 
-        held.on_start = cut_c
+        held.on_start = cut_b
+    steps = (
+        [_step("a", PAIR), _step("b", PAIR)]
+        if cut == "refused"
+        else [_step("f", PAIR), _step("b", PAIR)]
+    )
 
     with use_call_deadline(deadline):
         result = await run_steps(
             {"steps": steps},
             catalogue=_NoteSchema.of(catalogue),
-            handlers={"filter": held.handler(), "chart": held.handler()},
+            handlers={"filter": held.handler()},
             executor=_NoExecutor(),
         )
 
     envelope = _envelope(result)
     entries = {entry["id"]: entry for entry in envelope["steps"]}
     assert result.is_error is True
-    assert "resend" not in envelope and "unsure" not in envelope
-    if top is not None:
-        assert (envelope["retry_mode"], envelope["fix"]["step"]) == top
+    assert all("may_have_written" not in entry for entry in entries.values())
+    if cut == "refused":
+        assert (envelope["retry_mode"], envelope["fix"]["step"]) == ("correct_and_retry", "b")
         assert {i: (e["retry_mode"], e["message"]) for i, e in entries.items()} == {
-            step: (mode.value, f"{step} refused.") for step, mode in modes.items()
+            "a": ("do_not_retry", "a refused."),
+            "b": ("correct_and_retry", "b refused."),
         }
     else:
+        assert envelope["code"] == "steps_not_run"
         assert envelope["completed"] == {"f": _frame_of("f")}
-        assert entries["c"]["state"] == "not_run"
-        assert entries["c"].get("may_have_written") is may_have_written
-        assert ("second one" in entries["c"]["reason"]) is bool(may_have_written)
+        assert entries["b"]["reason"] == "the call's deadline passed before it finished"
+
+
+def _writing(
+    *, now: list[float], released: asyncio.Event, sent: Any, refuse: bool = False
+) -> OpHandler:
+    """A chart handler that sends the write `sent` names (`(kind, component_id)`, or
+    `None` for none), then refuses as a lost transport would or, past the deadline it
+    moves the clock to, never answers, releasing the plan's other step."""
+
+    async def chart(arguments: Mapping[str, Any], executor: OpExecutor) -> OpResult:
+        if sent is not None:
+            note_write(sent[0], component_id=sent[1])
+        if refuse:
+            return refused_op(
+                "chart",
+                code="transient_unavailable",
+                retry_mode=RetryMode.RETRY_AFTER_DELAY,
+                message="The platform call failed before a response arrived.",
+                fix={},
+            )
+        now[0] = 43.0
+        released.set()
+        await asyncio.Event().wait()
+        raise AssertionError("the deadline cuts the write")
+
+    return chart
+
+
+# Each row: the chart step's args, the write it sends before the deadline cuts it,
+# whether its entry may have written, a phrase its reason holds, and the top level's
+# retry mode.
+_CUT_WRITES: dict[str, tuple[dict[str, Any], Any, Any, str, str]] = {
+    "a create cut before its write": (
+        {"frame_ref": PAIR},
+        None,
+        None,
+        "before it finished",
+        "correct_and_retry",
+    ),
+    "a create cut after its write": (
+        {"frame_ref": PAIR},
+        ("create", None),
+        True,
+        "can write a second one",
+        "do_not_retry",
+    ),
+    "a patch cut after its write": (
+        _REVISE,
+        ("patch", _REVISE["component_id"]),
+        None,
+        f"the patch may have landed on {_REVISE['component_id']}, and sending the step again "
+        "is safe",
+        "correct_and_retry",
+    ),
+}
+
+
+@pytest.mark.parametrize("row", list(_CUT_WRITES))
+async def test_a_chart_the_deadline_cuts_may_have_written_only_once_it_sent_a_create(
+    row: str, catalogue: Catalogue
+) -> None:
+    """A chart step says it may have written only when the deadline cut it after it
+    sent a create; a sent patch may have landed and is safe to send again. A plan whose
+    only cut step may have written answers `do_not_retry` at the top level, naming it."""
+    args, sent, may_have_written, reason, top = _CUT_WRITES[row]
+    now = [0.0]
+    held = _Held("f")
+    plan = {"steps": [_step("f", PAIR), {"id": "c", "op": "chart", "args": args}]}
+
+    with use_call_deadline(CallDeadline.after(42.0, clock=lambda: now[0])):
+        result = await run_steps(
+            plan,
+            catalogue=_NoteSchema.of(catalogue),
+            handlers={
+                "filter": held.handler(),
+                "chart": _writing(now=now, released=held.release["f"], sent=sent),
+            },
+            executor=_NoExecutor(),
+        )
+
+    envelope = _envelope(result)
+    [entry] = envelope["steps"]
+    assert entry["state"] == "not_run"
+    assert entry.get("may_have_written") is may_have_written
+    assert reason in entry["reason"]
+    assert envelope["retry_mode"] == top
+    if top == "do_not_retry":
+        assert envelope["fix"] == {"step": "c"}
+
+
+@pytest.mark.parametrize("beside", [True, False])
+async def test_a_create_refused_by_a_lost_transport_may_have_written(
+    beside: bool, catalogue: Catalogue
+) -> None:
+    """A create whose write was sent and refused with a transport code may have landed:
+    its entry says so, and the top level answers as another refused step or, with none,
+    `do_not_retry` naming it."""
+    held = _Held("a", refuse=frozenset({"a"}))
+    held.release["a"].set()
+    plan = {
+        "steps": [
+            {"id": "c", "op": "chart", "args": {"frame_ref": PAIR}},
+            *([_step("a", PAIR)] if beside else []),
+        ]
+    }
+
+    result = await run_steps(
+        plan,
+        catalogue=_NoteSchema.of(catalogue),
+        handlers={
+            "filter": held.handler(),
+            "chart": _writing(
+                now=[0.0], released=asyncio.Event(), sent=("create", None), refuse=True
+            ),
+        },
+        executor=_NoExecutor(),
+    )
+
+    envelope = _envelope(result)
+    entries = {entry["id"]: entry for entry in envelope["steps"]}
+    assert entries["c"]["may_have_written"] is True
+    assert "second one" in entries["c"]["reason"]
+    if beside:
+        assert (envelope["code"], envelope["fix"]["step"]) == ("frame_not_held", "a")
+    else:
+        assert envelope["code"] == "transient_unavailable"
+        assert (envelope["retry_mode"], envelope["fix"]) == ("do_not_retry", {"step": "c"})
 
 
 async def test_a_deadline_cut_beside_a_refusal_is_named_and_logged_as_an_error(

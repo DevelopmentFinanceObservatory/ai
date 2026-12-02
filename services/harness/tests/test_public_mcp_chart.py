@@ -28,7 +28,13 @@ from harness.combined_mcp import CHILDREN, HANDLERS, build_combined_mcp
 from harness.public_mcp.catalogue import CHART, DESCRIBE_SCHEMA, Catalogue, read_catalogue
 from harness.public_mcp.chart import CAPS, ChartTool, _is_latest, chart_handler, run_chart
 from harness.public_mcp.describe import describe_ref
-from harness.public_mcp.ops import OpResult, op_result, refused_op, verb_handler
+from harness.public_mcp.ops import (
+    OpResult,
+    op_result,
+    recording_writes,
+    refused_op,
+    verb_handler,
+)
 from harness.public_mcp.steps import STEPS_META_KEY, run_steps
 from harness.public_parent import public_tool, shape_result
 from harness.settings import Settings
@@ -741,12 +747,17 @@ async def test_a_new_frame_ref_creates_a_new_component_from_the_stored_recipe() 
         }
     )
 
-    result = await run_chart(
-        {"component_id": old, "write_token": "cmw_MDTOf7Fz73I4K55hE928rg", "frame_ref": GBR},
-        replay,
-    )
+    sent: list[tuple[str, str | None]] = []
+
+    with recording_writes(lambda kind, component_id: sent.append((kind, component_id))):
+        result = await run_chart(
+            {"component_id": old, "write_token": "cmw_MDTOf7Fz73I4K55hE928rg", "frame_ref": GBR},
+            replay,
+        )
 
     assert result.ok, result.text
+    # A revise routed through a create sends a create.
+    assert sent == [("create", None)]
     # The model sent only frame_ref; the stored recipe and title reach the new frame.
     assert replay.sent("write_component") == [{"intent": {**stored, "frame_ref": GBR}}]
     lead, handles = result.text.splitlines()[:2]
@@ -1129,11 +1140,15 @@ async def test_a_headline_revise_of_show_alone_keeps_its_compare() -> None:
         write_component=[_written("cmp_1", "cmw_1")],
     )
 
-    result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "show": [_MEMBERS[1]]}, executor
-    )
+    sent: list[tuple[str, str | None]] = []
+
+    with recording_writes(lambda kind, component_id: sent.append((kind, component_id))):
+        result = await run_chart(
+            {"component_id": "cmp_1", "write_token": "cmw_1", "show": [_MEMBERS[1]]}, executor
+        )
 
     assert result.ok, result.text
+    assert sent == [("patch", "cmp_1")]
     [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
     assert write["intent"] == {"select": {"financingProvider": _MEMBERS[1]}}
 

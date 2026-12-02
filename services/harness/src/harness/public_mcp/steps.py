@@ -43,19 +43,24 @@ envelope of the steps that did not as the last line, each with its refusal's cod
 mode and `fix`, which names the op (`fix.op`) and lists its arguments (`fix.accepted`).
 A step that ran and is not returned names its warning codes on its line, with the
 caveats its digest lists or, for a chart, the caveats its card states. A plan with a
-step that did not end `ok` is an error that states facts and computes no retry. Each
-step's entry says how it ended and what its own refusal advises (code, retry mode,
-message, `fix`), and a writing step (`WRITING_OPS`, a create or a revise) the deadline
-cut after it started says it may have written: its chart may already exist, since a
-create is idempotent only within one presentation-mcp `create_component` call, which
-mints the `cmw_` write token dfo-apis `assembler.pipeline.write.write_component` keys
-its replay on. `completed` maps each finished step to its handle: a chart's
-`{component_id, write_token}`, another step's frame, null for a step that returned
-neither. The top level answers as the first refused step whose own retry mode allows a
-retry, else the first refused step, else `steps_not_run` with its own guidance. The digests of the returned steps that
-ran stay in the content. `_meta["dfo/steps"]` lists every step as `{id, op,
-state, code, expansion}` for hosts and the eval, `expansion` naming the analysis verbs
-the step ran.
+step that did not end `ok` is an error. Each step's entry says how it ended and what
+its own refusal advises (code, retry mode, message, `fix`). An op notes each write as
+it sends it (`harness.public_mcp.ops.note_write`): a create, or a patch of the component
+it names. A step whose write's outcome nobody saw, cut by the deadline or refused with
+a code a landed write can answer with (`_UNKNOWN_OUTCOME_CODES`), says so: a create
+`may_have_written`, since a create is idempotent only within one presentation-mcp
+`create_component` call, which mints the `cmw_` write token dfo-apis
+`assembler.pipeline.write.write_component` keys its replay on, so its chart may already
+exist and sending the step again can write a second one; a patch may have landed on its
+component, and sending it again is safe. `completed` maps each finished step to its
+handle: a chart's `{component_id, write_token}`, another step's frame, null for a step
+that returned neither. The top level carries the guidance of the step it answers as,
+the first refused step that may not have written and whose own retry mode allows a
+retry, else the first such refused step; else the deadline's guidance; else, when
+every step a retry could point at may have written, `do_not_retry` naming one. The
+digests of the returned steps that ran stay in the content. `_meta["dfo/steps"]` lists
+every step as `{id, op, state, code, expansion}` for hosts and the eval, `expansion`
+naming the analysis verbs the step ran.
 
 A plan holds `min(CONCURRENCY, steps)` in-flight slots and draws one token per step
 (`RUN_STEPS_COST`), admitted whole before it runs. Its ops run in process through an
@@ -98,14 +103,21 @@ from mcp.types import TextContent, ToolAnnotations
 from pydantic import PrivateAttr
 
 from harness.public_mcp.catalogue import (
-    CHART,
     VERBS,
     Catalogue,
     discriminator,
     frame_pair,
     trim,
 )
-from harness.public_mcp.ops import OpExecutor, OpHandler, OpResult, public_refusal, refused_op
+from harness.public_mcp.ops import (
+    OpExecutor,
+    OpHandler,
+    OpResult,
+    WriteKind,
+    public_refusal,
+    recording_writes,
+    refused_op,
+)
 from harness.public_mcp.refusals import stamped
 from harness.public_parent import AdmissionCost, ToolCost
 
@@ -115,8 +127,10 @@ RUN_STEPS = "run_steps"
 MAX_STEPS = 12
 # How many steps run at once, which is also the most in-flight slots a plan holds.
 CONCURRENCY = 2
-# The ops that write: a step of one the deadline cut after it started may have written.
-WRITING_OPS = frozenset({CHART})
+# The codes a write may have landed under: the reply was lost (presentation-mcp answers
+# `transient_unavailable` for a `PlatformTransportError`), timed out, or the step failed
+# after sending it.
+_UNKNOWN_OUTCOME_CODES = frozenset({"transient_unavailable", "timeout", "internal_error"})
 # The deadline of a plan run with none set, as the public parent sets one: the call
 # limit less the margin a refusal needs to reach the caller.
 DEFAULT_DEADLINE_S = EXTERNAL_CALL_LIMIT_S - EXTERNAL_CALL_MARGIN_S
@@ -524,12 +538,33 @@ class StepResult:
     result: OpResult | None = None
     reason: str = ""
     started: bool = False
+    # The write the step's op sent (`harness.public_mcp.ops.note_write`), noted as it
+    # is sent, and the component a patch names.
+    write: WriteKind | None = None
+    write_component: str | None = None
+
+    @property
+    def write_unknown(self) -> bool:
+        """Whether the step sent a write whose outcome nobody saw: the deadline cut the
+        step, or it refused with a code a landed write can answer with."""
+        if self.write is None:
+            return False
+        code = None if self.result is None else self.result.code
+        return self.state == "not_run" or (
+            self.state == "refused" and code in _UNKNOWN_OUTCOME_CODES
+        )
 
     @property
     def may_have_written(self) -> bool:
-        """Whether the step writes (`WRITING_OPS`) and the deadline cut it after it
-        started, so its write may have landed."""
-        return self.state == "not_run" and self.started and self.op in WRITING_OPS
+        """Whether a create the step sent may have landed, so its chart may already
+        exist and sending the step again can write a second one. A create is idempotent
+        only within one presentation-mcp `create_component` call, which mints the `cmw_`
+        token dfo-apis `assembler.pipeline.write.write_component` keys its replay on."""
+        return self.write == "create" and self.write_unknown
+
+    def note(self, kind: WriteKind, component_id: str | None) -> None:
+        """Record the write the step's op is sending (`recording_writes`)."""
+        self.write, self.write_component = kind, component_id
 
     def account(self) -> dict[str, Any]:
         """The step as `_meta["dfo/steps"]` lists it: its `expansion` names the
@@ -583,7 +618,8 @@ async def run_plan(
                 if isinstance(arguments, OpResult):
                     outcome = arguments
                 else:
-                    outcome = await handlers[step["op"]](arguments, executor)
+                    with recording_writes(result.note):
+                        outcome = await handlers[step["op"]](arguments, executor)
             result.result = outcome
             result.state = "ok" if outcome.ok else "refused"
             if outcome.ok and outcome.frame_ref is not None:
@@ -627,10 +663,15 @@ async def run_plan(
                 if result.started
                 else "the call's deadline passed before it started"
             )
-        if result.may_have_written:
-            result.reason += (
-                "; its chart may already exist, and sending the step again can write a second one"
+    for result in results.values():
+        if result.write_unknown:
+            said = (
+                "its chart may already exist, and sending the step again can write a second one"
+                if result.may_have_written
+                else f"the patch may have landed on {result.write_component}, and sending "
+                "the step again is safe"
             )
+            result.reason = f"{result.reason}; {said}" if result.reason else said
     if cut:
         # A plan none of whose steps refused answers `steps_not_run`, whose span the
         # parent records as an `ERROR`, so this line naming the steps is a warning.
@@ -685,7 +726,8 @@ def render_plan(
     returned step that ran, each followed by its `Next:` line in `next_of`, by step id,
     and, when a step did not end `ok`, an error whose envelope, also the last line,
     carries the retry guidance of the refused step it answers as (`_answering`,
-    `_plan_guidance`) or the deadline's (`_not_run_guidance`), each finished step's
+    `_plan_guidance`), the deadline's (`_not_run_guidance`) or, when every step a retry
+    could point at may have written, `_written_guidance`, each finished step's
     handle as `completed` (`_handle`), and each other step. A step's refusal is its op's
     own (`_public_refusal`)."""
     next_of = next_of or {}
@@ -709,14 +751,19 @@ def render_plan(
     if all(r.state == "ok" for r in results):
         return ToolResult(content=[TextContent(type="text", text="\n\n".join(blocks))], meta=meta)
     refused = [r for r in results if r.state == "refused"]
+    # The step the top level answers as: a refused step no retry of which can write a
+    # second chart, else the deadline's cut, else a step that may have written, which
+    # is told not to retry.
     answering = _answering(refused, refusals)
+    if answering is not None:
+        guidance = _plan_guidance(answering, refusals[answering.id])
+    elif any(r.state == "not_run" and not r.may_have_written for r in results):
+        guidance = _not_run_guidance(results)
+    else:
+        answering = next((r for r in refused if r.may_have_written), None)
+        guidance = _written_guidance(answering or next(r for r in results if r.may_have_written))
     code = _code_of(answering) if answering is not None else "steps_not_run"
     completed = {r.id: _handle(r.result) for r in results if r.state == "ok"}
-    guidance = (
-        _plan_guidance(answering, refusals[answering.id])
-        if answering is not None
-        else _not_run_guidance(results)
-    )
     envelope = {
         "code": code,
         **guidance,
@@ -735,7 +782,8 @@ def render_plan(
 
 
 def _not_run_guidance(results: Sequence[StepResult]) -> dict[str, Any]:
-    """The retry guidance of a plan the deadline cut, none of whose steps refused. A
+    """The retry guidance of a plan the deadline cut, none of whose steps refused and
+    one of whose cut steps may not have written (else `_written_guidance`). A
     plan of several steps can send fewer per call; a plan of one step can only narrow
     its frame, or be sent again once the services behind it answer faster."""
     if any(r.state == "ok" for r in results):
@@ -771,14 +819,30 @@ def _not_run_guidance(results: Sequence[StepResult]) -> dict[str, Any]:
 def _answering(
     refused: Sequence[StepResult], refusals: Mapping[str, Mapping[str, Any] | None]
 ) -> StepResult | None:
-    """The refused step a plan answers as at the top level: the first whose own retry
-    mode allows a retry, else the first, `None` when no step refused."""
+    """The refused step a plan answers as at the top level: of those that may not have
+    written (`StepResult.may_have_written`), so no retry points at a chart that may
+    already exist, the first whose own retry mode allows a retry, else the first;
+    `None` when there is none."""
+    candidates = [r for r in refused if not r.may_have_written]
     retryable = (
         r
-        for r in refused
+        for r in candidates
         if (refusals.get(r.id) or {}).get("retry_mode") not in (None, RetryMode.DO_NOT_RETRY.value)
     )
-    return next(retryable, refused[0] if refused else None)
+    return next(retryable, candidates[0] if candidates else None)
+
+
+def _written_guidance(first: StepResult) -> dict[str, Any]:
+    """The guidance of a plan whose only steps a retry could point at may have written:
+    `do_not_retry`, naming `first` of them, since its chart may already exist."""
+    return {
+        "retry_mode": RetryMode.DO_NOT_RETRY.value,
+        "message": (
+            f"run_steps: {first.id} {first.op} sent its write and its outcome is unknown: "
+            "its chart may already exist, and sending the step again can write a second one."
+        ),
+        "fix": {"step": first.id},
+    }
 
 
 def _handle(outcome: OpResult | None) -> Mapping[str, str] | None:
@@ -905,8 +969,8 @@ def _upstream_code_of(result: StepResult) -> str | None:
 
 def _summary(result: StepResult, refusal: Mapping[str, Any] | None) -> dict[str, Any]:
     """A step that did not end `ok`, for the envelope, with its refusal's code, retry
-    mode, `retry_after_s`, `fix` and message, and whether a cut write may have landed
-    (`StepResult.may_have_written`)."""
+    mode, `retry_after_s`, `fix` and message, and whether a create it sent may have
+    landed (`StepResult.may_have_written`)."""
     out: dict[str, Any] = {"id": result.id, "op": result.op, "state": result.state}
     if refusal:
         out.update(
