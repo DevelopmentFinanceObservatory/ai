@@ -6,9 +6,9 @@ The registered tools (`verbs`) compute in dfo-apis' analysis runner.
 `run_on_runner` sends a validated op-spec as a one-node tree
 (`runner_tree.verb_tree`) and turns the runner's summary into the reply, its
 `VerbResult` and its digest (`digest.render_summary_digest`), whose breakdown
-cells read as their labels (`common.breakdown_labels`), read from the graph
-nodes of the cells the digest names (`digest.digest_cells`). A digest with no
-cell labelled is rendered once.
+cells, and place and party cells of the frame's role columns, read as their labels
+(`common.breakdown_labels`), read from the graph nodes of the cells the digest names
+(`digest.digest_cells`). A digest with no cell labelled is rendered once.
 
 On a public call (`rebuild_lost_frames`), a call or a replay refused with a code the same
 request can get past (`common.refusal.REPOST_RECOVERS_CODES`, the upstream refreshing under
@@ -43,7 +43,12 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from common.breakdown_labels import NO_LABELS, NODES_READ_TIMEOUT_S, label_cells
+from common.breakdown_labels import (
+    LABELS_READ_DEADLINE_S,
+    NO_LABELS,
+    entity_role_columns,
+    label_cells,
+)
 from common.call_limit import current_call_deadline
 from common.materialisation import FrameRef
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
@@ -124,7 +129,7 @@ def _transient(refusal: ToolRefusal) -> bool:
 # it read (`runner_tree.record_spec_reads`) and read the labels of its cells
 # (`common.breakdown_labels.label_cells`), each under its own bound. Both run inside the
 # call's deadline too (`_by_deadline`), so this is all the time they take.
-_AFTER_ANSWER_S = RECORD_WRITE_TIMEOUT_S + NODES_READ_TIMEOUT_S
+_AFTER_ANSWER_S = RECORD_WRITE_TIMEOUT_S + LABELS_READ_DEADLINE_S
 
 
 def _now() -> float:
@@ -154,6 +159,25 @@ async def _by_deadline[T](work: Awaitable[T], *, reserve_s: float, missed: T, wh
             raise
         logger.warning("%s cut short by the call's deadline", what)
         return missed
+
+
+# How long before the call's deadline the cell label read must end, so its own deadline
+# fires before `_by_deadline`'s and the batches that answered keep their labels. Leaving
+# the task group and building the labels takes well under a millisecond; 0.1 s also
+# covers the loop running late on a busy instance.
+_LABELS_BEFORE_DEADLINE_S = 0.1
+
+
+def _label_deadline_at() -> float:
+    """The instant, on the running loop's clock, by which the cell label read ends:
+    `LABELS_READ_DEADLINE_S` from now, or `_LABELS_BEFORE_DEADLINE_S` before the call's
+    deadline when that is sooner. The call's deadline runs on its own clock, so the time
+    it leaves is measured now and added to the loop's."""
+    read_s = LABELS_READ_DEADLINE_S
+    left = _seconds_left(_LABELS_BEFORE_DEADLINE_S)
+    if left is not None:
+        read_s = min(read_s, left)
+    return asyncio.get_running_loop().time() + read_s
 
 
 def _time_for(seconds: float) -> bool:
@@ -357,7 +381,7 @@ async def run_on_runner(
                 FrameRef(spec_id=answer.spec_id, content_version=answer.content_version),
                 sent.node,
             ),
-            reserve_s=NODES_READ_TIMEOUT_S,
+            reserve_s=LABELS_READ_DEADLINE_S,
             missed={},
             what="recording the Spec reads",
         )
@@ -373,7 +397,12 @@ async def run_on_runner(
         if sentence is not None
     ]
     labels = await _by_deadline(
-        label_cells(cells, read_nodes=read_graph_nodes),
+        label_cells(
+            cells,
+            read_nodes=read_graph_nodes,
+            entity_columns=entity_role_columns(answer.role_keys or ()),
+            deadline_at=_label_deadline_at(),
+        ),
         reserve_s=0.0,
         missed=NO_LABELS,
         what="reading the cell labels",

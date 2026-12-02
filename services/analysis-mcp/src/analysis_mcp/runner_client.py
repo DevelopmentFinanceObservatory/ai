@@ -71,7 +71,7 @@ so the input's own rolling years follow that one latest year too, and the
 summary names each input that took another year alone (`run_tree`).
 
 `read_graph_nodes` reads one batch of graph nodes from `POST /api/graph/nodes`,
-which names a digest's breakdown cells (`common.breakdown_labels`).
+which names a digest's breakdown and entity cells (`common.breakdown_labels`).
 
 `read_derived_manifest` and `read_derived_file` read a frame the runner stored,
 by its `ops_` pair, from `GET /api/datasets/derived/{spec_id}/{content_version}`

@@ -577,7 +577,7 @@ class _RequestLog(Middleware):
 # `service_unavailable` includes a call the frame row budget (`common.row_budget`)
 # had no room for, which marks an instance sized below its load, as data-mcp's
 # `mint_slots_full` does for apis mint slots. `run_steps` answers `steps_not_run` when
-# the call's deadline cut every step of a plan before one ended `ok`.
+# the call's deadline cut a step of a plan none of whose steps refused.
 # `operation_still_processing` is a call still running, which the caller collects
 # later, so it keeps the default level. Every other refusal answers something the
 # caller can change or wait out, and is a `WARNING`.

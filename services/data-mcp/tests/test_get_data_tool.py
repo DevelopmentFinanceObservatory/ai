@@ -3423,13 +3423,24 @@ async def test_statistics_are_fetched_and_rendered_in_the_digest(
         ]
 
     monkeypatch.setattr(get_data_tool, "fetch_series_statistics", fake_fetch)
+    country = load_node_fixture("node_country")
+    mint = _manifest_response_with_statistics(spec_id=stored.spec_id)
 
-    handler = _mint_only_handler(200, _manifest_response_with_statistics(spec_id=stored.spec_id))
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/datasets":
+            return httpx2.Response(200, json=mint)
+        if request.url.path == _NODES_PATH:
+            assert json.loads(request.content)["dcids"] == [country["ref"]]
+            return httpx2.Response(200, json={"nodes": [country]})
+        raise AssertionError(f"unexpected call to {request.url.path}")
+
     result = await _call_get_data(handler, _StubStore(stored), {"spec_id": stored.spec_id})
 
     assert result.is_error is False
     assert "MalariaGrantDisbursements" in text_of(result)
     assert "first 1.0k (2015)" in text_of(result)
+    # The place a series is keyed on is named, with its dcid after it.
+    assert "recipient Kenya (country/KEN)" in text_of(result)
 
 
 @pytest.mark.parametrize("statistics_spent_their_share", [False, True])
@@ -3491,7 +3502,58 @@ async def test_a_breakdown_code_cell_is_named_by_its_label_and_a_label_cell_stay
         "(CRSPurposeCode15220) · " in text
     )
     assert "stat_var_crsPurpose agriculture · " in text
-    assert node_requests == [list(cells)]
+    # Codes and places are read in batches of their own.
+    assert sorted(node_requests) == [list(cells), ["country/KEN"]]
+
+
+class _DumpFails:
+    """A node whose dump raises, standing for a fault in get_data's own code."""
+
+    def model_dump(self, **_kwargs: Any) -> dict[str, Any]:
+        raise ValueError("a bug outside parsing")
+
+
+async def _invalid_answer(_dcids: Any) -> Any:
+    raise ValueError("the nodes route answered 'x' for a request for 'country/KEN'")
+
+
+async def _dump_fails(_dcids: Any) -> Any:
+    return {"country/KEN": _DumpFails()}
+
+
+@pytest.mark.parametrize(
+    ("describe", "levels"),
+    [
+        pytest.param(_invalid_answer, [logging.WARNING], id="invalid answer"),
+        pytest.param(_dump_fails, [logging.ERROR, logging.WARNING], id="bug outside parsing"),
+    ],
+)
+async def test_a_label_read_fault_is_a_warning_only_when_the_answer_was_invalid(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    describe: Any,
+    levels: list[int],
+) -> None:
+    """An answer the nodes route got wrong reads as an upstream failure, one warning. A
+    `ValueError` from get_data's own code is a bug, logged as an error with its traceback.
+    Either way the cell keeps its value."""
+    monkeypatch.setattr(get_data_tool.node_lookup, "describe_nodes", describe)
+    point = {"value": 1000.0, "period": "2015"}
+    series = SeriesStatisticsModel.model_validate(
+        {
+            "stat_var": "dcid:MalariaGrantDisbursements",
+            "entities": [{"role": "recipient", "ref": "country/KEN"}],
+            "facet": {"unit": "USD"},
+            "observations": 1,
+            **dict.fromkeys(("first", "latest", "minimum", "maximum"), point),
+        }
+    )
+
+    with caplog.at_level(logging.WARNING, logger="common.breakdown_labels"):
+        labels = await get_data_tool._fetch_cell_labels([series], deadline=CallDeadline.after(10.0))
+
+    assert labels.labels == {}
+    assert [record.levelno for record in caplog.records] == levels
 
 
 async def test_a_statistics_fetch_failure_degrades_to_a_count_only_line(

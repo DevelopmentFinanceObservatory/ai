@@ -43,6 +43,7 @@ from analysis_mcp.runner_client import RUNNER_CODES, refusal_for
 from analysis_mcp.tool_errors import ToolErrorCode as AnalysisCode
 from analysis_mcp.tool_errors import ToolRefusal as AnalysisRefusal
 from analysis_mcp.tool_errors import to_tool_result as analysis_result
+from common.call_limit import CallDeadline, use_call_deadline
 from common.refusal import REFUSAL_META_KEY, RetryMode
 from common.refusal_result import refusal_result
 from data_mcp.tool_errors import EntityCandidate, ToolRefusal
@@ -74,6 +75,7 @@ from harness.public_mcp.ops import (
     as_tool_result,
     op_result,
     public_refusal,
+    recording_writes,
     verb_handler,
 )
 from harness.public_mcp.refusals import (
@@ -599,6 +601,54 @@ async def test_the_executor_refuses_a_tool_no_child_serves_as_unavailable() -> N
     )
 
 
+class _WriteServer:
+    """A child server serving `write_component`, recording the writes noted by the time
+    each of its calls arrives."""
+
+    def __init__(self, noted: list[tuple[str, str | None]]) -> None:
+        self.noted = noted
+        self.seen: list[list[tuple[str, str | None]]] = []
+
+    async def get_tool(self, name: str) -> object | None:
+        return object() if name == "write_component" else None
+
+    async def call_tool(self, name: str, arguments: Mapping[str, Any]) -> ToolResult:
+        self.seen.append(list(self.noted))
+        return ToolResult(content=[TextContent(type="text", text="written")])
+
+
+@pytest.mark.parametrize(
+    ("arguments", "kind"),
+    [
+        ({"intent": {"type": "line_chart"}}, ("create", None)),
+        (
+            {"intent": {"title": "t"}, "component_id": "cmp_1", "write_token": "cmw_1"},
+            ("patch", "cmp_1"),
+        ),
+    ],
+)
+async def test_the_executor_notes_a_write_only_as_it_goes_out(
+    arguments: dict[str, Any], kind: tuple[str, str | None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A step cut while the executor still checks a write, such as while it registers
+    the write's bare frames, sent nothing, so the write is noted only as the call goes
+    to the child, a patch with the component it names."""
+    noted: list[tuple[str, str | None]] = []
+    at_registration: list[list[tuple[str, str | None]]] = []
+
+    async def registering(tool: str, sent: Mapping[str, Any]) -> None:
+        at_registration.append(list(noted))
+
+    monkeypatch.setattr(public_mcp.ops, "register_bare_specs", registering)
+    server = _WriteServer(noted)
+
+    with recording_writes(lambda written, component_id: noted.append((written, component_id))):
+        await ChildExecutor(servers=[server]).call("write_component", arguments)
+
+    assert at_registration == [[]]
+    assert server.seen == [[kind]]
+
+
 # ----------------------------------------------------------------------------
 # Non-interference: a public refusal is a function of the child's code, retry mode,
 # `retry_after_s`, `upstream_code` and the row's data alone
@@ -960,6 +1010,85 @@ async def test_a_public_refusal_depends_only_on_the_childs_code_mode_and_row_dat
     assert served > 0
     channels = Counter(channel for *_, channel in differing)
     assert differing == [], (dict(channels), differing[:5])
+
+
+class _OneRefusing:
+    """An executor answering `aggregate` with a refusal and every other verb with a
+    frame, calling `after_each` once each call ends."""
+
+    def __init__(self, after_each: Callable[[], None] = lambda: None) -> None:
+        self.after_each = after_each
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        try:
+            if tool == "aggregate":
+                refused = refusal_result(
+                    code="frame_not_held",
+                    retry_mode=RetryMode.CORRECT_AND_RETRY,
+                    message="Not held.",
+                    fix={},
+                )
+                return op_result(tool, refused)
+            return op_result(tool, _verb_frame(_RANKED))
+        finally:
+            self.after_each()
+
+
+_UNFINISHED_PLANS: dict[str, tuple[list[dict[str, Any]], str]] = {
+    "refused": (
+        [
+            {"id": "a", "op": "filter", "args": {"frame_ref": _PAIR}},
+            {"id": "r", "op": "aggregate", "args": {"frame_ref": _PAIR, "aggregation": "sum"}},
+        ],
+        "frame_not_held",
+    ),
+    "skipped": (
+        [
+            {"id": "a", "op": "filter", "args": {"frame_ref": _PAIR}},
+            {"id": "r", "op": "aggregate", "args": {"frame_ref": _PAIR, "aggregation": "sum"}},
+            {"id": "s", "op": "filter", "args": {"frame_ref": "r"}},
+        ],
+        "frame_not_held",
+    ),
+    "not_run": (
+        [
+            {"id": "a", "op": "filter", "args": {"frame_ref": _PAIR}},
+            {"id": "n", "op": "filter", "args": {"frame_ref": "a"}},
+        ],
+        "steps_not_run",
+    ),
+}
+
+
+@pytest.mark.parametrize("state", list(_UNFINISHED_PLANS))
+async def test_a_plan_with_an_unfinished_step_beside_an_ok_one_is_an_error_on_the_wire(
+    state: str, catalogue: Catalogue
+) -> None:
+    """A plan one of whose steps ends `refused`, `skipped` or `not_run` is an error even
+    when another step ended `ok`: the wire carries the first unfinished step's code and
+    the ids of the steps that finished, whose digests stay in the content."""
+    steps, code = _UNFINISHED_PLANS[state]
+    now = [0.0]
+
+    def cross_the_deadline() -> None:
+        now[0] = 43.0
+
+    executor = _OneRefusing(cross_the_deadline if state == "not_run" else lambda: None)
+    deadline = CallDeadline.after(42.0, clock=lambda: now[0])
+    plan = {"steps": steps, "return": ["a"]}
+
+    with use_call_deadline(deadline):
+        wire = _wire(await _steps(plan)(executor, catalogue))
+
+    states = {s["id"]: s["state"] for s in wire["_meta"][STEPS_META_KEY]}
+    assert states["a"] == "ok"
+    assert state in states.values()
+    assert wire["isError"] is True
+    assert wire["structuredContent"]["code"] == code
+    assert wire["structuredContent"]["completed"] == {"a": _RANKED}
+    assert wire["_meta"][REFUSAL_META_KEY]["code"] == code
+    assert "[a] filter:\ndigest" in wire["content"][0]["text"]
+    _assert_steps_name_ops_alone(wire)
 
 
 # ----------------------------------------------------------------------------

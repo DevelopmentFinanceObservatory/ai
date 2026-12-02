@@ -60,7 +60,7 @@ import pyarrow as pa
 from analysis_mcp.frame_ref_resolution import read_derived_marker
 from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
 from analysis_mcp.runner_client import DerivedUnread, read_graph_nodes
-from common.breakdown_labels import CellLabels, label_cells
+from common.breakdown_labels import CellLabels, entity_role_columns, label_cells
 from common.held_note import held_lines
 from common.materialisation import PERMANENT_STORE_ERRORS, FrameExpired, FrameRef
 from common.materialisation import get_store as get_frame_store
@@ -2818,22 +2818,34 @@ def build_orchestrator_tools(
         The rows of the frame the card draws (`_drawn_store_ref`) are read
         only for a name in `chart.state_values_for` that matches no series
         while some state no coordinates: the platform's summary lists the
-        coordinates of twelve. The breakdown cells the series are labelled and
-        named by read as their labels with their values after them
-        (`common.breakdown_labels`), read from their graph nodes before that
-        match, and again only for the cells the frame's coordinates add."""
+        coordinates of twelve. The breakdown cells, and the place and party cells of
+        the role columns, the series are labelled and named by read as their labels
+        with their values after them (`common.breakdown_labels`), read from their
+        graph nodes before that match, and again only for the cells the frame's
+        coordinates add. A read that fails or runs late leaves the values
+        (`common.breakdown_labels.label_cells`)."""
         payload = component.get("payload") or {}
         series = drawn_series(payload.get("component") or {}, component.get("fact_summary") or {})
-        labels = await label_cells(series_cells(series), read_nodes=read_graph_nodes)
+        cells = series_cells(series)
+        labels = await label_cells(
+            cells,
+            read_nodes=read_graph_nodes,
+            entity_columns=entity_role_columns(column for column, _ in cells),
+        )
         if unplaced_names(labelled(series, labels), chart.state_values_for, labels=labels):
             placed = await _frame_work(
                 _drawn_store_ref(payload, frame),
                 functools.partial(_coordinate_rows, series=series),
             )
             if placed:
-                read = set(series_cells(series))
-                added = [cell for cell in series_cells(placed) if cell not in read]
-                more = await label_cells(added, read_nodes=read_graph_nodes)
+                placed_cells = series_cells(placed)
+                read = set(cells)
+                added = [cell for cell in placed_cells if cell not in read]
+                more = await label_cells(
+                    added,
+                    read_nodes=read_graph_nodes,
+                    entity_columns=entity_role_columns(column for column, _ in placed_cells),
+                )
                 labels = CellLabels({**labels.labels, **more.labels})
                 series = placed
         return card_result(
