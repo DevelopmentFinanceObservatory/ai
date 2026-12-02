@@ -889,6 +889,9 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "derived_input_unrecoverable",
             # A derived root's recipe its owner accepted as one no replay settles.
             "recipe_frozen",
+            # A derived root's recipe saved on a scale its verb has left. Its own
+            # text in `CODE_SENTENCES` says to ask the question again.
+            "recipe_outdated",
             "rolling_reanchor_unavailable",
             "derived_input_unusable",
             "rendering_not_recorded",
@@ -1101,6 +1104,12 @@ CODE_SENTENCES: Mapping[str, FailureText] = {
     "recipe_not_migrated": FailureText(
         "A saved calculation this step builds on is waiting on maintenance",
         "and asking again later should work",
+    ),
+    # dfo-apis computes no stored recipe whose saved threshold reads a growth
+    # recorded as a fraction; building the frame from the question records it anew.
+    "recipe_outdated": FailureText(
+        "A saved calculation this step builds on was recorded on an earlier scale",
+        "so ask the question again to build it afresh",
     ),
     "entity_ambiguous": FailureText(
         "A place or organisation you named could be more than one in the data",

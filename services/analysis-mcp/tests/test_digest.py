@@ -520,6 +520,19 @@ def test_growth_digest_over_a_ratio_or_rate_states_how_the_change_reads(
             id="relative-in-per-cent",
         ),
         pytest.param(
+            ExecutionIdentity(
+                engine_version="0.1.0+share-of-1",
+                frame_grammar_version="1.0.0",
+                reduction_policy_version="0.1.0",
+            ),
+            "relative",
+            "CurrencyUSD",
+            None,
+            0.3158,
+            "  reporter=dcid:USA: +31.6% (100 -> 131.58)",
+            id="relative-as-a-fraction-beside-another-verb-version",
+        ),
+        pytest.param(
             _EI,
             "absolute",
             None,
@@ -1269,14 +1282,39 @@ def test_rank_digest_header_states_the_limit_and_the_kept_count() -> None:
     assert "#2 " not in digest
 
 
-def _share_of_digest(result: ShareOfFacts, *, derived: dict[str, object] | None = None) -> str:
+def _share_of_digest(
+    result: ShareOfFacts,
+    *,
+    derived: dict[str, object] | None = None,
+    execution_identity: ExecutionIdentity = _EI,
+) -> str:
     return render_share_of_digest(
         result=result,
         op_spec_hash="ops_" + "a" * 32,
         content_version="ocv_" + "b" * 32,
-        execution_identity=_EI,
+        execution_identity=execution_identity,
         derived=derived,
     )
+
+
+def test_a_share_reads_unscaled_whatever_verb_output_version_the_runner_names() -> None:
+    """A runner names share_of's output version as `+share-of-1`. Only a `growth`
+    version moves the growth scale, so a share prints as its row holds it."""
+    share = PeriodShare(
+        time_period="2021", numerator_value=31.58, denominator_value=100.0, percent=31.58
+    )
+    versioned = ExecutionIdentity(
+        engine_version="0.1.0+share-of-1",
+        frame_grammar_version="1.0.0",
+        reduction_policy_version="0.1.0",
+    )
+
+    digest = _share_of_digest(share_of_result((share,)), execution_identity=versioned)
+
+    assert digest.replace("0.1.0+share-of-1|", "0.1.0|") == _share_of_digest(
+        share_of_result((share,))
+    )
+    assert "only 2021: 31.580%" in digest.splitlines()
 
 
 def test_share_of_digest_carries_the_identity_block() -> None:

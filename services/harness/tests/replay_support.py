@@ -169,7 +169,9 @@ class FakeApis:
     key these dicts do not hold is read from it (`held_recipe`, `held_replay`),
     and a recipe it holds is kept in `recipes`. A pair `withhold` names holds no
     recipe. The capabilities document names `execution_identity` as its runner's,
-    with `verb_output_versions` beside it, and neither when it is `None`.
+    with `verb_output_versions` beside it, and neither when it is `None`. A
+    `verb_output_versions` of `None` leaves that field out, as an apis deployed before
+    it served one answers.
     """
 
     def __init__(self, runner: Any = None) -> None:
@@ -180,7 +182,7 @@ class FakeApis:
         self.runner = runner
         self.withheld: set[Pair] = set()
         self.execution_identity: dict[str, str] | None = dict(RUNNER_EXECUTION_IDENTITY)
-        self.verb_output_versions: dict[str, int] = dict(VERB_OUTPUT_VERSIONS)
+        self.verb_output_versions: dict[str, int] | None = dict(VERB_OUTPUT_VERSIONS)
 
     def withhold(self, key: Pair) -> None:
         """Answer `key` as a frame stored without a recipe."""
@@ -259,10 +261,12 @@ class FakeApis:
         named = (
             {}
             if self.execution_identity is None
-            else {
-                "analysis_execution_identity": self.execution_identity,
-                "analysis_verb_output_versions": self.verb_output_versions,
-            }
+            else {"analysis_execution_identity": self.execution_identity}
+            | (
+                {}
+                if self.verb_output_versions is None
+                else {"analysis_verb_output_versions": self.verb_output_versions}
+            )
         )
         return httpx2.Response(
             200,

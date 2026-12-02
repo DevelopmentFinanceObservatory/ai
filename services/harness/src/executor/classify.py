@@ -309,6 +309,10 @@ STOP_CODES = frozenset(
         # `OPERATOR_GATED_CODES` stops it whatever that mode says.
         "recipe_frozen",
         "recipe_not_migrated",
+        # A derived root's stored recipe saves a threshold over a growth recorded
+        # as a fraction, which the runner now writes in per cent. Its fix names
+        # the verbs; the frame is built again from the question, a different plan.
+        "recipe_outdated",
     }
 )
 
