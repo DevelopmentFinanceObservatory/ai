@@ -47,12 +47,7 @@ from dfo_analysis_engine.artifact import Exclusion, Interval, Time
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.place_type import party_roles_on
 from dfo_analysis_engine.time_grain import span_label
-from dfo_analysis_engine.unit_refs import (
-    PERCENT_CHANGE_UNIT,
-    PERCENT_UNIT,
-    PERCENTAGE_POINTS_UNIT,
-    difference_unit,
-)
+from dfo_analysis_engine.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
 from dfo_frame_grammar.grammar import UnitCell
 
 from analysis_mcp.result import AnalysisWarning, StatVarsSummed
@@ -133,30 +128,20 @@ def _signed_number_text(value: float) -> str:
     value -- `repr`'s own text already carries the `-` for a negative one,
     so nothing is added there. Used for an absolute growth's difference,
     where the sign is the point (an increase vs. a decrease) and a relative
-    growth's per cent formatting does not apply."""
+    growth's per cent reading does not apply."""
     text = _format_number(value)
     return text if text.startswith("-") else f"+{text}"
-
-
-# The words the engine's own per-cent units read as, as dfo-apis labels them.
-_UNIT_LABELS: Mapping[str, str] = {
-    PERCENT_CHANGE_UNIT: "Percent change",
-    PERCENTAGE_POINTS_UNIT: "Percentage points",
-}
 
 
 def _unit_text(unit: UnitCell | None) -> str:
     """`unit` named as `units.unit_name` names it (a converted unit as
     "converted to <price basis>", a composed unit as "<numerator> per
-    <denominator>"), the engine's own per-cent units by their labels
-    (`_UNIT_LABELS`), capped the same way `truncate_value` caps
+    <denominator>"), capped the same way `truncate_value` caps
     a key value, or `'(none declared)'` when unbound. `unit` is read straight
     off input rows and carries the same unbounded-length risk as any key
     value."""
     if unit is None:
         return "(none declared)"
-    if isinstance(unit, str) and unit in _UNIT_LABELS:
-        return _UNIT_LABELS[unit]
     return truncate_value(unit_name(unit))
 
 
@@ -569,8 +554,8 @@ def _derived_note(derived: Mapping[str, object] | None) -> str | None:
     `frame_ref_resolution.DerivedMarker`), written to the trace by every
     producer verb. Every flag that's set folds into one `"; "`-joined
     sentence rather than a line per flag. `dimensionless` names no field,
-    since a share and a relative growth rate each state their unit (per
-    cent), and both are true of the result.
+    since a share states its unit (per cent) and a relative growth rate
+    its own (`RELATIVE_CHANGE_UNIT`), and both are true of the result.
     """
     if not derived:
         return None
@@ -725,32 +710,26 @@ def _places_text(value: float) -> str:
     return "no change"
 
 
-def _growth_in_per_cent(execution_identity: ExecutionIdentity) -> bool:
-    """Whether the runner that answered states a relative growth in per cent: its
-    `engine_version` names `growth` in its build metadata (`0.9.1+growth-1`). A runner
-    that names none states it as a fraction (0.3158 for +31.58%)."""
-    _, _, metadata = execution_identity.engine_version.partition("+")
-    return any(identifier.split("-")[0] == "growth" for identifier in metadata.split("."))
+def _stored_rate_text(rate: float) -> str:
+    """A relative growth's stored fraction to four significant digits, as
+    `_format_number` writes a number: 0.31580000000000003 reads `0.3158`."""
+    return _format_number(float(f"{rate:.4g}"))
 
 
-def _growth_line(
-    growth: EntityGrowth, *, change: str, ordinal: bool, points: bool = False, scale: float = 1.0
-) -> str:
+def _growth_line(growth: EntityGrowth, *, change: str, ordinal: bool) -> str:
     key_text = _key_text(growth.entity_key)
     # `ordinal`: the input carried a rank position, so the difference reads
     # in places, in words -- see `_places_text`. `change == "relative"`: a
-    # change in per cent, to one decimal. `points`: an absolute change of a
-    # value in per cent, in percentage points to one decimal. `scale` turns a
-    # fraction an older runner stated into per cent or points. Any other
-    # `change == "absolute"`: a plain signed difference in the input's own
-    # unit (stated separately, on `unit_line`) -- a percentage format here
-    # would misstate an absolute USD or places difference as a rate.
+    # fraction of the start value, read in per cent and followed by the
+    # stored number, which is what a filter on the result compares against
+    # (+31.6% (value 0.3158)). `change == "absolute"`: a plain signed
+    # difference in the input's own unit (stated separately, on
+    # `unit_line`) -- a percentage format here would misstate an absolute
+    # USD or places difference as a rate.
     if ordinal:
         value_text = _places_text(growth.growth_rate)
     elif change == "relative":
-        value_text = f"{growth.growth_rate * scale:+.1f}%"
-    elif points:
-        value_text = f"{growth.growth_rate * scale:+.1f} pp"
+        value_text = f"{growth.growth_rate:+.1%} (value {_stored_rate_text(growth.growth_rate)})"
     else:
         value_text = _signed_number_text(growth.growth_rate)
     return (
@@ -779,15 +758,10 @@ def render_growth_digest(
     output, or a growth reading one), every entity's own line and the
     `unit:` line both read in places, in words, rather than as a signed
     number or a bare `None` unit -- see `_places_text`. A relative change is
-    in `PERCENT_CHANGE_UNIT`, which the `unit:` line names before the input's
-    unit. An absolute change of a value in per cent, such as a share or a
-    relative growth, is in `PERCENTAGE_POINTS_UNIT`
-    (`dfo_analysis_engine.unit_refs.difference_unit`).
-
-    A runner whose `execution_identity` names no `growth` output version
-    (`_growth_in_per_cent`) states a relative growth as a fraction with no unit, so
-    each such value, and an absolute change of one, is multiplied by 100 to read the
-    same as a newer runner's.
+    a fraction of the start value in `RELATIVE_CHANGE_UNIT`, which the
+    `unit:` line states before naming the input's unit. Each entity's line
+    reads it in per cent and gives the stored fraction beside it, since a
+    filter on the result compares the stored fraction.
     """
     entity_by_text = (
         ", ".join(entity_by) if entity_by else "(none -- the whole frame is one entity)"
@@ -797,42 +771,35 @@ def render_growth_digest(
     ordinal = bool(derived and derived.get("ordinal"))
     shown = result.entity_growths.shown
     count = result.entity_growths.count
-    fractions = not _growth_in_per_cent(execution_identity)
-    # An older runner's relative growth has no unit, so an absolute change of one is
-    # known by the input's `dimensionless` marker alone.
-    old_rate_change = (
-        fractions
-        and result.change == "absolute"
-        and result.resolved_unit is None
-        and bool(derived and derived.get("dimensionless"))
-    )
-    points = old_rate_change or (
-        result.change == "absolute"
-        and difference_unit(result.resolved_unit) == PERCENTAGE_POINTS_UNIT
-    )
-    scale = 100.0 if fractions and (result.change == "relative" or old_rate_change) else 1.0
-    lines = [
-        _growth_line(growth, change=result.change, ordinal=ordinal, points=points, scale=scale)
-        for growth in shown
-    ]
+    lines = [_growth_line(growth, change=result.change, ordinal=ordinal) for growth in shown]
     entities_block = "\n".join([f"{count} entit(y/ies):", *lines])
     entities_block += _truncation_note(shown, count, selection=_MAGNITUDE_SELECTION)
 
     if ordinal:
         unit_line = "unit: absolute change (places)"
     elif result.change == "relative":
-        # A rate is in per cent, whatever the input was measured in.
+        # A rate is a fraction of the start value, whatever the input was
+        # measured in.
         input_text = (
             f"input in {_unit_text(result.resolved_unit)}"
             if result.resolved_unit is not None
             else "the input declared no unit"
         )
-        unit_line = f"unit: {_unit_text(PERCENT_CHANGE_UNIT)} (a relative change; {input_text})"
-    elif points:
+        unit_line = f"unit: {RELATIVE_CHANGE_UNIT} (a fraction of the start value; {input_text})"
+    elif result.resolved_unit == PERCENT_UNIT:
         # A difference of two per cent figures, such as two years of a
-        # share_of result, two relative growth rates or a published "% of
-        # GDP" series.
-        unit_line = f"unit: {_unit_text(PERCENTAGE_POINTS_UNIT)} (an absolute change)"
+        # share_of result or a published "% of GDP" series.
+        unit_line = "unit: absolute change (percentage points)"
+    elif result.resolved_unit == RELATIVE_CHANGE_UNIT or (
+        result.resolved_unit is None and derived is not None and derived.get("dimensionless")
+    ):
+        # The input was a relative growth rate, a fraction in
+        # `RELATIVE_CHANGE_UNIT` or, as a runner before that unit wrote it,
+        # with none, so a difference of two rates is a fraction too.
+        unit_line = (
+            "unit: absolute change (a difference of rates stated as fractions: "
+            "0.02 is 2 percentage points)"
+        )
     else:
         unit_line = f"unit: absolute change ({_unit_text(result.resolved_unit)})"
 

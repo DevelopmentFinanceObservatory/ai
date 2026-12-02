@@ -49,7 +49,7 @@ from dfo_analysis_engine.place_type import (
     type_column,
 )
 from dfo_analysis_engine.rolling import canonical_roots
-from dfo_analysis_engine.unit_refs import computed_per_cent, in_per_cent
+from dfo_analysis_engine.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
@@ -417,20 +417,13 @@ def _share_of(a: Arguments) -> ShareOfOpSpec | QuotientOfOpSpec:
     return _two_sided(QuotientOfOpSpec if a["operation"] == "quotient" else ShareOfOpSpec)(a)
 
 
-def _ref_not_in_per_cent(unit: object) -> bool:
-    """Whether `unit` is a unit ref the engine reads as no value in per cent and no
-    difference of two (`in_per_cent`, `computed_per_cent`): no share, growth rate, or
-    change of either."""
-    return isinstance(unit, str) and not (in_per_cent(unit) or computed_per_cent(unit))
-
-
 def _quotient_for_two_units(a: Arguments, refusal: ToolRefusal) -> ToolRefusal:
     """A public share's `cross_frame_unit_mismatch` between two unit refs, rewritten to
     name the quotient form. The harness writes its own quotient, and only the public
     server sets `FOLLOWS_TREE`. The runner's `fix` names each side's unit under its
-    label, a ref as a string. A converted or composed unit, or a side already in per
-    cent, keeps the runner's refusal, since a quotient of those would either read as a
-    share or refuse itself."""
+    label, a ref as a string. A converted or composed unit, or a side already a ratio
+    (in per cent, or a relative growth in `RELATIVE_CHANGE_UNIT`), keeps the runner's
+    refusal, since a quotient of those would either read as a share or refuse itself."""
     if (
         not a[FOLLOWS_TREE]
         or a["operation"] != "share"
@@ -438,7 +431,9 @@ def _quotient_for_two_units(a: Arguments, refusal: ToolRefusal) -> ToolRefusal:
     ):
         return refusal
     units = (refusal.fix.get("numerator"), refusal.fix.get("denominator"))
-    if not all(_ref_not_in_per_cent(unit) for unit in units):
+    if not all(
+        isinstance(unit, str) and unit not in (PERCENT_UNIT, RELATIVE_CHANGE_UNIT) for unit in units
+    ):
         return refusal
     return ToolRefusal.share_units_differ(numerator_unit=units[0], denominator_unit=units[1])
 

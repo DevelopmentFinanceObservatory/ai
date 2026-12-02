@@ -69,10 +69,10 @@ async def growth(
         Field(
             default="relative",
             description=(
-                "'relative' (the default) computes (value_end - value_start) / value_start * "
-                "100, in PercentChange; an entity with a zero or sign-crossing base is excluded, "
-                "since a percentage change is undefined there. 'absolute' computes "
-                "value_end - value_start directly, "
+                "'relative' (the default) computes (value_end - value_start) / value_start, "
+                "a fraction, 0.316 for +31.6%, under RelativeChange; an entity with a zero or "
+                "sign-crossing base is excluded, since a percentage change is undefined there. "
+                "'absolute' computes value_end - value_start directly, "
                 "keeping the input's own unit; defined over any base, including zero or a "
                 "sign crossing."
             ),
@@ -115,9 +115,9 @@ async def growth(
     Use it for the change between two periods, as a percentage or an amount.
 
     `change="relative"` (the default) computes
-    `growth_rate = (value_end - value_start) / value_start * 100`, the total
-    change across the window in per cent (31.6 is +31.6%), under the unit
-    `PercentChange`; a zero or sign-crossing base makes
+    `growth_rate = (value_end - value_start) / value_start`, the total
+    change across the window as a fraction, 0.316 for +31.6%, under the unit
+    `RelativeChange`; a zero or sign-crossing base makes
     that undefined, so such an entity is excluded as
     `zero_or_sign_crossing_base` before any division is attempted.
     `change="absolute"` computes `value_end - value_start` directly, in the
@@ -162,11 +162,10 @@ async def growth(
         A digest: each computed entity's growth value and its endpoint
         values, the entities excluded for a missing endpoint, and the
         result's {spec_id, content_version} pair and identity fields. A
-        relative growth rate is in per cent -- `unit` only selected which
-        input rows `value_start`/`value_end` were read from, it does not
-        denominate the ratio they produced -- so the output frame's own
-        `unit` is `PercentChange`; an absolute change keeps the input's own
-        unit instead, except over a value in per cent (`Percent` or
-        `PercentChange`), where it is `PercentagePoints`. On refusal, a typed error with a machine-readable fix.
+        relative growth rate is a fraction of the start value -- `unit` only
+        selected which input rows `value_start`/`value_end` were read from, it
+        does not denominate the ratio they produced -- so the output frame's
+        own `unit` is `RelativeChange`; an absolute change keeps the input's own
+        unit instead. On refusal, a typed error with a machine-readable fix.
     """
     raise NotImplementedError(f"{__name__} is a signature; verbs.growth runs the tool")

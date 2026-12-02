@@ -190,18 +190,18 @@ def title_text(component: Mapping[str, Any]) -> str | None:
     return None if title is None else _clip(title["text"], MAX_TEXT_CHARS)
 
 
-# The words the analysis engine's own per-cent units read as, as dfo-apis labels them:
-# a relative growth, and a difference of two values in per cent.
-_UNIT_LABELS: Mapping[str, str] = {
-    "PercentChange": "Percent change",
-    "PercentagePoints": "Percentage points",
-}
+# The unit the analysis engine writes on a relative growth: a fraction of the window's
+# start value, so a stored 0.3158 is a rise of 31.58 per cent (`value_text`).
+RELATIVE_CHANGE_UNIT = "RelativeChange"
+
+# The words a unit ref the analysis engine writes reads as, as dfo-apis labels it.
+_UNIT_LABELS: Mapping[str, str] = {RELATIVE_CHANGE_UNIT: "Relative change"}
 
 
 def unit_text(unit: Any) -> str:
     """A unit slot as words on one line, whole: `""` for null, a string as
-    given or by its label (`_UNIT_LABELS`), a structured unit as currency, magnitude, and price basis (a
-    constant basis ends with its deflation basis, ", donor prices"),
+    given or by its label (`_UNIT_LABELS`), a structured unit as currency, magnitude,
+    and price basis (a constant basis ends with its deflation basis, ", donor prices"),
     and a composed unit as `<numerator> per <denominator>`, each side worded the
     same way and a StatVar side by its label."""
     if unit is None:
@@ -257,10 +257,20 @@ def signed_text(value: float, *, number: Callable[[float], str] = number_text) -
     return f"{'+' if value > 0 else ''}{number(value)}"
 
 
-def cell_text(entry: Mapping[str, Any]) -> str:
-    """A point or row's value, or its status where it carries no value."""
+def value_text(value: float, unit: Any, *, number: Callable[[float], str] = number_text) -> str:
+    """`value`, in `unit`, written by `number`. A relative growth
+    (`RELATIVE_CHANGE_UNIT`) is a fraction, so it is moved two decimal places before
+    `number` rounds it and reads as a signed per cent: 0.3158 gives "+31.58%"."""
+    if unit != RELATIVE_CHANGE_UNIT:
+        return number(value)
+    return f"{signed_text(float(Decimal(repr(float(value))).scaleb(2)), number=number)}%"
+
+
+def cell_text(entry: Mapping[str, Any], unit: Any) -> str:
+    """A point or row's value in `unit` (`value_text`), or its status where it carries
+    no value."""
     if "value" in entry:
-        return number_text(entry["value"])
+        return value_text(entry["value"], unit)
     return entry.get("status", "")
 
 
@@ -490,7 +500,9 @@ def _series_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
     del facts
     series = component["series"]
     shown = series[:MAX_VALUE_COLUMNS]
-    cells = [{point["period"]: cell_text(point) for point in one["points"]} for one in shown]
+    cells = [
+        {point["period"]: cell_text(point, one["unit"]) for point in one["points"]} for one in shown
+    ]
     periods = sorted({period for by_period in cells for period in by_period})
     header = ["Period", *(one["label"] for one in shown)]
     rows = [[period, *(by_period.get(period, "") for by_period in cells)] for period in periods]
@@ -513,7 +525,7 @@ def _bar_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
         return _series_body(component, facts)
     series = component["series"]
     header = [axis["category_dimension"], component["value_axis"]["label"]]
-    rows = [[one["label"], cell_text(one["points"][0])] for one in series]
+    rows = [[one["label"], cell_text(one["points"][0], one["unit"])] for one in series]
     table, kept = _table(header, rows, keep="first")
     cuts = [f"{kept} of {len(series)} bars"] if kept < len(series) else []
     unit_lines, unit_cuts = _unit_lines(series[:kept], noun="bars")
@@ -557,7 +569,7 @@ def _stat_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
     """The headline value with its unit and period, then its change."""
     del facts
     unit = unit_text(component["unit"])
-    value = number_text(component["value"])
+    value = value_text(component["value"], component["unit"])
     lines = [f"Value: **{value}**{f' {_md(unit)}' if unit else ''}, {component['period']}."]
     change = component.get("change")
     if change is not None:
@@ -651,7 +663,7 @@ def _table_cell(row: Mapping[str, Any], key: str) -> str:
     if key == "period":
         return row["period"]
     if key == "value":
-        return cell_text(row)
+        return cell_text(row, row["unit"])
     return row["dimensions"].get(key, "")
 
 

@@ -95,10 +95,6 @@ def _summary(
 _EI = ExecutionIdentity(
     engine_version="0.1.0", frame_grammar_version="1.0.0", reduction_policy_version="0.1.0"
 )
-# A runner that states a relative growth in per cent names growth's output version.
-_EI_GROWTH_IN_PER_CENT = ExecutionIdentity(
-    engine_version="0.1.0+growth-1", frame_grammar_version="1.0.0", reduction_policy_version="0.1.0"
-)
 
 
 def test_format_number_normalises_negative_zero() -> None:
@@ -434,8 +430,8 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
             "Percent",
             {"dimensionless": True},
             105.0,
-            "  reporter=dcid:USA: +5.0 pp (100 -> 105)",
-            "unit: Percentage points (an absolute change)",
+            "  reporter=dcid:USA: +5 (100 -> 105)",
+            "unit: absolute change (percentage points)",
             id="share",
         ),
         # A published "% of GDP" series.
@@ -444,28 +440,40 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
             "Percent",
             None,
             105.0,
-            "  reporter=dcid:USA: +5.0 pp (100 -> 105)",
-            "unit: Percentage points (an absolute change)",
+            "  reporter=dcid:USA: +5 (100 -> 105)",
+            "unit: absolute change (percentage points)",
             id="published",
         ),
-        # Two relative growth rates, each in per cent change.
+        # Two relative growth rates, each a fraction in RelativeChange.
         pytest.param(
             "absolute",
-            "PercentChange",
+            "RelativeChange",
             {"dimensionless": True},
             105.0,
-            "  reporter=dcid:USA: +5.0 pp (100 -> 105)",
-            "unit: Percentage points (an absolute change)",
+            "  reporter=dcid:USA: +5 (100 -> 105)",
+            "unit: absolute change (a difference of rates stated as fractions: "
+            "0.02 is 2 percentage points)",
             id="relative-growth",
         ),
-        # USD 100 -> 131.58 is a rate of +31.58 per cent, stated in PercentChange.
+        # The same, as a runner that wrote no unit on a relative growth stated them.
+        pytest.param(
+            "absolute",
+            None,
+            {"dimensionless": True},
+            105.0,
+            "  reporter=dcid:USA: +5 (100 -> 105)",
+            "unit: absolute change (a difference of rates stated as fractions: "
+            "0.02 is 2 percentage points)",
+            id="relative-growth-with-no-unit",
+        ),
+        # USD 100 -> 131.58 is a rate of +31.58 per cent, stored as the fraction 0.3158.
         pytest.param(
             "relative",
             "CurrencyUSD",
             None,
             131.58,
-            "  reporter=dcid:USA: +31.6% (100 -> 131.58)",
-            "unit: Percent change (a relative change; input in CurrencyUSD)",
+            "  reporter=dcid:USA: +31.6% (value 0.3158) (100 -> 131.58)",
+            "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
             id="relative-growth-of-dollars",
         ),
     ],
@@ -485,100 +493,17 @@ def test_growth_digest_over_a_ratio_or_rate_states_how_the_change_reads(
         result=_growth_result(
             change=change,
             resolved_unit=resolved_unit,
-            growth_rate=(value_end - 100.0) / 100.0 * 100.0
-            if change == "relative"
-            else value_end - 100.0,
+            growth_rate=(value_end - 100.0) / 100.0 if change == "relative" else value_end - 100.0,
             value_end=value_end,
         ),
         op_spec_hash="ops_" + "a" * 32,
         content_version="ocv_" + "b" * 32,
-        execution_identity=_EI_GROWTH_IN_PER_CENT,
+        execution_identity=_EI,
         derived=derived,
     )
     sections = digest.split("\n\n")
     assert sections[1].splitlines()[1:] == [entity_line]
     assert unit_line in sections
-
-
-@pytest.mark.parametrize(
-    ("execution_identity", "change", "resolved_unit", "derived", "growth_rate", "entity_line"),
-    [
-        pytest.param(
-            _EI,
-            "relative",
-            "CurrencyUSD",
-            None,
-            0.3158,
-            "  reporter=dcid:USA: +31.6% (100 -> 131.58)",
-            id="relative-as-a-fraction",
-        ),
-        pytest.param(
-            _EI_GROWTH_IN_PER_CENT,
-            "relative",
-            "CurrencyUSD",
-            None,
-            31.58,
-            "  reporter=dcid:USA: +31.6% (100 -> 131.58)",
-            id="relative-in-per-cent",
-        ),
-        pytest.param(
-            ExecutionIdentity(
-                engine_version="0.1.0+share-of-1",
-                frame_grammar_version="1.0.0",
-                reduction_policy_version="0.1.0",
-            ),
-            "relative",
-            "CurrencyUSD",
-            None,
-            0.3158,
-            "  reporter=dcid:USA: +31.6% (100 -> 131.58)",
-            id="relative-as-a-fraction-beside-another-verb-version",
-        ),
-        pytest.param(
-            _EI,
-            "absolute",
-            None,
-            {"dimensionless": True},
-            0.021,
-            "  reporter=dcid:USA: +2.1 pp (100 -> 131.58)",
-            id="change-of-rates-as-fractions",
-        ),
-        pytest.param(
-            _EI_GROWTH_IN_PER_CENT,
-            "absolute",
-            "PercentChange",
-            {"dimensionless": True},
-            2.1,
-            "  reporter=dcid:USA: +2.1 pp (100 -> 131.58)",
-            id="change-of-rates-in-per-cent",
-        ),
-    ],
-)
-def test_a_growth_reads_alike_whichever_scale_the_runner_states_it_in(
-    execution_identity: ExecutionIdentity,
-    change: str,
-    resolved_unit: str | None,
-    derived: dict[str, object] | None,
-    growth_rate: float,
-    entity_line: str,
-) -> None:
-    """A runner whose engine_version names no growth output version states a relative
-    growth as a fraction with no unit, and a newer one in per cent: one growth reads
-    the same from either."""
-    digest = render_growth_digest(
-        window_start="2020",
-        window_end="2023",
-        entity_by=("reporter",),
-        result=_growth_result(
-            change=change, resolved_unit=resolved_unit, growth_rate=growth_rate, value_end=131.58
-        ),
-        op_spec_hash="ops_" + "a" * 32,
-        content_version="ocv_" + "b" * 32,
-        execution_identity=execution_identity,
-        derived=derived,
-    )
-
-    assert digest.split("\n\n")[1].splitlines()[1:] == [entity_line]
 
 
 def test_absolute_growth_digest_over_an_ordinal_input_states_the_move_in_places() -> None:
@@ -1284,39 +1209,14 @@ def test_rank_digest_header_states_the_limit_and_the_kept_count() -> None:
     assert "#2 " not in digest
 
 
-def _share_of_digest(
-    result: ShareOfFacts,
-    *,
-    derived: dict[str, object] | None = None,
-    execution_identity: ExecutionIdentity = _EI,
-) -> str:
+def _share_of_digest(result: ShareOfFacts, *, derived: dict[str, object] | None = None) -> str:
     return render_share_of_digest(
         result=result,
         op_spec_hash="ops_" + "a" * 32,
         content_version="ocv_" + "b" * 32,
-        execution_identity=execution_identity,
+        execution_identity=_EI,
         derived=derived,
     )
-
-
-def test_a_share_reads_unscaled_whatever_verb_output_version_the_runner_names() -> None:
-    """A runner names share_of's output version as `+share-of-1`. Only a `growth`
-    version moves the growth scale, so a share prints as its row holds it."""
-    share = PeriodShare(
-        time_period="2021", numerator_value=31.58, denominator_value=100.0, percent=31.58
-    )
-    versioned = ExecutionIdentity(
-        engine_version="0.1.0+share-of-1",
-        frame_grammar_version="1.0.0",
-        reduction_policy_version="0.1.0",
-    )
-
-    digest = _share_of_digest(share_of_result((share,)), execution_identity=versioned)
-
-    assert digest.replace("0.1.0+share-of-1|", "0.1.0|") == _share_of_digest(
-        share_of_result((share,))
-    )
-    assert "only 2021: 31.580%" in digest.splitlines()
 
 
 def test_share_of_digest_carries_the_identity_block() -> None:

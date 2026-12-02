@@ -39,13 +39,7 @@ from dfo_analysis_engine.rolling import (
     PopulationEmptyError,
     PopulationLevelColumnMissingError,
 )
-from dfo_analysis_engine.unit_refs import (
-    PERCENT_CHANGE_UNIT,
-    PERCENT_UNIT,
-    PERCENTAGE_POINTS_UNIT,
-    computed_per_cent,
-    difference_unit,
-)
+from dfo_analysis_engine.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN, VALUE_COLUMN, normalize_role_keys
 from harness.surface import studio_surface
 from planner.operations import (
@@ -444,8 +438,8 @@ def sources_named_by_parts(
 
 class _Ratio(Enum):
     """The ratio a frame holds (`_Build._ratio_held`): a share, in `PERCENT_UNIT`; a
-    change a growth computed in per cent, in `PERCENT_CHANGE_UNIT` or
-    `PERCENTAGE_POINTS_UNIT`; or a rank position, which has no unit."""
+    relative growth, a fraction in `RELATIVE_CHANGE_UNIT`, or a change of one; or a rank
+    position, which has no unit."""
 
     SHARE = "share"
     CHANGE = "change"
@@ -1395,8 +1389,8 @@ class _Build:
 
     def _check_ratio_sides(self, operation: ShareOfOperation | QuotientOfOperation) -> None:
         """Report `FRAME_UNIT_UNBOUND` for the first side of a `share_of` or `quotient_of`
-        that holds a ratio already (`_ratio_held`): a share, or a change a growth computed
-        in `PERCENT_CHANGE_UNIT` or `PERCENTAGE_POINTS_UNIT`. Neither is an amount to
+        that holds a ratio already (`_ratio_held`): a share, or a relative growth in
+        `RELATIVE_CHANGE_UNIT` or a change of one. Neither is an amount to
         divide, so analysis-mcp refuses it (`quotient_of_side_unit_unsupported`) and no
         operation computes the share or quotient from it. A source that publishes its
         values in per cent is an amount here, as analysis-mcp reads it.
@@ -1696,9 +1690,9 @@ class _Build:
         at run time when their bases differ.
         A frame downstream of a `quotient_of` declares the composed pair of
         its two sides' units, one holding a `share_of` result declares
-        `PERCENT_UNIT`, and a `growth` declares the unit
-        `dfo_analysis_engine.unit_refs.growth_unit` gives it (`_side_unit`). A side
-        whose unit cannot be known ahead is left to analysis-mcp.
+        `PERCENT_UNIT`, and a relative `growth` declares `RELATIVE_CHANGE_UNIT`
+        (`_side_unit`). A side whose unit cannot be known ahead is left to
+        analysis-mcp.
 
         `FRAME_UNIT_UNBOUND` when exactly one side's source declares no unit:
         `compare`, `share_of` and `sum_of` each refuse that pair
@@ -1732,8 +1726,8 @@ class _Build:
         included, since a quotient is not divided again by `quotient_of`.
 
         A side holding a ratio (`_ratio_held`) is read too. A share is in
-        `PERCENT_UNIT`, a relative growth in `PERCENT_CHANGE_UNIT`, an absolute
-        change of either in `PERCENTAGE_POINTS_UNIT`, and a rank position has no
+        `PERCENT_UNIT`, a relative growth in `RELATIVE_CHANGE_UNIT`, an absolute
+        change of either in its input's unit, and a rank position has no
         unit. A pair holding a ratio whose two units differ, a growth rate
         against a share among them, is `FRAME_UNIT_UNBOUND` for every verb
         (`_report_ratio_side_units`). analysis-mcp refuses it
@@ -1825,10 +1819,10 @@ class _Build:
     def _ratio_held(self, op_id: str) -> _Ratio | None:
         """The ratio the frame at `op_id` holds, or `None` when it holds none.
 
-        `_Ratio.UNITLESS` for a rank position. `_Ratio.CHANGE` for a frame in a unit
-        a verb writes on a change of a value
-        (`dfo_analysis_engine.unit_refs.computed_per_cent`), and `_Ratio.SHARE` for one in
-        `PERCENT_UNIT` that reads a `share_of` through single-input operations.
+        `_Ratio.UNITLESS` for a rank position. `_Ratio.CHANGE` for a frame in
+        `RELATIVE_CHANGE_UNIT`, a relative growth or an absolute change of one, and
+        `_Ratio.SHARE` for one in `PERCENT_UNIT` that reads a `share_of` through
+        single-input operations.
         """
         resolved = self.shapes.get(op_id)
         if resolved is None:
@@ -1836,7 +1830,7 @@ class _Build:
         if resolved.shape.value is ValueKind.ORDINAL:
             return _Ratio.UNITLESS
         unit = self._side_unit(op_id)
-        if computed_per_cent(unit):
+        if unit == RELATIVE_CHANGE_UNIT:
             return _Ratio.CHANGE
         if unit == PERCENT_UNIT and self._behind(op_id, ShareOfOperation) is not None:
             return _Ratio.SHARE
@@ -1981,11 +1975,10 @@ class _Build:
 
         A retrieval declares its source's unit (`_frame_unit`), and an aggregate, a
         filter or a rank keeps its input's. A `share_of` result declares
-        `PERCENT_UNIT`. A relative `growth` declares `PERCENT_CHANGE_UNIT`, and an
-        absolute one the unit of a difference of its input's values
-        (`dfo_analysis_engine.unit_refs.difference_unit`): `PERCENTAGE_POINTS_UNIT`
-        over a value in per cent, else its input's unit. A `quotient_of` result
-        declares the composed pair of its two sides' units (`_composed_part`).
+        `PERCENT_UNIT`. A relative `growth` declares `RELATIVE_CHANGE_UNIT`, a
+        fraction of the start value, and an absolute one its input's unit, as the
+        runner writes them. A `quotient_of` result declares the composed pair of its
+        two sides' units (`_composed_part`).
         `_PerRowUnit.PER_ROW` when no reading applies, as for a two-sided result or
         a cycle (`seen`), or a part of the pair cannot be named.
         """
@@ -1993,9 +1986,9 @@ class _Build:
         walked = seen | {op_id}
         if isinstance(operation, GrowthOperation):
             return (
-                PERCENT_CHANGE_UNIT
+                RELATIVE_CHANGE_UNIT
                 if operation.change is GrowthChange.RELATIVE
-                else difference_unit(self._side_unit(operation.input, seen=walked))
+                else self._side_unit(operation.input, seen=walked)
             )
         if isinstance(operation, AggregateOperation | FilterOperation | RankOperation):
             return self._side_unit(operation.input, seen=walked)
@@ -2041,10 +2034,8 @@ class _Build:
             return f"{_part_words(unit.numerator)} per {_part_words(unit.denominator)}"
         if unit is None:
             return "no unit"
-        if unit == PERCENT_CHANGE_UNIT:
-            return "per cent change, as a relative growth"
-        if unit == PERCENTAGE_POINTS_UNIT:
-            return "percentage points, as a change of a value in per cent"
+        if unit == RELATIVE_CHANGE_UNIT:
+            return "a fraction of the start value, as a relative growth"
         if self._ratio_held(op_id) is _Ratio.SHARE:
             return "per cent, as a share"
         source = self._source_upstream(op_id)

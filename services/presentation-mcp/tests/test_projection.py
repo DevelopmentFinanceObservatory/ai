@@ -31,6 +31,7 @@ from presentation_mcp.projection import (
     shared_unit,
     text_projection,
     unit_text,
+    value_text,
     warning_texts,
 )
 
@@ -188,6 +189,30 @@ def test_units_that_differ_are_named_per_series() -> None:
     ) in projection
 
 
+@pytest.mark.parametrize("member", ["stat_card", "bar_chart", "table"])
+def test_a_relative_growth_projects_in_per_cent_on_every_value_path(member: str) -> None:
+    """A stat card's headline, a series point and a table row each read a value in
+    `RelativeChange` through `value_text`, so 0.3158 projects as "+31.58%"."""
+    envelope = resolved_revision(member)
+    component = envelope["component"]
+    if member == "stat_card":
+        component |= {"value": 0.3158, "unit": "RelativeChange"}
+    elif member == "bar_chart":
+        for one in component["series"]:
+            one["unit"] = "RelativeChange"
+            one["points"][0]["value"] = 0.3158
+    else:
+        component["rows"] = [
+            row | {"value": 0.3158, "unit": "RelativeChange"} for row in component["rows"]
+        ]
+
+    projection = text_projection(envelope)
+
+    assert "+31.58%" in projection
+    assert "Relative change" in projection
+    assert "0.32" not in projection
+
+
 _PER_HEAD = {
     "numerator": "US Dollar",
     "denominator": {"stat_var": "dcid:Count_Person", "label": "Total population"},
@@ -202,8 +227,7 @@ _RECIPIENT_EUR = {**_CONSTANT_EUR, "deflation_basis": "recipient"}
     [
         (None, ""),
         ("US Dollar", "US Dollar"),
-        ("PercentChange", "Percent change"),
-        ("PercentagePoints", "Percentage points"),
+        ("RelativeChange", "Relative change"),
         (
             "Metric tonnes of carbon dioxide\nequivalent",
             "Metric tonnes of carbon dioxide equivalent",
@@ -228,8 +252,7 @@ _RECIPIENT_EUR = {**_CONSTANT_EUR, "deflation_basis": "recipient"}
     ids=[
         "none",
         "string",
-        "percent-change",
-        "percentage-points",
+        "relative-change",
         "long-string",
         "structured",
         "donor-basis",
@@ -258,6 +281,25 @@ def test_unit_text_words_every_unit_form_whole_on_one_line(unit: object, text: s
 )
 def test_number_text_rounds_to_two_decimals_as_the_view_does(value: float, text: str) -> None:
     assert number_text(value) == text
+
+
+@pytest.mark.parametrize(
+    ("value", "unit", "text"),
+    [
+        (0.3158, "RelativeChange", "+31.58%"),
+        (0.31580000000000003, "RelativeChange", "+31.58%"),
+        (-0.0005, "RelativeChange", "-0.05%"),
+        (0.0, "RelativeChange", "0%"),
+        (0.3158, "Percent", "0.32"),
+        (0.3158, None, "0.32"),
+    ],
+)
+def test_value_text_reads_a_relative_growth_in_per_cent_scaled_before_rounding(
+    value: float, unit: object, text: str
+) -> None:
+    """A relative growth is a fraction: moved two places before the two-decimal rounding,
+    0.3158 reads "+31.58%", where a value in any other unit keeps its digits."""
+    assert value_text(value, unit) == text
 
 
 @pytest.mark.parametrize(

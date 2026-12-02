@@ -111,6 +111,7 @@ from presentation_mcp.projection import (
     sources_for,
     title_text,
     unit_text,
+    value_text,
     warning_texts,
 )
 from presentation_mcp.theme import SERIES_COLOURS, SERIES_COLOURS_LIGHT, themed_app
@@ -415,7 +416,9 @@ def _table_data(component: Mapping[str, Any]) -> _Data:
 def _stat_data(component: Mapping[str, Any]) -> _Data:
     """The compact amount, and its magnitude and unit, split as the website's
     stat card splits them; and the change where the card has one."""
-    amount, _, magnitude = _compact(component["value"]).partition(" ")
+    amount, _, magnitude = value_text(
+        component["value"], component["unit"], number=_compact
+    ).partition(" ")
     unit = " ".join(part for part in (magnitude, unit_text(component["unit"])) if part)
     data: _Data = {"value": amount, "unit": unit}
     change = component.get("change")

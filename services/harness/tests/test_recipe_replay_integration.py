@@ -18,7 +18,9 @@ from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from typing import Any
 
 import pytest
+import rfc8785
 from common.call_limit import CallDeadline
+from common.derived_replay import ANALYSIS_PATH
 from common.materialisation import FrameRef, get_store
 from compiler.surface import McpSurface, ToolCallResult
 from data_mcp import client_holder, frame_materialisation
@@ -202,9 +204,9 @@ async def test_a_filter_then_growth_recipe_is_replayed_after_its_dataset_moves(
     assert replayed.recipe["roots"][0]["dataset"] == {"spec_id": SPEC, "content_version": SECOND}
     assert replayed.recipe["anchor"] is None
     # 2019 to 2022 is 100 to 130 in the first version and 150 to 180 in the second.
-    assert await services.growth_of(original) == pytest.approx({"dcid:FRA": 30.0, "dcid:GBR": 15.0})
+    assert await services.growth_of(original) == pytest.approx({"dcid:FRA": 0.3, "dcid:GBR": 0.15})
     assert await services.growth_of(replayed.frame) == pytest.approx(
-        {"dcid:FRA": 20.0, "dcid:GBR": 10.0}
+        {"dcid:FRA": 0.2, "dcid:GBR": 0.1}
     )
     assert [name for name, _ in services.verbs] == ["filter", "growth"]
 
@@ -268,7 +270,7 @@ async def test_a_rolling_recipe_keeps_its_latest_year_until_half_the_series_hold
     assert (stood["window_start"], stood["window_end"]) == ("2019", "2022")
     assert stood["anchor_key"].startswith("rak_")
     assert await services.growth_of(held.frame) == pytest.approx(
-        {france: 20.0, britain: 10.0, america: 3000.0 / 450.0}
+        {france: 0.2, britain: 0.1, america: 30.0 / 450.0}
     )
 
     # Two of three hold 2023: at least half, so the window moves a year on, and
@@ -295,7 +297,7 @@ async def test_a_rolling_recipe_keeps_its_latest_year_until_half_the_series_hold
     assert rolled["anchor_key"] != stood["anchor_key"]
     # 2020 to 2023 is 160 to 190 for France and 310 to 340 for Britain.
     assert await services.growth_of(moved.frame) == pytest.approx(
-        {france: 3000.0 / 160.0, britain: 3000.0 / 310.0}
+        {france: 30.0 / 160.0, britain: 30.0 / 310.0}
     )
 
 
@@ -343,46 +345,89 @@ async def test_a_rolling_step_is_replayed_with_the_anchor_roots_the_runner_store
     assert "anchor_roots" in sent
 
 
-async def test_a_threshold_saved_over_a_fraction_scaled_growth_refuses_before_any_mint(
-    services: Services,
+# France rises 100 -> 131.58 and then 150 -> 197.37, a growth of 0.3158 in each version;
+# Britain and the United States rise a tenth.
+_GROWING = {
+    "dcid:FRA": {"2019": 100.0, "2022": 131.58},
+    "dcid:GBR": {"2019": 200.0, "2022": 220.0},
+    "dcid:USA": {"2019": 300.0, "2022": 330.0},
+}
+_GROWN_AGAIN = {
+    "dcid:FRA": {"2019": 150.0, "2022": 197.37},
+    "dcid:GBR": {"2019": 300.0, "2022": 330.0},
+    "dcid:USA": {"2019": 450.0, "2022": 495.0},
+}
+
+
+async def test_a_growth_holds_one_scale_across_its_answer_its_frame_and_a_replayed_filter(
+    services: Services, runner: Any
 ) -> None:
-    """A caller that replays a recipe without a replay lookup, as a rolling card does, meets
-    the same answer as a share's refresh: `value >= 0.25` saved over a growth recorded as a
-    fraction refuses `recipe_outdated` before the replay mints a root or runs a step."""
+    """A relative growth of 100 to 131.58 is the fraction 0.3158 under `RelativeChange`
+    in the runner's summary and in the frame it stored, and the digest reads it as
+    +31.6% beside that stored number. A threshold of `value >= 0.30` saved over it keeps
+    France when the recipe is replayed on moved data, and the same filter at `>= 30`
+    keeps no row."""
+    services.upstream.move(_GROWING)
     root = (await services.call("data-mcp", "get_data", {"spec_id": SPEC}))["frame_ref"]
-    grown = await services.call(
-        "analysis-mcp",
-        "growth",
-        {
+    answered = await services.surface.call_tool(
+        tool=ToolId(server="analysis-mcp", name="growth"),
+        arguments={
             "frame_ref": root,
             "window_start": "2019",
             "window_end": "2022",
             "entity_by": ["reporter"],
         },
     )
-    _, recipe = await services.published(
+    assert answered.is_error is False, answered.text
+    assert answered.structured_content is not None
+    grown = FrameRef(
+        spec_id=answered.structured_content["spec_id"],
+        content_version=answered.structured_content["content_version"],
+    )
+    # The runner's own answer to the growth, as `runner_replay.request_key` keys it.
+    sent = f"{ANALYSIS_PATH} {rfc8785.dumps(runner.requests[-1]).decode()}"
+    summary = runner.replies[sent]["body"]["summary"]
+    (france,) = [
+        growth
+        for growth in summary["bounded"]["entity_growths"]
+        if growth["entity_key"] == [["reporter", "dcid:FRA"]]
+    ]
+    cells = {row["reporter"]: row for row in (await result_table(grown)).to_pylist()}
+
+    assert france["growth_rate"] == cells["dcid:FRA"]["value"]
+    assert cells["dcid:FRA"]["unit"] == "RelativeChange"
+    assert cells["dcid:FRA"]["value"] == pytest.approx(0.3158)
+    assert "+31.6% (value 0.3158)" in answered.text
+
+    kept, recipe = await services.published(
         await services.call(
             "analysis-mcp",
             "filter",
             {
-                "frame_ref": {key: grown[key] for key in ("spec_id", "content_version")},
+                "frame_ref": {"spec_id": grown.spec_id, "content_version": grown.content_version},
                 "predicates": [
-                    {"kind": "ordered_threshold", "column": "value", "op": "gte", "value": 0.25}
+                    {"kind": "ordered_threshold", "column": "value", "op": "gte", "value": 0.30}
                 ],
             },
         )
     )
-    engine_version, *versions = recipe["execution_identity"].split("|")
-    recorded_before = {
-        **recipe,
-        "execution_identity": "|".join([engine_version.partition("+")[0], *versions]),
-    }
-    services.upstream.move(SECOND_VALUES)
-    services.verbs.clear()
-    mints = services.upstream.mints
+    per_cent = await services.call(
+        "analysis-mcp",
+        "filter",
+        {
+            "frame_ref": {"spec_id": grown.spec_id, "content_version": grown.content_version},
+            "predicates": [
+                {"kind": "ordered_threshold", "column": "value", "op": "gte", "value": 30}
+            ],
+        },
+    )
+    services.upstream.move(_GROWN_AGAIN)
 
-    replayed = await services.replay(recorded_before)
+    replayed = await services.replay(recipe)
 
-    assert isinstance(replayed, Refused), replayed
-    assert (replayed.code, replayed.stage) == ("recipe_outdated", "recipe")
-    assert (services.verbs, services.upstream.mints) == ([], mints)
+    assert isinstance(replayed, Replayed), replayed
+    assert replayed.frame != kept
+    recorded_keys = {row["reporter"] for row in (await result_table(kept)).to_pylist()}
+    replayed_keys = {row["reporter"] for row in (await result_table(replayed.frame)).to_pylist()}
+    assert recorded_keys == replayed_keys == {"dcid:FRA"}
+    assert per_cent["rows"] == 0

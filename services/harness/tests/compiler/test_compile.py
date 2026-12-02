@@ -8722,7 +8722,7 @@ _SPEC_FOURTH = "spec_" + "d" * 32
             "gdp_growth",
             "published_change",
             PERCENT_UNIT,
-            [(Code.FRAME_UNIT_UNBOUND, "again", None)],
+            [(Code.FRAME_UNIT_UNBOUND, "again", "published")],
             id="relative-growth-compared-with-a-change-in-a-published-per-cent",
         ),
         pytest.param(
@@ -8757,17 +8757,17 @@ def test_a_share_pairs_only_with_another_side_in_percent(
     published_unit: str | None,
     issues: list[tuple[Code, str, str | None]],
 ) -> None:
-    # Kenya's debt service as a share of its GDP is in per cent, and its
-    # change is in percentage points. It compares with a published series in
+    # Kenya's debt service as a share of its GDP is in per cent, and so is
+    # its change in percentage points. It compares with a published series in
     # per cent as it stands, and analysis-mcp divides no share again, so no
     # share_of takes it as a side (`quotient_of_side_unit_unsupported`). Against
     # GDP in dollars or a unit-less count analysis-mcp refuses the units, and
     # `quotient_of` takes no ratio, so no operation computes the pair; the
     # issue names the side a source in per cent would clear. A relative
-    # growth is in per cent change and pairs only with another, and an
-    # absolute change of any value in per cent is in percentage points, so a
-    # growth rate, a share and a change of either refuse one another
-    # (`cross_frame_unit_mismatch`).
+    # growth is a fraction in RelativeChange and pairs only with another, so a
+    # growth rate and a share, or a change of either, refuse one another
+    # (`cross_frame_unit_mismatch`); against a published per-cent series the
+    # issue names that series' requirement.
     requirement_of = {"output": "gdp"}
     gdp = requirement(id="gdp", measure="gross domestic product")
     exports = requirement(id="exports", measure="exports of goods and services")
