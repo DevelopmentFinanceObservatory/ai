@@ -72,7 +72,7 @@ import json
 import logging
 import re
 import unicodedata
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from typing import Literal, NamedTuple, cast
 
 import pyarrow as pa
@@ -620,6 +620,33 @@ def named_members(
 def named_refs(entities: Sequence[Entity], source: SelectedSource | RetrievalEvidence) -> set[str]:
     """The refs of every entity of `source` that one of `entities` names (`named_members`)."""
     return {one.ref for entity in entities for one in named_members(entity, source)}
+
+
+def named_by_column(
+    requirement: DatasetRequirement, source: SelectedSource | RetrievalEvidence
+) -> dict[str, frozenset[str]]:
+    """The refs `requirement`'s entities name on each role column of `source` (`named_members`).
+
+    `compiler.shapes` marks a column binding a party outside them `surplus`
+    (`binds_unnamed`), and a column absent here, where the requirement names
+    nobody, is one no filter keeping named parties could narrow
+    (`compiler.compile._Build._names_a_party_on`).
+    """
+    named: dict[str, set[str]] = {}
+    for entity in requirement.entities:
+        for member in named_members(entity, source):
+            named.setdefault(member.role, set()).add(member.ref)
+    return {column: frozenset(refs) for column, refs in named.items()}
+
+
+def binds_unnamed(
+    source: SelectedSource | RetrievalEvidence,
+    column: str,
+    named: Mapping[str, Collection[str]],
+) -> bool:
+    """Whether `source` binds a party on `column` that `named` (`named_by_column`) leaves out."""
+    held = named.get(column, ())
+    return any(entity.role == column and entity.ref not in held for entity in source.entities)
 
 
 def named_on_open_axes(
