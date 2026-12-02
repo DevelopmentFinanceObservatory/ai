@@ -1101,6 +1101,7 @@ async def _finish_mint_response(
         dropped_roles=dropped_roles,
         remint_persist_failed=remint_persist_failed,
         degraded_frame=outcome if outcome.status == "degraded" else None,
+        record_unstored=outcome.record_unstored,
         series_stats=series_stats,
         statistics_fetch_failed=statistics_fetch_failed,
         operation_poll=operation_poll,

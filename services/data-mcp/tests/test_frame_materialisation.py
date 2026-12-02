@@ -1641,7 +1641,7 @@ async def test_a_store_read_that_outruns_the_deadline_degrades_with_no_time_to_f
 
 
 async def test_a_store_write_that_outruns_the_deadline_degrades_unconfirmed() -> None:
-    """The GET leaves 3.05s, and the write must end with 3s left, so it gets 0.05s."""
+    """The GET leaves 5.05s, and the write must end with 5s left, so it gets 0.05s."""
     data = _parquet_bytes()
     digest = _digest_for(data)
     clock = _FakeClock()
@@ -1650,7 +1650,7 @@ async def test_a_store_write_that_outruns_the_deadline_degrades_unconfirmed() ->
         return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
 
     def get_handler(_request: httpx2.Request) -> httpx2.Response:
-        clock.now += 16.95
+        clock.now += 14.95
         return httpx2.Response(200, content=data)
 
     store = _SlowMaterialisationStore(put_delay_s=60.0)
@@ -1696,8 +1696,10 @@ class _SlowMintRecordStore(InMemoryMaterialisationStore):
         await asyncio.sleep(60.0)
 
 
-async def test_a_mint_record_write_that_outruns_the_deadline_leaves_the_frame_registered() -> None:
-    """The read leaves 3.05s, and the write must end with 3s left, so it gets 0.05s."""
+async def test_a_mint_record_write_that_outruns_its_slice_leaves_the_frame_registered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(frame_materialisation, "_RECORD_WRITE_S", 0.05)
     clock = _FakeClock()
     store = _SlowMintRecordStore(clock)
     await store.put(
@@ -1721,6 +1723,57 @@ async def test_a_mint_record_write_that_outruns_the_deadline_leaves_the_frame_re
 
     assert outcome.status == "registered"
     assert outcome.frame_ref == _FRAME_REF
+    assert outcome.record_unstored is True
+
+
+class _RecordingSlowPutStore(_SlowMaterialisationStore):
+    """A store whose frame write never ends and whose mint record write lands after one
+    yield, which a spent deadline would cancel."""
+
+    def __init__(self) -> None:
+        super().__init__(put_delay_s=60.0)
+        self.records: list[MintRecord] = []
+
+    async def put_mint_record(self, record: MintRecord) -> None:
+        await asyncio.sleep(0)
+        self.records.append(record)
+
+
+async def test_a_frame_write_that_runs_to_its_cutoff_leaves_the_record_write_its_slice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On the real monotonic clock, with the reserves scaled down so the test runs in a
+    second: the frame write ends at its cutoff, and the record write still lands."""
+    monkeypatch.setattr(frame_materialisation, "_STORE_WRITE_RESERVE_S", 0.1)
+    monkeypatch.setattr(frame_materialisation, "_MIN_FETCH_BUDGET_S", 0.1)
+    monkeypatch.setattr(frame_materialisation, "_AFTER_WRITE_RESERVE_S", 0.2)
+    monkeypatch.setattr(frame_materialisation, "_RECORD_WRITE_S", 0.3)
+    data = _parquet_bytes()
+    digest = _digest_for(data)
+
+    def snapshot_handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json=_snapshot_payload(artifact_digest=digest))
+
+    def get_handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, content=data)
+
+    store = _RecordingSlowPutStore()
+    set_frame_store(store)
+    async with _client(snapshot_handler) as upstream, asyncio.timeout(5.0):
+        client_holder.set_client(upstream)
+        outcome = await materialise_and_register(
+            options=_OPTIONS,
+            manifest=_manifest(artifact_digest=digest),
+            settings=_settings(),
+            writer="tester",
+            transport=httpx2.MockTransport(get_handler),
+            deadline=CallDeadline.after(1.0),
+        )
+
+    assert outcome.status == "degraded"
+    assert outcome.degraded_reason == "store_write"
+    assert outcome.record_unstored is False
+    assert [record.frame for record in store.records] == [_FRAME_REF]
 
 
 class _FailingMintRecordStore(InMemoryMaterialisationStore):
@@ -1795,6 +1848,7 @@ async def test_a_mint_record_write_that_raises_leaves_the_outcome_and_is_logged(
 
     assert outcome.status == ("registered" if frame_read else "degraded")
     assert outcome.frame_ref == ref
+    assert outcome.record_unstored is True
     assert any(
         _SPEC_ID in record.getMessage() and record.exc_info is not None for record in caplog.records
     )
