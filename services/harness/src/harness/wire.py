@@ -282,6 +282,17 @@ class FactSummary(_WireModel):
     series_truncated: SeriesTruncated | None = None
     countries: list[str] | None = None
     defaults: list[AppliedDefault] = Field(default_factory=list)
+    # Set on a `component.created` or `component.revised` frame alone, from
+    # the platform's write reply (`STREAM_PERIOD_KEY`): whether the card's
+    # span stays as published or moves with newer data, the first and last
+    # period of the window the card draws, in the frame's grain, that grain,
+    # and for a window of the latest N periods that count. Absent where the
+    # reply stated none, and on every stored card.
+    period_mode: Literal["fixed", "rolling"] | None = None
+    period_start: str | None = None
+    period_end: str | None = None
+    latest_periods: int | None = Field(default=None, ge=1)
+    period_grain: Literal["year", "month", "day"] | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -2014,6 +2025,24 @@ class ComponentCreated(_WireModel):
     replaces: str | None = None
 
 
+# The key of an assembled `write_component` card (`harness.mcp_client`) under
+# which the platform's period members ride (`period_mode`, `period_start`,
+# `period_end`, `latest_periods`, `period_grain`). `component_created` and `component_revised` move them into
+# the frame's `fact_summary`; no stored entry, digest or model view reads the
+# key, so they reach the website on the live frame alone.
+STREAM_PERIOD_KEY = "stream_period"
+
+
+def _frame_fact_summary(component: dict[str, Any]) -> Any:
+    """`component`'s `fact_summary` with the members under `STREAM_PERIOD_KEY`
+    added, or as it is when it holds none or is no mapping."""
+    summary = component.get("fact_summary")
+    period = component.get(STREAM_PERIOD_KEY)
+    if isinstance(summary, dict) and isinstance(period, dict):
+        return {**summary, **period}
+    return summary
+
+
 def component_created(
     component: dict[str, Any],
     *,
@@ -2025,14 +2054,16 @@ def component_created(
     result's own `component` member), with `seq` 0 until the caller stamps it.
     `step_id` is the step that produced it, `plan` the plan step its frame
     came from and `placeholder_id` the `ComingCard` it fills, unless the
-    component names its own `created_from`.
+    component names its own `created_from`. The members under
+    `STREAM_PERIOD_KEY` move into the frame's `fact_summary`.
 
     Raises:
         ValidationError: `component` does not satisfy the contract above.
     """
     return ComponentCreated.model_validate(
         {
-            **component,
+            **{key: value for key, value in component.items() if key != STREAM_PERIOD_KEY},
+            "fact_summary": _frame_fact_summary(component),
             "event": "component.created",
             "seq": 0,
             "created_from": component.get("created_from")
@@ -2124,7 +2155,8 @@ def component_revised(
     """The `component.revised` frame for a revise of `component_id` (a
     `write_component` result's own `component` member) by `patch`, with `seq`
     0 until the caller stamps it. The card needs only the members this frame
-    carries.
+    carries. The members under `STREAM_PERIOD_KEY` move into the frame's
+    `fact_summary`.
 
     Raises:
         ValidationError: the stored card cannot fill them.
@@ -2136,7 +2168,7 @@ def component_revised(
             "component_id": component_id,
             "revision": component.get("revision"),
             "changed": sorted(patch),
-            "fact_summary": component.get("fact_summary"),
+            "fact_summary": _frame_fact_summary(component),
             "payload": component.get("payload"),
         }
     )
