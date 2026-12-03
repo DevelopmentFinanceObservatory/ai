@@ -548,12 +548,6 @@ def _call_deadline(budget_s: float) -> CallDeadline:
     return CallDeadline.after(budget_s)
 
 
-def _search_deadline() -> CallDeadline:
-    """`search`'s own deadline (`SEARCH_CALL_BUDGET_S`), or the deadline of the call
-    running now when that one ends first (`within_current_call`)."""
-    return within_current_call(_call_deadline(SEARCH_CALL_BUDGET_S))
-
-
 async def resolve_and_register(
     wire: Mapping[str, Any],
     *,
@@ -767,13 +761,15 @@ async def search(
             )
         )
     wire = to_wire_request(parts, raw_query, context=context)
-    # One deadline bounds the resolve and the documentation reads after it, so
-    # the call ends inside the harness's `search` timeout and the combined
-    # server's own call deadline.
-    deadline = _search_deadline()
-    envelope = await resolve_and_register(wire, deadline=deadline)
+    # `search`'s own budget bounds the resolve and the documentation reads after
+    # it. The documentation reads also end inside the deadline of the call running
+    # now, while the resolve is left to that call's own limit, which stops it with
+    # its own refusal (`common.call_limit`).
+    own = _call_deadline(SEARCH_CALL_BUDGET_S)
+    envelope = await resolve_and_register(wire, deadline=own)
     if isinstance(envelope, ToolResult):
         return envelope
+    deadline = within_current_call(own)
     if deadline.remaining() < MIN_DOCUMENTATION_TIME_S:
         documents, refused = {}, never_readable_sources(envelope)
     else:
