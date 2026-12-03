@@ -2792,10 +2792,14 @@ def _rejects_share_of(
     return reason
 
 
-# What a side `quotient_of` or `share_of` refuses holds, by its value kind.
-# analysis-mcp refuses each (`quotient_of_side_unit_unsupported`,
+# What a side `quotient_of` or `share_of` refuses holds, by its value kind:
+# none is an amount in a unit of its own to divide. analysis-mcp refuses each
+# as a quotient_of side (`quotient_of_side_unit_unsupported`,
 # `derived_input_ordinal`), and a quotient_of side in a composed unit with them
-# (`_no_quotient_part`): none is an amount in a unit of its own to divide.
+# (`_no_quotient_part`). A share of a rank position is refused there too
+# (`derived_input_ordinal`). A share of a share or of a relative growth is
+# refused by this module alone, so a plan divides the measured series the
+# ratio was computed from.
 _NO_QUOTIENT_PART: Final = {
     ValueKind.RATIO: "a share or a relative growth, a ratio already",
     ValueKind.ORDINAL: "a rank position, which has no unit",

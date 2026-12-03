@@ -1764,9 +1764,8 @@ def test_rejects_share_of_over_an_ordinal_side():
 def test_a_share_of_divides_only_a_side_holding_an_amount(
     value: ValueKind, refused: bool, as_numerator: bool
 ):
-    # analysis-mcp refuses a share or a relative growth as a share_of side
-    # (`quotient_of_side_unit_unsupported`), as it does for quotient_of, and a
-    # rank position (`derived_input_ordinal`).
+    # share_of divides one amount by another, so the harness refuses a share or a
+    # relative growth as a side, as it does for quotient_of, and a rank position.
     side = _shape(roles=(_role(role="recipient"),), value=value)
     options: dict[str, object] = (
         {"axis": "recipient", "other": _shape(roles=(_role(role="recipient"),))}
