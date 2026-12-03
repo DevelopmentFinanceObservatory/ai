@@ -62,7 +62,8 @@ class DerivedMarker:
     `stat_var`) no longer mean what they meant on the input.
 
     `dimensionless` marks a value that is a ratio already, either a relative
-    `growth` rate, whose rows carry `unit=None`, or a `share_of` result, whose
+    `growth` rate, whose rows carry a fraction of the start value in
+    `dfo_analysis_engine.unit_refs.RELATIVE_CHANGE_UNIT`, or a `share_of` result, whose
     rows carry the per cent unit (`dfo_analysis_engine.unit_refs.PERCENT_UNIT`) and a
     StatVar of its own. `quotient_of` refuses a `dimensionless` side
     (`quotient_of_side_unit_unsupported`), since a ratio is no

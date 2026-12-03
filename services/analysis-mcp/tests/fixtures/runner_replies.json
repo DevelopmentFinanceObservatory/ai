@@ -1,9 +1,9 @@
 {
   "recorded_with": {
-    "dfo_apis": "dd7b984df20d1c1553165a681d2690fc0e1ea916",
-    "dfo_spec_kit": "8a3b452c39312cfd01cf561cb9bbdf8a93d2de0b"
+    "dfo_apis": "eafbd42ae34623a2b0327230e81f323886a396d9",
+    "dfo_spec_kit": "7955fef0eff77934146f35ced98ced8a2202e277"
   },
-  "/api/datasets/analysis {\"latest\":false,\"rolling\":\"tree\",\"tree\":{\"arguments\":{\"left_entity\":{},\"right_entity\":{}},\"inputs\":{\"data\":{\"content_version\":\"ocv_3f49d496e6e44db9ca6368d2a882fe00\",\"spec_id\":\"ops_2719a7dd1ebc0c15567f9fb24ff4c75c\"},\"other\":{\"content_version\":\"ocv_db1bb487db164d4cbce3fdbbf36f3c31\",\"spec_id\":\"ops_a5234dfadca6deb24f4d31c07140e0e6\"}},\"verb\":\"compare\"}}": {
+  "/api/datasets/analysis {\"latest\":false,\"rolling\":\"tree\",\"tree\":{\"arguments\":{\"left_entity\":{},\"right_entity\":{}},\"inputs\":{\"data\":{\"content_version\":\"ocv_176afd2faad2161b261c4f446e024ecc\",\"spec_id\":\"ops_2719a7dd1ebc0c15567f9fb24ff4c75c\"},\"other\":{\"content_version\":\"ocv_ba4115e9215ab63ab0de4904d4f09366\",\"spec_id\":\"ops_a5234dfadca6deb24f4d31c07140e0e6\"}},\"verb\":\"compare\"}}": {
     "status": 200,
     "body": {
       "status": "ready",
@@ -14,14 +14,14 @@
             "parts": [],
             "sentence": "Computed by DFO: growth, then growth, then compare.",
             "spec": {
-              "spec_id": "ops_dfa7291a2219e6ddb8234062ab760f02",
+              "spec_id": "ops_e53e9768d45737f1812b435d04184588",
               "recipe": {
                 "normal_form_hash": "rnf_5a5d48dec5b90423e2a6390791a8b50a",
-                "replay_key": "rpk_e4721fa2c243c52b41bbd068e2b06631"
+                "replay_key": "rpk_b7d5f11514bc8cfaa47c20b4b36f27c2"
               }
             },
-            "content_version": "ocv_6bb1943dda572f8183a98aeb79afd0e1",
-            "output_digest": "out_5418bfa18ede42cef8af28384fc3475a",
+            "content_version": "ocv_6d86d31a3411afeb3cb159374664d8db",
+            "output_digest": "out_bfbe5c89f14d6a287de2fac0f33a452e",
             "roots": [
               {
                 "spec_id": "spec_5bf676aa9f0e28481a901cf10af9c4b6",
@@ -42,7 +42,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [
               {
                 "anchor": "latest",
@@ -58,7 +58,7 @@
               }
             ],
             "artifact": {
-              "digest": "sha256:7fb51384a0b7563da1b30cef108d7a0e22074e9a5f3e54d0fc5fe0b1a888554c",
+              "digest": "sha256:c2317819af3b3ec7210d0e5b33806c66cbea27b33ac376406880f9c379fd9a2a",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -68,13 +68,13 @@
           }
         ]
       },
-      "frame_content_version": "cv_191505fd04ba4f347cfad39c6d32d4f8",
-      "output_digest": "out_5418bfa18ede42cef8af28384fc3475a",
+      "frame_content_version": "cv_a41b06d14a87dc37d63a547a5682dd3f",
+      "output_digest": "out_bfbe5c89f14d6a287de2fac0f33a452e",
       "summary": {
         "verb": "compare",
-        "spec_id": "ops_dfa7291a2219e6ddb8234062ab760f02",
-        "content_version": "ocv_6bb1943dda572f8183a98aeb79afd0e1",
-        "frame_content_version": "cv_191505fd04ba4f347cfad39c6d32d4f8",
+        "spec_id": "ops_e53e9768d45737f1812b435d04184588",
+        "content_version": "ocv_6d86d31a3411afeb3cb159374664d8db",
+        "frame_content_version": "cv_a41b06d14a87dc37d63a547a5682dd3f",
         "rows": 1,
         "role_keys": [],
         "stat_var_count": 1,
@@ -99,7 +99,7 @@
             "last": "2015/2024",
             "complete_through": "2015/2024"
           },
-          "units": 0,
+          "units": 1,
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
@@ -116,13 +116,13 @@
           "left_unit": null,
           "right_entity": {},
           "right_frame_ref": {
-            "content_version": "ocv_56da3c7f46fdba12e63322f0806be609",
+            "content_version": "ocv_1e38a2fbfde3af69c8209fdb439fdda1",
             "spec_id": "ops_6065d633550678b39a6bb1b76c2da68c"
           },
           "right_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -135,7 +135,7 @@
           "other": "left"
         },
         "bounded": {
-          "stat_var": "dcid:ops_dfa7291a2219e6ddb8234062ab760f02",
+          "stat_var": "dcid:ops_e53e9768d45737f1812b435d04184588",
           "left_stat_vars": [
             "dcid:ODA"
           ],
@@ -147,8 +147,8 @@
           "same_stat_var_cell_count": 0,
           "left_entities": {},
           "right_entities": {},
-          "left_resolved_unit": null,
-          "right_resolved_unit": null,
+          "left_resolved_unit": "RelativeChange",
+          "right_resolved_unit": "RelativeChange",
           "left_facet_selections": [],
           "left_facet_selections_count": 0,
           "right_facet_selections": [],
@@ -195,7 +195,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -233,10 +233,10 @@
               "spec_id": "ops_fa5744ffb5f328d9d3d6696d43e5b946",
               "recipe": {
                 "normal_form_hash": "rnf_7fc3fb87d49583fde4b83edea84a581b",
-                "replay_key": "rpk_cc548627e5ce4599366150fa8a3cd092"
+                "replay_key": "rpk_612fd49e81929084653daf6aca2c7d7a"
               }
             },
-            "content_version": "ocv_de7cdfac6a05d4425d7df2667a4561c7",
+            "content_version": "ocv_a5535cf0f1bfd3856ac428906e7d184d",
             "output_digest": "out_e278d826fe88640568f59cf3c780131e",
             "roots": [
               {
@@ -249,7 +249,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:e1118390c86aae31ebb6de180d91d49f836a7d5b269574c16e1a9ceb7ec06fba",
@@ -267,7 +267,7 @@
       "summary": {
         "verb": "rank",
         "spec_id": "ops_fa5744ffb5f328d9d3d6696d43e5b946",
-        "content_version": "ocv_de7cdfac6a05d4425d7df2667a4561c7",
+        "content_version": "ocv_a5535cf0f1bfd3856ac428906e7d184d",
         "frame_content_version": "cv_48a236f14d01bc54151c26db31301f2b",
         "rows": 2,
         "role_keys": [
@@ -346,7 +346,7 @@
           "window_start": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -451,7 +451,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -476,10 +476,10 @@
               "spec_id": "ops_37d6a5ba3cbe2947e809f5c350d912f3",
               "recipe": {
                 "normal_form_hash": "rnf_deb614b63a66b9134f9d73b7c259a5fa",
-                "replay_key": "rpk_f15351976b8b053825fcc43083a4a2e4"
+                "replay_key": "rpk_36cc04f0842c3e553112caa2861c0aa2"
               }
             },
-            "content_version": "ocv_38280a0c8601cf70abc075f904d7ee4e",
+            "content_version": "ocv_793b74101ec378b1f1855ff3746e4232",
             "output_digest": "out_1cd06760525becc7ace01e426596c217",
             "roots": [
               {
@@ -492,7 +492,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:174cb3e48d4ee2b772ae2930983ae858b384181229c6edf32518d98a1a8535e8",
@@ -510,7 +510,7 @@
       "summary": {
         "verb": "rank",
         "spec_id": "ops_37d6a5ba3cbe2947e809f5c350d912f3",
-        "content_version": "ocv_38280a0c8601cf70abc075f904d7ee4e",
+        "content_version": "ocv_793b74101ec378b1f1855ff3746e4232",
         "frame_content_version": "cv_e2bfd7b4327f5543174217ad7e31be60",
         "rows": 2,
         "role_keys": [
@@ -586,7 +586,7 @@
           "window_start": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -688,7 +688,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -713,10 +713,10 @@
               "spec_id": "ops_14269a1676285f024db1afc4b65ffaec",
               "recipe": {
                 "normal_form_hash": "rnf_7ad70912601039d8098821fa591604d0",
-                "replay_key": "rpk_24e67bc0b4d24db233bb4838bbed689a"
+                "replay_key": "rpk_9e700bdfffcf3557a011f734420a33ea"
               }
             },
-            "content_version": "ocv_b9fd8224f37bbf9ed8036761f8036717",
+            "content_version": "ocv_cc80e00caebfe7965af81a187f7770b9",
             "output_digest": "out_e278d826fe88640568f59cf3c780131e",
             "roots": [
               {
@@ -729,7 +729,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:e1118390c86aae31ebb6de180d91d49f836a7d5b269574c16e1a9ceb7ec06fba",
@@ -747,7 +747,7 @@
       "summary": {
         "verb": "aggregate",
         "spec_id": "ops_14269a1676285f024db1afc4b65ffaec",
-        "content_version": "ocv_b9fd8224f37bbf9ed8036761f8036717",
+        "content_version": "ocv_cc80e00caebfe7965af81a187f7770b9",
         "frame_content_version": "cv_48a236f14d01bc54151c26db31301f2b",
         "rows": 2,
         "role_keys": [
@@ -822,7 +822,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -926,7 +926,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -951,10 +951,10 @@
               "spec_id": "ops_517eb30988f9f97bfbab83c3e1fa5585",
               "recipe": {
                 "normal_form_hash": "rnf_e668859c96b041aeed2bef00100024a4",
-                "replay_key": "rpk_561f09b25075b0126af254fb03b3b9c0"
+                "replay_key": "rpk_6cfcc964acfc04db5f94a8c524ac602f"
               }
             },
-            "content_version": "ocv_e977dac8a5485851b7c5e056ee7c52d2",
+            "content_version": "ocv_542ca7744d512a7fe4d15e4073222e7c",
             "output_digest": "out_1cd06760525becc7ace01e426596c217",
             "roots": [
               {
@@ -967,7 +967,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:174cb3e48d4ee2b772ae2930983ae858b384181229c6edf32518d98a1a8535e8",
@@ -985,7 +985,7 @@
       "summary": {
         "verb": "aggregate",
         "spec_id": "ops_517eb30988f9f97bfbab83c3e1fa5585",
-        "content_version": "ocv_e977dac8a5485851b7c5e056ee7c52d2",
+        "content_version": "ocv_542ca7744d512a7fe4d15e4073222e7c",
         "frame_content_version": "cv_e2bfd7b4327f5543174217ad7e31be60",
         "rows": 2,
         "role_keys": [
@@ -1057,7 +1057,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -1158,7 +1158,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -1183,10 +1183,10 @@
               "spec_id": "ops_45dd8e70e52fe28a919d912f9348e487",
               "recipe": {
                 "normal_form_hash": "rnf_5d8e7466100e6c8b6d2834eb43244b3f",
-                "replay_key": "rpk_7fa3044c435ec9bf41cdaa3725b45e7a"
+                "replay_key": "rpk_77fd17bf6b4d8cd6196eb061b54b4103"
               }
             },
-            "content_version": "ocv_1b4fb4121f72bdde84e3e89d22f1585c",
+            "content_version": "ocv_d6410c6c2ec82047e96a2ebaa0b24a51",
             "output_digest": "out_8c730db56549e22b2c92b58931b69189",
             "roots": [
               {
@@ -1209,7 +1209,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:44d74d0a7951451f1554ba7a4be779a2d2e4ed837c93548aec1ae72a298dfb64",
@@ -1227,7 +1227,7 @@
       "summary": {
         "verb": "rank",
         "spec_id": "ops_45dd8e70e52fe28a919d912f9348e487",
-        "content_version": "ocv_1b4fb4121f72bdde84e3e89d22f1585c",
+        "content_version": "ocv_d6410c6c2ec82047e96a2ebaa0b24a51",
         "frame_content_version": "cv_9363cccbcd195ac8ebdc9e9a869e34f0",
         "rows": 3,
         "role_keys": [
@@ -1296,7 +1296,7 @@
           "window_start": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -1439,7 +1439,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -1464,10 +1464,10 @@
               "spec_id": "ops_0260191e6ba42e78114bd6ac71b12aa9",
               "recipe": {
                 "normal_form_hash": "rnf_d284f44e60f60dde7fc59bfcfc9766f9",
-                "replay_key": "rpk_bb44fc1ee1bf617776b265d7d7da7ded"
+                "replay_key": "rpk_ce391d25e80c4183f33b11011c7fd96d"
               }
             },
-            "content_version": "ocv_c802352c005eababe392a90f4314bcfe",
+            "content_version": "ocv_c7ab2f1d8e74a832ba6d18136672b8ef",
             "output_digest": "out_8c730db56549e22b2c92b58931b69189",
             "roots": [
               {
@@ -1490,7 +1490,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:44d74d0a7951451f1554ba7a4be779a2d2e4ed837c93548aec1ae72a298dfb64",
@@ -1508,7 +1508,7 @@
       "summary": {
         "verb": "aggregate",
         "spec_id": "ops_0260191e6ba42e78114bd6ac71b12aa9",
-        "content_version": "ocv_c802352c005eababe392a90f4314bcfe",
+        "content_version": "ocv_c7ab2f1d8e74a832ba6d18136672b8ef",
         "frame_content_version": "cv_9363cccbcd195ac8ebdc9e9a869e34f0",
         "rows": 3,
         "role_keys": [
@@ -1570,7 +1570,7 @@
           "unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -1679,7 +1679,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -1704,10 +1704,10 @@
               "spec_id": "ops_1cd71db3852bcb40351f9590df15d8e6",
               "recipe": {
                 "normal_form_hash": "rnf_1443c4e1c43ad4d01ad538e472c8381c",
-                "replay_key": "rpk_429f5451a2abf7882635f89b99df81c6"
+                "replay_key": "rpk_f6f4901dcd9dc4958f5e18fc5b209b4f"
               }
             },
-            "content_version": "ocv_5e55eb9d1d102836d140f49bf7b1a6b2",
+            "content_version": "ocv_c7874a4bd824a939032ab87576a011fb",
             "output_digest": "out_d3cb8ef7dd68a4d3bca37402b4106911",
             "roots": [
               {
@@ -1720,7 +1720,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:6959817d753ec2bd3946c89f1c2f82953081b58dca10aeee6fa10de20c10ce14",
@@ -1738,7 +1738,7 @@
       "summary": {
         "verb": "rank",
         "spec_id": "ops_1cd71db3852bcb40351f9590df15d8e6",
-        "content_version": "ocv_5e55eb9d1d102836d140f49bf7b1a6b2",
+        "content_version": "ocv_c7874a4bd824a939032ab87576a011fb",
         "frame_content_version": "cv_1824dc2fb81a707524890048fbb768ed",
         "rows": 2,
         "role_keys": [
@@ -1814,7 +1814,7 @@
           "window_start": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -1916,7 +1916,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -1941,10 +1941,10 @@
               "spec_id": "ops_69b44a31c5533c78dbf8916cdd87accc",
               "recipe": {
                 "normal_form_hash": "rnf_5c5cac8d6dfe421cdf3be540cf23ca04",
-                "replay_key": "rpk_8d9bb182caec5d9a5731cc96ea21999d"
+                "replay_key": "rpk_e031e63d29a12dbe07a5b9e309c694f5"
               }
             },
-            "content_version": "ocv_f0a347052062ebeca6a664c38a78ae35",
+            "content_version": "ocv_1336d3e09980bcb67e6e7e6cac7cd565",
             "output_digest": "out_03d845a686fc88ffa143d911ad14f606",
             "roots": [
               {
@@ -1957,7 +1957,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:f43eb2f4d5267e45d761621fcc867fbed35ba9166e1d3c815f84236986e4d691",
@@ -1975,7 +1975,7 @@
       "summary": {
         "verb": "rank",
         "spec_id": "ops_69b44a31c5533c78dbf8916cdd87accc",
-        "content_version": "ocv_f0a347052062ebeca6a664c38a78ae35",
+        "content_version": "ocv_1336d3e09980bcb67e6e7e6cac7cd565",
         "frame_content_version": "cv_0c35aacc4bf09cd474e9e016b86e18d0",
         "rows": 2,
         "role_keys": [
@@ -2049,7 +2049,7 @@
           "window_start": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -2149,7 +2149,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -2168,8 +2168,8 @@
       "status": 422,
       "detail": "rank with aggregation=\"sum\" adds values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2195,8 +2195,8 @@
       "status": 422,
       "detail": "rank with aggregation=\"sum\" adds values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2219,8 +2219,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2271,8 +2271,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2336,13 +2336,13 @@
             "parts": [],
             "sentence": "Computed by DFO: filter, then rank.",
             "spec": {
-              "spec_id": "ops_03064e3cf2c0d1d92e8a6ef8daa8f8e4",
+              "spec_id": "ops_407b3a70a3dbe1cd2669fbaaf94ad460",
               "recipe": {
                 "normal_form_hash": "rnf_3ead4456a8b6e89a90b2edad3295daac",
-                "replay_key": "rpk_4139143cbfcd48b1bb565cac35577380"
+                "replay_key": "rpk_b50a1b1589ec08697ed9c3d570eef5f9"
               }
             },
-            "content_version": "ocv_a81706f359e36e925886181e75d54e37",
+            "content_version": "ocv_0a7a8d32275324e9c8affbf15e3d1c4c",
             "output_digest": "out_8827f8b14064a3e977ffe7cfb9951b76",
             "roots": [
               {
@@ -2355,7 +2355,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [
               {
                 "anchor": "latest",
@@ -2385,8 +2385,8 @@
       "output_digest": "out_8827f8b14064a3e977ffe7cfb9951b76",
       "summary": {
         "verb": "rank",
-        "spec_id": "ops_03064e3cf2c0d1d92e8a6ef8daa8f8e4",
-        "content_version": "ocv_a81706f359e36e925886181e75d54e37",
+        "spec_id": "ops_407b3a70a3dbe1cd2669fbaaf94ad460",
+        "content_version": "ocv_0a7a8d32275324e9c8affbf15e3d1c4c",
         "frame_content_version": "cv_03a6ef462ba37f5611b35fea13f7b5ce",
         "rows": 1,
         "role_keys": [
@@ -2481,7 +2481,7 @@
           "window_start": "2023"
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -2567,7 +2567,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -2602,13 +2602,13 @@
             "parts": [],
             "sentence": "Computed by DFO: filter, then rank.",
             "spec": {
-              "spec_id": "ops_7b75977ddd0ef7c13ef719dea9db8207",
+              "spec_id": "ops_adc8098bb9891570fee9d957251f96ce",
               "recipe": {
                 "normal_form_hash": "rnf_c235748958633def5b6db01d31d5ecab",
-                "replay_key": "rpk_10de54720ae5cec82a2d1c9761c608f6"
+                "replay_key": "rpk_2ceaf34a5fdbb6f75357fb0a3987a9e6"
               }
             },
-            "content_version": "ocv_00135ae448da866b0aae5340782556c5",
+            "content_version": "ocv_0a3d7599c7a596fee51360111a1a30cc",
             "output_digest": "out_903c54929870d0607cbfe8639b2475ee",
             "roots": [
               {
@@ -2621,7 +2621,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:79be14b7fc62bd8ba5e68a1abe4fe7c202558714d47d0e2f315da3ebcc2bdadd",
@@ -2638,8 +2638,8 @@
       "output_digest": "out_903c54929870d0607cbfe8639b2475ee",
       "summary": {
         "verb": "rank",
-        "spec_id": "ops_7b75977ddd0ef7c13ef719dea9db8207",
-        "content_version": "ocv_00135ae448da866b0aae5340782556c5",
+        "spec_id": "ops_adc8098bb9891570fee9d957251f96ce",
+        "content_version": "ocv_0a3d7599c7a596fee51360111a1a30cc",
         "frame_content_version": "cv_7a4c04b93b448cf353f53c9462a80780",
         "rows": 3,
         "role_keys": [
@@ -2698,7 +2698,7 @@
           "window_start": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -2797,7 +2797,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -2816,8 +2816,8 @@
       "status": 422,
       "detail": "This frame's places share no level a filter can keep: 'observationAbout_type' holds Country, Place, and no one of AdministrativeArea1, AdministrativeArea2, City, Continent, Country, EurostatNUTS1, EurostatNUTS2, EurostatNUTS3 is among every place's types. A frame that names no place holds the world, regions, World Bank groups, countries and their subdivisions side by side, and ranking or summing them together counts a place beside the places inside it. Filter the frame first with a place_level predicate on 'observationAbout_type' naming one of those levels, such as Country, then retry with that result's frame_ref. A type outside those levels, such as Place or ProvisionalNode, names no level, and no place_level filter keeps the places that carry it alone.",
       "code": "place_levels_mixed",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -2830,7 +2830,7 @@
     },
     "retry_after": null
   },
-  "/api/datasets/analysis {\"latest\":false,\"tree\":{\"arguments\":{\"aggregation\":\"sum\",\"ascending\":false,\"per_period\":false,\"rank_by\":[\"observationAbout\"]},\"inputs\":{\"data\":{\"content_version\":\"ocv_50ed363a7ece6a452a2055dd7e2834a6\",\"spec_id\":\"ops_6e2867f140f19b2219b101e6fbfec51d\"}},\"verb\":\"rank\"}}": {
+  "/api/datasets/analysis {\"latest\":false,\"tree\":{\"arguments\":{\"aggregation\":\"sum\",\"ascending\":false,\"per_period\":false,\"rank_by\":[\"observationAbout\"]},\"inputs\":{\"data\":{\"content_version\":\"ocv_01c4360a9be7f7ba3c018df0cdfb0f8d\",\"spec_id\":\"ops_6e2867f140f19b2219b101e6fbfec51d\"}},\"verb\":\"rank\"}}": {
     "status": 200,
     "body": {
       "status": "ready",
@@ -2841,13 +2841,13 @@
             "parts": [],
             "sentence": "Computed by DFO: filter, then rank.",
             "spec": {
-              "spec_id": "ops_7b75977ddd0ef7c13ef719dea9db8207",
+              "spec_id": "ops_adc8098bb9891570fee9d957251f96ce",
               "recipe": {
                 "normal_form_hash": "rnf_c235748958633def5b6db01d31d5ecab",
-                "replay_key": "rpk_10de54720ae5cec82a2d1c9761c608f6"
+                "replay_key": "rpk_2ceaf34a5fdbb6f75357fb0a3987a9e6"
               }
             },
-            "content_version": "ocv_00135ae448da866b0aae5340782556c5",
+            "content_version": "ocv_0a3d7599c7a596fee51360111a1a30cc",
             "output_digest": "out_903c54929870d0607cbfe8639b2475ee",
             "roots": [
               {
@@ -2860,7 +2860,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:79be14b7fc62bd8ba5e68a1abe4fe7c202558714d47d0e2f315da3ebcc2bdadd",
@@ -2877,8 +2877,8 @@
       "output_digest": "out_903c54929870d0607cbfe8639b2475ee",
       "summary": {
         "verb": "rank",
-        "spec_id": "ops_7b75977ddd0ef7c13ef719dea9db8207",
-        "content_version": "ocv_00135ae448da866b0aae5340782556c5",
+        "spec_id": "ops_adc8098bb9891570fee9d957251f96ce",
+        "content_version": "ocv_0a3d7599c7a596fee51360111a1a30cc",
         "frame_content_version": "cv_7a4c04b93b448cf353f53c9462a80780",
         "rows": 3,
         "role_keys": [
@@ -2937,7 +2937,7 @@
           "window_start": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -3036,7 +3036,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -3061,10 +3061,10 @@
               "spec_id": "ops_b76317209421d8c8f3c2ddd1110908df",
               "recipe": {
                 "normal_form_hash": "rnf_e5350e9cd4a17dfa61a8e5b68520408d",
-                "replay_key": "rpk_60d94932af88984ec3e2aca968d04bdf"
+                "replay_key": "rpk_a8e416a0db3fda86e376c89e3a37f66e"
               }
             },
-            "content_version": "ocv_7ae425fe29314079aaf7fbdfd4acac10",
+            "content_version": "ocv_498874bf026ce3d614b4675429f02d7b",
             "output_digest": "out_c7cc785f74cad084e859ae2b38546eea",
             "roots": [
               {
@@ -3087,7 +3087,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:63e139323e88f57bd57df2fa4facf6cc9d24bbf0c8291a57bbbc4c10c5172d22",
@@ -3105,7 +3105,7 @@
       "summary": {
         "verb": "rank",
         "spec_id": "ops_b76317209421d8c8f3c2ddd1110908df",
-        "content_version": "ocv_7ae425fe29314079aaf7fbdfd4acac10",
+        "content_version": "ocv_498874bf026ce3d614b4675429f02d7b",
         "frame_content_version": "cv_a9d07eb8a06005831df7c805d299bb29",
         "rows": 2,
         "role_keys": [
@@ -3163,7 +3163,7 @@
           "window_start": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -3247,7 +3247,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -3272,10 +3272,10 @@
               "spec_id": "ops_7484607947fed3fc19c056088274653e",
               "recipe": {
                 "normal_form_hash": "rnf_dc7916fcc765c469e2f68cb2d48864f1",
-                "replay_key": "rpk_568212ff6c3b62ea519840a8e9dfadf7"
+                "replay_key": "rpk_a655acb9be93046e247052d1ac14f16f"
               }
             },
-            "content_version": "ocv_89f0b95cfc61407d063f3d153542ef90",
+            "content_version": "ocv_042b5f52f68ca3473ac3c4f75cc1e5ba",
             "output_digest": "out_3d8b5d402581db800fce5c40aedc8e87",
             "roots": [
               {
@@ -3288,7 +3288,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:82e1747c4c4b072d436b55d743f3906e97d0020b13ba9b3c31fd9f9accb7363d",
@@ -3306,7 +3306,7 @@
       "summary": {
         "verb": "rank",
         "spec_id": "ops_7484607947fed3fc19c056088274653e",
-        "content_version": "ocv_89f0b95cfc61407d063f3d153542ef90",
+        "content_version": "ocv_042b5f52f68ca3473ac3c4f75cc1e5ba",
         "frame_content_version": "cv_47ab9bff0167df5354ac77e83e7b4aa8",
         "rows": 5,
         "role_keys": [
@@ -3364,7 +3364,7 @@
           "window_start": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -3491,7 +3491,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -3516,10 +3516,10 @@
               "spec_id": "ops_8d5058ebcb8e2641cb9d1b97e3d98b0a",
               "recipe": {
                 "normal_form_hash": "rnf_fa1ca0ba23cebc5bb19ccd42f56f533f",
-                "replay_key": "rpk_4e3296cef1440ed5658043e04dbdae3c"
+                "replay_key": "rpk_5125079fd5c296cc7712b17f3e50d1ec"
               }
             },
-            "content_version": "ocv_d2f86d071ec930c7e47e3f2fc1d30307",
+            "content_version": "ocv_f6ed6a897c3b311d63e13d1b16fb7cc1",
             "output_digest": "out_d3cb8ef7dd68a4d3bca37402b4106911",
             "roots": [
               {
@@ -3532,7 +3532,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:6959817d753ec2bd3946c89f1c2f82953081b58dca10aeee6fa10de20c10ce14",
@@ -3550,7 +3550,7 @@
       "summary": {
         "verb": "aggregate",
         "spec_id": "ops_8d5058ebcb8e2641cb9d1b97e3d98b0a",
-        "content_version": "ocv_d2f86d071ec930c7e47e3f2fc1d30307",
+        "content_version": "ocv_f6ed6a897c3b311d63e13d1b16fb7cc1",
         "frame_content_version": "cv_1824dc2fb81a707524890048fbb768ed",
         "rows": 2,
         "role_keys": [
@@ -3622,7 +3622,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -3723,7 +3723,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -3742,8 +3742,8 @@
       "status": 422,
       "detail": "unit='converted to current prices, pounds sterling' is not one of the units this frame declares: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -3804,10 +3804,10 @@
               "spec_id": "ops_f188c3ddbe39f6668d04b41a173edfc6",
               "recipe": {
                 "normal_form_hash": "rnf_3a4db86d2e263c5aa900a360aac04674",
-                "replay_key": "rpk_974853f35fff0c29eac3f03258ec4e92"
+                "replay_key": "rpk_f543169564b0332ae8543dee8ded8431"
               }
             },
-            "content_version": "ocv_21428fa442119e655073d1e53c14e6cf",
+            "content_version": "ocv_40ccaedfa207751a3ebbf574e305a24c",
             "output_digest": "out_03d845a686fc88ffa143d911ad14f606",
             "roots": [
               {
@@ -3820,7 +3820,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:f43eb2f4d5267e45d761621fcc867fbed35ba9166e1d3c815f84236986e4d691",
@@ -3838,7 +3838,7 @@
       "summary": {
         "verb": "aggregate",
         "spec_id": "ops_f188c3ddbe39f6668d04b41a173edfc6",
-        "content_version": "ocv_21428fa442119e655073d1e53c14e6cf",
+        "content_version": "ocv_40ccaedfa207751a3ebbf574e305a24c",
         "frame_content_version": "cv_0c35aacc4bf09cd474e9e016b86e18d0",
         "rows": 2,
         "role_keys": [
@@ -3908,7 +3908,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -4007,7 +4007,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -4026,8 +4026,8 @@
       "status": 422,
       "detail": "unit='dcid:USDollar per dcid:SquareKilometer' is not one of the units this frame declares: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4092,8 +4092,8 @@
       "status": 422,
       "detail": "aggregate with aggregation=\"sum\" adds values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4119,8 +4119,8 @@
       "status": 422,
       "detail": "aggregate with aggregation=\"sum\" adds values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Retry with aggregation=\"mean\", \"max\" or \"min\". For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4143,8 +4143,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4195,8 +4195,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4263,10 +4263,10 @@
               "spec_id": "ops_f19843d5714a50564346828f3daf05d9",
               "recipe": {
                 "normal_form_hash": "rnf_30c1ec15499853d6896800b86aacec96",
-                "replay_key": "rpk_880c52ade4bfd6dfa418332b3ca54f3e"
+                "replay_key": "rpk_243983e43482153a9634a2be34eac37c"
               }
             },
-            "content_version": "ocv_d3ce35dca48781ee9c937325e643b8c2",
+            "content_version": "ocv_82186dacde6150d47b4b4d0fb3c867a9",
             "output_digest": "out_13c1754b3d84ac49b72c9bdb26aec782",
             "roots": [
               {
@@ -4279,7 +4279,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:3a30cabf83ad7a2a92c5fd8dbc9c9b5f4e4e6b056a8397659f976eddcc024fd8",
@@ -4297,7 +4297,7 @@
       "summary": {
         "verb": "aggregate",
         "spec_id": "ops_f19843d5714a50564346828f3daf05d9",
-        "content_version": "ocv_d3ce35dca48781ee9c937325e643b8c2",
+        "content_version": "ocv_82186dacde6150d47b4b4d0fb3c867a9",
         "frame_content_version": "cv_5239f91d11f1dda02241db87a3d90657",
         "rows": 8,
         "role_keys": [
@@ -4372,7 +4372,7 @@
           "unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -4561,7 +4561,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -4586,10 +4586,10 @@
               "spec_id": "ops_f19843d5714a50564346828f3daf05d9",
               "recipe": {
                 "normal_form_hash": "rnf_30c1ec15499853d6896800b86aacec96",
-                "replay_key": "rpk_880c52ade4bfd6dfa418332b3ca54f3e"
+                "replay_key": "rpk_243983e43482153a9634a2be34eac37c"
               }
             },
-            "content_version": "ocv_d3ce35dca48781ee9c937325e643b8c2",
+            "content_version": "ocv_82186dacde6150d47b4b4d0fb3c867a9",
             "output_digest": "out_13c1754b3d84ac49b72c9bdb26aec782",
             "roots": [
               {
@@ -4602,7 +4602,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:3a30cabf83ad7a2a92c5fd8dbc9c9b5f4e4e6b056a8397659f976eddcc024fd8",
@@ -4620,7 +4620,7 @@
       "summary": {
         "verb": "aggregate",
         "spec_id": "ops_f19843d5714a50564346828f3daf05d9",
-        "content_version": "ocv_d3ce35dca48781ee9c937325e643b8c2",
+        "content_version": "ocv_82186dacde6150d47b4b4d0fb3c867a9",
         "frame_content_version": "cv_5239f91d11f1dda02241db87a3d90657",
         "rows": 8,
         "role_keys": [
@@ -4695,7 +4695,7 @@
           "unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -4884,7 +4884,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -4903,8 +4903,8 @@
       "status": 422,
       "detail": "Only 33.3% of the expected grid is present (6 cell(s) missing), below the 50% floor. Narrow group_by to a coarser grain and retry. The grid counts the breakdown column(s) ['stat_var_crsPurpose'], whose empty cells may be no gap: pass allow_sparse_breakdowns=true to count coverage without them.",
       "code": "coverage_insufficient",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -4933,10 +4933,10 @@
               "spec_id": "ops_72f6c8509f2e577055a6f0d55ef7a13e",
               "recipe": {
                 "normal_form_hash": "rnf_ab746c489d4193f747a46c1def5902d8",
-                "replay_key": "rpk_ced94de2bab9836f22b87557af4023f2"
+                "replay_key": "rpk_40b18434a172f7f037660bd711817bbb"
               }
             },
-            "content_version": "ocv_731e97475c1592533e346046d34bffae",
+            "content_version": "ocv_189ebaa38f81f322c0c18d0cfd494898",
             "output_digest": "out_3d8b5d402581db800fce5c40aedc8e87",
             "roots": [
               {
@@ -4949,7 +4949,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:82e1747c4c4b072d436b55d743f3906e97d0020b13ba9b3c31fd9f9accb7363d",
@@ -4967,7 +4967,7 @@
       "summary": {
         "verb": "aggregate",
         "spec_id": "ops_72f6c8509f2e577055a6f0d55ef7a13e",
-        "content_version": "ocv_731e97475c1592533e346046d34bffae",
+        "content_version": "ocv_189ebaa38f81f322c0c18d0cfd494898",
         "frame_content_version": "cv_47ab9bff0167df5354ac77e83e7b4aa8",
         "rows": 5,
         "role_keys": [
@@ -5021,7 +5021,7 @@
           "unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -5148,7 +5148,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -5170,13 +5170,13 @@
             "parts": [],
             "sentence": "Computed by DFO: filter, then aggregate.",
             "spec": {
-              "spec_id": "ops_aa493422eeadfa59fac34961f2313bd2",
+              "spec_id": "ops_b0e457a924251a945a560fe5a681c18f",
               "recipe": {
                 "normal_form_hash": "rnf_bafa06d7ba4676ae5d3883dae8d77f3a",
-                "replay_key": "rpk_17aac1d17c3d20bcef855f30ca37194e"
+                "replay_key": "rpk_2d7eeb4f87f2f3503417ae34c5f50c94"
               }
             },
-            "content_version": "ocv_3658d0b4bf6b4c0574fef496d430dbe3",
+            "content_version": "ocv_0b7cc52616986e0a257746b1ed56f1a1",
             "output_digest": "out_453089b8c289e342bcf18d7cfd1580bc",
             "roots": [
               {
@@ -5189,7 +5189,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:b16791e7820ae463fd78fe709a4c382268c86d5475f6f1b7c8e620319102d900",
@@ -5206,8 +5206,8 @@
       "output_digest": "out_453089b8c289e342bcf18d7cfd1580bc",
       "summary": {
         "verb": "aggregate",
-        "spec_id": "ops_aa493422eeadfa59fac34961f2313bd2",
-        "content_version": "ocv_3658d0b4bf6b4c0574fef496d430dbe3",
+        "spec_id": "ops_b0e457a924251a945a560fe5a681c18f",
+        "content_version": "ocv_0b7cc52616986e0a257746b1ed56f1a1",
         "frame_content_version": "cv_2a27b95ea76d93558667c1a9d845e642",
         "rows": 2,
         "role_keys": [],
@@ -5259,7 +5259,7 @@
           "unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -5335,7 +5335,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -5354,8 +5354,8 @@
       "status": 422,
       "detail": "This frame's places share no level a filter can keep: 'observationAbout_type' holds Country, Place, and no one of AdministrativeArea1, AdministrativeArea2, City, Continent, Country, EurostatNUTS1, EurostatNUTS2, EurostatNUTS3 is among every place's types. A frame that names no place holds the world, regions, World Bank groups, countries and their subdivisions side by side, and ranking or summing them together counts a place beside the places inside it. Filter the frame first with a place_level predicate on 'observationAbout_type' naming one of those levels, such as Country, then retry with that result's frame_ref. A type outside those levels, such as Place or ProvisionalNode, names no level, and no place_level filter keeps the places that carry it alone.",
       "code": "place_levels_mixed",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -5382,10 +5382,10 @@
               "spec_id": "ops_62912ab2da177820e0b5f69311eb6b4a",
               "recipe": {
                 "normal_form_hash": "rnf_a5dfaf206ed2af567869178f47257790",
-                "replay_key": "rpk_c882eaf53dd054c6fc35a29910941610"
+                "replay_key": "rpk_0aed46e53d842840d9a48050fc6ef069"
               }
             },
-            "content_version": "ocv_ef3e3cedab0cf8165b2755c463fd7f54",
+            "content_version": "ocv_04115607f5ace3a563c80e7ea0c8a2ea",
             "output_digest": "out_7d869782924db28dad0d26fcbda14611",
             "roots": [
               {
@@ -5399,7 +5399,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:79bd596e9e668bbdeaa05d4f488a8115321c5a253fb0e1f27ce5f4ca975c28f8",
@@ -5417,7 +5417,7 @@
       "summary": {
         "verb": "aggregate",
         "spec_id": "ops_62912ab2da177820e0b5f69311eb6b4a",
-        "content_version": "ocv_ef3e3cedab0cf8165b2755c463fd7f54",
+        "content_version": "ocv_04115607f5ace3a563c80e7ea0c8a2ea",
         "frame_content_version": "cv_6ed3399664cbe1fc9fdbcb9e6a9cd718",
         "rows": 2,
         "role_keys": [],
@@ -5469,7 +5469,7 @@
           "unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -5555,7 +5555,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -5566,7 +5566,7 @@
     },
     "retry_after": null
   },
-  "/api/datasets/analysis {\"latest\":false,\"tree\":{\"arguments\":{\"aggregation\":\"sum\",\"group_by\":[\"time_period\"]},\"inputs\":{\"data\":{\"content_version\":\"ocv_50ed363a7ece6a452a2055dd7e2834a6\",\"spec_id\":\"ops_6e2867f140f19b2219b101e6fbfec51d\"}},\"verb\":\"aggregate\"}}": {
+  "/api/datasets/analysis {\"latest\":false,\"tree\":{\"arguments\":{\"aggregation\":\"sum\",\"group_by\":[\"time_period\"]},\"inputs\":{\"data\":{\"content_version\":\"ocv_01c4360a9be7f7ba3c018df0cdfb0f8d\",\"spec_id\":\"ops_6e2867f140f19b2219b101e6fbfec51d\"}},\"verb\":\"aggregate\"}}": {
     "status": 200,
     "body": {
       "status": "ready",
@@ -5577,13 +5577,13 @@
             "parts": [],
             "sentence": "Computed by DFO: filter, then aggregate.",
             "spec": {
-              "spec_id": "ops_aa493422eeadfa59fac34961f2313bd2",
+              "spec_id": "ops_b0e457a924251a945a560fe5a681c18f",
               "recipe": {
                 "normal_form_hash": "rnf_bafa06d7ba4676ae5d3883dae8d77f3a",
-                "replay_key": "rpk_17aac1d17c3d20bcef855f30ca37194e"
+                "replay_key": "rpk_2d7eeb4f87f2f3503417ae34c5f50c94"
               }
             },
-            "content_version": "ocv_3658d0b4bf6b4c0574fef496d430dbe3",
+            "content_version": "ocv_0b7cc52616986e0a257746b1ed56f1a1",
             "output_digest": "out_453089b8c289e342bcf18d7cfd1580bc",
             "roots": [
               {
@@ -5596,7 +5596,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:b16791e7820ae463fd78fe709a4c382268c86d5475f6f1b7c8e620319102d900",
@@ -5613,8 +5613,8 @@
       "output_digest": "out_453089b8c289e342bcf18d7cfd1580bc",
       "summary": {
         "verb": "aggregate",
-        "spec_id": "ops_aa493422eeadfa59fac34961f2313bd2",
-        "content_version": "ocv_3658d0b4bf6b4c0574fef496d430dbe3",
+        "spec_id": "ops_b0e457a924251a945a560fe5a681c18f",
+        "content_version": "ocv_0b7cc52616986e0a257746b1ed56f1a1",
         "frame_content_version": "cv_2a27b95ea76d93558667c1a9d845e642",
         "rows": 2,
         "role_keys": [],
@@ -5666,7 +5666,7 @@
           "unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -5742,7 +5742,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -5767,10 +5767,10 @@
               "spec_id": "ops_09c5df7d2d6b5db7d3d3c8264740f12b",
               "recipe": {
                 "normal_form_hash": "rnf_fe1c2b09cd9f1f97a9ef47164d3eef60",
-                "replay_key": "rpk_b00ac461618798655809d9dc7d93fbcd"
+                "replay_key": "rpk_8bb85f3e38f1e3c77b2640a54b4a30e1"
               }
             },
-            "content_version": "ocv_6344df8aaa15f09efe086e22c2272f36",
+            "content_version": "ocv_93b10039821018438d118c9ba27ee60b",
             "output_digest": "out_629abc5f83291d89bfcbe491ad452a5a",
             "roots": [
               {
@@ -5793,7 +5793,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:b38390d1f15f362a62aac67dd5b5b33f52b42b37acc52164c983e01ce0ad0ec2",
@@ -5811,7 +5811,7 @@
       "summary": {
         "verb": "aggregate",
         "spec_id": "ops_09c5df7d2d6b5db7d3d3c8264740f12b",
-        "content_version": "ocv_6344df8aaa15f09efe086e22c2272f36",
+        "content_version": "ocv_93b10039821018438d118c9ba27ee60b",
         "frame_content_version": "cv_cbc0b29d9af2b696140d6d0a15383c9f",
         "rows": 1,
         "role_keys": [],
@@ -5855,7 +5855,7 @@
           "unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -5918,7 +5918,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -5943,10 +5943,10 @@
               "spec_id": "ops_352fff6dfac1775fe3665dd41b73db21",
               "recipe": {
                 "normal_form_hash": "rnf_bbc359ba5336d67f4839021831d7fc5a",
-                "replay_key": "rpk_575512cb579bb3c5e13ae92d10dbc5d4"
+                "replay_key": "rpk_e544eec2849697be6fce122e44f70216"
               }
             },
-            "content_version": "ocv_fed718ec054002f881dca139f44b5f27",
+            "content_version": "ocv_938a0a5577aa894d56cd1646e7e1c0b3",
             "output_digest": "out_b5a0f74237fdc7870fd6c6e724f487f0",
             "roots": [
               {
@@ -5959,7 +5959,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:4d2f357a4a058c838dde0b5261eb5a91c7ffe48f5fb1e9b47893024b551ef5de",
@@ -5977,7 +5977,7 @@
       "summary": {
         "verb": "aggregate",
         "spec_id": "ops_352fff6dfac1775fe3665dd41b73db21",
-        "content_version": "ocv_fed718ec054002f881dca139f44b5f27",
+        "content_version": "ocv_938a0a5577aa894d56cd1646e7e1c0b3",
         "frame_content_version": "cv_e89ad2d8cec34678a772fdbbb55ec5bb",
         "rows": 1,
         "role_keys": [],
@@ -6021,7 +6021,7 @@
           "unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -6089,7 +6089,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -6108,8 +6108,8 @@
       "status": 422,
       "detail": "rank_by ['reporter'] holds more than one row for an entity in the window, so there is no one value to rank it by. Pass aggregation (how), such as \"sum\", to reduce the rows, or rank by more of ['reporter'].",
       "code": "role_ambiguous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -6138,11 +6138,11 @@
               "spec_id": "ops_9be8f794bf1ef425a57251d9ecf370b8",
               "recipe": {
                 "normal_form_hash": "rnf_add74015fa3d3323e9dbe6f47d42589e",
-                "replay_key": "rpk_c4c0c5a797fa32d009751376328c6e74"
+                "replay_key": "rpk_2a9d27eb2eb62b38a03c9c4db1090fee"
               }
             },
-            "content_version": "ocv_e18b23487dc0856cabdd0d5fd4bad022",
-            "output_digest": "out_85da2eae4f92fab295153a2c450a9d6c",
+            "content_version": "ocv_c0e25d57bf950b77eea18ddcdfad4a82",
+            "output_digest": "out_63f17d85e356ae240fe3f5e38347478d",
             "roots": [
               {
                 "spec_id": "spec_14e6deef78d23128e638273c4450039e",
@@ -6154,10 +6154,10 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:6caad7f96cca386bc63ba7225afa28426b6010d5d78fec4cb5b5f893c217e213",
+              "digest": "sha256:f4ac6b8da57a204fa93eb71e44d161a8d3ccb180a7af59f99f40043030f497c4",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -6167,13 +6167,13 @@
           }
         ]
       },
-      "frame_content_version": "cv_5e4f5712803b5d037ba912d7ab172154",
-      "output_digest": "out_85da2eae4f92fab295153a2c450a9d6c",
+      "frame_content_version": "cv_5306bb801211ebff040561f6a90e9a94",
+      "output_digest": "out_63f17d85e356ae240fe3f5e38347478d",
       "summary": {
         "verb": "growth",
         "spec_id": "ops_9be8f794bf1ef425a57251d9ecf370b8",
-        "content_version": "ocv_e18b23487dc0856cabdd0d5fd4bad022",
-        "frame_content_version": "cv_5e4f5712803b5d037ba912d7ab172154",
+        "content_version": "ocv_c0e25d57bf950b77eea18ddcdfad4a82",
+        "frame_content_version": "cv_5306bb801211ebff040561f6a90e9a94",
         "rows": 2,
         "role_keys": [
           "donor"
@@ -6213,7 +6213,7 @@
             "last": "2020/2021",
             "complete_through": "2020/2021"
           },
-          "units": 0,
+          "units": 1,
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
@@ -6246,7 +6246,7 @@
           "window_start": "2020"
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -6333,7 +6333,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -6358,11 +6358,11 @@
               "spec_id": "ops_6a17d6c3fb2a0e496b89ad280a4d7b2d",
               "recipe": {
                 "normal_form_hash": "rnf_5f71abaf5f85fd7b90fc720ff269f823",
-                "replay_key": "rpk_1887a46f8dbd1426c28e7da2fba5e1aa"
+                "replay_key": "rpk_1ea9e80417e5820bb42879a877c67e0a"
               }
             },
-            "content_version": "ocv_14da9481e2c9c82f50d5412d6d84f3a3",
-            "output_digest": "out_85da2eae4f92fab295153a2c450a9d6c",
+            "content_version": "ocv_9b83770bb85967847a5653a034416215",
+            "output_digest": "out_63f17d85e356ae240fe3f5e38347478d",
             "roots": [
               {
                 "spec_id": "spec_14e6deef78d23128e638273c4450039e",
@@ -6374,10 +6374,10 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:6caad7f96cca386bc63ba7225afa28426b6010d5d78fec4cb5b5f893c217e213",
+              "digest": "sha256:f4ac6b8da57a204fa93eb71e44d161a8d3ccb180a7af59f99f40043030f497c4",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -6387,13 +6387,13 @@
           }
         ]
       },
-      "frame_content_version": "cv_5e4f5712803b5d037ba912d7ab172154",
-      "output_digest": "out_85da2eae4f92fab295153a2c450a9d6c",
+      "frame_content_version": "cv_5306bb801211ebff040561f6a90e9a94",
+      "output_digest": "out_63f17d85e356ae240fe3f5e38347478d",
       "summary": {
         "verb": "growth",
         "spec_id": "ops_6a17d6c3fb2a0e496b89ad280a4d7b2d",
-        "content_version": "ocv_14da9481e2c9c82f50d5412d6d84f3a3",
-        "frame_content_version": "cv_5e4f5712803b5d037ba912d7ab172154",
+        "content_version": "ocv_9b83770bb85967847a5653a034416215",
+        "frame_content_version": "cv_5306bb801211ebff040561f6a90e9a94",
         "rows": 2,
         "role_keys": [
           "donor"
@@ -6433,7 +6433,7 @@
             "last": "2020/2021",
             "complete_through": "2020/2021"
           },
-          "units": 0,
+          "units": 1,
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
@@ -6464,7 +6464,7 @@
           "window_start": "2020"
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -6549,7 +6549,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -6574,11 +6574,11 @@
               "spec_id": "ops_3eb4965c2ab3ec00a4fbd4fa41240a0d",
               "recipe": {
                 "normal_form_hash": "rnf_9b0c66a5426fb3bb7cb62ebdfc221659",
-                "replay_key": "rpk_11912c6d1b78943816bf04799c2d94fc"
+                "replay_key": "rpk_e171c3fe289fcf0911dcc2b0f16cdecb"
               }
             },
-            "content_version": "ocv_86863c86e27c2a107bf978c1b2f23f1a",
-            "output_digest": "out_85da2eae4f92fab295153a2c450a9d6c",
+            "content_version": "ocv_59aa2effabf154f6170be05b4d970c54",
+            "output_digest": "out_63f17d85e356ae240fe3f5e38347478d",
             "roots": [
               {
                 "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31",
@@ -6590,10 +6590,10 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:6caad7f96cca386bc63ba7225afa28426b6010d5d78fec4cb5b5f893c217e213",
+              "digest": "sha256:f4ac6b8da57a204fa93eb71e44d161a8d3ccb180a7af59f99f40043030f497c4",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -6603,13 +6603,13 @@
           }
         ]
       },
-      "frame_content_version": "cv_5e4f5712803b5d037ba912d7ab172154",
-      "output_digest": "out_85da2eae4f92fab295153a2c450a9d6c",
+      "frame_content_version": "cv_5306bb801211ebff040561f6a90e9a94",
+      "output_digest": "out_63f17d85e356ae240fe3f5e38347478d",
       "summary": {
         "verb": "growth",
         "spec_id": "ops_3eb4965c2ab3ec00a4fbd4fa41240a0d",
-        "content_version": "ocv_86863c86e27c2a107bf978c1b2f23f1a",
-        "frame_content_version": "cv_5e4f5712803b5d037ba912d7ab172154",
+        "content_version": "ocv_59aa2effabf154f6170be05b4d970c54",
+        "frame_content_version": "cv_5306bb801211ebff040561f6a90e9a94",
         "rows": 2,
         "role_keys": [
           "donor"
@@ -6649,7 +6649,7 @@
             "last": "2020/2021",
             "complete_through": "2020/2021"
           },
-          "units": 0,
+          "units": 1,
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
@@ -6685,7 +6685,7 @@
           "window_start": "2020"
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -6775,7 +6775,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -6800,11 +6800,11 @@
               "spec_id": "ops_dcf0daef56a2f4fd48559fe5559ccedf",
               "recipe": {
                 "normal_form_hash": "rnf_d5e2a92f49c868d878f0bc9f6e08f86f",
-                "replay_key": "rpk_ee3977930d5fbfee39777bb5efd7bef8"
+                "replay_key": "rpk_8d24bbcdd613eb956b0398cad0cc92b1"
               }
             },
-            "content_version": "ocv_ce9f45981647800046ee0221ef84f0df",
-            "output_digest": "out_85da2eae4f92fab295153a2c450a9d6c",
+            "content_version": "ocv_6a7630d3ade648d3af730c52829c2365",
+            "output_digest": "out_63f17d85e356ae240fe3f5e38347478d",
             "roots": [
               {
                 "spec_id": "spec_6fb384eaaf6c9321a8b220da4354cd31",
@@ -6816,10 +6816,10 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:6caad7f96cca386bc63ba7225afa28426b6010d5d78fec4cb5b5f893c217e213",
+              "digest": "sha256:f4ac6b8da57a204fa93eb71e44d161a8d3ccb180a7af59f99f40043030f497c4",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -6829,13 +6829,13 @@
           }
         ]
       },
-      "frame_content_version": "cv_5e4f5712803b5d037ba912d7ab172154",
-      "output_digest": "out_85da2eae4f92fab295153a2c450a9d6c",
+      "frame_content_version": "cv_5306bb801211ebff040561f6a90e9a94",
+      "output_digest": "out_63f17d85e356ae240fe3f5e38347478d",
       "summary": {
         "verb": "growth",
         "spec_id": "ops_dcf0daef56a2f4fd48559fe5559ccedf",
-        "content_version": "ocv_ce9f45981647800046ee0221ef84f0df",
-        "frame_content_version": "cv_5e4f5712803b5d037ba912d7ab172154",
+        "content_version": "ocv_6a7630d3ade648d3af730c52829c2365",
+        "frame_content_version": "cv_5306bb801211ebff040561f6a90e9a94",
         "rows": 2,
         "role_keys": [
           "donor"
@@ -6875,7 +6875,7 @@
             "last": "2020/2021",
             "complete_through": "2020/2021"
           },
-          "units": 0,
+          "units": 1,
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
@@ -6908,7 +6908,7 @@
           "window_start": "2020"
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -6995,7 +6995,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -7014,8 +7014,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -7066,8 +7066,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -7134,11 +7134,11 @@
               "spec_id": "ops_8d220cb014a130773db6713af1eda8ac",
               "recipe": {
                 "normal_form_hash": "rnf_817803369a3c149a24ba3d98c0beb98c",
-                "replay_key": "rpk_18a292e09fabd2765e3c595d2a16d75b"
+                "replay_key": "rpk_967b838b831cf6e7c5d0b5e74205c5d6"
               }
             },
-            "content_version": "ocv_c24bc07a61d3f2171ce2bc9ee7ec2446",
-            "output_digest": "out_14e187c83c8b8df90c9160d83af40678",
+            "content_version": "ocv_58e4e1e37668521632c219b5f56a08c5",
+            "output_digest": "out_8a70715cfa3229a99e8554a170366b70",
             "roots": [
               {
                 "spec_id": "spec_6c09c7172ee773753e041cd711e3de27",
@@ -7150,10 +7150,10 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:d03a5d61968dd6fdea3196d886ff4daed163e6ceadea838f1b39ce682fbbb4c6",
+              "digest": "sha256:9f9fd2e41e52427250c76749a6807d9fcc5543fdac594cee5a518816fffef421",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -7163,13 +7163,13 @@
           }
         ]
       },
-      "frame_content_version": "cv_e74e558e99cc1f0e6f485afa18678f47",
-      "output_digest": "out_14e187c83c8b8df90c9160d83af40678",
+      "frame_content_version": "cv_a0674b7d0ddbed5b4a56cc3ba0cb2a36",
+      "output_digest": "out_8a70715cfa3229a99e8554a170366b70",
       "summary": {
         "verb": "growth",
         "spec_id": "ops_8d220cb014a130773db6713af1eda8ac",
-        "content_version": "ocv_c24bc07a61d3f2171ce2bc9ee7ec2446",
-        "frame_content_version": "cv_e74e558e99cc1f0e6f485afa18678f47",
+        "content_version": "ocv_58e4e1e37668521632c219b5f56a08c5",
+        "frame_content_version": "cv_a0674b7d0ddbed5b4a56cc3ba0cb2a36",
         "rows": 4,
         "role_keys": [
           "observationAbout",
@@ -7197,7 +7197,7 @@
             "last": "2022/2023",
             "complete_through": "2022/2023"
           },
-          "units": 0,
+          "units": 1,
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
@@ -7225,7 +7225,7 @@
           "window_start": "2022"
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -7319,7 +7319,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -7338,8 +7338,8 @@
       "status": 404,
       "detail": "the frame spec_6c09c7172ee773753e041cd711e3de27, cv_72ed3e117dc140e357377ee2717c90c6 cannot be read: not held. Run the analysis with latest=True to read its dataset's current version",
       "code": "snapshot_not_found",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -7364,11 +7364,11 @@
               "spec_id": "ops_8d220cb014a130773db6713af1eda8ac",
               "recipe": {
                 "normal_form_hash": "rnf_817803369a3c149a24ba3d98c0beb98c",
-                "replay_key": "rpk_18a292e09fabd2765e3c595d2a16d75b"
+                "replay_key": "rpk_967b838b831cf6e7c5d0b5e74205c5d6"
               }
             },
-            "content_version": "ocv_c24bc07a61d3f2171ce2bc9ee7ec2446",
-            "output_digest": "out_14e187c83c8b8df90c9160d83af40678",
+            "content_version": "ocv_58e4e1e37668521632c219b5f56a08c5",
+            "output_digest": "out_8a70715cfa3229a99e8554a170366b70",
             "roots": [
               {
                 "spec_id": "spec_6c09c7172ee773753e041cd711e3de27",
@@ -7380,10 +7380,10 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:d03a5d61968dd6fdea3196d886ff4daed163e6ceadea838f1b39ce682fbbb4c6",
+              "digest": "sha256:9f9fd2e41e52427250c76749a6807d9fcc5543fdac594cee5a518816fffef421",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -7393,13 +7393,13 @@
           }
         ]
       },
-      "frame_content_version": "cv_e74e558e99cc1f0e6f485afa18678f47",
-      "output_digest": "out_14e187c83c8b8df90c9160d83af40678",
+      "frame_content_version": "cv_a0674b7d0ddbed5b4a56cc3ba0cb2a36",
+      "output_digest": "out_8a70715cfa3229a99e8554a170366b70",
       "summary": {
         "verb": "growth",
         "spec_id": "ops_8d220cb014a130773db6713af1eda8ac",
-        "content_version": "ocv_c24bc07a61d3f2171ce2bc9ee7ec2446",
-        "frame_content_version": "cv_e74e558e99cc1f0e6f485afa18678f47",
+        "content_version": "ocv_58e4e1e37668521632c219b5f56a08c5",
+        "frame_content_version": "cv_a0674b7d0ddbed5b4a56cc3ba0cb2a36",
         "rows": 4,
         "role_keys": [
           "observationAbout",
@@ -7427,7 +7427,7 @@
             "last": "2022/2023",
             "complete_through": "2022/2023"
           },
-          "units": 0,
+          "units": 1,
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
@@ -7455,7 +7455,7 @@
           "window_start": "2022"
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -7549,7 +7549,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -7574,11 +7574,11 @@
               "spec_id": "ops_db9acec8aa1864262b0439225debcdef",
               "recipe": {
                 "normal_form_hash": "rnf_0dadb8cc836c30b51ec4a8f9f7c40fd2",
-                "replay_key": "rpk_7cad08b0309138ba7483bdf6de3f51dc"
+                "replay_key": "rpk_f3f9e43f1aeb3bc85d55758392da506d"
               }
             },
-            "content_version": "ocv_93b37081ad6a3d029f3b37fb9bb97cd5",
-            "output_digest": "out_6578b331d701f41fb266e1a8dd723e33",
+            "content_version": "ocv_fdbd0f24be7f633215754584bbedd0e8",
+            "output_digest": "out_e2f2c523016d51aa81fbd6f83e55c2ba",
             "roots": [
               {
                 "spec_id": "spec_6ed209c340c80909036a7a8193656307",
@@ -7596,10 +7596,10 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:6ae04dff3c7e48aee54303cdbed5d2aafc74df3ea018cae13ae8e2d8610efb83",
+              "digest": "sha256:a6d0cd9ea3c5495849efc42473de2c19a269b8c858447fa3e5d3966696b7aa78",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -7609,13 +7609,13 @@
           }
         ]
       },
-      "frame_content_version": "cv_c593c2bc5f651a394abfc5c8c1ec2792",
-      "output_digest": "out_6578b331d701f41fb266e1a8dd723e33",
+      "frame_content_version": "cv_6dc589a19eb21522625d172304990332",
+      "output_digest": "out_e2f2c523016d51aa81fbd6f83e55c2ba",
       "summary": {
         "verb": "growth",
         "spec_id": "ops_db9acec8aa1864262b0439225debcdef",
-        "content_version": "ocv_93b37081ad6a3d029f3b37fb9bb97cd5",
-        "frame_content_version": "cv_c593c2bc5f651a394abfc5c8c1ec2792",
+        "content_version": "ocv_fdbd0f24be7f633215754584bbedd0e8",
+        "frame_content_version": "cv_6dc589a19eb21522625d172304990332",
         "rows": 1,
         "role_keys": [],
         "stat_var_count": 1,
@@ -7640,7 +7640,7 @@
             "last": "2021/2022",
             "complete_through": "2021/2022"
           },
-          "units": 0,
+          "units": 1,
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
@@ -7660,7 +7660,7 @@
           "window_start": "2021"
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -7710,7 +7710,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -7735,11 +7735,11 @@
               "spec_id": "ops_a5234dfadca6deb24f4d31c07140e0e6",
               "recipe": {
                 "normal_form_hash": "rnf_20f25c62cf6e201058eb5fb0a6fad839",
-                "replay_key": "rpk_cdc7a4e3aaf6262ea141f46db4a79be8"
+                "replay_key": "rpk_4e20be7069834535d63d10e4d23515ab"
               }
             },
-            "content_version": "ocv_db1bb487db164d4cbce3fdbbf36f3c31",
-            "output_digest": "out_78e40bbfc51588bce92f4aa150bc5f19",
+            "content_version": "ocv_ba4115e9215ab63ab0de4904d4f09366",
+            "output_digest": "out_1157f4230a77f2f8be769c17d61fd5a3",
             "roots": [
               {
                 "spec_id": "spec_5bf676aa9f0e28481a901cf10af9c4b6",
@@ -7751,7 +7751,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [
               {
                 "anchor": "latest",
@@ -7767,7 +7767,7 @@
               }
             ],
             "artifact": {
-              "digest": "sha256:b0761b2e845c3b85052376d12ebf23d6e0f80f813d818b5a885cecfd3e147b17",
+              "digest": "sha256:141f8cb1afdfeb31093b5ab356458b67d3db1653b4489982988fa9003f919c37",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -7777,13 +7777,13 @@
           }
         ]
       },
-      "frame_content_version": "cv_815df3e699e8b84e7e2a26af3690ad18",
-      "output_digest": "out_78e40bbfc51588bce92f4aa150bc5f19",
+      "frame_content_version": "cv_d4eabb4bfde2651827303d3c34ad13d7",
+      "output_digest": "out_1157f4230a77f2f8be769c17d61fd5a3",
       "summary": {
         "verb": "growth",
         "spec_id": "ops_a5234dfadca6deb24f4d31c07140e0e6",
-        "content_version": "ocv_db1bb487db164d4cbce3fdbbf36f3c31",
-        "frame_content_version": "cv_815df3e699e8b84e7e2a26af3690ad18",
+        "content_version": "ocv_ba4115e9215ab63ab0de4904d4f09366",
+        "frame_content_version": "cv_d4eabb4bfde2651827303d3c34ad13d7",
         "rows": 1,
         "role_keys": [],
         "stat_var_count": 1,
@@ -7820,7 +7820,7 @@
             "last": "2015/2024",
             "complete_through": "2015/2024"
           },
-          "units": 0,
+          "units": 1,
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
@@ -7858,7 +7858,7 @@
           "window_start": "2015"
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -7928,7 +7928,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -7966,11 +7966,11 @@
               "spec_id": "ops_2719a7dd1ebc0c15567f9fb24ff4c75c",
               "recipe": {
                 "normal_form_hash": "rnf_426cc0474b41561a390bd2e0d46e3cff",
-                "replay_key": "rpk_08035e55c59e120fdcc22756088b8ea9"
+                "replay_key": "rpk_7afc00fcd98b50fb35ad75e4970dd4a2"
               }
             },
-            "content_version": "ocv_3f49d496e6e44db9ca6368d2a882fe00",
-            "output_digest": "out_5db56b803f06b262e5b07247fcf8f1e7",
+            "content_version": "ocv_176afd2faad2161b261c4f446e024ecc",
+            "output_digest": "out_02183140a291cc1be7b763d9e0d00b5f",
             "roots": [
               {
                 "spec_id": "spec_96d6efc2c8851bce26501fe3a365c94d",
@@ -7982,7 +7982,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [
               {
                 "anchor": "latest",
@@ -7998,7 +7998,7 @@
               }
             ],
             "artifact": {
-              "digest": "sha256:52669b97ba23c497818a7261b332660a273138b3970f4c41a4487c13e891b56e",
+              "digest": "sha256:e3e4b3572443ffd5044fda105dc9121af2d7a27845e07031a3515e63bc9bb34f",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -8008,13 +8008,13 @@
           }
         ]
       },
-      "frame_content_version": "cv_baa21b117cd703fcb0641de2ad038af5",
-      "output_digest": "out_5db56b803f06b262e5b07247fcf8f1e7",
+      "frame_content_version": "cv_169270dda874580d70ca1145257d7baf",
+      "output_digest": "out_02183140a291cc1be7b763d9e0d00b5f",
       "summary": {
         "verb": "growth",
         "spec_id": "ops_2719a7dd1ebc0c15567f9fb24ff4c75c",
-        "content_version": "ocv_3f49d496e6e44db9ca6368d2a882fe00",
-        "frame_content_version": "cv_baa21b117cd703fcb0641de2ad038af5",
+        "content_version": "ocv_176afd2faad2161b261c4f446e024ecc",
+        "frame_content_version": "cv_169270dda874580d70ca1145257d7baf",
         "rows": 1,
         "role_keys": [],
         "stat_var_count": 1,
@@ -8051,7 +8051,7 @@
             "last": "2016/2025",
             "complete_through": "2016/2025"
           },
-          "units": 0,
+          "units": 1,
           "stat_vars": 1,
           "facets_uniform": true,
           "additive_across_entities": false,
@@ -8089,7 +8089,7 @@
           "window_start": "2016"
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -8159,7 +8159,7 @@
         "absent_count": 0
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -8197,10 +8197,10 @@
               "spec_id": "ops_94d7b6dd600ba146f89fa88dd186ebc6",
               "recipe": {
                 "normal_form_hash": "rnf_b6e70055c57728d9310444fa32570372",
-                "replay_key": "rpk_0d883bc0e24c0c4d0e4229f9dbdeaea9"
+                "replay_key": "rpk_abfbf6b7990161753103c87b69c5bcd7"
               }
             },
-            "content_version": "ocv_a35ca58360041e90e327adf9dc210ee4",
+            "content_version": "ocv_cccbc73904ceb1810b52cd924b0fee12",
             "output_digest": "out_ca0705382c4409aa83a275efe849cf5f",
             "roots": [
               {
@@ -8213,7 +8213,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:e5b7d2a05888897736d9c8116adf4734141919f3e5797e2593c619b701570eee",
@@ -8231,7 +8231,7 @@
       "summary": {
         "verb": "share_of",
         "spec_id": "ops_94d7b6dd600ba146f89fa88dd186ebc6",
-        "content_version": "ocv_a35ca58360041e90e327adf9dc210ee4",
+        "content_version": "ocv_cccbc73904ceb1810b52cd924b0fee12",
         "frame_content_version": "cv_cb36e8c49e9d8ece27290f0ea6590ca0",
         "rows": 2,
         "role_keys": [],
@@ -8350,7 +8350,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -8524,7 +8524,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -8549,10 +8549,10 @@
               "spec_id": "ops_0666936df8cd565566e059dffbe8d66c",
               "recipe": {
                 "normal_form_hash": "rnf_f12380d495064085208db6297f34b914",
-                "replay_key": "rpk_dbba6ed8e3d29fab045f3c6099e05b7e"
+                "replay_key": "rpk_643c3fa58f93d784ee2643eaf3834e10"
               }
             },
-            "content_version": "ocv_cab3a4eb70d1e21157e43e9f73fa9bfa",
+            "content_version": "ocv_72c579f3156b00b9bf65ff1658f643d7",
             "output_digest": "out_ca0705382c4409aa83a275efe849cf5f",
             "roots": [
               {
@@ -8565,7 +8565,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:98c2ce2b8a4937cbe519d819c6555b55ad599ce2431d5a05744930cc5ba35b4f",
@@ -8583,7 +8583,7 @@
       "summary": {
         "verb": "share_of",
         "spec_id": "ops_0666936df8cd565566e059dffbe8d66c",
-        "content_version": "ocv_cab3a4eb70d1e21157e43e9f73fa9bfa",
+        "content_version": "ocv_72c579f3156b00b9bf65ff1658f643d7",
         "frame_content_version": "cv_34c7d69d6b457e9ec9a0231187fcd8ca",
         "rows": 2,
         "role_keys": [],
@@ -8696,7 +8696,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -8864,7 +8864,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -8889,10 +8889,10 @@
               "spec_id": "ops_e77faaed74fe0e211b0fc9bf6520d4c3",
               "recipe": {
                 "normal_form_hash": "rnf_7d78fbcc5a5d5956aac267d9e89ceaba",
-                "replay_key": "rpk_1a8838ba5ffe05c011375db3c1914d4c"
+                "replay_key": "rpk_122f75fced14862a9284fc88cdabb83d"
               }
             },
-            "content_version": "ocv_fca52ef65e184bc45583a346cb6cbb2f",
+            "content_version": "ocv_f0601ffb53c5ff780d6a20528242bd18",
             "output_digest": "out_139647ff52864d151713e9dc063a716b",
             "roots": [
               {
@@ -8905,7 +8905,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:c054fb626dd87466fa9e4f9ab5d07ae598c129dfc0564b13b4b4287643cbba64",
@@ -8923,7 +8923,7 @@
       "summary": {
         "verb": "quotient_of",
         "spec_id": "ops_e77faaed74fe0e211b0fc9bf6520d4c3",
-        "content_version": "ocv_fca52ef65e184bc45583a346cb6cbb2f",
+        "content_version": "ocv_f0601ffb53c5ff780d6a20528242bd18",
         "frame_content_version": "cv_5a783f2bb924590b48d4432b225ea528",
         "rows": 2,
         "role_keys": [],
@@ -9036,7 +9036,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -9208,7 +9208,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -9233,10 +9233,10 @@
               "spec_id": "ops_80ea0439e3e091a85dccfba94a3a738c",
               "recipe": {
                 "normal_form_hash": "rnf_ded0c010a22bdb844c5dc8c1aaf70651",
-                "replay_key": "rpk_ce0f25a866c7406a44e3465a00b285b9"
+                "replay_key": "rpk_c05b3a0e693035e813e54c116514fe56"
               }
             },
-            "content_version": "ocv_13388ac8fc1ed626b0dddc9936da4b11",
+            "content_version": "ocv_42129c8846c2a0045b856369f1b763b8",
             "output_digest": "out_fbebaa247eb50136b118c85816befa10",
             "roots": [
               {
@@ -9249,7 +9249,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:25b2934bf2e3794a8b6088def2c1560cc3fe133d2941c4230cc8370761887dec",
@@ -9267,7 +9267,7 @@
       "summary": {
         "verb": "quotient_of",
         "spec_id": "ops_80ea0439e3e091a85dccfba94a3a738c",
-        "content_version": "ocv_13388ac8fc1ed626b0dddc9936da4b11",
+        "content_version": "ocv_42129c8846c2a0045b856369f1b763b8",
         "frame_content_version": "cv_ba3ad97f1dec57d9aeb8c4e2ac2236a7",
         "rows": 2,
         "role_keys": [],
@@ -9376,7 +9376,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -9540,7 +9540,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -9559,8 +9559,8 @@
       "status": 422,
       "detail": "The numerator resolved to unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient already, and a unit of the form 'X per Y' holds one unit on each side, so it cannot be the numerator part of the result's unit. Retry with a numerator frame_ref that holds a measure in a single unit, such as one of the frames the earlier quotient_of call read.",
       "code": "quotient_of_side_unit_unsupported",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -9587,8 +9587,8 @@
       "status": 422,
       "detail": "The numerator resolved to unit 'dcid:USDollar per Count_Person', a quotient already, and a unit of the form 'X per Y' holds one unit on each side, so it cannot be the numerator part of the result's unit. Retry with a numerator frame_ref that holds a measure in a single unit, such as one of the frames the earlier quotient_of call read.",
       "code": "quotient_of_side_unit_unsupported",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -9612,8 +9612,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -9664,8 +9664,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -9732,10 +9732,10 @@
               "spec_id": "ops_f6e1d62e9f620fb9a96271b9a8ffec7c",
               "recipe": {
                 "normal_form_hash": "rnf_4068025a523856bf12c6544d2f53c946",
-                "replay_key": "rpk_c4ba506cc475cd08fb1904caf5de9619"
+                "replay_key": "rpk_e4aee6a9d1565f0c1fa842ed69e7866f"
               }
             },
-            "content_version": "ocv_9062ee863f051b2230c77356b778af9b",
+            "content_version": "ocv_ed59615e4bb0d90a69c443c91296d8a3",
             "output_digest": "out_3d7b238271a1bf311f5ec6480ddeb616",
             "roots": [
               {
@@ -9748,7 +9748,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:440991a1ce2e6cce53c2c9a2f0db2d34e2566834e993081077cabf1c2493084a",
@@ -9766,7 +9766,7 @@
       "summary": {
         "verb": "share_of",
         "spec_id": "ops_f6e1d62e9f620fb9a96271b9a8ffec7c",
-        "content_version": "ocv_9062ee863f051b2230c77356b778af9b",
+        "content_version": "ocv_ed59615e4bb0d90a69c443c91296d8a3",
         "frame_content_version": "cv_6b67aa624d45466838af1fc16e3bfe2f",
         "rows": 2,
         "role_keys": [],
@@ -9867,7 +9867,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -10025,7 +10025,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -10050,10 +10050,10 @@
               "spec_id": "ops_a1a7222b3d2c1d44b535b1ecde1b5b23",
               "recipe": {
                 "normal_form_hash": "rnf_e9dcd07995fc250cfbc94696054d74d5",
-                "replay_key": "rpk_cd4fc469d50c8f64c51525d820494873"
+                "replay_key": "rpk_4acc4a0df902248d5dce5372c12c9185"
               }
             },
-            "content_version": "ocv_b4e93a0265923d0f459cd7bf8e079f7c",
+            "content_version": "ocv_7711ef299d40792a20312c6561152eba",
             "output_digest": "out_3d7b238271a1bf311f5ec6480ddeb616",
             "roots": [
               {
@@ -10066,7 +10066,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:15727ac9b4dae5faba6d432b2fbc170c2d7f7d5820506a3d5f0cd538ab649586",
@@ -10084,7 +10084,7 @@
       "summary": {
         "verb": "share_of",
         "spec_id": "ops_a1a7222b3d2c1d44b535b1ecde1b5b23",
-        "content_version": "ocv_b4e93a0265923d0f459cd7bf8e079f7c",
+        "content_version": "ocv_7711ef299d40792a20312c6561152eba",
         "frame_content_version": "cv_417b147c56ce8198257536d826987ae0",
         "rows": 2,
         "role_keys": [],
@@ -10181,7 +10181,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -10335,7 +10335,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -10354,8 +10354,8 @@
       "status": 422,
       "detail": "The denominator side of share_of sums more than one row for a period, with values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Narrow that side to one entity with denominator_entity, or key the share with numerator_by and denominator_by so each key reads one row, or take a mean, max or min of the figures with aggregate first. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -10382,8 +10382,8 @@
       "status": 422,
       "detail": "The denominator side of share_of sums more than one row for a period, with values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Narrow that side to one entity with denominator_entity, or key the share with numerator_by and denominator_by so each key reads one row, or take a mean, max or min of the figures with aggregate first. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -10399,7 +10399,7 @@
     },
     "retry_after": null
   },
-  "/api/datasets/analysis {\"latest\":false,\"tree\":{\"arguments\":{\"denominator_by\":{},\"denominator_entity\":{},\"numerator_by\":[\"financingProvider\"],\"numerator_entity\":{}},\"inputs\":{\"data\":{\"content_version\":\"cv_c07945a2a8ffa4248b198d7854de15cb\",\"rendering\":{\"columns\":[\"party_class\",\"party_kind\",\"party_whole\"],\"without_party_totals\":true},\"spec_id\":\"spec_c07945a2a8ffa4248b198d7854de15cb\"},\"other\":{\"content_version\":\"ocv_ef3e3cedab0cf8165b2755c463fd7f54\",\"spec_id\":\"ops_62912ab2da177820e0b5f69311eb6b4a\"}},\"verb\":\"share_of\"}}": {
+  "/api/datasets/analysis {\"latest\":false,\"tree\":{\"arguments\":{\"denominator_by\":{},\"denominator_entity\":{},\"numerator_by\":[\"financingProvider\"],\"numerator_entity\":{}},\"inputs\":{\"data\":{\"content_version\":\"cv_c07945a2a8ffa4248b198d7854de15cb\",\"rendering\":{\"columns\":[\"party_class\",\"party_kind\",\"party_whole\"],\"without_party_totals\":true},\"spec_id\":\"spec_c07945a2a8ffa4248b198d7854de15cb\"},\"other\":{\"content_version\":\"ocv_04115607f5ace3a563c80e7ea0c8a2ea\",\"spec_id\":\"ops_62912ab2da177820e0b5f69311eb6b4a\"}},\"verb\":\"share_of\"}}": {
     "status": 200,
     "body": {
       "status": "ready",
@@ -10410,13 +10410,13 @@
             "parts": [],
             "sentence": "Computed by DFO: aggregate, then share_of.",
             "spec": {
-              "spec_id": "ops_4621d3b9e286678807aba62dfe3f0117",
+              "spec_id": "ops_126cb36906e8988beaf3a3898ad3775e",
               "recipe": {
                 "normal_form_hash": "rnf_df2e0ccaf83e3507f80e817f387c1467",
-                "replay_key": "rpk_79f6408484511d9102fb0d52c10f4ddf"
+                "replay_key": "rpk_f57f0ffafae5adc53d608d60e81a384d"
               }
             },
-            "content_version": "ocv_6f787d7b9a278e5d131dbb7c45383a15",
+            "content_version": "ocv_60e3c61c71610b860a72b07709fbceb8",
             "output_digest": "out_75df33b925eff0aa3d06063f1d24d2c4",
             "roots": [
               {
@@ -10430,10 +10430,10 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:3b8affd1a53c3e22b5946e8b3ef1c29c43bace7fef6faab188814eae33fd4202",
+              "digest": "sha256:26a8a663ab22cb24587db405f8c28f805c8f7f9113385a6ac99ba6d7353e582f",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -10443,13 +10443,13 @@
           }
         ]
       },
-      "frame_content_version": "cv_d7609f5f64dd43887f8b5f50150bb0b3",
+      "frame_content_version": "cv_622f8ccb6f7d89cc45d6e207a3abb913",
       "output_digest": "out_75df33b925eff0aa3d06063f1d24d2c4",
       "summary": {
         "verb": "share_of",
-        "spec_id": "ops_4621d3b9e286678807aba62dfe3f0117",
-        "content_version": "ocv_6f787d7b9a278e5d131dbb7c45383a15",
-        "frame_content_version": "cv_d7609f5f64dd43887f8b5f50150bb0b3",
+        "spec_id": "ops_126cb36906e8988beaf3a3898ad3775e",
+        "content_version": "ocv_60e3c61c71610b860a72b07709fbceb8",
+        "frame_content_version": "cv_622f8ccb6f7d89cc45d6e207a3abb913",
         "rows": 4,
         "role_keys": [
           "financingProvider",
@@ -10520,7 +10520,7 @@
           "denominator_by": {},
           "denominator_entity": {},
           "denominator_frame_ref": {
-            "content_version": "ocv_ef3e3cedab0cf8165b2755c463fd7f54",
+            "content_version": "ocv_04115607f5ace3a563c80e7ea0c8a2ea",
             "spec_id": "ops_62912ab2da177820e0b5f69311eb6b4a"
           },
           "denominator_unit": null,
@@ -10531,7 +10531,7 @@
           "numerator_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -10539,7 +10539,7 @@
           "dimensionless": true
         },
         "bounded": {
-          "stat_var": "dcid:ops_4621d3b9e286678807aba62dfe3f0117",
+          "stat_var": "dcid:ops_126cb36906e8988beaf3a3898ad3775e",
           "numerator_stat_var": "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal",
           "denominator_stat_var": "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal",
           "numerator_resolved_unit": "USD",
@@ -10688,7 +10688,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -10710,13 +10710,13 @@
             "parts": [],
             "sentence": "Computed by DFO: filter, then share_of.",
             "spec": {
-              "spec_id": "ops_24020c25f7724f73520764e905efffa1",
+              "spec_id": "ops_a1aca02b5c01c0b43e1a75053d0aa288",
               "recipe": {
                 "normal_form_hash": "rnf_4d736288017a5d097b836e559b1d4a9f",
-                "replay_key": "rpk_e1c4d6cbb8576a4007ff3a9b0bb3f78c"
+                "replay_key": "rpk_7dd82c92c56190164ad02e4fcef31eed"
               }
             },
-            "content_version": "ocv_8a09cd4e3cfad17bf44570b0aac45fb3",
+            "content_version": "ocv_e5a292bd733167ce4e4b0789afe09de9",
             "output_digest": "out_93ce433f7ed3bc7057675a1553693471",
             "roots": [
               {
@@ -10729,10 +10729,10 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:4d38e1f3769430fc72fd0eecbebb33529af24402a6ea8b088da6b79ebfd8e219",
+              "digest": "sha256:c1976c6dfecadf0d7dfc30b502e7125577c9c1b85934f9dadffe5e0fd03e58cf",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -10742,13 +10742,13 @@
           }
         ]
       },
-      "frame_content_version": "cv_3dd959ace6683d9804742dd146ceb880",
+      "frame_content_version": "cv_ddae75d66ffb732060b407d03a893a2b",
       "output_digest": "out_93ce433f7ed3bc7057675a1553693471",
       "summary": {
         "verb": "share_of",
-        "spec_id": "ops_24020c25f7724f73520764e905efffa1",
-        "content_version": "ocv_8a09cd4e3cfad17bf44570b0aac45fb3",
-        "frame_content_version": "cv_3dd959ace6683d9804742dd146ceb880",
+        "spec_id": "ops_a1aca02b5c01c0b43e1a75053d0aa288",
+        "content_version": "ocv_e5a292bd733167ce4e4b0789afe09de9",
+        "frame_content_version": "cv_ddae75d66ffb732060b407d03a893a2b",
         "rows": 6,
         "role_keys": [
           "observationAbout",
@@ -10825,7 +10825,7 @@
           "numerator_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -10833,7 +10833,7 @@
           "dimensionless": true
         },
         "bounded": {
-          "stat_var": "dcid:ops_24020c25f7724f73520764e905efffa1",
+          "stat_var": "dcid:ops_a1aca02b5c01c0b43e1a75053d0aa288",
           "numerator_stat_var": "dcid:Amount_EconomicActivity_GrossDomesticProduction_Nominal",
           "denominator_stat_var": "dcid:Amount_EconomicActivity_GrossDomesticProduction_Nominal",
           "numerator_resolved_unit": "USDollar",
@@ -11013,7 +11013,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -11032,8 +11032,8 @@
       "status": 422,
       "detail": "This frame's places share no level a filter can keep: 'observationAbout_type' holds Country, Place, and no one of AdministrativeArea1, AdministrativeArea2, City, Continent, Country, EurostatNUTS1, EurostatNUTS2, EurostatNUTS3 is among every place's types. A frame that names no place holds the world, regions, World Bank groups, countries and their subdivisions side by side, and ranking or summing them together counts a place beside the places inside it. Filter the frame first with a place_level predicate on 'observationAbout_type' naming one of those levels, such as Country, then retry with that result's frame_ref. A type outside those levels, such as Place or ProvisionalNode, names no level, and no place_level filter keeps the places that carry it alone.",
       "code": "place_levels_mixed",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -11046,7 +11046,7 @@
     },
     "retry_after": null
   },
-  "/api/datasets/analysis {\"latest\":false,\"tree\":{\"arguments\":{\"denominator_by\":{},\"denominator_entity\":{},\"numerator_by\":[\"observationAbout\"],\"numerator_entity\":{}},\"inputs\":{\"data\":{\"content_version\":\"ocv_50ed363a7ece6a452a2055dd7e2834a6\",\"spec_id\":\"ops_6e2867f140f19b2219b101e6fbfec51d\"}},\"verb\":\"share_of\"}}": {
+  "/api/datasets/analysis {\"latest\":false,\"tree\":{\"arguments\":{\"denominator_by\":{},\"denominator_entity\":{},\"numerator_by\":[\"observationAbout\"],\"numerator_entity\":{}},\"inputs\":{\"data\":{\"content_version\":\"ocv_01c4360a9be7f7ba3c018df0cdfb0f8d\",\"spec_id\":\"ops_6e2867f140f19b2219b101e6fbfec51d\"}},\"verb\":\"share_of\"}}": {
     "status": 200,
     "body": {
       "status": "ready",
@@ -11057,13 +11057,13 @@
             "parts": [],
             "sentence": "Computed by DFO: filter, then share_of.",
             "spec": {
-              "spec_id": "ops_24020c25f7724f73520764e905efffa1",
+              "spec_id": "ops_a1aca02b5c01c0b43e1a75053d0aa288",
               "recipe": {
                 "normal_form_hash": "rnf_4d736288017a5d097b836e559b1d4a9f",
-                "replay_key": "rpk_e1c4d6cbb8576a4007ff3a9b0bb3f78c"
+                "replay_key": "rpk_7dd82c92c56190164ad02e4fcef31eed"
               }
             },
-            "content_version": "ocv_8a09cd4e3cfad17bf44570b0aac45fb3",
+            "content_version": "ocv_e5a292bd733167ce4e4b0789afe09de9",
             "output_digest": "out_93ce433f7ed3bc7057675a1553693471",
             "roots": [
               {
@@ -11076,10 +11076,10 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
-              "digest": "sha256:4d38e1f3769430fc72fd0eecbebb33529af24402a6ea8b088da6b79ebfd8e219",
+              "digest": "sha256:c1976c6dfecadf0d7dfc30b502e7125577c9c1b85934f9dadffe5e0fd03e58cf",
               "rendering": {
                 "format": "parquet",
                 "bundle": false,
@@ -11089,13 +11089,13 @@
           }
         ]
       },
-      "frame_content_version": "cv_3dd959ace6683d9804742dd146ceb880",
+      "frame_content_version": "cv_ddae75d66ffb732060b407d03a893a2b",
       "output_digest": "out_93ce433f7ed3bc7057675a1553693471",
       "summary": {
         "verb": "share_of",
-        "spec_id": "ops_24020c25f7724f73520764e905efffa1",
-        "content_version": "ocv_8a09cd4e3cfad17bf44570b0aac45fb3",
-        "frame_content_version": "cv_3dd959ace6683d9804742dd146ceb880",
+        "spec_id": "ops_a1aca02b5c01c0b43e1a75053d0aa288",
+        "content_version": "ocv_e5a292bd733167ce4e4b0789afe09de9",
+        "frame_content_version": "cv_ddae75d66ffb732060b407d03a893a2b",
         "rows": 6,
         "role_keys": [
           "observationAbout",
@@ -11172,7 +11172,7 @@
           "numerator_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -11180,7 +11180,7 @@
           "dimensionless": true
         },
         "bounded": {
-          "stat_var": "dcid:ops_24020c25f7724f73520764e905efffa1",
+          "stat_var": "dcid:ops_a1aca02b5c01c0b43e1a75053d0aa288",
           "numerator_stat_var": "dcid:Amount_EconomicActivity_GrossDomesticProduction_Nominal",
           "denominator_stat_var": "dcid:Amount_EconomicActivity_GrossDomesticProduction_Nominal",
           "numerator_resolved_unit": "USDollar",
@@ -11360,7 +11360,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -11379,8 +11379,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -11431,8 +11431,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `numerator_unit or denominator_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -11499,10 +11499,10 @@
               "spec_id": "ops_856aadb917fb1e0c2db4f2fcaec7b3f8",
               "recipe": {
                 "normal_form_hash": "rnf_16fb6a0478fc9b394c36a928df4683c4",
-                "replay_key": "rpk_0d1e581a10633dcae043807079fa9bf1"
+                "replay_key": "rpk_1da9ffe0ed03c083e0e393d417285606"
               }
             },
-            "content_version": "ocv_e77212ea087819a5446987fb98c7e925",
+            "content_version": "ocv_cacaa1647a54a9f691c48cd57d4ccc7d",
             "output_digest": "out_5cfaa515477276d00ec843dc92c6b502",
             "roots": [
               {
@@ -11540,7 +11540,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:cacce626fb2178898becc6a529f1727700694a2465eb75cccb1eb11c26c80166",
@@ -11558,7 +11558,7 @@
       "summary": {
         "verb": "quotient_of",
         "spec_id": "ops_856aadb917fb1e0c2db4f2fcaec7b3f8",
-        "content_version": "ocv_e77212ea087819a5446987fb98c7e925",
+        "content_version": "ocv_cacaa1647a54a9f691c48cd57d4ccc7d",
         "frame_content_version": "cv_21fcfbce03a223c2af139a3b92509562",
         "rows": 2,
         "role_keys": [],
@@ -11629,7 +11629,7 @@
           "numerator_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -11748,7 +11748,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -11773,10 +11773,10 @@
               "spec_id": "ops_da73c8ee243103e41778f83d4bab5adb",
               "recipe": {
                 "normal_form_hash": "rnf_3cd541b1fe7d1d0d9d41aa61a1205e30",
-                "replay_key": "rpk_62cb1733d797f4f6e3b6b71d8c935159"
+                "replay_key": "rpk_41e95400f0d9718f6478c437f3c3061a"
               }
             },
-            "content_version": "ocv_6c58f9098e845946ce5d8caf90ddf381",
+            "content_version": "ocv_15e7dc2a280692ae1cde02f5b9aff45e",
             "output_digest": "out_f29ddb53a86e556188b1f949159224b9",
             "roots": [
               {
@@ -11814,7 +11814,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:fd8abbb306940e6e9fc93de4cd7a871318b4301e131a80646ffd66459fcabeba",
@@ -11832,7 +11832,7 @@
       "summary": {
         "verb": "share_of",
         "spec_id": "ops_da73c8ee243103e41778f83d4bab5adb",
-        "content_version": "ocv_6c58f9098e845946ce5d8caf90ddf381",
+        "content_version": "ocv_15e7dc2a280692ae1cde02f5b9aff45e",
         "frame_content_version": "cv_ec57fcc06a31228c60bcc74ffe11f67d",
         "rows": 2,
         "role_keys": [],
@@ -11903,7 +11903,7 @@
           "numerator_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -12028,7 +12028,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -12053,10 +12053,10 @@
               "spec_id": "ops_e67dd07f0445c94009881f73e5ecbf17",
               "recipe": {
                 "normal_form_hash": "rnf_ab414a5d06e0e011edf20592a8e521c3",
-                "replay_key": "rpk_f21827030a4f8721053397ef601921f4"
+                "replay_key": "rpk_67ff46f662fb555e65822f87cf6ab138"
               }
             },
-            "content_version": "ocv_7f92d34f2f39781db792b1d37cf3848c",
+            "content_version": "ocv_64de5cab22d408bf5d2cbbc9f9ced0ce",
             "output_digest": "out_51ad35f5dda02f0d7ab3d37f4ce9041e",
             "roots": [
               {
@@ -12098,7 +12098,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:a02e7461d733a55a5fc2496462cefdb450079f5e06dcd02f2d3ecdf0d49bb377",
@@ -12116,7 +12116,7 @@
       "summary": {
         "verb": "join",
         "spec_id": "ops_e67dd07f0445c94009881f73e5ecbf17",
-        "content_version": "ocv_7f92d34f2f39781db792b1d37cf3848c",
+        "content_version": "ocv_64de5cab22d408bf5d2cbbc9f9ced0ce",
         "frame_content_version": "cv_238f1fe623f9c224cbe91dc916901309",
         "rows": 8,
         "role_keys": [
@@ -12193,7 +12193,7 @@
           "right_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -12280,7 +12280,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -12305,10 +12305,10 @@
               "spec_id": "ops_dcde1eb7a1c0554c7ad1e5e8a79c68ea",
               "recipe": {
                 "normal_form_hash": "rnf_39b1e4cfc772be4811c827790b4bd5bf",
-                "replay_key": "rpk_3eda4337969cce58a46937b88e9eace3"
+                "replay_key": "rpk_0c01d723eacecba21258694fabc24e57"
               }
             },
-            "content_version": "ocv_e860af2c4983843be07dba9d83dd42d1",
+            "content_version": "ocv_8e4658db773ad2d100171f65d0cc9d69",
             "output_digest": "out_fe8900a1df63050b3c7e94ce3e74ff55",
             "roots": [
               {
@@ -12330,7 +12330,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:28f8c25d46db6958d532f64b3f15a488fad3b222624acbc765fd21b92dd75b7f",
@@ -12348,7 +12348,7 @@
       "summary": {
         "verb": "join",
         "spec_id": "ops_dcde1eb7a1c0554c7ad1e5e8a79c68ea",
-        "content_version": "ocv_e860af2c4983843be07dba9d83dd42d1",
+        "content_version": "ocv_8e4658db773ad2d100171f65d0cc9d69",
         "frame_content_version": "cv_af4c46ba0406bfff6791d95b83a528f4",
         "rows": 8,
         "role_keys": [
@@ -12458,7 +12458,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -12580,7 +12580,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -12605,10 +12605,10 @@
               "spec_id": "ops_fb6748715f73fcc015e3eaed979f5fd4",
               "recipe": {
                 "normal_form_hash": "rnf_31e3839750a85a916ba3abf4420d0b5f",
-                "replay_key": "rpk_fbc7de7aa59a63ca7ff19ba6be8a78f8"
+                "replay_key": "rpk_0c2d32a30f0cc61236ef99f81588a214"
               }
             },
-            "content_version": "ocv_33f9d0fac5286c71537426dc44be0620",
+            "content_version": "ocv_10197b42c646e5cfec25549d440a9f7c",
             "output_digest": "out_c7c25689dd0d7ffc35396264425dd764",
             "roots": [
               {
@@ -12630,7 +12630,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:77d8eaad05c49d97d62a67a0d35f3ec1d9ea67c052741f03dfa6bb03fa8a88f4",
@@ -12648,7 +12648,7 @@
       "summary": {
         "verb": "join",
         "spec_id": "ops_fb6748715f73fcc015e3eaed979f5fd4",
-        "content_version": "ocv_33f9d0fac5286c71537426dc44be0620",
+        "content_version": "ocv_10197b42c646e5cfec25549d440a9f7c",
         "frame_content_version": "cv_2ad1e64b35787c2e4f4dfc9f2f13d504",
         "rows": 8,
         "role_keys": [
@@ -12754,7 +12754,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -12872,7 +12872,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -12897,10 +12897,10 @@
               "spec_id": "ops_959ea5498479d1db3890a6377eedd843",
               "recipe": {
                 "normal_form_hash": "rnf_8542e479b00ec9bc19564565bf340bcf",
-                "replay_key": "rpk_1d7d60a105655e8169c13c16511be707"
+                "replay_key": "rpk_c29e4d5c2693ab7ae13107066543f614"
               }
             },
-            "content_version": "ocv_bff54edb6719b74050aa162f11faaa20",
+            "content_version": "ocv_1637fbdf5957add4b562c2459c5b899d",
             "output_digest": "out_0294c6f7fa2ed2fda9be82611ecf363b",
             "roots": [
               {
@@ -12922,7 +12922,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:cee280153b037a1ca0434d9a20bae06531ec39113ff90b37f23e9c187f345bd9",
@@ -12940,7 +12940,7 @@
       "summary": {
         "verb": "join",
         "spec_id": "ops_959ea5498479d1db3890a6377eedd843",
-        "content_version": "ocv_bff54edb6719b74050aa162f11faaa20",
+        "content_version": "ocv_1637fbdf5957add4b562c2459c5b899d",
         "frame_content_version": "cv_4973b8ced7d5b1a122960357a2a36db8",
         "rows": 8,
         "role_keys": [
@@ -13056,7 +13056,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -13184,7 +13184,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -13209,10 +13209,10 @@
               "spec_id": "ops_7ee3fdaed80045eee74e1388140f40e6",
               "recipe": {
                 "normal_form_hash": "rnf_24756af56905f12c5d154e5600b931b5",
-                "replay_key": "rpk_07389ecefc6ed8ae51fedfb2c0ed4cde"
+                "replay_key": "rpk_4ea4f232b045818ddd6ac33f0fe63b19"
               }
             },
-            "content_version": "ocv_fa93474829940278c2788d9fd8bc1e90",
+            "content_version": "ocv_dd4e261cc0b4426b677f0d8441b6f857",
             "output_digest": "out_d3abac500ffe2e1ac2fb489261545e1f",
             "roots": [
               {
@@ -13234,7 +13234,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:49fa543db40120fbbb6f32cc47ce5d943459ce9e1d4a165dfa155fcdf0fc9dbd",
@@ -13252,7 +13252,7 @@
       "summary": {
         "verb": "join",
         "spec_id": "ops_7ee3fdaed80045eee74e1388140f40e6",
-        "content_version": "ocv_fa93474829940278c2788d9fd8bc1e90",
+        "content_version": "ocv_dd4e261cc0b4426b677f0d8441b6f857",
         "frame_content_version": "cv_7edccaef7e25f284ed744acde456a739",
         "rows": 8,
         "role_keys": [
@@ -13362,7 +13362,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -13484,7 +13484,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -13503,8 +13503,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `left_unit or right_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -13561,10 +13561,10 @@
               "spec_id": "ops_9edb37594cac2dad43c5cd2b5af56c04",
               "recipe": {
                 "normal_form_hash": "rnf_5071daf9aed45f28b394137775da43c3",
-                "replay_key": "rpk_60f590d3c31bfc945d5865268f193ac5"
+                "replay_key": "rpk_4ce79a8d7c8e30970dc6d6460534d5ad"
               }
             },
-            "content_version": "ocv_dc50b6179a7622ad97752fd8330e7c6b",
+            "content_version": "ocv_c7bb66bab4e7973e0a4295818bfef540",
             "output_digest": "out_4a7848c111c3929d325840b74839257b",
             "roots": [
               {
@@ -13586,7 +13586,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:5ce2af1933285a0ded9333f7ccd551a649e8e169c5bdf57ca61b5fc0f54e59cb",
@@ -13604,7 +13604,7 @@
       "summary": {
         "verb": "join",
         "spec_id": "ops_9edb37594cac2dad43c5cd2b5af56c04",
-        "content_version": "ocv_dc50b6179a7622ad97752fd8330e7c6b",
+        "content_version": "ocv_c7bb66bab4e7973e0a4295818bfef540",
         "frame_content_version": "cv_dfdab27a6b2731bbb6833c857b31702a",
         "rows": 12,
         "role_keys": [
@@ -13679,7 +13679,7 @@
           "right_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -13788,7 +13788,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -13807,8 +13807,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `left_unit or right_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -13875,10 +13875,10 @@
               "spec_id": "ops_150eae1f0871a259976082e46b7156d0",
               "recipe": {
                 "normal_form_hash": "rnf_d3e2fbf9cb82090ca1ba107fd723c875",
-                "replay_key": "rpk_dd99220e29e2c43876010b58be1d4749"
+                "replay_key": "rpk_d6a9c12eb7943d2ec1af6344c99bab03"
               }
             },
-            "content_version": "ocv_418a0fccca91e45517834c0c62c47d1d",
+            "content_version": "ocv_262362997a47215dd3e420b52fa8920f",
             "output_digest": "out_3636f11b89967aac9c7b7a5b676edf9b",
             "roots": [
               {
@@ -13891,7 +13891,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:04aed282db1b43cd7e440347447c93aa6a388c8cb27bc0a8974bc9985960cfdc",
@@ -13909,7 +13909,7 @@
       "summary": {
         "verb": "compare",
         "spec_id": "ops_150eae1f0871a259976082e46b7156d0",
-        "content_version": "ocv_418a0fccca91e45517834c0c62c47d1d",
+        "content_version": "ocv_262362997a47215dd3e420b52fa8920f",
         "frame_content_version": "cv_1ecc6a47d7af4a48f0cd17bcd6a32461",
         "rows": 2,
         "role_keys": [],
@@ -14020,7 +14020,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -14153,7 +14153,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -14178,10 +14178,10 @@
               "spec_id": "ops_c2354cfdab05670f347bdddd51f87dfc",
               "recipe": {
                 "normal_form_hash": "rnf_d18c581715ac984d9724bcff75e82159",
-                "replay_key": "rpk_eae94bf9c2ed53de919bf25b73c1e5bd"
+                "replay_key": "rpk_f73119cc3ddbdb83d7bcbcdf85f27ab6"
               }
             },
-            "content_version": "ocv_e1edab6805f0cccad07cc6ebc8bbcefc",
+            "content_version": "ocv_c19ef919a5a38b4b84538991af6682b4",
             "output_digest": "out_4915a33779523be4e1e614f24faf8478",
             "roots": [
               {
@@ -14194,7 +14194,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:4cd71923146b13834efc6a2196e4a6d51d11b11117ec0c2597296fe7800bf3be",
@@ -14212,7 +14212,7 @@
       "summary": {
         "verb": "sum_of",
         "spec_id": "ops_c2354cfdab05670f347bdddd51f87dfc",
-        "content_version": "ocv_e1edab6805f0cccad07cc6ebc8bbcefc",
+        "content_version": "ocv_c19ef919a5a38b4b84538991af6682b4",
         "frame_content_version": "cv_f03c16f570f5d683ff9be44b0a6f0428",
         "rows": 2,
         "role_keys": [],
@@ -14323,7 +14323,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -14454,7 +14454,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -14479,10 +14479,10 @@
               "spec_id": "ops_0f1fdaeaef1e8abeb35ad819b8e09af2",
               "recipe": {
                 "normal_form_hash": "rnf_81ac3279f7ab5a5576786764139e09f3",
-                "replay_key": "rpk_5aa7214a4252505ff4d90e9dfced8e00"
+                "replay_key": "rpk_781af496189613f10fc87e480f163440"
               }
             },
-            "content_version": "ocv_e0de71d9943f3facca8b66ad07e62a5c",
+            "content_version": "ocv_b53c643b659f70f647dad35a1711f8ec",
             "output_digest": "out_bb927b7e0cdc60df9519a331792ccce1",
             "roots": [
               {
@@ -14495,7 +14495,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:ac35917ada8f392e31fe65b53dd7d832cbc33abd597b309e61ba120a74c1a388",
@@ -14513,7 +14513,7 @@
       "summary": {
         "verb": "compare",
         "spec_id": "ops_0f1fdaeaef1e8abeb35ad819b8e09af2",
-        "content_version": "ocv_e0de71d9943f3facca8b66ad07e62a5c",
+        "content_version": "ocv_b53c643b659f70f647dad35a1711f8ec",
         "frame_content_version": "cv_456098de67ce5dbad61eefc20501c924",
         "rows": 2,
         "role_keys": [],
@@ -14620,7 +14620,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -14749,7 +14749,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -14774,10 +14774,10 @@
               "spec_id": "ops_8732a8783b5c9e737f593832151c5b87",
               "recipe": {
                 "normal_form_hash": "rnf_eed54a4e8fc26a9eb846fbac654afaec",
-                "replay_key": "rpk_db2d4db06652d42252894ec49b649fe6"
+                "replay_key": "rpk_867c4ada78015f9762fc5467bff36b30"
               }
             },
-            "content_version": "ocv_81e4fc5bd01d81025c8401556e08973d",
+            "content_version": "ocv_fb710541daf76c891ff13e994af473a9",
             "output_digest": "out_4162b61a82ca601d846034b04dbe84f8",
             "roots": [
               {
@@ -14790,7 +14790,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:f00dff9a689512e3c83d725d77940763a4cb5f9f5bd7c35eb122d208d75799de",
@@ -14808,7 +14808,7 @@
       "summary": {
         "verb": "sum_of",
         "spec_id": "ops_8732a8783b5c9e737f593832151c5b87",
-        "content_version": "ocv_81e4fc5bd01d81025c8401556e08973d",
+        "content_version": "ocv_fb710541daf76c891ff13e994af473a9",
         "frame_content_version": "cv_865b86a1baae57f8a57e9116fb32d7a5",
         "rows": 2,
         "role_keys": [],
@@ -14915,7 +14915,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -15044,7 +15044,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -15069,10 +15069,10 @@
               "spec_id": "ops_65a1dcfaf90c878aca9ad242531d3501",
               "recipe": {
                 "normal_form_hash": "rnf_0f2f56e5c50018929d92c62b66e6aa74",
-                "replay_key": "rpk_5106bcb683adb2dfdbd24a0c4fd34191"
+                "replay_key": "rpk_21824c41eaf1e72277d10faff216b4e9"
               }
             },
-            "content_version": "ocv_0963f84677889d6f1590e9b3bc1610ad",
+            "content_version": "ocv_21b0b7388deb2cefd7a0beaf01d7ce3c",
             "output_digest": "out_e2ae3b89da827c641c7329980b4609c1",
             "roots": [
               {
@@ -15085,7 +15085,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:b11c0bd1c6b2c8172939244dd0e2afa088ca7cd2e879a487af83c3ea351036dd",
@@ -15103,7 +15103,7 @@
       "summary": {
         "verb": "compare",
         "spec_id": "ops_65a1dcfaf90c878aca9ad242531d3501",
-        "content_version": "ocv_0963f84677889d6f1590e9b3bc1610ad",
+        "content_version": "ocv_21b0b7388deb2cefd7a0beaf01d7ce3c",
         "frame_content_version": "cv_e4fac8379fbeac1815adc3f0cf243942",
         "rows": 2,
         "role_keys": [],
@@ -15220,7 +15220,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -15359,7 +15359,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -15378,8 +15378,8 @@
       "status": 422,
       "detail": "The left side of sum_of holds values in unit 'constant 2020 prices, euros, donor prices per dcid:SquareKilometer', a quotient, and quotients added together are not a quotient in that unit. Take a mean, max or min of the figures with aggregate. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15412,10 +15412,10 @@
               "spec_id": "ops_23be013895283833145cc3fef423d4f6",
               "recipe": {
                 "normal_form_hash": "rnf_3f052996fb5d054875e66ef465655637",
-                "replay_key": "rpk_9fd1cdb8b74e55b6a4f5802121039724"
+                "replay_key": "rpk_ef0a0af85fe73ed263be3ee42a940090"
               }
             },
-            "content_version": "ocv_3a1639d69228badfc62fd8d0c205c5f7",
+            "content_version": "ocv_40369d8474446c9d1e7266187eb6914b",
             "output_digest": "out_dce5e04d6b4fe79aaffcf717733e7999",
             "roots": [
               {
@@ -15428,7 +15428,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:f8416b3a1114369466f3cd6dc10c6f9c607890f78f44cc3f171bb816df867c3a",
@@ -15446,7 +15446,7 @@
       "summary": {
         "verb": "compare",
         "spec_id": "ops_23be013895283833145cc3fef423d4f6",
-        "content_version": "ocv_3a1639d69228badfc62fd8d0c205c5f7",
+        "content_version": "ocv_40369d8474446c9d1e7266187eb6914b",
         "frame_content_version": "cv_f39719876dd1592aef0df375ac359aa1",
         "rows": 2,
         "role_keys": [],
@@ -15557,7 +15557,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -15690,7 +15690,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -15709,8 +15709,8 @@
       "status": 422,
       "detail": "The left side of sum_of holds values in unit 'dcid:USDollar per Count_Person', a quotient, and quotients added together are not a quotient in that unit. Take a mean, max or min of the figures with aggregate. For one figure pooled across entities, total each measure across them first, then divide the totals with quotient_of.",
       "code": "composed_unit_sum_unsupported",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15734,8 +15734,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `left_unit or right_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15786,8 +15786,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['converted to constant 2020 prices, euros, donor prices', 'converted to current prices, US dollars']. Retry with `left_unit or right_unit` set to one of these values: {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, {\"currency\": \"USD\", \"prices\": \"current\"}.",
       "code": "unit_heterogeneous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15838,8 +15838,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `left_unit or right_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15900,8 +15900,8 @@
       "status": 422,
       "detail": "The input frame carries more than one unit: ['constant 2020 prices, euros, donor prices per dcid:SquareKilometer', 'dcid:USDollar per Count_Person']. Retry with `left_unit or right_unit` set to one of these values: {\"numerator\": {\"currency\": \"EUR\", \"prices\": \"constant\", \"base_year\": 2020, \"deflation_basis\": \"donor\"}, \"denominator\": \"dcid:SquareKilometer\"}, {\"numerator\": \"dcid:USDollar\", \"denominator\": {\"stat_var\": \"dcid:Count_Person\"}}.",
       "code": "unit_heterogeneous",
-      "trace_id": "7f10143903e340509310157593252829",
-      "capability_version": "dset_d7a214030ad2b801",
+      "trace_id": "2b185ab3dae04e6388a4d86cf60fc78f",
+      "capability_version": "dset_b0b27d56af05ab23",
       "retryable": false,
       "retry_mode": "correct_and_retry",
       "fix": {
@@ -15968,10 +15968,10 @@
               "spec_id": "ops_21fe9886e96728a138ee382b0cbce7db",
               "recipe": {
                 "normal_form_hash": "rnf_9ee546f7aac77355b5e117327d248a72",
-                "replay_key": "rpk_dc492cfc0aab43507e91ea0b383e27b0"
+                "replay_key": "rpk_e03a8872fe403cfc8ecdcc6ec792a00e"
               }
             },
-            "content_version": "ocv_45feb306661b8ae1c1e6ade476f27179",
+            "content_version": "ocv_8ed7af1674d603c4766d099b3c242e1c",
             "output_digest": "out_62516e0dd8bf62c6103bc9dbaa342c3c",
             "roots": [
               {
@@ -15984,7 +15984,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:bbd9e53b052b99b51fcfdb15e3f9c6459ac8412491f11e39de71595129e6c08e",
@@ -16002,7 +16002,7 @@
       "summary": {
         "verb": "compare",
         "spec_id": "ops_21fe9886e96728a138ee382b0cbce7db",
-        "content_version": "ocv_45feb306661b8ae1c1e6ade476f27179",
+        "content_version": "ocv_8ed7af1674d603c4766d099b3c242e1c",
         "frame_content_version": "cv_a4ba16ea398595fad93a1922bde91a1d",
         "rows": 4,
         "role_keys": [
@@ -16113,7 +16113,7 @@
           "right_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -16275,7 +16275,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -16300,10 +16300,10 @@
               "spec_id": "ops_495516d251b589ec7eec9d64e9b191cd",
               "recipe": {
                 "normal_form_hash": "rnf_868e2d545660d3ae8d021e45540e9817",
-                "replay_key": "rpk_b9ea58edbf0f303b041e226631a5094c"
+                "replay_key": "rpk_2b5e799e1ac4ecc563e895058e33a92f"
               }
             },
-            "content_version": "ocv_841b6418dae546363c20e5311232ac6b",
+            "content_version": "ocv_4ff2ea37a1631232b614620cb8c36422",
             "output_digest": "out_67ba36176a25c56ec0a2caf70c707944",
             "roots": [
               {
@@ -16316,7 +16316,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:e4bad48b5047e88ad8a1f76eaef3b0f46f4715d36ca02427e9fff5e1a4d45a5b",
@@ -16334,7 +16334,7 @@
       "summary": {
         "verb": "sum_of",
         "spec_id": "ops_495516d251b589ec7eec9d64e9b191cd",
-        "content_version": "ocv_841b6418dae546363c20e5311232ac6b",
+        "content_version": "ocv_4ff2ea37a1631232b614620cb8c36422",
         "frame_content_version": "cv_b7f2d75700db55e6b6cc07b485690cf7",
         "rows": 4,
         "role_keys": [
@@ -16445,7 +16445,7 @@
           "right_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -16607,7 +16607,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -16632,10 +16632,10 @@
               "spec_id": "ops_4a5e68029d851da2be361c0973f66bcf",
               "recipe": {
                 "normal_form_hash": "rnf_f89fa3704613b937b6008a20f523682f",
-                "replay_key": "rpk_5a960628584e212bd89111a0a5dd6a6f"
+                "replay_key": "rpk_44570a7e9e91da9898d7b0060e0c089e"
               }
             },
-            "content_version": "ocv_bd9786558ba257ec6606278f96693011",
+            "content_version": "ocv_16314c26d7a4b689af4ad7162fa793f7",
             "output_digest": "out_e24e634c4917fb37ea4330fa7d06f4f7",
             "roots": [
               {
@@ -16673,7 +16673,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:eba057222c741fa2dc38206eb40cd17eed6537905a0a24ca6f7590845ec7e174",
@@ -16691,7 +16691,7 @@
       "summary": {
         "verb": "compare",
         "spec_id": "ops_4a5e68029d851da2be361c0973f66bcf",
-        "content_version": "ocv_bd9786558ba257ec6606278f96693011",
+        "content_version": "ocv_16314c26d7a4b689af4ad7162fa793f7",
         "frame_content_version": "cv_3fe6b1216422b1c200054f3043730727",
         "rows": 2,
         "role_keys": [],
@@ -16760,7 +16760,7 @@
           "right_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -16848,7 +16848,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -16873,10 +16873,10 @@
               "spec_id": "ops_c09e2b584573c92d1f481f0c4830c827",
               "recipe": {
                 "normal_form_hash": "rnf_99039f0e1f7aca01d9e676b0eef6bc0e",
-                "replay_key": "rpk_66377f1bb695c7fbfff4b58ec7762413"
+                "replay_key": "rpk_cf90d79ad3afc7ce214377923859d0ba"
               }
             },
-            "content_version": "ocv_01b01ca619234d287268c6ae839c16e5",
+            "content_version": "ocv_430f4d531633e2df329c8c1d9081d775",
             "output_digest": "out_9564a48174f70909f4b9668a76cc9f9a",
             "roots": [
               {
@@ -16914,7 +16914,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:a56cb3f79d0893e3af2fe54317ec8f74734ce99afde45e2162f436dda2b72788",
@@ -16932,7 +16932,7 @@
       "summary": {
         "verb": "sum_of",
         "spec_id": "ops_c09e2b584573c92d1f481f0c4830c827",
-        "content_version": "ocv_01b01ca619234d287268c6ae839c16e5",
+        "content_version": "ocv_430f4d531633e2df329c8c1d9081d775",
         "frame_content_version": "cv_1ed94625cb23e7094c0c7d73f29f5b55",
         "rows": 2,
         "role_keys": [],
@@ -17001,7 +17001,7 @@
           "right_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -17092,7 +17092,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -17117,10 +17117,10 @@
               "spec_id": "ops_e7d89f10b4e4d4d45d900ad0e951e966",
               "recipe": {
                 "normal_form_hash": "rnf_ecf678be6c629d9a63e1877802de30bb",
-                "replay_key": "rpk_9af2eed429758423a497f8135c97f741"
+                "replay_key": "rpk_a5113b6c15101bacdeed106ebac5468d"
               }
             },
-            "content_version": "ocv_02bc35aac60f52b4a56b515651b7040f",
+            "content_version": "ocv_3eaee8868fd7914e819ddb53d5a08266",
             "output_digest": "out_64c13c3462e19af829588c196264c822",
             "roots": [
               {
@@ -17142,7 +17142,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:1657bc3f10d9d3ad403f8da669046d925520b196a76f37092ff82429b7cf78eb",
@@ -17160,7 +17160,7 @@
       "summary": {
         "verb": "compare",
         "spec_id": "ops_e7d89f10b4e4d4d45d900ad0e951e966",
-        "content_version": "ocv_02bc35aac60f52b4a56b515651b7040f",
+        "content_version": "ocv_3eaee8868fd7914e819ddb53d5a08266",
         "frame_content_version": "cv_88eeef94bdb3273fc9700d908d1fbdfc",
         "rows": 3,
         "role_keys": [
@@ -17227,7 +17227,7 @@
           "right_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -17339,7 +17339,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -17364,10 +17364,10 @@
               "spec_id": "ops_e086e9f1c8482f01ba7d03d7226d6520",
               "recipe": {
                 "normal_form_hash": "rnf_9efbf01929a4129dbf110032659c0b07",
-                "replay_key": "rpk_35104c81fd503986b55688bd4724dde3"
+                "replay_key": "rpk_130a475ee0b91bd0ca4c03a057c0bb33"
               }
             },
-            "content_version": "ocv_49f350d78a5aa56f34d5cf4b223d2c7b",
+            "content_version": "ocv_4c375b3f2b85cde91a951bcaf06d4d49",
             "output_digest": "out_38a60f4a00a4c520f02bc142c733db30",
             "roots": [
               {
@@ -17389,7 +17389,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:ebd74abb1577075f31d08750aef5753307eeb1e0c5c7f45df98b1d5c8683c317",
@@ -17407,7 +17407,7 @@
       "summary": {
         "verb": "sum_of",
         "spec_id": "ops_e086e9f1c8482f01ba7d03d7226d6520",
-        "content_version": "ocv_49f350d78a5aa56f34d5cf4b223d2c7b",
+        "content_version": "ocv_4c375b3f2b85cde91a951bcaf06d4d49",
         "frame_content_version": "cv_d7706f17476d5d2269afb71bcbe10452",
         "rows": 3,
         "role_keys": [
@@ -17474,7 +17474,7 @@
           "right_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -17586,7 +17586,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -17611,10 +17611,10 @@
               "spec_id": "ops_a757a8b62c080726cbeeb0d3b11767ae",
               "recipe": {
                 "normal_form_hash": "rnf_f29946dcfe2b9fe665213b5b65c88968",
-                "replay_key": "rpk_9982729f5dc693e42bdaeae39a586306"
+                "replay_key": "rpk_c388785d6750bfe97aed78da68d5b88b"
               }
             },
-            "content_version": "ocv_5621ad9a37ec4af4480021f448392417",
+            "content_version": "ocv_0ea0ea6562b8517597286eb019c02c44",
             "output_digest": "out_12023ca4d03c6033c7ac88f694364773",
             "roots": [
               {
@@ -17636,7 +17636,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:b7ae83ca59c216c5ef5d2a6af6a97c5063ae0985b6b4de1fc5f45e08d5830893",
@@ -17654,7 +17654,7 @@
       "summary": {
         "verb": "compare",
         "spec_id": "ops_a757a8b62c080726cbeeb0d3b11767ae",
-        "content_version": "ocv_5621ad9a37ec4af4480021f448392417",
+        "content_version": "ocv_0ea0ea6562b8517597286eb019c02c44",
         "frame_content_version": "cv_76be6a7481d92c837255ef5ceb0d47fe",
         "rows": 2,
         "role_keys": [
@@ -17777,7 +17777,7 @@
           "right_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -17961,7 +17961,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -17986,10 +17986,10 @@
               "spec_id": "ops_96b0faec540e3ffcedd47dd229a24d12",
               "recipe": {
                 "normal_form_hash": "rnf_4feabb4e89c5404aa89c2e71ca62ebd7",
-                "replay_key": "rpk_222a8523caa508337bca90f0553e2eac"
+                "replay_key": "rpk_49a0c6ac52b7a5aff59471e198d8e600"
               }
             },
-            "content_version": "ocv_d07c3b9459bbfdd31aad87756d2cf236",
+            "content_version": "ocv_a1f00c9513efe71ffb90ae32802793cb",
             "output_digest": "out_6234d51ce2215865903fa6e29301a58e",
             "roots": [
               {
@@ -18011,7 +18011,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:a51ea62125048d415be1627156ee4e03614d636feae1cb5996d8eddb8bb4d0ad",
@@ -18029,7 +18029,7 @@
       "summary": {
         "verb": "sum_of",
         "spec_id": "ops_96b0faec540e3ffcedd47dd229a24d12",
-        "content_version": "ocv_d07c3b9459bbfdd31aad87756d2cf236",
+        "content_version": "ocv_a1f00c9513efe71ffb90ae32802793cb",
         "frame_content_version": "cv_7ed6e5e35390e06dfebbbfec3d1d492b",
         "rows": 2,
         "role_keys": [
@@ -18152,7 +18152,7 @@
           "right_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -18336,7 +18336,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -18361,10 +18361,10 @@
               "spec_id": "ops_99f5fa1b7b395f6017c0854fc83c2fef",
               "recipe": {
                 "normal_form_hash": "rnf_6072c45356f4d638bf7fef869ea4e292",
-                "replay_key": "rpk_3b397e7e252a8ab5b9843e55a748230c"
+                "replay_key": "rpk_6df4080e9ad3972b1aa6cfbe439b669c"
               }
             },
-            "content_version": "ocv_f7e6b8931e258bbdb5861956744335d5",
+            "content_version": "ocv_47498c64f2a4f17a99fa698f430c6c9c",
             "output_digest": "out_c0831ab5768bd10c6d15570dc042ddab",
             "roots": [
               {
@@ -18386,7 +18386,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:ff8983eb11ebba1bd7d099431ee60f8bb82507878c29592958c76a5859719d8b",
@@ -18404,7 +18404,7 @@
       "summary": {
         "verb": "compare",
         "spec_id": "ops_99f5fa1b7b395f6017c0854fc83c2fef",
-        "content_version": "ocv_f7e6b8931e258bbdb5861956744335d5",
+        "content_version": "ocv_47498c64f2a4f17a99fa698f430c6c9c",
         "frame_content_version": "cv_b4762b3ff6a0fc64ddb56e5811b1ff73",
         "rows": 480,
         "role_keys": [
@@ -18483,7 +18483,7 @@
           "right_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -18832,7 +18832,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -18857,10 +18857,10 @@
               "spec_id": "ops_a2a319a67a38561ce35a378926276c62",
               "recipe": {
                 "normal_form_hash": "rnf_b579c2dd063efe008e38c55a6e8381ed",
-                "replay_key": "rpk_b7aef7d75de507d17c0ff2abd4301075"
+                "replay_key": "rpk_df30144917e4bb5726f72b8bca039044"
               }
             },
-            "content_version": "ocv_6aed4e208ab6fc84659f103b4b8f0429",
+            "content_version": "ocv_97926c2ce517765ce6edcd3451bfe6f7",
             "output_digest": "out_784d036b5f492d793c695b6a70213f52",
             "roots": [
               {
@@ -18882,7 +18882,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:47e2c089e507dccd09d51951618b0f4732918053cc56b65a91b5e9c54fd936c3",
@@ -18900,7 +18900,7 @@
       "summary": {
         "verb": "sum_of",
         "spec_id": "ops_a2a319a67a38561ce35a378926276c62",
-        "content_version": "ocv_6aed4e208ab6fc84659f103b4b8f0429",
+        "content_version": "ocv_97926c2ce517765ce6edcd3451bfe6f7",
         "frame_content_version": "cv_a77b96e1c5fcf0ecbbe291c1f160fb59",
         "rows": 480,
         "role_keys": [
@@ -18979,7 +18979,7 @@
           "right_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -19328,7 +19328,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -19353,10 +19353,10 @@
               "spec_id": "ops_5f0b8578397cfb7fbda106bb65dcf552",
               "recipe": {
                 "normal_form_hash": "rnf_d17839fe487aa6d91cce2598eff8753a",
-                "replay_key": "rpk_c8bdad6e8335a7c271ca3dc514ad21b5"
+                "replay_key": "rpk_4b1425fc857a03a1e32b9a429b0dd41a"
               }
             },
-            "content_version": "ocv_c26bf7ba65d187ecc62aae88c0450194",
+            "content_version": "ocv_579e0d2dc736a4a5c1b4d12f7c5bb59d",
             "output_digest": "out_dc77c0a956bf787c6701c275109d3320",
             "roots": [
               {
@@ -19378,7 +19378,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:b8139d059b18e2c442198453bbb0c4b288f175450b743daaa672faa921d579b2",
@@ -19396,7 +19396,7 @@
       "summary": {
         "verb": "compare",
         "spec_id": "ops_5f0b8578397cfb7fbda106bb65dcf552",
-        "content_version": "ocv_c26bf7ba65d187ecc62aae88c0450194",
+        "content_version": "ocv_579e0d2dc736a4a5c1b4d12f7c5bb59d",
         "frame_content_version": "cv_782976dd5492bf5ff4275b6cb79bf408",
         "rows": 60,
         "role_keys": [
@@ -19510,7 +19510,7 @@
           "right_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -19926,7 +19926,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -19951,10 +19951,10 @@
               "spec_id": "ops_b95b0e3749ec31a001b3cef37b4c6c36",
               "recipe": {
                 "normal_form_hash": "rnf_8edbcbf6f1285b74393c3d66f5407c5b",
-                "replay_key": "rpk_2342df9bbc89186365a9faec946b075c"
+                "replay_key": "rpk_aeab1fd6dff828b46e217f75159c71cd"
               }
             },
-            "content_version": "ocv_8965320edf9963b01507a3cd8bf0d375",
+            "content_version": "ocv_b1bfdfad8183893deacdc5e1beccaf54",
             "output_digest": "out_7bf421cea4e912f5e8233151f5c851d4",
             "roots": [
               {
@@ -19976,7 +19976,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:5a394548f9e2e7aa16ff5daec64518d292f05a32db5777708a73e276f9fb8cc0",
@@ -19994,7 +19994,7 @@
       "summary": {
         "verb": "sum_of",
         "spec_id": "ops_b95b0e3749ec31a001b3cef37b4c6c36",
-        "content_version": "ocv_8965320edf9963b01507a3cd8bf0d375",
+        "content_version": "ocv_b1bfdfad8183893deacdc5e1beccaf54",
         "frame_content_version": "cv_9fb9713f6d515cf0b4df8ef7306ecd61",
         "rows": 60,
         "role_keys": [
@@ -20108,7 +20108,7 @@
           "right_unit": null
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -20524,7 +20524,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -20549,10 +20549,10 @@
               "spec_id": "ops_6e2867f140f19b2219b101e6fbfec51d",
               "recipe": {
                 "normal_form_hash": "rnf_4c6e775af77518863c2791fe2b70151b",
-                "replay_key": "rpk_d42b2755ffccecf5485bd5193865aa06"
+                "replay_key": "rpk_f77828d2e8d0e1b04c8b387d04ddd225"
               }
             },
-            "content_version": "ocv_50ed363a7ece6a452a2055dd7e2834a6",
+            "content_version": "ocv_01c4360a9be7f7ba3c018df0cdfb0f8d",
             "output_digest": "out_faead739bc3315522276ff7b13366974",
             "roots": [
               {
@@ -20565,7 +20565,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:c4dbd75daa853a46113e97a3f9cd68830fc447099f0320610efc016567c62355",
@@ -20583,7 +20583,7 @@
       "summary": {
         "verb": "filter",
         "spec_id": "ops_6e2867f140f19b2219b101e6fbfec51d",
-        "content_version": "ocv_50ed363a7ece6a452a2055dd7e2834a6",
+        "content_version": "ocv_01c4360a9be7f7ba3c018df0cdfb0f8d",
         "frame_content_version": "cv_e0ffa388ddf7e41d254bccdeac5b7d2c",
         "rows": 6,
         "role_keys": [
@@ -20674,7 +20674,7 @@
           ]
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -20853,7 +20853,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -20878,10 +20878,10 @@
               "spec_id": "ops_efa70f8a3b60aed92d95ff0d8af2f0e2",
               "recipe": {
                 "normal_form_hash": "rnf_81dd78a2306c336bc4bfefd973065964",
-                "replay_key": "rpk_dbe7692ec9074c3424b7adaf365b9a83"
+                "replay_key": "rpk_bb2371ca57ac40bbf78f9aadabd76852"
               }
             },
-            "content_version": "ocv_140bfc8a9a61f04196044ceed3d0d936",
+            "content_version": "ocv_b22145f2273c0a1660e528c9e749ac09",
             "output_digest": "out_526706a69e6fa02f2d272094e7a693a1",
             "roots": [
               {
@@ -20894,7 +20894,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [
               {
                 "anchor": "latest",
@@ -20919,7 +20919,7 @@
       "summary": {
         "verb": "filter",
         "spec_id": "ops_efa70f8a3b60aed92d95ff0d8af2f0e2",
-        "content_version": "ocv_140bfc8a9a61f04196044ceed3d0d936",
+        "content_version": "ocv_b22145f2273c0a1660e528c9e749ac09",
         "frame_content_version": "cv_d4f7e8b249f0cb8122d241bfc5db0dd4",
         "rows": 3,
         "role_keys": [
@@ -21018,7 +21018,7 @@
           }
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -21115,7 +21115,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -21147,10 +21147,10 @@
               "spec_id": "ops_4e94bce5a3cb0214b18928f199dc8b88",
               "recipe": {
                 "normal_form_hash": "rnf_512f5ba7ce4a040cf1c9cc34d608c4e9",
-                "replay_key": "rpk_f336a4c2af5b4436a77004039bbb1c60"
+                "replay_key": "rpk_0ce261429736c8b1945796d32ab67f5b"
               }
             },
-            "content_version": "ocv_9176f369ed830d12298db2d5f2005c6f",
+            "content_version": "ocv_ef2ef4574db53ee37c1f8e863b183c47",
             "output_digest": "out_58d2ef4daa11cdd2c841f7b9f3850ca7",
             "roots": [
               {
@@ -21173,7 +21173,7 @@
                 }
               }
             ],
-            "execution_identity": "0.9.1|1.3.0|0.3.0",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
             "resolved_periods": [],
             "artifact": {
               "digest": "sha256:c8a7372ed955108c15c57e2e4bb2cae78e3ac2aa9353936de0662eb56a983e0d",
@@ -21191,7 +21191,7 @@
       "summary": {
         "verb": "filter",
         "spec_id": "ops_4e94bce5a3cb0214b18928f199dc8b88",
-        "content_version": "ocv_9176f369ed830d12298db2d5f2005c6f",
+        "content_version": "ocv_ef2ef4574db53ee37c1f8e863b183c47",
         "frame_content_version": "cv_773db7bf376540ce2b2a01b68b261904",
         "rows": 2,
         "role_keys": [
@@ -21277,7 +21277,7 @@
           ]
         },
         "execution_identity": {
-          "engine_version": "0.9.1",
+          "engine_version": "0.9.2",
           "frame_grammar_version": "1.3.0",
           "reduction_policy_version": "0.3.0"
         },
@@ -21356,7 +21356,7 @@
         "kind": "observation"
       },
       "execution_identity": {
-        "engine_version": "0.9.1",
+        "engine_version": "0.9.2",
         "frame_grammar_version": "1.3.0",
         "reduction_policy_version": "0.3.0"
       },
@@ -21367,11 +21367,11 @@
     },
     "retry_after": null
   },
-  "GET /api/datasets/derived/ops_2719a7dd1ebc0c15567f9fb24ff4c75c/ocv_3f49d496e6e44db9ca6368d2a882fe00?": {
+  "GET /api/datasets/derived/ops_2719a7dd1ebc0c15567f9fb24ff4c75c/ocv_176afd2faad2161b261c4f446e024ecc?": {
     "status": 200,
     "body": {
       "spec_id": "ops_2719a7dd1ebc0c15567f9fb24ff4c75c",
-      "content_version": "ocv_3f49d496e6e44db9ca6368d2a882fe00",
+      "content_version": "ocv_176afd2faad2161b261c4f446e024ecc",
       "retention": {
         "pinned": false,
         "held_until": "2026-11-27T00:00:00Z"
@@ -21383,12 +21383,12 @@
       "recipe": {
         "schema_version": 2,
         "normal_form_hash": "rnf_426cc0474b41561a390bd2e0d46e3cff",
-        "replay_key": "rpk_08035e55c59e120fdcc22756088b8ea9",
-        "execution_identity": "0.9.1|1.3.0|0.3.0",
+        "replay_key": "rpk_7afc00fcd98b50fb35ad75e4970dd4a2",
+        "execution_identity": "0.9.2|1.3.0|0.3.0",
         "tree": {
           "frame": {
             "spec_id": "ops_2719a7dd1ebc0c15567f9fb24ff4c75c",
-            "content_version": "ocv_3f49d496e6e44db9ca6368d2a882fe00"
+            "content_version": "ocv_176afd2faad2161b261c4f446e024ecc"
           },
           "op_spec": {
             "frame_ref": {
@@ -21494,36 +21494,16 @@
       },
       "left_out": [],
       "left_out_complete": true,
-      "move_facts": {
-        "version": 2,
-        "rows": 1,
-        "periods": {
-          "count": 1,
-          "first": "2016/2025",
-          "last": "2016/2025",
-          "complete_through": "2016/2025"
-        },
-        "units": 0,
-        "stat_vars": 1,
-        "facets_uniform": true,
-        "additive_across_entities": false,
-        "dimensionless": true,
-        "ordinal": false,
-        "composed_unit": false,
-        "summed_read": null,
-        "sum_all": null,
-        "roles": [],
-        "calls": []
-      },
+      "move_facts": null,
       "warnings": []
     },
     "retry_after": null
   },
-  "GET /api/datasets/derived/ops_8d220cb014a130773db6713af1eda8ac/ocv_c24bc07a61d3f2171ce2bc9ee7ec2446?": {
+  "GET /api/datasets/derived/ops_8d220cb014a130773db6713af1eda8ac/ocv_58e4e1e37668521632c219b5f56a08c5?": {
     "status": 200,
     "body": {
       "spec_id": "ops_8d220cb014a130773db6713af1eda8ac",
-      "content_version": "ocv_c24bc07a61d3f2171ce2bc9ee7ec2446",
+      "content_version": "ocv_58e4e1e37668521632c219b5f56a08c5",
       "retention": {
         "pinned": false,
         "held_until": "2026-11-27T00:00:00Z"
@@ -21535,12 +21515,12 @@
       "recipe": {
         "schema_version": 2,
         "normal_form_hash": "rnf_817803369a3c149a24ba3d98c0beb98c",
-        "replay_key": "rpk_18a292e09fabd2765e3c595d2a16d75b",
-        "execution_identity": "0.9.1|1.3.0|0.3.0",
+        "replay_key": "rpk_967b838b831cf6e7c5d0b5e74205c5d6",
+        "execution_identity": "0.9.2|1.3.0|0.3.0",
         "tree": {
           "frame": {
             "spec_id": "ops_8d220cb014a130773db6713af1eda8ac",
-            "content_version": "ocv_c24bc07a61d3f2171ce2bc9ee7ec2446"
+            "content_version": "ocv_58e4e1e37668521632c219b5f56a08c5"
           },
           "op_spec": {
             "frame_ref": {
@@ -21607,42 +21587,16 @@
       "anchor": null,
       "left_out": [],
       "left_out_complete": true,
-      "move_facts": {
-        "version": 2,
-        "rows": 4,
-        "periods": {
-          "count": 1,
-          "first": "2022/2023",
-          "last": "2022/2023",
-          "complete_through": "2022/2023"
-        },
-        "units": 0,
-        "stat_vars": 1,
-        "facets_uniform": true,
-        "additive_across_entities": false,
-        "dimensionless": true,
-        "ordinal": false,
-        "composed_unit": false,
-        "summed_read": null,
-        "sum_all": "place_levels_mixed",
-        "roles": [
-          {
-            "column": "observationAbout",
-            "count": 4,
-            "sum_over": null
-          }
-        ],
-        "calls": []
-      },
+      "move_facts": null,
       "warnings": []
     },
     "retry_after": null
   },
-  "GET /api/datasets/derived/ops_a5234dfadca6deb24f4d31c07140e0e6/ocv_db1bb487db164d4cbce3fdbbf36f3c31?": {
+  "GET /api/datasets/derived/ops_a5234dfadca6deb24f4d31c07140e0e6/ocv_ba4115e9215ab63ab0de4904d4f09366?": {
     "status": 200,
     "body": {
       "spec_id": "ops_a5234dfadca6deb24f4d31c07140e0e6",
-      "content_version": "ocv_db1bb487db164d4cbce3fdbbf36f3c31",
+      "content_version": "ocv_ba4115e9215ab63ab0de4904d4f09366",
       "retention": {
         "pinned": false,
         "held_until": "2026-11-27T00:00:00Z"
@@ -21654,12 +21608,12 @@
       "recipe": {
         "schema_version": 2,
         "normal_form_hash": "rnf_20f25c62cf6e201058eb5fb0a6fad839",
-        "replay_key": "rpk_cdc7a4e3aaf6262ea141f46db4a79be8",
-        "execution_identity": "0.9.1|1.3.0|0.3.0",
+        "replay_key": "rpk_4e20be7069834535d63d10e4d23515ab",
+        "execution_identity": "0.9.2|1.3.0|0.3.0",
         "tree": {
           "frame": {
             "spec_id": "ops_a5234dfadca6deb24f4d31c07140e0e6",
-            "content_version": "ocv_db1bb487db164d4cbce3fdbbf36f3c31"
+            "content_version": "ocv_ba4115e9215ab63ab0de4904d4f09366"
           },
           "op_spec": {
             "frame_ref": {
@@ -21765,36 +21719,16 @@
       },
       "left_out": [],
       "left_out_complete": true,
-      "move_facts": {
-        "version": 2,
-        "rows": 1,
-        "periods": {
-          "count": 1,
-          "first": "2015/2024",
-          "last": "2015/2024",
-          "complete_through": "2015/2024"
-        },
-        "units": 0,
-        "stat_vars": 1,
-        "facets_uniform": true,
-        "additive_across_entities": false,
-        "dimensionless": true,
-        "ordinal": false,
-        "composed_unit": false,
-        "summed_read": null,
-        "sum_all": null,
-        "roles": [],
-        "calls": []
-      },
+      "move_facts": null,
       "warnings": []
     },
     "retry_after": null
   },
-  "GET /api/datasets/derived/ops_f19843d5714a50564346828f3daf05d9/ocv_d3ce35dca48781ee9c937325e643b8c2?": {
+  "GET /api/datasets/derived/ops_f19843d5714a50564346828f3daf05d9/ocv_82186dacde6150d47b4b4d0fb3c867a9?": {
     "status": 200,
     "body": {
       "spec_id": "ops_f19843d5714a50564346828f3daf05d9",
-      "content_version": "ocv_d3ce35dca48781ee9c937325e643b8c2",
+      "content_version": "ocv_82186dacde6150d47b4b4d0fb3c867a9",
       "retention": {
         "pinned": false,
         "held_until": "2026-11-27T00:00:00Z"
@@ -21806,12 +21740,12 @@
       "recipe": {
         "schema_version": 2,
         "normal_form_hash": "rnf_30c1ec15499853d6896800b86aacec96",
-        "replay_key": "rpk_880c52ade4bfd6dfa418332b3ca54f3e",
-        "execution_identity": "0.9.1|1.3.0|0.3.0",
+        "replay_key": "rpk_243983e43482153a9634a2be34eac37c",
+        "execution_identity": "0.9.2|1.3.0|0.3.0",
         "tree": {
           "frame": {
             "spec_id": "ops_f19843d5714a50564346828f3daf05d9",
-            "content_version": "ocv_d3ce35dca48781ee9c937325e643b8c2"
+            "content_version": "ocv_82186dacde6150d47b4b4d0fb3c867a9"
           },
           "op_spec": {
             "frame_ref": {
@@ -21877,57 +21811,7 @@
       "anchor": null,
       "left_out": [],
       "left_out_complete": true,
-      "move_facts": {
-        "version": 2,
-        "rows": 8,
-        "periods": {
-          "count": 2,
-          "first": "2022",
-          "last": "2023",
-          "complete_through": "2023"
-        },
-        "units": 1,
-        "stat_vars": 1,
-        "facets_uniform": true,
-        "additive_across_entities": null,
-        "dimensionless": null,
-        "ordinal": false,
-        "composed_unit": false,
-        "summed_read": null,
-        "sum_all": "place_levels_mixed",
-        "roles": [
-          {
-            "column": "observationAbout",
-            "count": 4,
-            "sum_over": null
-          }
-        ],
-        "calls": [
-          {
-            "verb": "rank",
-            "arguments": {
-              "rank_by": [
-                "observationAbout"
-              ],
-              "window_start": "2023",
-              "window_end": "2023"
-            },
-            "code": "place_levels_mixed"
-          },
-          {
-            "verb": "growth",
-            "arguments": {
-              "window_start": "2022",
-              "window_end": "2023",
-              "entity_by": [
-                "observationAbout"
-              ],
-              "change": "absolute"
-            },
-            "code": null
-          }
-        ]
-      },
+      "move_facts": null,
       "warnings": []
     },
     "retry_after": null

@@ -1,15 +1,42 @@
 {
   "aggregate_by_reporter": {
-    "content_version": "ocv_abacad4f53a9939a099fdc424d3a9b01",
+    "content_version": "ocv_cb9112b4e4f4b6ac1d749fbec5b9a9e3",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
     "frame_content_version": "cv_393a97d710af2a32d44097f1fa5fa308",
+    "move_facts": {
+      "additive_across_entities": null,
+      "calls": [],
+      "composed_unit": false,
+      "dimensionless": null,
+      "facets_uniform": true,
+      "ordinal": false,
+      "periods": {
+        "complete_through": null,
+        "count": 1,
+        "first": "2020/2021",
+        "last": "2020/2021"
+      },
+      "roles": [
+        {
+          "column": "reporter",
+          "count": 32,
+          "sum_over": null
+        }
+      ],
+      "rows": 32,
+      "stat_vars": 1,
+      "sum_all": null,
+      "summed_read": null,
+      "units": 1,
+      "version": 2
+    },
     "parameters": {
       "aggregation": "sum",
       "group_by": [
@@ -483,16 +510,37 @@
     "verb": "aggregate"
   },
   "aggregate_by_year": {
-    "content_version": "ocv_da3c62777585a2f39cf0a31b4769491d",
+    "content_version": "ocv_51b24accffa997593ef4ab09c75d49e8",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
     "frame_content_version": "cv_f0de71f9fd6db6f61c6c5e06bbc67c12",
+    "move_facts": {
+      "additive_across_entities": false,
+      "calls": [],
+      "composed_unit": false,
+      "dimensionless": null,
+      "facets_uniform": true,
+      "ordinal": false,
+      "periods": {
+        "complete_through": null,
+        "count": 30,
+        "first": "1990",
+        "last": "2019"
+      },
+      "roles": [],
+      "rows": 30,
+      "stat_vars": 1,
+      "sum_all": null,
+      "summed_read": null,
+      "units": 1,
+      "version": 2
+    },
     "parameters": {
       "aggregation": "mean",
       "group_by": [
@@ -1073,16 +1121,37 @@
     "verb": "aggregate"
   },
   "compare": {
-    "content_version": "ocv_15e8e32ca9c85952365da92e14b4c304",
+    "content_version": "ocv_327056857cf65b55e3c61e842cbd7ad7",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
     "frame_content_version": "cv_358bf2622e56b7f8e0181b3186d84c6d",
+    "move_facts": {
+      "additive_across_entities": null,
+      "calls": [],
+      "composed_unit": false,
+      "dimensionless": null,
+      "facets_uniform": true,
+      "ordinal": false,
+      "periods": {
+        "complete_through": null,
+        "count": 30,
+        "first": "1990",
+        "last": "2019"
+      },
+      "roles": [],
+      "rows": 30,
+      "stat_vars": 1,
+      "sum_all": null,
+      "summed_read": null,
+      "units": 1,
+      "version": 2
+    },
     "parameters": {
       "left_entity": {},
       "left_unit": null,
@@ -1394,6 +1463,7 @@
       "right_stat_vars": [
         "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
       ],
+      "same_stat_var_cell_count": 30,
       "stat_var": "dcid:ops_927f6b92376d253eebd97b8ca28a1a82",
       "warnings": []
     },
@@ -1412,16 +1482,43 @@
     "verb": "compare"
   },
   "filter": {
-    "content_version": "ocv_1faed9adea455a61cc98265cc27a18e5",
+    "content_version": "ocv_4dbd48887f8769853d862101c1c1dab4",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
     "frame_content_version": "cv_b14c0d461c5275ba46da7b07bff2916a",
+    "move_facts": {
+      "additive_across_entities": null,
+      "calls": [],
+      "composed_unit": false,
+      "dimensionless": null,
+      "facets_uniform": true,
+      "ordinal": false,
+      "periods": {
+        "complete_through": null,
+        "count": 1,
+        "first": "2021",
+        "last": "2021"
+      },
+      "roles": [
+        {
+          "column": "reporter",
+          "count": 32,
+          "sum_over": null
+        }
+      ],
+      "rows": 32,
+      "stat_vars": 1,
+      "sum_all": null,
+      "summed_read": null,
+      "units": 1,
+      "version": 2
+    },
     "parameters": {
       "predicates": [
         {
@@ -2035,7 +2132,7 @@
     "verb": "filter"
   },
   "growth": {
-    "content_version": "ocv_ad63ee0a64013cde18cd50fe487e9c0a",
+    "content_version": "ocv_e091621450f9a9f962455f3028e3ebc1",
     "derived": {
       "dimensionless": true,
       "inherited_stat_var": true
@@ -2043,11 +2140,38 @@
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
-    "frame_content_version": "cv_fdba7db70a6c75a12d84843f0f653bba",
+    "frame_content_version": "cv_ec517ac4cdbfc32c24b45621be83a50f",
+    "move_facts": {
+      "additive_across_entities": false,
+      "calls": [],
+      "composed_unit": false,
+      "dimensionless": true,
+      "facets_uniform": true,
+      "ordinal": false,
+      "periods": {
+        "complete_through": null,
+        "count": 1,
+        "first": "2010/2020",
+        "last": "2010/2020"
+      },
+      "roles": [
+        {
+          "column": "reporter",
+          "count": 30,
+          "sum_over": null
+        }
+      ],
+      "rows": 30,
+      "stat_vars": 1,
+      "sum_all": null,
+      "summed_read": null,
+      "units": 1,
+      "version": 2
+    },
     "parameters": {
       "change": "relative",
       "entity_by": [
@@ -2466,7 +2590,7 @@
     "verb": "growth"
   },
   "join": {
-    "content_version": "ocv_509cf827505d938e5c03da70e3ea1d28",
+    "content_version": "ocv_91a54298fa034273b324d09ae59dce2d",
     "derived": null,
     "dropped_key_count": 2,
     "exclusions": [
@@ -2496,11 +2620,38 @@
       }
     ],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
     "frame_content_version": "cv_8defeac252ac64d8458006afa6d084ad",
+    "move_facts": {
+      "additive_across_entities": null,
+      "calls": [],
+      "composed_unit": false,
+      "dimensionless": null,
+      "facets_uniform": true,
+      "ordinal": false,
+      "periods": {
+        "complete_through": null,
+        "count": 1,
+        "first": "2021",
+        "last": "2021"
+      },
+      "roles": [
+        {
+          "column": "reporter",
+          "count": 32,
+          "sum_over": "stat_var_unresolved"
+        }
+      ],
+      "rows": 64,
+      "stat_vars": 2,
+      "sum_all": "stat_var_unresolved",
+      "summed_read": null,
+      "units": 1,
+      "version": 2
+    },
     "parameters": {
       "join_keys": [
         "reporter"
@@ -2929,7 +3080,7 @@
     "verb": "join"
   },
   "quotient_of_keyed": {
-    "content_version": "ocv_236edcc1f66440d71da5a40770724a6a",
+    "content_version": "ocv_4435a9edadc2e5c1c9d5c85e610f04a9",
     "derived": null,
     "dropped_key_count": 22,
     "exclusions": [
@@ -3037,11 +3188,38 @@
       }
     ],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
     "frame_content_version": "cv_f8f8bdb56182f8c634cf6502d0403e99",
+    "move_facts": {
+      "additive_across_entities": false,
+      "calls": [],
+      "composed_unit": true,
+      "dimensionless": null,
+      "facets_uniform": true,
+      "ordinal": false,
+      "periods": {
+        "complete_through": null,
+        "count": 2,
+        "first": "2019",
+        "last": "2020"
+      },
+      "roles": [
+        {
+          "column": "reporter",
+          "count": 24,
+          "sum_over": "composed_unit_sum_unsupported"
+        }
+      ],
+      "rows": 48,
+      "stat_vars": 1,
+      "sum_all": "composed_unit_sum_unsupported",
+      "summed_read": null,
+      "units": 1,
+      "version": 2
+    },
     "parameters": {
       "denominator_by": {
         "reporter": "reporter"
@@ -4125,16 +4303,37 @@
     "verb": "quotient_of"
   },
   "quotient_of_unkeyed": {
-    "content_version": "ocv_eb06f25e3288d91e5f6b09c1c50474a0",
+    "content_version": "ocv_b3f1d769b87d1548a4e7383c6d250c2d",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
     "frame_content_version": "cv_465ab2341880418632c3c318fe31dd17",
+    "move_facts": {
+      "additive_across_entities": false,
+      "calls": [],
+      "composed_unit": true,
+      "dimensionless": null,
+      "facets_uniform": true,
+      "ordinal": false,
+      "periods": {
+        "complete_through": null,
+        "count": 30,
+        "first": "1990",
+        "last": "2019"
+      },
+      "roles": [],
+      "rows": 30,
+      "stat_vars": 1,
+      "sum_all": "composed_unit_sum_unsupported",
+      "summed_read": null,
+      "units": 1,
+      "version": 2
+    },
     "parameters": {
       "denominator_by": {},
       "denominator_entity": {},
@@ -4622,16 +4821,43 @@
     "verb": "quotient_of"
   },
   "rank": {
-    "content_version": "ocv_05e2ddf4f7e5546bb58924082d5956dc",
+    "content_version": "ocv_a4d3120b82eba8cc9e14cbce895de77e",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
     "frame_content_version": "cv_e1748a97e4277824cbb50a82e34a7b10",
+    "move_facts": {
+      "additive_across_entities": null,
+      "calls": [],
+      "composed_unit": false,
+      "dimensionless": null,
+      "facets_uniform": true,
+      "ordinal": false,
+      "periods": {
+        "complete_through": null,
+        "count": 1,
+        "first": "2021",
+        "last": "2021"
+      },
+      "roles": [
+        {
+          "column": "reporter",
+          "count": 30,
+          "sum_over": null
+        }
+      ],
+      "rows": 30,
+      "stat_vars": 1,
+      "sum_all": null,
+      "summed_read": null,
+      "units": 1,
+      "version": 2
+    },
     "parameters": {
       "aggregation": null,
       "ascending": false,
@@ -5100,7 +5326,7 @@
     "verb": "rank"
   },
   "rank_limit": {
-    "content_version": "ocv_3e7b75bc0c8184182c071ebeb1c40bb0",
+    "content_version": "ocv_47713a59c12d9c8dabcc83e96df56d45",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [
@@ -5123,11 +5349,38 @@
       }
     ],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
     "frame_content_version": "cv_3576db4911cd9eb242ef368dce2fa14b",
+    "move_facts": {
+      "additive_across_entities": null,
+      "calls": [],
+      "composed_unit": false,
+      "dimensionless": null,
+      "facets_uniform": true,
+      "ordinal": false,
+      "periods": {
+        "complete_through": null,
+        "count": 1,
+        "first": "2020/2021",
+        "last": "2020/2021"
+      },
+      "roles": [
+        {
+          "column": "reporter",
+          "count": 25,
+          "sum_over": null
+        }
+      ],
+      "rows": 25,
+      "stat_vars": 1,
+      "sum_all": null,
+      "summed_read": null,
+      "units": 1,
+      "version": 2
+    },
     "parameters": {
       "aggregation": "sum",
       "ascending": false,
@@ -5650,7 +5903,7 @@
     "verb": "rank"
   },
   "rank_partitioned_deep": {
-    "content_version": "ocv_acba76dea91bff7539f774855aec35b3",
+    "content_version": "ocv_d8275043872c8386d7b39f102d7ac53b",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [
@@ -5669,11 +5922,43 @@
       }
     ],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
     "frame_content_version": "cv_5b49f935f0b542b9731f5a398f17c606",
+    "move_facts": {
+      "additive_across_entities": null,
+      "calls": [],
+      "composed_unit": false,
+      "dimensionless": null,
+      "facets_uniform": true,
+      "ordinal": false,
+      "periods": {
+        "complete_through": null,
+        "count": 1,
+        "first": "2021",
+        "last": "2021"
+      },
+      "roles": [
+        {
+          "column": "destination",
+          "count": 3,
+          "sum_over": null
+        },
+        {
+          "column": "reporter",
+          "count": 24,
+          "sum_over": null
+        }
+      ],
+      "rows": 68,
+      "stat_vars": 1,
+      "sum_all": null,
+      "summed_read": null,
+      "units": 1,
+      "version": 2
+    },
     "parameters": {
       "aggregation": null,
       "ascending": false,
@@ -7038,16 +7323,48 @@
     "verb": "rank"
   },
   "rank_partitioned_many": {
-    "content_version": "ocv_c92b6a10b2e4913021d142cef8f89e92",
+    "content_version": "ocv_c1efa3847dc41f2537476085cf2cf90f",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
     "frame_content_version": "cv_02ba69dd8a44139455413622d34df973",
+    "move_facts": {
+      "additive_across_entities": null,
+      "calls": [],
+      "composed_unit": false,
+      "dimensionless": null,
+      "facets_uniform": true,
+      "ordinal": false,
+      "periods": {
+        "complete_through": null,
+        "count": 1,
+        "first": "2021",
+        "last": "2021"
+      },
+      "roles": [
+        {
+          "column": "destination",
+          "count": 46,
+          "sum_over": null
+        },
+        {
+          "column": "reporter",
+          "count": 3,
+          "sum_over": null
+        }
+      ],
+      "rows": 138,
+      "stat_vars": 1,
+      "sum_all": null,
+      "summed_read": null,
+      "units": 1,
+      "version": 2
+    },
     "parameters": {
       "aggregation": null,
       "ascending": false,
@@ -9584,18 +9901,50 @@
     "verb": "rank"
   },
   "rank_partitioned_per_period": {
-    "content_version": "ocv_260423c74e1bc4a00b62835d1b479b54",
+    "content_version": "ocv_3193a8bfbbaf98c922ed2bb99d20ddc3",
     "derived": {
       "ordinal": true
     },
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
     "frame_content_version": "cv_6fc52a82a8342b6e5a18f8ff6a9724ea",
+    "move_facts": {
+      "additive_across_entities": false,
+      "calls": [],
+      "composed_unit": false,
+      "dimensionless": null,
+      "facets_uniform": true,
+      "ordinal": true,
+      "periods": {
+        "complete_through": null,
+        "count": 2,
+        "first": "2020",
+        "last": "2021"
+      },
+      "roles": [
+        {
+          "column": "destination",
+          "count": 24,
+          "sum_over": null
+        },
+        {
+          "column": "reporter",
+          "count": 2,
+          "sum_over": null
+        }
+      ],
+      "rows": 96,
+      "stat_vars": 1,
+      "sum_all": null,
+      "summed_read": null,
+      "units": 0,
+      "version": 2
+    },
     "parameters": {
       "aggregation": null,
       "ascending": false,
@@ -11377,18 +11726,45 @@
     "verb": "rank"
   },
   "rank_per_period": {
-    "content_version": "ocv_5d9451df3ce94f8a5c21c7e4c94a5128",
+    "content_version": "ocv_24c5ba0e58f2da50950eff7047f30871",
     "derived": {
       "ordinal": true
     },
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
     "frame_content_version": "cv_31d50802c62686a1047186112c58ab7b",
+    "move_facts": {
+      "additive_across_entities": false,
+      "calls": [],
+      "composed_unit": false,
+      "dimensionless": null,
+      "facets_uniform": true,
+      "ordinal": true,
+      "periods": {
+        "complete_through": null,
+        "count": 3,
+        "first": "2019",
+        "last": "2021"
+      },
+      "roles": [
+        {
+          "column": "reporter",
+          "count": 26,
+          "sum_over": null
+        }
+      ],
+      "rows": 78,
+      "stat_vars": 1,
+      "sum_all": null,
+      "summed_read": null,
+      "units": 0,
+      "version": 2
+    },
     "parameters": {
       "aggregation": null,
       "ascending": false,
@@ -12531,16 +12907,43 @@
     "verb": "rank"
   },
   "rank_private": {
-    "content_version": "ocv_3ebe6dff10ab68c043447ad2165a9667",
+    "content_version": "ocv_5a3a702dde6fb7811e861f8666f47d2a",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
     "frame_content_version": "cv_919a539eca818c373b4e9ef0689ec6d0",
+    "move_facts": {
+      "additive_across_entities": null,
+      "calls": [],
+      "composed_unit": false,
+      "dimensionless": null,
+      "facets_uniform": true,
+      "ordinal": false,
+      "periods": {
+        "complete_through": null,
+        "count": 1,
+        "first": "2021",
+        "last": "2021"
+      },
+      "roles": [
+        {
+          "column": "financingProvider",
+          "count": 33,
+          "sum_over": null
+        }
+      ],
+      "rows": 33,
+      "stat_vars": 1,
+      "sum_all": null,
+      "summed_read": null,
+      "units": 1,
+      "version": 2
+    },
     "parameters": {
       "aggregation": "sum",
       "ascending": false,
@@ -13099,16 +13502,48 @@
     "verb": "rank"
   },
   "rank_private_partitioned": {
-    "content_version": "ocv_c2b04fc7f0d3f6fed36b4d688aecdd7b",
+    "content_version": "ocv_8cd053de1dd5cd90cc9450e4b779d3a3",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
     "frame_content_version": "cv_c82d80a78ace2032ebb5c296d73737bc",
+    "move_facts": {
+      "additive_across_entities": null,
+      "calls": [],
+      "composed_unit": false,
+      "dimensionless": null,
+      "facets_uniform": true,
+      "ordinal": false,
+      "periods": {
+        "complete_through": null,
+        "count": 1,
+        "first": "2021",
+        "last": "2021"
+      },
+      "roles": [
+        {
+          "column": "destination",
+          "count": 2,
+          "sum_over": null
+        },
+        {
+          "column": "financingProvider",
+          "count": 46,
+          "sum_over": null
+        }
+      ],
+      "rows": 92,
+      "stat_vars": 1,
+      "sum_all": null,
+      "summed_read": null,
+      "units": 1,
+      "version": 2
+    },
     "parameters": {
       "aggregation": "sum",
       "ascending": false,
@@ -14885,10 +15320,10 @@
     "verb": "rank"
   },
   "recorded_with": {
-    "dfo_apis": "858ca691efa647285c3df4fbf62bc24c4ca885a6"
+    "dfo_apis": "eafbd42ae34623a2b0327230e81f323886a396d9"
   },
   "share_of_keyed": {
-    "content_version": "ocv_e69e76a00c0ad05c54f4f5c7fce9ef84",
+    "content_version": "ocv_b8a42146d84f0f21d2ca08ba389a34b4",
     "derived": {
       "dimensionless": true
     },
@@ -14967,11 +15402,38 @@
       }
     ],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
     "frame_content_version": "cv_69c39691ff60486d6053751b33f56982",
+    "move_facts": {
+      "additive_across_entities": false,
+      "calls": [],
+      "composed_unit": false,
+      "dimensionless": true,
+      "facets_uniform": true,
+      "ordinal": false,
+      "periods": {
+        "complete_through": null,
+        "count": 3,
+        "first": "2018",
+        "last": "2020"
+      },
+      "roles": [
+        {
+          "column": "reporter",
+          "count": 22,
+          "sum_over": null
+        }
+      ],
+      "rows": 66,
+      "stat_vars": 1,
+      "sum_all": null,
+      "summed_read": null,
+      "units": 1,
+      "version": 2
+    },
     "parameters": {
       "denominator_by": {
         "reporter": "reporter"
@@ -16208,18 +16670,39 @@
     "verb": "share_of"
   },
   "share_of_unkeyed": {
-    "content_version": "ocv_84e3d42c888c5ffb91aeac6682b3a23d",
+    "content_version": "ocv_8671078d6efea4b8a3f6bf61498b57ed",
     "derived": {
       "dimensionless": true
     },
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
     "frame_content_version": "cv_be5a65e58b216efc2e02d971107e3557",
+    "move_facts": {
+      "additive_across_entities": false,
+      "calls": [],
+      "composed_unit": false,
+      "dimensionless": true,
+      "facets_uniform": true,
+      "ordinal": false,
+      "periods": {
+        "complete_through": null,
+        "count": 40,
+        "first": "1990",
+        "last": "2029"
+      },
+      "roles": [],
+      "rows": 40,
+      "stat_vars": 1,
+      "sum_all": null,
+      "summed_read": null,
+      "units": 1,
+      "version": 2
+    },
     "parameters": {
       "denominator_by": {},
       "denominator_entity": {},
@@ -16840,7 +17323,7 @@
     "verb": "share_of"
   },
   "sum_of": {
-    "content_version": "ocv_1db654f939630906a323ce048ac47eba",
+    "content_version": "ocv_e1b5159126292ef7f86018f3da87fa7f",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [
@@ -16857,11 +17340,32 @@
       }
     ],
     "execution_identity": {
-      "engine_version": "0.9.1",
-      "frame_grammar_version": "1.2.0",
-      "reduction_policy_version": "0.2.0"
+      "engine_version": "0.9.2",
+      "frame_grammar_version": "1.3.0",
+      "reduction_policy_version": "0.3.0"
     },
     "frame_content_version": "cv_3b77274e54db5deb82f30e2b2c3f27fa",
+    "move_facts": {
+      "additive_across_entities": null,
+      "calls": [],
+      "composed_unit": false,
+      "dimensionless": null,
+      "facets_uniform": true,
+      "ordinal": false,
+      "periods": {
+        "complete_through": null,
+        "count": 30,
+        "first": "1986",
+        "last": "2015"
+      },
+      "roles": [],
+      "rows": 30,
+      "stat_vars": 1,
+      "sum_all": null,
+      "summed_read": null,
+      "units": 1,
+      "version": 2
+    },
     "parameters": {
       "left_entity": {},
       "left_unit": null,
@@ -16924,6 +17428,9 @@
         "2015"
       ],
       "left_coverage_fraction": 0.5357142857142857,
+      "left_entities": {
+        "reporter": "dcid:R00"
+      },
       "left_facet_selections": [],
       "left_out": [
         {
@@ -17301,6 +17808,9 @@
         }
       ],
       "right_coverage_fraction": 1.0,
+      "right_entities": {
+        "reporter": "dcid:R00"
+      },
       "right_facet_selections": [],
       "right_periods": [
         "1986",
@@ -17337,6 +17847,7 @@
       "right_stat_vars": [
         "dcid:Amount_EconomicActivity_GrossNationalIncome"
       ],
+      "same_stat_var_cell_count": 0,
       "stat_var": "dcid:ops_60b6f5c816ef50cb832c716057dba848",
       "unit": "USD",
       "warnings": []

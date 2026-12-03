@@ -19,6 +19,7 @@ from analysis_mcp.digest import (
     render_filter_digest,
     render_growth_digest,
     render_join_digest,
+    render_paired_digest,
     render_quotient_of_digest,
     render_rank_digest,
     render_share_of_digest,
@@ -37,6 +38,8 @@ from analysis_mcp.summary import (
     JoinFacts,
     KeyPairs,
     MatchedKey,
+    PairedCell,
+    PairedFacts,
     PeriodComparison,
     PeriodQuotient,
     PeriodShare,
@@ -422,7 +425,7 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
 
 
 @pytest.mark.parametrize(
-    ("change", "resolved_unit", "derived", "value_end", "entity_line", "unit_line"),
+    ("change", "resolved_unit", "derived", "value_end", "entity_line", "unit_line", "growth_rate"),
     [
         # Two years of a share_of result.
         pytest.param(
@@ -430,8 +433,9 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
             "Percent",
             {"dimensionless": True},
             105.0,
-            "  reporter=dcid:USA: +5 (100 -> 105)",
+            "  reporter=dcid:USA: +5 percentage points (100 -> 105)",
             "unit: absolute change (percentage points)",
+            5.0,
             id="share",
         ),
         # A published "% of GDP" series.
@@ -440,30 +444,140 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
             "Percent",
             None,
             105.0,
-            "  reporter=dcid:USA: +5 (100 -> 105)",
+            "  reporter=dcid:USA: +5 percentage points (100 -> 105)",
             "unit: absolute change (percentage points)",
+            5.0,
             id="published",
         ),
-        # Two relative growth rates, each a unit-less fraction.
+        pytest.param(
+            "absolute",
+            "Percent",
+            None,
+            100.35,
+            "  reporter=dcid:USA: +0.4 percentage points (value 0.35) (100 -> 100.35)",
+            "unit: absolute change (percentage points)",
+            0.35,
+            id="share-small-rise",
+        ),
+        pytest.param(
+            "absolute",
+            "Percent",
+            None,
+            99.65,
+            "  reporter=dcid:USA: -0.4 percentage points (value -0.35) (100 -> 99.65)",
+            "unit: absolute change (percentage points)",
+            -0.35,
+            id="share-small-drop",
+        ),
+        # A change that rounds to zero reads 0, unsigned, beside the stored number.
+        pytest.param(
+            "absolute",
+            "Percent",
+            None,
+            100.0,
+            "  reporter=dcid:USA: 0 percentage points (value -7e-15) (100 -> 100)",
+            "unit: absolute change (percentage points)",
+            -7e-15,
+            id="share-float-noise",
+        ),
+        # Two relative growth rates, each a fraction in RelativeChange.
+        pytest.param(
+            "absolute",
+            "RelativeChange",
+            {"dimensionless": True},
+            105.0,
+            "  reporter=dcid:USA: +500 percentage points (value 5) (100 -> 105)",
+            "unit: absolute change (a difference of rates stated as fractions: "
+            "0.02 is 2 percentage points)",
+            5.0,
+            id="relative-growth",
+        ),
+        # The same, as a runner that wrote no unit on a relative growth stated them.
         pytest.param(
             "absolute",
             None,
             {"dimensionless": True},
             105.0,
-            "  reporter=dcid:USA: +5 (100 -> 105)",
+            "  reporter=dcid:USA: +500 percentage points (value 5) (100 -> 105)",
             "unit: absolute change (a difference of rates stated as fractions: "
             "0.02 is 2 percentage points)",
-            id="relative-growth",
+            5.0,
+            id="relative-growth-with-no-unit",
         ),
-        # USD 100 -> 110 is a rate of +10 per cent, which carries no unit.
+        # USD 100 -> 131.58 is a rate of +31.58 per cent, stored as the fraction 0.3158.
         pytest.param(
             "relative",
             "CurrencyUSD",
             None,
-            110.0,
-            "  reporter=dcid:USA: +10.0% (100 -> 110)",
-            "unit: none (a relative change; input in CurrencyUSD)",
+            131.58,
+            "  reporter=dcid:USA: +31.6% (value 0.3158) (100 -> 131.58)",
+            "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
+            0.3158,
             id="relative-growth-of-dollars",
+        ),
+        # A stored fraction of more than four significant digits prints whole.
+        pytest.param(
+            "relative",
+            "CurrencyUSD",
+            None,
+            131.5794,
+            "  reporter=dcid:USA: +31.6% (value 0.315794) (100 -> 131.5794)",
+            "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
+            0.315794,
+            id="relative-growth-stored-past-four-digits",
+        ),
+        # A small growth reads to one decimal, its sign from the rounded figure.
+        pytest.param(
+            "relative",
+            "CurrencyUSD",
+            None,
+            100.35,
+            "  reporter=dcid:USA: +0.4% (value 0.0035) (100 -> 100.35)",
+            "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
+            0.0035,
+            id="relative-growth-small-rise",
+        ),
+        pytest.param(
+            "relative",
+            "CurrencyUSD",
+            None,
+            99.65,
+            "  reporter=dcid:USA: -0.4% (value -0.0035) (100 -> 99.65)",
+            "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
+            -0.0035,
+            id="relative-growth-small-drop",
+        ),
+        # A growth that rounds to zero reads 0%, unsigned, beside the stored fraction.
+        pytest.param(
+            "relative",
+            "CurrencyUSD",
+            None,
+            100.003,
+            "  reporter=dcid:USA: 0% (value 3e-05) (100 -> 100.003)",
+            "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
+            3e-05,
+            id="relative-growth-below-one-decimal",
+        ),
+        pytest.param(
+            "relative",
+            "CurrencyUSD",
+            None,
+            100.0,
+            "  reporter=dcid:USA: 0% (value -7e-15) (100 -> 100)",
+            "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
+            -7e-15,
+            id="relative-growth-float-noise",
+        ),
+        # Arithmetic noise in the stored fraction prints as stored: it is what a filter compares.
+        pytest.param(
+            "relative",
+            "CurrencyUSD",
+            None,
+            131.58,
+            "  reporter=dcid:USA: +31.6% (value 0.31580000000000014) (100 -> 131.58)",
+            "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
+            (131.58 - 100.0) / 100.0,
+            id="relative-growth-with-arithmetic-noise",
         ),
     ],
 )
@@ -474,6 +588,7 @@ def test_growth_digest_over_a_ratio_or_rate_states_how_the_change_reads(
     value_end: float,
     entity_line: str,
     unit_line: str,
+    growth_rate: float,
 ) -> None:
     digest = render_growth_digest(
         window_start="2020",
@@ -482,7 +597,7 @@ def test_growth_digest_over_a_ratio_or_rate_states_how_the_change_reads(
         result=_growth_result(
             change=change,
             resolved_unit=resolved_unit,
-            growth_rate=(value_end - 100.0) / 100.0 if change == "relative" else value_end - 100.0,
+            growth_rate=growth_rate,
             value_end=value_end,
         ),
         op_spec_hash="ops_" + "a" * 32,
@@ -689,6 +804,227 @@ def test_compare_digest_names_its_difference_and_carries_the_identity_block(
     assert "frame reference: spec_id=ops_" + "a" * 32 in digest
     assert "content_version=ocv_" + "b" * 32 in digest
     assert "execution_identity: 0.1.0|1.0.0|0.1.0" in digest
+
+
+def _per_cent_compare(unit: str, left: float, right: float) -> CompareFacts:
+    return facts(
+        CompareFacts,
+        frame=None,
+        stat_var="dcid:ops_" + "a" * 32,
+        left_stat_vars=("dcid:A",),
+        right_stat_vars=("dcid:A",),
+        left_entities={"reporter": "dcid:USA"},
+        right_entities={"reporter": "dcid:FRA"},
+        same_stat_var_cell_count=1,
+        left_resolved_unit=unit,
+        right_resolved_unit=unit,
+        left_facet_selections=(),
+        right_facet_selections=(),
+        warnings=(),
+        left_periods=("2021",),
+        right_periods=("2021",),
+        intersected_periods=("2021",),
+        left_coverage_fraction=1.0,
+        right_coverage_fraction=1.0,
+        period_comparisons=(
+            PeriodComparison(
+                time_period="2021", left_value=left, right_value=right, delta=right - left
+            ),
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("unit", "left", "right", "line"),
+    [
+        pytest.param(
+            "RelativeChange",
+            0.3,
+            0.7,
+            "  2021: 0.3 -> 0.7 (delta 40 percentage points (value 0.39999999999999997))",
+            id="two-growth-rates",
+        ),
+        pytest.param(
+            "Percent", 10.0, 15.0, "  2021: 10 -> 15 (delta 5 percentage points)", id="two-shares"
+        ),
+        pytest.param(
+            "Percent",
+            0.0,
+            12.3456,
+            "  2021: 0 -> 12.3456 (delta 12.3 percentage points (value 12.3456))",
+            id="two-shares-past-one-decimal",
+        ),
+        pytest.param(
+            "Percent",
+            0.0,
+            0.35,
+            "  2021: 0 -> 0.35 (delta 0.4 percentage points (value 0.35))",
+            id="two-shares-small-rise",
+        ),
+        pytest.param(
+            "Percent",
+            10.0,
+            10.004,
+            "  2021: 10 -> 10.004 (delta 0 percentage points (value 0.0039999999999995595))",
+            id="two-shares-float-noise",
+        ),
+        # A difference of pure float noise reads 0, with the stored number beside it.
+        pytest.param(
+            "Percent",
+            0.3,
+            0.1 + 0.2,
+            "  2021: 0.3 -> 0.30000000000000004 (delta 0 percentage points (value 5.551115123125783e-17))",
+            id="two-shares-equal-but-for-float-noise",
+        ),
+        pytest.param(
+            "Percent",
+            0.35,
+            0.0,
+            "  2021: 0.35 -> 0 (delta -0.4 percentage points (value -0.35))",
+            id="two-shares-small-drop",
+        ),
+        pytest.param(
+            "Percent",
+            0.004,
+            0.0,
+            "  2021: 0.004 -> 0 (delta 0 percentage points (value -0.004))",
+            id="two-shares-drop-rounding-to-zero",
+        ),
+        pytest.param("dcid:USDollar", 10.0, 15.0, "  2021: 10 -> 15 (delta 5)", id="two-amounts"),
+    ],
+)
+def test_a_compare_of_per_cent_kind_values_reads_its_delta_in_percentage_points(
+    unit: str, left: float, right: float, line: str
+) -> None:
+    """A gap between two growth rates, fractions in RelativeChange, or two shares in
+    Percent is a difference of per cents: it reads in percentage points, beside the
+    stored fraction a filter compares against. A gap in any other unit reads as is."""
+    digest = render_compare_digest(
+        result=_per_cent_compare(unit, left, right),
+        op_spec_hash="ops_" + "a" * 32,
+        content_version="ocv_" + "b" * 32,
+        execution_identity=_EI,
+    )
+
+    assert line in digest.splitlines()
+
+
+def _per_cent_paired(unit: str, left: float, right: float) -> PairedFacts:
+    def shown[T](*entries: T) -> Bounded[T]:
+        return Bounded(shown=entries, count=len(entries), cap=LIST_CAP)
+
+    return PairedFacts.model_construct(
+        stat_var="dcid:ops_" + "a" * 32,
+        data_side="right",
+        left_stat_vars=shown("dcid:A"),
+        right_stat_vars=shown("dcid:B"),
+        left_entities={},
+        right_entities={},
+        left_resolved_unit=unit,
+        right_resolved_unit=unit,
+        warnings=(),
+        left_periods=shown("2021"),
+        right_periods=shown("2021"),
+        intersected_periods=shown("2021"),
+        left_coverage_fraction=1.0,
+        right_coverage_fraction=1.0,
+        cells=shown(
+            PairedCell(
+                key=(("reporter", "dcid:USA"),),
+                time_period="2021",
+                left_value=left,
+                right_value=right,
+                value=right - left,
+            )
+        ),
+        member_count=1,
+        left_unmatched_keys=shown(),
+        right_unmatched_keys=shown(),
+        keys_without_shared_period=shown(),
+        left_only_periods=shown(),
+        right_only_periods=shown(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("unit", "left", "right", "line"),
+    [
+        pytest.param(
+            "RelativeChange",
+            0.3,
+            0.7,
+            "  2021: 0.3 -> 0.7 (delta 40 percentage points (value 0.39999999999999997))",
+            id="two-growth-rates",
+        ),
+        pytest.param(
+            "Percent", 10.0, 15.0, "  2021: 10 -> 15 (delta 5 percentage points)", id="two-shares"
+        ),
+        pytest.param(
+            "Percent",
+            0.0,
+            0.35,
+            "  2021: 0 -> 0.35 (delta 0.4 percentage points (value 0.35))",
+            id="two-shares-small-rise",
+        ),
+        pytest.param(
+            "Percent",
+            0.004,
+            0.0,
+            "  2021: 0.004 -> 0 (delta 0 percentage points (value -0.004))",
+            id="two-shares-drop-rounding-to-zero",
+        ),
+    ],
+)
+def test_a_paired_compare_of_per_cent_kind_values_reads_its_delta_in_percentage_points(
+    unit: str, left: float, right: float, line: str
+) -> None:
+    digest = render_paired_digest(
+        result=_per_cent_paired(unit, left, right),
+        verb="compare",
+        on={"reporter": "reporter"},
+        op_spec_hash="ops_" + "a" * 32,
+        content_version="ocv_" + "b" * 32,
+        execution_identity=_EI,
+    )
+
+    assert any(row.endswith(line.strip()) for row in digest.splitlines())
+
+
+def test_an_absolute_growth_of_a_growth_rate_reads_in_percentage_points() -> None:
+    """A growth rate moving from 0.3 to 0.7 is a change of 40 percentage points; the
+    stored 0.4 stands beside it."""
+    digest = render_growth_digest(
+        window_start="2020",
+        window_end="2023",
+        entity_by=("reporter",),
+        result=facts(
+            GrowthFacts,
+            frame=None,
+            resolved_unit="RelativeChange",
+            facet_selections=(),
+            warnings=(),
+            window_start="2020",
+            window_end="2023",
+            change="absolute",
+            entity_growths=(
+                EntityGrowth(
+                    entity_key=(("reporter", "dcid:USA"),),
+                    value_start=0.3,
+                    value_end=0.7,
+                    growth_rate=0.4,
+                    realised_coverage_fraction=1.0,
+                ),
+            ),
+        ),
+        op_spec_hash="ops_" + "a" * 32,
+        content_version="ocv_" + "b" * 32,
+        execution_identity=_EI,
+        derived={"dimensionless": True},
+    )
+
+    assert "  reporter=dcid:USA: +40 percentage points (value 0.4) (0.3 -> 0.7)" in (
+        digest.splitlines()
+    )
 
 
 def test_rank_digest_carries_the_identity_block() -> None:

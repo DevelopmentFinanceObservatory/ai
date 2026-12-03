@@ -288,3 +288,25 @@ def test_a_digest_that_fits_unlabelled_but_not_labelled_renders_its_header_once(
     assert text == render_header_digest(summary)
     assert all(value in text for _, value in cells)
     assert [record.levelno for record in caplog.records] == [logging.ERROR]
+
+
+def test_a_rank_digest_header_states_the_pooled_parties_as_a_maximum() -> None:
+    vector = _BY_NAME["rank-pooled-recipients"]
+    summary = VerbSummary.parse(vector["bounded"])
+
+    text = render_summary_digest(summary)
+    header = text.split("\n", 1)[0]
+
+    assert "up to 3 recipients" in header
+    assert len(header) <= 200  # the harness's step lead keeps the first 200 characters
+    assert summary.result is not None
+    pooled = summary.result.pooled_parties.shown[0]
+    assert (pooled.role, pooled.count) == ("financingRecipient", 3)
+
+
+def test_a_rank_without_pooled_parties_renders_no_pooling_clause() -> None:
+    raw = dict(_BY_NAME["rank-pooled-recipients"]["bounded"])
+    result = {k: v for k, v in raw["bounded"].items() if not k.startswith("pooled_parties")}
+    summary = VerbSummary.parse({**raw, "bounded": result})
+
+    assert "pooling" not in render_summary_digest(summary)
