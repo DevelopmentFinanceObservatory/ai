@@ -24,7 +24,7 @@ from presentation_mcp.app_view import (
     plots_as_chart,
     view_state,
 )
-from presentation_mcp.projection import describe, number_text, signed_text
+from presentation_mcp.projection import RELATIVE_CHANGE_UNIT, describe, number_text, signed_text
 from presentation_mcp.theme import FONTS_URL, theme_url
 
 from .stub_assembler import resolved_revision
@@ -336,12 +336,70 @@ def test_a_period_chart_draws_the_websites_legend_above_the_plot_even_for_one_se
     assert _only(view, kind)["showLegend"] is False
 
 
-def test_line_chart_draws_website_lines_with_compact_ticks() -> None:
-    chart = _only(_shell(resolved_revision("line_chart")), "LineChart")
+@pytest.mark.parametrize(
+    ("unit", "value_format"),
+    [(None, "compact"), (RELATIVE_CHANGE_UNIT, "percent:1")],
+    ids=["shipped unit", "relative change"],
+)
+def test_line_chart_draws_website_lines_with_compact_ticks(
+    unit: str | None, value_format: str
+) -> None:
+    envelope = resolved_revision("line_chart")
+    if unit is not None:
+        for one in envelope["component"]["series"]:
+            one["unit"] = unit
+
+    chart = _only(_shell(envelope), "LineChart")
 
     assert chart["showDots"] is False
-    assert chart["valueFormat"] == "compact"
+    assert chart["valueFormat"] == value_format
     assert chart["showLegend"] is False
+
+
+def test_a_chart_mixing_relative_change_with_another_unit_keeps_compact_ticks() -> None:
+    envelope = resolved_revision("line_chart")
+    (one,) = envelope["component"]["series"]
+    envelope["component"]["series"] = [
+        {**one, "unit": RELATIVE_CHANGE_UNIT},
+        {**one, "id": "other", "label": "Other"},
+    ]
+
+    assert _only(_shell(envelope), "LineChart")["valueFormat"] == "compact"
+    assert chart_model(envelope).percent is False  # ty: ignore[unresolved-attribute]
+
+
+@pytest.mark.parametrize(
+    ("units", "value_format"),
+    [
+        ([RELATIVE_CHANGE_UNIT] * 3, "percent:1"),
+        ([RELATIVE_CHANGE_UNIT, RELATIVE_CHANGE_UNIT, None], "number"),
+    ],
+    ids=["all relative change", "mixed units"],
+)
+def test_table_formats_its_value_column_as_per_cent_only_where_every_row_is_relative_change(
+    units: list[str | None], value_format: str
+) -> None:
+    envelope = resolved_revision("table")
+    rows = envelope["component"]["rows"]
+    envelope["component"]["rows"] = [
+        {**rows[0], "unit": unit} if unit is not None else rows[0] for unit in units
+    ]
+
+    table = _only(_shell(envelope), "DataTable")
+
+    # Mixed units add a trailing Unit column.
+    assert [column.get("format") for column in table["columns"]][:3] == [None, None, value_format]
+
+
+def test_a_log_scale_relative_change_chart_table_formats_its_values_as_per_cents() -> None:
+    envelope = resolved_revision("line_chart")
+    envelope["component"]["y_axis"]["scale"] = "log"
+    for one in envelope["component"]["series"]:
+        one["unit"] = RELATIVE_CHANGE_UNIT
+
+    table = _only(_shell(envelope), "DataTable")
+
+    assert [column.get("format") for column in table["columns"]] == [None, "percent:1"]
 
 
 @pytest.mark.parametrize("member", ["line_chart", "bar_chart"])

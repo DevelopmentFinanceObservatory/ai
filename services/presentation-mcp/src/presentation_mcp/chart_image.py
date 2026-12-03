@@ -8,8 +8,10 @@ checkered swatches, the plot, and the footer's source line beside the
 `theme.SERIES_COLOURS` in order, lines are 2 px wide, bars have
 4 px corners, horizontal grid lines sit at each value tick, and there are no
 axis lines. Value ticks read in `Intl.NumberFormat`'s en-US compact form
-("150", "1.5K"). Where the component authors no bound on its value axis they
-follow Recharts' tick rule, from zero to a rounded step past the largest
+("150", "1.5K"), or as per cents to one decimal ("10%", "1.5%") where every
+series is a relative change (`ChartModel.percent`). Where the component
+authors no bound on its value axis they follow Recharts' tick rule, from
+zero to a rounded step past the largest
 value. An authored bound (`ChartModel.axis_min`, `axis_max`) is the axis's end
 and a tick. An open side keeps zero or the data. The ticks between sit at
 multiples of a round step, coarse enough that no two tick labels read the
@@ -261,10 +263,12 @@ def _vertical_chart(parts: list[str], chart: ChartModel, top: float, inner: floa
     None where the ticks leave the float range or span nothing, two of
     their labels read the same, or the labels are wider than `_MAX_GUTTER`
     of `inner`."""
-    ticks = _value_ticks(_values(chart), lower=chart.axis_min, upper=chart.axis_max)
+    ticks = _value_ticks(
+        _values(chart), lower=chart.axis_min, upper=chart.axis_max, percent=chart.percent
+    )
     if not _drawable(ticks):
         return None
-    labels = [_tick_text(tick) for tick in ticks]
+    labels = [_tick_text(tick, percent=chart.percent) for tick in ticks]
     if len(set(labels)) < len(labels):
         return None
     gutter = max(_width(label, _TICK) for label in labels)
@@ -371,7 +375,9 @@ def _horizontal_bars(parts: list[str], chart: ChartModel, top: float, inner: flo
     left, truncated to fit, bars from the baseline, and no value ticks,
     since the view's horizontal chart hides its value axis. Returns its
     bottom, or None where the value span leaves the float range or is empty."""
-    ticks = _value_ticks(_values(chart), lower=chart.axis_min, upper=chart.axis_max)
+    ticks = _value_ticks(
+        _values(chart), lower=chart.axis_min, upper=chart.axis_max, percent=chart.percent
+    )
     if not _drawable(ticks):
         return None
     names = [str(row[chart.x_key]) for row in chart.rows]
@@ -476,18 +482,23 @@ def _baseline(ticks: Sequence[float], scale: _Scale) -> float:
 
 
 def _value_ticks(
-    values: Sequence[float], *, lower: float | None = None, upper: float | None = None
+    values: Sequence[float],
+    *,
+    lower: float | None = None,
+    upper: float | None = None,
+    percent: bool = False,
 ) -> list[float]:
     """The value axis's ticks, in order, for a vertical or a horizontal
     chart. `lower` and `upper` are the authored bounds, None for a side left
-    to the renderer. The axis spans the first tick to the last."""
+    to the renderer. The axis spans the first tick to the last. `percent` says
+    the labels read as per cents, which `_authored_ticks` keeps distinct."""
     if lower is None and upper is None:
         return _recharts_ticks(values)
-    return _authored_ticks(values, lower, upper)
+    return _authored_ticks(values, lower, upper, percent=percent)
 
 
 def _authored_ticks(
-    values: Sequence[float], lower: float | None, upper: float | None
+    values: Sequence[float], lower: float | None, upper: float | None, *, percent: bool = False
 ) -> list[float]:
     """The ticks of an axis with an authored bound. An authored bound is the
     axis's end exactly. An open side is zero or the furthest value past it,
@@ -532,7 +543,7 @@ def _authored_ticks(
             ticks = [float(at) for at in (first, *between, last)]
             if not _drawable(ticks) or (authored and not between):
                 return ticks
-            if len({_tick_text(tick) for tick in ticks}) == len(ticks):
+            if len({_tick_text(tick, percent=percent) for tick in ticks}) == len(ticks):
                 return ticks
             step = _coarser(step)
 
@@ -587,12 +598,19 @@ def _format_step(rough: Decimal, correction: int) -> Decimal:
     return (multiple + correction) * ratio_step * power
 
 
-def _tick_text(value: float) -> str:
+def _tick_text(value: float, *, percent: bool = False) -> str:
     """`value` as `toLocaleString("en-US", {notation: "compact"})` writes it,
     the view's tick format. It scales to K, M, B, or T, then rounds to a whole
-    number from ten up and to two significant digits below."""
+    number from ten up and to two significant digits below. With `percent` it
+    is the value times 100 to one decimal, a trailing zero dropped, then "%"."""
     if value == 0:
-        return "0"
+        return "0%" if percent else "0"
+    if percent:
+        with localcontext(prec=_PRECISION):
+            rounded = (Decimal(repr(value)) * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+        if rounded == 0:
+            return "0%"
+        return f"{rounded:f}".rstrip("0").rstrip(".") + "%"
     with localcontext(prec=_PRECISION):
         number = Decimal(repr(value))
         suffix = ""

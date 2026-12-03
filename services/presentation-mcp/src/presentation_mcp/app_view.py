@@ -97,6 +97,7 @@ from prefab_ui.components.control_flow import If
 
 from presentation_mcp.projection import (
     MAX_SOURCES,
+    RELATIVE_CHANGE_UNIT,
     CardFacts,
     Source,
     card_facts,
@@ -172,6 +173,9 @@ class ChartModel:
         legend: Whether the chart draws a legend above the plot. An
             entity-axis bar chart has none.
         horizontal: Whether the bars lay out horizontally.
+        percent: Whether every series' unit is exactly `RELATIVE_CHANGE_UNIT`,
+            a growth held as a fraction. The view and the chart image then
+            write its values and value ticks as per cents.
         log: Whether the value axis is logarithmic. The view then draws a
             table of the rows, and there is no chart image.
         axis_min: The value axis's authored lower bound, or None where the
@@ -190,6 +194,7 @@ class ChartModel:
     series: tuple[PlottedSeries, ...]
     legend: bool
     horizontal: bool
+    percent: bool
     log: bool
     axis_min: float | None
     axis_max: float | None
@@ -231,6 +236,7 @@ def chart_model(envelope: Mapping[str, Any]) -> ChartModel | None:
         legend=not entity,
         horizontal=entity
         and (len(series) > _MANY_BARS or any(len(one["label"]) > _LONG_LABEL for one in series)),
+        percent=all(one["unit"] == RELATIVE_CHANGE_UNIT for one in series),
         log=axis["scale"] == "log",
         axis_min=bounds.get("min"),
         axis_max=bounds.get("max"),
@@ -328,7 +334,8 @@ def _chart_body(chart: ChartModel) -> _Body:
     if chart.log:
         headers = {chart.x_key: chart.x_label, **{one.key: one.label for one in chart.series}}
         numeric = {one.key for one in chart.series}
-        return [Small(_LOG_AXIS_NOTE), _data_table(headers, len(chart.rows), numeric=numeric)]
+        table = _data_table(headers, len(chart.rows), numeric=numeric, percent=chart.percent)
+        return [Small(_LOG_AXIS_NOTE), table]
     series = [
         ChartSeries(dataKey=one.key, label=one.label, color=one.colour) for one in chart.series
     ]
@@ -337,7 +344,7 @@ def _chart_body(chart: ChartModel) -> _Body:
         "series": series,
         "x_axis": chart.x_key,
         "show_legend": False,
-        "value_format": "compact",
+        "value_format": "percent:1" if chart.percent else "compact",
     }
     plot: Component
     if chart.kind == "line_chart":
@@ -356,7 +363,10 @@ def _table_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
         headers.append("Unit")
     numeric = {f"c{i}" for i, column in enumerate(columns) if column["key"] == "value"}
     table = _data_table(
-        {f"c{i}": header for i, header in enumerate(headers)}, len(rows), numeric=numeric
+        {f"c{i}": header for i, header in enumerate(headers)},
+        len(rows),
+        numeric=numeric,
+        percent=all(row["unit"] == RELATIVE_CHANGE_UNIT for row in rows),
     )
     return [table]
 
@@ -519,14 +529,16 @@ def _series_labels(series: Sequence[Mapping[str, Any]]) -> list[str]:
 
 
 def _data_table(
-    headers: Mapping[str, str], row_count: int, *, numeric: Collection[str]
+    headers: Mapping[str, str], row_count: int, *, numeric: Collection[str], percent: bool
 ) -> DataTable:
     """A sortable table of the bound rows, one column per `headers` key,
-    the `numeric` keys' values grouped as en-US numbers."""
+    the `numeric` keys' values grouped as en-US numbers, or as per cents to
+    one decimal where `percent` says every value is a relative change."""
+    number = "percent:1" if percent else "number"
     return DataTable(
         columns=[
             DataTableColumn(
-                key=key, header=header, sortable=True, format="number" if key in numeric else None
+                key=key, header=header, sortable=True, format=number if key in numeric else None
             )
             for key, header in headers.items()
         ],

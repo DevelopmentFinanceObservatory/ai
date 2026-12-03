@@ -35,6 +35,7 @@ from presentation_mcp.chart_image import (
     chart_png,
     chart_svg,
 )
+from presentation_mcp.projection import RELATIVE_CHANGE_UNIT
 from presentation_mcp.theme import SERIES_COLOURS, SERIES_COLOURS_LIGHT
 
 from .stub_assembler import resolved_revision
@@ -713,6 +714,36 @@ def test_every_vendored_font_sits_beside_its_licence() -> None:
 )
 def test_ticks_read_as_intl_compact_writes_them(value: float, text: str) -> None:
     assert _tick_text(value) == text
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [
+        (0, "0%"),
+        (0.1, "10%"),
+        (0.05, "5%"),
+        (0.015, "1.5%"),
+        (0.3158, "31.6%"),
+        (-0.2, "-20%"),
+        (-0.0004, "0%"),
+    ],
+)
+def test_percent_ticks_read_as_per_cents(value: float, text: str) -> None:
+    assert _tick_text(value, percent=True) == text
+
+
+def test_a_relative_change_chart_draws_per_cent_ticks_at_the_same_positions() -> None:
+    envelope = resolved_revision("line_chart")
+    envelope["component"]["y_axis"]["range"] = {"min": 0, "max": 0.4}
+    (one,) = envelope["component"]["series"]
+    one["points"] = [{"period": "2015", "value": 0.1}, {"period": "2016", "value": 0.3158}]
+    plain = _value_ticks_drawn(_svg(envelope))
+    one["unit"] = RELATIVE_CHANGE_UNIT
+
+    drawn = _value_ticks_drawn(_svg(envelope))
+
+    assert [label for label, _ in drawn] == ["0%", "10%", "20%", "30%", "40%"]
+    assert [at for _, at in drawn] == [at for _, at in plain]
 
 
 @pytest.mark.parametrize(
