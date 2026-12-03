@@ -6,6 +6,7 @@ of one dimension's members that cuts a select over the series cap.
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -16,6 +17,8 @@ from analysis_mcp.coordinates import coordinate_text
 from dfo_analysis_engine.place_type import (
     PARTY_ROLES,
     PLACE_LEVELS,
+    TYPED_ROLES,
+    enrichment_role,
     kind_column,
     levels_of,
     type_column,
@@ -59,6 +62,16 @@ MAX_CHARTS_PER_CALL = 8
 _FACET_DIMENSIONS = frozenset({UNIT_COLUMN, *FACET_IDENTITY_COLUMNS})
 
 
+def dimension_count(dim: Mapping[str, Any]) -> int:
+    """How many members a view's dimension entry counts: its `total_count`, else
+    the values it lists, else 1, so an entry missing both never refuses."""
+    count = dim.get("total_count")
+    if isinstance(count, int):
+        return count
+    values = dim.get("values")
+    return len(values) if isinstance(values, list) and values else 1
+
+
 def _plural_dimension_names(view: dict[str, Any]) -> set[str]:
     """The view's non-facet dimension names marked `plural: true` -- the ones
     a `stat_card` select must pin to a single value or the platform resolves
@@ -67,7 +80,10 @@ def _plural_dimension_names(view: dict[str, Any]) -> set[str]:
     plural `unit` such as `{USDollar, null}` often names one series with a
     unit on some rows. A dimension entry that is not a `{name, plural,
     values}` mapping (older scripted fixtures list bare dimension names)
-    carries no plurality signal, so it is skipped rather than guessed at."""
+    carries no plurality signal, so it is skipped rather than guessed at. An
+    enrichment column (`_party_class`, `_type` and the like) describes a member
+    and splits no series, so it is exempt too, as `frame_rows.drawn_period`
+    reads without it."""
     return {
         str(dim["name"])
         for dim in view.get("dimensions") or []
@@ -75,7 +91,75 @@ def _plural_dimension_names(view: dict[str, Any]) -> set[str]:
         and dim.get("plural")
         and dim.get("name")
         and dim["name"] not in _FACET_DIMENSIONS
+        and enrichment_role(str(dim["name"]), roles=TYPED_ROLES) is None
     }
+
+
+# The first and last period a chart's stated window draws, each a period label
+# (`period_days`), an end it leaves out None.
+type Within = tuple[str | None, str | None]
+
+_YEAR = re.compile(r"\d{4}")
+_QUARTER_LABEL = re.compile(r"(\d{4})-Q([1-4])")
+_MONTH_LABEL = re.compile(r"\d{4}-(?:0[1-9]|1[0-2])")
+_DAY_LABEL = re.compile(r"\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])")
+
+
+def period_days(label: str) -> tuple[str, str] | None:
+    """The first and last day a period label covers, as `YYYY-MM-DD` text, which
+    orders as the days do: a year, a quarter (`2022-Q4`), a month, a day, or a
+    span of two of them (`2015/2022`). A month ends at its day 31, which no
+    shorter month holds, so a day of it still falls inside. None for any other
+    spelling."""
+    if "/" in label:
+        first, _, last = label.partition("/")
+        start, end = period_days(first), period_days(last)
+        return None if start is None or end is None else (start[0], end[1])
+    if _YEAR.fullmatch(label):
+        return f"{label}-01-01", f"{label}-12-31"
+    if match := _QUARTER_LABEL.fullmatch(label):
+        year, quarter = match[1], int(match[2])
+        return f"{year}-{3 * quarter - 2:02d}-01", f"{year}-{3 * quarter:02d}-31"
+    if _MONTH_LABEL.fullmatch(label):
+        return f"{label}-01", f"{label}-31"
+    if _DAY_LABEL.fullmatch(label):
+        return label, label
+    return None
+
+
+def period_inside(period: str, within: Within | None) -> bool:
+    """Whether every day `period` covers falls inside `within`, from the first
+    day of its start to the last day of its end, each end read at its own grain
+    (`period_days`): a year window holds every month and quarter of its years.
+    A period or an end `period_days` cannot read, such as a fiscal span
+    `2019/20`, is compared with that end as text, as apis orders labels. True
+    for no window."""
+    if within is None:
+        return True
+    days = period_days(period)
+    start, end = within
+    for bound, first in ((start, True), (end, False)):
+        if bound is None:
+            continue
+        edge = period_days(bound)
+        if days is None or edge is None:
+            if (period < bound) if first else (period > bound):
+                return False
+        elif (days[0] < edge[0]) if first else (days[1] > edge[1]):
+            return False
+    return True
+
+
+def held_period(label: str, held: Iterable[str]) -> str | None:
+    """The period among `held`, a series' periods at its frame's grain, that
+    `label` names: `label` itself when held, else the latest held period inside
+    it, so a basis of `2020` reads a quarterly or monthly series at its last
+    period of 2020. None when none is held."""
+    periods = list(held)
+    if label in periods:
+        return label
+    inside = [period for period in periods if period_inside(period, (label, label))]
+    return max(inside, key=lambda period: period_days(period) or ("", ""), default=None)
 
 
 def periods_covered(view: Mapping[str, Any]) -> int | None:
@@ -270,6 +354,50 @@ def pick_is_unfollowed(*, rolling: bool, latest_periods: bool = False) -> bool:
     Such a chart is not cut to a pick, and an over-cap one is refused instead; both the
     Studio card path and `/mcp`'s `chart` ask this."""
     return rolling or latest_periods
+
+
+def cut_dimension_of(
+    *, select: dict[str, Any], view: dict[str, Any], compare: str | None = None
+) -> tuple[str, int] | None:
+    """The one dimension a cut of `select` lists the largest members of, with how many
+    members it lists, or leaves unbound where the view counts them: the chart's named
+    `compare`, whatever other dimension multiplies its series, unless it is a facet
+    column (`_FACET_DIMENSIONS`), whose members a cut would rank across units, methods
+    or sources, or bound to one value; with no compare, the one multiplying dimension
+    (`over_cap_dimension`). None when there is no such dimension."""
+    if compare is None:
+        return over_cap_dimension(select=select, view=view)
+    if compare in _FACET_DIMENSIONS:
+        return None
+    value = select.get(compare)
+    if isinstance(value, list):
+        return compare, distinct_count(value)
+    if value is not None:
+        return None
+    total = next(
+        (
+            dimension_count(dim)
+            for dim in view.get("dimensions") or []
+            if isinstance(dim, dict) and dim.get("name") == compare
+        ),
+        0,
+    )
+    return (compare, total) if total > 1 else None
+
+
+def over_draws(
+    *,
+    type_: str,
+    select: dict[str, Any],
+    view: dict[str, Any],
+    dimension: tuple[str, int] | None,
+) -> bool:
+    """Whether a `type_` chart of `select` is over what it draws: dfo-apis certainly
+    refuses its series (`over_series_limit`), or its cut `dimension` counts more
+    members than it draws (`chart_draws`)."""
+    return over_series_limit(type_=type_, select=select, view=view) or (
+        dimension is not None and dimension[1] > chart_draws(type_=type_, view=view)
+    )
 
 
 def over_cap_dimension(*, select: dict[str, Any], view: dict[str, Any]) -> tuple[str, int] | None:
@@ -559,13 +687,21 @@ def frame_covers_every_row(select: Mapping[str, Any], frame: FrameColumns) -> bo
 
 
 def frame_latest_shared_period(
-    frame: FrameColumns, *, select: dict[str, Any], columns: Collection[str]
+    frame: FrameColumns,
+    *,
+    select: dict[str, Any],
+    columns: Collection[str],
+    within: Within | None = None,
 ) -> str | None:
     """The latest period at which every series of `frame` matching `select`
-    holds a value, the period apis draws a bar chart or a stat card at when
-    its intent names no window; None when no rows match or the series share
-    no period. A series is the rows sharing every coordinate among `columns`,
-    and cells are compared as apis spells them in a select (`coordinate_text`)."""
+    holds a value, the period apis draws a bar chart or a stat card at when its
+    intent names no window; None when no rows match or the series share no
+    period. With `within`, the first and last period of a stated window (an end
+    None for none), only a period inside it counts, each placed in the window at
+    the window's grain (`period_inside`), so a series with no value inside it
+    leaves none shared. A series is the rows sharing every coordinate among
+    `columns`, and cells are compared as apis spells them in a select
+    (`coordinate_text`)."""
     valued = array_kernel("is_valid", frame.column(VALUE_COLUMN))
     rows = _positions(array_kernel("and", valued, frame.matching(select)))
     if not len(rows):
@@ -584,7 +720,13 @@ def frame_latest_shared_period(
     shared = holding.filter(array_kernel("equal", holding["series_count"].combine_chunks(), count))[
         "period"
     ].to_pylist()
-    return max((periods.cells[code] for code in shared), default=None)
+    inside = [
+        label
+        for label in (str(periods.cells[code]) for code in shared)
+        if period_inside(label, within)
+    ]
+    # The latest label as apis orders labels, which one grain orders as its periods.
+    return max(inside, default=None)
 
 
 def frame_ranking_rows(
@@ -705,16 +847,15 @@ def _stat_card_binding_reason(
 
 
 def _declared_dimensions(view: dict[str, Any]) -> dict[str, int]:
-    """Each dimension the view lists, with its `total_count`. An entry with
-    no `total_count`, or a bare dimension name (older scripted fixtures),
+    """Each dimension the view lists, with how many members it counts
+    (`dimension_count`). A bare dimension name (older scripted fixtures)
     counts as 1, so a view missing the figure never refuses."""
     declared: dict[str, int] = {}
     for dim in view.get("dimensions") or []:
         if isinstance(dim, str) and dim:
             declared[dim] = 1
         elif isinstance(dim, dict) and dim.get("name"):
-            count = dim.get("total_count")
-            declared[str(dim["name"])] = count if isinstance(count, int) else 1
+            declared[str(dim["name"])] = dimension_count(dim)
     return declared
 
 
