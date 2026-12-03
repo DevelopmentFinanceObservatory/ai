@@ -8,14 +8,27 @@ import json
 import logging
 from collections import Counter
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, cast
 
 import httpx2
 import pytest
 from analysis_mcp.fixtures import seed_fixture_store
 from analysis_mcp.runner_tree import root_node
+from common.derived_replay import DEFAULT_RETRY_AFTER_S
 from common.echoed_text import MAX_LABEL_CHARS
-from common.materialisation import FrameRef, MintRecord, dataset_pair, frame_ref_for, set_store
+from common.live_apis import LiveApisClient
+from common.materialisation import (
+    FrameNotNamed,
+    FrameRef,
+    MintRecord,
+    RecordVerdict,
+    Verdict,
+    frame_mint_record,
+    frame_ref_for,
+    set_record_lookup,
+    set_store,
+    verdict_of,
+)
 from common.materialisation import get_store as get_frame_store
 from common.materialisation.memory_store import InMemoryMaterialisationStore
 from common.move_facts import MoveFacts
@@ -33,10 +46,10 @@ from harness.public_mcp import macros
 from harness.public_mcp.catalogue import Catalogue, read_catalogue
 from harness.public_mcp.macros import macro_handlers, stated_facts
 from harness.public_mcp.ops import OpResult, op_result, verb_handler
-from harness.public_mcp.refusals import public_message
+from harness.public_mcp.refusals import public_message, stamped
 from harness.public_mcp.stated import PickRefusal, resolve
 from harness.public_mcp.steps import STEPS_META_KEY, run_steps
-from harness.public_parent import public_tool
+from harness.public_parent import _RecordReads, public_tool
 from harness.server import create_app
 from harness.settings import Settings
 from mcp.types import TextContent
@@ -114,8 +127,8 @@ def _facts(
     )
 
 
-def _of(facts: MoveFacts | None) -> Callable[[Mapping[str, str]], Any]:
-    async def facts_of(frame: Mapping[str, str]) -> MoveFacts | None:
+def _of(facts: MoveFacts | RecordVerdict | None) -> Callable[[Mapping[str, str]], Any]:
+    async def facts_of(frame: Mapping[str, str]) -> MoveFacts | RecordVerdict | None:
         return facts
 
     return facts_of
@@ -157,7 +170,7 @@ class _Recorded:
 
 
 async def _run(
-    op: str, args: Mapping[str, Any], facts: MoveFacts | None, executor: _Recorded
+    op: str, args: Mapping[str, Any], facts: MoveFacts | RecordVerdict | None, executor: _Recorded
 ) -> OpResult:
     handler = macro_handlers(facts_of=_of(facts))[op]
     return await handler(args, executor)
@@ -636,6 +649,70 @@ async def test_share_of_total_refused_reading_the_frame_names_no_child_tool() ->
         "describe_frame", "frame_unavailable", name="share_of_total"
     )
     assert envelope["fix"] == {"verb": "share_of"}
+
+
+_EVERY_MACRO = pytest.mark.parametrize(
+    ("op", "args"),
+    [
+        ("top_n", {"frame_ref": ETH, "by": "donor", "n": 5}),
+        ("change_over", {"frame_ref": ETH, "by": "donor"}),
+        ("total_by", {"frame_ref": ETH}),
+        ("share_of_total", SHARE_ARGS),
+    ],
+)
+
+
+@_EVERY_MACRO
+@pytest.mark.parametrize(
+    ("read", "code", "retry_mode", "retry_after_s", "next_step"),
+    [
+        (
+            RecordVerdict(verdict=Verdict.RETRY, service="dfo-apis"),
+            "service_unavailable",
+            RetryMode.RETRY_AFTER_DELAY,
+            DEFAULT_RETRY_AFTER_S,
+            None,
+        ),
+        (
+            RecordVerdict(verdict=Verdict.GONE),
+            "frame_expired",
+            RetryMode.CORRECT_AND_RETRY,
+            None,
+            "get_data",
+        ),
+        (
+            RecordVerdict(verdict=Verdict.REVOKED),
+            "snapshot_revoked",
+            RetryMode.CORRECT_AND_RETRY,
+            None,
+            "get_data",
+        ),
+    ],
+    ids=["retry", "gone", "revoked"],
+)
+async def test_every_macro_over_a_frame_whose_record_read_refuses_refuses_as_it_says(
+    op: str,
+    args: dict[str, Any],
+    read: RecordVerdict,
+    code: str,
+    retry_mode: RetryMode,
+    retry_after_s: float | None,
+    next_step: str | None,
+) -> None:
+    """A transient record read refuses retryably and a frame no longer held as such,
+    pointing at get_data on the public envelope, never as facts that cannot be read,
+    and the macro sends nothing."""
+    executor = _Recorded()
+    result = await _run(op, args, read, executor)
+
+    envelope = stamped(result.refusal or {}, kind="op", name=op, accepted=list(args))
+    assert (
+        envelope["code"],
+        envelope["retry_mode"],
+        envelope.get("retry_after_s"),
+        envelope["fix"].get("next_step"),
+    ) == (code, retry_mode.value, retry_after_s, next_step)
+    assert executor.calls == []
 
 
 # ----------------------------------------------------------------------------
@@ -1194,12 +1271,43 @@ async def test_stated_facts_of_a_spec_frame_read_only_the_file_its_mint_record_n
     assert requested == ([_path(ETH)] if digest == DIGEST else [])
 
 
+@pytest.mark.usefixtures("records")
+@pytest.mark.parametrize(
+    ("status", "code", "expected"),
+    [
+        (410, "artifact_expired", RecordVerdict(verdict=Verdict.GONE)),
+        (410, "snapshot_revoked", RecordVerdict(verdict=Verdict.REVOKED)),
+        (503, "service_unavailable", RecordVerdict(verdict=Verdict.RETRY, service="dfo-apis")),
+        (404, "snapshot_not_found", None),
+    ],
+    ids=["gone", "revoked", "unread", "not-named"],
+)
+async def test_a_spec_frame_whose_record_read_refuses_states_its_verdict(
+    apis: Any, status: int, code: str, expected: RecordVerdict | None
+) -> None:
+    """The store holds no record and dfo-apis' name of the frame answers `code`: a
+    refusing verdict is the facts' answer, and a frame nothing names has no facts. No
+    snapshot is read in any case."""
+    requested = apis({})
+    body = {"code": code, "retryable": status == 503, "detail": code}
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test",
+            transport=httpx2.MockTransport(lambda _: httpx2.Response(status, json=body)),
+            max_attempts=1,
+        )
+    )
+
+    assert await stated_facts(RENDERING) == expected
+    assert requested == []
+
+
 async def test_a_spec_frame_without_its_mint_record_goes_to_apis_under_a_pair_it_never_stored(
     records: InMemoryMaterialisationStore,
 ) -> None:
     """A public `get_data` frame is held under a pair of its own: the enrichment columns
     it names give its `content_version`. Every verb sends it to apis as the dataset pair
-    its mint record names (`holder.dataset_pair`, `runner_tree.root_node`), so without
+    its mint record names (`holder.frame_mint_record`, `runner_tree.root_node`), so without
     the record no verb can send apis a pair it holds, and `stated_facts` has no facts
     for a macro to offer."""
     rendering = frame_ref_for(
@@ -1209,15 +1317,18 @@ async def test_a_spec_frame_without_its_mint_record_goes_to_apis_under_a_pair_it
 
     root = await root_node(FrameRef.model_validate(rendering))
     assert isinstance(root, tuple)
-    sent = [
-        await dataset_pair(rendering["spec_id"], rendering["content_version"], logger=_LOGGER),
-        root[1],
-    ]
+    unrecorded = await frame_mint_record(
+        rendering["spec_id"], rendering["content_version"], logger=_LOGGER
+    )
     await records.put_mint_record(_record(rendering, DIGEST))
-    held = await dataset_pair(rendering["spec_id"], rendering["content_version"], logger=_LOGGER)
+    held = await frame_mint_record(
+        rendering["spec_id"], rendering["content_version"], logger=_LOGGER
+    )
 
-    assert sent == [tuple(rendering.values())] * 2
-    assert held == tuple(ETH.values())
+    assert unrecorded == FrameNotNamed()
+    assert root[1] == tuple(rendering.values())
+    assert isinstance(held, MintRecord)
+    assert held.dataset == FrameRef(**ETH)
     assert await stated_facts(rendering) is None
 
 
@@ -1295,10 +1406,10 @@ async def test_total_by_runs_through_mcp_on_the_recorded_runner(
     frame's derived manifest, as a macro over it in a later call does."""
     fake = snapshot(_snapshot_body([_entry(DIGEST, _facts(roles=(("reporter", 5),)))]))
 
-    async def mint_record(spec_id: str, content_version: str, **_: Any) -> MintRecord:
-        return _record({"spec_id": spec_id, "content_version": content_version}, DIGEST)
+    async def verdict(spec_id: str, content_version: str, **_: Any) -> RecordVerdict:
+        return verdict_of(_record({"spec_id": spec_id, "content_version": content_version}, DIGEST))
 
-    monkeypatch.setattr(macros, "frame_mint_record", mint_record)
+    monkeypatch.setattr(macros, "frame_verdict", verdict)
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
 
     async with running_lifespan(app):
@@ -1334,3 +1445,79 @@ def test_an_unresolved_side_word_is_echoed_capped() -> None:
     assert isinstance(refusal, PickRefusal)
     assert "...(truncated)" in refusal.message
     assert len(refusal.message) < MAX_LABEL_CHARS + 200
+
+
+class _ShareRunsTheRoot(_Recorded):
+    """`_share_executor(None)`, whose `share_of` child writes a mint record of the part's
+    frame mid-call, then reads the frame's root as analysis-mcp's in-process verb does
+    (`runner_tree.root_node`), keeping the pair the root names."""
+
+    def __init__(self, store: InMemoryMaterialisationStore, written: MintRecord) -> None:
+        super().__init__(_share_executor(None).answers)
+        self.store = store
+        self.written = written
+        self.roots: list[object] = []
+
+    async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
+        if tool == "share_of":
+            await self.store.put_mint_record(self.written)
+            root = await root_node(FrameRef.model_validate(arguments["frame_ref"]))
+            self.roots.append(root[1] if isinstance(root, tuple) else root)
+        return await super().call(tool, arguments)
+
+
+async def test_share_of_total_reads_a_store_miss_frame_once_per_public_call(
+    records: InMemoryMaterialisationStore, snapshot: Any
+) -> None:
+    """The macro's facts read and its in-process `share_of` child read one verdict under
+    the public call's `lookups_for_call`: dfo-apis names the frame once, and a record
+    written between the two reads leaves the verdict as first read."""
+    part = frame_ref_for(
+        spec_id=ETH["spec_id"],
+        content_version=ETH["content_version"],
+        columns=(PROVIDER,),
+        artifact_digest=DIGEST,
+    )
+    name = {
+        "spec_id": part.spec_id,
+        "frame_version": part.content_version,
+        "content_version": ETH["content_version"],
+        "rendering": {"columns": [PROVIDER]},
+        "artifact_digest": DIGEST,
+        "enrichment_stamp": None,
+        "artifact_rendering": {
+            "format": "parquet",
+            "bundle": False,
+            "layout": "frame",
+            "columns": [PROVIDER],
+        },
+        "current": True,
+        "created_at": None,
+    }
+    asked: list[str] = []
+
+    def apis_name(request: httpx2.Request) -> httpx2.Response:
+        asked.append(request.url.path)
+        return httpx2.Response(200, json=name)
+
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(apis_name), max_attempts=1
+        )
+    )
+    snapshot(_snapshot_body([_entry(DIGEST, _facts())]))
+    other = FrameRef(spec_id=ETH["spec_id"], content_version="cv_" + "b" * 32)
+    executor = _ShareRunsTheRoot(
+        records, MintRecord(frame=part, dataset=other, options={"columns": [PROVIDER]})
+    )
+    handler = macro_handlers(facts_of=stated_facts)["share_of_total"]
+
+    async def call_next(_: object) -> OpResult:
+        return await handler({**SHARE, "frame_ref": part.model_dump()}, executor)
+
+    result = await _RecordReads().on_call_tool(cast(Any, None), cast(Any, call_next))
+
+    assert isinstance(result, OpResult)
+    assert result.expansion == ("describe_frame", "share_of")
+    assert executor.roots == [(ETH["spec_id"], ETH["content_version"])]
+    assert len(asked) == 1

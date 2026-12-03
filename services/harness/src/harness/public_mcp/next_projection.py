@@ -159,7 +159,7 @@ async def _facts_within(facts_of: FactsOf, frame: Mapping[str, str]) -> MoveFact
     one warning when the read fails or runs past it."""
     try:
         async with asyncio.timeout(FACTS_WAIT_S):
-            return await facts_of(frame)
+            read = await facts_of(frame)
     except Exception as exc:
         logger.warning(
             "move facts of %s/%s unread for the line: %s",
@@ -168,6 +168,8 @@ async def _facts_within(facts_of: FactsOf, frame: Mapping[str, str]) -> MoveFact
             type(exc).__name__,
         )
         return None
+    # A frame whose record read refuses offers the moves a frame of no facts does.
+    return read if isinstance(read, MoveFacts) else None
 
 
 def step_line(catalogue: CatalogueSource, *, facts_of: FactsOf) -> StepLine:

@@ -42,6 +42,8 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 from analysis_mcp.result import IMPLEMENTATION_VERSIONS
+from common.derived_replay import DEFAULT_RETRY_AFTER_S
+from common.materialisation import RecordVerdict, Verdict
 from common.move_facts import MoveFacts
 from common.next_moves import frame_moves
 from common.refusal import REFUSAL_META_KEY, RetryMode, log_unexpected_error, refusal_meta
@@ -367,6 +369,71 @@ def refused_op(
     refusal's is."""
     refusal = {"code": code, "retry_mode": retry_mode.value, "message": message, "fix": fix}
     return OpResult(op=op, content=[], refusal=refusal, expansion=(op,))
+
+
+# The verdicts of a `spec_` frame's record read that refuse before any call
+# (`record_refusal`); every other verdict lets the call go on.
+REFUSING_VERDICTS = frozenset(
+    {Verdict.UNKNOWN_RENDERING, Verdict.RETRY, Verdict.GONE, Verdict.REVOKED}
+)
+
+
+def record_refusal(op: str, frame: Mapping[str, str], read: RecordVerdict) -> OpResult:
+    """`op`'s refusal over the `spec_` frame `frame` whose mint record read gave `read`,
+    a verdict that refuses before any call (`REFUSING_VERDICTS`), with
+    the code and retry mode analysis-mcp's verbs give it: `service_unavailable` after a
+    delay, `rendering_not_recorded` with the record's `options`, `frame_expired` or
+    `snapshot_revoked`, the last three with `next_step` naming `get_data`, a key
+    `refusals.stamped` keeps. The macros and `chart` both refuse with it.
+
+    Raises:
+        ValueError: For a verdict that does not refuse.
+    """
+    pair = {"spec_id": frame["spec_id"], "content_version": frame["content_version"]}
+    named = f"{pair['spec_id']}, {pair['content_version']}"
+    fetch_again = "Call get_data for the same data and pass the new frame_ref it returns."
+    fix: dict[str, Any] = {**pair, "next_step": "get_data"}
+    match read.verdict:
+        case Verdict.UNKNOWN_RENDERING:
+            code, message = (
+                "rendering_not_recorded",
+                f"The frame {named} was fetched with {', '.join(read.options)}, which this "
+                "call cannot read the frame with.",
+            )
+            fetch_again = (
+                "Call get_data for the same data without those options and pass the new "
+                "frame_ref it returns."
+            )
+            fix = {**pair, "options": list(read.options), "next_step": "get_data"}
+        case Verdict.GONE:
+            code, message = (
+                "frame_expired",
+                f"The file the frame {named} was read from aged out or was replaced.",
+            )
+        case Verdict.REVOKED:
+            code, message = "snapshot_revoked", f"The data behind the frame {named} was taken down."
+        case Verdict.RETRY:
+            result = refused_op(
+                op,
+                code="service_unavailable",
+                retry_mode=RetryMode.RETRY_AFTER_DELAY,
+                message=(
+                    f"{op}: The record of the frame {named} could not be read just now. "
+                    f"Retry the same call after {DEFAULT_RETRY_AFTER_S:.1f}s."
+                ),
+                fix={**pair, "service": read.service},
+            )
+            refusal = {**(result.refusal or {}), "retry_after_s": DEFAULT_RETRY_AFTER_S}
+            return dataclasses.replace(result, refusal=refusal)
+        case _:
+            raise ValueError(f"the verdict {read.verdict} refuses nothing")
+    return refused_op(
+        op,
+        code=code,
+        retry_mode=RetryMode.CORRECT_AND_RETRY,
+        message=f"{op}: {message} {fetch_again}",
+        fix=fix,
+    )
 
 
 def as_tool_result(result: OpResult, *, tool: str, accepted: Sequence[str]) -> ToolResult:

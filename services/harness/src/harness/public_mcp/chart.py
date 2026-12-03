@@ -72,11 +72,13 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, override
 
 from common.echoed_text import truncate_value
+from common.materialisation import RecordVerdict, frame_verdict
 from common.mcp_telemetry import WRITE_TOKEN_KEY
 from common.move_facts import MoveFacts
 from common.refusal import RetryMode
@@ -99,16 +101,20 @@ from harness.public_mcp.catalogue import (
     plain_schema,
 )
 from harness.public_mcp.ops import (
+    REFUSING_VERDICTS,
     OpExecutor,
     OpHandler,
     OpResult,
     OpWarning,
     as_tool_result,
     public_refusal,
+    record_refusal,
     refused_op,
 )
 from harness.public_mcp.stated import PickedCall, PickRefusal, choose, columns_of, menu, resolve
 from harness.public_mcp.steps import CatalogueSource, FactsOf, schema_problems
+
+logger = logging.getLogger(__name__)
 
 # Each recipe's presentation-mcp member type, one to one.
 MEMBER = {
@@ -486,6 +492,21 @@ class _Run:
     # The `include_projection` each write sends, `None` for the child's default.
     projection: str | None = None
     expansion: list[str] = dataclasses.field(default_factory=list)
+    # The verdict of each `spec_` frame's record read, by its pair (`_frame_refused`).
+    verdicts: dict[tuple[str, str], RecordVerdict] = dataclasses.field(default_factory=dict)
+    # What `facts_of` read over each frame, by its pair.
+    read: dict[tuple[str, str], MoveFacts | RecordVerdict | None] = dataclasses.field(
+        default_factory=dict
+    )
+
+    async def facts(self, frame: Mapping[str, str]) -> MoveFacts | RecordVerdict | None:
+        """What `facts_of` reads over `frame`, once per frame; `None` with no `facts_of`."""
+        if self.facts_of is None:
+            return None
+        pair = (frame["spec_id"], frame["content_version"])
+        if pair not in self.read:
+            self.read[pair] = await self.facts_of(frame)
+        return self.read[pair]
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
         if tool not in _READS:
@@ -631,7 +652,10 @@ def in_public_words(block: ContentBlock) -> ContentBlock:
 
 
 async def _create(arguments: Mapping[str, Any], frame: Mapping[str, str], run: _Run) -> OpResult:
-    """Bind, pick the values to draw, compile and write."""
+    """Bind, pick the values to draw, compile and write. A frame whose record read
+    refuses refuses before any child call (`_frame_refused`)."""
+    if (refused := await _frame_refused(frame, run)) is not None:
+        return refused
     view = await frame_view(frame, run.executor, argument="frame_ref")
     if view.series_count == 0:
         raise ChartRefusalError(
@@ -770,7 +794,9 @@ async def _comparison(
     placed = recipe == "ranked_bar" and window is None and view.multi_period
     if not (over_cap or placed):
         return None
-    facts = await run.facts_of(view.frame) if run.facts_of is not None else None
+    read = await run.facts(view.frame)
+    # A frame whose record read refuses states no rank to place the bars by.
+    facts = read if isinstance(read, MoveFacts) else None
     end = (window or {}).get("end")
     rank = largest_rank(facts, compare, end=end, single_span=view.single_span)
     at = rank.get("window_end")
@@ -875,9 +901,28 @@ async def _largest(
     return ranked_view.dimensions[compare].values
 
 
+async def _frame_refused(frame: Mapping[str, str], run: _Run) -> OpResult | None:
+    """The chart's refusal of the `spec_` frame `frame` whose mint record read refuses
+    (`common.materialisation.frame_verdict`, read once per frame), as the macros refuse
+    it (`harness.public_mcp.ops.record_refusal`); `None` for any other frame or verdict.
+    It reads the verdict alone, whatever facts an earlier step holds, so a chart reads no
+    move facts unless its comparison needs them."""
+    if not frame["spec_id"].startswith("spec_"):
+        return None
+    pair = (frame["spec_id"], frame["content_version"])
+    if pair not in run.verdicts:
+        run.verdicts[pair] = await frame_verdict(*pair, logger=logger)
+    read = run.verdicts[pair]
+    if read.verdict not in REFUSING_VERDICTS:
+        return None
+    return dataclasses.replace(record_refusal(CHART, frame, read), expansion=tuple(run.expansion))
+
+
 async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     """Read the stored component and patch it, or create a new one when the frame or the
-    type changes."""
+    type changes. A revise that reads the frame, a new frame or type or any argument the
+    drawn values depend on (`_DRAWN_FROM`), checks it first (`_frame_refused`); one
+    that changes the title alone reads no frame and checks none."""
     component_id = str(arguments["component_id"])
     write_token = arguments["write_token"]
     handle = {"component_id": component_id, "write_token": str(write_token)}
@@ -924,6 +969,8 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
         # Nothing the window and members depend on is named, so they stay as stored.
         patch = {"title": title} if title != stored.get("title") else {}
     else:
+        if (refused := await _frame_refused(frame, run)) is not None:
+            return refused
         view = await frame_view(frame, run.executor, argument="frame_ref")
         intent, _, note = await _drawn(
             view,

@@ -75,6 +75,7 @@ from common.live_apis import (
     LiveApisClient,
     LiveApisError,
     LiveApisNotConfigured,
+    LiveApisTransportError,
     RefreshResult,
 )
 from common.materialisation import (
@@ -302,8 +303,13 @@ _CURRENT: Final = _Answer(status=200, body={"status": "current"}, outcome="curre
 
 def _apis_refusal(exc: LiveApisError) -> _Answer:
     """What a failed apis call makes of the refresh: `upstream_unavailable` for
-    no answer, a 5xx, or a refusal apis marks retryable, else its own code."""
-    if exc.retryable or exc.status is None or exc.status >= 500:
+    no answer, a 5xx, or a refusal apis marks retryable, else its own code, an answer
+    that cannot be read (`LiveApisUnreadableAnswerError`) `response_invalid` among them."""
+    if (
+        isinstance(exc, LiveApisTransportError)
+        or exc.retryable
+        or (exc.status is not None and exc.status >= 500)
+    ):
         return _refusal(UPSTREAM_UNAVAILABLE, f"dfo-apis did not serve the call: {exc}")
     return _refusal(exc.code or DFO_APIS_REFUSED, exc.detail or str(exc))
 

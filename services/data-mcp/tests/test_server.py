@@ -12,7 +12,13 @@ import pytest
 from analysis_mcp import server as analysis_server
 from analysis_mcp.server import mcp as analysis_mcp
 from common import next_moves
-from common.materialisation import ContentVersionDeriverUnregistered, InMemoryMaterialisationStore
+from common.materialisation import (
+    ContentVersionDeriverUnregistered,
+    InMemoryMaterialisationStore,
+    aclose_record_lookup,
+    install_record_lookup,
+    record_lookup,
+)
 from common.materialisation import content_version as content_version_module
 from common.materialisation import factory as materialisation_factory
 from common.materialisation import get_store as get_frame_store
@@ -286,6 +292,31 @@ async def test_lifespan_installs_a_durable_frame_store_when_a_bucket_is_configur
 
     assert isinstance(installed, _FakeGcsMaterialisationStore)
     assert installed.bucket_name == "my-bucket"
+
+
+@pytest.mark.parametrize("installed_before", [False, True], ids=["installs", "shared"])
+async def test_lifespan_closes_the_record_lookup_only_when_no_other_service_holds_it(
+    monkeypatch: pytest.MonkeyPatch, installed_before: bool
+) -> None:
+    monkeypatch.setattr(
+        materialisation_factory, "GcsMaterialisationStore", _FakeGcsMaterialisationStore
+    )
+    monkeypatch.setenv("FRAME_STORE_BUCKET", "my-bucket")
+    if installed_before:
+        # Another service of the process holds the lookup already.
+        install_record_lookup(base_url="http://apis.test")
+    earlier = record_lookup._installed.client
+    try:
+        async with server._lifespan(mcp):
+            during = record_lookup._installed.client
+        after = record_lookup._installed.client
+    finally:
+        await aclose_record_lookup()
+
+    assert during is not None
+    assert (during is earlier) is installed_before
+    assert after is earlier
+    assert (after is None) is not installed_before
 
 
 async def test_lifespan_does_not_replace_a_frame_store_already_installed(

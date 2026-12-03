@@ -18,8 +18,12 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from common.auth import BearerTokenVerifier, apply_gate
 from common.declaration import declared_tool
 from common.logging import configure_logging
+from common.materialisation import (
+    aclose_record_lookup,
+    install_record_lookup,
+    install_store_if_unset,
+)
 from common.materialisation import aclose_store as aclose_frame_store
-from common.materialisation import install_store_if_unset
 from common.mcp_telemetry import LangfuseSessionMiddleware, LangfuseToolIoMiddleware
 from common.next_moves import aclose_jev_client
 from common.public_shape import PublicShape
@@ -99,7 +103,10 @@ async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
     `install_store_if_unset` -- see that function's own docstring for the ownership
     rule. `settings.frame_store_verify_content_version` is threaded through
     unconditionally on that call, so the installed store is configured identically
-    regardless of which service's lifespan wins the install race.
+    regardless of which service's lifespan wins the install race. With the bucket set it
+    also installs the dfo-apis client that resolves a frame reference the store holds no
+    mint record for (`common.materialisation.install_record_lookup`), and releases it on
+    shutdown, which closes it once no service of the process holds it.
     """
     settings = Settings()
     logger.info("search_sends_conversation_context=%s", settings.search_sends_conversation_context)
@@ -113,8 +120,13 @@ async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
             bucket_name=settings.frame_store_bucket,
             verify_content_version_on_read=settings.frame_store_verify_content_version,
         )
+    holds_lookup = settings.frame_store_bucket is not None
+    if holds_lookup:
+        install_record_lookup(base_url=settings.dfo_apis_url)
     # Callbacks run last-in first, so each close runs even when an earlier one raises.
     async with AsyncExitStack() as closers:
+        if holds_lookup:
+            closers.push_async_callback(aclose_record_lookup)
         closers.push_async_callback(aclose_frame_store)
         closers.push_async_callback(aclose_store)
         closers.push_async_callback(aclose_jev_client)
