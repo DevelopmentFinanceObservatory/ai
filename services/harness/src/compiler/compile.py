@@ -69,6 +69,7 @@ from planner.plan import (
     opened_role,
     split_of,
     stated_names,
+    stated_under,
     unknown_names,
     whole_on_source,
     whole_side,
@@ -134,8 +135,8 @@ from compiler.evidence import (
     check_evidence,
     errors,
     evidence_from_source,
+    named_by_column,
     named_members,
-    named_refs,
     read_source_unit,
     read_unit_dcid,
 )
@@ -362,6 +363,15 @@ Arguments = tuple[dict[str, JsonValue], dict[str, Binding]]
 # What a single-input chain rests on: the source discovery selected for its
 # retrieval, and the dataset requirement that retrieval carries out.
 Upstream = tuple[SelectedSource, DatasetRequirement]
+
+# What a `population` rank does with the parties a column folds into each entity it
+# ranks, by its reduction (`_Build._check_source_width`).
+_RANK_FOLDS: Mapping[Reduction, str] = {
+    Reduction.SUM: "sums them into",
+    Reduction.MEAN: "averages them into",
+    Reduction.MAX: "takes the largest of them for",
+    Reduction.MIN: "takes the smallest of them for",
+}
 
 # Operations that read exactly one other operation, and so can be walked
 # through to find the dataset requirement (or source) a chain rests on.
@@ -2377,67 +2387,127 @@ class _Build:
         """Report a source resolving entities the requirement never named, folded in or ranked alongside.
 
         A retrieval writes no `scope` (see `_retrieve_arguments`), so the
-        frame carries every entity the definition holds; the surplus is
-        counted within the requirement's own role columns
-        (`_surplus_labels`). Every `ResolvedRole` on a shape already carries
-        its own `surplus` and `narrowed` flag, carried forward by every
-        transform (`compiler.shapes._carry_columns`) from the retrieval that
-        first resolved it to wherever the frame travels -- narrowed once a
-        filter has kept only named entities on it -- so a reader only has to
-        read its own immediate input's shape, with no walk of its own. Two
-        readers report: an aggregate grouped by no entity, or a whole side of a
-        two-sided operation (`_pooled_sides`), folds a surplus role into a
-        figure presented as the asked entity's; a `named` rank claims to
-        rank exactly the entities a filter narrowed its axis to, so a
-        surplus role elsewhere on the same frame (an axis the rank does not
-        use, left un-narrowed) leaks an uninvited entity into the ranking
-        it reduces over. An aggregate grouping by entity, a `population`
-        rank (the wider field is the point), a growth and a filter each
-        keep one row per entity or state the wider claim themselves, so
-        none of them are reported. One issue per reporting operation,
-        however many of its inputs carry a surplus role.
+        frame carries every entity the definition holds. A surplus role
+        column (the source binds a party there the requirement does not name
+        on it, `compiler.evidence.binds_unnamed`) that no filter has narrowed
+        to the named ones carries those flags through every step
+        (`compiler.shapes._carry_columns`), so a reader only reads its own
+        input's shape. Three readers report, each once:
+
+        - an aggregate grouped by no entity, or a whole side of a two-sided
+          step (`_pooled_sides`), whose figure folds the column in;
+        - a `named` rank, which claims to rank exactly the entities a filter
+          kept on its axis, so a column elsewhere on the frame leaks an
+          uninvited entity into the ranking it reduces over;
+        - a `population` rank over a column other than its axis on which the
+          requirement names a party, since its reduction folds the unnamed
+          parties there into each entity it ranks. Its axis is the wider
+          field it states, and a column the requirement names nobody on is one
+          no filter could narrow.
+
+        A `population` rank whose axis names no one column of its input, or
+        that states no reduction, is left to `RANK_AXIS_REQUIRED`,
+        `INPUT_SHAPE_UNSUPPORTED` or `RANK_REDUCTION_REQUIRED`, which report it
+        already. The reason names the column by its role. Where the requirement
+        names a party on the column (`_names_a_party_on`), the repair is the
+        filter to add, under the one role a filter on the read would accept
+        for that column (`_filter_role`), or with no role where none would;
+        elsewhere it is to name on the read the parties the question asks for.
+
+        A growth, an aggregate by entity, a filter and a join keep one row per
+        entity, so the unnamed parties stay rows of their own and none of them
+        is reported.
         """
         for operation in self.operations.values():
-            if isinstance(operation, RankOperation) and operation.among is RankAmong.NAMED:
+            if not isinstance(operation, RankOperation):
+                self._report_source_width(
+                    operation.id,
+                    _pooled_sides(operation),
+                    verb="pools them with the entities it does",
+                )
+                continue
+            if operation.among is RankAmong.NAMED:
                 self._report_source_width(
                     operation.id,
                     ((operation.input, None),),
                     verb="ranks them alongside the entities it names",
                 )
                 continue
+            resolved = self.shapes.get(operation.input)
+            axis = _axis_column(resolved.columns, operation.axis) if resolved else None
+            if axis is None or operation.reduction is None:
+                # `RANK_AXIS_REQUIRED`, `INPUT_SHAPE_UNSUPPORTED` or
+                # `RANK_REDUCTION_REQUIRED` reports the rank first.
+                continue
             self._report_source_width(
-                operation.id, _pooled_sides(operation), verb="pools them with the entities it does"
+                operation.id,
+                ((operation.input, None),),
+                verb=f"{_RANK_FOLDS[operation.reduction]} each entity it ranks",
+                named_only=True,
+                skip=axis,
             )
 
     def _report_source_width(
-        self, operation_id: str, sides: Sequence[tuple[str, str | None]], *, verb: str
+        self,
+        operation_id: str,
+        sides: Sequence[tuple[str, str | None]],
+        *,
+        verb: str,
+        named_only: bool = False,
+        skip: ResolvedRole | None = None,
     ) -> None:
-        role = self._first_unnarrowed_surplus_role(sides)
+        """Report `operation_id` if `_first_unnarrowed_surplus_role` finds a column among `sides`."""
+        role = self._first_unnarrowed_surplus_role(sides, named_only=named_only, skip=skip)
         if role is None:
             return
         requirement = self.requirements.get(role.requirement_id)
-        retrieve_id = self._retrieve_by_requirement.get(role.requirement_id)
-        source = self.sources.get(retrieve_id) if retrieve_id is not None else None
+        source = self._source_of(role.requirement_id)
         if not isinstance(requirement, DatasetRequirement) or source is None:
             return
-        surplus = _surplus_labels(requirement, source)
+        surplus = _surplus_labels(requirement, source, role.column)
+        phrase_of_column = (
+            PLACE_PHRASE if role.place and role.role in (None, role.column) else role.role
+        )
+        # A filter keeps named parties, so it is the repair only on a column the
+        # requirement names one on; on any other, the read names the ones the
+        # question asks for first.
+        repair = (
+            f"name on {requirement.id!r} the parties on {phrase_of_column!r} the question asks for"
+        )
+        if self._names_a_party_on(role):
+            read = self.shapes.get(self._retrieve_by_requirement.get(requirement.id, ""))
+            phrase = _filter_role(
+                requirement, source, role.column, read.columns if read is not None else ()
+            )
+            on = f" on {phrase!r}" if phrase is not None else ""
+            repair = f"filter {requirement.id!r}{on} to the parties it names before that step"
         self._issue(
             CompileIssueCode.SOURCE_WIDER_THAN_REQUIREMENT,
-            f"source {source.spec_id} resolves {surplus!r}, which requirement "
-            f"{requirement.id!r} does not name, and operation {operation_id!r} {verb}; narrow "
-            "the frame first",
+            f"source {source.spec_id} resolves {surplus!r} on {phrase_of_column!r}, which "
+            f"requirement {requirement.id!r} does not name there, and operation "
+            f"{operation_id!r} {verb}; {repair}",
             operation_id=operation_id,
             requirement_id=requirement.id,
         )
 
     def _first_unnarrowed_surplus_role(
-        self, sides: Sequence[tuple[str, str | None]]
+        self,
+        sides: Sequence[tuple[str, str | None]],
+        *,
+        named_only: bool = False,
+        skip: ResolvedRole | None = None,
     ) -> ResolvedRole | None:
-        """The first surplus, un-narrowed role dimension a reader pools among `sides`' own shapes.
+        """The first surplus column no filter has narrowed that a reader pools among `sides`'
+        own shapes.
 
         Each of `sides` is an input and the role phrase its reader keys it
         by (`_pooled_sides`): the reader keeps one series per member of that
-        column, so a surplus member there stays a row of its own. Reads
+        column, so a surplus member there stays a row of its own. With
+        `named_only`, the population rank's reading, only a column the
+        requirement names a party on counts (`_names_a_party_on`), and `skip`,
+        a population rank's axis, is the field the rank states. An open axis
+        and a breakdown's codes bind no entity, so neither is ever surplus
+        (`compiler.shapes._retrieve_resolved`). Reads
         `self.shapes[input_id].columns` directly, in the order `sides` names
         them -- deterministic, and enough for one issue naming one
         requirement, since a pooling operation with several surplus sides
@@ -2449,9 +2519,20 @@ class _Build:
                 continue
             key = role_named(resolved.columns, keyed) if keyed is not None else None
             for role in resolved.columns:
-                if role.surplus and not role.narrowed and role is not key:
+                if not role.surplus or role.narrowed or role is key or role is skip:
+                    continue
+                if not named_only or self._names_a_party_on(role):
                     return role
         return None
+
+    def _names_a_party_on(self, role: ResolvedRole) -> bool:
+        """Whether `role`'s requirement names a party its source binds on `role`'s column
+        (`compiler.evidence.named_by_column`)."""
+        requirement = self.requirements.get(role.requirement_id)
+        source = self._source_of(role.requirement_id)
+        if not isinstance(requirement, DatasetRequirement) or source is None:
+            return False
+        return role.column in named_by_column(requirement, source)
 
     def _check_capabilities(self) -> None:
         drift_by_tool: dict[ToolId, list[SchemaDrift]] = {}
@@ -3743,21 +3824,52 @@ def _labels_on_column(source: SelectedSource, column: str, kept: set[str]) -> li
     return list(labels.values())
 
 
-def _surplus_labels(requirement: DatasetRequirement, source: SelectedSource) -> list[str]:
-    """The labels of the entities `source` resolves under `requirement`'s role columns that it does not name.
+def _filter_role(
+    requirement: DatasetRequirement,
+    source: SelectedSource,
+    column: str,
+    roles: Sequence[ResolvedRole],
+) -> str | None:
+    """The `role` a filter on `requirement`'s read, whose columns are `roles`, keeps its
+    parties on `column` by; `None` when no one phrase passes the filter's own checks.
 
-    Named is by ref (`compiler.evidence.named_refs`), so a set's members are
-    named by the set. Distinct case-folded, in the source's order. Entities
-    under the other role columns -- the creditor alongside the debtor -- are
-    left out, as `_role_columns` leaves their columns out: pooling a debtor
-    with its creditor pools nothing the plan did not state, and naming the
-    creditor to narrow it would be `unknown_entity`.
+    The phrase is the role every entity of `requirement` on `column` states, or
+    `PLACE_PHRASE` when none states one. It has to be one each of those
+    entities is stated under (`planner.plan.stated_under`, as
+    `planner.plan.unknown_names` reads a filter's names) and to name `column`
+    alone among `roles` (`planner.shapes.role_named`, as a filter's role is
+    resolved).
     """
-    columns = set(_role_columns(source, requirement))
-    named = named_refs(requirement.entities, source)
+    on_column = [
+        entity
+        for entity in requirement.entities
+        if any(member.role == column for member in named_members(entity, source))
+    ]
+    stated = {entity.role for entity in on_column}
+    if len(stated) != 1:
+        return None
+    (phrase,) = stated
+    phrase = PLACE_PHRASE if phrase is None else phrase
+    if not all(stated_under(entity, phrase) for entity in on_column):
+        return None
+    named = role_named(roles, phrase)
+    return phrase if named is not None and named.column == column else None
+
+
+def _surplus_labels(
+    requirement: DatasetRequirement, source: SelectedSource, column: str
+) -> list[str]:
+    """The labels of the parties `source` binds on the role `column` that `requirement` does not name there.
+
+    Named is per column, as `surplus` is set (`compiler.evidence.named_by_column`,
+    which reads a named set as every party it binds on its column), so the
+    labels are those of the one column a step folds. Distinct case-folded, in
+    the source's order.
+    """
+    named = named_by_column(requirement, source).get(column, frozenset())
     labels: dict[str, str] = {}
     for entity in source.entities:
-        if entity.role in columns and entity.ref not in named:
+        if entity.role == column and entity.ref not in named:
             labels.setdefault(entity.label.casefold(), entity.label)
     return list(labels.values())
 
@@ -3770,13 +3882,12 @@ def _pooled_sides(operation: Operation) -> tuple[tuple[str, str | None], ...]:
     by an axis (`_keyed_axes`) keeps one row per member of that column and
     pools the rest, so its phrase rides along; `None` pools every column.
 
-    A rank and a growth write the requirement's role columns as `rank_by`
-    and `entity_by`, an aggregate grouping by entity writes them as
-    `group_by`, and a filter and a join keep the rows: each leaves one row
-    per entity, so a surplus entity stays visible to the reader and none of
-    them is listed. A pooled total hides it behind a figure presented as the
-    asked entity's. A rank over a wider set still changes an entity's
-    position, which this does not cover.
+    A growth writes the requirement's role columns as `entity_by`, an
+    aggregate grouping by entity writes them as `group_by`, and a filter and
+    a join keep the rows: each leaves one row per entity, so a surplus entity
+    stays visible to the reader and none of them is listed. A pooled total
+    hides it behind a figure presented as the asked entity's. A rank keeps
+    only its axis, and `_Build._check_source_width` reports it on its own.
     """
     if isinstance(operation, AggregateOperation):
         return ((operation.input, None),) if GroupBy.ENTITY not in operation.group_by else ()
@@ -3875,31 +3986,6 @@ def _axis_column(columns: Sequence[ResolvedRole], axis: str | None) -> ResolvedR
     if axis is None:
         return columns[0] if len(columns) == 1 else None
     return role_named(columns, axis)
-
-
-def _role_columns(source: SelectedSource, requirement: DatasetRequirement) -> list[str]:
-    """The role columns of `source` that `requirement`'s entities name members on, in the source's order.
-
-    `compiler.shapes.shapes_for` computes this same set once, into a fresh
-    retrieval's own `ResolvedShape.columns`, for every argument an operation
-    writes off its shape (`compile._columns_of`). This copy remains for
-    `_surplus_labels`, which `_check_source_width` reads
-    off the root `(source, requirement)` pair directly.
-
-    A source often resolves entities under roles the requirement never
-    asked about -- a creditor alongside the debtor -- and grouping, ranking
-    or joining by those would split the answer along lines the plan did not
-    state. Falls back to every role column when the requirement resolves
-    none, which `entity_unresolved` reports separately.
-    """
-    every: list[str] = []
-    for entity in source.entities:
-        if entity.role not in every:
-            every.append(entity.role)
-    wanted = {
-        member.role for entity in requirement.entities for member in named_members(entity, source)
-    }
-    return [column for column in every if column in wanted] or every
 
 
 def _group_columns(

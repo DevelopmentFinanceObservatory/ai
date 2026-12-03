@@ -36,6 +36,13 @@ from common.caller import (
     vouched_caller_headers,
 )
 from common.mcp_telemetry import LOOPBACK_SCOPE_KEY
+from common.supplied_call import (
+    HARNESS_MCP_CLIENT,
+    in_process_call,
+    supplied_call_meta,
+    supplied_progress,
+    supplying_call,
+)
 from fastmcp import Client, FastMCP
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.server.http import set_http_request
@@ -526,3 +533,35 @@ def test_shared_work_serves_only_a_surface_dfo_apis_accepts() -> None:
     refuses one."""
     with pytest.raises(ValueError, match="direct"):
         shared_work_context(surface="direct")
+
+
+def test_shared_work_belongs_to_no_in_process_call() -> None:
+    """Work started inside the harness's in-process call and joined by others
+    carries none of that call's mark, `_meta` or progress sink."""
+
+    async def sink(progress: float, total: float | None, message: str | None) -> None:
+        del progress, total, message
+
+    with supplying_call(meta={"k": "v"}, on_progress=sink):
+        context = shared_work_context(surface="studio")
+
+    assert context.run(lambda: (in_process_call(), supplied_call_meta(), supplied_progress())) == (
+        False,
+        None,
+        None,
+    )
+
+
+@pytest.mark.parametrize(("shared", "client"), [(False, HARNESS_MCP_CLIENT), (True, None)])
+def test_an_in_process_call_names_the_harness_client_outside_shared_work(
+    shared: bool, client: str | None
+) -> None:
+    """The harness's in-process call names the client its loopback client names,
+    except inside shared work, which belongs to no client."""
+    context = shared_work_context(surface="studio") if shared else copy_context()
+
+    def named() -> str | None:
+        with supplying_call(meta=None, on_progress=None):
+            return current_mcp_client()
+
+    assert context.run(named) == client

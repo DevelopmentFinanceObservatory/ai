@@ -117,9 +117,9 @@ Each logical skill read writes one INFO line from the `data_mcp.skill_read_log` 
 - `skill_id` and `path`: the skill and file the Skills API served, `SKILL.md` for a load and `_manifest` for a manifest read. Both are set when the API served the file; `skill_id` alone is set on `skill_resource_not_found` and `upstream_version_changed`, where the skill exists but the caller received no file; both are null on every other refusal, since a refused id or path is caller text the API did not confirm.
 - `kind`: `load` for `get_skill` without a path, `skills/get` and `SKILL.md`; `manifest` for a `skill://{id}/_manifest` resource read; `file` for any other path, including `_manifest` passed to the tool.
 - `outcome`: `ok`, or the refusal code.
-- `surface`: `studio` when `common.mcp_telemetry.is_loopback_request()` holds, else `external`.
+- `surface`: `studio` when `common.mcp_telemetry.from_harness()` holds (a loopback request or the harness's in-process call), else `external`.
 - `caller`: `current_caller()`.
-- `turn`: `current_turn()` on loopback requests, null otherwise.
+- `turn`: `current_turn()` on every call `from_harness()` accepts, null otherwise.
 - `client`: `current_mcp_client()`.
 - `via`: `tool` for `get_skill`, `resource` for a `skill://` read, `extension` for `skills/get`.
 

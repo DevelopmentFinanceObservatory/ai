@@ -142,7 +142,7 @@ from harness.derived_frames import DerivedFile, derived_file
 from harness.dfo_faq import (
     CANNOT_DESCRIBE_DFO,
     DfoFaqUnavailable,
-    read_catalogue_counts,
+    read_counts,
     read_dfo_faq,
 )
 from harness.graph.interfaces import Executor
@@ -157,7 +157,6 @@ from harness.graph.state import (
     ORCHESTRATOR_SPEC_WARNINGS_KEY,
     ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_UNAVAILABLE_KEY,
-    AskQuestion,
     DescribedFrame,
     PendingAsk,
     PendingPlan,
@@ -189,6 +188,7 @@ from harness.reply_figures import (
 )
 from harness.rolling_cards import named_year
 from harness.scope_choices import PartScope, carried_entries
+from harness.shared_tools import AskQuestion
 from harness.studio_state import CardRemoval, RecallPart, RecallRefusedError
 from harness.surface import studio_surface
 from harness.tool_contracts import (
@@ -3458,9 +3458,7 @@ def build_orchestrator_tools(
         description and `counts`, its whole-catalogue totals; quote a count
         only from `counts`. Or returns an error saying why the description
         could not be read, which you pass on plainly."""
-        faq, counts = await asyncio.gather(
-            read_dfo_faq(dfo_faq_surface), read_catalogue_counts(dfo_faq_surface)
-        )
+        faq, counts = await asyncio.gather(read_dfo_faq(dfo_faq_surface), read_counts())
         if isinstance(faq, DfoFaqUnavailable):
             if faq.reply == CANNOT_DESCRIBE_DFO:
                 return _failed(HarnessCode.TOOL_NOT_CONFIGURED, faq.reply)

@@ -25,6 +25,7 @@ from common.mcp_telemetry import (
     LangfuseToolIoMiddleware,
     is_loopback_url,
 )
+from common.supplied_call import supplying_call
 from common.telemetry import SESSION_META_KEY, TAGS_META_KEY, USER_META_KEY
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import fastmcp_request_ctx
@@ -114,6 +115,38 @@ async def test_a_call_that_names_no_trusted_session_runs_untouched(
 ) -> None:
     with _request(scope=scope, meta=meta):
         assert await _call(LangfuseSessionMiddleware()) == ["tool"]
+
+    assert entered == [None]
+
+
+async def test_an_in_process_call_runs_inside_the_session_it_supplies(
+    entered: list[str | None],
+) -> None:
+    """The harness's in-process call has no HTTP request; its mark and its supplied
+    `_meta` (`common.supplied_call`) stand in for the loopback mark and the request's."""
+    meta = {SESSION_META_KEY: "conv-1", USER_META_KEY: "u-1"}
+    with supplying_call(meta=meta, on_progress=None):
+        assert await _call(LangfuseSessionMiddleware()) == ["tool"]
+
+    assert entered == ["conv-1"]
+    assert extras == [{"user_id": "u-1"}]
+
+
+async def test_an_in_process_call_supplying_no_meta_reads_none_from_the_request(
+    entered: list[str | None],
+) -> None:
+    """An in-process call that supplies no `_meta` has none, even while an MCP
+    request with a session is in flight around it, such as a tool calling another
+    in process."""
+    marked = Request({"type": "http", LOOPBACK_SCOPE_KEY: True})
+    token = fastmcp_request_ctx.set(
+        SimpleNamespace(request=marked, meta={SESSION_META_KEY: "the-request's"})
+    )
+    try:
+        with supplying_call(meta=None, on_progress=None):
+            assert await _call(LangfuseSessionMiddleware()) == ["tool"]
+    finally:
+        fastmcp_request_ctx.reset(token)
 
     assert entered == [None]
 
@@ -209,6 +242,18 @@ async def test_a_loopback_call_records_its_arguments_and_its_result_or_refusal(
 
     assert json.loads(attributes[OBSERVATION_INPUT]) == {"ids": ["dc/1"]}
     assert json.loads(attributes[OBSERVATION_OUTPUT]) == output
+
+
+async def test_an_in_process_call_records_its_arguments_and_its_result() -> None:
+    """The harness's in-process call, with no HTTP request, is the harness's own
+    (`common.mcp_telemetry.from_harness`)."""
+    with supplying_call(meta=None, on_progress=None):
+        attributes = await _call_io(
+            scope=None, arguments={"ids": ["dc/1"]}, outcome=ToolResult(structured_content={"a": 1})
+        )
+
+    assert json.loads(attributes[OBSERVATION_INPUT]) == {"ids": ["dc/1"]}
+    assert json.loads(attributes[OBSERVATION_OUTPUT]) == {"a": 1}
 
 
 async def test_a_result_with_no_structured_content_records_its_text() -> None:

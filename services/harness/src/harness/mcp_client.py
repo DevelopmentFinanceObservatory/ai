@@ -1,15 +1,28 @@
-"""The `search` tool's Resolver and the workflow's Executor over the loopback MCP mounts.
+"""The `search` tool's Resolver and the workflow's Executor over the child MCP servers.
 
 `McpResolver` wraps data-mcp `search`; `McpExecutor` routes plan steps to
 data-mcp (`get_data`) and presentation-mcp (`describe_frame` /
 `write_component` / `describe_component`), and publishes a run's derived
 results with their replay recipes (`publish_result`, the completion gate's
 `executor.completion.ResultPublisher`). The analysis verbs reach
-analysis-mcp through the execute node's `ToolSurface` (see
-`harness.agents.build_tool_surface`); this module never sees them. Both
-speak MCP over streamable HTTP to the mounts `harness.server.create_app`
-hosts in-process -- the same interface a split-out deployment would use, just
-loopback.
+analysis-mcp through the execute node's `ToolSurface`, which
+`harness.agents.build_studio_surface` builds over loopback or in process by
+`STUDIO_TOOL_TRANSPORT`; this module never sees them.
+
+Transport: `Settings.studio_tool_transport`, read when a resolver or executor
+is built, chooses how both reach their servers. `loopback` speaks MCP over
+streamable HTTP to the mounts `harness.server.create_app` hosts in-process, on
+the held clients below: the same interface a split-out deployment would use,
+over loopback. `in_process` calls the child servers those mounts serve
+directly (`_InProcessCalls`), through the vouched executor and the call core
+`harness.agents.build_studio_surface`'s in-process surface uses
+(`compiler.parent_surface.call_child`): the same per-tool deadline, the same
+caller and turn, the turn's Langfuse session and this module's own `_meta`
+supplied beside the call, progress to the same callback, and a call past its
+deadline cancelled in the child and raised as `_McpTimeoutError`, as a loopback
+client's read timeout is. Nothing is held between calls, so nothing below about
+held clients, bearer tokens or init deadlines applies in process.
+
 Every `Client(...)` construction below goes through `self._policy`
 (`harness.mcp_deadlines.McpTimeoutPolicy`), which carries `auth=self._token`
 -- the same bearer `common.auth.bearer_token()` resolved when `create_app`
@@ -27,7 +40,7 @@ is digest-sized. The resolver maps the search envelope down to its digest
 dozens of unbound definition slots, never leaves this module. The executor
 returns frame REFERENCES; rows stay in the materialisation store.
 
-Clients: every mount gets one client per conversation turn, held in a
+Clients: over loopback, every mount gets one client per conversation turn, held in a
 `compiler.caller_clients.CallerClients` registry keyed by the conversation's
 caller and the Studio turn (`harness.conversation.current_caller_turn`). The
 client names that caller in its `x-dfo-caller` header and the turn in its
@@ -43,7 +56,9 @@ otherwise keep failing every later call of the turn the same way,
 with nothing to reconnect it. `_call_held` is where every call site draws
 the line: a read timeout says only that one call ran past its own deadline, not that the
 client is broken, so the client stays cached; anything else discards it, so
-the next call reconnects instead of repeating the same failure.
+the next call reconnects instead of repeating the same failure. In process
+no client is held, and a failed call raises what `_call_held` raises for the same
+failure (`_InProcessCalls`).
 
 Refusal grammar: every service refusal arrives as an MCP tool error whose
 structured content is `{code, retry_mode, message, fix, ...}`; a
@@ -93,7 +108,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from functools import partial
-from typing import Any
+from typing import Any, Literal, NoReturn
 
 from analysis_mcp.runner_client import DerivedUnread
 from common.auth import bearer_token
@@ -111,8 +126,9 @@ from common.materialisation import (
 from common.mcp_telemetry import WRITE_TOKEN_KEY
 from common.period_note import period_note
 from common.refusal import REFUSAL_META_KEY, refusal_code
-from common.telemetry import root_if_span_ended, start_telemetry_flush
+from common.telemetry import root_if_span_ended, start_telemetry_flush, turn_call_meta
 from compiler.caller_clients import CallerClients, session_call_meta
+from compiler.parent_surface import ChildCaller, ChildCallError, call_child
 from compiler.surface import (
     ProgressCallback,
     ProgressReport,
@@ -135,7 +151,7 @@ from data_mcp.search_tool import SearchContext
 from dfo_frame_grammar.grammar import parse_time_period
 from executor.classify import MAX_ATTEMPTS_PER_STEP, Jitter, delay_before_retry
 from executor.completion import FramePublished, PublishFault
-from fastmcp import Client
+from fastmcp import Client, FastMCP
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT, ErrorData
 from presentation_mcp.platform_contract import (
@@ -296,17 +312,26 @@ async def _call_tool(
             progress_handler=mcp_progress_handler(on_progress),
             raise_on_error=False,
         )
-    except MCPError as exc:
-        if exc.error.code == REQUEST_TIMEOUT:
-            raise _McpTimeoutError(exc.error, tool=tool, arguments=arguments) from exc
-        raise
-    except RuntimeError as exc:
+    except (MCPError, RuntimeError) as exc:
+        _raise_call_tool_error(exc, tool=tool, arguments=arguments)
+
+
+def _raise_call_tool_error(exc: BaseException, *, tool: str, arguments: dict[str, Any]) -> NoReturn:
+    """Raise what `_call_tool` raises for `exc`, which `client.call_tool` raised
+    calling `tool` with `arguments`, or which an in-process call stands in for it
+    (`compiler.parent_surface.ChildCallError.client_error`): `_McpTimeoutError`
+    for an `MCPError` with the `REQUEST_TIMEOUT` code, a `ToolSurfaceUnavailableError`
+    for a bare `RuntimeError`, and `exc` itself otherwise."""
+    if isinstance(exc, MCPError) and exc.error.code == REQUEST_TIMEOUT:
+        raise _McpTimeoutError(exc.error, tool=tool, arguments=arguments) from exc
+    if isinstance(exc, RuntimeError):
         # fastmcp ends a call whose session task finished, or whose connection
         # failed, with a bare `RuntimeError`. The surface marks such a failure
         # retryable by the same rule, so this does too.
         raise ToolSurfaceUnavailableError(
             f"could not call {tool!r}: {exc}", retryable=retryable_failure(exc)
         ) from exc
+    raise exc
 
 
 def _record_get_data(record: Callable[..., None], *, background: bool) -> None:
@@ -372,6 +397,88 @@ async def _call_held(
         raise
 
 
+# A child server this module calls: data-mcp (`search`, `get_data`) or
+# presentation-mcp (`describe_frame`, `write_component`, `describe_component`).
+type _ChildName = Literal["data-mcp", "presentation-mcp"]
+
+
+def _child_server(name: _ChildName) -> FastMCP:
+    """The child server `harness.server.create_app` mounts as `name`. Imported
+    here, as `harness.agents.build_studio_surface` imports its own, so a
+    loopback process imports neither server through this module."""
+    if name == "data-mcp":
+        from data_mcp.server import mcp as data_mcp  # noqa: PLC0415
+
+        return data_mcp
+    from presentation_mcp.server import mcp as presentation_mcp  # noqa: PLC0415
+
+    return presentation_mcp
+
+
+class _InProcessCalls:
+    """Calls one child server's tools in process (`compiler.parent_surface.
+    call_child`) as `_call_held` calls them over loopback: each bounded by its
+    tool's deadline (`McpTimeoutPolicy.call_timeout_s`), named for the current
+    conversation turn (`current_caller_turn`), its `_meta` the turn's Langfuse
+    session plus the call's own, and a call past its deadline raised as
+    `_McpTimeoutError`. A refusal is the child's whole result."""
+
+    def __init__(self, name: _ChildName, *, policy: McpTimeoutPolicy) -> None:
+        # Imported here: it imports the public parent's machinery, which a
+        # loopback process does not need.
+        from harness.public_mcp.ops import vouched_executor  # noqa: PLC0415
+
+        server = _child_server(name)
+        self._server = server.name
+        self._executor: ChildCaller = vouched_executor(server)
+        self._policy = policy
+
+    async def call(
+        self,
+        tool: str,
+        arguments: dict[str, Any],
+        *,
+        on_progress: ProgressCallback | None = None,
+        meta: Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Run `tool` with `arguments` on the child, as `_call_tool` runs it.
+
+        Raises:
+            What a loopback call raises for the same failure: what naming the
+            caller raised, as `CallerClients.get` raises it, or the MCP client's
+            exception for the call (`ChildCallError.client_error`) as
+            `_call_tool` raises it (`_raise_call_tool_error`).
+        """
+        try:
+            return await call_child(
+                self._executor,
+                server=self._server,
+                tool=tool,
+                arguments=arguments,
+                timeout_s=self._policy.call_timeout_s(tool),
+                caller=current_caller_turn,
+                meta={**turn_call_meta(), **(meta or {})},
+                on_progress=on_progress,
+            )
+        except ChildCallError as exc:
+            failed = exc
+        # Raised outside the handler, so no `ChildCallError` rides along as the
+        # context of what a loopback call would raise.
+        if not failed.reached_child:
+            raise failed.client_error
+        _raise_call_tool_error(failed.client_error, tool=tool, arguments=arguments)
+
+
+def _in_process_calls(
+    settings: Settings, name: _ChildName, *, policy: McpTimeoutPolicy
+) -> _InProcessCalls | None:
+    """`name`'s in-process calls under `studio_tool_transport="in_process"`, `None`
+    under loopback."""
+    if settings.studio_tool_transport != "in_process":
+        return None
+    return _InProcessCalls(name, policy=policy)
+
+
 class McpResolver:
     """data-mcp `search` behind the `search` tool's `Resolver` protocol
     (`harness.orchestrator_tools`)."""
@@ -385,13 +492,15 @@ class McpResolver:
         self._token = bearer_token()
         self._policy = McpTimeoutPolicy(settings=settings)
         # One held client per conversation turn (`current_caller_turn`) -- see
-        # the module docstring's "Clients" note.
+        # the module docstring's "Clients" note. Built under either transport,
+        # since it opens nothing until a loopback call asks for a client.
         self._clients = CallerClients(
             lambda caller: self._policy.client(
                 self._url, auth=self._token, caller=caller, tool="search"
             ),
             caller=current_caller_turn,
         )
+        self._in_process = _in_process_calls(settings, "data-mcp", policy=self._policy)
 
     async def aclose(self) -> None:
         """Release every held `search` client, of every conversation turn.
@@ -441,21 +550,19 @@ class McpResolver:
             )
         else:
             arguments = {"parts": parts}
-        client = await self._clients.get()
-        try:
-            result = await _call_held(
-                self._clients,
-                client,
-                "search",
-                arguments,
-                meta=(
-                    {SEARCH_CONTEXT_META_KEY: context.model_dump(mode="json", exclude_none=True)}
-                    if context is not None
-                    else None
-                ),
-            )
-        finally:
-            await self._clients.release(client)
+        meta = (
+            {SEARCH_CONTEXT_META_KEY: context.model_dump(mode="json", exclude_none=True)}
+            if context is not None
+            else None
+        )
+        if self._in_process is not None:
+            result = await self._in_process.call("search", arguments, meta=meta)
+        else:
+            client = await self._clients.get()
+            try:
+                result = await _call_held(self._clients, client, "search", arguments, meta=meta)
+            finally:
+                await self._clients.release(client)
         if result.is_error:
             refusal = result.structured_content or {}
             raise ResolverError(f"search refused: {refusal}", refusal=refusal)
@@ -667,6 +774,12 @@ class McpExecutor:
                 self._data_url, auth=self._token, caller=caller, tool="get_data"
             ),
             caller=current_caller_turn,
+        )
+        # Under `in_process` the calls go here instead, and the two registries
+        # above, which open nothing until asked, stay empty.
+        self._in_process_data = _in_process_calls(settings, "data-mcp", policy=self._policy)
+        self._in_process_presentation = _in_process_calls(
+            settings, "presentation-mcp", policy=self._policy
         )
 
     async def aclose(self) -> None:
@@ -1055,8 +1168,9 @@ class McpExecutor:
         on_progress: ProgressCallback | None = None,
         background: bool = False,
     ) -> Any:
-        """One `get_data` call on the conversation's held client, which adds
-        one `dfo.tool_result` observation however it ends: its result,
+        """One `get_data` call, on the conversation's held client over loopback
+        or on data-mcp in process, which adds one `dfo.tool_result` observation
+        however it ends: its result,
         `timeout`, `cancelled`, or `transport_failed`. A cancel by
         `_retried`'s budget is left for `_retried` to record as `timeout`.
         A `background` call is marked so (`McpExecutor.get_data_in_background`)."""
@@ -1064,15 +1178,20 @@ class McpExecutor:
         client: Client | None = None
         try:
             try:
-                client = await self._get_data_clients.get()
-                result = await _call_held(
-                    self._get_data_clients,
-                    client,
-                    "get_data",
-                    args,
-                    on_progress=on_progress,
-                    meta=meta,
-                )
+                if self._in_process_data is not None:
+                    result = await self._in_process_data.call(
+                        "get_data", args, on_progress=on_progress, meta=meta
+                    )
+                else:
+                    client = await self._get_data_clients.get()
+                    result = await _call_held(
+                        self._get_data_clients,
+                        client,
+                        "get_data",
+                        args,
+                        on_progress=on_progress,
+                        meta=meta,
+                    )
             except _McpTimeoutError:
                 _record_get_data(
                     partial(record_tool_failure, "get_data", outcome="timeout"),
@@ -1189,13 +1308,16 @@ class McpExecutor:
             # projection nor the chart image presentation-mcp sends this
             # undeclared client would reach anybody.
             args = {**args, "include_projection": "none"}
-        client = await self._presentation_client()
-        try:
-            result = await _call_held(
-                self._presentation_clients, client, tool, args, on_progress=on_progress
-            )
-        finally:
-            await self._presentation_clients.release(client)
+        if self._in_process_presentation is not None:
+            result = await self._in_process_presentation.call(tool, args, on_progress=on_progress)
+        else:
+            client = await self._presentation_client()
+            try:
+                result = await _call_held(
+                    self._presentation_clients, client, tool, args, on_progress=on_progress
+                )
+            finally:
+                await self._presentation_clients.release(client)
         # A create's write token is a secret: taken off the result here,
         # before anything reads it, and handed on only beside the component.
         body = result.structured_content or {}
