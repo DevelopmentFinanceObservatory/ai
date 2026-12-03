@@ -12,7 +12,7 @@ user picks is one Search serves for each part the offer covers.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal
 
 from compiler.evidence import read_unit_dcid
@@ -200,6 +200,80 @@ def served_unit(block: Mapping[str, Any]) -> UnitChoice | None:
             currency=currency, prices=UnitPrices.CONSTANT, base_year=reading.base_year
         )
     return UnitChoice(currency=currency, prices=UnitPrices.CURRENT)
+
+
+def ref_unit(ref: object) -> UnitChoice | None:
+    """The unit the unit id `ref` names whole, `None` when it names no
+    currency the harness reads, or constant prices with no base year."""
+    reading = read_unit_dcid(ref if isinstance(ref, str) else None)
+    if reading.currency is None:
+        return None
+    if reading.prices == "constant":
+        if reading.base_year is None:
+            return None
+        return UnitChoice(
+            currency=reading.currency, prices=UnitPrices.CONSTANT, base_year=reading.base_year
+        )
+    return UnitChoice(currency=reading.currency, prices=UnitPrices.CURRENT)
+
+
+def alternatives(block: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    """The definitions of `block`'s `resolved.alternative_measures`, by spec_id."""
+    return {
+        str(definition.get("spec_id")): definition
+        for alternative in (block.get("resolved") or {}).get("alternative_measures") or ()
+        if isinstance(alternative, Mapping)
+        and isinstance(definition := alternative.get("definition"), Mapping)
+        and definition.get("spec_id")
+    }
+
+
+def definition_unit(definition: Mapping[str, Any]) -> UnitChoice | None:
+    """The unit the unit facet of `definition`'s identity names (`ref_unit`)."""
+    facet = ((definition.get("identity") or {}).get("facets") or {}).get("unit")
+    return ref_unit(facet.get("ref") if isinstance(facet, Mapping) else facet)
+
+
+def priced_unit(
+    block: Mapping[str, Any],
+    prices: str,
+    *,
+    spec_id: str | None,
+    block_of: Callable[[str], Mapping[str, Any] | None],
+) -> UnitChoice | None:
+    """The unit an option offering `prices` on the part whose block is
+    `block` names. An option naming a reading (`spec_id`) names the unit
+    that reading is served in: its block's, read through `block_of`, else
+    the unit of its definition among `block`'s `alternatives`. Any other
+    names the part's own unit (`served_unit`) when it is in `prices`, else
+    `prices` in the part's currency as `block` converts it (`constant_unit`)
+    or as the first of its `alternatives` in that currency and those prices
+    is served. `None` when none of these reads."""
+    if spec_id is not None:
+        held = block_of(spec_id)
+        if held:
+            return served_unit(held)
+        definition = alternatives(block).get(spec_id)
+        return definition_unit(definition) if definition is not None else None
+    own = served_unit(block)
+    if own is None:
+        return None
+    if own.prices.value == prices:
+        return own
+    if prices == UnitPrices.CONSTANT.value and (
+        converted := constant_unit([block], currency=own.currency)
+    ):
+        return converted
+    return next(
+        (
+            unit
+            for definition in alternatives(block).values()
+            if (unit := definition_unit(definition)) is not None
+            and unit.currency == own.currency
+            and unit.prices.value == prices
+        ),
+        None,
+    )
 
 
 def unit_words(unit: UnitChoice, offer: UnitOffer | None = None) -> str:

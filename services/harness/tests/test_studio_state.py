@@ -53,10 +53,9 @@ from harness.db.commit import transaction_committed
 from harness.graph.state import (
     BUDGETS,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
-    prices_closed,
 )
+from harness.price_decisions import part_identity
 from harness.provenance import CardLineage, ProvenanceInput
 from harness.studio import _answers_refusal, _resume_answer
 from harness.studio_edit import _record_revision, _refresh_block
@@ -107,6 +106,7 @@ from harness.wire import (
     PlanApproved,
     PlanLink,
     PlanProposed,
+    UnitChoice,
     UnitOffer,
 )
 from planner.plan import PlanStatus
@@ -1363,16 +1363,14 @@ def test_a_closed_turn_keeps_its_plans_and_readings_and_reads_each_unsearched_so
     )
 
 
-def test_turns_recorded_before_prices_closed_was_kept_close_what_the_user_priced():
+def test_turns_recorded_before_price_decisions_were_kept_decide_nothing():
     """Three turns closed as dev recorded them before turn records kept
-    `prices_closed`: a plan whose prices row holds German ODA to Kenya to the
-    user's choice, a card unit change that drew a retrieval, and a unit
-    answer that read "US ODA" again under another spec_id. The next turn's
-    ledger closes the plan row's part, another window of its measure, the
-    drawn retrieval and both readings of "US ODA". A spec none of them
-    touched still defaults, and so does "US ODA" read again in a turn
-    recorded since: a record that kept `prices_closed` is read for that
-    alone."""
+    `price_decisions`: a plan whose prices row holds German ODA to Kenya to
+    the user's choice, a card unit change that drew a retrieval, and a turn
+    that read "US ODA" again under another spec_id. No decision is read off
+    such a record, so the next turn's ledger decides none of these parts,
+    nor another window of the plan row's part a later search answers. A
+    record that kept `price_decisions` is read for that alone."""
     part = _FAMILY_BLOCK["spec_id"]
     window = copy.deepcopy(_FAMILY_BLOCK)
     window["definition"]["identity"]["requested_window"] = {"kind": "range", "start_year": 2015}
@@ -1388,7 +1386,7 @@ def test_turns_recorded_before_prices_closed_was_kept_close_what_the_user_priced
         }
     )
     drawn = _ONE_STAT_VAR_BLOCK["spec_id"]
-    searched, read_again, untouched, searched_now = ("spec_" + c * 32 for c in "abce")
+    searched, read_again = ("spec_" + c * 32 for c in "ab")
 
     def reading(text: str, spec_id: str) -> dict[str, Any]:
         return SearchReading.from_part(
@@ -1398,7 +1396,7 @@ def test_turns_recorded_before_prices_closed_was_kept_close_what_the_user_priced
     state = ConversationState(conversation_id=CONVERSATION)
     state.turn_plans = [plan]
     state.turn_specs = {part: _FAMILY_BLOCK}
-    state.turn_readings = [reading("US ODA", searched), reading("Aid to Peru", untouched)]
+    state.turn_readings = [reading("US ODA", searched)]
     state.close_turn(final_text="German ODA to Kenya.")
     state.begin_turn()
     state.turn_card_change = {"component_id": "cmp_1", "kind": "unit", "role": "user"}
@@ -1412,84 +1410,55 @@ def test_turns_recorded_before_prices_closed_was_kept_close_what_the_user_priced
     state.turn_readings = [reading("US ODA", read_again)]
     state.close_turn(final_text="US ODA in constant prices.")
     for record in state.turns:
-        record.pop("prices_closed")
+        record.pop("price_decisions")
     state.begin_turn()
-    state.turn_readings = [reading("US ODA", searched_now)]
-    state.close_turn(final_text="US ODA as searched.")
-    state.begin_turn()
-    ledger = {ORCHESTRATOR_PRIOR_LEDGER_KEY: state.prior_ledger_state()}
+    state.turn_specs = {window["spec_id"]: window}
 
-    assert prices_closed(ledger, part)
-    assert prices_closed(ledger, window["spec_id"], window)
-    assert prices_closed(ledger, drawn)
-    assert prices_closed(ledger, searched)
-    assert prices_closed(ledger, read_again)
-    assert not prices_closed(ledger, untouched)
-    assert not prices_closed(ledger, searched_now)
-    state.turns[0]["prices_closed"] = []
-    ledger = {ORCHESTRATOR_PRIOR_LEDGER_KEY: state.prior_ledger_state()}
-    assert not prices_closed(ledger, part)
+    specs = [part, window["spec_id"], drawn, searched, read_again]
+    assert {spec: state.price_decision(spec) for spec in specs} == dict.fromkeys(specs)
+    user = {"unit": _CURRENT_USD, "route": None, "sibling": None, "source": "user", "reason": None}
+    state.turns[0]["price_decisions"] = {part: user}
+    assert state.price_decision(part) == user
+    # A default under the part's identity yields to the user's pick under
+    # its spec_id, as `harness.graph.state.price_decision` reads them.
+    default = {**user, "route": "unit_request", "source": "default"}
+    state.turns[0]["price_decisions"] = {part_identity(_FAMILY_BLOCK, part): default, part: user}
+    assert part_identity(_FAMILY_BLOCK, part) != part
+    assert state.price_decision(part) == user
 
 
-@pytest.mark.parametrize(
-    ("answered", "closes"),
-    [
-        ("Current US dollars", {"part", "other"}),
-        ("Aid in which prices? Constant 2023 US dollars", {"part", "other"}),
-        ("constant prices (spec_cccccccccccccccccccccccccccccccc)", {"part", "constant"}),
-        ("Kenya", set()),
-        ("Current prices are fine", set()),
-        ("Constant 2023 Kenyan shillings", set()),
-        ("Constant 2023 Kenyan shillings", {"part", "other"}),
-    ],
-    ids=[
-        "unit-kept-current",
-        "unit-after-its-question",
-        "picked-reading",
-        "other-answer",
-        "words-naming-no-currency",
-        "currency-no-block-converts-into",
-        "currency-a-kept-block-converts-into",
-    ],
-)
-def test_a_turn_recorded_before_prices_closed_closes_the_prices_question_its_user_answered(
-    answered: str, closes: set[str]
-) -> None:
-    """A turn closed as dev recorded it before turn records kept
-    `prices_closed`: aid was searched, a question was put to the user, and
-    the record keeps the user's answer. A unit answer in a currency known
-    to the conversation, keeping current prices included, closes the turn's
-    readings; a picked constant reading closes it and the part that offered
-    it; another answer, one in words of the same shape included, closes
-    nothing."""
-    ids = {"part": "spec_" + "a" * 32, "other": "spec_" + "b" * 32, "constant": "spec_" + "c" * 32}
+_CURRENT_USD = {"currency": "USD", "prices": "current"}
+# dev Search's block for US total ODA in current US dollars.
+_US_TOTAL = json.loads(
+    (Path(__file__).parent / "fixtures" / "share_wholes_through_search.json").read_text()
+)["us_total"]["part"]
+
+
+def test_a_conversation_with_a_turn_recorded_before_price_decisions_is_marked_for_good():
+    """A conversation whose first turn was recorded before turn records kept
+    `price_decisions`, its user answering a unit question, then a turn
+    recorded since: no unit is read off the old turn's answer, and every
+    later turn's ledger marks the conversation, so none of its parts takes
+    a default. A conversation of new records alone carries no mark."""
     state = ConversationState(conversation_id=CONVERSATION)
-    state.turn_user_message = "Aid since 2018?"
     state.turn_readings = [
-        SearchReading.model_validate(
-            {
-                "text": "aid",
-                "status": "definite",
-                "spec_id": ids["part"],
-                "other_prices": [{"spec_id": ids["constant"], "label": "constant prices"}],
-            }
-        ).model_dump(mode="json"),
         SearchReading.from_part(
-            {"variable": "GDP", "status": "definite", "spec_id": ids["other"]}
-        ).model_dump(mode="json"),
+            {"variable": "aid", "status": "definite", "spec_id": _US_TOTAL["spec_id"]}
+        ).model_dump(mode="json")
     ]
-    state.add_to_turn(answered, user_words=True)
+    state.add_to_turn("Constant 2023 US dollars", user_words=True)
     state.close_turn(final_text="Here it is.")
-    state.turns[0].pop("prices_closed")
-    if closes and "Kenyan" in answered:
-        # A block the record kept, as a plan's source, converting into
-        # Kenyan shillings.
-        conversion = {"currencies": [{"code": "KES", "name": "Kenyan shillings"}]}
-        state.turns[0]["specs"] = {"spec_kes": {"resolved": {"unit_conversion": conversion}}}
+    fresh = copy.deepcopy(state)
+    state.turns[0].pop("price_decisions")
     state.begin_turn()
-    ledger = {ORCHESTRATOR_PRIOR_LEDGER_KEY: state.prior_ledger_state()}
+    state.close_turn(final_text="Later.")
+    state.begin_turn()
+    fresh.begin_turn()
 
-    assert {name for name, spec_id in ids.items() if prices_closed(ledger, spec_id)} == closes
+    ledger = state.prior_ledger_state() or {}
+    assert ledger.get("prices_before_decisions") is True
+    assert state.price_decision(_US_TOTAL["spec_id"]) is None
+    assert "prices_before_decisions" not in (fresh.prior_ledger_state() or {})
 
 
 def test_a_closed_turn_keeps_no_block_for_a_spec_id_only_offered_as_a_candidate():
@@ -1823,9 +1792,34 @@ def test_the_prior_ledger_keeps_each_spec_ids_newest_reading_and_its_turns_block
     assert ledger["spec_ids"] == [_READING_JSON["spec_id"]]
     assert set(ledger["warnings"]) == {_READING_JSON["spec_id"], latest["spec_id"]}
     # The ledger a turn's session is seeded with carries no block; a pin or
-    # a fetch reads the newest one through `earlier_block`.
-    assert set(ledger) == {"readings", "warnings", "spec_ids"}
+    # a fetch reads the newest one through `earlier_block`. Its turns were
+    # recorded before turn records kept `price_decisions`, which it marks.
+    assert set(ledger) == {"readings", "warnings", "spec_ids", "prices_before_decisions"}
     assert state.earlier_block(_READING_JSON["spec_id"]) == {"turn": 3}
+    assert state.earlier_block(latest["spec_id"]) is None
+
+
+def test_a_series_a_later_turn_linked_reads_no_block_its_newest_reading_withholds():
+    """A reading of the latest year contributes no block. A later turn's
+    fetch linked the same spec_id as a default's series and kept a block for
+    it: `earlier_block` still reads none, as the newest reading decides."""
+    latest = SearchReading(
+        text="latest aid",
+        status="definite",
+        spec_id="spec_" + "c" * 32,
+        requested_window_kind="latest",
+    ).model_dump(mode="json")
+    link = {"part": "spec_" + "a" * 32, "unit": None, "sibling": None, "facets": None}
+    state = ConversationState(conversation_id=CONVERSATION)
+    state.turns = [
+        {"user": "q1", "readings": [latest], "specs": {latest["spec_id"]: {"turn": 1}}},
+        {
+            "user": "q2",
+            "specs": {latest["spec_id"]: {"turn": 2}},
+            "unit_defaults": {latest["spec_id"]: [link]},
+        },
+    ]
+
     assert state.earlier_block(latest["spec_id"]) is None
     assert ConversationState(conversation_id=CONVERSATION).prior_ledger_state() is None
 
@@ -2553,8 +2547,12 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     state.turn_components = [{"component_id": "cmp_1", "type": "line_chart", "action": "created"}]
     state.turn_plans = [_PLAN_JSON]
     state.turn_readings = [_READING_JSON]
-    state.turn_prices_closed = ["spec_a", "spec_b"]
-    state.turn_unit_defaults = {"spec_b": ["spec_a"]}
+    state.turn_price_decisions = {
+        "spec_a": {"unit": None, "route": None, "sibling": None, "source": "user", "reason": None}
+    }
+    state.turn_unit_defaults = {
+        "spec_b": [{"part": "spec_a", "unit": None, "sibling": None, "facets": None}]
+    }
     state.timed_out_calls = {"get_data:call_a", "get_data:call_b"}
     state.plan_version_ids = {1: "plan_a", 2: "plan_b"}
     state.latest_plan_version = 2
@@ -2612,7 +2610,7 @@ async def test_round_trip_of_every_durable_field(new_store) -> None:
     assert loaded.turn_components == state.turn_components
     assert loaded.turn_plans == [_PLAN_JSON]
     assert loaded.turn_readings == [_READING_JSON]
-    assert loaded.turn_prices_closed == state.turn_prices_closed
+    assert loaded.turn_price_decisions == state.turn_price_decisions
     assert loaded.turn_unit_defaults == state.turn_unit_defaults
     assert loaded.timed_out_calls == state.timed_out_calls
     assert loaded.plan_version_ids == {1: "plan_a", 2: "plan_b"}
@@ -5069,8 +5067,8 @@ async def test_a_turn_whose_record_build_raises_keeps_a_minimal_record(
     and the turn's trace id, whose save writes its line and outcome, and
     leaves nothing open, so the turn is built once and the conversation goes
     on. The record keeps the close's own code: none for a clean close,
-    `abandoned` for the abandoned one, and the prices the turn closed with
-    the series it defaulted, so a later turn still serves them as searched."""
+    `abandoned` for the abandoned one, and the turn's decisions on prices
+    with the series it defaulted, so a later turn still reads them."""
     written = _spy_outcomes(monkeypatch)
     builds: list[str] = []
 
@@ -5083,8 +5081,9 @@ async def test_a_turn_whose_record_build_raises_keeps_a_minimal_record(
     state = await store.create("principal", CONVERSATION)
     state.begin_turn()
     state.turn_user_message = "aid to kenya"
-    state.close_prices(["spec_part", "spec_series"])
-    state.turn_unit_defaults = {"spec_series": ["spec_part"]}
+    state.user_prices(["spec_part", "spec_series"], UnitChoice.model_validate(_CURRENT_USD))
+    link = {"part": "spec_part", "unit": _CURRENT_USD, "sibling": None, "facets": None}
+    state.turn_unit_defaults = {"spec_series": [link]}
     turn_1_trace_id = state.trace_id
 
     with caplog.at_level(logging.INFO):
@@ -5110,12 +5109,13 @@ async def test_a_turn_whose_record_build_raises_keeps_a_minimal_record(
         "assistant",
         "trace_id",
         "usage",
-        "prices_closed",
+        "price_decisions",
         "unit_defaults",
     } | ({"error"} if error else set())
-    assert (record["prices_closed"], record["unit_defaults"]) == (
-        ["spec_part", "spec_series"],
-        {"spec_series": ["spec_part"]},
+    user = {"unit": _CURRENT_USD, "route": None, "sibling": None, "source": "user", "reason": None}
+    assert (record["price_decisions"], record["unit_defaults"]) == (
+        {"spec_part": user, "spec_series": user},
+        {"spec_series": [link]},
     )
     assert builds == ["built"]
     assert [(w["trace_id"], w["error"]) for w in written] == [(turn_1_trace_id, error)]

@@ -88,6 +88,10 @@ class HarnessCode(StrEnum):
     EMPTY_RESULT = "empty_result"
     TRANSIENT_UNAVAILABLE = "transient_unavailable"
     DEADLINE_EXCEEDED = "deadline_exceeded"
+    # A read of a part decided in a unit (`harness.price_gate.serve_part`),
+    # by the user or by default, that could not be served in it: its scope
+    # names another unit, or no series serves it in that unit.
+    UNIT_NOT_SERVED = "unit_not_served"
     # A chart the `make_charts` tool was asked for and did not draw.
     CHART_NOT_DRAWN = "chart_not_drawn"
     # A `make_charts` title naming a year of the frame it draws: the tool

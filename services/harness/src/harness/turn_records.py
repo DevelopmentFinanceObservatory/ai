@@ -1164,7 +1164,7 @@ class PriceDefault(NamedTuple):
     """The unit figures read over several years default to (`price_default`):
     `unit`, constant prices at a base year, and `route`, how its series is
     read: `unit_request`, the part re-read in `unit` through Search's request
-    form (`harness.unit_series.serve_in_unit`), or `sibling`, the
+    form (`harness.unit_series.resolve_series`), or `sibling`, the
     constant reading Search offered beside the part, `spec_id`."""
 
     unit: UnitChoice

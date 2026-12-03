@@ -83,7 +83,23 @@ from harness.card_unit import (
     years_identity,
 )
 from harness.conversation import current_conversation_id, current_conversation_key
-from harness.graph.state import ORCHESTRATOR_SEARCHES_KEY, store_search
+from harness.graph.state import (
+    ORCHESTRATOR_PRICE_DECISIONS_KEY,
+    ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+    ORCHESTRATOR_UNIT_DEFAULTS_KEY,
+    price_decision,
+    store_search,
+)
+from harness.price_decisions import (
+    decided,
+    decision_keys,
+    merged_decisions,
+    merged_links,
+    part_identity,
+)
+from harness.price_gate import serve_part
 from harness.provenance import CARD_FRAME_KEY, CardLineage, ProvenanceStore
 from harness.scope_choices import mark_planner_axes
 from harness.studio_state import (
@@ -113,13 +129,11 @@ from harness.turn_records import (
     SearchReading,
     held_back_line,
 )
-from harness.unit_offer import served_unit, unit_words
+from harness.unit_offer import ref_unit, served_unit, unit_words
 from harness.unit_series import (
-    Refused,
+    Served,
     default_entry,
-    is_sibling,
-    refused_entry,
-    serve_in_unit,
+    facet_ref,
 )
 from harness.unit_switch import UnitRefused, UnitResubmitted, resubmit_unit, scope_years
 from harness.wire import (
@@ -449,12 +463,14 @@ async def change_events(
     identity (`ConversationState.turn_identities`), all written with the
     card. A lineage that states no served identity leaves the record naming
     the card's spec over its scope, with the change's own readings. A change
-    of years or places of a card drawn on the series a fetch served by
-    default resolves the part the series stood for again in the card's unit
-    (`_defaulted_read`): the record line and the entry name the part with the
-    card's arguments and the unit served (`UNIT_SERVED_KEY`), the part as
-    searched when Search refuses, and the turn keeps no identity or reading
-    of the retrieval drawn, so no surface the model reads names the series.
+    of years or places reads the part the card is drawn on through the price
+    gate (`_gated_fetch`), which follows the decision on its prices: a card
+    on a default's series, or on a part decided in another unit, fetches the
+    series in that unit over the new scope, and the change is refused when
+    that series cannot be served. Where a series serves it, the record line
+    and the entry name the part with the card's arguments and the unit
+    served (`UNIT_SERVED_KEY`), and the turn keeps no identity or reading of
+    the retrieval drawn, so no surface the model reads names the series.
     Once the
     card has landed and its frames are sent, Search reads that
     identity again within `DRAWN_READ_DEADLINE_S` (`_drawn_readings`), and
@@ -532,36 +548,32 @@ class _Read:
     phrase: str
     # For a card drawn on a series a fetch served by default, the part it
     # stood for and the unit it is served in, which name the change in the
-    # series' place (`_DefaultedPart`).
+    # series' place (`_DefaultedPart`), and the series the change fetches
+    # (`harness.unit_series.series_args`).
     part: _DefaultedPart | None = None
+    served: Served | None = None
 
 
 @dataclass(frozen=True)
 class _DefaultedPart:
-    """The part a card's series stood for, `spec_id`, and its `unit_served`
-    entry as `fetch` gives one: the unit served by default, or the part
-    served as searched with `default_refused` and why."""
+    """The part a card's series stood for, `spec_id`, its `unit_served`
+    entry as `fetch` gives one, and the facets the part is fetched over,
+    the series' link's (`harness.unit_series.Served.link`), `None` for
+    none."""
 
     spec_id: str
     unit_served: dict[str, Any]
-
-    @property
-    def as_searched(self) -> bool:
-        return self.unit_served.get("source") == "default_refused"
+    facets: dict[str, Any] | None = None
 
 
 async def _read_change(
     surface: ToolSurface, move: UnitMove | ChangeMove, conversation: ConversationState
 ) -> _Read | UnitRefused:
-    """What `move` fetches: a unit change resubmits the card's spec in the new
-    unit and keeps the card's scope. A change of years or places reads the
-    card's spec over its new scope; on a card drawn on a series a fetch
-    served by default, it resolves the part at the new scope in the card's
-    unit (`_defaulted_read`)."""
+    """What `move` fetches, each read through the price gate (`_gated_fetch`):
+    a unit change resubmits the card's spec in the new unit and keeps the
+    card's scope; a change of years or places reads the card's spec over its
+    new scope."""
     if isinstance(move, ChangeMove):
-        defaulted = await _defaulted_read(surface, move, conversation)
-        if defaulted is not None:
-            return defaulted
         return _Read(
             spec_id=move.card.spec_id,
             scope=move.scope,
@@ -591,21 +603,22 @@ async def _read_change(
 
 def _default_of(
     conversation: ConversationState, spec_id: str
-) -> tuple[str, dict[str, Any], UnitChoice] | None:
-    """The part `spec_id`, a series a fetch served by default, stood for
-    (`ConversationState.unit_defaults`), its block, and the unit the series
-    serves it in; `None` for any other spec, or one whose part or unit the
-    conversation does not hold."""
-    parts = conversation.unit_defaults().get(spec_id)
-    if not parts:
+) -> tuple[Mapping[str, Any], dict[str, Any], UnitChoice] | None:
+    """The newest link of `spec_id`, a series a fetch or a card change served
+    by default (`ConversationState.unit_defaults`), the block of the part it
+    names, and the unit it serves the part in; `None` for any other spec, or
+    one whose part the conversation does not hold."""
+    links = conversation.unit_defaults().get(spec_id)
+    if not links:
         return None
-    blocks = ConversationBlocks(conversation.turn_specs, conversation.turns, None)
-    part_block, series_block = blocks.get(parts[0]), blocks.get(spec_id)
-    unit = served_unit(series_block) if series_block is not None else None
-    if part_block is None or unit is None:
+    link = links[-1]
+    part_block = ConversationBlocks(conversation.turn_specs, conversation.turns, None).get(
+        link["part"]
+    )
+    if part_block is None or not link.get("unit"):
         logger.warning("card: the part of default series %s is not held", spec_id)
         return None
-    return parts[0], dict(part_block), unit
+    return link, dict(part_block), UnitChoice.model_validate(link["unit"])
 
 
 def _defaulted_part(conversation: ConversationState, spec_id: str) -> _DefaultedPart | None:
@@ -614,69 +627,157 @@ def _defaulted_part(conversation: ConversationState, spec_id: str) -> _Defaulted
     held = _default_of(conversation, spec_id)
     if held is None:
         return None
-    part, part_block, unit = held
-    return _DefaultedPart(part, default_entry(part_block, unit))
-
-
-async def _defaulted_read(
-    surface: ToolSurface, move: ChangeMove, conversation: ConversationState
-) -> _Read | None:
-    """What a change of years or places of a card drawn on a series a fetch
-    served by default (`ConversationState.unit_defaults`) fetches: the part
-    the series stood for resolved at the new scope in the card's unit, or
-    as the constant reading Search offered that the series is, through the
-    one resolver a fetch's default uses
-    (`harness.unit_series.serve_in_unit`). A resolve refused serves the part
-    as searched, with `default_refused`, as `fetch` does. `None` for a card
-    on any other spec, or one whose part or unit the conversation does not
-    hold."""
-    held = _default_of(conversation, move.card.spec_id)
-    if held is None:
-        return None
-    part, part_block, unit = held
-    # A series that is a constant reading Search offered beside the part is
-    # resolved as that reading, as the fetch's `sibling` route resolved it.
-    sibling = move.card.spec_id if is_sibling(part_block, move.card.spec_id) else None
-    served = await serve_in_unit(
-        surface, part_block=part_block, unit=unit, scope=move.scope, sibling=sibling
+    link, part_block, unit = held
+    facets = link.get("facets")
+    return _DefaultedPart(
+        link["part"], default_entry(part_block, unit), dict(facets) if facets else None
     )
-    phrase = f"for {move.words}"
-    if isinstance(served, Refused):
-        entry = refused_entry(part_block, unit, served.reason)
-        return _Read(
-            spec_id=part,
-            scope=move.scope,
-            specs={},
-            readings=[],
-            phrase=phrase,
-            part=_DefaultedPart(part, entry),
+
+
+def _price_view(conversation: ConversationState) -> dict[str, Any]:
+    """The session state the price gate reads for a card change in
+    `conversation`: the earlier turns' decisions and links (the prior
+    ledger), and the open turn's."""
+    return {
+        ORCHESTRATOR_PRIOR_LEDGER_KEY: conversation.prior_ledger_state() or {},
+        ORCHESTRATOR_PRICE_DECISIONS_KEY: dict(conversation.turn_price_decisions),
+        ORCHESTRATOR_UNIT_DEFAULTS_KEY: dict(conversation.turn_unit_defaults),
+        ORCHESTRATOR_SPECS_KEY: {},
+    }
+
+
+async def _gated_fetch(
+    surface: ToolSurface,
+    recorder: _RecordingExecutor,
+    conversation: ConversationState,
+    move: UnitMove | ChangeMove,
+    card: Any,
+    read: _Read,
+    facets: Mapping[str, Any] | None,
+) -> tuple[dict[str, Any], _Read] | str:
+    """The `get_data` answer for `move`, a change of `card`, read through the
+    price gate (`harness.price_gate.serve_part`), which follows the decision
+    on the prices of the part the card is drawn on.
+
+    A unit change reads the spec Search answered in the unit (`read`), the
+    unit picked decided `user` for it and for the card's spec first, as the
+    change's record writes it (`ConversationState.user_prices`). A change of
+    years or places reads the card's own spec, or the part a default's
+    series stood for, over the series' facets (`ConversationState.
+    unit_defaults`), and decides nothing. Returns the answer with `read`
+    naming the series that served it, or the sentence the user reads for
+    the gate's refusal (`failure_detail`)."""
+    blocks = ConversationBlocks(conversation.turn_specs, conversation.turns, None)
+
+    def block_of(spec_id: str) -> Mapping[str, Any] | None:
+        return read.specs.get(spec_id) or blocks.get(spec_id)
+
+    view = _price_view(conversation)
+    part_facets = dict(facets) if facets else None
+    if isinstance(move, UnitMove):
+        part = read.spec_id
+        part_block = block_of(part)
+        keys = decision_keys([move.card.spec_id, part], block_of, conversation.unit_defaults())
+        view[ORCHESTRATOR_PRICE_DECISIONS_KEY] = merged_decisions(
+            view[ORCHESTRATOR_PRICE_DECISIONS_KEY],
+            {key: decided(move.unit, source="user") for key in keys},
         )
-    return _Read(
-        spec_id=served.spec_id,
-        scope=served.scope,
-        specs={served.spec_id: dict(served.block)},
-        readings=[],
-        phrase=phrase,
-        part=_DefaultedPart(part, default_entry(part_block, unit)),
+    elif (held := _default_of(conversation, move.card.spec_id)) is not None:
+        link, part_block, _ = held
+        part = str(link["part"])
+        linked = link.get("facets")
+        part_facets = dict(linked) if linked else None
+    else:
+        part = move.card.spec_id
+        part_block = stored_block(conversation.turn_specs, conversation.turns, part)
+    part_facets = _decision_unit_facets(view, part, part_block, part_facets)
+    args = card.fetch_args(part, read.scope, facets=part_facets)
+
+    async def get_data(sent: dict[str, Any], _seconds: float | None) -> dict[str, Any]:
+        return await recorder(tool="get_data", args=sent)
+
+    gated = await serve_part(
+        view,
+        part=part,
+        block=part_block,
+        args=args,
+        surface=surface,
+        get_data=get_data,
+        block_of=block_of,
+        decides=False,
+    )
+    if gated.refusal is not None:
+        # The user reads the sentence for the refusal's code; its message,
+        # written for a model, goes to the log, as `_refused` does.
+        logger.info(
+            "card change refused (%s): %s", gated.refusal.get("code"), gated.refusal.get("refusal")
+        )
+        return failure_detail(gated.refusal)
+    if gated.error is not None:
+        raise gated.error
+    assert gated.data is not None
+    if gated.served is None:
+        return gated.data, replace(read, spec_id=part, scope=args.get("scope"))
+    unit = UnitChoice.model_validate(gated.served.link["unit"])
+    entry = gated.entry.get("unit_served") or {
+        **default_entry(part_block or {}, unit),
+        "source": "user",
+    }
+    specs = {**read.specs, **view[ORCHESTRATOR_SPECS_KEY]}
+    return gated.data, replace(
+        read,
+        spec_id=gated.served.spec_id,
+        scope=gated.served.scope,
+        specs=specs,
+        part=_DefaultedPart(part, entry, part_facets),
+        served=gated.served,
     )
 
 
-def _read_block(
-    conversation: ConversationState, read: _Read, spec_id: str
+def _decision_unit_facets(
+    view: dict[str, Any],
+    part: str,
+    block: Mapping[str, Any] | None,
+    facets: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
-    """The block of `spec_id`: the one `read` resolved, else the one the
-    conversation holds."""
-    held = read.specs.get(spec_id)
-    if isinstance(held, dict):
-        return held
-    return stored_block(conversation.turn_specs, conversation.turns, spec_id)
+    """`facets`, the facets a change reads `part` over, less the unit axis
+    when the part holds a `user` or `default` decision in another unit than
+    that axis names (`harness.graph.state.price_decision` over `view`), so
+    the decision picks the unit the gate reads it in. A unit axis in the
+    unit decided, or on a part no such decision holds, is kept, so the
+    data API elects no other."""
+    if not facets or "unit" not in facets:
+        return facets
+    decision = price_decision(view, part_identity(block, part), part) or {}
+    held = decision.get("unit") if decision.get("source") in ("user", "default") else None
+    if not held:
+        return facets
+    if ref_unit(facet_ref(facets["unit"])) == UnitChoice.model_validate(held):
+        return facets
+    return {axis: facet for axis, facet in facets.items() if axis != "unit"} or None
+
+
+def _gated_card(card: UnitCard, read: _Read, block_of: Callable[[str], Any]) -> UnitCard:
+    """`card` redrawn on `read`, what the price gate read for the change: its
+    spec and scope, the unit facet it was drawn in dropped when the unit
+    read is another (the series' link's, else the unit `read`'s block is
+    served in)."""
+    served = (
+        UnitChoice.model_validate(read.served.link["unit"])
+        if read.served is not None
+        else served_unit(block)
+        if (block := block_of(read.spec_id))
+        else None
+    )
+    facets = card.facets
+    if facets and "unit" in facets and served is not None and ref_unit(facets["unit"]) != served:
+        facets = {axis: ref for axis, ref in facets.items() if axis != "unit"} or None
+    return replace(card, spec_id=read.spec_id, scope=read.scope, facets=facets)
 
 
 def _served_words(unit_served: Mapping[str, Any]) -> str:
     """A `unit_served` entry in words for a change's record: "served in
-    constant 2024 US dollars", or the part served as searched and why."""
-    if unit_served.get("source") == "default_refused":
-        return f"served as searched: {unit_served.get('reason')}"
+    constant 2024 US dollars"."""
     label = str(unit_served.get("label") or "")
     return f"served in {label[:1].lower()}{label[1:]}"
 
@@ -1060,8 +1161,11 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
 
     read = await _read_change(surface, move, conversation)
     if isinstance(read, UnitRefused):
-        words = unit_words(move.unit, move.offer) if isinstance(move, UnitMove) else ""
-        label = f"Read the data in {words[:1].lower()}{words[1:]}"
+        if isinstance(move, UnitMove):
+            words = unit_words(move.unit, move.offer)
+            label = f"Read the data in {words[:1].lower()}{words[1:]}"
+        else:
+            label = f"Read the data for {move.words}"
         yield _step("u2", label, failed=read.reason)
         for event in _close(f"{_UNIT_UNCHANGED} {read.reason}"):
             yield event
@@ -1094,12 +1198,26 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
                 return
             card = replace(card, facets=kept or None)
         facets = (
-            bound_facets(card, _read_block(conversation, read, card.spec_id))
+            bound_facets(
+                card, stored_block(conversation.turn_specs, conversation.turns, card.spec_id)
+            )
             if isinstance(move, ChangeMove)
             else None
         )
-        fetched = await recorder(
-            tool="get_data", args=card.fetch_args(read.spec_id, read.scope, facets=facets)
+        gated = await _gated_fetch(surface, recorder, conversation, move, card, read, facets)
+        if isinstance(gated, str):
+            yield _step("u2", label, failed=gated)
+            for event in _close(f"{_UNIT_UNCHANGED} {gated}"):
+                yield event
+            return
+        fetched, read = gated
+        card = _gated_card(
+            card,
+            read,
+            lambda spec_id: (
+                read.specs.get(spec_id)
+                or stored_block(conversation.turn_specs, conversation.turns, spec_id)
+            ),
         )
         frame_refs = fetched.get("frame_refs") or []
         if fetched.get("outcome") != "ok" or not frame_refs:
@@ -1195,8 +1313,8 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         # A card drawn on a default's series is named by the part the series
         # stood for and the unit it is served in, so no surface the model
         # reads names the series.
-        assert isinstance(move, ChangeMove)
-        fetched_with = card.fetch_args(read.part.spec_id, move.scope)
+        asked = move.scope if isinstance(move, ChangeMove) else move.card.scope
+        fetched_with = card.fetch_args(read.part.spec_id, asked, facets=read.part.facets)
         unit_served = read.part.unit_served
         record_line = (
             f"Changed {move.title} to {shown} "
@@ -1221,15 +1339,28 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         if served is None:
             work.turn_readings = [*work.turn_readings, *read.readings]
         if isinstance(move, UnitMove):
-            # No later fetch defaults the prices of the card's spec, the spec
-            # Search read in the unit or the retrieval a scope-served card
-            # draws, whether or not Search reads that retrieval again below
-            # (`harness.graph.state.prices_closed`).
-            work.close_prices(
-                [move.card.spec_id, read.spec_id, *([served[0]] if served is not None else [])]
+            # The unit picked decides the prices of the card's spec, of the
+            # part a default's series on it stood for, of the spec Search read
+            # in the unit and of the retrieval a scope-served card draws,
+            # whether or not Search reads that retrieval again below.
+            linked = [link["part"] for link in work.unit_defaults().get(move.card.spec_id, ())]
+            work.user_prices(
+                [
+                    move.card.spec_id,
+                    *linked,
+                    read.spec_id,
+                    *([served[0]] if served is not None else []),
+                ],
+                move.unit,
             )
         if held:
             work.turn_identities = {**work.turn_identities, **held}
+        if read.served is not None:
+            # The series the change resolved is linked to its part, as a
+            # fetch links the series it resolves.
+            work.turn_unit_defaults = merged_links(
+                work.turn_unit_defaults, {read.served.spec_id: [read.served.link]}
+            )
 
     # The card shows the change. The record keeps the sentence and the
     # spec_id for the next turn's model, and a state read shows neither.
@@ -1356,13 +1487,10 @@ async def _summed_again(  # noqa: PLR0911 -- one sentence per way the sum fails
 
 def _changed_card(move: UnitMove | ChangeMove, read: _Read) -> UnitCard:
     """The card `move` redraws, reading `read`'s spec over its scope. A unit
-    change, and a card drawn on a default's series whose part is now served
-    as searched (`_DefaultedPart`), drop the unit the card was drawn in from
-    its bound facets, which the new card's own drawn facets replace
-    (`encoded`)."""
+    change drops the unit the card was drawn in from its bound facets, which
+    the new card's own drawn facets replace (`encoded`)."""
     facets = move.card.facets
-    other_unit = isinstance(move, UnitMove) or (read.part is not None and read.part.as_searched)
-    if other_unit and facets:
+    if isinstance(move, UnitMove) and facets:
         facets = {axis: ref for axis, ref in facets.items() if axis != "unit"} or None
     return replace(move.card, spec_id=read.spec_id, scope=read.scope, facets=facets)
 
@@ -1822,7 +1950,7 @@ def _swapped(
                 )
             else:
                 # A card on a default's series names the part it stood for.
-                entry[FETCHED_KEY] = card.fetch_args(named.spec_id, card.scope)
+                entry[FETCHED_KEY] = card.fetch_args(named.spec_id, card.scope, facets=named.facets)
                 entry[UNIT_SERVED_KEY] = named.unit_served
         if card is not None and card.total is not None:
             entry[SUMMED_KEY] = {"tool": "aggregate", "arguments": dict(card.total.parameters)}

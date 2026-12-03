@@ -63,9 +63,10 @@ from harness.graph.state import (
     PICK_REPLAN_KEY,
     ServedUnit,
     card_unit_offers,
-    prices_closed,
+    spec_price_decision,
     unit_row_offers,
     units_reread,
+    user_prices,
 )
 from harness.graph.switch import SCOPE_CHOICE_NOT_APPLIED, SWITCH_CANCELLED, SwitchFailedError
 from harness.mcp_client import McpResolver
@@ -2462,14 +2463,18 @@ def _unit_plan(*, slot: str = _UNIT_SLOT, unit: Mapping[str, Any] = _USD_2023) -
     )
 
 
+@pytest.mark.parametrize(
+    "held", [None, _USD, _USD_2023], ids=["undecided", "other-unit-held", "same-unit-held"]
+)
 @pytest.mark.parametrize("prefix", ["user_unit_", "user_prices_"])
-def test_a_recorded_plan_closes_the_prices_its_user_row_holds(
-    prefix: str, real_schemas: list[ToolSchema]
+def test_a_recorded_plan_decides_the_prices_its_user_row_holds_in_its_unit(
+    prefix: str, held: Mapping[str, Any] | None, real_schemas: list[ToolSchema]
 ) -> None:
     """A plan whose prices or unit row holds the user's choice is recorded:
-    no later fetch defaults the prices of the part the row names or of the
-    series the requirement citing it moved to. A series no such row moved
-    still defaults."""
+    the part the row names and the series the requirement citing it moved
+    to are the user's decision, in the unit the requirement states, which
+    replaces an earlier pick of another unit. A series no such row moved
+    stays undecided."""
     slot = f"{prefix}{_FK_GROSS}"
     base = _planner_plan(schemas=real_schemas)
     cited = next(r for r in base.evidence_requirements if isinstance(r, DatasetRequirement))
@@ -2492,12 +2497,74 @@ def test_a_recorded_plan_closes_the_prices_its_user_row_holds(
         }
     )
     state: dict[str, Any] = {}
+    if held is not None:
+        user_prices(state, [_FK_GROSS], held)
 
     record_plan(state, plan)
 
-    assert prices_closed(state, _FK_GROSS)
-    assert prices_closed(state, _READ_RECENT)
-    assert not prices_closed(state, _READ_EARLY)
+    def decision(spec_id: str) -> tuple[str | None, Any]:
+        held_one = spec_price_decision(state, spec_id) or {}
+        return held_one.get("source"), held_one.get("unit")
+
+    assert [decision(spec) for spec in (_FK_GROSS, _READ_RECENT, _READ_EARLY)] == [
+        ("user", _USD_2023),
+        ("user", _USD_2023),
+        (None, None),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("fixed", "block", "decided"),
+    [
+        (True, False, [_USD_2023, None]),
+        (False, True, [_USD_2023, _USD_2023]),
+        (False, False, [None, None]),
+    ],
+    ids=["row-fixes-the-unit", "pin-block-served-in-it", "unit-unreadable"],
+)
+def test_a_recorded_plan_stating_no_unit_decides_the_row_s_or_the_pin_s_unit(
+    fixed: bool, block: bool, decided: list[Any], real_schemas: list[ToolSchema]
+) -> None:
+    """A plan's prices row holds the user's choice, and no requirement
+    citing it states a unit. A row fixing constant 2023 US dollars that only
+    the total over the dataset cites, which states no unit, decides its part
+    in them. A row fixing no unit, cited
+    by a requirement pinned to the series in constant 2023 US dollars,
+    decides the part and the series in the unit the series' block is served
+    in; with that block not on record, nothing is decided."""
+    slot = f"user_prices_{_FK_GROSS}"
+    base = _planner_plan(schemas=real_schemas)
+    cited = next(
+        r for r in base.evidence_requirements if isinstance(r, DatasetRequirement) is not fixed
+    )
+    fixes = DecisionFixes(prices="constant", unit=Unit(**_USD_2023)) if fixed else None
+    row = _unit_plan(slot=slot).decisions[0].model_copy(update={"fixes": fixes})
+    plan = PlannerPlan.model_validate(
+        {
+            **base.model_dump(),
+            "decisions": [*base.decisions, row.model_dump()],
+            "evidence_requirements": [
+                r.model_copy(
+                    update={"decision_ids": (*r.decision_ids, slot)}
+                    | ({} if fixed else {"source_spec_id": _READ_RECENT, "unit": None})
+                )
+                if r is cited
+                else r
+                for r in base.evidence_requirements
+            ],
+        }
+    )
+    state: dict[str, Any] = {}
+    if block:
+        state[ORCHESTRATOR_SPECS_KEY] = {
+            _READ_RECENT: _read_in(_READ_RECENT, _USD_2023, *_WINDOWS[_FK_GROSS])
+        }
+
+    record_plan(state, plan)
+
+    assert [
+        (spec_price_decision(state, spec) or {}).get("unit") for spec in (_FK_GROSS, _READ_RECENT)
+    ] == decided
 
 
 class _UnitRevisingPlanner(_Planner):
@@ -2622,8 +2689,12 @@ async def test_a_unit_row_switch_reads_every_part_in_the_unit_and_states_it(
     assert revision["units"] == {_UNIT_SLOT: stated}
     assert state[ORCHESTRATOR_UNIT_SERVED_KEY] == served
     assert offered["revision"] != plan_revision(plan)
-    # No later fetch defaults the prices of a series the row pins or read.
-    assert all(prices_closed(state, pin) for pin in [*pins.values(), *new.values()] if pin)
+    # The unit picked is the user's decision on each series the row pins or read.
+    assert all(
+        (spec_price_decision(state, pin) or {}).get("source") == "user"
+        for pin in [*pins.values(), *new.values()]
+        if pin
+    )
 
 
 @pytest.mark.parametrize("unit_sent", [True, False], ids=["unit-picked", "option-only"])

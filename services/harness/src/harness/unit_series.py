@@ -2,9 +2,12 @@
 
 A `fetch` of a part whose prices default to constant prices
 (`harness.turn_records.price_default`) calls `get_data` with another series:
-the part in that unit. `serve_in_unit` resolves that series and hands back
-its spec_id, its block and the `get_data` scope that fetches it, together, so
-nothing downstream looks a series block up by id.
+the part in that unit. `resolve_series` resolves that series and hands back
+its spec_id, its block, the `get_data` scope that fetches it and the link
+that ties it to its part, together. A series already linked is fetched by
+its spec_id alone, and resolved again only on a `RESOLVE_AGAIN` refusal.
+`series_args` makes the `get_data` arguments of a series, for `fetch` and for
+a card change alike.
 
 The series identity is the part's compiled identity (`definition.identity`,
 which `get_data` of the part mints from), or on the `sibling` route the
@@ -28,6 +31,7 @@ from compiler.sources import readable_wire_groups
 from compiler.surface import ToolSurface
 from data_mcp.definition_store import canonicalize, spec_id_for
 from data_mcp.definition_writes import unit_identity
+from data_mcp.tool_errors import ToolErrorCode
 from planner.plan import scope_unread
 from translator.discovery import (
     DefinitionNotResolvedError,
@@ -41,16 +45,50 @@ from harness.wire import UnitChoice
 
 logger = logging.getLogger(__name__)
 
+# The `get_data` refusal codes naming a series whose definition data-mcp does
+# not hold or that has gone stale, which a fresh resolve mends: the series is
+# resolved again once, and fetched again.
+RESOLVE_AGAIN = frozenset(
+    {
+        ToolErrorCode.DEFINITION_NOT_HELD.value,
+        ToolErrorCode.UPSTREAM_VERSION_CHANGED.value,
+        ToolErrorCode.FRAME_UNAVAILABLE.value,
+    }
+)
+
+# The `get_data` refusal codes that name the series a part is read through
+# rather than the scope the read asked for: its definition cannot be
+# exported, a facet its identity binds (the unit among them) is not served
+# or not elected, or its frame failed its integrity check. A decided part refused
+# under one of them is not served in its unit (`unit_not_served`); any
+# other refusal is the part's own (`harness.price_gate.serve_part`).
+SERIES_REFUSALS = frozenset(
+    {
+        ToolErrorCode.SPEC_NOT_EXPORTABLE.value,
+        ToolErrorCode.FACET_NOT_AVAILABLE.value,
+        ToolErrorCode.DEFAULT_FACET_UNDEFINED.value,
+        ToolErrorCode.FRAME_INTEGRITY_FAILED.value,
+    }
+)
+
 
 @dataclass(frozen=True)
 class Served:
-    """The series that serves a part in a unit: `spec_id`, Search's `block`
-    for it, and `scope`, the `get_data` scope that fetches it (entities and
-    window, never facets), `None` when the fetch states none."""
+    """The series that serves a part in a unit: `spec_id`; Search's `block`
+    for it where this call resolved it, `None` for a series fetched by its
+    link; `scope`, the `get_data` scope that fetches it, its entities and
+    window alone since the identity binds the facets, `None` when the fetch
+    states none; and `link`, the
+    series' entry in the conversation's `unit_defaults`
+    (`harness.graph.state.ORCHESTRATOR_UNIT_DEFAULTS_KEY`): `{"part",
+    "unit", "sibling", "facets"}`, the part it stands for, the unit, the
+    constant reading it was read as on the `sibling` route (`None` on the
+    `unit_request` route) and the scope's facets it was resolved with."""
 
     spec_id: str
-    block: Mapping[str, Any]
+    block: Mapping[str, Any] | None
     scope: dict[str, Any] | None
+    link: Mapping[str, Any]
 
 
 @dataclass(frozen=True)
@@ -69,14 +107,31 @@ def series_scope(scope: Mapping[str, Any] | None) -> dict[str, Any] | None:
     return kept or None
 
 
+def facet_ref(facet: Any) -> str:
+    """The ref a scope facet binds: `{"ref": ...}`'s, or the facet itself
+    given as a string."""
+    if isinstance(facet, Mapping) and isinstance(facet.get("ref"), str):
+        return facet["ref"]
+    return str(facet)
+
+
+def ref_facets(facets: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """A scope's `facets`, each as `{"ref": ...}` (`facet_ref`); `None` for
+    none."""
+    if not facets:
+        return None
+    return {axis: {"ref": facet_ref(facet)} for axis, facet in facets.items()}
+
+
 def series_identity(
     identity: Mapping[str, Any],
     *,
     facets: Mapping[str, Any] | None,
     unit: UnitChoice | Mapping[str, Any],
 ) -> tuple[str, dict[str, Any]]:
-    """`identity` with `facets`, a scope's facets by axis, each `{"ref": ...}`,
-    in place of its own when given, and the unit stated: `unit` as a request
+    """`identity` with `facets`, a scope's facets by axis, each `{"ref": ...}`
+    or the ref itself as a string (`facet_ref`), in place of its own when
+    given, and the unit stated: `unit` as a request
     (`data_mcp.definition_writes.unit_identity`), or, given as a facet
     binding, that binding. Returns the spec_id it hashes to and the identity.
 
@@ -86,18 +141,12 @@ def series_identity(
     edited = dict(identity)
     if facets is not None:
         edited["facets"] = {
-            axis: {"state": "value", "ref": facet["ref"]} for axis, facet in facets.items()
+            axis: {"state": "value", "ref": facet_ref(facet)} for axis, facet in facets.items()
         }
     if isinstance(unit, UnitChoice):
         return unit_identity(edited, unit.model_dump(mode="json", exclude_none=True))
     edited["facets"] = {**(edited.get("facets") or {}), "unit": dict(unit)}
     return spec_id_for(canonicalize(edited)), edited
-
-
-def is_sibling(block: Mapping[str, Any], spec_id: str) -> bool:
-    """Whether `spec_id` is a reading `block`'s `resolved.alternative_measures`
-    offers beside the part, as the `sibling` route of `serve_in_unit` reads one."""
-    return _sibling_identity(block, spec_id) is not None
 
 
 def _sibling_identity(block: Mapping[str, Any], spec_id: str) -> Mapping[str, Any] | None:
@@ -110,16 +159,18 @@ def _sibling_identity(block: Mapping[str, Any], spec_id: str) -> Mapping[str, An
     return None
 
 
-async def serve_in_unit(
+async def resolve_series(
     surface: ToolSurface,
     *,
+    part: str,
     part_block: Mapping[str, Any],
     unit: UnitChoice,
     scope: Mapping[str, Any] | None,
     sibling: str | None = None,
 ) -> Served | Refused:
-    """The series that serves the part `part_block` stands for in `unit`,
-    fetched over `scope`, the `get_data` scope the part's fetch sends.
+    """The series that serves `part`, whose block is `part_block`, in `unit`,
+    fetched over `scope`, a `get_data` scope, and the link that ties it to
+    `part` (`Served.link`).
 
     The identity posted is the part's compiled identity, or with `sibling`
     the identity of that constant reading among the part's
@@ -150,25 +201,44 @@ async def serve_in_unit(
     except ValueError as exc:
         return Refused(f"That unit is not one Search states: {exc}.", retryable=False)
     try:
-        part = await resolve_definition(surface, spec_id=spec_id, identity=posted, groups=groups)
-        block = scope_unread(resolved_spec(part, spec_id=spec_id))
+        resolved = await resolve_definition(
+            surface, spec_id=spec_id, identity=posted, groups=groups
+        )
+        block = scope_unread(resolved_spec(resolved, spec_id=spec_id))
     except DefinitionNotResolvedError as exc:
         logger.info("series in unit not resolved: %s code=%s: %s", spec_id, exc.code, exc)
-        # A call the turn had no time left to make is not retried: the part
-        # is served as searched.
+        # A call the turn had no time left to make is not retried.
         if exc.retryable and not exc.not_issued:
             return Refused("Search could not be reached just now.", retryable=True)
         return Refused(str(exc), retryable=False)
     except PartNotResolvedError as exc:
         logger.info("series in unit answered as another dataset: %s: %s", spec_id, exc)
         return Refused("Search answered another dataset for it.", retryable=False)
-    return Served(spec_id, block, series_scope(scope))
+    link = {
+        "part": part,
+        "unit": unit.model_dump(mode="json", exclude_none=True),
+        "sibling": sibling,
+        "facets": ref_facets(facets),
+    }
+    return Served(spec_id, block, series_scope(scope), link)
+
+
+def series_args(served: Served, args: Mapping[str, Any]) -> dict[str, Any]:
+    """The `get_data` arguments that fetch `served` as `args`, the part's
+    arguments, fetch the part: its spec_id and scope, which binds no facets,
+    in place of the part's, the rest kept."""
+    kept = {key: value for key, value in args.items() if key not in ("spec_id", "scope")}
+    return {
+        "spec_id": served.spec_id,
+        **kept,
+        **({"scope": dict(served.scope)} if served.scope else {}),
+    }
 
 
 def default_entry(block: Mapping[str, Any], unit: UnitChoice) -> dict[str, Any]:
     """The `unit_served` entry of a series serving the part `block` reads in
-    `unit` by default. The series' spec_id is left out: no surface the model
-    reads names a default's series."""
+    `unit` by default. It leaves the series' spec_id out, as every surface
+    the model reads does."""
     return {
         "unit": unit.model_dump(mode="json", exclude_none=True),
         "label": unit_words(unit, unit_offer([block])),
@@ -178,13 +248,20 @@ def default_entry(block: Mapping[str, Any], unit: UnitChoice) -> dict[str, Any]:
 
 def refused_entry(block: Mapping[str, Any], unit: UnitChoice, reason: str) -> dict[str, Any]:
     """The `unit_served` entry of a part served as searched because no series
-    served it in `unit`, the default: the unit `block` is served in, the
-    source `default_refused`, and why."""
-    offer = unit_offer([block])
+    served it in `unit`, the default, for `reason` (`searched_entry`)."""
+    return searched_entry(
+        block, f"Search did not serve {unit_phrase(unit, unit_offer([block]))}: {reason}"
+    )
+
+
+def searched_entry(block: Mapping[str, Any], reason: str) -> dict[str, Any]:
+    """The `unit_served` entry of a part served as searched where the default
+    would serve another unit: the unit `block` is served in, the source
+    `default_refused`, and `reason`, a sentence."""
     served = served_unit(block)
     return {
         "unit": served.model_dump(mode="json", exclude_none=True) if served else None,
-        "label": unit_words(served, offer) if served else None,
+        "label": unit_words(served, unit_offer([block])) if served else None,
         "source": "default_refused",
-        "reason": f"Search did not serve {unit_phrase(unit, offer)}: {reason}",
+        "reason": reason,
     }
