@@ -1855,12 +1855,28 @@ def test_readings_drop_the_oldest_with_a_count_when_folding_is_not_enough() -> N
     assert lines[2].startswith('3. "aid by sector" definite spec_171f6e6af278db843fb67e29ec117d20')
 
 
-def test_a_no_data_reading_names_its_reason_in_place_of_its_status() -> None:
+@pytest.mark.parametrize(
+    ("category", "line"),
+    [
+        (None, '1. "aid" no data: role_not_resolved'),
+        ("unresolved", '1. "aid" no data: role_not_resolved (unresolved)'),
+    ],
+)
+def test_a_no_data_reading_names_its_reason_and_category_in_place_of_its_status(
+    category: str | None, line: str
+) -> None:
+    """A later turn can tell a part search could not read from one it read and
+    found empty."""
     part = {"variable": "aid", "status": "no_data", "reason": "role_not_resolved"}
+    if category is not None:
+        part["category"] = category
+    reading = SearchReading.from_part(part)
 
-    text = render_readings([SearchReading.from_part(part)], budget=10_000).text
+    text = render_readings([reading], budget=10_000).text
 
-    assert text.splitlines()[1] == '1. "aid" no data: role_not_resolved'
+    assert reading.category == category
+    assert SearchReading.model_validate(reading.model_dump()).category == category
+    assert text.splitlines()[1] == line
 
 
 def test_a_qualifier_refusal_keeps_its_rejected_phrases_and_unused_broader_match() -> None:

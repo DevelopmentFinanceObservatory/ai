@@ -32,6 +32,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterator, Mapping
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -39,11 +40,14 @@ import httpx2
 import pytest
 from common.materialisation import FrameRef
 from common.refusal import REFUSAL_META_KEY
+from data_mcp import sources_tool
 from data_mcp.client import UpstreamClient
 from data_mcp.digest import render_digest
 from data_mcp.export_data_tool import _refusal as export_refusal
 from data_mcp.get_data_digest import render_get_data_digest
 from data_mcp.manifest import strip_manifest
+from data_mcp.search_result import SEARCH_DOCUMENTS_META_KEY, SEARCH_ENVELOPE_META_KEY
+from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings
 from data_mcp.tool_errors import from_upstream_error, to_tool_result
 from fastmcp.tools.base import ToolResult
@@ -269,3 +273,66 @@ def test_a_childs_refusal_fix_names_the_public_tool_and_its_arguments() -> None:
     assert json.loads(_last_line(served))["fix"] == envelope["fix"]
     assert envelope["code"] == "request_invalid"
     assert served.meta == {REFUSAL_META_KEY: {"code": "request_invalid"}}
+
+
+async def test_a_catalogue_answer_on_mcp_keeps_its_named_documentation() -> None:
+    """`search`'s digest rendered again on `/mcp` keeps the documentation data-mcp read
+    for each source a catalogue answer names, and its `_meta` key stays off the wire."""
+    census = {
+        "ref": "dc/d/OpenDataForAfrica_KenyaCensus",
+        "label": "Kenya Census",
+        "kind": "dataset",
+    }
+    envelope = {"kind": "catalogue", "scope": {"sources": [census]}}
+    child = ToolResult(
+        content="unused",
+        meta={
+            SEARCH_ENVELOPE_META_KEY: envelope,
+            SEARCH_DOCUMENTS_META_KEY: {census["ref"]: "# Kenya Census"},
+        },
+    )
+
+    served = shape_result(child, tool=await data_mcp.get_tool("search"))
+
+    [text] = served.content
+    assert isinstance(text, TextContent)
+    assert text.text.endswith(f"\n\n# Kenya Census\n\n{PUBLIC_SOURCES_POINTER}")
+    assert served.meta is None
+
+
+async def test_a_catalogue_answers_summaries_on_mcp_name_only_describe() -> None:
+    """The summaries data-mcp builds for a named dataset and a named publisher name
+    no tool, so `/mcp`, which serves no `sources`, points at `describe` alone."""
+    census = {"ref": "dc/d/KenyaCensus", "label": "Kenya Census", "kind": "dataset"}
+    knbs = {"ref": "dc/s/KNBS", "label": "KNBS", "kind": "source"}
+    doc = sources_tool._Documentation.model_validate(
+        {"details": {"name_of_source": "Kenya Census"}, "license": {"type": "CC BY 4.0"}}
+    )
+    entry = sources_tool._CatalogueEntry.model_validate(
+        {
+            "source": {"ref": knbs["ref"], "label": "KNBS"},
+            "data_commons": {"id": "base", "label": "Base"},
+            "datasets": [{"ref": f"dc/d/D{n}", "label": f"D{n}"} for n in range(25)],
+        }
+    )
+    documents = {
+        census["ref"]: sources_tool._documentation_summary(
+            census["ref"], doc, today=date(2026, 12, 2)
+        ),
+        knbs["ref"]: sources_tool._publisher_summary(knbs["ref"], "KNBS", [entry]),
+    }
+    child = ToolResult(
+        content="unused",
+        meta={
+            SEARCH_ENVELOPE_META_KEY: {"kind": "catalogue", "scope": {"sources": [census, knbs]}},
+            SEARCH_DOCUMENTS_META_KEY: documents,
+        },
+    )
+
+    served = shape_result(child, tool=await data_mcp.get_tool("search"))
+
+    [text] = served.content
+    assert isinstance(text, TextContent)
+    assert "- and 5 more." in text.text
+    assert "`sources`" not in text.text
+    assert text.text.endswith(PUBLIC_SOURCES_POINTER)

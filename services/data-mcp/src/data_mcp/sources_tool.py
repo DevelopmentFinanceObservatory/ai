@@ -30,20 +30,41 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, date, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, NamedTuple
 
+from common.call_limit import CallDeadline
+from common.refusal import RetryMode
 from fastmcp.tools import ToolResult
 from pydantic import BaseModel, ConfigDict, Field
 
 from data_mcp.catalogue_counts import COUNTS_UNAVAILABLE, counts_sentence, read_catalogue_counts
 from data_mcp.client_holder import get_client
 from data_mcp.dcid import DCID_MAX_LENGTH, has_dot_segment, is_dcid
+from data_mcp.deadline import within_current_call
+from data_mcp.digest import (
+    DOCUMENTED_SOURCE_KINDS,
+    MAX_NAMED_SOURCES,
+    NOT_READABLE,
+    PUBLISHER_SOURCE_KIND,
+    scope_sources,
+)
 from data_mcp.errors import UpstreamError
 from data_mcp.tool_errors import ToolRefusal, from_upstream_error, to_tool_result
 
 logger = logging.getLogger(__name__)
+
+
+# The wall-clock budget for one `sources` call, every read and retry included. It
+# sits below the harness's 60 s `mcp_call_timeout_s`, as `search`'s does, so a
+# slow upstream ends in a typed refusal here before the harness gives up.
+SOURCES_CALL_BUDGET_S = 55.0
+
+
+def _call_deadline(budget_s: float) -> CallDeadline:
+    """The deadline for one `sources` call: a retry starts only while time remains."""
+    return CallDeadline.after(budget_s)
 
 
 def _utc_today() -> date:
@@ -75,6 +96,12 @@ _RELEASE_CAP = 3
 # the same bound `get_skill` puts on a skill body. A catalogue over it drops
 # its description sentences first; anything still over is cut at a line break.
 RESULT_CAP_CHARS = 32_000
+
+# The closing line of a catalogue cut to fit one result.
+CUT_CATALOGUE_NOTE = (
+    "This catalogue is cut: it leaves datasets out, so a dataset or publisher it "
+    "does not show may still be held."
+)
 
 
 class _Ref(BaseModel):
@@ -283,22 +310,30 @@ def _render_catalogue(catalogue: _Catalogue, *, counts: str) -> tuple[str, dict[
     """The catalogue as a digest grouped by publisher, opened by `counts`, and
     its small answer, under `RESULT_CAP_CHARS`: without description sentences
     when the full digest is over it, and cut at a line break when that is
-    still over."""
+    still over. A cut catalogue ends with `CUT_CATALOGUE_NOTE` and its answer
+    carries `cut: True`."""
     content, answer = _catalogue_digest(catalogue, counts=counts, with_descriptions=True)
     if len(content) > RESULT_CAP_CHARS:
         content, answer = _catalogue_digest(catalogue, counts=counts, with_descriptions=False)
         answer["descriptions_left_out"] = True
-    return _bounded(content, what="datasets"), answer
-
-
-def _bounded(content: str, *, what: str) -> str:
-    """`content` cut at its last line break under `RESULT_CAP_CHARS`, with a
-    closing line counting the lines left out; `content` itself when it fits."""
     if len(content) <= RESULT_CAP_CHARS:
+        return content, answer
+    answer["cut"] = True
+    cap = RESULT_CAP_CHARS - len(CUT_CATALOGUE_NOTE) - 1
+    return f"{_bounded(content, what='datasets', cap=cap)}\n{CUT_CATALOGUE_NOTE}", answer
+
+
+def _bounded(content: str, *, what: str, cap: int = RESULT_CAP_CHARS) -> str:
+    """`content` cut at its last line break under `cap`, with a closing line
+    counting the lines left out; `content` itself when it fits."""
+    if len(content) <= cap:
         return content
-    cut = content.rfind("\n", 0, RESULT_CAP_CHARS - 200)
+    cut = content.rfind("\n", 0, cap - 200)
+    if cut < 0:
+        cut = cap - 200
     kept = content[:cut]
-    left = content[cut:].count("\n")
+    # A cut inside a line leaves that line's rest out too, so it counts as one.
+    left = content[cut:].count("\n") + (0 if content[cut] == "\n" else 1)
     return f"{kept}\n[Cut to fit one result: {left} more lines of {what} left out.]"
 
 
@@ -320,22 +355,43 @@ def _catalogue_digest(
     for entry in catalogue.sources:
         lines.append("")
         lines.append(f"## {entry.source.label} [{entry.data_commons.label}]")
-        for dataset in entry.datasets:
-            facts = _facts(dataset.years_covered, dataset.update_cadence, dataset.license_type)
-            head = f"- {dataset.label} [{dataset.ref}]"
-            if facts:
-                head += f" ({facts})"
-            if with_descriptions and dataset.description:
-                head += f" -- {_first_sentence(dataset.description, _CATALOGUE_DESCRIPTION_CAP)}"
-            lines.append(head)
-        superseded = [x for x in entry.exclusions if x.reason == "superseded_by_dfo"]
-        if superseded:
-            lines.append(
-                f"- {len(superseded)} dataset(s) from this publisher are served through DFO's "
-                "own version instead."
-            )
+        lines.extend(_entry_lines(entry, with_descriptions=with_descriptions))
     answer = {"publishers": [entry.source.label for entry in catalogue.sources]}
     return "\n".join(lines), answer
+
+
+def _entry_lines(entry: _CatalogueEntry, *, with_descriptions: bool) -> list[str]:
+    """One catalogue entry's datasets, a line each, and a line counting those
+    served through DFO's own version."""
+    lines = [
+        _dataset_line(dataset, with_description=with_descriptions) for dataset in entry.datasets
+    ]
+    if superseded := _superseded_line(entry):
+        lines.append(superseded)
+    return lines
+
+
+def _dataset_line(dataset: _Dataset, *, with_description: bool) -> str:
+    """`- label [ref] (years; cadence; licence)`, and `with_description` the
+    first sentence of its description."""
+    facts = _facts(dataset.years_covered, dataset.update_cadence, dataset.license_type)
+    line = f"- {dataset.label} [{dataset.ref}]"
+    if facts:
+        line += f" ({facts})"
+    if with_description and dataset.description:
+        line += f" -- {_first_sentence(dataset.description, _CATALOGUE_DESCRIPTION_CAP)}"
+    return line
+
+
+def _superseded_line(entry: _CatalogueEntry) -> str | None:
+    """The line counting an entry's datasets served through DFO's own version, or `None`."""
+    superseded = [x for x in entry.exclusions if x.reason == "superseded_by_dfo"]
+    if not superseded:
+        return None
+    return (
+        f"- {len(superseded)} dataset(s) from this publisher are served through DFO's "
+        "own version instead."
+    )
 
 
 def _plain_gap(path: str) -> str:
@@ -496,8 +552,11 @@ async def sources(
     its description. Use it
     for a question about the data itself rather than about a measure -- what
     datasets exist, who publishes them, how far back they go -- which `search`
-    cannot answer because it names no indicator to resolve. The catalogue is
-    the complete list of datasets DFO serves.
+    cannot answer because it names no indicator to resolve. The catalogue
+    shows each dataset under one name and the publisher DFO reads it from, so
+    an acronym, another title or another publisher's name for a dataset DFO
+    holds may be missing from it, and a catalogue that ends saying it is cut
+    leaves datasets out. A name it does not show proves no absence.
 
     Call it with a `ref` from the catalogue for that dataset's documentation:
     what it is, who publishes it, its licence and cadence, when DFO downloaded
@@ -512,29 +571,35 @@ async def sources(
     Returns:
         The catalogue, or one dataset's documentation, as a digest.
     """
+    deadline = within_current_call(_call_deadline(SOURCES_CALL_BUDGET_S))
     if ref is None:
-        return await _catalogue_result()
+        return await _catalogue_result(deadline=deadline)
     refusal = _ref_refusal(ref)
     if refusal is not None:
         return refusal
-    return await _documentation_result(ref, today=_today())
+    return await _documentation_result(ref, today=_today(), deadline=deadline)
 
 
-async def _counts_line() -> tuple[str, dict[str, Any] | None]:
+async def _counts_line(
+    *, deadline: CallDeadline | None = None
+) -> tuple[str, dict[str, Any] | None]:
     """The counts sentence and counts of the live search catalogue, or
     `COUNTS_UNAVAILABLE` and `None` when it could not be read."""
     try:
-        _version, counts = await read_catalogue_counts()
+        _version, counts = await read_catalogue_counts(deadline=deadline)
     except (UpstreamError, ValueError) as exc:
         logger.warning("search catalogue counts not read: %s", exc)
         return COUNTS_UNAVAILABLE, None
     return counts_sentence(counts), counts.model_dump()
 
 
-async def _source_catalogue() -> _Catalogue | ToolResult:
-    """The Graph API's source catalogue, or the refusal for a read that failed."""
+async def _source_catalogue(*, deadline: CallDeadline | None = None) -> _Catalogue | ToolResult:
+    """The Graph API's source catalogue, or the refusal for a read that failed;
+    `deadline` bounds the read, retries included."""
     try:
-        response = await get_client().request("GET", _CATALOGUE_ROUTE, route=_CATALOGUE_ROUTE)
+        response = await get_client().request(
+            "GET", _CATALOGUE_ROUTE, route=_CATALOGUE_ROUTE, deadline=deadline
+        )
     except UpstreamError as exc:
         return _refusal_from_upstream(exc, None)
     try:
@@ -547,10 +612,12 @@ async def _source_catalogue() -> _Catalogue | ToolResult:
         )
 
 
-async def _catalogue_result() -> ToolResult:
+async def _catalogue_result(*, deadline: CallDeadline | None = None) -> ToolResult:
     """The catalogue digest under the counts line, or the refusal for a
     source catalogue read that failed. The two reads run together."""
-    (counts, counted), catalogue = await asyncio.gather(_counts_line(), _source_catalogue())
+    (counts, counted), catalogue = await asyncio.gather(
+        _counts_line(deadline=deadline), _source_catalogue(deadline=deadline)
+    )
     if isinstance(catalogue, ToolResult):
         return catalogue
     content, answer = _render_catalogue(catalogue, counts=counts)
@@ -558,25 +625,292 @@ async def _catalogue_result() -> ToolResult:
     return ToolResult(content=content, structured_content=answer, is_error=False)
 
 
-async def _documentation_result(ref: str, *, today: date) -> ToolResult:
-    """One dataset's documentation digest, or the refusal for a read that failed."""
+async def _documentation(
+    ref: str, *, today: date, deadline: CallDeadline | None = None
+) -> tuple[str, dict[str, Any]] | ToolResult:
+    """One dataset's documentation digest, under `RESULT_CAP_CHARS`, and small
+    answer, or the refusal for a read that failed; `deadline` bounds the read,
+    retries included."""
+    doc = await _read_documentation(ref, deadline=deadline)
+    if isinstance(doc, ToolResult):
+        return doc
+    content, answer = _render_documentation(ref, doc, today=today)
+    return _bounded(content, what="documentation"), answer
+
+
+async def _read_documentation(
+    ref: str, *, deadline: CallDeadline | None
+) -> _Documentation | ToolResult:
+    """One dataset's documentation, or the refusal for a read that failed."""
     try:
         response = await get_client().request(
-            "GET", f"/api/graph/documentation/{ref}", route=_DOCUMENTATION_ROUTE
+            "GET",
+            f"/api/graph/documentation/{ref}",
+            route=_DOCUMENTATION_ROUTE,
+            deadline=deadline,
         )
     except UpstreamError as exc:
         return _refusal_from_upstream(exc, ref)
     try:
-        doc = _Documentation.model_validate(response.json())
+        return _Documentation.model_validate(response.json())
     except ValueError as exc:
         return to_tool_result(
             ToolRefusal.upstream_response_unusable(
                 detail=f"the source documentation did not match the shape this service expects: {exc}"
             )
         )
-    content, answer = _render_documentation(ref, doc, today=today)
-    content = _bounded(content, what="documentation")
+
+
+async def _documentation_result(
+    ref: str, *, today: date, deadline: CallDeadline | None = None
+) -> ToolResult:
+    """One dataset's documentation digest, or the refusal for a read that failed."""
+    read = await _documentation(ref, today=today, deadline=deadline)
+    if isinstance(read, ToolResult):
+        return read
+    content, answer = read
     return ToolResult(content=content, structured_content=answer, is_error=False)
 
 
-__all__ = ["sources"]
+class NamedSourceReads(NamedTuple):
+    """What `named_source_documents` read: each source's summary by ref, and the
+    code of each source whose read a retry would not change, or `NOT_READABLE`
+    for one never read, by ref."""
+
+    documents: dict[str, str]
+    refused: dict[str, str]
+
+
+# The retry modes of a refusal that a retry may change; any other mode is final.
+_RETRYABLE_MODES = frozenset({RetryMode.RETRY_AFTER_DELAY, RetryMode.REFRESH_THEN_RETRY})
+
+# A named source's summary stays under this many characters, and a named
+# publisher's summary lists at most this many datasets; `sources` reads the rest.
+NAMED_SOURCE_CAP = 3_000
+_NAMED_DATASET_LINES = 20
+
+
+def _named_scope_sources(envelope: Mapping[str, Any]) -> list[dict[str, str]]:
+    """The first `MAX_NAMED_SOURCES` sources a catalogue answer's scope names;
+    empty for any other answer or a scope that cannot be read."""
+    if envelope.get("kind") != "catalogue":
+        return []
+    try:
+        return scope_sources(envelope)[:MAX_NAMED_SOURCES]
+    except (AttributeError, TypeError):
+        # The digest refuses an envelope of this shape as unusable.
+        logger.warning("catalogue answer's scope is not readable; no named source read")
+        return []
+
+
+def _classify_named_sources(
+    sources: Sequence[Mapping[str, str]],
+) -> tuple[dict[str, str], list[str], dict[str, str]]:
+    """Split named sources with no I/O into publishers (ref to label), documented
+    refs to read, and `refused`, `NOT_READABLE` for each of a missing or unknown
+    `kind` or a malformed ref."""
+    publishers: dict[str, str] = {}
+    documented: list[str] = []
+    refused: dict[str, str] = {}
+    for source in sources:
+        ref, kind = source["ref"], source.get("kind")
+        if kind == PUBLISHER_SOURCE_KIND:
+            publishers[ref] = source["label"]
+        elif kind not in DOCUMENTED_SOURCE_KINDS:
+            logger.warning("named source %s has kind %r, not a source kind; not read", ref, kind)
+            refused[ref] = NOT_READABLE
+        elif _ref_refusal(ref) is not None:
+            logger.warning("named source %s is not a well-formed ref; not read", ref)
+            refused[ref] = NOT_READABLE
+        else:
+            documented.append(ref)
+    return publishers, documented, refused
+
+
+def never_readable_sources(envelope: Mapping[str, Any]) -> dict[str, str]:
+    """`NOT_READABLE` for each named source no read could accept (a missing or
+    unknown `kind`, a malformed ref), keyed by ref. It does no I/O, so a caller
+    short of time still states these as not readable, not as a temporary failure."""
+    return _classify_named_sources(_named_scope_sources(envelope))[2]
+
+
+async def named_source_documents(
+    envelope: Mapping[str, Any], *, deadline: CallDeadline | None = None
+) -> NamedSourceReads:
+    """What this tool reads for each source a catalogue answer's `scope.sources`
+    names: `documents`, keyed by ref, holds a short summary of each, under
+    `NAMED_SOURCE_CAP` characters, with its full documentation left to a
+    `sources` call with its ref. A `dataset`'s or `provenance`'s summary is its
+    heading, publisher, first description sentence, coverage and licence
+    (`_documentation_summary`); a publisher's (`source`) is its dataset lines
+    without descriptions from one catalogue read (`_publisher_summary`), `""`
+    when the catalogue groups none under it. `refused` holds the code of each
+    source whose read a retry would not change, such as `node_not_held` or
+    `capability_unavailable`, and `NOT_READABLE` for each one never read: a ref
+    that is not well-formed, or a source with no source `kind`. A final refusal of
+    the one catalogue read puts its code in `refused` for every named publisher:
+    the digest states each as unknown, since the refusal says nothing about a
+    publisher.
+
+    Only the first `MAX_NAMED_SOURCES` (`data_mcp.digest.named_sources`) are
+    read. `deadline` bounds every read; one still running when it passes fails.
+    A read that fails or raises is left out with a WARNING, and the digest names
+    that source as unread. Any other answer reads nothing. The reads run together.
+    """
+    sources = _named_scope_sources(envelope)
+    if not sources:
+        return NamedSourceReads({}, {})
+    today = _today()
+    publishers, documented, refused = _classify_named_sources(sources)
+    reads: dict[tuple[str, ...], Awaitable[_Read]] = {
+        (ref,): _guarded(ref, _named_documentation(ref, today=today, deadline=deadline))
+        for ref in documented
+    }
+    publisher_refs = tuple(publishers)
+    if publishers:
+        reads[publisher_refs] = _guarded(
+            "the source catalogue", _named_publishers(publishers, deadline=deadline)
+        )
+    results = await asyncio.gather(*reads.values())
+    documents: dict[str, str] = {}
+    for refs, read in zip(reads, results, strict=True):
+        documents.update(read.documents)
+        if read.code is not None:
+            refused.update(dict.fromkeys(refs, read.code))
+    # The order the scope names them in, which the digest renders.
+    return NamedSourceReads(
+        {
+            source["ref"]: documents[source["ref"]]
+            for source in sources
+            if source["ref"] in documents
+        },
+        {source["ref"]: refused[source["ref"]] for source in sources if source["ref"] in refused},
+    )
+
+
+class _Read(NamedTuple):
+    documents: dict[str, str]
+    # The refusal's code when a retry would not change it; `None` otherwise.
+    code: str | None
+
+
+async def _guarded(what: str, read: Awaitable[dict[str, str] | ToolResult]) -> _Read:
+    """`read`'s documents, or none with a WARNING when it refused or raised, and
+    the refusal's code when its retry mode says a retry would not change it, so
+    one failed read leaves the rest of a catalogue answer whole."""
+    try:
+        result = await read
+    except Exception:
+        logger.warning("named source read of %s raised", what, exc_info=True)
+        return _Read({}, None)
+    if isinstance(result, ToolResult):
+        body = result.structured_content or {}
+        logger.warning(
+            "named source read of %s refused: code=%s message=%s",
+            what,
+            body.get("code"),
+            body.get("message"),
+        )
+        final = body.get("retry_mode") not in _RETRYABLE_MODES
+        return _Read({}, str(body["code"]) if final and body.get("code") else None)
+    return _Read(result, None)
+
+
+async def _named_documentation(
+    ref: str, *, today: date, deadline: CallDeadline | None
+) -> dict[str, str] | ToolResult:
+    """`{ref: summary}`, or the refusal for a read that failed."""
+    doc = await _read_documentation(ref, deadline=deadline)
+    if isinstance(doc, ToolResult):
+        return doc
+    return {ref: _documentation_summary(ref, doc, today=today)}
+
+
+def _documentation_summary(ref: str, doc: _Documentation, *, today: date) -> str:
+    """A named dataset's summary: its heading, publisher, first description
+    sentence, coverage, licence and release dates, under `NAMED_SOURCE_CAP`.
+    It names no tool: the digest that shows it closes with its caller's
+    pointer to the full documentation (`data_mcp.digest.render_digest`'s
+    `sources_pointer`), since the public surface reads it through `describe`."""
+    details, licence, scope = doc.details, doc.license, doc.scope_and_units
+    lines = [f"# {details.name_of_source or ref} [{ref}]"]
+    if details.publisher:
+        lines.append(f"Publisher: {details.publisher}.")
+    if details.description:
+        lines.append(_first_sentence(details.description, _CATALOGUE_DESCRIPTION_CAP))
+    coverage = _facts(scope.years_covered, scope.granularity, scope.currency)
+    if scope.countries:
+        coverage = _facts(coverage, f"{len(scope.countries)} countries")
+    if coverage:
+        lines.append(f"Coverage: {coverage}.")
+    if licence.type:
+        lines.append(f"Licence: {licence.type}.")
+    if release_dates := _release_dates(licence, today=today):
+        lines.append(f"{release_dates}.")
+    return _bounded("\n".join(lines), what="documentation", cap=NAMED_SOURCE_CAP)
+
+
+async def _named_publishers(
+    publishers: Mapping[str, str], *, deadline: CallDeadline | None
+) -> dict[str, str] | ToolResult:
+    """Each named publisher's summary from one catalogue read, keyed by its ref
+    (`_publisher_summary`). A publisher the catalogue groups no datasets under
+    maps to `""`, which the digest reads as "groups none"; the result is the
+    catalogue read's refusal when that read failed."""
+    catalogue = await _source_catalogue(deadline=deadline)
+    if isinstance(catalogue, ToolResult):
+        return catalogue
+    return {
+        ref: _publisher_summary(
+            ref, label, [entry for entry in catalogue.sources if entry.source.ref == ref]
+        )
+        for ref, label in publishers.items()
+    }
+
+
+def _publisher_summary(ref: str, label: str, entries: Sequence[_CatalogueEntry]) -> str:
+    """A named publisher's summary, under `NAMED_SOURCE_CAP`: a heading with its
+    label, then one sub-heading per catalogue entry, with the data commons it
+    sits in, over that entry's dataset lines without descriptions. It lists at
+    most `_NAMED_DATASET_LINES` datasets and counts the rest. An entry past that
+    limit loses its sub-heading too, unless it names a superseded edition.
+
+    When the entries hold no dataset but name superseded editions, only those
+    lines follow the heading, which the digest reads as a holding served through
+    DFO's own version. The summary is `""` when they hold neither. Like
+    `_documentation_summary`, it names no tool."""
+    lines: list[str] = []
+    listed = 0
+    total = sum(len(entry.datasets) for entry in entries)
+    if total == 0:
+        superseded_only = [line for entry in entries if (line := _superseded_line(entry))]
+        if not superseded_only:
+            return ""
+        return "\n".join([f"# {label} [{ref}]", *superseded_only])
+    for entry in entries:
+        superseded = _superseded_line(entry)
+        full = listed >= _NAMED_DATASET_LINES
+        if superseded is None and (full or not entry.datasets):
+            continue
+        lines.append(f"## {entry.source.label} [{entry.data_commons.label}]")
+        shown = entry.datasets[: _NAMED_DATASET_LINES - listed]
+        lines.extend(_dataset_line(dataset, with_description=False) for dataset in shown)
+        listed += len(shown)
+        if superseded is not None:
+            lines.append(superseded)
+    if total > listed:
+        lines.append(f"- and {total - listed} more.")
+    return _bounded(
+        "\n".join(
+            [
+                f"# Datasets DFO holds from {label} [{ref}]",
+                "One line per dataset: label [ref] (years; cadence; licence).",
+                *lines,
+            ]
+        ),
+        what="datasets",
+        cap=NAMED_SOURCE_CAP,
+    )
+
+
+__all__ = ["NamedSourceReads", "named_source_documents", "never_readable_sources", "sources"]

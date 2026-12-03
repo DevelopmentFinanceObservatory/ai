@@ -124,6 +124,7 @@ from harness.studio_state import (
 from harness.studio_store import keep_turn_records
 from harness.surface import FLASH_SURFACE, HYDROGEN_SURFACE, Surface, set_studio_surface
 from harness.tool_contracts import (
+    CATALOGUE_POINTER,
     HarnessCode,
     ResolverError,
     graph_envelope,
@@ -1152,6 +1153,50 @@ async def test_search_reports_a_result_with_no_parts_by_its_status():
         "status": "unsupported",
         "warnings": ["no measure"],
     }
+
+
+_KENYA_CENSUS = {
+    "ref": "dc/d/OpenDataForAfrica_KenyaCensus",
+    "label": "Kenya Census",
+    "kind": "dataset",
+}
+_KENYA_CENSUS_DOC = "# Kenya Census [dc/d/OpenDataForAfrica_KenyaCensus]\n\nCoverage: 2009-2019."
+
+
+@pytest.mark.parametrize(
+    ("scope", "documents", "expected"),
+    [
+        pytest.param(
+            {"sources": [_KENYA_CENSUS]},
+            {_KENYA_CENSUS["ref"]: _KENYA_CENSUS_DOC},
+            {
+                "reading": "DFO holds Kenya Census. The question asked what it holds from it. "
+                f"{CATALOGUE_POINTER}",
+                "sources": [{**_KENYA_CENSUS, "documentation": _KENYA_CENSUS_DOC}],
+            },
+            id="named-dataset",
+        ),
+        pytest.param(
+            {"place": {"ref": "country/KEN", "label": "Kenya"}},
+            None,
+            {
+                "reading": f"The question asked what data DFO holds. It named Kenya. {CATALOGUE_POINTER}"
+            },
+            id="no-sources",
+        ),
+    ],
+)
+async def test_search_answers_a_catalogue_with_its_reading_and_named_documentation(
+    scope, documents, expected
+):
+    """A catalogue answer carries no status. Its `sources` hold each named dataset's
+    documentation, and its reading ends with the pointer to the `sources` tool."""
+    envelope = {"kind": "catalogue", "scope": scope, "diagnostics": {"warnings": []}}
+    tools, ctx = _tools(_resolver(resolver_digest(envelope, documents=documents)))
+
+    found = await tools["search"](ctx, text="what about the Kenya Census data?")
+
+    assert found == {"kind": "catalogue", "parts": [], "warnings": [], **expected}
 
 
 def test_search_tells_the_model_when_to_set_a_role():
@@ -6932,6 +6977,112 @@ async def test_explain_dfo_reads_dfo_faq_through_the_surface_and_the_counts_from
     assert recorded.calls == []
     assert client.requests == [("GET", "/api/search/catalogue")]
     assert explained == {"explainer": "# The DFO\nBuilt by ONE Data.", "counts": counts}
+
+
+@pytest.mark.parametrize(
+    ("ref", "arguments", "key"),
+    [(None, {}, "catalogue"), ("dc/d/Some_Dataset", {"ref": "dc/d/Some_Dataset"}, "documentation")],
+)
+async def test_sources_reads_data_mcp_s_catalogue_off_the_activity_feed(
+    ref: str | None, arguments: dict[str, str], key: str
+):
+    """The orchestrator holds data-mcp's `sources`, the listing of every
+    dataset DFO holds by one name each. It reads through the bare surface, so
+    its own call is the step the user sees."""
+    recorded = FakeSurface(ToolCallResult(is_error=False, text="unused"))
+    bare = FakeSurface(ToolCallResult(is_error=False, text="## A publisher"))
+    tools, ctx = _tools(surface=recorded, dfo_faq_surface=bare)
+
+    assert "sources" in tools
+    read = await tools["sources"](ctx, ref=ref)
+
+    assert [(tool.server, tool.name, sent) for tool, sent in bare.calls] == [
+        ("data-mcp", "sources", arguments)
+    ]
+    assert recorded.calls == []
+    assert read == {key: "## A publisher"}
+
+
+async def test_a_cut_catalogue_returns_cut():
+    cut = ToolCallResult(is_error=False, text="## A publisher", structured_content={"cut": True})
+    tools, ctx = _tools(dfo_faq_surface=FakeSurface(cut))
+
+    read = await tools["sources"](ctx)
+
+    assert read == {"catalogue": "## A publisher", "cut": True}
+
+
+@pytest.mark.parametrize(
+    ("surface", "stated"),
+    [
+        pytest.param(
+            UnreachableSurface(ToolCallResult(is_error=False, text="")),
+            ("transient_unavailable", "retry_after_delay"),
+            id="timed-out",
+        ),
+        pytest.param(
+            UnreachableSurface(ToolCallResult(is_error=False, text=""), retryable=False),
+            ("tool_not_configured", "do_not_retry"),
+            id="not-covered",
+        ),
+        pytest.param(
+            FakeSurface(
+                ToolCallResult(
+                    is_error=True,
+                    text="unused",
+                    structured_content={
+                        "code": "node_not_held",
+                        "retry_mode": "correct_and_retry",
+                        "message": "DFO does not hold dc/d/Some_Dataset.",
+                    },
+                )
+            ),
+            ("node_not_held", "correct_and_retry"),
+            id="refused",
+        ),
+        pytest.param(None, ("tool_not_configured", "do_not_retry"), id="no-surface"),
+    ],
+)
+async def test_a_sources_read_that_fails_says_whether_to_call_again(
+    surface: FakeSurface | None, stated: tuple[str, str]
+):
+    """A timeout may be retried. A surface that does not cover data-mcp, or none at
+    all, may not. A refusal keeps data-mcp's own code and retry mode."""
+    tools, ctx = _tools(dfo_faq_surface=surface)
+
+    answered = await tools["sources"](ctx, ref="dc/d/Some_Dataset")
+
+    assert _stated(answered) == stated
+    if stated[0] == "node_not_held":
+        assert answered["error"] == "DFO does not hold dc/d/Some_Dataset."
+
+
+async def test_a_transient_sources_failure_and_its_retry_leave_room_for_the_ref_read():
+    """The budget holds the catalogue, one retry and the `ref` documentation read,
+    so a transient failure, its retry and the `ref` call all run, and a fourth is refused."""
+
+    class FailsOnce(FakeSurface):
+        async def call_tool(self, *, tool, arguments, on_progress=None) -> ToolCallResult:
+            self.calls.append((tool, arguments))
+            if len(self.calls) == 1:
+                raise ToolSurfaceUnavailableError("sources timed out after 60s", retryable=True)
+            return self.result
+
+    surface = FailsOnce(ToolCallResult(is_error=False, text="## A publisher"))
+    tools, ctx = _tools(dfo_faq_surface=surface)
+
+    first = await tools["sources"](ctx)
+    retried = await tools["sources"](ctx)
+    documented = await tools["sources"](ctx, ref="dc/d/Some_Dataset")
+
+    assert _stated(first) == ("transient_unavailable", "retry_after_delay")
+    assert retried == {"catalogue": "## A publisher"}
+    assert documented == {"documentation": "## A publisher"}
+    assert len(surface.calls) == 3
+
+    fourth = await tools["sources"](ctx)
+    assert _stated(fourth)[0] == "tool_budget_spent"
+    assert len(surface.calls) == 3
 
 
 @pytest.mark.parametrize(
