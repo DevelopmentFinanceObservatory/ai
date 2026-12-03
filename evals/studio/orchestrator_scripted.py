@@ -43,7 +43,11 @@ from analysis_mcp.server import mcp as analysis_mcp
 from common.live_apis import StatedScopeEntry, StatedScopeReading
 from compiler.surface import McpSurface, ToolCallResult, ToolSchema, ToolSurfaceUnavailableError
 from data_mcp.digest import render_answer
-from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
+from data_mcp.search_result import (
+    SEARCH_DOCUMENTS_META_KEY,
+    SEARCH_ENVELOPE_META_KEY,
+    SEARCH_REFUSED_META_KEY,
+)
 from data_mcp.server import mcp as data_mcp
 from executor.ledger import InMemoryRunLedger
 from executor.run import no_label_refs
@@ -255,7 +259,13 @@ def search_envelope(result: Mapping[str, Any]) -> dict[str, Any]:
     `sentence`, `coverage` (`[first_year, last_year]`) and `entities` (labels,
     Kenya when unset). A candidates part lists its `candidates`, each shaped
     as a definite part.
+
+    A result with an `envelope` is that envelope as given, for an answer no
+    parts build, such as a `catalogue`. Its `documents` and `refused`
+    (`search_reads`) ride beside it as data-mcp's `search` sends them.
     """
+    if "envelope" in result:
+        return copy.deepcopy(dict(result["envelope"]))
     parts = []
     for part in result["parts"]:
         built: dict[str, Any] = {
@@ -274,6 +284,14 @@ def search_envelope(result: Mapping[str, Any]) -> dict[str, Any]:
             }
         parts.append(built)
     return {"schema_version": 1, "kind": "resolution", "status": parts[0]["status"], "parts": parts}
+
+
+def search_reads(result: Mapping[str, Any]) -> dict[str, Any]:
+    """The `_meta` a canned search result carries beside its envelope: its
+    `documents` (ref to the summary read for a named source) and `refused`
+    (ref to the code of a refused read), each when the result has it."""
+    reads = {SEARCH_DOCUMENTS_META_KEY: "documents", SEARCH_REFUSED_META_KEY: "refused"}
+    return {key: dict(result[field]) for key, field in reads.items() if result.get(field)}
 
 
 def _spec_block(part: Mapping[str, Any]) -> dict[str, Any]:
@@ -322,7 +340,12 @@ class CannedResolver:
         del kwargs
         if not self._results:
             raise ResolverError("the case scripted no further search result")
-        return resolver_digest(search_envelope(self._results.pop(0)))
+        result = self._results.pop(0)
+        return resolver_digest(
+            search_envelope(result),
+            documents=result.get("documents"),
+            refused=result.get("refused"),
+        )
 
 
 class LoggingExecutor(ScriptedExecutor):
@@ -421,7 +444,8 @@ class CannedDataSurface(ScriptedSurface):
             raise ToolSurfaceUnavailableError(
                 "the case scripted no further translator search", retryable=False
             )
-        envelope = search_envelope(self._searches.pop(0))
+        result = self._searches.pop(0)
+        envelope = search_envelope(result)
         self._log.entries.append(
             {
                 "kind": "call",
@@ -435,7 +459,7 @@ class CannedDataSurface(ScriptedSurface):
         return ToolCallResult(
             is_error=False,
             structured_content=render_answer(envelope),
-            meta={SEARCH_ENVELOPE_META_KEY: envelope},
+            meta={SEARCH_ENVELOPE_META_KEY: envelope, **search_reads(result)},
         )
 
 

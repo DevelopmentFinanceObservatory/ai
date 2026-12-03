@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from data_mcp.digest import render_answer, render_digest
+from data_mcp.digest import MAX_NAMED_SOURCES, NOT_READABLE, render_answer, render_digest
 
 _FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -1608,10 +1608,213 @@ def test_a_catalogue_answer_states_searchs_reading_and_points_at_sources() -> No
     text = render_digest(_kind_envelope("catalogue"))
 
     assert text == (
-        "Search read this question as asking what data DFO holds, not as naming data to "
-        "retrieve, so it resolved no parts. The `sources` tool lists what DFO holds and "
-        "documents each dataset."
+        "Search read this question as asking what data DFO holds, so it resolved no parts. "
+        "The `sources` tool lists what DFO holds and documents each dataset."
     )
+
+
+_KENYA_CENSUS = {
+    "ref": "dc/d/OpenDataForAfrica_KenyaCensus",
+    "label": "Kenya Census",
+    "kind": "dataset",
+}
+_KNBS = {"ref": "dc/s/KenyaNationalBureauOfStatistics", "label": "KNBS", "kind": "source"}
+_CENSUS_DOC = "# Kenya Census [dc/d/OpenDataForAfrica_KenyaCensus]\n\nCoverage: 2009-2019."
+_KNBS_DATASETS = "# Datasets DFO holds from KNBS [dc/s/KenyaNationalBureauOfStatistics]"
+_POINTER = "The `sources` tool lists what DFO holds and documents each dataset."
+
+
+@pytest.mark.parametrize(
+    ("sources", "documents", "expected"),
+    [
+        pytest.param(
+            [_KENYA_CENSUS, _KNBS, _KENYA_CENSUS],
+            {_KENYA_CENSUS["ref"]: _CENSUS_DOC, _KNBS["ref"]: _KNBS_DATASETS},
+            [
+                "DFO holds Kenya Census, data from KNBS. Search read the question as asking "
+                "what it holds from them, so it resolved no parts.",
+                _CENSUS_DOC,
+                _KNBS_DATASETS,
+                _POINTER,
+            ],
+            id="each-read-once",
+        ),
+        pytest.param(
+            [_KENYA_CENSUS, _KNBS],
+            {},
+            [
+                "Search read the question as asking what DFO holds from them, so it "
+                "resolved no parts.",
+                "Could not be read just now, so whether DFO holds them is unknown: the "
+                "documentation of Kenya Census [dc/d/OpenDataForAfrica_KenyaCensus]; the "
+                f"datasets listed under KNBS [dc/s/KenyaNationalBureauOfStatistics]. {_POINTER}",
+            ],
+            id="reads-failed-hold-nothing",
+        ),
+        pytest.param(
+            [_KENYA_CENSUS, _KNBS],
+            {_KENYA_CENSUS["ref"]: _CENSUS_DOC},
+            [
+                "DFO holds Kenya Census. Search read the question as asking what it holds "
+                "from them, so it resolved no parts.",
+                _CENSUS_DOC,
+                "Could not be read just now, so whether DFO holds it is unknown: the "
+                f"datasets listed under KNBS [dc/s/KenyaNationalBureauOfStatistics]. {_POINTER}",
+            ],
+            id="failed-catalogue-read-does-not-hold-the-publisher",
+        ),
+        pytest.param(
+            [{"ref": _KENYA_CENSUS["ref"], "label": "Kenya Census"}],
+            {_KENYA_CENSUS["ref"]: _CENSUS_DOC},
+            [
+                "Search read the question as asking what DFO holds from it, so it resolved "
+                "no parts.",
+                "Could not be read just now, so whether DFO holds it is unknown: Kenya Census "
+                f"[dc/d/OpenDataForAfrica_KenyaCensus]. {_POINTER}",
+            ],
+            id="no-kind-is-unread",
+        ),
+        pytest.param(
+            [_KENYA_CENSUS, _KNBS],
+            {_KENYA_CENSUS["ref"]: _CENSUS_DOC, _KNBS["ref"]: ""},
+            [
+                "DFO holds Kenya Census. Search read the question as asking "
+                "what it holds from them, so it resolved no parts.",
+                _CENSUS_DOC,
+                "The catalogue groups no datasets under KNBS "
+                "[dc/s/KenyaNationalBureauOfStatistics]; DFO may hold its data through "
+                f"another publisher. {_POINTER}",
+            ],
+            id="unlisted-publisher-is-not-held-and-not-unread",
+        ),
+        pytest.param(
+            [_KNBS],
+            {_KNBS["ref"]: ""},
+            [
+                "Search read the question as asking what DFO holds from it, so it resolved "
+                "no parts.",
+                "The catalogue groups no datasets under KNBS "
+                "[dc/s/KenyaNationalBureauOfStatistics]; DFO may hold its data through "
+                f"another publisher. {_POINTER}",
+            ],
+            id="only-an-unlisted-publisher",
+        ),
+    ],
+)
+def test_a_catalogue_answer_says_dfo_holds_each_named_source_and_what_was_read(
+    sources: list[dict[str, str]], documents: dict[str, str], expected: list[str]
+) -> None:
+    """A dataset carries its documentation and a publisher its datasets; a source
+    nothing was read for is named as unread, apart from a publisher that was read."""
+    envelope = _kind_envelope("catalogue", scope={"sources": sources})
+
+    assert render_digest(envelope, documents=documents) == "\n\n".join(expected)
+
+
+@pytest.mark.parametrize(
+    ("code", "sentence"),
+    [
+        (
+            "node_not_held",
+            "Could not be read (node_not_held), so whether DFO holds it "
+            "is unknown: the documentation of Kenya Census [dc/d/OpenDataForAfrica_KenyaCensus].",
+        ),
+        (
+            "request_invalid",
+            "The documentation read refused as an invalid request, so whether DFO holds "
+            "it is unknown: the documentation of Kenya Census [dc/d/OpenDataForAfrica_KenyaCensus].",
+        ),
+        (
+            NOT_READABLE,
+            "Not read, not a source the documentation read accepts, so whether DFO holds "
+            "it is unknown: the documentation of Kenya Census [dc/d/OpenDataForAfrica_KenyaCensus].",
+        ),
+    ],
+)
+def test_a_source_the_graph_refused_is_not_called_held_or_retryable(
+    code: str, sentence: str
+) -> None:
+    envelope = _kind_envelope("catalogue", scope={"sources": [_KENYA_CENSUS, _KNBS]})
+
+    text = render_digest(
+        envelope,
+        documents={_KNBS["ref"]: _KNBS_DATASETS},
+        refused={_KENYA_CENSUS["ref"]: code},
+    )
+
+    assert text == "\n\n".join(
+        [
+            "DFO holds data from KNBS. Search read the question as asking "
+            "what it holds from them, so it resolved no parts.",
+            _KNBS_DATASETS,
+            f"{sentence} {_POINTER}",
+        ]
+    )
+    assert "holds no" not in text
+    assert "no such source" not in text
+
+
+@pytest.mark.parametrize(
+    ("code", "sentence"),
+    [
+        (
+            "capability_unavailable",
+            "Unavailable on this deployment, so whether DFO holds it is unknown: the "
+            "documentation of Kenya Census [dc/d/OpenDataForAfrica_KenyaCensus].",
+        ),
+        (
+            "upstream_error",
+            "Could not be read (upstream_error), so whether DFO holds it is unknown: the "
+            "documentation of Kenya Census [dc/d/OpenDataForAfrica_KenyaCensus].",
+        ),
+    ],
+)
+def test_a_source_whose_read_failed_for_good_is_unknown_and_not_retryable(
+    code: str, sentence: str
+) -> None:
+    envelope = _kind_envelope("catalogue", scope={"sources": [_KENYA_CENSUS]})
+
+    text = render_digest(envelope, refused={_KENYA_CENSUS["ref"]: code})
+
+    assert text == "\n\n".join(
+        [
+            "Search read the question as asking what DFO holds from it, so it resolved no parts.",
+            f"{sentence} {_POINTER}",
+        ]
+    )
+
+
+def test_a_catalogue_answer_reads_and_renders_at_most_the_named_source_cap() -> None:
+    sources = [
+        {"ref": f"dc/d/Set{n}", "label": f"Set {n}", "kind": "dataset"}
+        for n in range(MAX_NAMED_SOURCES + 2)
+    ]
+    documents = {source["ref"]: f"# {source['label']}" for source in sources}
+    envelope = _kind_envelope("catalogue", scope={"sources": sources})
+
+    blocks = render_digest(envelope, documents=documents).split("\n\n")
+
+    held = ", ".join(f"Set {n}" for n in range(MAX_NAMED_SOURCES))
+    assert blocks[0].startswith(f"DFO holds {held}. ")
+    assert blocks[1:-1] == [f"# Set {n}" for n in range(MAX_NAMED_SOURCES)]
+    # Every shown read succeeded; the unread rest is counted before the pointer.
+    assert blocks[-1] == f"The question named 2 more sources, not read here. {_POINTER}"
+
+
+def test_a_declined_answer_states_how_many_named_sources_it_leaves_out() -> None:
+    sources = [
+        {"ref": f"dc/d/Set{n}", "label": f"Set {n}", "kind": "dataset"}
+        for n in range(MAX_NAMED_SOURCES + 3)
+    ]
+    envelope = _kind_envelope("declined", reason="out_of_scope", scope={"sources": sources})
+
+    assert render_digest(envelope).endswith(", 3 more the question named.")
+
+
+def test_a_catalogue_answers_structured_scope_names_each_source_with_its_kind() -> None:
+    envelope = _kind_envelope("catalogue", scope={"sources": [_KENYA_CENSUS, _KNBS]})
+
+    assert render_answer(envelope)["scope"] == {"sources": [_KENYA_CENSUS, _KNBS]}
 
 
 def test_a_catalogue_answer_names_the_confirmed_country() -> None:
@@ -1647,6 +1850,20 @@ def test_a_declined_answer_states_its_reason_in_plain_words() -> None:
         "parts": [],
         "reason": "out_of_scope",
     }
+
+
+def test_a_declined_answer_names_the_sources_its_scope_names() -> None:
+    envelope = _kind_envelope(
+        "declined",
+        reason="requires_analysis",
+        scope={"place": {"ref": "country/KEN", "label": "Kenya"}, "sources": [_KNBS]},
+    )
+
+    assert render_digest(envelope, documents={_KNBS["ref"]: _KNBS_DATASETS}) == (
+        "Search declined this question: it asks for a judgement and names no data to show; "
+        "it resolved no parts. It named Kenya, KNBS."
+    )
+    assert render_answer(envelope)["scope"]["sources"] == [_KNBS]
 
 
 def test_a_declined_answer_keeps_the_diagnostics_warnings_as_its_trailer() -> None:

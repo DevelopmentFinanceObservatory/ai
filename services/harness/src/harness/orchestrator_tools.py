@@ -7,8 +7,9 @@ draws on the canvas through the graph's own presentation checks;
 with `path`; `recall` returns an earlier turn's plan record,
 readings or a canvas component in full; `explain_dfo` reads dfo-faq, DFO's
 own description of itself, beside the live counts of what DFO holds
-(`harness.dfo_faq`). `ask_user` and `plan` record one pending action and
-hand off (`orchestrator.call.HANDED_OFF`): the orchestrator's run ends on the
+(`harness.dfo_faq`); `sources` reads data-mcp's catalogue of the datasets DFO
+holds, or one dataset's documentation. `ask_user` and `plan` record one pending
+action and hand off (`orchestrator.call.HANDED_OFF`): the orchestrator's run ends on the
 call, and the turn pauses for the user's answer or runs the plan path.
 
 The model sees digests only: part readings, frame views, one-line
@@ -98,6 +99,7 @@ from planner.stated_scope import (
     settle_stated_scope_read,
     turn_licence,
 )
+from planner.workflow import ToolId
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
 from submission.prices_choice import measure_key
 from translator.discovery import (
@@ -269,9 +271,13 @@ TOOL_NAMES = (
     "plan",
     "get_skill",
     "explain_dfo",
+    "sources",
     "recall",
     "remove_cards",
 )
+
+# data-mcp's catalogue of what DFO holds and each dataset's documentation.
+SOURCES = ToolId(server="data-mcp", name="sources")
 
 
 # The most periods a chart counts back from the latest data.
@@ -1969,9 +1975,10 @@ def build_orchestrator_tools(
     """The orchestrator's tools, bound to this server's resolver, executor and tool surface.
 
     `dfo_faq_surface` is the surface `explain_dfo` reads dfo-faq and the
-    counts of what DFO holds through: the bare one, off the Activity feed,
-    since `explain_dfo`'s own call is the step the user sees. Left unset,
-    `explain_dfo` says it cannot describe DFO.
+    counts of what DFO holds through, and `sources` the catalogue and a
+    dataset's documentation: the bare one, off the Activity feed, since each
+    tool's own call is the step the user sees. Left unset, `explain_dfo` says
+    it cannot describe DFO and `sources` that it is not available.
     `definition_surface` is the surface `fetch` resolves a definition on
     record through (`_recorded_block`), the bare one, off the Activity feed,
     as the graph's `seed` node stores definitions. Left unset, such a fetch
@@ -2095,13 +2102,23 @@ def build_orchestrator_tools(
 
         Returns the result's `kind`: a `resolution` reads each part
         separately; a `catalogue` means the question asked what data DFO
-        holds, answered with a scope and no parts; a `declined` means
+        holds, answered with no parts, a `reading` saying so, and, for each
+        dataset or publisher the question named, `sources` with its ref,
+        label, kind and a dataset's `documentation` or a publisher's
+        `datasets`. A source with none of those carries `unread` when it was
+        not read, or its read failed in a way a retry may change; `refused`,
+        the code of a read a retry would not change, such as `node_not_held`,
+        `not_readable`, `request_invalid` or `capability_unavailable`; or
+        `unlisted` for a publisher the catalogue groups no datasets under.
+        For an `unread`, `refused` or `unlisted` source, whether DFO holds it
+        is unknown.
+        A `declined` answer's `sources` are all `unread`. A `declined` means
         Search would not answer, with a reason, such as a question outside
         DFO's scope or one that needs analysis. Then
         `parts`, one per part: its `status` (definite: a spec_id to fetch;
         candidates: readings to choose between, each with a spec_id and
-        label; no_data or unsupported: with warnings and, for no_data, a
-        `reason` code saying why; a part refused because search could not
+        label; no_data or unsupported: with warnings and, for no_data, its
+        `category` (unresolved or absent) and a `reason` code saying why; a part refused because search could not
         apply a phrase of it adds those phrases as `unbound_qualifiers` and,
         as `flagged_match`, the sentence of the match it found without
         them, which answers a broader question), a part worth one more search with the user's words says so in `retry_with_text`, what
@@ -2177,8 +2194,11 @@ def build_orchestrator_tools(
         _add_next_steps(readings)
         found: dict[str, Any] = {"kind": digest.get("kind") or "resolution", "parts": readings}
         if not readings:
-            found["status"] = digest.get("status")
+            if digest.get("status") is not None:
+                found["status"] = digest["status"]
             found["warnings"] = [w.get("message") for w in digest.get("warnings") or []]
+            # A catalogue answer's reading and the documentation of each source it named.
+            found.update({key: digest[key] for key in ("reading", "sources") if key in digest})
         # `graph_envelope`'s `skills`: every skill the result names, as
         # `{"id", "description"}`, most specific first.
         skills = digest.get("skills") or []
@@ -3100,7 +3120,8 @@ def build_orchestrator_tools(
     async def explain_dfo() -> dict[str, Any]:
         """What the Development Finance Observatory is and what this assistant
         can do, in general. Whether DFO has data on a topic or a measure is
-        a data question, answered by searching for it. Returns DFO's own
+        a data question, answered by searching for it; which datasets it
+        holds, `sources` lists. Returns DFO's own
         description and `counts`, its whole-catalogue totals; quote a count
         only from `counts`. Or returns an error saying why the description
         could not be read, which you pass on plainly."""
@@ -3114,6 +3135,63 @@ def build_orchestrator_tools(
                 retry_mode=RetryMode.RETRY_AFTER_DELAY,
             )
         return {"explainer": faq, "counts": counts}
+
+    async def sources(
+        call: OrchestratorCall,
+        ref: Annotated[
+            str | None,
+            Field(
+                description="A dataset's ref as the catalogue lists it, for its documentation; "
+                "leave unset for the catalogue."
+            ),
+        ] = None,
+    ) -> dict[str, Any]:
+        """The datasets DFO holds, or how one of them is made.
+
+        With no `ref`, returns `catalogue`: every dataset DFO holds, grouped
+        under the publisher DFO reads it from, with its ref, years and
+        cadence. It shows each dataset under one name, so an acronym or
+        another title the user gave may not appear in it while DFO holds
+        that dataset, and it names no dataset's original publisher, so a
+        publisher it does not list may still reach DFO through another. A
+        catalogue returned with `cut` true leaves datasets out. With
+        a `ref` from the catalogue, returns `documentation`: what the dataset
+        is, who publishes it, its coverage and how DFO transforms it. Or
+        returns an error saying why it could not be read, which you pass on
+        plainly."""
+        if dfo_faq_surface is None:
+            return _failed(
+                HarnessCode.TOOL_NOT_CONFIGURED, "the source catalogue is not available here"
+            )
+        # Every call counts, a transient failure and its retry included, so a
+        # model that keeps retrying is stopped. The budget holds the catalogue,
+        # one retry and one documentation read.
+        if spent := _spend(call, "sources"):
+            return spent
+        arguments = {} if ref is None else {"ref": ref}
+        try:
+            result = await dfo_faq_surface.call_tool(tool=SOURCES, arguments=arguments)
+        except ToolSurfaceUnavailableError as exc:
+            logger.warning("orchestrator sources(%s) did not complete: %s", arguments, exc)
+            if not exc.retryable:
+                return _failed(
+                    HarnessCode.TOOL_NOT_CONFIGURED, "the source catalogue is not available here"
+                )
+            return _failed(
+                HarnessCode.TRANSIENT_UNAVAILABLE,
+                "The source catalogue could not be read just now. Call sources again, or "
+                "answer without it.",
+                retry_mode=RetryMode.RETRY_AFTER_DELAY,
+            )
+        if result.is_error:
+            body = result.structured_content or {}
+            return _service_failed(
+                body, str(body.get("message") or result.text or "the catalogue could not be read")
+            )
+        answer: dict[str, Any] = {"catalogue" if ref is None else "documentation": result.text}
+        if ref is None and (result.structured_content or {}).get("cut"):
+            answer["cut"] = True
+        return answer
 
     async def recall(
         part: RecallPart,
@@ -3258,6 +3336,7 @@ def build_orchestrator_tools(
                 plan,
                 get_skill,
                 explain_dfo,
+                sources,
                 recall,
                 remove_cards_tool,
             )

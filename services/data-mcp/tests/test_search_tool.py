@@ -10,10 +10,15 @@ from typing import Any
 
 import httpx2
 import pytest
-from common.call_limit import CallDeadline
-from data_mcp import client_holder, search_tool
-from data_mcp.digest import render_answer, render_digest
-from data_mcp.search_result import SEARCH_CONTEXT_META_KEY, SEARCH_ENVELOPE_META_KEY
+from common.call_limit import CallDeadline, use_call_deadline
+from data_mcp import client_holder, search_tool, sources_tool
+from data_mcp.digest import NOT_READABLE, render_answer, render_digest
+from data_mcp.search_result import (
+    SEARCH_CONTEXT_META_KEY,
+    SEARCH_DOCUMENTS_META_KEY,
+    SEARCH_ENVELOPE_META_KEY,
+    SEARCH_REFUSED_META_KEY,
+)
 from data_mcp.search_tool import (
     TIME_FORMS,
     SearchContext,
@@ -35,6 +40,7 @@ from .conftest import (
 )
 from .test_client import _client, _FakeClock, _problem_body, text_of
 from .test_digest import _envelope, _spec
+from .test_sources_tool import _catalogue, _documentation
 
 Handler = (
     Callable[[httpx2.Request], httpx2.Response]
@@ -716,7 +722,9 @@ async def test_a_retry_starts_only_while_the_call_budget_has_time_left(
 ) -> None:
     clock = _FakeClock()
     monkeypatch.setattr(
-        search_tool, "_call_deadline", lambda _budget_s: CallDeadline.after(2.5, clock=clock)
+        search_tool,
+        "_call_deadline",
+        lambda _budget_s: CallDeadline.after(2.5, clock=clock),
     )
     envelope = _envelope("no_data", no_data={"reason": "no_observations", "category": "absent"})
     calls = 0
@@ -735,6 +743,83 @@ async def test_a_retry_starts_only_while_the_call_budget_has_time_left(
 
     assert calls == attempts
     assert result.is_error is (attempts == 1)
+
+
+async def test_the_resolve_gets_the_whole_search_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The resolve keeps the full deadline: nothing is held back for the
+    documentation reads, which run only if enough time is left after it."""
+    clock = _FakeClock()
+    deadline = CallDeadline.after(30.0, clock=clock)
+    monkeypatch.setattr(search_tool, "_call_deadline", lambda _budget_s: deadline)
+    seen: list[CallDeadline | None] = []
+
+    async def resolve(
+        _wire: object, *, deadline: CallDeadline | None = None, **_kwargs: object
+    ) -> dict[str, Any]:
+        seen.append(deadline)
+        return _envelope("no_data", no_data={"reason": "no_observations", "category": "absent"})
+
+    monkeypatch.setattr(search_tool, "resolve_and_register", resolve)
+
+    await _call_search(_json_handler(200, {}), [{"variable": "malaria grants"}])
+
+    assert [d.remaining() for d in seen if d is not None] == [30.0]
+
+
+async def test_a_catalogue_answer_with_too_little_time_left_reads_nothing_and_names_its_sources_unread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = _FakeClock()
+    monkeypatch.setattr(
+        search_tool,
+        "_call_deadline",
+        lambda _budget_s: CallDeadline.after(
+            search_tool.MIN_DOCUMENTATION_TIME_S - 1.0, clock=clock
+        ),
+    )
+    requested: list[str] = []
+    handler = _graph_serving(
+        _catalogue_answer(_CENSUS, _WORLD_BANK),
+        documentation=httpx2.Response(200, json=_documentation()),
+        requested=requested,
+    )
+
+    result = await _call_search(handler, [{"variable": "what about the Kenya Census data"}])
+
+    assert result.is_error is False
+    assert requested == ["/api/search/resolve"]
+    assert SEARCH_DOCUMENTS_META_KEY not in (result.meta or {})
+    text = text_of(result)
+    assert "the documentation of Kenya Census" in text
+    assert "DFO holds Kenya Census" not in text
+
+
+async def test_a_catalogue_answer_with_too_little_time_left_still_marks_a_kindless_source_not_readable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = _FakeClock()
+    monkeypatch.setattr(
+        search_tool,
+        "_call_deadline",
+        lambda _budget_s: CallDeadline.after(
+            search_tool.MIN_DOCUMENTATION_TIME_S - 1.0, clock=clock
+        ),
+    )
+    kindless = {"ref": "dc/d/Odd", "label": "Odd"}
+    handler = _graph_serving(
+        _catalogue_answer(_CENSUS, kindless),
+        documentation=httpx2.Response(200, json=_documentation()),
+        requested=[],
+    )
+
+    result = await _call_search(handler, [{"variable": "what about the Odd data"}])
+
+    assert (result.meta or {})[SEARCH_REFUSED_META_KEY] == {kindless["ref"]: NOT_READABLE}
+    text = text_of(result)
+    assert "Not read, not a source the documentation read accepts" in text
+    assert "the documentation of Kenya Census" in text
 
 
 async def test_request_invalid_problem_body_becomes_a_correct_and_retry_refusal_with_pointer() -> (
@@ -894,6 +979,212 @@ async def test_a_catalogue_answer_returns_searchs_reading_with_no_parts_and_no_d
         "parts": [],
         "scope": {"place": {"ref": "country/KEN", "label": "Kenya"}},
     }
+
+
+_CENSUS = {"ref": "dc/d/OpenDataForAfrica_KenyaCensus", "label": "Kenya Census", "kind": "dataset"}
+_WORLD_BANK = {"ref": "dc/s/WorldBank", "label": "World Bank", "kind": "source"}
+_CENSUS_DOC_PATH = "/api/graph/documentation/dc/d/OpenDataForAfrica_KenyaCensus"
+
+
+def _catalogue_answer(*sources: dict[str, str]) -> dict[str, Any]:
+    """A catalogue answer whose scope names `sources`, as the resolve route serves it."""
+    return {
+        "schema_version": 1,
+        "kind": "catalogue",
+        "query_echo": {"entry_path": "raw_text", "extract_skipped": False},
+        "diagnostics": {"engine_build": "test", "trace_id": "trace-1", "warnings": []},
+        "scope": {"sources": list(sources)},
+    }
+
+
+def _graph_serving(
+    answer: dict[str, Any], *, documentation: httpx2.Response, requested: list[str]
+) -> Handler:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requested.append(request.url.path)
+        if request.url.path.startswith("/api/graph/documentation/"):
+            return documentation
+        if request.url.path == "/api/graph/sources":
+            return httpx2.Response(200, json=_catalogue())
+        return httpx2.Response(200, json=answer)
+
+    return handler
+
+
+async def test_a_catalogue_answer_carries_a_named_datasets_documentation_and_a_publishers_datasets() -> (
+    None
+):
+    """A named dataset's documentation, as `sources` renders it for that ref, and a
+    named publisher's datasets from one catalogue read reach the digest and `_meta`."""
+    requested: list[str] = []
+    handler = _graph_serving(
+        _catalogue_answer(_CENSUS, _WORLD_BANK),
+        documentation=httpx2.Response(200, json=_documentation()),
+        requested=requested,
+    )
+
+    result = await _call_search(handler, [{"variable": "what about the Kenya Census data"}])
+
+    assert result.is_error is False
+    assert sorted(requested) == sorted(
+        ["/api/search/resolve", _CENSUS_DOC_PATH, "/api/graph/sources"]
+    )
+    documents = result.meta[SEARCH_DOCUMENTS_META_KEY]
+    assert list(documents) == [_CENSUS["ref"], _WORLD_BANK["ref"]]
+    assert documents[_CENSUS["ref"]].startswith(
+        "# OECD Creditor Reporting System (CRS) [dc/d/OpenDataForAfrica_KenyaCensus]"
+    )
+    assert documents[_WORLD_BANK["ref"]].startswith(
+        "# Datasets DFO holds from World Bank [dc/s/WorldBank]"
+    )
+    assert (
+        "- World Development Indicators [dc/base/WorldDevelopmentIndicators]"
+        in (documents[_WORLD_BANK["ref"]])
+    )
+    assert all(document in text_of(result) for document in documents.values())
+    assert "Could not be read" not in text_of(result)
+
+
+@pytest.mark.parametrize(
+    ("documentation", "code", "stated"),
+    [
+        (
+            httpx2.Response(500, content=_problem_body(code="internal_error", retryable=False)),
+            "upstream_error",
+            "Could not be read (upstream_error), so whether DFO holds it is unknown: the "
+            "documentation of Kenya Census [dc/d/OpenDataForAfrica_KenyaCensus].",
+        ),
+        (
+            httpx2.Response(404, content=_problem_body(code="node_not_held", retryable=False)),
+            "node_not_held",
+            "Could not be read (node_not_held), so whether DFO holds it is unknown: the "
+            "documentation of Kenya Census [dc/d/OpenDataForAfrica_KenyaCensus].",
+        ),
+    ],
+    ids=["server-error", "not-held"],
+)
+async def test_a_failed_documentation_read_leaves_the_search_whole_and_states_why(
+    documentation: httpx2.Response, code: str, stated: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    requested: list[str] = []
+    handler = _graph_serving(
+        _catalogue_answer(_CENSUS), documentation=documentation, requested=requested
+    )
+
+    result = await _call_search(handler, [{"variable": "what about the Kenya Census data"}])
+
+    assert result.is_error is False
+    assert _CENSUS_DOC_PATH in requested
+    assert SEARCH_DOCUMENTS_META_KEY not in (result.meta or {})
+    text = text_of(result)
+    assert stated in text
+    assert result.meta[SEARCH_REFUSED_META_KEY] == {_CENSUS["ref"]: code}
+    assert "just now" not in text
+    assert "DFO holds Kenya Census" not in text
+    assert "holds no" not in text
+    [record] = [r for r in caplog.records if "named source read" in r.getMessage()]
+    assert "TextContent" not in record.getMessage()
+    assert f"refused: code={code} message=" in record.getMessage()
+
+
+async def test_a_documentation_read_that_raises_leaves_the_search_whole(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(*_args: object, **_kwargs: object) -> None:
+        raise TypeError("rendering failed")
+
+    monkeypatch.setattr(sources_tool, "_documentation_summary", broken)
+    handler = _graph_serving(
+        _catalogue_answer(_CENSUS),
+        documentation=httpx2.Response(200, json=_documentation()),
+        requested=[],
+    )
+
+    result = await _call_search(handler, [{"variable": "what about the Kenya Census data"}])
+
+    assert result.is_error is False
+    assert (
+        "Could not be read just now, so whether DFO holds it is unknown: the "
+        "documentation of Kenya Census" in text_of(result)
+    )
+
+
+async def test_documentation_reads_stop_at_the_search_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The resolve spends the whole search budget, so no documentation read starts and
+    the digest names the dataset as unread."""
+    clock = _FakeClock()
+    monkeypatch.setattr(
+        search_tool,
+        "_call_deadline",
+        lambda _budget_s: CallDeadline.after(
+            2.5 + search_tool.MIN_DOCUMENTATION_TIME_S, clock=clock
+        ),
+    )
+    requested: list[str] = []
+    answer = _catalogue_answer(_CENSUS)
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requested.append(request.url.path)
+        clock.now += 3.0 + search_tool.MIN_DOCUMENTATION_TIME_S
+        if request.url.path.startswith("/api/graph/documentation/"):
+            return httpx2.Response(200, json=_documentation())
+        return httpx2.Response(200, json=answer)
+
+    result = await _call_search(handler, [{"variable": "what about the Kenya Census data"}])
+
+    assert result.is_error is False
+    assert requested == ["/api/search/resolve"]
+    assert (
+        "Could not be read just now, so whether DFO holds it is unknown: the "
+        "documentation of Kenya Census" in text_of(result)
+    )
+
+
+async def test_documentation_reads_stop_at_the_combined_servers_call_deadline() -> None:
+    """The combined server's call deadline ends before search's own budget, so it
+    bounds the reads: none starts once it has passed."""
+    clock = _FakeClock()
+    requested: list[str] = []
+    answer = _catalogue_answer(_CENSUS)
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requested.append(request.url.path)
+        clock.now += 3.0 + search_tool.MIN_DOCUMENTATION_TIME_S
+        if request.url.path.startswith("/api/graph/documentation/"):
+            return httpx2.Response(200, json=_documentation())
+        return httpx2.Response(200, json=answer)
+
+    with use_call_deadline(
+        CallDeadline.after(2.5 + search_tool.MIN_DOCUMENTATION_TIME_S, clock=clock)
+    ):
+        result = await _call_search(handler, [{"variable": "what about the Kenya Census data"}])
+
+    assert result.is_error is False
+    assert requested == ["/api/search/resolve"]
+    assert "DFO holds Kenya Census" not in text_of(result)
+
+
+async def test_a_named_source_without_a_kind_is_logged_and_not_read(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """`kind` is on every scope source the resolve contract sends; one without it is
+    a contract violation and is not read."""
+    requested: list[str] = []
+    handler = _graph_serving(
+        _catalogue_answer({"ref": _CENSUS["ref"], "label": _CENSUS["label"]}),
+        documentation=httpx2.Response(200, json=_documentation()),
+        requested=requested,
+    )
+
+    result = await _call_search(handler, [{"variable": "what about the Kenya Census data"}])
+
+    assert requested == ["/api/search/resolve"]
+    assert result.meta[SEARCH_REFUSED_META_KEY] == {_CENSUS["ref"]: NOT_READABLE}
+    assert "just now" not in text_of(result)
+    assert "DFO holds Kenya Census" not in text_of(result)
+    assert any("has kind None" in record.getMessage() for record in caplog.records)
 
 
 @pytest.mark.parametrize("exclude", [False, True])
