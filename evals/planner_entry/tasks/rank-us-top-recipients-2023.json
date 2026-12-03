@@ -1,0 +1,111 @@
+{
+  "id": "rank-us-top-recipients-2023",
+  "kind": "rank",
+  "origin": "trace 0741d1e9188e0b7db7f871f887e43653",
+  "question": "Rank the top 10 recipients of US bilateral ODA in 2023.",
+  "searches": [
+    {
+      "parts": [
+        {
+          "open_roles": [
+            "recipient"
+          ],
+          "time": "2023",
+          "entities": [
+            {
+              "text": "United States",
+              "role": "from"
+            }
+          ],
+          "variable": "ODA",
+          "operations": [
+            {
+              "over": "destination",
+              "verb": "rank",
+              "phrase": "Top 10 recipients"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "brief": "Rank the top 10 recipients of United States net bilateral ODA (spec_37a5407f7d8434be976859753597979c, Current US dollars, OECD DAC2a) in 2023. Exclude unallocated/unspecified amounts and recipient aggregates if present so the ranking covers individual recipient countries.",
+  "asks": [
+    {
+      "by": [
+        "recipient"
+      ],
+      "over": [],
+      "across_years": false,
+      "text": "Top 10 recipients of United States net bilateral ODA in 2023"
+    }
+  ],
+  "required_kinds": [
+    "dataset",
+    "filter",
+    "rank"
+  ],
+  "acceptable_kinds": [
+    "dataset",
+    "filter",
+    "rank"
+  ],
+  "unit_asked": true,
+  "period_reduction": "none",
+  "reference_payload": {
+    "question": "Rank the top 10 recipients of United States net bilateral ODA (spec_37a5407f7d8434be976859753597979c, Current US dollars, OECD DAC2a) in 2023. Exclude unallocated/unspecified amounts and recipient aggregates if present so the ranking covers individual recipient countries.",
+    "answered": [
+      {
+        "outputs": [
+          "top_10_recipients"
+        ],
+        "ask": 0
+      }
+    ],
+    "answer_mode": "computed",
+    "evidence_requirements": [
+      {
+        "period": {
+          "end": 2023,
+          "start": 2023
+        },
+        "source_spec_id": "spec_37a5407f7d8434be976859753597979c",
+        "id": "us_oda_2023",
+        "entities": [
+          {
+            "name": "United States",
+            "role": "donor"
+          }
+        ],
+        "across": [
+          "recipient"
+        ],
+        "measure": "United States net bilateral ODA",
+        "kind": "dataset"
+      },
+      {
+        "predicates": [
+          {
+            "level": "Country",
+            "role": "recipient",
+            "strict": true,
+            "kind": "place_level"
+          }
+        ],
+        "input_id": "us_oda_2023",
+        "id": "recipient_countries",
+        "kind": "filter"
+      },
+      {
+        "kind": "rank",
+        "id": "top_10_recipients",
+        "window_end": 2023,
+        "axis": "recipient",
+        "direction": "highest_first",
+        "window_start": 2023,
+        "input_id": "recipient_countries",
+        "limit": 10
+      }
+    ]
+  }
+}

@@ -1,0 +1,137 @@
+{
+  "requests": [
+    {
+      "model": "gemini-3.8-flash",
+      "config": {
+        "shared": "request_config_recorded_entry"
+      },
+      "contents": [
+        {
+          "parts": [
+            {
+              "text": "Which DAC countries cut ODA from 2024 to 2025?"
+            }
+          ],
+          "role": "user"
+        },
+        {
+          "parts": [
+            {
+              "text": "<brief>"
+            }
+          ],
+          "role": "user"
+        }
+      ]
+    }
+  ],
+  "plan": {
+    "question": "Which DAC countries cut ODA from 2024 to 2025? Using spec_2a9984cdcb6706edd27e6bf2238d7ec0 (constant 2024 US dollars).",
+    "answer_mode": "computed",
+    "decisions": [],
+    "evidence_requirements": [
+      {
+        "kind": "dataset",
+        "id": "oda_dac",
+        "decision_ids": [],
+        "measure": "ODA",
+        "entities": [],
+        "across": [
+          "donor"
+        ],
+        "period": {
+          "start": 2024,
+          "end": 2025
+        },
+        "period_end_open": false,
+        "frequency": "annual",
+        "unit": {
+          "currency": "USD",
+          "prices": "constant",
+          "base_year": 2024
+        },
+        "source": null,
+        "source_ref": null,
+        "source_exclude": false,
+        "source_code": null,
+        "source_spec_id": "spec_944230c267a55531ff7f3881fd56b379",
+        "coverage": {
+          "on_missing": "report_gaps"
+        },
+        "stat_vars": null,
+        "breakdown": null
+      },
+      {
+        "kind": "filter",
+        "id": "dac_countries",
+        "decision_ids": [],
+        "input_id": "oda_dac",
+        "predicates": [
+          {
+            "kind": "place_level",
+            "level": "Country",
+            "role": "donor",
+            "strict": true
+          }
+        ]
+      },
+      {
+        "kind": "growth",
+        "id": "oda_growth",
+        "decision_ids": [],
+        "input_id": "dac_countries",
+        "window_start": 2024,
+        "window_end": 2025,
+        "change": "relative",
+        "rolling": null
+      },
+      {
+        "kind": "filter",
+        "id": "cut_countries",
+        "decision_ids": [],
+        "input_id": "oda_growth",
+        "predicates": [
+          {
+            "kind": "value_threshold",
+            "op": "lt",
+            "value": 0.0
+          }
+        ]
+      }
+    ],
+    "declined": [],
+    "asks": [
+      "Which DAC countries cut ODA from 2024 to 2025"
+    ],
+    "answered": [
+      {
+        "ask": 0,
+        "outputs": [
+          "cut_countries"
+        ]
+      }
+    ],
+    "ask_breakdowns": [
+      {
+        "ask": 0,
+        "by": [
+          "donor"
+        ],
+        "over": []
+      }
+    ],
+    "asks_across_years": [
+      0
+    ],
+    "period_licences": [],
+    "rolling_copies": [],
+    "first_years": [],
+    "translation": null,
+    "workflow": null,
+    "version": 1,
+    "previous_version": null,
+    "status": "draft",
+    "approved_revision": null,
+    "approved_at": null
+  }
+}

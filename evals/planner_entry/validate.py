@@ -46,17 +46,20 @@ from data_mcp.server import mcp as data_mcp
 from entry import (
     KINDS,
     TASKS_DIR,
-    EntryRun,
+    AdapterRun,
     ModelRequest,
     PeriodReduction,
     RecordedSurface,
     Task,
     TranslationCalls,
+    TranslationSurface,
     first_year_gaps,
     load_amendment_tasks,
     load_recording,
     load_tasks,
     period_reductions,
+    plan_change_task,
+    plan_changes_on,
     plan_period_reduction,
     quiet_logs,
     run_entry,
@@ -192,15 +195,17 @@ async def accepted_run(
     task: Task,
     recording: Mapping[str, Any],
     payload: Payload,
-    translation: TranslationCalls | None = None,
+    translation: TranslationSurface | None = None,
     *,
     timeout_s: float = 60.0,
     surface: RecordedSurface | None = None,
-) -> EntryRun:
+    aligned: Sequence[Mapping[str, Any]] = (),
+) -> AdapterRun:
     """The entry over `recording` in which a scripted model proposes `payload` and, when
     it is refused first, asks the user and proposes it again once they answer, cut
     after `timeout_s`. With `translation`, the recorded plan is translated over those
-    calls. With `surface`, the planner's tool calls go to it (`entry.run_entry`)."""
+    calls. With `surface`, the planner's tool calls go to it (`entry.run_entry`), and
+    the entry holds the compiled pins `aligned` names (`entry.run_entry`)."""
     propose_call = ("propose_plan", dict(payload.body))
     if payload.refusal is None:
         script: list[Step] = [[propose_call]]
@@ -225,20 +230,21 @@ async def accepted_run(
         answers=answers,
         translation=translation,
         surface=surface,
+        aligned=aligned,
     )
 
 
 async def propose(task: Task, payload: Payload, translation: TranslationCalls) -> list[str]:
     """Every fault in proposing `payload` for `task` through the eval's entry, and in
     translating the plan it accepts over `translation` (`translation_faults`)."""
-    run = await accepted_run(task, load_recording(task.id), payload, translation)
+    run = await accepted_run(task, load_recording(task.recording_id), payload, translation)
     faults = _faults(run, payload.body, payload.refusal, payload.years)
     if faults or run.probe.plan is None:
         return faults
     return translation_faults(run, translation)
 
 
-def translation_faults(run: EntryRun, translation: TranslationCalls) -> list[str]:
+def translation_faults(run: AdapterRun, translation: TranslationCalls) -> list[str]:
     """Every fault in the translation of the plan `run` accepted: each call its
     recording holds no answer for, else the referral it ended on, by kind, the issue
     code that closed it (`constraint`) and the requirement it names."""
@@ -255,7 +261,7 @@ def translation_faults(run: EntryRun, translation: TranslationCalls) -> list[str
 
 
 def _faults(
-    run: EntryRun,
+    run: AdapterRun,
     payload: Mapping[str, Any],
     refusal: str | None,
     years: PeriodReduction,
@@ -332,6 +338,10 @@ async def check_task(task: Task) -> list[str]:
             faults += [f"{label}: {fault}" for fault in await propose(task, payload, translation)]
         except Exception as exc:
             faults.append(f"{label}: {type(exc).__name__}: {exc}")
+    # The recording holds the calls each plan-change re-draft on this task makes too.
+    for view in plan_changes_on(task):
+        translation.misses.clear()
+        faults += [f"{view.id}: {fault}" for fault in await _redraft_faults(view, translation)]
     if not faults and (unasked := translation.unasked()):
         faults.append(
             f"the recording holds {len(unasked)} translation answers no payload asks for, "
@@ -356,17 +366,40 @@ async def check_task(task: Task) -> list[str]:
 
 
 async def check_amendment(task: Task) -> list[str]:
-    """Every fault in amendment task `task`, for each value of `new_question_in` it
-    accepts: a scripted planner that asks about the amendment when the task scripts
-    an answer, then names that value with `starts_new_plan`, ends the entry on it,
-    and the turn hands back the named message's text, or, for `none`, nothing,
-    asking the user for their question."""
+    """Every fault in amendment task `task`. On a task asking a new question, for
+    each value of `new_question_in` it accepts: a scripted planner that asks about
+    the amendment when the task scripts an answer, then names that value with
+    `starts_new_plan`, ends the entry on it, and the turn hands back the named
+    message's text, or, for `none`, nothing, asking the user for their question. On
+    a plan change, `check_plan_change`."""
     amendment = task.amendment
     assert amendment is not None
+    if not amendment.asks_new:
+        return await check_plan_change(task)
     faults = []
     for source in sorted(amendment.accepted):
         faults += [f"{source}: {fault}" for fault in await _check_source(task, source)]
     return faults
+
+
+async def check_plan_change(task: Task) -> list[str]:
+    """Every fault in plan-change task `task`'s re-draft: proposed as a first draft of
+    its base task, less the asks the change removes (`entry.plan_change_task`), over
+    the base task's recording, `propose_plan` accepts it, with the kinds it states, and
+    its translation compiles from the calls the recording holds (`propose`). The base
+    task's recording holds them (`record.py`), and `check_task` counts them as asked."""
+    view = plan_change_task(task)
+    held = load_recording(view.recording_id).get("translation") or {}
+    return await _redraft_faults(view, TranslationCalls(held, schemas=await tool_schemas()))
+
+
+async def _redraft_faults(view: Task, translation: TranslationCalls) -> list[str]:
+    """Every fault in proposing and translating `view`'s re-draft (`propose`)."""
+    (payload,) = task_payloads(view)
+    try:
+        return [f"re-draft: {fault}" for fault in await propose(view, payload, translation)]
+    except Exception as exc:
+        return [f"re-draft: {type(exc).__name__}: {exc}"]
 
 
 async def _check_source(task: Task, source: str) -> list[str]:

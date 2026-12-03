@@ -1,0 +1,353 @@
+{
+  "requests": [
+    {
+      "model": "gemini-3.8-flash",
+      "config": {
+        "shared": "request_config_recorded_entry"
+      },
+      "contents": [
+        {
+          "parts": [
+            {
+              "text": "Which were the top 6 donors to each of Afghanistan, Somalia and Haiti in 2020?"
+            }
+          ],
+          "role": "user"
+        },
+        {
+          "parts": [
+            {
+              "text": "<brief>"
+            }
+          ],
+          "role": "user"
+        }
+      ]
+    }
+  ],
+  "plan": {
+    "question": "Rank the top 6 donors to each of Afghanistan, Somalia, and Haiti in 2020 by official development assistance net disbursements (bilateral flows) from OECD DAC2a, keeping financingProvider_party_kind as party to rank individual donor parties and avoid mixing place levels.",
+    "answer_mode": "computed",
+    "decisions": [
+      {
+        "slot": "scope_measure_basis_spec_7c3168c2ab0de66325025c37b3c0e924",
+        "description": "Which basis the figures are measured on.",
+        "options": [
+          "gross disbursements, current USD",
+          "net disbursements, current USD",
+          "grant equivalents, current USD",
+          "commitments, current USD"
+        ],
+        "chosen": "net disbursements, current USD",
+        "resolved_by": "planner_default",
+        "rationale": "Search's default for this question.",
+        "fixes": {
+          "period": null,
+          "unit": null,
+          "entities": null,
+          "across": null,
+          "measure": null,
+          "source_spec_id": "spec_7c3168c2ab0de66325025c37b3c0e924",
+          "stat_vars": null,
+          "reduction": null,
+          "group_by": null,
+          "window_start": null,
+          "window_end": null,
+          "direction": null,
+          "predicates": null,
+          "among": null,
+          "axis": null,
+          "denominator_scope": null,
+          "change": null,
+          "per_period": null,
+          "limit": null
+        },
+        "scope": {
+          "choice_id": "spec_7c3168c2ab0de66325025c37b3c0e924:measure_basis",
+          "axis": "measure_basis",
+          "options": [
+            {
+              "option_id": "measure_basis:gross",
+              "status": "available",
+              "years": null,
+              "code": null
+            },
+            {
+              "option_id": "measure_basis:net",
+              "status": "available",
+              "years": null,
+              "code": null
+            },
+            {
+              "option_id": "measure_basis:grant_equivalent",
+              "status": "unavailable",
+              "years": null,
+              "code": "basis_not_published"
+            },
+            {
+              "option_id": "measure_basis:commitments",
+              "status": "unavailable",
+              "years": null,
+              "code": "basis_not_published"
+            }
+          ],
+          "provenance": "default"
+        }
+      }
+    ],
+    "evidence_requirements": [
+      {
+        "kind": "dataset",
+        "id": "aid_afghanistan",
+        "decision_ids": [
+          "scope_measure_basis_spec_7c3168c2ab0de66325025c37b3c0e924"
+        ],
+        "measure": "official development assistance net disbursements",
+        "entities": [
+          {
+            "name": "Afghanistan",
+            "role": "recipient"
+          }
+        ],
+        "across": [
+          "donor"
+        ],
+        "period": {
+          "start": 2020,
+          "end": 2020
+        },
+        "period_end_open": false,
+        "frequency": "annual",
+        "unit": null,
+        "source": null,
+        "source_ref": null,
+        "source_exclude": false,
+        "source_code": null,
+        "source_spec_id": "spec_7c3168c2ab0de66325025c37b3c0e924",
+        "coverage": {
+          "on_missing": "report_gaps"
+        },
+        "stat_vars": null,
+        "breakdown": null
+      },
+      {
+        "kind": "filter",
+        "id": "only_afghanistan",
+        "decision_ids": [],
+        "input_id": "aid_afghanistan",
+        "predicates": [
+          {
+            "kind": "entity_in",
+            "names": [
+              "Afghanistan"
+            ],
+            "role": "recipient"
+          }
+        ]
+      },
+      {
+        "kind": "rank",
+        "id": "rank_afghanistan",
+        "decision_ids": [],
+        "input_id": "only_afghanistan",
+        "direction": "highest_first",
+        "among": "population",
+        "axis": "donor",
+        "reduction": "sum",
+        "window_start": null,
+        "window_end": null,
+        "per_period": false,
+        "limit": 6,
+        "rolling": null
+      },
+      {
+        "kind": "dataset",
+        "id": "aid_somalia",
+        "decision_ids": [
+          "scope_measure_basis_spec_7c3168c2ab0de66325025c37b3c0e924"
+        ],
+        "measure": "official development assistance net disbursements",
+        "entities": [
+          {
+            "name": "Somalia",
+            "role": "recipient"
+          }
+        ],
+        "across": [
+          "donor"
+        ],
+        "period": {
+          "start": 2020,
+          "end": 2020
+        },
+        "period_end_open": false,
+        "frequency": "annual",
+        "unit": null,
+        "source": null,
+        "source_ref": null,
+        "source_exclude": false,
+        "source_code": null,
+        "source_spec_id": "spec_7c3168c2ab0de66325025c37b3c0e924",
+        "coverage": {
+          "on_missing": "report_gaps"
+        },
+        "stat_vars": null,
+        "breakdown": null
+      },
+      {
+        "kind": "filter",
+        "id": "only_somalia",
+        "decision_ids": [],
+        "input_id": "aid_somalia",
+        "predicates": [
+          {
+            "kind": "entity_in",
+            "names": [
+              "Somalia"
+            ],
+            "role": "recipient"
+          }
+        ]
+      },
+      {
+        "kind": "rank",
+        "id": "rank_somalia",
+        "decision_ids": [],
+        "input_id": "only_somalia",
+        "direction": "highest_first",
+        "among": "population",
+        "axis": "donor",
+        "reduction": "sum",
+        "window_start": null,
+        "window_end": null,
+        "per_period": false,
+        "limit": 6,
+        "rolling": null
+      },
+      {
+        "kind": "dataset",
+        "id": "aid_haiti",
+        "decision_ids": [
+          "scope_measure_basis_spec_7c3168c2ab0de66325025c37b3c0e924"
+        ],
+        "measure": "official development assistance net disbursements",
+        "entities": [
+          {
+            "name": "Haiti",
+            "role": "recipient"
+          }
+        ],
+        "across": [
+          "donor"
+        ],
+        "period": {
+          "start": 2020,
+          "end": 2020
+        },
+        "period_end_open": false,
+        "frequency": "annual",
+        "unit": null,
+        "source": null,
+        "source_ref": null,
+        "source_exclude": false,
+        "source_code": null,
+        "source_spec_id": "spec_7c3168c2ab0de66325025c37b3c0e924",
+        "coverage": {
+          "on_missing": "report_gaps"
+        },
+        "stat_vars": null,
+        "breakdown": null
+      },
+      {
+        "kind": "filter",
+        "id": "only_haiti",
+        "decision_ids": [],
+        "input_id": "aid_haiti",
+        "predicates": [
+          {
+            "kind": "entity_in",
+            "names": [
+              "Haiti"
+            ],
+            "role": "recipient"
+          }
+        ]
+      },
+      {
+        "kind": "rank",
+        "id": "rank_haiti",
+        "decision_ids": [],
+        "input_id": "only_haiti",
+        "direction": "highest_first",
+        "among": "population",
+        "axis": "donor",
+        "reduction": "sum",
+        "window_start": null,
+        "window_end": null,
+        "per_period": false,
+        "limit": 6,
+        "rolling": null
+      }
+    ],
+    "declined": [],
+    "asks": [
+      "Top 6 donors to Afghanistan in 2020",
+      "Top 6 donors to Somalia in 2020",
+      "Top 6 donors to Haiti in 2020"
+    ],
+    "answered": [
+      {
+        "ask": 0,
+        "outputs": [
+          "rank_afghanistan"
+        ]
+      },
+      {
+        "ask": 1,
+        "outputs": [
+          "rank_somalia"
+        ]
+      },
+      {
+        "ask": 2,
+        "outputs": [
+          "rank_haiti"
+        ]
+      }
+    ],
+    "ask_breakdowns": [
+      {
+        "ask": 0,
+        "by": [
+          "donor"
+        ],
+        "over": []
+      },
+      {
+        "ask": 1,
+        "by": [
+          "donor"
+        ],
+        "over": []
+      },
+      {
+        "ask": 2,
+        "by": [
+          "donor"
+        ],
+        "over": []
+      }
+    ],
+    "asks_across_years": [],
+    "period_licences": [],
+    "rolling_copies": [],
+    "first_years": [],
+    "translation": null,
+    "workflow": null,
+    "version": 1,
+    "previous_version": null,
+    "status": "draft",
+    "approved_revision": null,
+    "approved_at": null
+  }
+}
