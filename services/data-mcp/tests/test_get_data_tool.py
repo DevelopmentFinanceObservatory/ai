@@ -6011,6 +6011,43 @@ async def test_a_recorded_root_is_minted_again_with_its_options_as_recorded(
     assert registered == [recorded]
 
 
+async def test_a_root_recorded_with_columns_in_another_order_is_minted_with_them_sorted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """dfo-apis reads a root's frame-layout file under its columns sorted, so a record
+    minted before get_data sorted them replays the sorted file its root reads."""
+    stored = _stored_definition(entities={"origin": ["country/FRA"]})
+    registered: list[Mapping[str, Any]] = []
+
+    async def degraded(*, manifest: Manifest, options: Mapping[str, Any], **_: Any):
+        registered.append(options)
+        return MaterialisationOutcome(
+            status="degraded", attempts=1, degraded_reason="fetch", frame_ref=mint_pair(manifest)
+        )
+
+    monkeypatch.setattr(get_data_tool, "materialise_and_register", degraded)
+    sent: list[dict[str, Any]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append(json.loads(request.content)["options"])
+        return httpx2.Response(200, json=_manifest_response(spec_id=stored.spec_id))
+
+    recorded = {
+        "format": "parquet",
+        "layout": "frame",
+        "columns": ["party_kind", "party_class", "party_whole", "party_kind"],
+    }
+    sorted_options = recorded | {"columns": ["party_class", "party_kind", "party_whole"]}
+    root = FrameRef(spec_id=stored.spec_id, content_version="cv_" + "1" * 32)
+
+    await _mint_recorded_root(
+        handler, stored, MintRecord(frame=root, dataset=root, options=recorded)
+    )
+
+    assert sent == [sorted_options]
+    assert registered == [sorted_options]
+
+
 async def test_a_recorded_unsorted_groupby_reads_the_artifact_apis_rendered_for_that_order(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -6323,7 +6360,9 @@ async def test_without_party_totals_sends_the_option_with_the_kinds_whatever_the
     assert [sent_options.get("columns") for sent_options in sent] == [columns]
     # Sorted, the order apis reads a root's file under, so the file the mint links is
     # the one a root of its frame reads.
-    assert columns is None or columns == sorted(columns)
+    for sent_options in sent:
+        sent_columns = sent_options.get("columns")
+        assert sent_columns is None or sent_columns == sorted(set(sent_columns))
     assert [sent_options.get("enrichment") for sent_options in sent] == [
         "default" if enriched else None
     ]
@@ -6846,7 +6885,8 @@ async def test_a_replayed_kinds_root_whose_frame_lacks_a_sides_kinds_is_refused(
 
     refused = await _mint_recorded_root(handler, stored, record)
 
-    assert sent == [recorded["options"]]
+    # The recording sent the kinds unsorted; a replay sends them sorted.
+    assert sent == [recorded["options"] | {"columns": sorted(recorded["options"]["columns"])}]
     assert isinstance(refused, ToolResult)
     assert refused.structured_content is not None
     assert refused.structured_content["code"] == "upstream_error"

@@ -201,7 +201,7 @@ def resolved_options(options: Mapping[str, Any], *, manifest: Manifest) -> Mappi
             {key: value for key, value in rendering.items() if key != "columns"} == base
             and isinstance(columns := rendering.get("columns", []), list)
             and requested <= set(columns)
-            and rendering not in served
+            and _sorted_columns(rendering) not in map(_sorted_columns, served)
         ):
             served.append(rendering)
     if len(served) != 1:

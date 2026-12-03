@@ -2916,6 +2916,64 @@ async def test_a_mint_pins_the_sorted_columns_file_whatever_order_it_sent(
     assert record.artifact_digest == sorted_
 
 
+@pytest.mark.parametrize(
+    ("listed", "requested", "selected_index"),
+    [
+        pytest.param(
+            [_UNSORTED_KINDS], _SORTED_KINDS, 0, id="a-lone-unsorted-file-for-a-sorted-request"
+        ),
+        pytest.param(
+            [_SORTED_KINDS, _UNSORTED_KINDS],
+            ["party_kind", "party_class", "party_class", "party_whole"],
+            0,
+            id="duplicate-columns-count-once",
+        ),
+        pytest.param([["a", "b"], ["b", "a"]], ["b", "a"], 1, id="pivot-keeps-list-order"),
+        pytest.param([[1, 2], [2, 1]], [2, 1], 1, id="non-string-columns-keep-list-order"),
+    ],
+)
+def test_columns_are_sorted_for_a_frame_layout_alone_and_only_when_they_are_names(
+    listed: list[list[object]], requested: list[object], selected_index: int
+) -> None:
+    """A frame layout's names are matched sorted and listed once. Another layout's
+    columns, and columns that are no names, are matched in the order written."""
+    layout = "pivot" if listed[0] == ["a", "b"] else "frame"
+    base = _OPTIONS | {"layout": layout}
+    digests = list(_bytes_by_digest(len(listed)))
+    manifest = _manifest(
+        renderings={
+            digest: base | {"columns": columns}
+            for digest, columns in zip(digests, listed, strict=True)
+        }
+    )
+
+    selected = frame_materialisation.select_requested_artifact(
+        manifest, options=base | {"columns": requested}
+    )
+
+    assert selected is not None
+    assert selected.artifact_digest == digests[selected_index]
+
+
+def test_a_default_enrichment_resolves_two_orders_of_one_column_set_as_one_rendering() -> None:
+    """A manifest listing a file for each order of one column set served one rendering."""
+    digests = list(_bytes_by_digest(2))
+    manifest = _manifest(
+        renderings={
+            digests[0]: _OPTIONS | {"columns": _UNSORTED_KINDS},
+            digests[1]: _OPTIONS | {"columns": _SORTED_KINDS},
+        }
+    )
+
+    resolved = frame_materialisation.resolved_options(
+        _OPTIONS | {frame_materialisation.ENRICHMENT: frame_materialisation.DEFAULT_ENRICHMENT},
+        manifest=manifest,
+    )
+
+    assert frame_materialisation.ENRICHMENT not in resolved
+    assert sorted(resolved["columns"]) == _SORTED_KINDS
+
+
 async def test_a_groupby_mint_records_its_options_as_sent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
