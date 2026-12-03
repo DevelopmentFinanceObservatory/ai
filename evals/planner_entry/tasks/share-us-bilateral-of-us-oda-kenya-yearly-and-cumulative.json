@@ -1,0 +1,208 @@
+{
+  "id": "share-us-bilateral-of-us-oda-kenya-yearly-and-cumulative",
+  "kind": "share_of",
+  "origin": "trace 934d68fd07893569953feb26d9150640",
+  "question": "What share of total US ODA was US bilateral aid to Kenya, 2015 to 2023?",
+  "searches": [
+    {
+      "parts": [
+        {
+          "operations": [
+            {
+              "over": "destination",
+              "verb": "share_of",
+              "phrase": "share of total US ODA"
+            }
+          ],
+          "variable": "bilateral ODA",
+          "entities": [
+            {
+              "role": "from",
+              "text": "United States"
+            },
+            {
+              "role": "to",
+              "text": "Kenya"
+            }
+          ],
+          "time": "2015 to 2023"
+        },
+        {
+          "variable": "total ODA",
+          "entities": [
+            {
+              "role": "from",
+              "text": "United States"
+            }
+          ],
+          "time": "2015 to 2023"
+        }
+      ]
+    }
+  ],
+  "brief": "What share of total US ODA was US bilateral aid to Kenya, 2015 to 2023? Bilateral aid to Kenya from DAC2a (spec_55e36a53947b41245078ab6c7028e50b) and total US ODA from DAC1 (spec_1a83f5a1bf85b1e5efbc374166647776). Open prices: current prices or constant prices.",
+  "asks": [
+    {
+      "across_years": false,
+      "text": "share of total US ODA that was US bilateral aid to Kenya each year from 2015 to 2023",
+      "over": [
+        "recipient"
+      ],
+      "by": []
+    },
+    {
+      "by": [],
+      "across_years": true,
+      "over": [
+        "recipient"
+      ],
+      "text": "share of cumulative US ODA that went to Kenya across 2015 to 2023"
+    }
+  ],
+  "required_kinds": [
+    "dataset",
+    "share_of",
+    "aggregate"
+  ],
+  "acceptable_kinds": [
+    "dataset",
+    "share_of",
+    "aggregate"
+  ],
+  "unit_asked": true,
+  "period_reduction": "across_years",
+  "reference_payload": {
+    "answer_mode": "computed",
+    "answered": [
+      {
+        "outputs": [
+          "share_yearly"
+        ],
+        "ask": 0
+      },
+      {
+        "ask": 1,
+        "outputs": [
+          "share_cumulative"
+        ]
+      }
+    ],
+    "evidence_requirements": [
+      {
+        "entities": [
+          {
+            "role": "donor",
+            "name": "United States"
+          },
+          {
+            "name": "Kenya",
+            "role": "recipient"
+          }
+        ],
+        "source_spec_id": "spec_55e36a53947b41245078ab6c7028e50b",
+        "period": {
+          "end": 2023,
+          "start": 2015
+        },
+        "id": "bilateral_kenya",
+        "kind": "dataset",
+        "unit": {
+          "currency": "USD",
+          "prices": "current"
+        },
+        "decision_ids": [
+          "price_basis"
+        ],
+        "frequency": "annual",
+        "source": "OECD DAC2a",
+        "scope_options": [
+          "provider:bilateral"
+        ],
+        "measure": "bilateral ODA"
+      },
+      {
+        "unit": {
+          "prices": "current",
+          "currency": "USD"
+        },
+        "frequency": "annual",
+        "kind": "dataset",
+        "period": {
+          "start": 2015,
+          "end": 2023
+        },
+        "entities": [
+          {
+            "role": "donor",
+            "name": "United States"
+          }
+        ],
+        "scope_options": [
+          "provider:contributions"
+        ],
+        "source_spec_id": "spec_1a83f5a1bf85b1e5efbc374166647776",
+        "source": "OECD DAC1",
+        "decision_ids": [
+          "price_basis"
+        ],
+        "id": "total_us_oda",
+        "measure": "total ODA"
+      },
+      {
+        "kind": "share_of",
+        "denominator": {
+          "input_id": "total_us_oda"
+        },
+        "id": "share_yearly",
+        "numerator": {
+          "input_id": "bilateral_kenya"
+        }
+      },
+      {
+        "kind": "aggregate",
+        "id": "bilateral_kenya_sum",
+        "reduction": "sum",
+        "input_id": "bilateral_kenya",
+        "group_by": [
+          "entity"
+        ]
+      },
+      {
+        "reduction": "sum",
+        "id": "total_us_oda_sum",
+        "kind": "aggregate",
+        "group_by": [
+          "entity"
+        ],
+        "input_id": "total_us_oda"
+      },
+      {
+        "numerator": {
+          "input_id": "bilateral_kenya_sum"
+        },
+        "denominator": {
+          "input_id": "total_us_oda_sum"
+        },
+        "id": "share_cumulative",
+        "kind": "share_of"
+      }
+    ],
+    "question": "What share of total US ODA was US bilateral aid to Kenya, 2015 to 2023? Bilateral aid to Kenya from DAC2a (spec_55e36a53947b41245078ab6c7028e50b) and total US ODA from DAC1 (spec_1a83f5a1bf85b1e5efbc374166647776). Open prices: current prices or constant prices.",
+    "decisions": [
+      {
+        "rationale": "Current US dollars are the standard presentation when no price basis is requested and both pinned sources report in current USD.",
+        "description": "Price basis for aid flows",
+        "slot": "price_basis",
+        "fixes": [
+          "unit"
+        ],
+        "resolved_by": "planner_default",
+        "chosen": "current",
+        "options": [
+          "current",
+          "constant"
+        ]
+      }
+    ]
+  }
+}

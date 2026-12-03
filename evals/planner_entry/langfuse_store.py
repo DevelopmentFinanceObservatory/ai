@@ -47,6 +47,7 @@ from pathlib import Path
 from statistics import fmean
 from typing import Any
 
+from cells import latest, left_out_reason
 from entry import RECORD_SCHEMA, Task, inputs_digest, load_every_task, load_recording
 from langfuse import Evaluation, Langfuse
 from langfuse.api import DatasetItem, NotFoundError
@@ -54,8 +55,6 @@ from opentelemetry.sdk.trace import TracerProvider
 from planner.settings import AgentSettings
 from summarise import (
     check_schema,
-    latest,
-    left_out_reason,
     read_records,
     reduce_run,
     write_records,

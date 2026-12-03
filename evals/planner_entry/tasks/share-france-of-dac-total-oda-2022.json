@@ -1,0 +1,118 @@
+{
+  "id": "share-france-of-dac-total-oda-2022",
+  "kind": "share_of",
+  "origin": "trace 8e73df1b2c34535e87c0e4283d2dd62b",
+  "question": "what share of total DAC ODA did France provide in 2022?",
+  "searches": [
+    {
+      "parts": [
+        {
+          "time": "2022",
+          "entities": [
+            {
+              "text": "France",
+              "role": "from"
+            }
+          ],
+          "operations": [
+            {
+              "phrase": "share of total DAC ODA",
+              "over": "origin",
+              "verb": "share_of"
+            }
+          ],
+          "variable": "ODA"
+        },
+        {
+          "variable": "ODA",
+          "entities": [
+            {
+              "text": "DAC countries",
+              "role": "from"
+            }
+          ],
+          "time": "2022"
+        }
+      ]
+    }
+  ],
+  "brief": "Compute France's share of total DAC countries' ODA in 2022 using France's grant equivalents for official development assistance in 2022 (spec_3b4666e29512bfb13406912b97ad74db) divided by DAC countries' published total grant equivalents for official development assistance in 2022 (spec_e0d1b19745e6895f9b61aeb4fc57458c), both in current US dollars from OECD DAC1.",
+  "asks": [
+    {
+      "text": "France's share of total DAC ODA in 2022",
+      "across_years": false,
+      "over": [
+        "donor"
+      ]
+    }
+  ],
+  "required_kinds": [
+    "dataset",
+    "share_of"
+  ],
+  "acceptable_kinds": [
+    "dataset",
+    "share_of"
+  ],
+  "unit_asked": true,
+  "period_reduction": "none",
+  "reference_payload": {
+    "answer_mode": "computed",
+    "evidence_requirements": [
+      {
+        "entities": [
+          {
+            "name": "France",
+            "role": "donor"
+          }
+        ],
+        "id": "france_oda",
+        "measure": "grant equivalents for official development assistance",
+        "source_spec_id": "spec_3b4666e29512bfb13406912b97ad74db",
+        "frequency": "annual",
+        "period": {
+          "start": 2022,
+          "end": 2022
+        },
+        "kind": "dataset"
+      },
+      {
+        "entities": [
+          {
+            "role": "donor",
+            "name": "DAC countries"
+          }
+        ],
+        "measure": "grant equivalents for official development assistance",
+        "id": "dac_total_oda",
+        "kind": "dataset",
+        "frequency": "annual",
+        "period": {
+          "end": 2022,
+          "start": 2022
+        },
+        "source_spec_id": "spec_e0d1b19745e6895f9b61aeb4fc57458c"
+      },
+      {
+        "numerator": {
+          "input_id": "france_oda"
+        },
+        "id": "france_share",
+        "denominator": {
+          "input_id": "dac_total_oda"
+        },
+        "kind": "share_of"
+      }
+    ],
+    "answered": [
+      {
+        "ask": 0,
+        "outputs": [
+          "france_share"
+        ]
+      }
+    ],
+    "question": "Compute France's share of total DAC countries' ODA in 2022 using France's grant equivalents for official development assistance in 2022 (spec_3b4666e29512bfb13406912b97ad74db) divided by DAC countries' published total grant equivalents for official development assistance in 2022 (spec_e0d1b19745e6895f9b61aeb4fc57458c), both in current US dollars from OECD DAC1.",
+    "decisions": []
+  }
+}
