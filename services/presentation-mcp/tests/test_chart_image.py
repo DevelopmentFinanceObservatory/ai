@@ -726,7 +726,7 @@ def test_ticks_read_as_intl_compact_writes_them(value: float, text: str) -> None
         (0.3158, "31.6%"),
         (-0.2, "-20%"),
         (-0.0004, "0%"),
-        (25, "2,500%"),
+        (25, "2500%"),
     ],
 )
 def test_percent_ticks_read_as_per_cents(value: float, text: str) -> None:

@@ -114,7 +114,6 @@ from presentation_mcp.projection import (
     describe,
     freshness_text,
     half_up,
-    per_cent_text,
     shared_unit,
     source_url,
     sources_for,
@@ -370,6 +369,12 @@ def _chart_body(chart: ChartModel) -> _Body:
     return [_legend(chart.series), plot] if chart.legend else [plot]
 
 
+# The Prefab format of a table's value column by its one reading: a per cent binds
+# its rounded fraction, which `percent:1` writes as the figure, and points their
+# rounded count, which `number:1` writes to one decimal.
+_TABLE_FORMATS = {"plain": "number", "per_cent": "percent:1", "points": "number:1"}
+
+
 def _table_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
     """A sortable table of the rows. The value column is numeric where every row
     reads one way (`_one_reading`), in `percent:1` for per cents; where they read
@@ -385,7 +390,7 @@ def _table_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
         {f"c{i}": header for i, header in enumerate(headers)},
         len(rows),
         numeric=set() if reading is None else value_keys,
-        number="percent:1" if reading is not None and reading.kind == "per_cent" else "number",
+        number=_TABLE_FORMATS[reading.kind] if reading is not None else "number",
     )
     return [table]
 
@@ -611,23 +616,19 @@ def _datum(
 ) -> dict[str, Any]:
     """`row` with `point`'s value under `key`, where the point has one: as
     stored on a `percent` chart, whose `percent:1` format multiplies the
-    fraction by 100, else scaled by `reading`, so points and per cents bind
-    the numbers the text states."""
+    fraction by 100, else scaled by `reading`. A chart plots the exact value, so
+    a series of small values keeps its shape; its tooltip is Prefab's
+    `(n * 100).toFixed(1)` of that value, which can differ from the text's
+    figure at a rounding tie."""
     if "value" in point:
-        row[key] = _per_cent_bound(point["value"]) if percent else reading.scaled(point["value"])
+        row[key] = point["value"] if percent else reading.scaled(point["value"])
     return row
 
 
-def _per_cent_bound(value: float) -> float:
-    """A fraction bound for Prefab's `percent:1`, which writes `(n * 100).toFixed(1)`:
-    0.0 where the per cent reads "0" (`per_cent_text`), so a tiny fall shows "0.0%"
-    and never "-0.0%"."""
-    return 0.0 if per_cent_text(value, places=2) == "0" else value
-
-
 def _table_cell(row: Mapping[str, Any], key: str, reading: Reading, *, numeric: bool) -> Any:
-    """One cell of a bound table row. A `numeric` value cell binds as `_datum`
-    binds it; any other value cell is `reading`'s figure."""
+    """One cell of a bound table row. A `numeric` value cell binds `reading`'s
+    `rounded` value, so Prefab's format writes the text's figure and the column
+    sorts by it; any other value cell is `reading`'s figure as text."""
     if key == "period":
         return row["period"]
     if key == "value":
@@ -636,7 +637,7 @@ def _table_cell(row: Mapping[str, Any], key: str, reading: Reading, *, numeric: 
         value = row["value"]
         if not numeric:
             return reading.figure(value)
-        return _per_cent_bound(value) if reading.kind == "per_cent" else reading.scaled(value)
+        return reading.rounded(value)
     return row["dimensions"].get(key, "")
 
 
@@ -644,7 +645,7 @@ def _compact(value: float) -> str:
     """`value` as website's `compact()` writes it: billions, millions, or
     thousands to one decimal with a spaced letter ("1.2 B"), anything smaller
     to at most two decimals with en-US grouping, a value that rounds to zero
-    reading "0", never "-0".
+    reading an unsigned "0".
 
     The website rounds the first with `toFixed`, which rounds the float's
     exact binary value, and the second with `Intl.NumberFormat`, which

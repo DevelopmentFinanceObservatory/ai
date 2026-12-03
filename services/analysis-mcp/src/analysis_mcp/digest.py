@@ -735,7 +735,7 @@ def _per_cent_figure(value: float, *, places: int) -> str:
     without its thousands separators, since the digest groups no number. 0.3158 moved
     two places reads `31.6`, 0.0035 moved two places `0.4`, 25 moved two places
     `2500`, and a value that rounds to zero, such as 0.00003 moved two places or float
-    noise, `0`, never `-0`."""
+    noise, an unsigned `0`."""
     moved = Decimal(repr(value + 0.0)).scaleb(places)
     figure = moved.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP, context=_EXACT)
     text = f"{figure:f}".removesuffix(".0")

@@ -432,14 +432,33 @@ def test_table_formats_its_value_column_as_per_cent_only_where_every_row_is_rela
     assert [column.get("format") for column in table["columns"]][:3] == [None, None, value_format]
 
 
-@pytest.mark.parametrize(("value", "bound"), [(-0.000004, 0.0), (0.0004, 0.0), (0.3158, 0.3158)])
-def test_a_per_cent_table_binds_a_value_reading_zero_as_zero(value: float, bound: float) -> None:
-    # Prefab's `percent:1` writes `(n * 100).toFixed(1)`, which reads a tiny fall "-0.0%".
+@pytest.mark.parametrize(
+    ("value", "bound"),
+    [(-0.000004, 0.0), (0.0004, 0.0), (0.3158, 0.316), (0.0015, 0.002), (0.0115, 0.012)],
+)
+def test_a_per_cent_table_binds_each_value_as_its_figure_reads(value: float, bound: float) -> None:
+    # Prefab's `percent:1` writes `(n * 100).toFixed(1)` of the binary value, which
+    # reads a tiny fall "-0.0%" and 0.0015 "0.1%"; the rounded fraction reads the figure.
     envelope = resolved_revision("table")
     row = envelope["component"]["rows"][0]
     envelope["component"]["rows"] = [{**row, "value": value, "unit": RELATIVE_CHANGE_UNIT}]
 
     assert app_data(envelope)["rows"][0]["c2"] == bound
+
+
+@pytest.mark.parametrize(
+    ("unit", "value", "bound"),
+    [("Percent", 12.3456, 12.3), ("Percent", -0.04, 0.0), ("RelativeChange", 0.123456, 12.3)],
+)
+def test_a_points_table_binds_its_rounded_points_in_one_decimal(
+    unit: str, value: float, bound: float
+) -> None:
+    envelope = _difference_card("table", unit, value)
+
+    table = _only(_shell(envelope), "DataTable")
+
+    assert table["columns"][2]["format"] == "number:1"
+    assert {row["c2"] for row in app_data(envelope)["rows"]} == {bound}
 
 
 def test_a_table_mixing_units_reads_each_value_cell_by_its_own_rows_unit() -> None:
@@ -503,7 +522,7 @@ def test_a_difference_of_per_cent_values_reads_in_percentage_points_on_every_sur
     assert [column.get("format") for column in _only(view, "DataTable")["columns"]] == [
         None,
         None,
-        "number",
+        "number:1",
     ]
     assert "Unit: percentage points." in _details(view)
 

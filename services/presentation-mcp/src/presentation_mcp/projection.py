@@ -250,14 +250,15 @@ def number_text(value: float) -> str:
     return f"{value:,}"
 
 
-def per_cent_text(value: float, *, places: int = 0) -> str:
+def per_cent_text(value: float, *, places: int = 0, grouped: bool = True) -> str:
     """A per cent or a count of percentage points: `value` with its decimal point moved
     `places` places on its shortest decimal form, then rounded half away from zero to
-    one decimal, a trailing ".0" dropped, with thousands separators. 0.0035 moved two
-    places gives "0.4", 25 moved two places "2,500", and a value that rounds to zero,
-    such as 0.0004 moved two places or float noise, gives "0", never "-0"."""
+    one decimal, a trailing ".0" dropped, with thousands separators where `grouped`.
+    0.0035 moved two places gives "0.4", 25 moved two places "2,500", and a value that
+    rounds to zero, such as 0.0004 moved two places or float noise, gives an unsigned
+    "0"."""
     exact = Decimal(repr(float(value))).scaleb(places)
-    text = f"{half_up(exact, 1):,f}".removesuffix(".0")
+    text = f"{half_up(exact, 1):{',' if grouped else ''}f}".removesuffix(".0")
     return "0" if text == "-0" else text
 
 
@@ -289,8 +290,8 @@ class Reading:
     "5 percentage points". `places` is how far a stored value's decimal point moves to
     read so: two for a fraction, none for a value already in per cent. Per cents and
     points read to one decimal (`per_cent_text`), as the analysis digest, the app view's
-    `percent:1` format and the chart image's ticks do, so 0.0035 is "+0.4%" and 0.0004
-    is "0%". The sign comes from the rounded figure."""
+    tables (which bind `rounded` values) and the chart image's ticks do, so 0.0035 is
+    "+0.4%" and 0.0004 is "0%". The sign comes from the rounded figure."""
 
     kind: Literal["plain", "per_cent", "points"]
     places: int = 0
@@ -301,6 +302,15 @@ class Reading:
         if not self.places:
             return value
         return float(Decimal(repr(float(value))).scaleb(self.places))
+
+    def rounded(self, value: float) -> float:
+        """`value` as its figure reads it, as a number in its stored scale for a per
+        cent and in points for points: 0.0015 gives 0.002 as a per cent, and -0.00004
+        between two relative growths gives 0.0. A plain value is as stored."""
+        if self.kind == "plain":
+            return value
+        figure = Decimal(per_cent_text(value, places=self.places, grouped=False))
+        return float(figure.scaleb(-self.places) if self.kind == "per_cent" else figure)
 
     def figure(self, value: float, *, signed: bool = False) -> str:
         """`value`'s number in this reading: `number_text` for a plain value; for a per
