@@ -133,6 +133,7 @@ from harness.chart_binding import (
     member_cells,
     over_cap_dimension,
     over_series_limit,
+    pick_is_unfollowed,
     select_binding_ok,
     top_members,
     unsplit_facets,
@@ -142,7 +143,7 @@ from harness.derived_frames import DerivedFile, derived_file
 from harness.dfo_faq import (
     CANNOT_DESCRIBE_DFO,
     DfoFaqUnavailable,
-    read_catalogue_counts,
+    read_counts,
     read_dfo_faq,
 )
 from harness.graph.interfaces import Executor
@@ -1158,7 +1159,9 @@ def _cut_dimension(
     distinct members it lists, or leaves unbound where the view counts them.
     None when the chart's period moves with the data, since a list picked
     today would not follow it, or when no one dimension multiplies."""
-    if view.get("rolling") or chart.latest_periods is not None:
+    if pick_is_unfollowed(
+        rolling=bool(view.get("rolling")), latest_periods=chart.latest_periods is not None
+    ):
         return None
     return over_cap_dimension(select=select, view=view)
 
@@ -3751,9 +3754,7 @@ def build_orchestrator_tools(
         description and `counts`, its whole-catalogue totals; quote a count
         only from `counts`. Or returns an error saying why the description
         could not be read, which you pass on plainly."""
-        faq, counts = await asyncio.gather(
-            read_dfo_faq(dfo_faq_surface), read_catalogue_counts(dfo_faq_surface)
-        )
+        faq, counts = await asyncio.gather(read_dfo_faq(dfo_faq_surface), read_counts())
         if isinstance(faq, DfoFaqUnavailable):
             if faq.reply == CANNOT_DESCRIBE_DFO:
                 return _failed(HarnessCode.TOOL_NOT_CONFIGURED, faq.reply)

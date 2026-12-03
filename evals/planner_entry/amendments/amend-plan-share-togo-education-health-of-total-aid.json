@@ -1,0 +1,597 @@
+{
+  "id": "amend-plan-share-togo-education-health-of-total-aid",
+  "amendment": {
+    "base": "share-togo-education-health-of-total-aid",
+    "prior_plan": {
+      "question": "What share of Togo's aid went to education versus health in each year between 2016 and 2024? Gross disbursements in current US dollars from OECD CRS for education aid (spec_41366b4b5bcbd927500b92eabe59e911) and health aid (spec_a8d4c5c99db30ac1a8e2aa9d0fbae87a), compared to total aid to Togo from all donors (spec_8fc6620e369cab584767603536cfa7ae or aggregated DAC2a).",
+      "answer_mode": "computed",
+      "decisions": [
+        {
+          "slot": "sum_donors",
+          "description": "Whether to aggregate the open donor dimension across all providers for each measure",
+          "options": [
+            "sum",
+            "separate"
+          ],
+          "chosen": "sum",
+          "resolved_by": "planner_default",
+          "rationale": "The user requested total aid to Togo without donor split, so all donor flows are summed.",
+          "fixes": {
+            "period": null,
+            "unit": null,
+            "entities": null,
+            "across": null,
+            "measure": null,
+            "source_spec_id": null,
+            "stat_vars": "sum",
+            "reduction": null,
+            "group_by": null,
+            "window_start": null,
+            "window_end": null,
+            "direction": null,
+            "predicates": null,
+            "among": null,
+            "axis": null,
+            "denominator_scope": null,
+            "change": null,
+            "per_period": null,
+            "limit": null
+          }
+        },
+        {
+          "slot": "scope_measure_basis_spec_bab4b0197a1d6b6200f5d22cb436cb58",
+          "description": "Which basis the figures are measured on.",
+          "options": [
+            "gross disbursements, current USD",
+            "net disbursements, current USD",
+            "grant equivalents, current USD",
+            "commitments, current USD"
+          ],
+          "chosen": "gross disbursements, current USD",
+          "resolved_by": "planner_default",
+          "rationale": "Search's default for this question.",
+          "fixes": {
+            "period": null,
+            "unit": null,
+            "entities": null,
+            "across": null,
+            "measure": null,
+            "source_spec_id": "spec_bab4b0197a1d6b6200f5d22cb436cb58",
+            "stat_vars": null,
+            "reduction": null,
+            "group_by": null,
+            "window_start": null,
+            "window_end": null,
+            "direction": null,
+            "predicates": null,
+            "among": null,
+            "axis": null,
+            "denominator_scope": null,
+            "change": null,
+            "per_period": null,
+            "limit": null
+          },
+          "scope": {
+            "choice_id": "spec_41366b4b5bcbd927500b92eabe59e911:measure_basis",
+            "axis": "measure_basis",
+            "options": [
+              {
+                "option_id": "measure_basis:gross",
+                "status": "available",
+                "years": null,
+                "code": null
+              },
+              {
+                "option_id": "measure_basis:net",
+                "status": "available",
+                "years": null,
+                "code": null
+              },
+              {
+                "option_id": "measure_basis:grant_equivalent",
+                "status": "available",
+                "years": null,
+                "code": null
+              },
+              {
+                "option_id": "measure_basis:commitments",
+                "status": "available",
+                "years": null,
+                "code": null
+              }
+            ],
+            "provenance": "default"
+          }
+        },
+        {
+          "slot": "scope_sector_spec_15bcfcc92f94dc2d3d8b19bf54e46a44",
+          "description": "Which sector codes the figures count.",
+          "options": [
+            "health incl. population and reproductive health (CRS 120 + 130)",
+            "health, CRS 120 alone",
+            "population policy, programme, and reproductive health, CRS 130 alone"
+          ],
+          "chosen": "health incl. population and reproductive health (CRS 120 + 130)",
+          "resolved_by": "planner_default",
+          "rationale": "Search's default for this question.",
+          "fixes": {
+            "period": null,
+            "unit": null,
+            "entities": null,
+            "across": null,
+            "measure": null,
+            "source_spec_id": "spec_15bcfcc92f94dc2d3d8b19bf54e46a44",
+            "stat_vars": null,
+            "reduction": null,
+            "group_by": null,
+            "window_start": null,
+            "window_end": null,
+            "direction": null,
+            "predicates": null,
+            "among": null,
+            "axis": null,
+            "denominator_scope": null,
+            "change": null,
+            "per_period": null,
+            "limit": null
+          },
+          "scope": {
+            "choice_id": "spec_15bcfcc92f94dc2d3d8b19bf54e46a44:sector",
+            "axis": "sector",
+            "options": [
+              {
+                "option_id": "sector:120+130",
+                "status": "available",
+                "years": null,
+                "code": null
+              },
+              {
+                "option_id": "sector:120",
+                "status": "available",
+                "years": null,
+                "code": null
+              },
+              {
+                "option_id": "sector:130",
+                "status": "available",
+                "years": null,
+                "code": null
+              }
+            ],
+            "provenance": "default"
+          }
+        },
+        {
+          "slot": "scope_measure_basis_spec_15bcfcc92f94dc2d3d8b19bf54e46a44",
+          "description": "Which basis the figures are measured on.",
+          "options": [
+            "gross disbursements, current USD",
+            "net disbursements, current USD",
+            "grant equivalents, current USD",
+            "commitments, current USD"
+          ],
+          "chosen": "gross disbursements, current USD",
+          "resolved_by": "planner_default",
+          "rationale": "The plan's wording of this input asked for gross disbursements, current USD.",
+          "fixes": {
+            "period": null,
+            "unit": null,
+            "entities": null,
+            "across": null,
+            "measure": null,
+            "source_spec_id": "spec_15bcfcc92f94dc2d3d8b19bf54e46a44",
+            "stat_vars": null,
+            "reduction": null,
+            "group_by": null,
+            "window_start": null,
+            "window_end": null,
+            "direction": null,
+            "predicates": null,
+            "among": null,
+            "axis": null,
+            "denominator_scope": null,
+            "change": null,
+            "per_period": null,
+            "limit": null
+          },
+          "scope": {
+            "choice_id": "spec_15bcfcc92f94dc2d3d8b19bf54e46a44:measure_basis",
+            "axis": "measure_basis",
+            "options": [
+              {
+                "option_id": "measure_basis:gross",
+                "status": "available",
+                "years": null,
+                "code": null
+              },
+              {
+                "option_id": "measure_basis:net",
+                "status": "available",
+                "years": null,
+                "code": null
+              },
+              {
+                "option_id": "measure_basis:grant_equivalent",
+                "status": "available",
+                "years": null,
+                "code": null
+              },
+              {
+                "option_id": "measure_basis:commitments",
+                "status": "available",
+                "years": null,
+                "code": null
+              }
+            ],
+            "provenance": "explicit"
+          }
+        },
+        {
+          "slot": "scope_measure_basis_of_req_total",
+          "description": "Which basis the figures are measured on.",
+          "options": [
+            "gross disbursements, current USD",
+            "net disbursements, current USD",
+            "grant equivalents, current USD",
+            "commitments, current USD"
+          ],
+          "chosen": "gross disbursements, current USD",
+          "resolved_by": "planner_default",
+          "rationale": "Counted as gross disbursements, current USD so that every input of the calculation is on one basis.",
+          "fixes": {
+            "period": null,
+            "unit": null,
+            "entities": null,
+            "across": null,
+            "measure": null,
+            "source_spec_id": "spec_8fc6620e369cab584767603536cfa7ae",
+            "stat_vars": null,
+            "reduction": null,
+            "group_by": null,
+            "window_start": null,
+            "window_end": null,
+            "direction": null,
+            "predicates": null,
+            "among": null,
+            "axis": null,
+            "denominator_scope": null,
+            "change": null,
+            "per_period": null,
+            "limit": null
+          },
+          "scope": {
+            "choice_id": "spec_8fc6620e369cab584767603536cfa7ae:measure_basis",
+            "axis": "measure_basis",
+            "options": [
+              {
+                "option_id": "measure_basis:gross",
+                "status": "available",
+                "years": null,
+                "code": null
+              },
+              {
+                "option_id": "measure_basis:net",
+                "status": "available",
+                "years": null,
+                "code": null
+              },
+              {
+                "option_id": "measure_basis:grant_equivalent",
+                "status": "unavailable",
+                "years": null,
+                "code": "basis_not_published"
+              },
+              {
+                "option_id": "measure_basis:commitments",
+                "status": "unavailable",
+                "years": null,
+                "code": "basis_not_published"
+              }
+            ],
+            "provenance": "explicit"
+          }
+        }
+      ],
+      "evidence_requirements": [
+        {
+          "kind": "dataset",
+          "id": "req_edu",
+          "decision_ids": [
+            "sum_donors",
+            "scope_measure_basis_spec_bab4b0197a1d6b6200f5d22cb436cb58"
+          ],
+          "measure": "Gross ODA disbursements for education",
+          "entities": [
+            {
+              "name": "Togo",
+              "role": "recipient"
+            }
+          ],
+          "across": [],
+          "period": {
+            "start": 2016,
+            "end": 2024
+          },
+          "period_end_open": false,
+          "frequency": "annual",
+          "unit": null,
+          "source": "OECD Creditor Reporting System (CRS)",
+          "source_ref": null,
+          "source_exclude": false,
+          "source_code": null,
+          "source_spec_id": "spec_bab4b0197a1d6b6200f5d22cb436cb58",
+          "coverage": {
+            "on_missing": "report_gaps"
+          },
+          "stat_vars": "sum",
+          "breakdown": null
+        },
+        {
+          "kind": "dataset",
+          "id": "req_health",
+          "decision_ids": [
+            "sum_donors",
+            "scope_sector_spec_15bcfcc92f94dc2d3d8b19bf54e46a44",
+            "scope_measure_basis_spec_15bcfcc92f94dc2d3d8b19bf54e46a44"
+          ],
+          "measure": "Gross ODA disbursements for health",
+          "entities": [
+            {
+              "name": "Togo",
+              "role": "recipient"
+            }
+          ],
+          "across": [],
+          "period": {
+            "start": 2016,
+            "end": 2024
+          },
+          "period_end_open": false,
+          "frequency": "annual",
+          "unit": null,
+          "source": "OECD Creditor Reporting System (CRS)",
+          "source_ref": null,
+          "source_exclude": false,
+          "source_code": null,
+          "source_spec_id": "spec_15bcfcc92f94dc2d3d8b19bf54e46a44",
+          "coverage": {
+            "on_missing": "report_gaps"
+          },
+          "stat_vars": "sum",
+          "breakdown": null
+        },
+        {
+          "kind": "dataset",
+          "id": "req_total",
+          "decision_ids": [
+            "sum_donors",
+            "scope_measure_basis_of_req_total"
+          ],
+          "measure": "Total net ODA disbursements",
+          "entities": [
+            {
+              "name": "Togo",
+              "role": "recipient"
+            }
+          ],
+          "across": [],
+          "period": {
+            "start": 2016,
+            "end": 2024
+          },
+          "period_end_open": false,
+          "frequency": "annual",
+          "unit": null,
+          "source": null,
+          "source_ref": null,
+          "source_exclude": false,
+          "source_code": null,
+          "source_spec_id": "spec_4247720f67eba2890c1df39f701c0cb2",
+          "coverage": {
+            "on_missing": "report_gaps"
+          },
+          "stat_vars": "sum",
+          "breakdown": null
+        },
+        {
+          "kind": "aggregate",
+          "id": "agg_edu",
+          "decision_ids": [],
+          "input_id": "req_edu",
+          "reduction": "sum",
+          "group_by": [
+            "period"
+          ]
+        },
+        {
+          "kind": "aggregate",
+          "id": "agg_health",
+          "decision_ids": [],
+          "input_id": "req_health",
+          "reduction": "sum",
+          "group_by": [
+            "period"
+          ]
+        },
+        {
+          "kind": "aggregate",
+          "id": "agg_total",
+          "decision_ids": [],
+          "input_id": "req_total",
+          "reduction": "sum",
+          "group_by": [
+            "period"
+          ]
+        },
+        {
+          "kind": "share_of",
+          "id": "share_edu",
+          "decision_ids": [],
+          "numerator": {
+            "input_id": "agg_edu",
+            "entity": null
+          },
+          "denominator": {
+            "input_id": "agg_total",
+            "entity": null
+          },
+          "axis": null,
+          "denominator_scope": null
+        },
+        {
+          "kind": "share_of",
+          "id": "share_health",
+          "decision_ids": [],
+          "numerator": {
+            "input_id": "agg_health",
+            "entity": null
+          },
+          "denominator": {
+            "input_id": "agg_total",
+            "entity": null
+          },
+          "axis": null,
+          "denominator_scope": null
+        }
+      ],
+      "declined": [],
+      "asks": [
+        "education aid share of total aid to Togo in each year, 2016 to 2024",
+        "health aid share of total aid to Togo in each year, 2016 to 2024"
+      ],
+      "answered": [
+        {
+          "ask": 0,
+          "outputs": [
+            "share_edu"
+          ]
+        },
+        {
+          "ask": 1,
+          "outputs": [
+            "share_health"
+          ]
+        }
+      ],
+      "ask_breakdowns": [],
+      "asks_across_years": [],
+      "period_licences": [],
+      "rolling_copies": [],
+      "first_years": [],
+      "translation": null,
+      "workflow": null,
+      "version": 1,
+      "previous_version": null,
+      "status": "draft",
+      "approved_revision": null,
+      "approved_at": null
+    },
+    "text": "Only show education, drop the health share.",
+    "reference_payload": {
+      "question": "What share of Togo's aid went to education in each year between 2016 and 2024? Gross disbursements in current US dollars from OECD CRS for education aid (spec_41366b4b5bcbd927500b92eabe59e911), compared to total aid to Togo from all donors (spec_8fc6620e369cab584767603536cfa7ae or aggregated DAC2a).",
+      "evidence_requirements": [
+        {
+          "stat_vars": "sum",
+          "entities": [
+            {
+              "name": "Togo",
+              "role": "recipient"
+            }
+          ],
+          "frequency": "annual",
+          "source": "OECD Creditor Reporting System (CRS)",
+          "kind": "dataset",
+          "source_spec_id": "spec_41366b4b5bcbd927500b92eabe59e911",
+          "id": "req_edu",
+          "period": {
+            "end": 2024,
+            "start": 2016
+          },
+          "decision_ids": [
+            "sum_donors"
+          ],
+          "measure": "Gross ODA disbursements for education"
+        },
+        {
+          "source_spec_id": "spec_8fc6620e369cab584767603536cfa7ae",
+          "period": {
+            "start": 2016,
+            "end": 2024
+          },
+          "measure": "Total net ODA disbursements",
+          "entities": [
+            {
+              "name": "Togo",
+              "role": "recipient"
+            }
+          ],
+          "kind": "dataset",
+          "stat_vars": "sum",
+          "frequency": "annual",
+          "id": "req_total",
+          "decision_ids": [
+            "sum_donors"
+          ],
+          "source": "OECD DAC2a"
+        },
+        {
+          "id": "agg_edu",
+          "group_by": [
+            "period"
+          ],
+          "kind": "aggregate",
+          "input_id": "req_edu",
+          "reduction": "sum"
+        },
+        {
+          "group_by": [
+            "period"
+          ],
+          "input_id": "req_total",
+          "kind": "aggregate",
+          "reduction": "sum",
+          "id": "agg_total"
+        },
+        {
+          "denominator": {
+            "input_id": "agg_total"
+          },
+          "kind": "share_of",
+          "numerator": {
+            "input_id": "agg_edu"
+          },
+          "accept_provider_difference": true,
+          "id": "share_edu"
+        }
+      ],
+      "answer_mode": "computed",
+      "decisions": [
+        {
+          "slot": "sum_donors",
+          "fixes": [
+            "stat_vars"
+          ],
+          "chosen": "sum",
+          "options": [
+            "sum",
+            "separate"
+          ],
+          "resolved_by": "planner_default",
+          "rationale": "The user requested total aid to Togo without donor split, so all donor flows are summed.",
+          "description": "Whether to aggregate the open donor dimension across all providers for each measure"
+        }
+      ],
+      "answered": [
+        {
+          "outputs": [
+            "share_edu"
+          ],
+          "ask": 0
+        }
+      ]
+    },
+    "removes_asks": [
+      1
+    ]
+  }
+}

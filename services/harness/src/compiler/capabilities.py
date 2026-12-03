@@ -340,13 +340,6 @@ EXCLUDED_TOOLS: tuple[ExcludedTool, ...] = (
             "no workflow step reads it."
         ),
     ),
-    ExcludedTool(
-        tool=_data("catalogue_counts"),
-        reason=(
-            "Serves the counts of what DFO holds to the orchestrator's explain_dfo; "
-            "no workflow step reads it."
-        ),
-    ),
 )
 
 

@@ -41,7 +41,15 @@ from common import refusal as refusal_module
 from common.apis_auth import AuthProvider, IdTokenProvider
 from common.caller import CALLER_HEADER, supplied_caller
 from common.declaration import declared_schema
-from common.materialisation import FrameRef, InMemoryMaterialisationStore, MintRecord, set_store
+from common.materialisation import (
+    FrameRef,
+    InMemoryMaterialisationStore,
+    MintRecord,
+    aclose_record_lookup,
+    install_record_lookup,
+    record_lookup,
+    set_store,
+)
 from common.materialisation import content_version as content_version_module
 from common.mcp_telemetry import LOOPBACK_SCOPE_KEY
 from common.refusal import REFUSAL_META_KEY, internal_error_message, refusal_text
@@ -410,6 +418,88 @@ async def test_on_cloud_run_the_assembler_sends_an_id_token_for_the_apis_origin(
     (auth,) = auths
     assert isinstance(auth, IdTokenProvider)
     assert auth.audience == "https://dfo-dev-apis-abc123.a.run.app"
+
+
+# --- record lookup ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("installed_before", [False, True], ids=["installs", "shared"])
+async def test_the_lifespan_closes_the_record_lookup_only_when_no_other_service_holds_it(
+    monkeypatch: pytest.MonkeyPatch, installed_before: bool
+) -> None:
+    monkeypatch.setattr(server, "PlatformAssembler", _mock_platform_assembler(RELEASE))
+    monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
+    monkeypatch.setattr(server, "settings", Settings(frame_store_bucket="test-bucket"))
+    if installed_before:
+        # Another service of the process holds the lookup already.
+        install_record_lookup(base_url="http://apis.test")
+    earlier = record_lookup._installed.client
+    try:
+        async with Client(mcp):
+            during = record_lookup._installed.client
+        after = record_lookup._installed.client
+    finally:
+        await aclose_record_lookup()
+
+    assert during is not None
+    assert (during is earlier) is installed_before
+    assert after is earlier
+    assert (after is None) is not installed_before
+
+
+def _assembler_that_fails(where: str) -> Any:
+    """A factory for `server.PlatformAssembler` that raises when built (`where` is
+    `build`) or when closed (`close`)."""
+
+    def factory(*, settings: Settings, auth: AuthProvider | None = None) -> PlatformAssembler:
+        if where == "build":
+            raise RuntimeError("assembler build")
+        assembler = _mock_platform_assembler(RELEASE)(settings=settings, auth=auth)
+
+        async def aclose() -> None:
+            raise RuntimeError("assembler close")
+
+        assembler.aclose = aclose  # type: ignore[method-assign]
+        return assembler
+
+    return factory
+
+
+@pytest.mark.parametrize("where", ["build", "close"])
+async def test_the_lifespan_releases_the_record_lookup_when_its_assembler_fails(
+    monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    monkeypatch.setattr(server, "PlatformAssembler", _assembler_that_fails(where))
+    monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
+    monkeypatch.setattr(server, "settings", Settings(frame_store_bucket="test-bucket"))
+
+    with pytest.raises(RuntimeError, match=f"assembler {where}"):
+        async with server._lifespan(mcp):
+            pass
+
+    assert record_lookup._installed.client is None
+    assert record_lookup._installed.closed
+
+
+async def test_a_failed_record_lookup_install_degrades_healthz_with_its_own_reason(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def failing(**_: object) -> None:
+        raise ValueError("bad dfo-apis url")
+
+    monkeypatch.setattr(server, "install_store_if_unset", lambda **_: None)
+    monkeypatch.setattr(server, "install_record_lookup", failing)
+    monkeypatch.setattr(server, "settings", Settings(frame_store_bucket="test-bucket"))
+
+    with caplog.at_level(logging.ERROR, logger=server.logger.name):
+        async with Client(mcp) as client:
+            assert await client.list_tools() == []
+            assert server._health["status"] == "degraded"
+            assert "record lookup" in server._health["reason"]
+
+    assert [r.getMessage() for r in caplog.records if r.name == server.logger.name] == [
+        "could not install the dfo-apis record lookup at startup"
+    ]
 
 
 # --- frame store install failure -----------------------------------------------

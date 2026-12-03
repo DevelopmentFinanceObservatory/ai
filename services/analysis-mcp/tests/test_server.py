@@ -36,7 +36,14 @@ from analysis_mcp.verbs import FOLLOWS_TREE
 from common import next_moves
 from common import refusal as refusal_module
 from common.declaration import declared_tool
-from common.materialisation import InMemoryMaterialisationStore, get_store, set_store
+from common.materialisation import (
+    InMemoryMaterialisationStore,
+    aclose_record_lookup,
+    get_store,
+    install_record_lookup,
+    record_lookup,
+    set_store,
+)
 from fastmcp import Client, FastMCP
 from fastmcp.tools import Tool
 
@@ -374,6 +381,32 @@ async def test_lifespan_closes_the_store_when_the_jev_close_raises(
             pass
 
     assert closed == ["store"]
+
+
+@pytest.mark.parametrize("installed_before", [False, True], ids=["installs", "shared"])
+async def test_lifespan_closes_the_record_lookup_only_when_no_other_service_holds_it(
+    monkeypatch: pytest.MonkeyPatch, installed_before: bool
+) -> None:
+    async def _stub_build_store(_settings: object) -> InMemoryMaterialisationStore:
+        return InMemoryMaterialisationStore()
+
+    monkeypatch.setattr(server_module, "_build_store", _stub_build_store)
+    monkeypatch.setenv("FRAME_STORE_BUCKET", "my-bucket")
+    if installed_before:
+        # Another service of the process holds the lookup already.
+        install_record_lookup(base_url="http://apis.test")
+    earlier = record_lookup._installed.client
+    try:
+        async with _lifespan(mcp):
+            during = record_lookup._installed.client
+        after = record_lookup._installed.client
+    finally:
+        await aclose_record_lookup()
+
+    assert during is not None
+    assert (during is earlier) is installed_before
+    assert after is earlier
+    assert (after is None) is not installed_before
 
 
 async def test_lifespan_is_a_no_op_when_a_store_is_already_installed(

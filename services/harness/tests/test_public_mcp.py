@@ -20,6 +20,7 @@ import pytest
 import tiktoken
 from analysis_mcp.server import mcp as analysis_mcp
 from common import auth as mcp_auth
+from common.call_limit import EXTERNAL_CALL_LIMIT_S
 from common.materialisation import FrameRef, MintRecord
 from common.materialisation import get_store as get_frame_store
 from common.next_moves import MOVES_META_KEY, FrameMoves, Move
@@ -36,7 +37,7 @@ from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from fastmcp import Client, FastMCP
 from fastmcp.client.transports import StreamableHttpTransport
-from harness.combined_mcp import FACETS_DESCRIPTION, PUBLIC_TOOLS
+from harness.combined_mcp import FACETS_DESCRIPTION, PUBLIC_TOOLS, build_combined_mcp
 from harness.next_line import NextLine
 from harness.public_mcp.catalogue import PASSTHROUGH_TOOLS, compact_json
 from harness.public_parent import (
@@ -44,7 +45,9 @@ from harness.public_parent import (
     AdmissionCost,
     PublicLimits,
     ToolCost,
+    _ExternalCallBudget,
     build_public_parent,
+    external_deadline_s,
     public_http_app,
     public_tool,
 )
@@ -514,3 +517,24 @@ def test_a_call_priced_over_its_tools_most_raises() -> None:
 def test_an_admission_cost_takes_at_least_one_of_each() -> None:
     with pytest.raises(ValueError, match="at least one of each"):
         AdmissionCost(slots=0)
+
+
+@pytest.mark.parametrize("limit_s", [EXTERNAL_CALL_LIMIT_S, 30.0, 17.0, 2.5])
+def test_a_call_budget_never_outlasts_the_servers_call_limit(limit_s: float) -> None:
+    """The budget a call runs under ends before the limit that cancels the call, however
+    short the limit, and still shares its time out: pre-mint work leaves room for a mint,
+    which leaves the post-mint share."""
+    budget = _ExternalCallBudget(deadline_s=external_deadline_s(limit_s))._budget
+
+    assert budget.deadline_s is not None
+    assert budget.deadline_s <= limit_s
+    assert budget.deadline_s > budget.pre_mint_reserve_s
+    assert budget.mint_timeout_s >= budget.min_mint_timeout_s
+    assert budget.mint_timeout_s + budget.post_mint_reserve_s <= budget.deadline_s
+
+
+@pytest.mark.parametrize("limit_s", [0.0, -1.0])
+def test_a_server_with_no_call_limit_to_budget_is_refused_when_it_is_built(limit_s: float) -> None:
+    """No budget fits a limit that is not positive, so building the server raises."""
+    with pytest.raises(ValueError):
+        build_combined_mcp(settings=Settings(), call_limit_s=limit_s)

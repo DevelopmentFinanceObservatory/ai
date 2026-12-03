@@ -22,7 +22,7 @@ from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal, Self
 
 from common.call_limit import CallDeadline
-from fastmcp.server.dependencies import fastmcp_request_ctx
+from common.mcp_telemetry import call_meta
 from fastmcp.tools import ToolResult
 from opentelemetry import trace
 from pydantic import (
@@ -516,10 +516,10 @@ async def _register_definitions(envelope: Mapping[str, Any]) -> ToolResult | Non
 
 
 def _request_context() -> object | None:
-    """The context the current request's `_meta` carries, unread; `None` when it
-    carries none or no MCP request is in flight."""
-    request_context = fastmcp_request_ctx.get()
-    meta = request_context.meta if request_context is not None else None
+    """The context the current call's `_meta` carries (`common.mcp_telemetry.
+    call_meta`, an in-process call's included), unread; `None` when it carries
+    none or no call is in flight."""
+    meta = call_meta()
     return meta.get(SEARCH_CONTEXT_META_KEY) if meta else None
 
 

@@ -1,0 +1,152 @@
+{
+  "id": "growth-dac-countries-cut-oda-2024-2025",
+  "kind": "growth",
+  "origin": "trace 94e027b328055d21e53877a20064ca67",
+  "question": "Which DAC countries cut ODA from 2024 to 2025?",
+  "searches": [
+    {
+      "parts": [
+        {
+          "variable": "ODA",
+          "operations": [
+            {
+              "verb": "growth",
+              "phrase": "cut ODA from 2024 to 2025"
+            }
+          ],
+          "time": "2024 to 2025",
+          "entities": [
+            {
+              "text": "DAC",
+              "members": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "parts": [
+        {
+          "variable": "ODA",
+          "time": "2024 to 2025",
+          "unit": "constant 2024 USD",
+          "open_roles": [
+            "donor"
+          ]
+        }
+      ]
+    }
+  ],
+  "brief": "Which DAC countries cut ODA from 2024 to 2025? Using spec_2a9984cdcb6706edd27e6bf2238d7ec0 (constant 2024 US dollars).",
+  "asks": [
+    {
+      "across_years": true,
+      "by": [
+        "donor"
+      ],
+      "text": "Which DAC countries cut ODA from 2024 to 2025"
+    }
+  ],
+  "required_kinds": [
+    "dataset",
+    "filter",
+    "growth"
+  ],
+  "acceptable_kinds": [
+    "dataset",
+    "filter",
+    "growth"
+  ],
+  "unit_asked": true,
+  "period_reduction": "none",
+  "reference_payload": {
+    "answered": [
+      {
+        "outputs": [
+          "cut_countries"
+        ],
+        "ask": 0
+      }
+    ],
+    "evidence_requirements": [
+      {
+        "id": "oda_dac",
+        "measure": "ODA",
+        "coverage": {
+          "on_missing": "report_gaps"
+        },
+        "across": [
+          "donor"
+        ],
+        "kind": "dataset",
+        "source_spec_id": "spec_944230c267a55531ff7f3881fd56b379",
+        "period": {
+          "end": 2025,
+          "start": 2024
+        },
+        "decision_ids": [
+          "user_unit_spec_655ba7e5f4a4780661347a726ef01cef"
+        ],
+        "unit": {
+          "currency": "USD",
+          "prices": "constant",
+          "base_year": 2024
+        }
+      },
+      {
+        "input_id": "oda_dac",
+        "predicates": [
+          {
+            "level": "Country",
+            "kind": "place_level",
+            "role": "donor",
+            "strict": true
+          }
+        ],
+        "decision_ids": [],
+        "kind": "filter",
+        "id": "dac_countries"
+      },
+      {
+        "decision_ids": [],
+        "window_end": 2025,
+        "change": "relative",
+        "kind": "growth",
+        "id": "oda_growth",
+        "input_id": "dac_countries",
+        "window_start": 2024
+      },
+      {
+        "decision_ids": [],
+        "id": "cut_countries",
+        "input_id": "oda_growth",
+        "kind": "filter",
+        "predicates": [
+          {
+            "op": "lt",
+            "kind": "value_threshold",
+            "value": 0
+          }
+        ]
+      }
+    ],
+    "decisions": [
+      {
+        "description": "Price basis and currency for ODA flows",
+        "chosen": "constant 2024 prices in USD",
+        "resolved_by": "user",
+        "rationale": "The user chose constant 2024 US dollars.",
+        "slot": "user_unit_spec_655ba7e5f4a4780661347a726ef01cef",
+        "fixes": [
+          "unit"
+        ],
+        "options": [
+          "current prices",
+          "constant 2024 prices in USD"
+        ]
+      }
+    ],
+    "answer_mode": "computed",
+    "question": "Which DAC countries cut ODA from 2024 to 2025? Using spec_2a9984cdcb6706edd27e6bf2238d7ec0 (constant 2024 US dollars)."
+  }
+}

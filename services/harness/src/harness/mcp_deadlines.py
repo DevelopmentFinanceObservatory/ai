@@ -9,7 +9,8 @@ translator/compiler's discovery surface over loopback), `harness.agents.
 build_studio_surface` hands the per-tool call deadlines and the list deadline to
 `compiler.parent_surface.ParentSurface` (the same surface in process), and
 `harness.mcp_client`'s `McpResolver` / `McpExecutor` (the served request path)
-build `Client`s through `.client()` directly. All carry the same call deadlines,
+build `Client`s through `.client()` directly over loopback, or read
+`.call_timeout_s()` for each call in process. All carry the same call deadlines,
 so a stalled data-mcp, analysis-mcp, or presentation-mcp call cannot hold a
 served request open indefinitely (`fastmcp.Client`'s own `timeout` and
 `init_timeout` both default to `None`, unbounded).

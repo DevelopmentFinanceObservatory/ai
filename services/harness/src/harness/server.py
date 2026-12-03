@@ -460,9 +460,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     except Exception:
         logger.exception("failed to wait for the studio stream owners during shutdown")
     # `StudioRunner.aclose` releases the studio executor's resources, which
-    # are `McpExecutor`'s long-lived per-conversation presentation-mcp
-    # clients, the one long-lived client this process opens (every other MCP
-    # call site is `async with` and closes per call). Guarded so a broken
+    # are `McpExecutor`'s held per-conversation-turn clients over loopback
+    # (`compiler.caller_clients.CallerClients`), and nothing under
+    # `STUDIO_TOOL_TRANSPORT=in_process`, where it holds none. Guarded so a broken
     # close during shutdown is logged rather than left to crash the ASGI
     # shutdown sequence.
     try:
@@ -556,7 +556,12 @@ def create_app(
     # only has to act when the override says the gate should come off. This
     # must run before `.http_app()`, which bakes `auth`'s presence into the
     # route table it builds.
-    combined_mcp = build_combined_mcp(settings=resolved_settings)
+    #
+    # The refresh is built first, since the combined server replays a rolling frame
+    # through it when a chart draws other series than the frame's latest period was
+    # taken over, as the studio stack does below.
+    live_refresh = build_live_refresh(settings=resolved_settings)
+    combined_mcp = build_combined_mcp(settings=resolved_settings, card_replay=live_refresh.replay)
     for mounted in (data_mcp, analysis_mcp, presentation_mcp, combined_mcp):
         apply_gate(
             mounted,
@@ -593,13 +598,13 @@ def create_app(
     app.state.database_engine = engine
     app.state.database_aclose = database.aclose
 
-    # Built before the studio stack, which replays a card's frame through it.
-    live_refresh = build_live_refresh(settings=resolved_settings)
+    # Built above, before the combined server.
     app.state.live_refresh = live_refresh
 
     # The studio stack: the turn graph, its orchestrator agent and planner,
     # behind the v1 wire contract (docs/studio-contract-v1.md).
-    # Resolver/executor speak MCP to the mounts below over loopback; the
+    # Resolver/executor speak MCP to the mounts below over loopback, or call
+    # the same child servers in process (`STUDIO_TOOL_TRANSPORT`); the
     # agents build their genai clients lazily, so construction here stays
     # keyless. A missing
     # GOOGLE_API_KEY fails the first turn, visibly, as a stream-fatal error

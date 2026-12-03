@@ -1,0 +1,160 @@
+{
+  "id": "comparison-uganda-health-education-aid",
+  "kind": "comparison",
+  "origin": "trace 337cc6293ad5fa18f8fc39c671fc9ea5",
+  "question": "Compare health and education aid to Uganda since 2015.",
+  "searches": [
+    {
+      "parts": [
+        {
+          "variable": "health aid",
+          "entities": [
+            {
+              "role": "to",
+              "text": "Uganda"
+            }
+          ],
+          "separate": true,
+          "time": "since 2015"
+        },
+        {
+          "separate": true,
+          "time": "since 2015",
+          "entities": [
+            {
+              "text": "Uganda",
+              "role": "to"
+            }
+          ],
+          "variable": "education aid"
+        }
+      ]
+    }
+  ],
+  "brief": "Compare gross ODA disbursements to Uganda for health and education from all providers between 2015 and 2024 in current US dollars.",
+  "asks": [
+    {
+      "text": "Health and education aid to Uganda since 2015",
+      "over": [
+        "donor"
+      ],
+      "by": [],
+      "across_years": false
+    },
+    {
+      "text": "Comparison of health and education aid trends to Uganda",
+      "across_years": false,
+      "over": [
+        "donor"
+      ],
+      "by": []
+    }
+  ],
+  "required_kinds": [
+    "dataset",
+    "aggregate",
+    "comparison"
+  ],
+  "acceptable_kinds": [
+    "dataset",
+    "aggregate",
+    "comparison"
+  ],
+  "unit_asked": true,
+  "period_reduction": "none",
+  "reference_payload": {
+    "answered": [
+      {
+        "ask": 0,
+        "outputs": [
+          "agg_health",
+          "agg_education"
+        ]
+      },
+      {
+        "outputs": [
+          "diff_health_edu"
+        ],
+        "ask": 1
+      }
+    ],
+    "answer_mode": "series",
+    "question": "Compare gross ODA disbursements to Uganda for health and education from all providers between 2015 and 2024 in current US dollars.",
+    "evidence_requirements": [
+      {
+        "measure": "Gross ODA disbursements to Uganda for health",
+        "unit": {
+          "currency": "USD",
+          "prices": "current"
+        },
+        "across": [
+          "donor"
+        ],
+        "frequency": "annual",
+        "entities": [
+          {
+            "role": "recipient",
+            "name": "Uganda"
+          }
+        ],
+        "id": "health_aid_uganda",
+        "period": {
+          "end": 2024,
+          "start": 2015
+        },
+        "kind": "dataset"
+      },
+      {
+        "reduction": "sum",
+        "kind": "aggregate",
+        "id": "agg_health",
+        "input_id": "health_aid_uganda",
+        "group_by": [
+          "period"
+        ]
+      },
+      {
+        "id": "education_aid_uganda",
+        "frequency": "annual",
+        "period": {
+          "start": 2015,
+          "end": 2024
+        },
+        "measure": "Gross ODA disbursements to Uganda for education",
+        "unit": {
+          "currency": "USD",
+          "prices": "current"
+        },
+        "entities": [
+          {
+            "role": "recipient",
+            "name": "Uganda"
+          }
+        ],
+        "across": [
+          "donor"
+        ],
+        "kind": "dataset"
+      },
+      {
+        "reduction": "sum",
+        "group_by": [
+          "period"
+        ],
+        "input_id": "education_aid_uganda",
+        "id": "agg_education",
+        "kind": "aggregate"
+      },
+      {
+        "id": "diff_health_edu",
+        "minuend": {
+          "input_id": "agg_health"
+        },
+        "subtrahend": {
+          "input_id": "agg_education"
+        },
+        "kind": "comparison"
+      }
+    ]
+  }
+}

@@ -115,10 +115,15 @@ def _raise_connect_error(request: httpx2.Request) -> httpx2.Response:
     raise httpx2.ConnectError("no route to metadata.google.internal", request=request)
 
 
+def _raise_decoding_error(request: httpx2.Request) -> httpx2.Response:
+    raise httpx2.DecodingError("bad gzip", request=request)
+
+
 @pytest.mark.parametrize(
     "handler",
     [
         _raise_connect_error,
+        _raise_decoding_error,
         lambda _: httpx2.Response(500, text="internal error"),
         lambda _: httpx2.Response(404, text="not found"),
         lambda _: httpx2.Response(200, text="not-a-jwt"),
@@ -126,7 +131,16 @@ def _raise_connect_error(request: httpx2.Request) -> httpx2.Response:
         lambda _: httpx2.Response(200, text=jwt({"exp": "soon"})),
         lambda _: httpx2.Response(200, text="a.!!!.c"),
     ],
-    ids=["unreachable", "5xx", "4xx", "not-a-jwt", "no-exp", "exp-not-a-number", "bad-base64"],
+    ids=[
+        "unreachable",
+        "undecodable",
+        "5xx",
+        "4xx",
+        "not-a-jwt",
+        "no-exp",
+        "exp-not-a-number",
+        "bad-base64",
+    ],
 )
 async def test_a_metadata_failure_raises_and_logs(
     handler: Callable[[httpx2.Request], httpx2.Response], caplog: pytest.LogCaptureFixture

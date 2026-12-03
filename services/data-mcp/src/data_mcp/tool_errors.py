@@ -146,7 +146,6 @@ TOOL_ARGUMENTS: Mapping[str, tuple[str, ...]] = {
     "sources": ("ref",),
     "export_data": ("frame_ref", "format", "bundle"),
     "resolve_definition": ("spec_id", "identity", "entity_groups", "scope_entries", "whole"),
-    "catalogue_counts": (),
 }
 
 # Five keeps `entity_ambiguous` payloads bounded without starving the model
@@ -1229,19 +1228,14 @@ class ToolRefusal:
     def rendering_not_recorded(
         cls, *, spec_id: str, content_version: str, options: Sequence[str]
     ) -> Self:
-        """No mint record states the rendering of the frame, so no stored version is known
-        to hold its rows. `options` are those of a record no root is read with, empty when
-        no readable record is held."""
+        """The frame's mint record holds `options` no stored version's file is read with,
+        so no stored version is known to hold its rows."""
         return cls(
             code=ToolErrorCode.RENDERING_NOT_RECORDED,
             message=(
                 f"The frame {spec_id}, {content_version} was fetched with {', '.join(options)}, "
                 "which cannot be exported. Call get_data for the same data without those "
                 "options and pass that frame_ref."
-                if options
-                else f"No record states how the frame {spec_id}, {content_version} was "
-                "fetched, so a file of it might hold other rows. Call get_data for the same "
-                "data and pass that frame_ref."
             ),
             fix={"next_step": "get_data", "options": list(options)},
         )

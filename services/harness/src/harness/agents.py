@@ -29,8 +29,8 @@ def build_tool_surface(*, settings: Settings) -> McpSurface:
     retrieves before it computes, so it needs both, and reading the surface the way
     the executor reaches it stops the two compiling and running against different
     schemas. Constructing this opens no connection -- `McpSurface` reads each server
-    when asked. Studio's own surface is `build_studio_surface`; live refresh
-    (`harness.live_refresh`) builds this one.
+    when asked. `build_studio_surface` builds it under
+    `studio_tool_transport="loopback"`, for Studio and for live refresh.
 
     Deadlines come from `harness.mcp_deadlines.McpTimeoutPolicy` -- the same
     policy `harness.mcp_client`'s `McpResolver` and `McpExecutor` build their
@@ -84,4 +84,7 @@ def build_studio_surface(*, settings: Settings) -> McpSurface | ParentSurface:
         default_call_timeout_s=policy.default_call_timeout_s,
         list_timeout_s=policy.list_timeout_s,
         caller=current_caller_turn,
+        # The URLs `build_tool_surface` calls, which name this process's own
+        # mounts under `in_process` (`Settings`).
+        labels={"data-mcp": settings.data_mcp_url, "analysis-mcp": settings.analysis_mcp_url},
     )

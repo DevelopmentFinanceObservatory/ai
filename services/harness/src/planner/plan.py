@@ -1374,7 +1374,8 @@ class GrowthRequirement(TaggedModel):
         default=GrowthChange.RELATIVE,
         description=(
             "How the two endpoint values are compared: 'relative' divides the difference by the "
-            "start value and reads a dimensionless ratio, so a share moving 10% to 15% reads +50%; "
+            "start value and reads a fraction, 0.316 for +31.6%, under RelativeChange, so a share "
+            "moving 10% to 15% reads 0.5; "
             "'absolute' subtracts and reads a difference in the input's own unit, so the same move "
             "reads +5 percentage points."
         ),
@@ -2692,7 +2693,7 @@ def without_stated_coverage(requirement: EvidenceRequirement) -> EvidenceRequire
     plan can still hold them. The stored plan keeps them, since they feed the
     revision its user approved (`plan_revision`), and every reader of the whole's
     coverage derives it from the part (`whole_read`). The planner's view of the
-    plan drops them (`harness.planner_adapter._as_authored`), so an amendment
+    plan drops them (`harness.planner_adapter.as_authored`), so an amendment
     repeating what it was shown is not refused.
     """
     if (

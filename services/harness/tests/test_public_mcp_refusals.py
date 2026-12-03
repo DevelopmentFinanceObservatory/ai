@@ -285,7 +285,7 @@ def _constructor_fixes() -> dict[str, set[str]]:
 # `ChildRefusal.argument`.
 _CONSTRUCTOR_NOT_CARRIED = {
     "derived_input_unrecoverable": {"frame_refs", "root"},
-    "frame_expired": {"spec_id", "content_version", "spec_ids"},
+    "frame_expired": {"spec_id", "content_version", "spec_ids", "tool"},
     "frame_integrity_failed": {"spec_id", "content_version", "reason"},
     "frame_not_held": {"spec_id", "content_version", "spec_ids"},
     "frame_ref_incomplete": {"argument", "spec_id"},
@@ -296,6 +296,7 @@ _CONSTRUCTOR_NOT_CARRIED = {
     "rolling_anchor_unresolved": {"detail"},
     "rolling_reanchor_unavailable": {"frame_refs", "tool"},
     "service_unavailable": {"spec_id", "content_version", "service", "operations"},
+    "snapshot_revoked": {"spec_id", "content_version", "tool"},
     "upstream_error": {"detail", "kind"},
 }
 

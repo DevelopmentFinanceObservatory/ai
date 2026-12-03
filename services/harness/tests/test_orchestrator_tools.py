@@ -39,8 +39,10 @@ from common.row_budget import RowBudget
 from compiler.evidence import EvidenceIssueCode, check_evidence, evidence_from_source
 from compiler.sources import source_from_spec_block
 from compiler.surface import ToolCallResult, ToolSurfaceUnavailableError
+from data_mcp import client_holder
 from data_mcp.catalogue_counts import COUNTS_UNAVAILABLE
 from data_mcp.definition_store import canonicalize, spec_id_for
+from data_mcp.errors import UpstreamError
 from data_mcp.frame_materialisation import KIND_COLUMNS, frame_ref_for
 from data_mcp.search_tool import MAX_PARTS, MAX_RAW_QUERY_CHARS, SearchContext
 from data_mcp.tool_errors import ToolErrorCode
@@ -6724,59 +6726,88 @@ async def test_a_skill_read_that_cannot_complete_on_a_retry_is_not_offered_one()
     assert "Call it again" not in answered["error"]
 
 
-class ByToolSurface(FakeSurface):
-    """A surface answering each tool with its own result; a tool mapped to
-    `None` raises as a call that does not complete."""
+_COUNTS = (
+    "DFO holds 108,905 indicators in 92 datasets from 42 publishers, with data for 230 "
+    "countries. Aid data covers 172 donors and 235 recipients from 1960 to 2024."
+)
+_SEARCH_CATALOGUE_BODY = {
+    "catalogue_version": "2026-10-11T04:00:00Z",
+    "counts": {
+        "indicators": 108905,
+        "datasets": 92,
+        "publishers": 42,
+        "countries": 230,
+        "aid": {"donors": 172, "recipients": 235, "years": {"first": 1960, "last": 2024}},
+    },
+}
 
-    def __init__(self, results: dict[str, ToolCallResult | None]) -> None:
-        super().__init__(ToolCallResult(is_error=False, text=""))
-        self.results = results
 
-    async def call_tool(self, *, tool, arguments, on_progress=None) -> ToolCallResult:
-        self.calls.append((tool, arguments))
-        result = self.results[tool.name]
-        if result is None:
-            raise ToolSurfaceUnavailableError(f"{tool.name} timed out after 30s", retryable=True)
-        return result
+class _CatalogueClient:
+    """The upstream client `data_mcp.catalogue_counts` reads, answering the search
+    catalogue route with `body`, or raising `error`."""
+
+    def __init__(self, body: object = None, error: Exception | None = None) -> None:
+        self.body = body
+        self.error = error
+        self.requests: list[tuple[str, str]] = []
+
+    async def request(self, method: str, path: str, **_: object):
+        self.requests.append((method, path))
+        if self.error is not None:
+            raise self.error
+        return SimpleNamespace(json=lambda: self.body)
 
 
-_COUNTS = "DFO holds 108,905 indicators in 92 datasets from 42 publishers."
+@pytest.fixture
+def search_catalogue_client():
+    """A search catalogue client installed as data-mcp's own for the test, so
+    `explain_dfo` reads no network."""
+    client = _CatalogueClient(_SEARCH_CATALOGUE_BODY)
+    client_holder.set_client(client)  # ty: ignore[invalid-argument-type]
+    yield client
+    client_holder.set_client(None)
 
 
 @pytest.mark.parametrize(
-    ("counts_result", "counts"),
+    ("client", "counts"),
     [
-        (ToolCallResult(is_error=False, text=_COUNTS), _COUNTS),
+        (_CatalogueClient(_SEARCH_CATALOGUE_BODY), _COUNTS),
         # apis answers 503 while no search catalogue is published.
         (
-            ToolCallResult(is_error=True, structured_content={"code": "service_unavailable"}),
+            _CatalogueClient(error=UpstreamError(status=503, code="service_unavailable")),
             COUNTS_UNAVAILABLE,
         ),
-        (None, COUNTS_UNAVAILABLE),
+        (_CatalogueClient(error=UpstreamError(status=None, code=None)), COUNTS_UNAVAILABLE),
+        # A body of the wrong shape is a pydantic ValidationError, and one that is
+        # not JSON a ValueError: neither fails the turn.
+        (
+            _CatalogueClient({"catalogue_version": "v", "counts": {}}),
+            COUNTS_UNAVAILABLE,
+        ),
     ],
+    ids=["read", "no_catalogue_published", "never_answered", "wrong_shape"],
 )
-async def test_explain_dfo_reads_dfo_faq_and_the_counts_off_the_activity_feed(
-    counts_result: ToolCallResult | None, counts: str
+async def test_explain_dfo_reads_dfo_faq_through_the_surface_and_the_counts_from_the_catalogue(
+    client: _CatalogueClient, counts: str
 ):
-    """dfo-faq and the counts come through the bare surface: the recording one
-    would put more steps beside `explain_dfo`'s own. Counts that could not be
-    read are named unavailable, never quoted."""
+    """dfo-faq comes through the bare surface: the recording one would put more
+    steps beside `explain_dfo`'s own. The counts are read as library code from the
+    search catalogue and call no tool. Counts that could not be read are named
+    unavailable, never quoted."""
     recorded = FakeSurface(ToolCallResult(is_error=False, text="unused"))
-    bare = ByToolSurface(
-        {
-            "get_skill": ToolCallResult(is_error=False, text="# The DFO\nBuilt by ONE Data."),
-            "catalogue_counts": counts_result,
-        }
-    )
+    bare = FakeSurface(ToolCallResult(is_error=False, text="# The DFO\nBuilt by ONE Data."))
     tools, _ = _tools(surface=recorded, dfo_faq_surface=bare)
+    client_holder.set_client(client)  # ty: ignore[invalid-argument-type]
+    try:
+        explained = await tools["explain_dfo"]()
+    finally:
+        client_holder.set_client(None)
 
-    explained = await tools["explain_dfo"]()
-
-    assert sorted((tool.name, arguments) for tool, arguments in bare.calls) == [
-        ("catalogue_counts", {}),
-        ("get_skill", {"skill_id": "dfo-faq"}),
+    assert [(tool.name, arguments) for tool, arguments in bare.calls] == [
+        ("get_skill", {"skill_id": "dfo-faq"})
     ]
     assert recorded.calls == []
+    assert client.requests == [("GET", "/api/search/catalogue")]
     assert explained == {"explainer": "# The DFO\nBuilt by ONE Data.", "counts": counts}
 
 
@@ -6805,7 +6836,7 @@ async def test_explain_dfo_reads_dfo_faq_and_the_counts_off_the_activity_feed(
     ],
 )
 async def test_explain_dfo_says_plainly_when_dfo_faq_cannot_be_read(
-    surface: FakeSurface, said: str
+    surface: FakeSurface, said: str, search_catalogue_client: _CatalogueClient
 ):
     tools, _ = _tools(dfo_faq_surface=surface)
 
