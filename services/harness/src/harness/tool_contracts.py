@@ -277,7 +277,7 @@ def requested_range(identity: Mapping[str, Any]) -> tuple[int, int] | None:
     return (start, end) if start is not None and end is not None else None
 
 
-def _window(spec: dict[str, Any]) -> dict[str, int | str] | None:
+def settled_window(spec: dict[str, Any]) -> dict[str, int | str] | None:
     """The dataset requirement's settled time window, as whole years, and
     which side settled it.
 
@@ -372,7 +372,7 @@ def graph_envelope(envelope: dict[str, Any]) -> dict[str, Any]:
     facet variation.
 
     `window`, on the `definite` branch only, and only when either side
-    states a usable range or year (`_window` has the full read): the settled
+    states a usable range or year (`settled_window` has the full read): the settled
     time window as whole years plus which side settled it, `{"start": ...,
     "end": ..., "source": "requested" | "coverage" | "elected"}`.
     `"requested"` is the
@@ -613,7 +613,7 @@ def chosen_part(spec: Mapping[str, Any], *, variable: str | None) -> dict[str, A
         **reading_facts(spec),
         **measure_choice(spec),
     }
-    window = _window(spec)
+    window = settled_window(spec)
     if window is not None:
         summary["window"] = window
     return summary
@@ -835,7 +835,7 @@ def _part_digest(envelope: dict[str, Any], part: dict[str, Any], count: int) -> 
             "candidates": [],
             **_wide_facts(spec),
         }
-        window = _window(spec)
+        window = settled_window(spec)
         if window is not None:
             digest["window"] = window
         return digest

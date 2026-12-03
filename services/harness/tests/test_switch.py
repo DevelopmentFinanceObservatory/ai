@@ -53,6 +53,7 @@ from harness.decision_pick import DecisionPick
 from harness.graph import approve as approve_module
 from harness.graph import switch as switch_module
 from harness.graph.approve import offer
+from harness.graph.plan_done import record_plan
 from harness.graph.state import (
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
@@ -62,6 +63,7 @@ from harness.graph.state import (
     PICK_REPLAN_KEY,
     ServedUnit,
     card_unit_offers,
+    prices_closed,
     unit_row_offers,
     units_reread,
 )
@@ -2460,6 +2462,44 @@ def _unit_plan(*, slot: str = _UNIT_SLOT, unit: Mapping[str, Any] = _USD_2023) -
     )
 
 
+@pytest.mark.parametrize("prefix", ["user_unit_", "user_prices_"])
+def test_a_recorded_plan_closes_the_prices_its_user_row_holds(
+    prefix: str, real_schemas: list[ToolSchema]
+) -> None:
+    """A plan whose prices or unit row holds the user's choice is recorded:
+    no later fetch defaults the prices of the part the row names or of the
+    series the requirement citing it moved to. A series no such row moved
+    still defaults."""
+    slot = f"{prefix}{_FK_GROSS}"
+    base = _planner_plan(schemas=real_schemas)
+    cited = next(r for r in base.evidence_requirements if isinstance(r, DatasetRequirement))
+    plan = PlannerPlan.model_validate(
+        {
+            **base.model_dump(),
+            "decisions": [*base.decisions, _unit_plan(slot=slot).decisions[0]],
+            "evidence_requirements": [
+                r.model_copy(
+                    update={
+                        "source_spec_id": _READ_RECENT,
+                        "unit": Unit(**_USD_2023),
+                        "decision_ids": (*r.decision_ids, slot),
+                    }
+                )
+                if r is cited
+                else r
+                for r in base.evidence_requirements
+            ],
+        }
+    )
+    state: dict[str, Any] = {}
+
+    record_plan(state, plan)
+
+    assert prices_closed(state, _FK_GROSS)
+    assert prices_closed(state, _READ_RECENT)
+    assert not prices_closed(state, _READ_EARLY)
+
+
 class _UnitRevisingPlanner(_Planner):
     """A `PlannerModel` drafting `plans` and answering each revision with the
     prior plan, each requirement it is handed in place of the one by its id,
@@ -2582,6 +2622,8 @@ async def test_a_unit_row_switch_reads_every_part_in_the_unit_and_states_it(
     assert revision["units"] == {_UNIT_SLOT: stated}
     assert state[ORCHESTRATOR_UNIT_SERVED_KEY] == served
     assert offered["revision"] != plan_revision(plan)
+    # No later fetch defaults the prices of a series the row pins or read.
+    assert all(prices_closed(state, pin) for pin in [*pins.values(), *new.values()] if pin)
 
 
 @pytest.mark.parametrize("unit_sent", [True, False], ids=["unit-picked", "option-only"])

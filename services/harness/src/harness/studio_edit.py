@@ -114,6 +114,13 @@ from harness.turn_records import (
     held_back_line,
 )
 from harness.unit_offer import served_unit, unit_words
+from harness.unit_series import (
+    Refused,
+    default_entry,
+    is_sibling,
+    refused_entry,
+    serve_in_unit,
+)
 from harness.unit_switch import UnitRefused, UnitResubmitted, resubmit_unit, scope_years
 from harness.wire import (
     ActivityStep,
@@ -124,6 +131,7 @@ from harness.wire import (
     PlacesChange,
     StepProduced,
     StepStatus,
+    UnitChoice,
     WindowChange,
     component_created,
     component_revised,
@@ -440,7 +448,14 @@ async def change_events(
     name that spec with the card's arguments, and the turn keeps its
     identity (`ConversationState.turn_identities`), all written with the
     card. A lineage that states no served identity leaves the record naming
-    the card's spec over its scope, with the change's own readings. Once the
+    the card's spec over its scope, with the change's own readings. A change
+    of years or places of a card drawn on the series a fetch served by
+    default resolves the part the series stood for again in the card's unit
+    (`_defaulted_read`): the record line and the entry name the part with the
+    card's arguments and the unit served (`UNIT_SERVED_KEY`), the part as
+    searched when Search refuses, and the turn keeps no identity or reading
+    of the retrieval drawn, so no surface the model reads names the series.
+    Once the
     card has landed and its frames are sent, Search reads that
     identity again within `DRAWN_READ_DEADLINE_S` (`_drawn_readings`), and
     the edit closes only then. A read Search refuses, cannot answer in time,
@@ -471,6 +486,11 @@ async def change_events(
 # a card a change fetched over a scope, which the model reads, so a follow-up
 # fetch draws what the card shows.
 FETCHED_KEY = "fetched_with"
+
+# The key of a card's digest entry naming the unit the part its
+# `FETCHED_KEY` names is served in, where the card was drawn on a series a
+# fetch served by default: as `fetch`'s `unit_served` says it.
+UNIT_SERVED_KEY = "unit_served"
 
 # The key of the digest entry of a card on a sum naming the analysis step that
 # made its frame from that fetch, with the arguments it was called with
@@ -510,13 +530,38 @@ class _Read:
     specs: dict[str, Any]
     readings: list[dict[str, Any]]
     phrase: str
+    # For a card drawn on a series a fetch served by default, the part it
+    # stood for and the unit it is served in, which name the change in the
+    # series' place (`_DefaultedPart`).
+    part: _DefaultedPart | None = None
 
 
-async def _read_change(surface: ToolSurface, move: UnitMove | ChangeMove) -> _Read | UnitRefused:
+@dataclass(frozen=True)
+class _DefaultedPart:
+    """The part a card's series stood for, `spec_id`, and its `unit_served`
+    entry as `fetch` gives one: the unit served by default, or the part
+    served as searched with `default_refused` and why."""
+
+    spec_id: str
+    unit_served: dict[str, Any]
+
+    @property
+    def as_searched(self) -> bool:
+        return self.unit_served.get("source") == "default_refused"
+
+
+async def _read_change(
+    surface: ToolSurface, move: UnitMove | ChangeMove, conversation: ConversationState
+) -> _Read | UnitRefused:
     """What `move` fetches: a unit change resubmits the card's spec in the new
     unit and keeps the card's scope. A change of years or places reads the
-    card's spec over its new scope."""
+    card's spec over its new scope; on a card drawn on a series a fetch
+    served by default, it resolves the part at the new scope in the card's
+    unit (`_defaulted_read`)."""
     if isinstance(move, ChangeMove):
+        defaulted = await _defaulted_read(surface, move, conversation)
+        if defaulted is not None:
+            return defaulted
         return _Read(
             spec_id=move.card.spec_id,
             scope=move.scope,
@@ -542,6 +587,98 @@ async def _read_change(surface: ToolSurface, move: UnitMove | ChangeMove) -> _Re
         readings=_read_again(move, resubmitted),
         phrase=f"in {words[:1].lower()}{words[1:]}",
     )
+
+
+def _default_of(
+    conversation: ConversationState, spec_id: str
+) -> tuple[str, dict[str, Any], UnitChoice] | None:
+    """The part `spec_id`, a series a fetch served by default, stood for
+    (`ConversationState.unit_defaults`), its block, and the unit the series
+    serves it in; `None` for any other spec, or one whose part or unit the
+    conversation does not hold."""
+    parts = conversation.unit_defaults().get(spec_id)
+    if not parts:
+        return None
+    blocks = ConversationBlocks(conversation.turn_specs, conversation.turns, None)
+    part_block, series_block = blocks.get(parts[0]), blocks.get(spec_id)
+    unit = served_unit(series_block) if series_block is not None else None
+    if part_block is None or unit is None:
+        logger.warning("card: the part of default series %s is not held", spec_id)
+        return None
+    return parts[0], dict(part_block), unit
+
+
+def _defaulted_part(conversation: ConversationState, spec_id: str) -> _DefaultedPart | None:
+    """The part a card on `spec_id`, a series a fetch served by default,
+    names, served in the series' unit (`_default_of`); `None` for any other."""
+    held = _default_of(conversation, spec_id)
+    if held is None:
+        return None
+    part, part_block, unit = held
+    return _DefaultedPart(part, default_entry(part_block, unit))
+
+
+async def _defaulted_read(
+    surface: ToolSurface, move: ChangeMove, conversation: ConversationState
+) -> _Read | None:
+    """What a change of years or places of a card drawn on a series a fetch
+    served by default (`ConversationState.unit_defaults`) fetches: the part
+    the series stood for resolved at the new scope in the card's unit, or
+    as the constant reading Search offered that the series is, through the
+    one resolver a fetch's default uses
+    (`harness.unit_series.serve_in_unit`). A resolve refused serves the part
+    as searched, with `default_refused`, as `fetch` does. `None` for a card
+    on any other spec, or one whose part or unit the conversation does not
+    hold."""
+    held = _default_of(conversation, move.card.spec_id)
+    if held is None:
+        return None
+    part, part_block, unit = held
+    # A series that is a constant reading Search offered beside the part is
+    # resolved as that reading, as the fetch's `sibling` route resolved it.
+    sibling = move.card.spec_id if is_sibling(part_block, move.card.spec_id) else None
+    served = await serve_in_unit(
+        surface, part_block=part_block, unit=unit, scope=move.scope, sibling=sibling
+    )
+    phrase = f"for {move.words}"
+    if isinstance(served, Refused):
+        entry = refused_entry(part_block, unit, served.reason)
+        return _Read(
+            spec_id=part,
+            scope=move.scope,
+            specs={},
+            readings=[],
+            phrase=phrase,
+            part=_DefaultedPart(part, entry),
+        )
+    return _Read(
+        spec_id=served.spec_id,
+        scope=served.scope,
+        specs={served.spec_id: dict(served.block)},
+        readings=[],
+        phrase=phrase,
+        part=_DefaultedPart(part, default_entry(part_block, unit)),
+    )
+
+
+def _read_block(
+    conversation: ConversationState, read: _Read, spec_id: str
+) -> dict[str, Any] | None:
+    """The block of `spec_id`: the one `read` resolved, else the one the
+    conversation holds."""
+    held = read.specs.get(spec_id)
+    if isinstance(held, dict):
+        return held
+    return stored_block(conversation.turn_specs, conversation.turns, spec_id)
+
+
+def _served_words(unit_served: Mapping[str, Any]) -> str:
+    """A `unit_served` entry in words for a change's record: "served in
+    constant 2024 US dollars", or the part served as searched and why."""
+    if unit_served.get("source") == "default_refused":
+        return f"served as searched: {unit_served.get('reason')}"
+    label = str(unit_served.get("label") or "")
+    return f"served in {label[:1].lower()}{label[1:]}"
 
 
 def _redrawn_intent(
@@ -921,7 +1058,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     stored = (described.get("component_body") or {}).get("stored_intent") or {}
     yield _step("u1", "Read the card")
 
-    read = await _read_change(surface, move)
+    read = await _read_change(surface, move, conversation)
     if isinstance(read, UnitRefused):
         words = unit_words(move.unit, move.offer) if isinstance(move, UnitMove) else ""
         label = f"Read the data in {words[:1].lower()}{words[1:]}"
@@ -957,9 +1094,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
                 return
             card = replace(card, facets=kept or None)
         facets = (
-            bound_facets(
-                card, stored_block(conversation.turn_specs, conversation.turns, card.spec_id)
-            )
+            bound_facets(card, _read_block(conversation, read, card.spec_id))
             if isinstance(move, ChangeMove)
             else None
         )
@@ -1051,11 +1186,24 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
     # written, so a turn cut after the card lands still names it.
     served = (
         _served_retrieval(recorder.card_lineage(written["component"]))
-        if read.scope is not None
+        if read.scope is not None and read.part is None
         else None
     )
     fetched_with = card.fetch_args(served[0], None) if served is not None else None
-    if fetched_with is not None:
+    unit_served: dict[str, Any] | None = None
+    if read.part is not None:
+        # A card drawn on a default's series is named by the part the series
+        # stood for and the unit it is served in, so no surface the model
+        # reads names the series.
+        assert isinstance(move, ChangeMove)
+        fetched_with = card.fetch_args(read.part.spec_id, move.scope)
+        unit_served = read.part.unit_served
+        record_line = (
+            f"Changed {move.title} to {shown} "
+            f"(get_data {json.dumps(fetched_with, sort_keys=True)}{summed_with}; "
+            f"{_served_words(unit_served)})."
+        )
+    elif fetched_with is not None:
         record_line = line(fetched_with)
     elif read.scope is None:
         record_line = f"Changed {move.title} to {shown} ({read.spec_id})."
@@ -1072,6 +1220,14 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         work.turn_user_message = record_line
         if served is None:
             work.turn_readings = [*work.turn_readings, *read.readings]
+        if isinstance(move, UnitMove):
+            # No later fetch defaults the prices of the card's spec, the spec
+            # Search read in the unit or the retrieval a scope-served card
+            # draws, whether or not Search reads that retrieval again below
+            # (`harness.graph.state.prices_closed`).
+            work.close_prices(
+                [move.card.spec_id, read.spec_id, *([served[0]] if served is not None else [])]
+            )
         if held:
             work.turn_identities = {**work.turn_identities, **held}
 
@@ -1101,6 +1257,7 @@ async def _change_flow(  # noqa: PLR0911 -- one ending per step that can refuse 
         closes=landed is None,
         landed=landed,
         fetched=fetched_with,
+        unit_served=unit_served,
     )
     yield swap
     if landed is None or served is None:
@@ -1199,10 +1356,13 @@ async def _summed_again(  # noqa: PLR0911 -- one sentence per way the sum fails
 
 def _changed_card(move: UnitMove | ChangeMove, read: _Read) -> UnitCard:
     """The card `move` redraws, reading `read`'s spec over its scope. A unit
-    change drops the unit the card was drawn in from its bound facets, which
-    the new card's own drawn facets replace (`encoded`)."""
+    change, and a card drawn on a default's series whose part is now served
+    as searched (`_DefaultedPart`), drop the unit the card was drawn in from
+    its bound facets, which the new card's own drawn facets replace
+    (`encoded`)."""
     facets = move.card.facets
-    if isinstance(move, UnitMove) and facets:
+    other_unit = isinstance(move, UnitMove) or (read.part is not None and read.part.as_searched)
+    if other_unit and facets:
         facets = {axis: ref for axis, ref in facets.items() if axis != "unit"} or None
     return replace(move.card, spec_id=read.spec_id, scope=read.scope, facets=facets)
 
@@ -1563,6 +1723,7 @@ def _swapped(
     closes: bool = True,
     landed: asyncio.Future[SwapLanded] | None = None,
     fetched: Mapping[str, Any] | None = None,
+    unit_served: Mapping[str, Any] | None = None,
 ) -> CardSwap:
     """The swap of `component`, a card written to take card
     `old_component_id`'s slot, ending the edit on `closed`: the step
@@ -1595,7 +1756,9 @@ def _swapped(
     the old. A swap that does not `closes` leaves the edit open for the
     `ChangeRecorded` that ends it on `closed`, and sets `landed` once its
     write commits. `fetched`, when given, is the card's `FETCHED_KEY` in
-    place of its spec over its scope."""
+    place of its spec over its scope, and `unit_served` the unit it is served
+    in where it names the part a default's series stood for
+    (`UNIT_SERVED_KEY`)."""
     plan = (conversation.components.get(old_component_id) or {}).get(PLAN_LINK_KEY)
     created = component_created(component, step_id=step_id, plan=plan)
     token = recorder.write_token(component)
@@ -1649,8 +1812,18 @@ def _swapped(
             entry[CARD_UNIT_KEY] = kept
         if fetched is not None:
             entry[FETCHED_KEY] = dict(fetched)
+            if unit_served is not None:
+                entry[UNIT_SERVED_KEY] = dict(unit_served)
         elif card is not None and card.scope:
-            entry[FETCHED_KEY] = card.fetch_args(card.spec_id, card.scope, facets=fetched_facets)
+            named = _defaulted_part(work, card.spec_id)
+            if named is None:
+                entry[FETCHED_KEY] = card.fetch_args(
+                    card.spec_id, card.scope, facets=fetched_facets
+                )
+            else:
+                # A card on a default's series names the part it stood for.
+                entry[FETCHED_KEY] = card.fetch_args(named.spec_id, card.scope)
+                entry[UNIT_SERVED_KEY] = named.unit_served
         if card is not None and card.total is not None:
             entry[SUMMED_KEY] = {"tool": "aggregate", "arguments": dict(card.total.parameters)}
         if plan is not None:

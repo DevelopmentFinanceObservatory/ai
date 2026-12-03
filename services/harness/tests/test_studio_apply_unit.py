@@ -33,12 +33,13 @@ from harness import card_unit, studio_edit
 from harness.card_unit import UNIT_GONE_NOTE, ChangeMove, UnitCard
 from harness.chart_binding import LINE_CHART_MAX_VALUES
 from harness.conversation import current_conversation_id
-from harness.graph.state import frame_id_for
+from harness.graph.state import ORCHESTRATOR_PRIOR_LEDGER_KEY, frame_id_for, prices_closed
 from harness.place_options import PLACE_OPTIONS_TTL_S, ApisPlaceOptions, PlacesNotServedError
 from harness.provenance import CARD_LINEAGE_KEY, CardLineage, ProvenanceInput, ProvenanceStore
 from harness.studio_edit import FETCHED_KEY, _changed_title, _composed_title, _redrawn_intent
 from harness.studio_state import PLAN_LINK_KEY, ConversationState, DatabaseUnavailable
 from harness.studio_store import StudioStore
+from harness.unit_series import series_identity
 from harness.wire import (
     CardChanges,
     CompositionManifest,
@@ -47,6 +48,7 @@ from harness.wire import (
     PlacesOffer,
     PlanLink,
     TurnRequest,
+    UnitChoice,
     WindowChange,
     WindowOffer,
 )
@@ -1512,6 +1514,51 @@ async def test_a_unit_change_after_a_change_of_places_records_the_retrieval_it_d
     record = conversation.turns[-1]
     assert in_unit not in json.dumps(record["readings"])
     assert in_unit not in record["user"]
+
+
+async def test_a_unit_change_whose_drawn_retrieval_search_refuses_closes_its_prices_next_turn(
+    pg_engine: AsyncEngine,
+) -> None:
+    """After the card moves to Uganda, a unit change to constant 2023 US
+    dollars draws its retrieval over Uganda, which Search refuses to read
+    again. The turn records no reading of it, and the next turn's ledger
+    closes the prices of the card's spec, of the spec Search read in that
+    unit and of the retrieval the card draws, so no fetch of one defaults
+    them."""
+    changer = _Changer()
+    search = _ResubmitSearch(changer, "refused")
+    changer.search = search
+    app = _app(
+        *_first_turn(),
+        resolver=CannedSearch(_ENVELOPE),
+        executor=ScriptedExecutor(_first_results()),
+        tool_surface=search,  # ty: ignore[invalid-argument-type] -- the one tool a change reads
+        engine=pg_engine,
+    )
+    app.state.studio.place_options = _Places()
+    async with _client(app) as client:
+        await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        app.state.studio.recorder._executor = changer
+        moved = await _stream(
+            client, "/api/studio/turn", _change_body("cmp_01unit0001", _SPEC, _UGANDA)
+        )
+        step = _unit_step(_frame(moved, "component.created"))
+        await _stream(client, "/api/studio/turn", step)
+
+    _, drawn = changer.redrawn
+    assert search.resubmitted == changer.redrawn
+    _, fetched = changer.fetched()
+    in_unit = fetched["spec_id"]
+    assert in_unit != drawn
+    conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
+    assert "readings" not in conversation.turns[-1]
+    conversation.begin_turn()
+    ledger = {ORCHESTRATOR_PRIOR_LEDGER_KEY: conversation.prior_ledger_state()}
+    card_spec = step["apply_unit"]["spec_id"]
+    assert drawn not in (card_spec, in_unit)
+    assert prices_closed(ledger, card_spec)
+    assert prices_closed(ledger, in_unit)
+    assert prices_closed(ledger, drawn)
 
 
 async def test_a_unit_change_whose_served_retrieval_states_no_identity_records_its_own_reading(
@@ -4428,3 +4475,253 @@ async def test_a_card_change_mark_reads_only_on_the_turn_it_was_written_for(
     assert changed["turn"]["card_change"]["kind"] == "window"
     assert later["turn"]["index"] == 3
     assert "card_change" not in later["turn"]
+
+
+# The years a trend fetch of France's aid to Kenya reads, over which a fetch
+# serves its money in constant prices by default.
+_TREND = {"window": {"kind": "range", "start_year": 2010, "end_year": 2022}}
+
+
+class _DefaultSearch(_Search):
+    """`_Search`, refusing every resolve once `refuses` is set."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.refuses = False
+
+    async def call_tool(
+        self, *, tool: ToolId, arguments: Any, on_progress: ProgressCallback | None = None
+    ) -> ToolCallResult:
+        if self.refuses:
+            self.posted.append(dict(arguments))
+            return ToolCallResult(is_error=True, structured_content=dict(_NOT_RESOLVED))
+        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+
+
+def _default_series() -> str:
+    """The series a trend fetch of the France to Kenya part serves it through
+    in constant 2023 US dollars, the default (`harness.unit_series.series_identity`)."""
+    identity = _ENVELOPE["parts"][0]["spec"]["definition"]["identity"]
+    series, _ = series_identity(
+        identity, facets=None, unit=UnitChoice.model_validate(_CONSTANT_2023)
+    )
+    return series
+
+
+def _defaulted_app(
+    pg_engine: AsyncEngine, edit_model: Any = None
+) -> tuple[Any, _DefaultSearch, str, dict[str, str]]:
+    """An app whose first turn fetches France's aid to Kenya over 2010 to 2022
+    and draws a card on the series a default serves it through. Returns the
+    app, its Search, the series and the card's frame."""
+    series = _default_series()
+    ref = {"spec_id": series, "content_version": "cv_" + "4" * 32}
+    search = _DefaultSearch()
+    app = _app(
+        search_call("aid from France to Kenya"),
+        fetch_call(_SPEC, stat_vars="sum", scope=_TREND),
+        make_charts_call(chart(frame_id_for(ref), type_=_TYPE, title=_TITLE)),
+        text_part("Here is the card."),
+        resolver=CannedSearch(_ENVELOPE),
+        executor=ScriptedExecutor(
+            [
+                {"outcome": "ok", "frame_refs": [ref], "summary": "fetched"},
+                _VIEW,
+                _written("cmp_01unit0001", ref, _TITLE),
+            ]
+        ),
+        tool_surface=search,  # ty: ignore[invalid-argument-type] -- Search's resolve alone
+        definition_surface=search,
+        engine=pg_engine,
+        edit_model=edit_model,
+    )
+    app.state.studio.place_options = _Places()
+    return app, search, series, ref
+
+
+async def _defaulted_card_changed(
+    pg_engine: AsyncEngine, *, refuses: bool
+) -> tuple[Any, dict[str, Any], _Changer, _DefaultSearch, str]:
+    """`_defaulted_app`'s card, with Search then resolving, or when `refuses`
+    refusing, every resolve, changes its recipient to Uganda. Returns the
+    app, the change's `component.created`, the changer, the search and the
+    series."""
+    app, search, series, _ = _defaulted_app(pg_engine)
+    changer = _Changer(search=search)
+    async with _client(app) as client:
+        first = await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        assert _frame(first, "component.created")["card_changes"]["spec_id"] == series
+        app.state.studio.recorder._executor = changer
+        search.refuses = refuses
+        frames = await _stream(
+            client, "/api/studio/turn", _change_body("cmp_01unit0001", series, _UGANDA)
+        )
+    return app, _frame(frames, "component.created"), changer, search, series
+
+
+async def test_an_edit_card_rebuild_of_a_defaulted_card_names_the_part(
+    pg_engine: AsyncEngine,
+) -> None:
+    """`_defaulted_app`'s card, changed to Uganda and then rebuilt as a table
+    through Edit Card, names in its `fetched_with` the part its series stood
+    for, over the card's places, and the unit served, never the series."""
+    app, search, series, _ = _defaulted_app(pg_engine, edit_model=_Recreate())
+    changer = _Changer(search=search)
+
+    async def edit_tools(*, tool: str, args: dict[str, Any], **_: Any) -> dict[str, Any]:
+        drawn = {"spec_id": changer.redrawn[-1], "content_version": "cv_" + "5" * 32}
+        if tool == "describe_component":
+            return _described(args["component_id"], drawn, _TITLE)
+        if tool == "write_component":
+            return _written("cmp_01unit0009", drawn, "Aid to Uganda")
+        return {"outcome": "ok", "frame_refs": []}
+
+    async with _client(app) as client:
+        await _stream(client, "/api/studio/turn", _turn_body("France's aid to Kenya"))
+        app.state.studio.recorder._executor = changer
+        changed = await _stream(
+            client, "/api/studio/turn", _change_body("cmp_01unit0001", series, _UGANDA)
+        )
+        app.state.studio.recorder._executor = edit_tools
+        body = _turn_body("make it a table")
+        changed_id = _frame(changed, "component.created")["component_id"]
+        body["component_ref"] = {"component_id": changed_id, "revision": 1, "intent": "edit"}
+        await _stream(client, "/api/studio/turn", body)
+
+    conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
+    entry = conversation.components["cmp_01unit0009"]
+    assert entry[FETCHED_KEY]["spec_id"] == _SPEC
+    assert entry[FETCHED_KEY]["scope"]["entities"]["destination"] == ["dcid:country/UGA"]
+    assert entry[studio_edit.UNIT_SERVED_KEY]["unit"] == _CONSTANT_2023
+    conversation.begin_turn()
+    assert series not in json.dumps(conversation.conversation_digest_state())
+
+
+@pytest.mark.parametrize("refuses", [False, True], ids=["served", "refused"])
+async def test_a_place_change_of_a_defaulted_card_names_no_series(
+    pg_engine: AsyncEngine, refuses: bool
+) -> None:
+    """A card drawn on the series a fetch served France's aid to Kenya through
+    in constant prices changes its recipient to Uganda. The record line, the
+    card's `fetched_with`, the turn's identities and readings, the digest and
+    the next turn's ledger name the part, never the series, and its
+    `fetched_with` the unit served."""
+    app, created, changer, _, series = await _defaulted_card_changed(pg_engine, refuses=refuses)
+
+    conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
+    record = conversation.turns[-1]
+    entry = conversation.components[created["component_id"]]
+    assert entry[FETCHED_KEY] == {
+        "spec_id": _SPEC,
+        "stat_vars": "sum",
+        "scope": {
+            "entities": {"destination": ["dcid:country/UGA"], "origin": ["dcid:country/FRA"]}
+        },
+    }
+    assert f"get_data {json.dumps(entry[FETCHED_KEY], sort_keys=True)}" in record["user"]
+    assert entry[studio_edit.UNIT_SERVED_KEY]["source"] == (
+        "default_refused" if refuses else "default"
+    )
+    conversation.begin_turn()
+    surfaces = {
+        "record": record["user"],
+        "readings": record.get("readings") or [],
+        "digest": conversation.conversation_digest_state(),
+        # The ledger's `unit_defaults` links each series to its part for
+        # closing prices; the model reads its readings.
+        "ledger": (conversation.prior_ledger_state() or {}).get("readings"),
+    }
+
+    assert {name: series in json.dumps(shown) for name, shown in surfaces.items()} == dict.fromkeys(
+        surfaces, False
+    )
+    # The turn holds no identity or reading of the retrieval the card drew.
+    drawn = changer.redrawn[-1]
+    assert drawn not in json.dumps([surfaces["readings"], record.get("identities") or {}])
+
+
+@pytest.mark.parametrize("refuses", [False, True], ids=["served", "refused"])
+async def test_a_place_change_keeps_a_defaulted_cards_constant_unit(
+    pg_engine: AsyncEngine, refuses: bool
+) -> None:
+    """A place change of a card drawn on a default's series resolves the part
+    again in the card's constant 2023 US dollars and fetches that series over
+    the new places; Search refusing, it fetches the part as searched, in
+    current US dollars."""
+    _, created, changer, search, series = await _defaulted_card_changed(pg_engine, refuses=refuses)
+
+    (fetched,) = changer.fetched()
+    assert fetched["spec_id"] == (_SPEC if refuses else series)
+    assert fetched["scope"]["entities"]["destination"] == ["dcid:country/UGA"]
+    # The first turn's default and the change each resolve the series.
+    assert [posted["spec_id"] for posted in search.posted[:2]] == [series, series]
+    assert created["unit_change"]["offer"]["start"] == (
+        {"currency": "USD", "prices": "current"} if refuses else _CONSTANT_2023
+    )
+    assert created["unit_change"]["spec_id"] == fetched["spec_id"]
+
+
+async def test_a_place_change_of_a_card_on_a_constant_sibling_resolves_that_sibling() -> None:
+    """A fetch served France's aid to Kenya through the constant reading
+    Search offered beside it. A place change of a card drawn on that reading
+    resolves the reading's own identity again, as the fetch's sibling route
+    did, and fetches it under its own spec_id."""
+    part = copy.deepcopy(_ENVELOPE["parts"][0]["spec"])
+    identity = {
+        **part["definition"]["identity"],
+        "facets": {"unit": {"state": "value", "ref": "ConstantUSD_2023"}},
+    }
+    sibling = spec_id_for(canonicalize(identity))
+    part["resolved"]["alternative_measures"] = [
+        {
+            "axis": "unit",
+            "label": "constant prices",
+            "definition": {"spec_id": sibling, "identity": identity},
+        }
+    ]
+    sibling_block = _part_for(identity, sibling)["spec"]
+    sibling_block["resolved"]["facets"]["unit"] = {"ref": "ConstantUSD_2023"}
+    conversation = ConversationState(conversation_id="c1")
+    conversation.turns = [
+        {"specs": {_SPEC: part, sibling: sibling_block}, "unit_defaults": {sibling: [_SPEC]}}
+    ]
+    move = _move(
+        "France's aid to Kenya",
+        PlacesChange(kind="places", role="destination", entities=["country/UGA"]),
+    )
+    move = replace(move, card=replace(move.card, spec_id=sibling))
+    search = _Search()
+
+    read = await studio_edit._read_change(search, move, conversation)  # ty: ignore[invalid-argument-type] -- Search's resolve alone
+
+    assert isinstance(read, studio_edit._Read)
+    assert [posted["spec_id"] for posted in search.posted] == [sibling]
+    assert read.spec_id == sibling
+    assert read.part is not None
+    assert (read.part.spec_id, read.part.unit_served["source"]) == (_SPEC, "default")
+
+
+@pytest.mark.parametrize("as_searched", [False, True], ids=["default", "as-searched"])
+def test_a_defaulted_cards_change_binds_the_unit_it_is_served_in(as_searched: bool) -> None:
+    """A card drawn on a default's series binds the facets it was drawn with
+    on its change; once its part is served as searched, in another unit, it
+    binds them all but the series' unit."""
+    move = _move(
+        "France's aid to Kenya",
+        PlacesChange(kind="places", role="destination", entities=["country/UGA"]),
+    )
+    drawn = {"unit": "ConstantUSD_2023", "measurementMethod": "dcAggregate/Sum"}
+    move = replace(move, card=replace(move.card, facets=drawn))
+    source = "default_refused" if as_searched else "default"
+    read = studio_edit._Read(
+        spec_id=_SPEC,
+        scope=move.scope,
+        specs={},
+        readings=[],
+        phrase="for Uganda",
+        part=studio_edit._DefaultedPart(_SPEC, {"source": source}),
+    )
+
+    card = studio_edit._changed_card(move, read)
+
+    assert card.facets == ({"measurementMethod": "dcAggregate/Sum"} if as_searched else drawn)

@@ -47,7 +47,7 @@ import json
 import logging
 import re
 import weakref
-from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Coroutine, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -168,8 +168,10 @@ from harness.graph.state import (
     frame_store_ref,
     open_parts,
     pending_action,
+    prices_closed,
     prices_forms,
     prices_question,
+    record_unit_default,
     register_frames,
     store_search,
     stored_mapping,
@@ -198,9 +200,25 @@ from harness.tool_contracts import (
     harness_refusal,
     harness_retry_mode,
     measure_choice,
+    settled_window,
 )
-from harness.turn_records import SETTLED_STATUSES, SearchReading, SiblingReading
-from harness.wire import RetryMode
+from harness.turn_budget import current_turn_budget
+from harness.turn_records import (
+    SETTLED_STATUSES,
+    NoPriceDefault,
+    SearchReading,
+    SiblingReading,
+    price_default,
+)
+from harness.unit_series import (
+    Refused,
+    Served,
+    default_entry,
+    refused_entry,
+    series_scope,
+    serve_in_unit,
+)
+from harness.wire import RetryMode, UnitChoice
 
 logger = logging.getLogger(__name__)
 
@@ -217,6 +235,17 @@ current_chart_entry: ContextVar[tuple[str, int] | None] = ContextVar(
 # summary and the ids of its frames, every one described, or the refusal of a
 # fetch that served no observations.
 _FETCHES_KEY = "orchestrator:fetches"
+# The series a price default resolved this turn (`_price_default`), keyed by
+# the JSON of the part's spec_id, the unit, the sibling and the scope's
+# facets -> `{"spec_id", "block"}` of the series.
+_PRICE_DEFAULTS_KEY = "orchestrator:price_defaults"
+# The parts whose default failed this turn, resolve or fetch, each served as
+# searched for the rest of the turn: part spec_id -> why
+# (`_default_failed`). A later turn tries again.
+_DEFAULTS_REFUSED_KEY = "orchestrator:defaults_refused"
+# The parts whose series a fetch refused as stale or not held this turn, each
+# resolved again once (`_default_failed`).
+_RESOLVED_AGAIN_KEY = "orchestrator:defaults_resolved_again"
 # The ids of the series the canvas drew as a turn began, with the turn's
 # id (`OrchestratorCall.turn_id`): {"turn", "ids"}.
 _CANVAS_SERIES_KEY = "orchestrator:canvas_series"
@@ -2008,6 +2037,140 @@ async def _recorded_block(surface: ToolSurface | None, spec_id: str) -> Mapping[
     )
 
 
+@dataclass(frozen=True)
+class _Priced:
+    """How a `fetch` of a part is served (`_price_default`): `series`, the
+    series that serves it in `unit`, `None` for the part as searched; and
+    `entry`, the `unit_served` entry the result carries, `None` when the
+    harness chose no unit."""
+
+    series: Served | None = None
+    unit: UnitChoice | None = None
+    entry: dict[str, Any] | None = None
+
+
+def _ref_facets(facets: Mapping[str, Any]) -> bool:
+    """Whether every one of a scope's `facets` is `{"ref": "<string>"}`."""
+    return all(
+        isinstance(facet, Mapping) and isinstance(facet.get("ref"), str)
+        for facet in facets.values()
+    )
+
+
+async def _price_default(
+    call: OrchestratorCall,
+    *,
+    spec_id: str,
+    block: Mapping[str, Any] | None,
+    scope: Mapping[str, Any] | None,
+    surface: ToolSurface | None,
+) -> _Priced:
+    """How a `fetch` of the part `spec_id`, whose block is `block`, over
+    `scope`, the `get_data` scope the part's fetch sends, is served.
+
+    The part is fetched as searched when there is no `surface` to read
+    Search on, no block, or its prices are closed in this conversation
+    (`harness.graph.state.prices_closed`); and as asked when the scope's
+    facets name the unit or bind a facet other than by ref. Otherwise
+    figures read over several years, the window settled with the scope's
+    in place (`settled_window`), default to constant prices
+    (`harness.turn_records.price_default`), served by the series
+    `harness.unit_series.serve_in_unit` resolves, on the `sibling` route the
+    constant reading Search offered.
+
+    A resolve is kept for the turn by the part, the unit, the sibling and
+    the scope's facets (`_PRICE_DEFAULTS_KEY`), the series' block stored
+    (`ORCHESTRATOR_SPECS_KEY`) and the series linked to the part
+    (`harness.graph.state.record_unit_default`). The default is best effort,
+    one unit per part per turn: a refusal, one Search could answer again
+    included, serves the part as searched, its entry saying why
+    (`harness.unit_series.refused_entry`), and every later fetch of the part this turn the same
+    (`_default_failed`).
+    """
+    facets = scope.get("facets") if scope is not None else None
+    as_asked = facets is not None and ("unit" in facets or not _ref_facets(facets))
+    if surface is None or not block or as_asked or prices_closed(call.state, spec_id, block):
+        return _Priced()
+    definition = dict(block.get("definition") or {})
+    if scope is not None and scope.get("window") is not None:
+        identity = {**(definition.get("identity") or {}), "requested_window": scope["window"]}
+        definition["identity"] = identity
+    default = price_default(
+        [block],
+        window=settled_window({**block, "definition": definition}),
+        other_prices=measure_choice(dict(block)).get("other_prices") or (),
+    )
+    if isinstance(default, NoPriceDefault):
+        return _Priced()
+    sibling = default.spec_id if default.route == "sibling" else None
+    unit_json = default.unit.model_dump(mode="json", exclude_none=True)
+    key = json.dumps([spec_id, unit_json, sibling, facets], sort_keys=True)
+    refused = stored_mapping(call.state, _DEFAULTS_REFUSED_KEY).get(spec_id)
+    if refused is not None:
+        return _Priced(unit=default.unit, entry=refused_entry(block, default.unit, refused))
+    held = stored_mapping(call.state, _PRICE_DEFAULTS_KEY).get(key)
+    if held is None:
+        result = await serve_in_unit(
+            surface, part_block=block, unit=default.unit, scope=scope, sibling=sibling
+        )
+        if isinstance(result, Refused):
+            _default_failed(call.state, spec_id, result.reason)
+            return _Priced(
+                unit=default.unit, entry=refused_entry(block, default.unit, result.reason)
+            )
+        call.state[ORCHESTRATOR_SPECS_KEY] = with_blocks(
+            stored_mapping(call.state, ORCHESTRATOR_SPECS_KEY), {result.spec_id: result.block}
+        )
+        record_unit_default(call.state, series=result.spec_id, part=spec_id)
+        held = _kept(result)
+        call.state[_PRICE_DEFAULTS_KEY] = {
+            **stored_mapping(call.state, _PRICE_DEFAULTS_KEY),
+            key: held,
+        }
+    series = Served(held["spec_id"], held["block"], series_scope(scope))
+    return _Priced(series, default.unit, default_entry(block, default.unit))
+
+
+def _kept(result: Served) -> dict[str, Any]:
+    """`result` as `_PRICE_DEFAULTS_KEY` keeps it for the turn."""
+    return {"spec_id": result.spec_id, "block": dict(result.block)}
+
+
+def _default_failed(
+    state: SessionState, part: str, reason: str, *, code: str | None = None
+) -> None:
+    """Serve the part `part` as searched for the rest of the turn, its default
+    failed for `reason` (`_DEFAULTS_REFUSED_KEY`). A fetch refusal under a
+    code naming a stale or unheld series (`_RESOLVE_AGAIN`) instead drops the
+    part's resolves, so its next fetch resolves the series again, once a
+    turn (`_RESOLVED_AGAIN_KEY`)."""
+    again = stored_sequence(state, _RESOLVED_AGAIN_KEY)
+    if code in _RESOLVE_AGAIN and part not in again:
+        state[_RESOLVED_AGAIN_KEY] = [*again, part]
+        state[_PRICE_DEFAULTS_KEY] = {
+            key: held
+            for key, held in stored_mapping(state, _PRICE_DEFAULTS_KEY).items()
+            if json.loads(key)[0] != part
+        }
+        return
+    state[_DEFAULTS_REFUSED_KEY] = {**stored_mapping(state, _DEFAULTS_REFUSED_KEY), part: reason}
+
+
+def _named_as(value: Any, series: str, part: str) -> Any:
+    """`value`, part of a `fetch` result, with every mention of `series`, the
+    spec_id `get_data` was called with, naming `part`, the spec_id the model
+    fetched: no surface the model reads names a default's series."""
+    if series == part:
+        return value
+    if isinstance(value, str):
+        return value.replace(series, part)
+    if isinstance(value, Mapping):
+        return {key: _named_as(item, series, part) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_named_as(item, series, part) for item in value]
+    return value
+
+
 def _unresolved_refusal(
     spec_id: str, exc: DefinitionNotResolvedError | PartNotResolvedError
 ) -> dict[str, Any]:
@@ -2027,6 +2190,70 @@ def _unresolved_refusal(
         "be fetched. Fetch a spec_id this turn's search returned, or search again.",
         "code": ToolErrorCode.DEFINITION_NOT_HELD.value,
     }
+
+
+# The `get_data` refusal codes naming a series whose definition is not held
+# or has gone stale, which a fresh resolve can mend: the part is resolved
+# again once a turn (`_default_failed`).
+_RESOLVE_AGAIN = frozenset(
+    {
+        ToolErrorCode.DEFINITION_NOT_HELD.value,
+        ToolErrorCode.UPSTREAM_VERSION_CHANGED.value,
+        ToolErrorCode.FRAME_UNAVAILABLE.value,
+    }
+)
+
+
+@dataclass(frozen=True)
+class _SeriesFailed:
+    """A fetch of the series a price default chose that served no data:
+    why, and `get_data`'s refusal code, `None` for a call that raised or
+    served no observations."""
+
+    reason: str
+    code: str | None = None
+
+
+async def _series_outcome(
+    executor: Executor, args: dict[str, Any]
+) -> dict[str, Any] | _SeriesFailed:
+    """`get_data`'s answer to `args`, a fetch of a default's series, or
+    `_SeriesFailed` for any failure: a refusal of any code, no
+    observations, a call that raised or ran past its deadline."""
+    try:
+        data = await executor(tool="get_data", args=args)
+    except (MCPError, httpx2.TransportError, ToolSurfaceUnavailableError, TimeoutError) as exc:
+        return _SeriesFailed(f"get_data did not answer ({type(exc).__name__}).")
+    if data.get("outcome") == "ok":
+        if data.get("rows") == 0:
+            return _SeriesFailed(_empty_outcome(dict(data))["refusal"]["message"])
+        return data
+    refusal = data.get("refusal") or {}
+    code = refusal.get("code")
+    return _SeriesFailed(
+        refusal.get("message") or "get_data gave no reason",
+        str(code) if code is not None else None,
+    )
+
+
+def _turn_time_left() -> float | None:
+    """The seconds left before the request's wall-clock bound
+    (`harness.turn_budget.TurnBudget.wall_left`), `None` with no budget."""
+    budget = current_turn_budget.get()
+    return budget.wall_left() if budget is not None else None
+
+
+async def _within[T](call: Awaitable[T], seconds: float | None) -> T:
+    """`call` awaited within `seconds`, unbounded for `None`. Raises
+    `TimeoutError` past them, and at once with none left, `call` not run."""
+    if seconds is None:
+        return await call
+    if seconds <= 0:
+        if isinstance(call, Coroutine):
+            call.close()
+        raise TimeoutError
+    async with asyncio.timeout(seconds):
+        return await call
 
 
 def _empty_outcome(data: dict[str, Any]) -> dict[str, Any]:
@@ -2600,7 +2827,8 @@ def build_orchestrator_tools(
         served is not the elected year, or a fuller earlier year is named, the
         `held` lines of partly reported or projected years the data holds, and a
         `window_note` when the window's `include` asked for years the user's
-        words do not, which were left out; or
+        words do not, which were left out, and `unit_served`, naming the unit
+        served when the harness chose the prices; or
         a refusal with its `code` and reason, and the platform's
         `retry_mode` and `fix` (its details and the values to change to) when
         it gave them. The code `capability_unavailable` means this deployment
@@ -2629,6 +2857,8 @@ def build_orchestrator_tools(
             shaped["stat_vars"] = stat_vars
         if breakdown is not None:
             shaped["breakdown"] = breakdown.model_dump()
+        # The `get_data` arguments of the part, built once from the model's;
+        # the licensed window below is their one edit.
         args: dict[str, Any] = {"spec_id": spec_id}
         if scope is not None:
             args["scope"] = scope.model_dump(exclude_none=True)
@@ -2678,14 +2908,29 @@ def build_orchestrator_tools(
         if breakdown is not None:
             args["breakdown"] = breakdown.model_dump()
         key = _fetch_key(args, block)
-        earlier = (call.state.get(_FETCHES_KEY) or {}).get(key)
-        if earlier is not None:
+        # The part keeps its name in the result and on its reading; `get_data`
+        # is called with the series that serves it in the unit the harness
+        # chose, when it chose one (`_price_default`).
+        priced = await _price_default(
+            call, spec_id=spec_id, block=block, scope=args.get("scope"), surface=definition_surface
+        )
+        served_entry: dict[str, Any] = {"unit_served": priced.entry} if priced.entry else {}
+
+        def answered_earlier() -> dict[str, Any] | None:
+            """The result of the fetch this turn that retrieved what `key`
+            does, as this fetch's, `None` for none."""
+            earlier = (call.state.get(_FETCHES_KEY) or {}).get(key)
+            if earlier is None:
+                return None
             # A plan may have returned these frames since. Handed out by
             # this fetch, they come from no plan step.
             forget_plan_steps(call.state, earlier.get("frames") or ())
             frames = stored_mapping(call.state, ORCHESTRATOR_FRAMES_KEY)
+            # A refusal replayed names this fetch's unit, not the one kept
+            # with it.
+            kept = {k: v for k, v in earlier.items() if k != "unit_served"}
             found = (
-                {**earlier, "spec_id": spec_id, "same_data_as": earlier["spec_id"]}
+                {**kept, "spec_id": spec_id, "same_data_as": earlier["spec_id"], **served_entry}
                 if earlier.get("refusal")
                 else {
                     "spec_id": spec_id,
@@ -2695,42 +2940,81 @@ def build_orchestrator_tools(
                     "frames": [{"frame": f, "view": frames[f]["view"]} for f in earlier["frames"]],
                     "same_data_as": earlier["spec_id"],
                     **window_note,
+                    **served_entry,
                 }
             )
             _attach_fetch(call, found, served=earlier.get("served"), args=shaped)
             return found
-        try:
-            data = await executor(tool="get_data", args=args)
-        except (MCPError, httpx2.TransportError, ToolSurfaceUnavailableError) as exc:
-            logger.warning(
-                "fetch: get_data(%s) did not complete: %s",
-                spec_id,
-                exc,
-                exc_info=True,
-            )
-            if isinstance(exc, MCPError) and exc.error.code == REQUEST_TIMEOUT:
-                refused = {
-                    "spec_id": spec_id,
-                    "refusal": "get_data ran past its deadline. Do not repeat the same fetch "
-                    "unchanged: narrow it, or answer without this data.",
-                    "code": HarnessCode.DEADLINE_EXCEEDED.value,
-                }
-            elif isinstance(exc, ToolSurfaceUnavailableError) and not exc.retryable:
-                refused = {
-                    "spec_id": spec_id,
-                    "refusal": "get_data is not available on this server. Answer without this "
-                    "data.",
-                    "code": HarnessCode.TOOL_NOT_CONFIGURED.value,
-                }
+
+        data: dict[str, Any] | None = None
+        deadline_left: float | None = None
+        if priced.series is not None:
+            series_args = {**args, "spec_id": priced.series.spec_id}
+            series_args.pop("scope", None)
+            if priced.series.scope is not None:
+                series_args["scope"] = priced.series.scope
+            part_key, key = key, _fetch_key(series_args, priced.series.block)
+            found = answered_earlier()
+            if found is not None:
+                return found
+            outcome = await _series_outcome(executor, series_args)
+            if isinstance(outcome, _SeriesFailed):
+                # The model sees the part's outcome alone: fetched as searched
+                # once, within what is left of the turn.
+                assert priced.unit is not None
+                logger.info("fetch: series %s failed: %s", priced.series.spec_id, outcome.reason)
+                reason = outcome.reason.replace(priced.series.spec_id, spec_id)
+                _default_failed(call.state, spec_id, reason, code=outcome.code)
+                served_entry = {"unit_served": refused_entry(block or {}, priced.unit, reason)}
+                key = part_key
+                deadline_left = _turn_time_left()
             else:
-                refused = {
-                    "spec_id": spec_id,
-                    "refusal": "get_data could not reach data-mcp just now. Fetch it again, or "
-                    "answer without this data.",
-                    "code": HarnessCode.TRANSIENT_UNAVAILABLE.value,
-                }
-            _attach_fetch(call, refused)
-            return refused
+                data, args = outcome, series_args
+        if data is None:
+            found = answered_earlier()
+            if found is not None:
+                return found
+            try:
+                data = await _within(executor(tool="get_data", args=args), deadline_left)
+            except (
+                MCPError,
+                httpx2.TransportError,
+                ToolSurfaceUnavailableError,
+                TimeoutError,
+            ) as exc:
+                logger.warning(
+                    "fetch: get_data(%s) did not complete: %s",
+                    spec_id,
+                    exc,
+                    exc_info=True,
+                )
+                refused: dict[str, Any]
+                if isinstance(exc, TimeoutError) or (
+                    isinstance(exc, MCPError) and exc.error.code == REQUEST_TIMEOUT
+                ):
+                    refused = {
+                        "spec_id": spec_id,
+                        "refusal": "get_data ran past its deadline. Do not repeat the same "
+                        "fetch unchanged: narrow it, or answer without this data.",
+                        "code": HarnessCode.DEADLINE_EXCEEDED.value,
+                    }
+                elif isinstance(exc, ToolSurfaceUnavailableError) and not exc.retryable:
+                    refused = {
+                        "spec_id": spec_id,
+                        "refusal": "get_data is not available on this server. Answer without "
+                        "this data.",
+                        "code": HarnessCode.TOOL_NOT_CONFIGURED.value,
+                    }
+                else:
+                    refused = {
+                        "spec_id": spec_id,
+                        "refusal": "get_data could not reach data-mcp just now. Fetch it "
+                        "again, or answer without this data.",
+                        "code": HarnessCode.TRANSIENT_UNAVAILABLE.value,
+                    }
+                refused.update(served_entry)
+                _attach_fetch(call, refused)
+                return refused
         if data.get("outcome") == "ok" and data.get("rows") == 0:
             # A mint that served no observations is refused as `empty_result`.
             data = _empty_outcome(data)
@@ -2743,6 +3027,8 @@ def build_orchestrator_tools(
                 "code": refusal.get("code"),
             }
             refused.update({k: refusal[k] for k in ("retry_mode", "fix") if refusal.get(k)})
+            # The part's own refusal: a series that refused was not returned.
+            refused.update(served_entry)
             if refused["code"] == ToolErrorCode.CAPABILITY_UNAVAILABLE.value:
                 call.state[ORCHESTRATOR_UNAVAILABLE_KEY] = {
                     **(call.state.get(ORCHESTRATOR_UNAVAILABLE_KEY) or {}),
@@ -2761,17 +3047,24 @@ def build_orchestrator_tools(
         for ref, store_ref in _stated_frames(data):
             view = await executor(tool="describe_frame", args={"frame_ref": ref})
             if view.get("outcome") == "ok":
-                described.append((ref, view.get("view") or {}, store_ref))
+                # A series' view names the part the model fetched.
+                shown = _named_as(view.get("view") or {}, str(args["spec_id"]), spec_id)
+                described.append((ref, shown, store_ref))
             else:
                 unavailable.append((view.get("refusal") or {}).get("message") or "not described")
-        found = {
-            "spec_id": spec_id,
-            "summary": data.get("summary"),
-            **_period_note_entry(data),
-            **_held_entry(surface, data),
-            "frames": register_frames(call.state, described, fetch_args=args),
-            **window_note,
-        }
+        found: dict[str, Any] = _named_as(
+            {
+                "spec_id": spec_id,
+                "summary": data.get("summary"),
+                **_period_note_entry(data),
+                **_held_entry(surface, data),
+                "frames": register_frames(call.state, described, fetch_args=args),
+                **window_note,
+                **served_entry,
+            },
+            str(args["spec_id"]),
+            spec_id,
+        )
         if unavailable:
             found["frames_unavailable"] = unavailable
         else:

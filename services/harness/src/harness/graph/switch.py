@@ -153,6 +153,7 @@ from harness.graph.state import (
     ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_UNIT_REREAD_KEY,
     ORCHESTRATOR_UNIT_SETTLED_KEY,
+    close_prices,
     conversation_readings,
     counted_from,
     own_block,
@@ -773,7 +774,9 @@ async def _switched_unit(
     (`planner.plan.repinned`) and states the unit. The plan is revised with
     no model call, the unit picked held for the row (`PlannerModel.revise`'s
     `units`), and admission writes the row again in that unit
-    (`submission.prices_choice.prices_decisions`).
+    (`submission.prices_choice.prices_decisions`). The prices of each pin,
+    each such part and each series read for them are closed to a later
+    fetch's default (`harness.graph.state.close_prices`).
 
     Raises:
         SwitchFailedError: Non-retryable when the plan holds no such row or
@@ -878,6 +881,10 @@ async def _switched_unit(
             for part, fetched in outside.items()
             if fetched in read_as
         },
+    )
+    close_prices(
+        state,
+        [*pins, *outside, *outside.values(), *(read.spec_id for read in read_as.values())],
     )
     logger.info(
         "plan unit switched: slot=%s unit=%s moves=%s version=%d",

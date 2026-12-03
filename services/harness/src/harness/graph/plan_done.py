@@ -57,6 +57,7 @@ from harness.graph.state import (
     ORCHESTRATOR_SPECS_KEY,
     ORCHESTRATOR_UNAVAILABLE_KEY,
     PlanStepRef,
+    close_prices,
     conversation_readings,
     frame_id_for,
     plan_step_ref,
@@ -64,6 +65,7 @@ from harness.graph.state import (
     register_frames,
     stored_mapping,
     stored_sequence,
+    user_priced,
 )
 from harness.sentences import DECLINE_REASONS, failure_cause, failure_sentence
 from harness.surface import studio_surface
@@ -869,7 +871,10 @@ def record_plan(
     landed on. The record names every source
     by spec_id, so the agent can fetch a part a failure did not touch
     without searching again. `run_id` is the run the plan executed as, which
-    a later turn reads the record's status from.
+    a later turn reads the record's status from. The parts and series the
+    plan holds to the prices the user chose, a prices row's pick or a
+    planner prices answer, are closed to a fetch's default
+    (`harness.graph.state.user_priced`).
     """
     readings = dict(stored_mapping(state, ORCHESTRATOR_READINGS_KEY))
     unavailable = dict(state.get(ORCHESTRATOR_UNAVAILABLE_KEY) or {})
@@ -906,6 +911,8 @@ def record_plan(
         *stored_sequence(state, ORCHESTRATOR_PLAN_RECORDS_KEY),
         plan_record.model_dump(mode="json"),
     ]
+    # No later fetch defaults what the plan holds to the user's prices.
+    close_prices(state, user_priced(plan))
     return plan_record
 
 

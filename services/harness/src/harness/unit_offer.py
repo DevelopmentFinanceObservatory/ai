@@ -149,6 +149,30 @@ def unit_offer(
     )
 
 
+def constant_unit(blocks: Sequence[Mapping[str, Any]], *, currency: str) -> UnitChoice | None:
+    """Constant prices in `currency` that every one of `blocks` serves, `None` when
+    one serves no constant prices in it or their base-year ranges share no year.
+
+    The base year is the first block's `default_base_year` clamped into the
+    range every block serves, the year a unit question's chips start on
+    (`unit_offer`), else the latest year of that range.
+    """
+    shared: UnitCurrency | None = None
+    for block in blocks:
+        theirs = _currencies(block).get(currency)
+        if theirs is None:
+            return None
+        shared = theirs if shared is None else _shared(shared, theirs)
+        if shared is None:
+            return None
+    if shared is None or UnitPrices.CONSTANT not in shared.prices:
+        return None
+    default = _conversion(blocks[0]).get("default_base_year")
+    return _start(
+        shared, prefer="constant", base_year=default if isinstance(default, int) else None
+    )
+
+
 def served_unit(block: Mapping[str, Any]) -> UnitChoice | None:
     """The unit `block`'s series is served in, `None` when its currency cannot be read.
 

@@ -54,6 +54,7 @@ from harness.graph.state import (
     UnitAsk,
     ask_candidates,
     ask_questions,
+    close_prices,
     count_block,
     pending_action,
     priced_options,
@@ -65,6 +66,7 @@ from harness.graph.state import (
     stored_mapping,
     stored_sequence,
     unit_asks,
+    units_served,
 )
 from harness.scope_choices import mark_planner_axes
 from harness.tool_contracts import resolver_digest
@@ -366,6 +368,10 @@ def ask_node(*, definition_surface: ToolSurface) -> Node[GraphEvent]:
         questions = PendingAsk.model_validate(node_input).questions
         answers = resume_answers(answer)
         units = unit_asks(questions, state)
+        # Whatever the answer, no fetch defaults the prices of a part a prices
+        # question asked, in either form, of a part a unit question covered,
+        # or of the reading the user picked for it.
+        close_prices(state, _prices_asked(questions, answers, units))
         if answers is None and len(questions) == 1 and units[0] is not None:
             answers = {"q1": {"kind": "skipped"}}
         if answers is None:
@@ -445,7 +451,9 @@ async def _unit_reply(
 ) -> str:
     """The reply to a unit question: the unit the user chose, or the starting
     unit when they left it to the agent, then a sentence for each part it
-    covers (`_part_in_unit`)."""
+    covers (`_part_in_unit`). The prices of each part, the count picked
+    beside it and the series fetched for it are closed to a `fetch`'s
+    default (`close_prices`), whatever the answer."""
     unit = answered_unit(ask.offer, answer)
     words = unit_phrase(unit, ask.offer)
     lead = (
@@ -471,6 +479,11 @@ async def _unit_reply(
             await _part_in_unit(
                 state, surface, part, unit, offer=ask.offer, group=ask.parts[0], count=count
             )
+        )
+        served = units_served(state).get(part)
+        close_prices(
+            state,
+            [part, *([count] if count else []), *([served.spec_id] if served else [])],
         )
     return " ".join(sentences)
 
@@ -723,6 +736,28 @@ def _offers(specs: Mapping[str, Any]) -> dict[str, _Offer]:
                     ),
                 )
     return offers
+
+
+def _prices_asked(
+    questions: list[AskQuestion],
+    answers: Mapping[str, Mapping[str, Any]] | None,
+    units: Sequence[UnitAsk | None],
+) -> list[str]:
+    """The spec_ids a pause's prices questions settle: the part each question
+    asks the prices of (`AskQuestion.unit_of`), whichever form
+    `harness.graph.state.prices_forms` reads it in, every part a unit
+    question covers (`units`), and the reading the user picked answering a
+    prices question."""
+    asked = [question.unit_of for question in questions if question.unit_of is not None]
+    covered = [part for ask in units if ask is not None for part in ask.parts]
+    picks = [
+        option.spec_id
+        for index, question in enumerate(questions)
+        if question.unit_of is not None
+        and (option := _picked(question, dict((answers or {}).get(f"q{index + 1}") or {})))
+        and option.spec_id is not None
+    ]
+    return [*asked, *covered, *picks]
 
 
 def _picked_spec_ids(questions: list[AskQuestion], answers: dict[str, dict[str, Any]]) -> list[str]:

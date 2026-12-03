@@ -52,6 +52,7 @@ from pydantic import BaseModel, ValidationError
 from harness.approval import ApprovalRecord
 from harness.card_unit import CARD_UNIT_KEY
 from harness.conversation import current_conversation_key
+from harness.prices_closed import closing, merged_defaults, user_priced_parts
 from harness.reply_figures import drawn_series
 from harness.settings import DIGEST_HISTORY, HistorySettings, StudioHistory
 from harness.turn_records import (
@@ -776,6 +777,14 @@ class ConversationState:
     turn_projection_asked: bool = False
     turn_readings: list[dict[str, Any]] = field(default_factory=list)
     turn_specs: dict[str, Any] = field(default_factory=dict)
+    # The spec_ids whose prices this turn closed to a fetch's default, and
+    # the part each series a `fetch` served by default stood for
+    # (`harness.graph.state.ORCHESTRATOR_PRICES_CLOSED_KEY`,
+    # `ORCHESTRATOR_UNIT_DEFAULTS_KEY`). `close_turn` keeps them with the
+    # turn's record as `prices_closed` and `unit_defaults`, which a later turn
+    # reads in its prior ledger (`prior_ledger_state`).
+    turn_prices_closed: list[str] = field(default_factory=list)
+    turn_unit_defaults: dict[str, list[str]] = field(default_factory=dict)
     # The `RecordedIdentity` JSON of each retrieval a card change drew, by the
     # spec_id it is served under, as the written card's lineage states it
     # (`harness.studio_edit.change_events`). Written with the card, so a turn
@@ -1326,6 +1335,11 @@ class ConversationState:
             }
             if error:
                 record["error"] = error
+        # Kept on every record, the minimal one included, empty or not, so a
+        # record without it reads as one written before (`earlier_prices`).
+        record["prices_closed"] = list(self.turn_prices_closed)
+        if self.turn_unit_defaults:
+            record["unit_defaults"] = dict(self.turn_unit_defaults)
         if new_question:
             record["ended_by"] = NEW_QUESTION
             record["new_question"] = new_question
@@ -1409,7 +1423,8 @@ class ConversationState:
         # (`harness.card_unit`), which a later turn's unit change reads. A block
         # can run to about 120 KB and the record is kept for the whole
         # conversation, so no other is kept but the block of each retrieval a
-        # card change drew (`turn_identities`).
+        # card change drew (`turn_identities`), and of the part each card's
+        # default series stood for.
         identities = _turn_identities(self.turn_specs, plans, held=self._held_identities())
         copied = _copied_sources(
             [source for plan in plans for source in plan.sources],
@@ -1426,6 +1441,12 @@ class ConversationState:
             | self._unit_card_specs()
             | set(self.turn_identities)
         )
+        # A card drawn on the series a fetch served by default changes its
+        # years or places by resolving the part the series stood for again
+        # (`harness.studio_edit._defaulted_read`), so the part's block is kept
+        # beside the series'.
+        defaults = self.unit_defaults()
+        used |= {part for series in used for part in defaults.get(series, ())}
         specs = {spec_id: block for spec_id, block in self.turn_specs.items() if spec_id in used}
         if specs:
             record["specs"] = specs
@@ -1527,16 +1548,114 @@ class ConversationState:
         graph.ORCHESTRATOR_SPEC_WARNINGS_KEY` holds a turn's own; the newest
         reading that names a spec_id decides. `spec_ids` lists the spec_ids
         `earlier_block` resolves. No block is included. A pin or a fetch
-        reads one through `earlier_block`.
+        reads one through `earlier_block`. `prices_closed` holds the spec_ids
+        whose prices those turns closed to a fetch's default and
+        `unit_defaults` the part each series a fetch served by default stood
+        for (`earlier_prices`), each left out when empty.
         """
         readings, blocks, warnings = self._earlier_ledger()
-        if not readings:
+        closed, defaults = self.earlier_prices()
+        if not readings and not closed and not defaults:
             return None
         return {
             "readings": [r.model_dump(mode="json") for r in newest_per_spec_id(readings)],
             "warnings": warnings,
             "spec_ids": list(blocks),
+            **({"prices_closed": closed} if closed else {}),
+            **({"unit_defaults": defaults} if defaults else {}),
         }
+
+    def earlier_prices(self) -> tuple[list[str], dict[str, list[str]]]:
+        """What the earlier turns closed to a fetch's default, spec_ids and
+        measures (`harness.graph.state.prices_closed`), and the part each
+        series a `fetch` served by default in them stood for
+        (`unit_defaults`). A turn recorded before its record kept
+        `prices_closed` is read for what it holds of the prices the user
+        chose (`_closed_before_kept`)."""
+        closed: dict[str, None] = {}
+        defaults: dict[str, list[str]] = {}
+        texts: dict[str, set[str]] = {}
+        for turn in self.turns:
+            if "prices_closed" in turn:
+                closed.update(dict.fromkeys(turn["prices_closed"] or ()))
+            else:
+                closed.update(dict.fromkeys(self._closed_before_kept(turn, texts)))
+            defaults = merged_defaults(defaults, turn.get("unit_defaults") or {})
+            for reading in turn.get("readings") or ():
+                if reading.get("text") and reading.get("spec_id"):
+                    texts.setdefault(reading["text"], set()).add(reading["spec_id"])
+        return list(closed), defaults
+
+    def _closed_before_kept(
+        self, turn: Mapping[str, Any], texts: Mapping[str, set[str]]
+    ) -> list[str]:
+        """What `turn`, recorded before turn records kept `prices_closed`,
+        holds of the prices the user chose, as `closing` keeps it: the part
+        each prices or unit row of its plans names
+        (`harness.prices_closed.user_priced_parts`); on a card unit change
+        (`card_change.kind` `unit`), each retrieval it drew (`identities`);
+        each of its readings Search answered under another spec_id for words
+        an earlier reading was named by (`texts`, text -> spec_ids), as a unit
+        answer's re-read and a card unit change's read are named, with those
+        earlier spec_ids; and the prices questions the turn's user answered
+        (`_answered_prices`)."""
+        slots = [
+            decision.get("slot") or ""
+            for plan in turn.get("plans") or ()
+            for decision in plan.get("decisions") or ()
+        ]
+        spec_ids = user_priced_parts(slots)
+        if (turn.get("card_change") or {}).get("kind") == "unit":
+            spec_ids += list(turn.get("identities") or {})
+        seen = {text: set(ids) for text, ids in texts.items()}
+        for reading in turn.get("readings") or ():
+            text, spec_id = reading.get("text"), reading.get("spec_id")
+            if not text or not spec_id:
+                continue
+            earlier = seen.setdefault(text, set())
+            if earlier - {spec_id}:
+                spec_ids += [spec_id, *sorted(earlier - {spec_id})]
+            earlier.add(spec_id)
+        spec_ids += _answered_prices(turn, self._unit_said())
+        return closing(spec_ids, self._held_block)
+
+    def _unit_said(self) -> re.Pattern[str] | None:
+        """A unit answer in US dollars, which every unit question offers
+        where a part converts into it (`harness.unit_offer.unit_offer`'s
+        presets), or in a currency a block the conversation holds converts
+        into (`_unit_words`, `_block_currencies`)."""
+        blocks = [
+            *self.turn_specs.values(),
+            *(block for turn in self.turns for block in (turn.get("specs") or {}).values()),
+        ]
+        return _unit_words(
+            [_US_DOLLARS, *(name for block in blocks for name in _block_currencies(block))]
+        )
+
+    def _held_block(self, spec_id: str) -> dict[str, Any] | None:
+        """The block of `spec_id` the open turn or the newest earlier turn's
+        record holds, `None` when none does."""
+        block = self.turn_specs.get(spec_id)
+        if isinstance(block, dict):
+            return block
+        for turn in reversed(self.turns):
+            block = (turn.get("specs") or {}).get(spec_id)
+            if isinstance(block, dict):
+                return block
+        return None
+
+    def unit_defaults(self) -> dict[str, list[str]]:
+        """The parts each series a `fetch` served by default stood for, over
+        the conversation: the earlier turns' and the open turn's
+        (`harness.graph.state.unit_defaults`)."""
+        return merged_defaults(self.earlier_prices()[1], self.turn_unit_defaults)
+
+    def close_prices(self, spec_ids: Iterable[str]) -> None:
+        """Close the prices of `spec_ids` and their measures to a fetch's
+        default for this turn (`turn_prices_closed`), as
+        `harness.graph.state.close_prices` closes a turn's own."""
+        added = closing(spec_ids, self._held_block)
+        self.turn_prices_closed = list(dict.fromkeys([*self.turn_prices_closed, *added]))
 
     def earlier_block(self, spec_id: str) -> dict[str, Any] | None:
         """The spec block an earlier turn stored for `spec_id`, decided by the
@@ -1656,6 +1775,8 @@ class ConversationState:
         self.turn_projection_asked = False
         self.turn_readings = []
         self.turn_specs = {}
+        self.turn_prices_closed = []
+        self.turn_unit_defaults = {}
         self.turn_identities = {}
         self.turn_applied_choice = None
         self.turn_card_change = None
@@ -2071,6 +2192,70 @@ def _history_turn(
     elif turn.get("ended_by") == ASKED_FOR_QUESTION:
         record["ended"] = _ASKED_FOR
     return record
+
+
+# The name dfo-apis gives US dollars in a block's `unit_conversion`, which a
+# unit answer in them is written with (`harness.unit_offer.unit_words`).
+_US_DOLLARS = "US dollars"
+# An answer line a turn's record keeps (`ConversationState.add_to_turn`).
+_ANSWER_LINE = re.compile(r"^\(then: (?P<said>.*)\)$", re.MULTILINE)
+_PICKED_SPEC = re.compile(r"\((spec_[0-9a-f]{32})\)$")
+
+
+def _unit_words(currencies: Iterable[str]) -> re.Pattern[str] | None:
+    """A unit answer as `harness.unit_offer.unit_words` writes one, alone or
+    after its question, in one of `currencies`, the names and codes it names
+    a currency by; `None` for none."""
+    names = sorted({name for name in currencies if name}, key=len, reverse=True)
+    if not names:
+        return None
+    named = "|".join(re.escape(name) for name in names)
+    return re.compile(rf"(?:^|\? )(?:Constant \d{{4}}|Current) (?:{named})$")
+
+
+def _block_currencies(block: Any) -> list[str]:
+    """The names and codes of the currencies `block`, a spec block, converts
+    into (`resolved.unit_conversion.currencies`)."""
+    if not isinstance(block, Mapping):
+        return []
+    conversion = (block.get("resolved") or {}).get("unit_conversion") or {}
+    return [
+        str(value)
+        for currency in conversion.get("currencies") or ()
+        if isinstance(currency, Mapping)
+        for value in (currency.get("name"), currency.get("code"))
+        if value
+    ]
+
+
+def _answered_prices(turn: Mapping[str, Any], unit_said: re.Pattern[str] | None) -> list[str]:
+    """The spec_ids whose prices the user settled answering a question in
+    `turn`, a record kept before records kept `prices_closed`, read off
+    the answer lines its `user` line keeps (`harness.studio._answered_lines`):
+    a picked option naming its spec_id closes it with the part whose
+    `other_prices` offered it; a unit answer (`unit_said`, `_unit_words`),
+    which names no part, closes every reading the turn's searches gave, the
+    part the question covered among them."""
+    said = [match["said"] for match in _ANSWER_LINE.finditer(str(turn.get("user") or ""))]
+    readings = [
+        reading
+        for reading in turn.get("readings") or ()
+        if reading.get("spec_id") and reading.get("origin", "search") == "search"
+    ]
+    closed: list[str] = []
+    for line in said:
+        if (picked := _PICKED_SPEC.search(line)) is not None:
+            closed.append(picked[1])
+            closed += [
+                reading["spec_id"]
+                for reading in readings
+                if any(
+                    offer.get("spec_id") == picked[1] for offer in reading.get("other_prices") or ()
+                )
+            ]
+        elif unit_said is not None and unit_said.search(line):
+            closed += [reading["spec_id"] for reading in readings]
+    return closed
 
 
 def _turn_identities(

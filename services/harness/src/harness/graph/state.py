@@ -37,8 +37,14 @@ from planner.plan import (
 )
 from planner.plan import Plan as PlannerPlan
 from pydantic import BaseModel, BeforeValidator, Field, TypeAdapter, ValidationError
-from submission.prices_choice import UNIT_SLOT_PREFIX, measure_key, plan_unit
+from submission.prices_choice import (
+    UNIT_SLOT_PREFIX,
+    USER_PRICES_SLOT_PREFIXES,
+    measure_key,
+    plan_unit,
+)
 
+from harness.prices_closed import closing, merged_defaults, user_priced_parts
 from harness.settings import StudioHistory
 from harness.tool_contracts import (
     reading_facts,
@@ -117,10 +123,28 @@ ORCHESTRATOR_UNIT_SERVED_KEY = "orchestrator:unit_served"
 # parts alone, and read only for them (`submission.service._user_prices`):
 # a part a later plan adds is pinned in the row's unit to that series.
 ORCHESTRATOR_UNIT_REREAD_KEY = "orchestrator:unit_reread"
+# What no `fetch` defaults the prices of, as of this turn (`close_prices`,
+# `prices_closed`): the spec_id, and the measure (`measure_key`) where its
+# block is held, of every part and series a unit question covered, whatever
+# its answer, a skip and a refusal included, every one a card's or a plan
+# row's unit change touched, and every part a plan's prices or unit row holds
+# to the user's choice with the series its requirements moved to
+# (`user_priced`). Add-only. Kept with the turn
+# (`harness.studio_store.keep_turn_records`), and the earlier turns' reach a
+# later turn as the prior ledger's `prices_closed`
+# (`ORCHESTRATOR_PRIOR_LEDGER_KEY`).
+ORCHESTRATOR_PRICES_CLOSED_KEY = "orchestrator:prices_closed"
+# The series a `fetch` served in constant prices by default this turn -> the
+# parts it served it for (`record_unit_default`), so closing the series closes
+# the part (`prices_closed`). Add-only, kept as `ORCHESTRATOR_PRICES_CLOSED_KEY`
+# is, the earlier turns' as the prior ledger's `unit_defaults`.
+ORCHESTRATOR_UNIT_DEFAULTS_KEY = "orchestrator:unit_defaults"
 # The search readings of the conversation's earlier turns, with the warnings
-# of the spec_ids they name and the spec_ids whose block an earlier turn
-# stored, seeded by `harness.studio` from `ConversationState.
-# prior_ledger_state`; unset when no earlier turn read any. The blocks
+# of the spec_ids they name, the spec_ids whose block an earlier turn
+# stored, and the spec_ids whose prices those turns closed (`prices_closed`)
+# and the series their fetches defaulted (`unit_defaults`), seeded by
+# `harness.studio` from `ConversationState.prior_ledger_state`; unset when no
+# earlier turn read any. The blocks
 # themselves resolve through `planner.plan.earlier_block`.
 ORCHESTRATOR_PRIOR_LEDGER_KEY = "orchestrator:prior_ledger"
 # The orchestrator's conversation while its run waits on a hand-back, as
@@ -489,6 +513,68 @@ def record_unit_served(
         spec_id=spec_id, unit=stated, group=group, chosen=stated_unit(chosen)
     ).model_dump(mode="json")
     state[ORCHESTRATOR_UNIT_SERVED_KEY] = served
+
+
+def close_prices(state: SessionState, spec_ids: Iterable[str]) -> None:
+    """Close the prices of `spec_ids` and their measures to a `fetch`'s
+    default (`closing`, `ORCHESTRATOR_PRICES_CLOSED_KEY`), each block read
+    from this turn's or an earlier turn's. The set only grows."""
+    specs = stored_mapping(state, ORCHESTRATOR_SPECS_KEY)
+    added = closing(spec_ids, lambda spec_id: specs.get(spec_id) or earlier_block(spec_id))
+    held = stored_sequence(state, ORCHESTRATOR_PRICES_CLOSED_KEY)
+    state[ORCHESTRATOR_PRICES_CLOSED_KEY] = list(dict.fromkeys([*held, *added]))
+
+
+def prices_closed(
+    state: SessionState, spec_id: str, block: Mapping[str, Any] | None = None
+) -> bool:
+    """Whether no `fetch` defaults the prices of `spec_id`, whose block is
+    `block`, in this conversation: this turn or an earlier one closed it or
+    its measure (`close_prices`, the prior ledger's `prices_closed`), or
+    closed a series a `fetch` served for it by default (`unit_defaults`)."""
+    earlier = stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("prices_closed") or ()
+    closed = {*earlier, *stored_sequence(state, ORCHESTRATOR_PRICES_CLOSED_KEY)}
+    if spec_id in closed:
+        return True
+    if block is not None and (key := measure_key(block)) is not None and key in closed:
+        return True
+    return any(spec_id in unit_defaults(state).get(series, ()) for series in closed)
+
+
+def user_priced(plan: PlannerPlan) -> list[str]:
+    """What `plan` holds to the prices the user chose: the part each of its
+    prices or unit rows names (`user_priced_parts`), and the series each
+    requirement citing such a row reads, the sibling a pick of constant
+    prices moved it to among them."""
+    slots = {
+        decision.slot
+        for decision in plan.decisions
+        if decision.slot.startswith(USER_PRICES_SLOT_PREFIXES)
+    }
+    pins = [
+        requirement.source_spec_id
+        for requirement in plan.evidence_requirements
+        if isinstance(requirement, DatasetRequirement)
+        and requirement.source_spec_id
+        and slots.intersection(requirement.decision_ids)
+    ]
+    return [*user_priced_parts(slots), *pins]
+
+
+def unit_defaults(state: SessionState) -> dict[str, list[str]]:
+    """The parts each series a `fetch` served by default stood for, over the
+    conversation: the earlier turns' (the prior ledger's `unit_defaults`), then
+    this turn's (`ORCHESTRATOR_UNIT_DEFAULTS_KEY`)."""
+    earlier = stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("unit_defaults") or {}
+    return merged_defaults(earlier, stored_mapping(state, ORCHESTRATOR_UNIT_DEFAULTS_KEY))
+
+
+def record_unit_default(state: SessionState, *, series: str, part: str) -> None:
+    """Keep that a `fetch` served `series` for `part` in constant prices by
+    default, so closing `series` closes `part` (`prices_closed`)."""
+    state[ORCHESTRATOR_UNIT_DEFAULTS_KEY] = merged_defaults(
+        stored_mapping(state, ORCHESTRATOR_UNIT_DEFAULTS_KEY), {series: [part]}
+    )
 
 
 def count_block(block: Mapping[str, Any], count: str) -> dict[str, Any] | None:

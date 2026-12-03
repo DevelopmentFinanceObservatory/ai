@@ -30,6 +30,7 @@ from harness.graph.state import (
     ask_questions,
     card_unit_offers,
     open_parts,
+    prices_closed,
     prices_forms,
     settle_unit,
     unit_reads,
@@ -842,6 +843,101 @@ async def test_a_unit_answer_records_the_series_fetched_and_the_unit_it_is_serve
     # planner's entry shows it (`harness.planner_adapter`'s pin sources).
     assert fetched in state[ORCHESTRATOR_SPECS_KEY]
     assert fetched in [reading["spec_id"] for reading in state[ORCHESTRATOR_SEARCHES_KEY]]
+    # No later fetch defaults the prices of the part or the series fetched.
+    assert prices_closed(state, _FK_GROSS)
+    assert prices_closed(state, fetched)
+
+
+async def test_a_dismissed_pause_closes_the_prices_of_the_part_its_unit_question_covers() -> None:
+    """The user dismissed a pause holding a unit question and another
+    question: nothing is re-read, and no later fetch defaults the prices of
+    the part the unit question covered."""
+    search = _UnitSearch()
+    state: dict[str, Any] = {
+        ORCHESTRATOR_SPECS_KEY: {_FK_GROSS: _FRANCE_KENYA},
+        ORCHESTRATOR_SEARCHES_KEY: [_open_reading(_FK_GROSS, text=_AID)],
+    }
+    ctx = NodeCtx(
+        key=TurnKey("user-1", "conv", 1),
+        inputs={"message": "Aid to Kenya since 2018?"},
+        state=state,
+        transcript=Transcript(),
+        emit=lambda event: None,
+        stop=StopScope(),
+    )
+    node = ask_node(definition_surface=search)
+    assert node.resume is not None
+
+    await node.resume(
+        ctx,
+        {
+            "questions": [
+                {"question": "In which prices?", "unit_of": _FK_GROSS},
+                {"question": "Which years?", "options": [{"label": "All"}, {"label": "Latest"}]},
+            ]
+        },
+        {"skip": True},
+    )
+
+    assert search.posted == []
+    assert prices_closed(state, _FK_GROSS)
+
+
+@pytest.mark.parametrize("picked", ["o1", _CONSTANT], ids=["current", "constant"])
+async def test_an_answered_options_prices_question_closes_its_part_and_the_reading_picked(
+    picked: str,
+) -> None:
+    """Search serves aid in constant prices only as another reading, so its
+    prices question offers that reading and the part's own. Whichever the
+    user picks, no later fetch defaults the prices of the part, nor of the
+    constant reading picked."""
+    block = {
+        "spec_id": _GROSS,
+        "resolved": {
+            "facets": {"unit": _USD_BLOCK_UNIT},
+            "price_bases": [
+                {"prices": "current", "via": "served"},
+                {"prices": "constant", "via": "alternative"},
+            ],
+        },
+    }
+    state: dict[str, Any] = {
+        ORCHESTRATOR_SPECS_KEY: {_GROSS: block, _CONSTANT: {"spec_id": _CONSTANT}},
+        ORCHESTRATOR_SEARCHES_KEY: [
+            _open_reading(_GROSS, other_prices=[{"spec_id": _CONSTANT, "label": "constant prices"}])
+        ],
+    }
+    assert prices_forms(state) == {_GROSS: "options"}
+    ctx = NodeCtx(
+        key=TurnKey("user-1", "conv", 1),
+        inputs={"message": "Aid since 2018?"},
+        state=state,
+        transcript=Transcript(),
+        emit=lambda event: None,
+        stop=StopScope(),
+    )
+    node = ask_node(definition_surface=_UnitSearch())
+    assert node.resume is not None
+
+    await node.resume(
+        ctx,
+        {
+            "questions": [
+                {
+                    "question": "Aid in which prices?",
+                    "unit_of": _GROSS,
+                    "options": [
+                        {"label": "current prices"},
+                        {"label": "constant prices", "spec_id": _CONSTANT},
+                    ],
+                }
+            ]
+        },
+        _answers(q1={"kind": "option", "spec_id": picked}),
+    )
+
+    assert prices_closed(state, _GROSS)
+    assert prices_closed(state, _CONSTANT) is (picked == _CONSTANT)
 
 
 async def test_a_unit_answer_records_each_part_under_the_question_s_lead_part() -> None:
