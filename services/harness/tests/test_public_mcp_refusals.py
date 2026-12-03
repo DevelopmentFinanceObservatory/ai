@@ -287,7 +287,7 @@ _CONSTRUCTOR_NOT_CARRIED = {
     "derived_input_unrecoverable": {"frame_refs", "root"},
     "frame_expired": {"spec_id", "content_version", "spec_ids", "tool"},
     "frame_integrity_failed": {"spec_id", "content_version", "reason"},
-    "frame_not_held": {"spec_id", "content_version", "spec_ids"},
+    "frame_not_held": {"spec_id", "content_version", "spec_ids", "tool"},
     "frame_ref_incomplete": {"argument", "spec_id"},
     "internal_error": {"tool"},
     "op_spec_invalid": {"detail"},

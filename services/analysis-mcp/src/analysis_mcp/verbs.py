@@ -80,7 +80,7 @@ from analysis_mcp.op_spec import (
     compare_op_spec,
     with_anchor_key,
 )
-from analysis_mcp.runner_client import find_anchor
+from analysis_mcp.runner_client import Pin, find_anchor, node_pin
 from analysis_mcp.runner_tree import Pair, newest_ref, place_level_columns, root_node
 from analysis_mcp.tool_errors import ToolErrorCode, ToolRefusal, to_tool_result
 from analysis_mcp.tool_pipeline import build_op_spec_or_refusal, run_on_runner
@@ -480,6 +480,7 @@ async def resolve_anchor(populations: Any, roots: Any) -> ToolResult:
     ]
     nodes: list[dict[str, Any]] = []
     refs_by_root: dict[Pair, tuple[FrameRef, ...]] = {}
+    refs_by_pin: dict[Pin, tuple[FrameRef, ...]] = {}
     for ref in distinct:
         root = await root_node(ref)
         if isinstance(root, ToolRefusal):
@@ -487,9 +488,13 @@ async def resolve_anchor(populations: Any, roots: Any) -> ToolResult:
         node, pair = root
         nodes.append(node)
         refs_by_root[pair] = (*refs_by_root.get(pair, ()), ref)
+        if (pin := node_pin(node)) is not None:
+            refs_by_pin[pin] = (*refs_by_pin.get(pin, ()), ref)
 
     populations_json = [population.model_dump(mode="json") for population in request.populations]
-    answer = await find_anchor(nodes, populations_json, refs_by_root=refs_by_root)
+    answer = await find_anchor(
+        nodes, populations_json, refs_by_root=refs_by_root, refs_by_pin=refs_by_pin
+    )
     if isinstance(answer, ToolRefusal):
         return to_tool_result(answer)
 
