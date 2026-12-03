@@ -14,6 +14,7 @@ import httpx2
 import pytest
 from common.apis_auth import ApisAuthError
 from common.call_limit import CallDeadline, use_call_deadline
+from common.caller import call_verdicts
 from common.live_apis import LiveApisClient
 from common.materialisation import (
     DEFAULT_MINT_OPTIONS,
@@ -38,7 +39,6 @@ from common.materialisation import (
     named_record,
     record_lookup,
     record_lookup_held,
-    record_verdict,
     reset_record_lookup,
     set_record_lookup,
     set_store,
@@ -606,7 +606,7 @@ async def test_leaving_the_call_cancels_a_read_no_reader_waits_on() -> None:
             reader = asyncio.ensure_future(_verdict())
             await started.wait()
             reader.cancel()
-            [read] = record_verdict._CALL_VERDICTS.get().values()
+            [read] = call_verdicts.get().values()
         await asyncio.sleep(0)
         assert read.cancelled() or read.cancelling()
     finally:

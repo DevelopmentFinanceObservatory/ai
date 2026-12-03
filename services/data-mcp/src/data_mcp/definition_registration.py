@@ -21,14 +21,18 @@ from common.call_limit import CallDeadline
 from fastmcp.tools import ToolResult
 
 from data_mcp.client_holder import get_client
-from data_mcp.definition_store import DefinitionStoreUnavailable, IdentityMismatch, get_store
+from data_mcp.definition_store import (
+    SCHEMA_VERSION,
+    DefinitionStoreUnavailable,
+    IdentityMismatch,
+    get_store,
+)
 from data_mcp.errors import UpstreamError
 from data_mcp.tool_errors import ToolRefusal, to_tool_result
 
 logger = logging.getLogger(__name__)
 
 _REGISTER_ROUTE = "/api/datasets/register"
-_SCHEMA_VERSION = 1
 
 # What one id may take of a call: the store read, then the registry write.
 _STORE_READ_LIMIT_S = 2.0
@@ -49,14 +53,14 @@ async def register_held_definition(spec_id: str, *, tool: str) -> ToolResult | N
         return None
     try:
         async with asyncio.timeout(_STORE_READ_LIMIT_S):
-            stored = await get_store().get(spec_id, schema_version=_SCHEMA_VERSION)
+            stored = await get_store().get(spec_id, schema_version=SCHEMA_VERSION)
     except (TimeoutError, DefinitionStoreUnavailable, IdentityMismatch):
         logger.warning("definition of %s unread; not registered", spec_id, exc_info=True)
         return None
     if stored is None:
         return None
     definition = {
-        "schema_version": _SCHEMA_VERSION,
+        "schema_version": SCHEMA_VERSION,
         "spec_id": spec_id,
         "identity": json.loads(stored.canonical_bytes),
     }
@@ -65,7 +69,7 @@ async def register_held_definition(spec_id: str, *, tool: str) -> ToolResult | N
             "POST",
             _REGISTER_ROUTE,
             route=_REGISTER_ROUTE,
-            json={"schema_version": _SCHEMA_VERSION, "definition": definition},
+            json={"schema_version": SCHEMA_VERSION, "definition": definition},
             deadline=CallDeadline.after(_REGISTER_DEADLINE_S),
         )
     except UpstreamError as exc:
