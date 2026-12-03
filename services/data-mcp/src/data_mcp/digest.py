@@ -1255,7 +1255,7 @@ def refused_sentence(shown: Sequence[Mapping[str, Any]]) -> str | None:
     """The named sources whose read a retry would not change, or `None` when there
     are none. Each code states what happened to the read and nothing more: no
     refusal says the graph holds no such source, so every source reads as
-    unknown, and only the `sources` catalogue proves a dataset's absence."""
+    unknown."""
     by_code: dict[str, list[Mapping[str, Any]]] = {}
     for source in shown:
         if code := source.get("refused"):

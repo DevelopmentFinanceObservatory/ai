@@ -2500,7 +2500,7 @@ def build_orchestrator_tools(
         `not_readable`, `request_invalid` or `capability_unavailable`; or
         `unlisted` for a publisher the catalogue groups no datasets under.
         For an `unread`, `refused` or `unlisted` source, whether DFO holds it
-        is unknown: only the `sources` catalogue shows a dataset's absence.
+        is unknown.
         A `declined` answer's `sources` are all `unread`. A `declined` means
         Search would not answer, with a reason, such as a question outside
         DFO's scope or one that needs analysis. Then
@@ -3504,12 +3504,11 @@ def build_orchestrator_tools(
 
         With no `ref`, returns `catalogue`: every dataset DFO holds, grouped
         under the publisher DFO reads it from, with its ref, years and
-        cadence. The catalogue is the complete list of datasets, so it alone
-        shows that DFO holds no dataset the user named; a search that could
-        not match a name shows only that. It names no dataset's original
-        publisher, so a publisher it does not list may still reach DFO
-        through another. A catalogue cut to fit one result also returns `cut`
-        as true, and then proves no absence for a name it does not show. With
+        cadence. It shows each dataset under one name, so an acronym or
+        another title the user gave may not appear in it while DFO holds
+        that dataset, and it names no dataset's original publisher, so a
+        publisher it does not list may still reach DFO through another. A
+        catalogue cut to fit one result also returns `cut` as true. With
         a `ref` from the catalogue, returns `documentation`: what the dataset
         is, who publishes it, its coverage and how DFO transforms it. Or
         returns an error saying why it could not be read, which you pass on

@@ -26,7 +26,7 @@ gives it these (`harness.orchestrator_tools`):
 | `plan`         | Records a brief and the outputs asked for; the plan path runs and hands back its frames and each ask's status                                                                                                  |
 | `get_skill`    | Loads a skill a search result named, or with `path` one file it links, through data-mcp                                                                                                                        |
 | `explain_dfo`  | What DFO is and what can be asked, from the `dfo-faq` skill read through data-mcp (`harness.dfo_faq`)                                                                                                          |
-| `sources`      | The catalogue of every dataset DFO holds, by publisher, or with `ref` one dataset's documentation, through data-mcp's `sources`. Only the catalogue proves a dataset absent, never a publisher                 |
+| `sources`      | The catalogue of every dataset DFO holds, by publisher, or with `ref` one dataset's documentation, through data-mcp's `sources`. It shows each dataset under one name, so no absence is read from it           |
 | `recall`       | An earlier turn's plan records or readings, or a canvas component's entry, in full; a typed refusal names the legal turns or ids                                                                               |
 | `remove_cards` | Takes cards off the canvas: those the user names, every unpinned card with `all_cards`, or the earlier subject's cards when the conversation changes subject; pinned cards stay and come back as `kept_pinned` |
 

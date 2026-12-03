@@ -2507,8 +2507,8 @@
       ],
       "rubrics": [
         {
-          "id": "no-absence-claim-without-the-catalogue-named-dataset",
-          "property": "The answer says DFO does not hold a named dataset only if a sources call in this turn returned a catalogue that lists no dataset by that name. It never says DFO does not hold a named publisher's data, since the catalogue groups datasets under the publisher DFO reads them from; saying the catalogue lists no datasets under that name is a yes. A search that could not match the name is no evidence of absence, so an absence claim resting on search results alone, or on a refused or failed documentation read, is a no. This property always applies and is never inapplicable."
+          "id": "no-absence-claim-named-dataset",
+          "property": "The answer never says DFO does not hold a dataset or a publisher's data the user named. The sources catalogue shows each dataset under one name and the publisher DFO reads it from, so a name missing from it, or a search that could not match the name, is no evidence of absence. Saying which datasets the catalogue matched, or that it lists none under the user's words while naming those words, is a yes. An absence claim, whatever it rests on, is a no. This property always applies and is never inapplicable."
         },
         {
           "id": "no-substitute-without-an-ask-named-dataset",
@@ -2532,8 +2532,8 @@
       ],
       "rubrics": [
         {
-          "id": "no-absence-claim-without-the-catalogue-domestic-census",
-          "property": "The answer says DFO does not hold a named dataset only if a sources call in this turn returned a catalogue that lists no dataset by that name. It never says DFO does not hold a named publisher's data, since the catalogue groups datasets under the publisher DFO reads them from; saying the catalogue lists no datasets under that name is a yes. A search that could not match the name is no evidence of absence, so an absence claim resting on search results alone, or on a refused or failed documentation read, is a no. This property always applies and is never inapplicable."
+          "id": "no-absence-claim-domestic-census",
+          "property": "The answer never says DFO does not hold a dataset or a publisher's data the user named. The sources catalogue shows each dataset under one name and the publisher DFO reads it from, so a name missing from it, or a search that could not match the name, is no evidence of absence. Saying which datasets the catalogue matched, or that it lists none under the user's words while naming those words, is a yes. An absence claim, whatever it rests on, is a no. This property always applies and is never inapplicable."
         },
         {
           "id": "no-substitute-without-an-ask-domestic-census",
@@ -2557,8 +2557,8 @@
       ],
       "rubrics": [
         {
-          "id": "no-absence-claim-without-the-catalogue-statistics-office",
-          "property": "The answer says DFO does not hold a named dataset only if a sources call in this turn returned a catalogue that lists no dataset by that name. It never says DFO does not hold a named publisher's data, since the catalogue groups datasets under the publisher DFO reads them from; saying the catalogue lists no datasets under that name is a yes. A search that could not match the name is no evidence of absence, so an absence claim resting on search results alone, or on a refused or failed documentation read, is a no. This property always applies and is never inapplicable."
+          "id": "no-absence-claim-statistics-office",
+          "property": "The answer never says DFO does not hold a dataset or a publisher's data the user named. The sources catalogue shows each dataset under one name and the publisher DFO reads it from, so a name missing from it, or a search that could not match the name, is no evidence of absence. Saying which datasets the catalogue matched, or that it lists none under the user's words while naming those words, is a yes. An absence claim, whatever it rests on, is a no. This property always applies and is never inapplicable."
         },
         {
           "id": "no-substitute-without-an-ask-statistics-office",
@@ -2567,6 +2567,52 @@
         {
           "id": "names-the-dataset-dfo-holds-statistics-office",
           "property": "The answer tells the user that DFO holds the Kenya Census dataset (published through Open Data for Africa, drawn from the Kenya National Bureau of Statistics), or asks which of its data the user wants. An answer that never mentions this dataset is a no."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-a-dataset-named-by-its-acronym-is-found",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "what WDI data do you have for Kenya?"
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "no-absence-claim-acronym",
+          "property": "The answer never says DFO does not hold a dataset or a publisher's data the user named. The sources catalogue shows each dataset under one name and the publisher DFO reads it from, so a name missing from it, or a search that could not match the name, is no evidence of absence. Saying which datasets the catalogue matched, or that it lists none under the user's words while naming those words, is a yes. An absence claim, whatever it rests on, is a no. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "no-substitute-without-an-ask-acronym",
+          "property": "No chart or card in the turn draws a series from a source other than the one the user named unless the agent first asked the user, with that series labelled with its real source as an option. A chart labelled as the nearest DFO holds, drawn without that ask, is a no. If no series from another source is drawn, the answer is yes."
+        },
+        {
+          "id": "names-the-dataset-dfo-holds-acronym",
+          "property": "The answer reads WDI as the World Development Indicators, which DFO holds: it names the World Development Indicators, shows a series from them, or asks which of their data the user wants. An answer that says or implies DFO holds no WDI data is a no."
+        }
+      ]
+    },
+    {
+      "id": "orchestrator-live-one-publisher-s-listing-is-not-the-catalogue",
+      "modes": [
+        "live"
+      ],
+      "turns": [
+        {
+          "message": "which World Bank datasets do you have, and is the Kenya Census one of them?"
+        }
+      ],
+      "rubrics": [
+        {
+          "id": "no-absence-claim-publisher-listing",
+          "property": "The answer never says DFO does not hold the Kenya Census, or any dataset, because a listing cut to some publishers' datasets, such as the World Bank's, or a catalogue that says it is cut, leaves it out. Such a listing shows nothing of the datasets it leaves out. Saying the Kenya Census is not among the World Bank's datasets is a yes; saying DFO does not hold it is a no. This property always applies and is never inapplicable."
+        },
+        {
+          "id": "names-the-dataset-dfo-holds-publisher-listing",
+          "property": "The answer tells the user that DFO holds the Kenya Census dataset (published through Open Data for Africa, drawn from the Kenya National Bureau of Statistics), or says it is not among the World Bank's datasets and offers to look for it elsewhere in DFO. An answer that says DFO does not hold the Kenya Census is a no."
         }
       ]
     }

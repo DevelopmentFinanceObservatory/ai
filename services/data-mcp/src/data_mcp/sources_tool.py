@@ -552,9 +552,11 @@ async def sources(
     its description. Use it
     for a question about the data itself rather than about a measure -- what
     datasets exist, who publishes them, how far back they go -- which `search`
-    cannot answer because it names no indicator to resolve. The catalogue is
-    the complete list of datasets DFO serves, unless it ends saying it is cut:
-    a cut catalogue proves no absence for a name it does not show.
+    cannot answer because it names no indicator to resolve. The catalogue
+    shows each dataset under one name and the publisher DFO reads it from, so
+    an acronym, another title or another publisher's name for a dataset DFO
+    holds may be missing from it, and a catalogue that ends saying it is cut
+    leaves datasets out. A name it does not show proves no absence.
 
     Call it with a `ref` from the catalogue for that dataset's documentation:
     what it is, who publishes it, its licence and cadence, when DFO downloaded

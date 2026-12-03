@@ -46,7 +46,7 @@ MINIMAL_TOOL_DESCRIPTIONS: dict[str, str] = {
     "explain_dfo": "Describe what DFO is and what this assistant can do, with DFO's catalogue counts.",
     "sources": (
         "List the datasets DFO holds by publisher, or document one. "
-        "Only an uncut list proves DFO lacks a dataset."
+        "A name it lacks may still be held."
     ),
     "recall": (
         "Read back in full an earlier turn's plan records or search readings, "

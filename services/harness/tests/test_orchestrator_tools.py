@@ -6836,9 +6836,9 @@ async def test_explain_dfo_reads_dfo_faq_through_the_surface_and_the_counts_from
 async def test_sources_reads_data_mcp_s_catalogue_off_the_activity_feed(
     ref: str | None, arguments: dict[str, str], key: str
 ):
-    """The orchestrator holds data-mcp's `sources`, the one listing that shows
-    DFO holds no dataset by a name search could not match. It reads through
-    the bare surface, so its own call is the step the user sees."""
+    """The orchestrator holds data-mcp's `sources`, the listing of every
+    dataset DFO holds by one name each. It reads through the bare surface, so
+    its own call is the step the user sees."""
     recorded = FakeSurface(ToolCallResult(is_error=False, text="unused"))
     bare = FakeSurface(ToolCallResult(is_error=False, text="## A publisher"))
     tools, ctx = _tools(surface=recorded, dfo_faq_surface=bare)
@@ -6853,16 +6853,13 @@ async def test_sources_reads_data_mcp_s_catalogue_off_the_activity_feed(
     assert read == {key: "## A publisher"}
 
 
-async def test_a_cut_catalogue_says_it_proves_no_absence():
+async def test_a_cut_catalogue_returns_cut():
     cut = ToolCallResult(is_error=False, text="## A publisher", structured_content={"cut": True})
     tools, ctx = _tools(dfo_faq_surface=FakeSurface(cut))
 
     read = await tools["sources"](ctx)
 
     assert read == {"catalogue": "## A publisher", "cut": True}
-    assert "proves no absence for a name it does not show" in " ".join(
-        tools["sources"].__doc__.split()
-    )
 
 
 @pytest.mark.parametrize(
