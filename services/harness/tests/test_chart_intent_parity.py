@@ -175,37 +175,10 @@ def _requests(row: Row, held: Held) -> tuple[dict[str, Any], dict[str, Any]]:
     return studio, mcp
 
 
-# What each divergence is, and the shared rule that closes it.
-_CUT_ORDER = (
-    "the order of a cut: Studio orders a card it cut by value at the period it cut at, "
-    "/mcp writes no order. Closed when both surfaces cut with one in-process ranking "
-    "(`chart_binding.top_members`) and write the order it gives."
-)
-_CUT_PERIOD = (
-    "the cut's period: /mcp ranks through dfo-apis `rank` at the newest period, which two "
-    "providers alone hold, and draws those two; Studio's `top_members` ranks at the "
-    "period most members hold. Closed when both surfaces cut with one in-process ranking."
-)
-_CUT_REFUSED = (
-    "a cut /mcp cannot make: dfo-apis `rank` refuses (`place_levels_mixed`) where Studio "
-    "draws from its own ranking, or sends every member uncut and the platform refuses. "
-    "Closed when both surfaces cut with one in-process ranking."
-)
-_MOVING_UNCUT = (
-    "an unbound select over the cap on a period that moves: Studio sends every member and "
-    "the platform refuses it (`resource_exhausted`), /mcp refuses `show_over_cap` before "
-    "any write. Closed when one refusal code per rule is decided before the write."
-)
-_LISTED_OVER = (
-    "a listed select over the cap: Studio draws the eight largest of the ten listed, /mcp "
-    "refuses `show_over_cap`. Closed when a listed select over the cap refuses naming the "
-    "cap on both surfaces and only an unbound select is cut."
-)
+# Why a row diverges.
 _HEADLINE_CHANGE = (
-    "a headline's change: /mcp adds a percent change from the period before the window's "
-    "end, which dfo-apis refuses (`binding_invalid`) where that value is not positive, as "
-    "France's 2023 net ODA to Kenya is; Studio writes no change. Closed when both surfaces "
-    "decide a headline's change by one rule, checked before the write."
+    "the requests differ: /mcp's headline asks for a change beside its value, and Studio's "
+    "Chart states none; a basis counted from the latest is written as asked."
 )
 
 
@@ -214,85 +187,20 @@ def _diverges(reason: str, **pairs: tuple[Any, Any]) -> Divergence:
 
 
 ROWS: dict[str, Row] = {
-    "open-trend-listed": Row(frame="open", recipe="trend", expect=_WRITTEN),
-    "open-trend-listed-relative": Row(frame="open", recipe="trend", relative=True, expect=_WRITTEN),
-    "open-trend-all": Row(
-        frame="open",
-        recipe="trend",
-        show="all",
-        divergence=_diverges(
-            _CUT_ORDER, order=({"by": "value", "direction": "descending", "period": "2024"}, None)
-        ),
-    ),
+    "open-trend-listed": Row(frame="open", recipe="trend"),
+    "open-trend-listed-relative": Row(frame="open", recipe="trend", relative=True),
+    "open-trend-all": Row(frame="open", recipe="trend", show="all"),
     "open-trend-all-relative": Row(
-        frame="open",
-        recipe="trend",
-        show="all",
-        relative=True,
-        divergence=_diverges(_MOVING_UNCUT, code=("resource_exhausted", "show_over_cap")),
+        frame="open", recipe="trend", show="all", relative=True, expect="show_over_cap"
     ),
-    "open-trend-over": Row(
-        frame="open",
-        recipe="trend",
-        show="over",
-        divergence=_diverges(
-            _LISTED_OVER,
-            others=({}, None),
-            code=(None, "show_over_cap"),
-            frame_ref=(
-                {
-                    "spec_id": "spec_2524b30908cb1d5bfa2965615bac026f",
-                    "content_version": "cv_5c1f1a99ec62386d6610780362d8f037",
-                },
-                None,
-            ),
-            type=("line_chart", None),
-            select=(
-                {
-                    "financingProvider": [
-                        "country/CAN",
-                        "country/DEU",
-                        "country/DNK",
-                        "country/FRA",
-                        "country/GBR",
-                        "country/JPN",
-                        "country/SWE",
-                        "country/USA",
-                    ]
-                },
-                None,
-            ),
-            order=({"by": "value", "direction": "descending", "period": "2024"}, None),
-        ),
-    ),
-    "open-bar-listed": Row(frame="open", recipe="ranked_bar", expect=_WRITTEN),
-    "open-bar-all": Row(frame="open", recipe="ranked_bar", show="all", expect=_WRITTEN),
+    "open-trend-over": Row(frame="open", recipe="trend", show="over", expect="show_over_cap"),
+    "open-bar-listed": Row(frame="open", recipe="ranked_bar"),
+    "open-bar-all": Row(frame="open", recipe="ranked_bar", show="all"),
     "open-bar-all-relative": Row(
-        frame="open",
-        recipe="ranked_bar",
-        show="all",
-        relative=True,
-        divergence=_diverges(_MOVING_UNCUT, code=("resource_exhausted", "show_over_cap")),
+        frame="open", recipe="ranked_bar", show="all", relative=True, expect="show_over_cap"
     ),
-    "open-headline-one": Row(
-        frame="open",
-        recipe="headline",
-        show="one",
-        divergence=_diverges(
-            _HEADLINE_CHANGE,
-            others=({}, None),
-            code=(None, "binding_invalid"),
-            frame_ref=(
-                {
-                    "spec_id": "spec_2524b30908cb1d5bfa2965615bac026f",
-                    "content_version": "cv_5c1f1a99ec62386d6610780362d8f037",
-                },
-                None,
-            ),
-            type=("stat_card", None),
-            select=({"financingProvider": ["country/FRA"]}, None),
-        ),
-    ),
+    # France's 2023 net ODA to Kenya is not positive, so neither card states a change.
+    "open-headline-one": Row(frame="open", recipe="headline", show="one"),
     "open-headline-one-relative": Row(
         frame="open",
         recipe="headline",
@@ -303,254 +211,38 @@ ROWS: dict[str, Row] = {
             change=(
                 None,
                 {
+                    "derivation": "percent_change",
                     "basis": [
                         {"anchor": "latest", "offset": -3},
                         {"anchor": "latest", "offset": 0},
                     ],
-                    "derivation": "percent_change",
                 },
             ),
         ),
     ),
-    "open-table-listed": Row(frame="open", recipe="table", expect=_WRITTEN),
-    "open-table-all": Row(
-        frame="open",
-        recipe="table",
-        show="all",
-        divergence=_diverges(
-            _CUT_ORDER, order=({"by": "value", "direction": "descending", "period": "2024"}, None)
-        ),
-    ),
+    "open-table-listed": Row(frame="open", recipe="table"),
+    "open-table-all": Row(frame="open", recipe="table", show="all"),
     "closed-trend-listed-relative": Row(
         frame="closed", recipe="trend", relative=True, expect="relative_period_on_closed_window"
     ),
-    "closed-bar-listed": Row(frame="closed", recipe="ranked_bar", expect=_WRITTEN),
-    "rolling-trend-all": Row(
-        frame="rolling",
-        recipe="trend",
-        show="all",
-        divergence=_diverges(_MOVING_UNCUT, code=("resource_exhausted", "show_over_cap")),
-    ),
+    "closed-bar-listed": Row(frame="closed", recipe="ranked_bar"),
+    "rolling-trend-all": Row(frame="rolling", recipe="trend", show="all", expect="show_over_cap"),
     "rolling-bar-all": Row(
-        frame="rolling",
-        recipe="ranked_bar",
-        show="all",
-        divergence=_diverges(_MOVING_UNCUT, code=("resource_exhausted", "show_over_cap")),
+        frame="rolling", recipe="ranked_bar", show="all", expect="show_over_cap"
     ),
-    "fixed-bar-listed": Row(frame="fixed", recipe="ranked_bar", expect=_WRITTEN),
+    "fixed-bar-listed": Row(frame="fixed", recipe="ranked_bar"),
+    # The kinds of a derived frame's members are not read, so its typed role is not cut
+    # and the platform refuses every member.
     "fixed-bar-all": Row(
-        frame="fixed",
-        recipe="ranked_bar",
-        show="all",
-        divergence=_diverges(_CUT_REFUSED, code=("resource_exhausted", "chart_rank_refused")),
+        frame="fixed", recipe="ranked_bar", show="all", expect="resource_exhausted"
     ),
-    "fixed-headline-one": Row(frame="fixed", recipe="headline", show="one", expect=_WRITTEN),
-    "commitments-bar-all": Row(
-        frame="commitments",
-        recipe="ranked_bar",
-        show="all",
-        divergence=_diverges(
-            _CUT_PERIOD,
-            select=(
-                {
-                    "financingProvider": [
-                        "EuropeanUnionInstitutions",
-                        "country/ARE",
-                        "country/AUS",
-                        "country/AUT",
-                        "country/BEL",
-                        "country/CAN",
-                        "country/CHE",
-                        "country/DEU",
-                        "country/DNK",
-                        "country/ESP",
-                        "country/FRA",
-                        "country/GBR",
-                        "country/IRL",
-                        "country/ITA",
-                        "country/JPN",
-                        "country/KOR",
-                        "country/NLD",
-                        "country/NOR",
-                        "country/POL",
-                        "country/SAU",
-                        "country/SWE",
-                        "country/TUR",
-                        "country/TWN",
-                        "country/USA",
-                    ]
-                },
-                {"financingProvider": ["country/AUT", "country/PRT"]},
-            ),
-            window=({"start": "2024", "end": "2024"}, {"start": "2025", "end": "2025"}),
-        ),
-    ),
-    "commitments-trend-all": Row(
-        frame="commitments",
-        recipe="trend",
-        show="all",
-        divergence=_diverges(
-            _CUT_PERIOD,
-            select=(
-                {
-                    "financingProvider": [
-                        "EuropeanUnionInstitutions",
-                        "country/DEU",
-                        "country/FRA",
-                        "country/GBR",
-                        "country/JPN",
-                        "country/SAU",
-                        "country/TWN",
-                        "country/USA",
-                    ]
-                },
-                {"financingProvider": ["country/AUT", "country/PRT"]},
-            ),
-            order=({"by": "value", "direction": "descending", "period": "2024"}, None),
-        ),
-    ),
-    "export_credits-bar-all": Row(
-        frame="export_credits",
-        recipe="ranked_bar",
-        show="all",
-        divergence=_diverges(
-            _CUT_PERIOD,
-            select=(
-                {
-                    "financingProvider": [
-                        "country/AUS",
-                        "country/AUT",
-                        "country/BEL",
-                        "country/CAN",
-                        "country/CHE",
-                        "country/DEU",
-                        "country/DNK",
-                        "country/GBR",
-                        "country/ITA",
-                        "country/JPN",
-                        "country/KOR",
-                        "country/NLD",
-                        "country/NOR",
-                        "country/PRT",
-                        "country/SWE",
-                        "country/TUR",
-                        "country/USA",
-                    ]
-                },
-                {"financingProvider": ["country/AUT", "country/PRT"]},
-            ),
-            window=({"start": "2024", "end": "2024"}, {"start": "2025", "end": "2025"}),
-        ),
-    ),
-    "export_credits-trend-all": Row(
-        frame="export_credits",
-        recipe="trend",
-        show="all",
-        divergence=_diverges(
-            _CUT_PERIOD,
-            select=(
-                {
-                    "financingProvider": [
-                        "country/BEL",
-                        "country/DEU",
-                        "country/DNK",
-                        "country/GBR",
-                        "country/ITA",
-                        "country/PRT",
-                        "country/SWE",
-                        "country/USA",
-                    ]
-                },
-                {"financingProvider": ["country/AUT", "country/PRT"]},
-            ),
-            order=({"by": "value", "direction": "descending", "period": "2024"}, None),
-        ),
-    ),
-    "life_expectancy-bar-all": Row(
-        frame="life_expectancy",
-        recipe="ranked_bar",
-        show="all",
-        divergence=_diverges(
-            _CUT_REFUSED,
-            others=({}, None),
-            code=(None, "chart_rank_refused"),
-            frame_ref=(
-                {
-                    "spec_id": "spec_223055ec3f19f26afb2467a1d33cb93e",
-                    "content_version": "cv_6b08223b79df611badf996d2ecb65eb7",
-                },
-                None,
-            ),
-            type=("bar_chart", None),
-            select=(
-                {
-                    "observationAbout": [
-                        "nuts/CH011",
-                        "nuts/CH013",
-                        "nuts/CH032",
-                        "nuts/CH04",
-                        "nuts/CH064",
-                        "nuts/CH066",
-                        "nuts/CH070",
-                        "nuts/ES211",
-                        "nuts/ES220",
-                        "nuts/ES300",
-                        "nuts/ES412",
-                        "nuts/ES415",
-                        "nuts/ES416",
-                        "nuts/ES418",
-                        "nuts/ES419",
-                        "nuts/ES424",
-                        "nuts/FR101",
-                        "nuts/FR103",
-                        "nuts/FR105",
-                        "nuts/FRJ23",
-                        "nuts/ITH20",
-                        "nuts/ITH34",
-                        "nuts/ITI14",
-                        "nuts/SE231",
-                    ]
-                },
-                None,
-            ),
-            window=({"start": "2021", "end": "2021"}, None),
-            order=({"by": "value", "direction": "descending"}, None),
-        ),
-    ),
-    "life_expectancy-trend-all": Row(
-        frame="life_expectancy",
-        recipe="trend",
-        show="all",
-        divergence=_diverges(
-            _CUT_REFUSED,
-            others=({}, None),
-            code=(None, "chart_rank_refused"),
-            frame_ref=(
-                {
-                    "spec_id": "spec_223055ec3f19f26afb2467a1d33cb93e",
-                    "content_version": "cv_6b08223b79df611badf996d2ecb65eb7",
-                },
-                None,
-            ),
-            type=("line_chart", None),
-            select=(
-                {
-                    "observationAbout": [
-                        "nuts/CH013",
-                        "nuts/CH032",
-                        "nuts/CH064",
-                        "nuts/CH070",
-                        "nuts/ES211",
-                        "nuts/ES300",
-                        "nuts/ES412",
-                        "nuts/ES415",
-                    ]
-                },
-                None,
-            ),
-            order=({"by": "value", "direction": "descending", "period": "2021"}, None),
-        ),
-    ),
+    "fixed-headline-one": Row(frame="fixed", recipe="headline", show="one"),
+    "commitments-bar-all": Row(frame="commitments", recipe="ranked_bar", show="all"),
+    "commitments-trend-all": Row(frame="commitments", recipe="trend", show="all"),
+    "export_credits-bar-all": Row(frame="export_credits", recipe="ranked_bar", show="all"),
+    "export_credits-trend-all": Row(frame="export_credits", recipe="trend", show="all"),
+    "life_expectancy-bar-all": Row(frame="life_expectancy", recipe="ranked_bar", show="all"),
+    "life_expectancy-trend-all": Row(frame="life_expectancy", recipe="trend", show="all"),
 }
 
 

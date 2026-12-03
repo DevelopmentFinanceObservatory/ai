@@ -37,20 +37,24 @@ from common.materialisation import get_store as get_frame_store
 from common.row_budget import RowBudgetExhausted, RowClaim, row_budget
 from common.telemetry import work_span
 from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role
-from dfo_frame_grammar import FrameError
+from dfo_frame_grammar import FrameError, array_kernel
+from dfo_frame_grammar.grammar import VALUE_COLUMN
 from dfo_frame_grammar.rolling import RollingError
 
 from harness.chart_binding import (
     FrameColumns,
     TopMembers,
+    Within,
     chart_draws,
+    cut_dimension_of,
     distinct_count,
     frame_covers_every_row,
     frame_latest_shared_period,
     frame_ranking_rows,
     member_cells,
-    over_cap_dimension,
+    over_draws,
     over_series_limit,
+    period_inside,
     top_members,
     unsplit_facets,
 )
@@ -359,15 +363,38 @@ def covering_selects(held: FrameRows, *, selects: Sequence[dict[str, Any]]) -> l
     return [select for select in selects if frame_covers_every_row(select, held.frame)]
 
 
-def drawn_period(held: FrameRows, *, select: dict[str, Any]) -> str | None:
+def drawn_period(
+    held: FrameRows, *, select: dict[str, Any], within: Within | None = None
+) -> str | None:
     """`frame_latest_shared_period` over a stored frame, read without its enrichment
-    columns, which describe a member and split no series."""
+    columns, which describe a member and split no series, among the periods
+    inside `within`."""
     columns = [
         name
         for name in held.frame.columns
         if name in select or enrichment_role(name, roles=TYPED_ROLES) is None
     ]
-    return frame_latest_shared_period(held.frame, select=select, columns=columns)
+    return frame_latest_shared_period(held.frame, select=select, columns=columns, within=within)
+
+
+def series_values(held: FrameRows, *, select: dict[str, Any]) -> dict[str, float]:
+    """The value at each period of the one series of a stored frame `select`
+    names, for a card drawing one series. Rows with no value are left out.
+    Empty when the rows give no such series: none match, or two valued rows
+    match at one period."""
+    positions = array_kernel("indices_nonzero", held.frame.matching(select))
+    periods = held.frame.periods()
+    labels = array_kernel("take", periods.codes, positions).to_pylist()
+    values = array_kernel("take", held.frame.column(VALUE_COLUMN), positions).to_pylist()
+    found: dict[str, float] = {}
+    for code, value in zip(labels, values, strict=True):
+        if value is None:
+            continue
+        period = str(periods.cells[code])
+        if period in found:
+            return {}
+        found[period] = float(value)
+    return found
 
 
 @dataclass(frozen=True)
@@ -397,6 +424,7 @@ def plan_cut(
     dimension: str,
     view: dict[str, Any],
     kinds: Mapping[str, str] | None,
+    within: Within | None = None,
 ) -> Narrowed | Unranked:
     """`select` cut to the largest members of `dimension` a `type_` chart
     draws (`chart_draws`) among a stored frame's rows, or why its rows give no
@@ -406,7 +434,9 @@ def plan_cut(
     `kinds` gives none. Such a dimension compares only the members one ranking
     compares, by the cells its rows carry or by `kinds`. Any other dimension
     compares every member. Rows are ranked without enrichment columns and without the
-    facets `view` finds split none (`unsplit_facets`)."""
+    facets `view` finds split none (`unsplit_facets`), at the periods inside
+    `within`, so the members drawn are the largest of the periods a stated
+    window shows."""
     if held.rank_positions:
         return Unranked("not_ranked")
     cells = None
@@ -421,11 +451,12 @@ def plan_cut(
         if name in select
         or (name not in unsplit and enrichment_role(name, roles=TYPED_ROLES) is None)
     ]
+    rows = frame_ranking_rows(held.frame, select=select, dimension=dimension, columns=columns)
+    if within is not None:
+        rows = [row for row in rows if period_inside(str(row["time_period"]), within)]
     try:
         top = top_members(
-            rows=frame_ranking_rows(
-                held.frame, select=select, dimension=dimension, columns=columns
-            ),
+            rows=rows,
             select=select,
             dimension=dimension,
             limit=chart_draws(type_=type_, view=view),
@@ -474,7 +505,11 @@ class PlacementQuery:
     write uncut and draws at one period (`drawn_at_one`): the select placed,
     the chart's own select when a cut of the placed one is tried and gives no
     cut, and the select of a cut that lists every member
-    (`PlacementFacts.periods`).
+    (`PlacementFacts.periods`). `window` keeps the cut and those periods to the
+    periods a stated window draws. `values` asks, beside each such period, for
+    the values of the one series a stat card draws (`PlacementFacts.values`).
+    `compare` is the chart's named compare, the dimension a cut lists
+    (`cut_dimension_of`), None for a select that names none.
     """
 
     type: str
@@ -484,6 +519,9 @@ class PlacementQuery:
     cuts: bool = True
     kinds: Mapping[str, Mapping[str, str]] | None = None
     periods: bool = False
+    window: Within | None = None
+    values: bool = False
+    compare: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -495,23 +533,29 @@ class PlacementFacts:
     query's select when it gives none; None when no candidate covers every
     row, and then nothing else is read. `dimension` is the one dimension that
     multiplies its series, with how many members it counts
-    (`over_cap_dimension`). `cut` is `select` cut to the members of that
+    (`cut_dimension_of`). `cut` is `select` cut to the members of that
     dimension the chart draws (`plan_cut`), planned when a cut may list members
     and the select is over the chart's series limit or the dimension counts
     more members than the chart draws, and None otherwise; a cut states the
     period it ranked at. `periods` holds, for each select the query's
     `periods` names, the latest period every series of it holds
-    (`drawn_period`).
+    (`drawn_period`), and `values`, when the query asks, the value of its one
+    series at each period (`series_values`).
     """
 
     select: dict[str, Any] | None
     dimension: tuple[str, int] | None = None
     cut: Narrowed | Unranked | None = None
     periods: Mapping[str, str | None] = field(default_factory=dict)
+    values: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
 
     def period_at(self, select: Mapping[str, Any]) -> str | None:
         """The period `periods` holds for `select`, None when it holds none."""
         return self.periods.get(_select_key(select))
+
+    def values_at(self, select: Mapping[str, Any]) -> Mapping[str, float]:
+        """The values `values` holds for `select`, empty when it holds none."""
+        return self.values.get(_select_key(select), {})
 
 
 def drawn_at_one(type_: str, select: Mapping[str, Any]) -> bool:
@@ -541,11 +585,16 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
         if not covering:
             return PlacementFacts(select=None)
         select = covering[0]
-    dimension = over_cap_dimension(select=select, view=query.view) if query.cuts else None
+    dimension = (
+        cut_dimension_of(select=select, view=query.view, compare=query.compare)
+        if query.cuts
+        else None
+    )
+    # Only a stated window keeps the cut and the periods to the periods it draws.
+    within = {} if query.window is None else {"within": query.window}
     cut = None
-    if dimension is not None and (
-        over_series_limit(type_=query.type, select=select, view=query.view)
-        or dimension[1] > chart_draws(type_=query.type, view=query.view)
+    if dimension is not None and over_draws(
+        type_=query.type, select=select, view=query.view, dimension=dimension
     ):
         kinds = None if query.kinds is None else query.kinds.get(dimension[0], {})
         cut = plan_cut(
@@ -555,8 +604,10 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
             dimension=dimension[0],
             view=query.view,
             kinds=kinds,
+            **within,
         )
     periods: dict[str, str | None] = {}
+    values: dict[str, dict[str, float]] = {}
     if query.periods:
         uncut = [select]
         if over_series_limit(type_=query.type, select=select, view=query.view) and not (
@@ -568,5 +619,9 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
         for one in uncut:
             key = _select_key(one)
             if key not in periods and drawn_at_one(query.type, one):
-                periods[key] = drawn_period(held, select=one)
-    return PlacementFacts(select=select, dimension=dimension, cut=cut, periods=periods)
+                periods[key] = drawn_period(held, select=one, **within)
+                if query.values:
+                    values[key] = series_values(held, select=one)
+    return PlacementFacts(
+        select=select, dimension=dimension, cut=cut, periods=periods, values=values
+    )

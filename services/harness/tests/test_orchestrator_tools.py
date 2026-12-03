@@ -57,6 +57,7 @@ from dfo_frame_grammar import Frame, FrameError
 from harness import (
     card_unit,
     chart_binding,
+    chart_intent,
     derived_frames,
     frame_rows,
     orchestrator_tools,
@@ -3849,26 +3850,46 @@ async def test_make_charts_cuts_a_chart_the_platform_refuses_over_its_limit(
 
 
 @pytest.mark.parametrize(
-    ("type_", "refusal", "view"),
+    ("type_", "refusal", "view", "chart"),
     [
-        pytest.param("line_chart", _LINE_SERIES_REFUSAL, None, id="line-chart-series"),
-        pytest.param("table", _TABLE_ROWS_REFUSAL, _MONTHLY_VIEW, id="table-rows"),
+        pytest.param(
+            "line_chart",
+            _LINE_SERIES_REFUSAL,
+            None,
+            {"latest_periods": 2},
+            id="line-chart-series",
+        ),
+        pytest.param(
+            "table", _TABLE_ROWS_REFUSAL, _MONTHLY_VIEW, {"latest_periods": 2}, id="table-rows"
+        ),
+        pytest.param(
+            "line_chart",
+            _LINE_SERIES_REFUSAL,
+            {**WIDE_VIEW, "rolling": True},
+            {},
+            id="rolling-frame",
+        ),
     ],
 )
-async def test_make_charts_relays_the_limit_a_refused_chart_with_no_cut_crossed(
-    monkeypatch: pytest.MonkeyPatch, type_: str, refusal: Refusal, view: Any
+async def test_make_charts_refuses_a_moving_chart_over_its_limit_before_the_write(
+    monkeypatch: pytest.MonkeyPatch,
+    type_: str,
+    refusal: Refusal,
+    view: Any,
+    chart: dict[str, Any],
 ) -> None:
-    """A chart whose period moves with the latest data is cut to no largest
-    members, so dfo-apis' refusal reaches the model as the platform gave it,
-    and the select is written once."""
+    """A chart whose period moves with the latest data, counted from the latest
+    or on a frame that rolls, is cut to no largest members, since a pick made
+    today would not follow it. Twenty providers are more than it draws, so it is
+    refused `show_over_cap` naming the providers, and nothing is written."""
     executor, result = await _draw_capped(
-        monkeypatch, refused=type_, refusal=refusal, view=view, latest_periods=2
+        monkeypatch, refused=type_, refusal=refusal, view=view, **chart
     )
 
-    (intent,) = _intents(executor)
-    assert "financingProvider" not in intent["select"]
+    assert _writes(executor) == 0
     (entry,) = result["charts"]
-    assert entry == _relayed(refusal)
+    assert entry["code"] == "show_over_cap"
+    assert entry["fix"]["dimension"] == "financingProvider"
 
 
 class RowFrames(HeldFrames):
@@ -4842,21 +4863,24 @@ async def test_make_charts_draws_a_card_of_another_kind_again(
 async def test_make_charts_counts_only_the_members_the_chart_lists(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A select listing ten providers draws the largest of those ten that are
-    parties, not of every provider the retrieval holds."""
+    """A select listing ten of the thirty providers the retrieval holds, more
+    than a line chart draws, is refused `show_over_cap` naming the ten it lists,
+    and nothing is written."""
     listed = [f"donor/{number:02d}" for number in range(10)]
     select = json.dumps({"financingRecipient": "country/KEN", "financingProvider": listed})
-    totals = frozenset({"donor/09"})
 
-    executor, _ = await _draw_wide(
-        monkeypatch, HeldFrames(totals=totals), type="line_chart", select_json=select
+    executor, result = await _draw_wide(
+        monkeypatch, HeldFrames(), type="line_chart", select_json=select
     )
 
-    (intent,) = _intents(executor)
-    assert intent["select"]["financingProvider"] == [f"donor/{n:02d}" for n in range(8, 0, -1)]
-    assert intent["title"] == "Aid to Kenya, 2023 to 2024 (8 largest of 9 in 2024)"
-    # The legend ranks at the period the title names.
-    assert intent["order"] == {"by": "value", "direction": "descending", "period": "2024"}
+    assert _writes(executor) == 0
+    (entry,) = result["charts"]
+    assert entry["code"] == "show_over_cap"
+    assert entry["fix"] == {
+        "dimension": "financingProvider",
+        "cap": LINE_CHART_MAX_VALUES,
+        "listed": 10,
+    }
 
 
 async def test_make_charts_keeps_the_cap_refusal_when_no_member_is_a_party(
@@ -5457,17 +5481,17 @@ async def test_a_decision_asking_past_its_reads_refuses_that_chart_and_logs(
     """A decision that keeps asking for reads is a fault in `decide`. After two
     reads a third is not run: the chart is refused with `chart_not_drawn` and
     the fault logged at ERROR, so `make_charts` goes on to its other charts."""
-    answered: list[Reads] = []
+    answered: list[Any] = []
 
     def asks_again(*_: Any, **__: Any) -> Reads:
         return Reads(query=cast(Any, None))
 
-    async def answer(reads: Reads, *_: Any) -> Placement:
-        answered.append(reads)
-        return Placement(read=True)
+    async def answer(ref: Any, query: Any) -> frame_rows.PlacementFacts:
+        answered.append(query)
+        return frame_rows.PlacementFacts(select=None)
 
-    monkeypatch.setattr(orchestrator_tools, "decide", asks_again)
-    monkeypatch.setattr(orchestrator_tools, "_answered", answer)
+    monkeypatch.setattr(chart_intent, "decide", asks_again)
+    monkeypatch.setattr(orchestrator_tools, "placement_facts", answer)
     chart = orchestrator_tools.Chart.model_validate(
         _wide_chart(type="line_chart") | {"frame": frame_id_for(_DERIVED_REF)}
     )
@@ -5481,7 +5505,7 @@ async def test_a_decision_asking_past_its_reads_refuses_that_chart_and_logs(
 
     assert isinstance(decided, ChartRefusal)
     assert decided.refusal["code"] == "chart_not_drawn"
-    assert len(answered) == orchestrator_tools._MOST_READS
+    assert len(answered) == chart_intent.MOST_READS
     assert [record.levelno for record in caplog.records] == [logging.ERROR]
 
 
@@ -5812,8 +5836,6 @@ _UNIT_VIEW["dimensions"].append({"name": "unit", "values": [], "plural": True, "
         (UncountedFrames(), {}, None, True, 0),
         (_rank_positions(), {}, None, False, 0),
         (TwoUnitFrames(), {}, _UNIT_VIEW, False, 1),
-        (HeldFrames(), {}, {**WIDE_VIEW, "rolling": True}, False, 0),
-        (HeldFrames(), {"type": "line_chart", "latest_periods": 2}, None, False, 0),
     ],
     ids=[
         "unreadable",
@@ -5822,8 +5844,6 @@ _UNIT_VIEW["dimensions"].append({"name": "unit", "values": [], "plural": True, "
         "no_row_count",
         "rank_positions",
         "two_units",
-        "rolling",
-        "latest_periods",
     ],
 )
 async def test_make_charts_keeps_the_cap_refusal_when_the_frame_cannot_be_ranked(
@@ -5836,8 +5856,7 @@ async def test_make_charts_keeps_the_cap_refusal_when_the_frame_cannot_be_ranked
     kind_reads: int,
 ) -> None:
     """A frame the store cannot read, a plan's rank positions (where the
-    highest number is the worst), rows in two units, and a card whose period
-    moves with the data (a list picked today would not follow it) are never
+    highest number is the worst), and rows in two units are never
     narrowed: the select is written as it is, and dfo-apis' refusal reaches
     the model as the platform gave it, naming the limit the chart type
     crosses. A frame the store cannot read, does not hold or states no row
@@ -7651,6 +7670,16 @@ _PLATFORM = _Platform("resource_exhausted", "MAX_LINE_CHART_SERIES")
 
 
 @dataclass(frozen=True)
+class _Harness:
+    """The end of a chart the harness refused before any write, by its code."""
+
+    code: str
+
+
+_OVER_CAP = _Harness("show_over_cap")
+
+
+@dataclass(frozen=True)
 class _Cut:
     """One way a chart over its limit can end: the store, the providers the
     view counts, the view, the select, then the select drawn or the
@@ -7660,7 +7689,7 @@ class _Cut:
     providers: int
     view: dict[str, Any] | None
     select: dict[str, Any]
-    outcome: dict[str, Any] | _Platform
+    outcome: dict[str, Any] | _Platform | _Harness
     writes: int
     opens: int
     type_: str = "line_chart"
@@ -7784,54 +7813,27 @@ _CUT_CASES = {
         20,
         None,
         _LISTED,
-        _TOP_EIGHT,
-        1,
-        1,
-    ),
-    "listed-over-limit-unrankable": _Cut(
-        lambda: TwoUnitFrames(providers=20, carried=True),
-        20,
-        _UNIT_VIEW,
-        _LISTED,
-        _LINE_LIMIT,
-        1,
-        1,
+        _OVER_CAP,
+        0,
+        0,
     ),
     "listed-mostly-unheld": _Cut(
         lambda: HeldFrames(providers=6, carried=True),
         12,
         None,
         _SIX_OF_TWELVE,
-        {
-            "financingRecipient": "country/KEN",
-            "financingProvider": [f"donor/{number:02d}" for number in range(5, -1, -1)],
-        },
-        1,
-        1,
-    ),
-    "measures-listed-mostly-unheld": _Cut(
-        lambda: HeldFrames(providers=6, role="variableMeasured"),
-        12,
-        _MEASURE_VIEW,
-        _TWELVE_MEASURES,
-        {
-            "financingRecipient": "country/KEN",
-            "variableMeasured": [f"donor/{number:02d}" for number in range(5, -1, -1)],
-        },
-        1,
-        1,
+        _OVER_CAP,
+        0,
+        0,
     ),
     "measures-listed-ten-held": _Cut(
         lambda: HeldFrames(providers=10, role="variableMeasured"),
         12,
         _MEASURE_VIEW,
         _TWELVE_MEASURES,
-        {
-            "financingRecipient": "country/KEN",
-            "variableMeasured": [f"donor/{number:02d}" for number in range(9, 1, -1)],
-        },
-        1,
-        1,
+        _OVER_CAP,
+        0,
+        0,
     ),
     "measures-and-providers-unbound": _Cut(
         lambda: MeasureFrames(providers=6, carried=True),
@@ -7981,8 +7983,8 @@ _CUT_CASES = {
         20,
         _ROLLING_VIEW,
         {"financingRecipient": "country/KEN"},
-        _PLATFORM,
-        1,
+        _OVER_CAP,
+        0,
         0,
     ),
     "frame-unreadable": _Cut(
@@ -8024,8 +8026,10 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
 ) -> None:
     """A chart whose select resolves past its limit is drawn cut to its
     largest members, or is written as it is and ends with dfo-apis' refusal,
-    relayed exactly as presentation-mcp gave it. The harness refuses nothing
-    for its series before a write; a cut is the one thing it does first. No
+    relayed exactly as presentation-mcp gave it. Before any write, the harness
+    refuses `show_over_cap` a select listing more members than the chart draws
+    and one over its limit whose period moves with the data; otherwise a cut
+    is the one thing it does first. No
     read of a frame hands its rows back out of the row budget's claim, on
     the placement path (`harness.frame_rows.read_frame`) or any other
     (`harness.frame_rows.frame_work`)."""
@@ -8073,6 +8077,8 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
     if isinstance(cell.outcome, dict):
         assert "error" not in entry
         assert _intents(executor)[-1]["select"] == cell.outcome
+    elif isinstance(cell.outcome, _Harness):
+        assert entry["code"] == cell.outcome.code
     else:
         refused = _intents(executor)[-1]["select"]
         # A refused select the harness wrote in place of the model's own, a
@@ -8125,7 +8131,7 @@ async def test_a_decision_looping_after_a_refusal_keeps_the_platforms_refusal(
     """A decision that keeps asking for reads after the platform refused a
     chart leaves that chart's entry the platform's refusal, and the chart
     after it draws."""
-    decide = orchestrator_tools.decide
+    decide = chart_intent.decide
 
     def loops_after_refusal(*args: Any, refused: Any = None, **kwargs: Any) -> Any:
         if refused is not None:
@@ -8134,7 +8140,7 @@ async def test_a_decision_looping_after_a_refusal_keeps_the_platforms_refusal(
             )
         return decide(*args, refused=refused, **kwargs)
 
-    monkeypatch.setattr(orchestrator_tools, "decide", loops_after_refusal)
+    monkeypatch.setattr(chart_intent, "decide", loops_after_refusal)
 
     refused, table = await _draw_beside_a_table(monkeypatch, providers=20, view=_TWENTY_VIEW)
 
@@ -8397,13 +8403,12 @@ async def test_a_refusal_the_cut_cannot_change_is_written_once(
 async def test_a_cut_written_first_and_refused_carries_the_select_written(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A line chart listing twenty providers is cut before its first write.
-    The platform refuses the cut, and the model reads that refusal beside the
-    select the harness wrote in place of its own."""
+    """A line chart leaving thirty providers unbound, past the 24 series the
+    platform estimates, is cut before its first write. The platform refuses the
+    cut, and the model reads that refusal beside the select the harness wrote
+    in place of its own."""
     executor, result = await _draw_scripted(
-        monkeypatch,
-        [_BINDING_REFUSAL],
-        _wide_chart(type="line_chart", select_json=json.dumps(_LISTED)),
+        monkeypatch, [_BINDING_REFUSAL], _wide_chart(type="line_chart"), providers=30
     )
 
     (cut,) = _intents(executor)
