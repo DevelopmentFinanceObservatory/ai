@@ -58,10 +58,10 @@ from common.declaration import declared_schema
 from common.logging import configure_logging
 from common.materialisation import install_store_if_unset
 from common.mcp_telemetry import (
-    LOOPBACK_SCOPE_KEY,
     WRITE_TOKEN_KEY,
     LangfuseSessionMiddleware,
     LangfuseToolIoMiddleware,
+    from_harness,
 )
 from common.public_shape import PublicShape, is_public_surface
 from common.refusal import (
@@ -81,7 +81,6 @@ from fastmcp.apps import (
     app_config_to_meta_dict,
 )
 from fastmcp.resources import ResourceContent, ResourceResult
-from fastmcp.server.dependencies import get_http_request
 from fastmcp.tools import Tool, ToolResult
 from fastmcp.utilities.types import Image
 from mcp.types import ClientCapabilities, ImageContent, TextContent, ToolAnnotations
@@ -133,17 +132,15 @@ settings = Settings()
 def _transport_caller() -> Caller:
     """Who is writing, read from the transport the request arrived on.
 
-    `FIRST_PARTY` for a request carrying the `LOOPBACK_SCOPE_KEY` mark, which
-    the harness's loopback guard sets on its per-server mount, where only the
-    harness's own Studio clients reach this server. `EXTERNAL` for every other
-    request: one through the harness's combined server, a standalone
-    deployment of this server, or a call with no HTTP request behind it.
+    `FIRST_PARTY` for the harness's own call (`common.mcp_telemetry.from_harness`):
+    a request carrying the `LOOPBACK_SCOPE_KEY` mark, which the harness's loopback
+    guard sets on its per-server mount, where only the harness's own Studio
+    clients reach this server, or a call Studio makes in process
+    (`common.supplied_call`). `EXTERNAL` for every other call: one through the
+    harness's combined server, a standalone deployment of this server, or one
+    with no HTTP request behind it that the harness did not mark as its own.
     """
-    try:
-        scope = get_http_request().scope
-    except RuntimeError:  # no HTTP request in flight
-        return Caller.EXTERNAL
-    return Caller.FIRST_PARTY if scope.get(LOOPBACK_SCOPE_KEY) is True else Caller.EXTERNAL
+    return Caller.FIRST_PARTY if from_harness() else Caller.EXTERNAL
 
 
 # The `ui://` resource serving Prefab's CDN renderer page, a stub that loads
