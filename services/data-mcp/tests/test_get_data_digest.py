@@ -12,7 +12,7 @@ from common.materialisation import FrameRef
 from common.period_note import period_note
 from data_mcp.frame_materialisation import DegradedReason, MaterialisationOutcome
 from data_mcp.get_data_digest import (
-    _DEGRADED_FRAME_NOTE,
+    DEGRADED_FRAME_NOTE,
     BreakdownLevel,
     SummedFamily,
     labelled_warnings,
@@ -1499,7 +1499,7 @@ def test_a_degraded_fetch_adds_the_unconfirmed_columns_note(
         degraded_frame=_degraded(attempts=attempts, reason=reason),
     )
 
-    assert _DEGRADED_FRAME_NOTE in digest
+    assert DEGRADED_FRAME_NOTE in digest
 
 
 def test_an_unconfirmed_store_write_renders_no_note() -> None:
@@ -1513,7 +1513,7 @@ def test_an_unconfirmed_store_write_renders_no_note() -> None:
         degraded_frame=_degraded(attempts=1, reason="store_write"),
     )
 
-    assert _DEGRADED_FRAME_NOTE not in digest
+    assert DEGRADED_FRAME_NOTE not in digest
 
 
 def test_no_degraded_frame_renders_no_note() -> None:
@@ -1527,7 +1527,7 @@ def test_no_degraded_frame_renders_no_note() -> None:
         degraded_frame=None,
     )
 
-    assert _DEGRADED_FRAME_NOTE not in digest
+    assert DEGRADED_FRAME_NOTE not in digest
 
 
 def test_ordinary_success_digest_is_unchanged_by_the_new_parameters() -> None:

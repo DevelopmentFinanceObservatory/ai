@@ -1,0 +1,147 @@
+{
+  "id": "growth-dac-countries-cut-oda-2020-2024",
+  "kind": "growth",
+  "origin": "trace 00281765fa9d9bc26ad338b5099b2834",
+  "question": "Which DAC countries cut ODA from 2020 to 2024?",
+  "searches": [
+    {
+      "parts": [
+        {
+          "time": "2020 to 2024",
+          "variable": "ODA",
+          "operations": [
+            {
+              "phrase": "cut ODA from 2020 to 2024",
+              "verb": "growth"
+            }
+          ],
+          "entities": [
+            {
+              "members": true,
+              "text": "DAC"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "parts": [
+        {
+          "variable": "grant equivalents from DAC members for official development assistance",
+          "time": "2020 to 2024",
+          "unit": "constant 2024 USD",
+          "open_roles": [
+            "donor"
+          ]
+        }
+      ]
+    }
+  ],
+  "brief": "Which DAC countries cut ODA from 2020 to 2024 in constant 2024 US dollars? The measure is grant equivalents from DAC members for official development assistance from OECD DAC1 (spec_e71ed22ce34040c4b7fc191716e562dc).",
+  "asks": [
+    {
+      "across_years": true,
+      "by": [
+        "donor"
+      ],
+      "over": [],
+      "text": "Which DAC countries cut ODA from 2020 to 2024 (constant 2024 US dollars)"
+    }
+  ],
+  "required_kinds": [
+    "dataset",
+    "filter",
+    "growth"
+  ],
+  "acceptable_kinds": [
+    "dataset",
+    "filter",
+    "growth"
+  ],
+  "unit_asked": true,
+  "period_reduction": "none",
+  "reference_payload": {
+    "answer_mode": "computed",
+    "evidence_requirements": [
+      {
+        "id": "oda_constant",
+        "kind": "dataset",
+        "measure": "grant equivalents from DAC members for official development assistance",
+        "across": [
+          "donor"
+        ],
+        "period": {
+          "end": 2024,
+          "start": 2020
+        },
+        "unit": {
+          "prices": "constant",
+          "base_year": 2024,
+          "currency": "USD"
+        },
+        "source_spec_id": "spec_e0c7e0bbaad5b532eb9e4a8c2908647a",
+        "decision_ids": [
+          "user_unit_spec_39ff59ba9b750a2c641856a8c3dd3037"
+        ]
+      },
+      {
+        "id": "dac_countries",
+        "predicates": [
+          {
+            "strict": true,
+            "role": "donor",
+            "kind": "place_level",
+            "level": "Country"
+          }
+        ],
+        "input_id": "oda_constant",
+        "kind": "filter"
+      },
+      {
+        "input_id": "dac_countries",
+        "window_end": 2024,
+        "kind": "growth",
+        "window_start": 2020,
+        "change": "relative",
+        "id": "oda_growth"
+      },
+      {
+        "kind": "filter",
+        "predicates": [
+          {
+            "value": 0,
+            "op": "lt",
+            "kind": "value_threshold"
+          }
+        ],
+        "input_id": "oda_growth",
+        "id": "oda_cut_countries"
+      }
+    ],
+    "answered": [
+      {
+        "outputs": [
+          "oda_cut_countries"
+        ],
+        "ask": 0
+      }
+    ],
+    "question": "Which DAC countries cut ODA from 2020 to 2024 in constant 2024 US dollars? The measure is grant equivalents from DAC members for official development assistance from OECD DAC1 (spec_e71ed22ce34040c4b7fc191716e562dc).",
+    "decisions": [
+      {
+        "chosen": "constant prices",
+        "resolved_by": "user",
+        "rationale": "The user specified constant 2024 US dollars.",
+        "fixes": [
+          "unit"
+        ],
+        "options": [
+          "current prices",
+          "constant prices"
+        ],
+        "slot": "user_unit_spec_39ff59ba9b750a2c641856a8c3dd3037",
+        "description": "Price basis and currency for ODA flows"
+      }
+    ]
+  }
+}

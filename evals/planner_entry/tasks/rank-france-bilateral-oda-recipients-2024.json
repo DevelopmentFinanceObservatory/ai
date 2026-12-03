@@ -1,0 +1,166 @@
+{
+  "id": "rank-france-bilateral-oda-recipients-2024",
+  "kind": "rank",
+  "origin": "trace 2287988f98eea376df82310e1966aa39",
+  "question": "analyse the targetting of french aid",
+  "searches": [
+    {
+      "parts": [
+        {
+          "entities": [
+            {
+              "role": "from",
+              "text": "France"
+            }
+          ],
+          "time": "latest",
+          "variable": "aid",
+          "open_roles": [
+            "recipient"
+          ]
+        },
+        {
+          "time": "latest",
+          "variable": "aid by sector",
+          "entities": [
+            {
+              "text": "France",
+              "role": "from"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "brief": "Analyse the targeting of French bilateral official development assistance in 2024 using France's net disbursements (bilateral flows) to recipients from OECD DAC2a (spec_02337e2329983b1c0284c709c348240c, current US dollars). Rank the top 10 recipients and compute their shares of France's total bilateral ODA.",
+  "asks": [
+    {
+      "by": [
+        "recipient"
+      ],
+      "over": [],
+      "across_years": false,
+      "text": "Top 10 recipients of France's net disbursements of bilateral official development assistance in 2024"
+    },
+    {
+      "over": [],
+      "by": [
+        "recipient"
+      ],
+      "across_years": false,
+      "text": "Share of France's total bilateral official development assistance going to each of the top 10 recipients in 2024"
+    }
+  ],
+  "required_kinds": [
+    "dataset",
+    "rank",
+    "aggregate",
+    "share_of"
+  ],
+  "acceptable_kinds": [
+    "dataset",
+    "rank",
+    "aggregate",
+    "share_of"
+  ],
+  "unit_asked": true,
+  "period_reduction": "none",
+  "reference_payload": {
+    "question": "Analyse the targeting of French bilateral official development assistance in 2024 using France's net disbursements (bilateral flows) to recipients from OECD DAC2a (spec_02337e2329983b1c0284c709c348240c, current US dollars). Rank the top 10 recipients and compute their shares of France's total bilateral ODA.",
+    "answer_mode": "computed",
+    "evidence_requirements": [
+      {
+        "id": "france_bilateral_oda",
+        "source_spec_id": "spec_02337e2329983b1c0284c709c348240c",
+        "entities": [
+          {
+            "name": "France",
+            "role": "donor"
+          }
+        ],
+        "frequency": "annual",
+        "period": {
+          "end": 2024,
+          "start": 2024
+        },
+        "unit": {
+          "prices": "current",
+          "currency": "USD"
+        },
+        "measure": "net disbursements (bilateral flows) of official development assistance",
+        "scope_options": [
+          "provider:bilateral"
+        ],
+        "kind": "dataset",
+        "across": [
+          "recipient"
+        ]
+      },
+      {
+        "kind": "rank",
+        "window_start": 2024,
+        "limit": 10,
+        "per_period": false,
+        "window_end": 2024,
+        "direction": "highest_first",
+        "axis": "recipient",
+        "input_id": "france_bilateral_oda",
+        "id": "top_10_recipients"
+      },
+      {
+        "input_id": "france_bilateral_oda",
+        "reduction": "sum",
+        "kind": "aggregate",
+        "id": "france_total_bilateral_oda",
+        "group_by": [
+          "period"
+        ]
+      },
+      {
+        "denominator_scope": "pooled",
+        "denominator": {
+          "input_id": "france_total_bilateral_oda"
+        },
+        "kind": "share_of",
+        "axis": "recipient",
+        "id": "top_10_shares",
+        "numerator": {
+          "input_id": "top_10_recipients"
+        },
+        "decision_ids": [
+          "share_denominator_scope"
+        ]
+      }
+    ],
+    "answered": [
+      {
+        "ask": 0,
+        "outputs": [
+          "top_10_recipients"
+        ]
+      },
+      {
+        "ask": 1,
+        "outputs": [
+          "top_10_shares"
+        ]
+      }
+    ],
+    "decisions": [
+      {
+        "slot": "share_denominator_scope",
+        "rationale": "The question asks for each top recipient's share of France's total bilateral ODA, which is the pooled total across all recipients.",
+        "options": [
+          "pooled",
+          "per_axis"
+        ],
+        "resolved_by": "planner_default",
+        "fixes": [
+          "denominator_scope"
+        ],
+        "chosen": "pooled",
+        "description": "Whether to compute each recipient's share against France's total bilateral ODA across all recipients (pooled) or per-axis."
+      }
+    ]
+  }
+}

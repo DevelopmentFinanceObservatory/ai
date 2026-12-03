@@ -1,0 +1,143 @@
+{
+  "id": "share-saudi-arabia-of-all-donors-oda-2022",
+  "kind": "share_of",
+  "origin": "trace 3bebf777b3bee442c6458c2290f42a27",
+  "question": "What share of all donors' ODA came from Saudi Arabia in 2022?",
+  "searches": [
+    {
+      "parts": [
+        {
+          "variable": "ODA",
+          "time": "2022",
+          "operations": [
+            {
+              "phrase": "share of all donors' ODA came from Saudi Arabia",
+              "verb": "share_of"
+            }
+          ],
+          "entities": [
+            {
+              "text": "Saudi Arabia",
+              "role": "from",
+              "name": "Saudi Arabia"
+            },
+            {
+              "role": "from",
+              "text": "all donors"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "parts": [
+        {
+          "variable": "Official development assistance grant equivalents across all donors in 2022",
+          "time": "2022 to 2022",
+          "open_roles": [
+            "donor"
+          ],
+          "sources": [
+            {
+              "text": "OECD DAC1"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "brief": "What share of all donors' ODA came from Saudi Arabia in 2022? Search resolved to Grant equivalents from official donors (DAC), private donors (DAC), and Saudi Arabia for official development assistance in 2022 from OECD DAC1.",
+  "asks": [
+    {
+      "text": "Saudi Arabia's share of all donors' ODA in 2022",
+      "across_years": false,
+      "by": [],
+      "over": [
+        "donor"
+      ]
+    }
+  ],
+  "required_kinds": [
+    "dataset",
+    "aggregate",
+    "share_of"
+  ],
+  "acceptable_kinds": [
+    "dataset",
+    "aggregate",
+    "share_of"
+  ],
+  "unit_asked": false,
+  "period_reduction": "none",
+  "reference_payload": {
+    "answered": [
+      {
+        "outputs": [
+          "saudi_share"
+        ],
+        "ask": 0
+      }
+    ],
+    "evidence_requirements": [
+      {
+        "kind": "dataset",
+        "measure": "Grant equivalents from official donors (DAC), private donors (DAC), and Saudi Arabia for official development assistance in 2022",
+        "source_spec_id": "spec_856888809da766c19ebd844dfd9a654a",
+        "source": "OECD DAC1",
+        "id": "oda_saudi",
+        "period": {
+          "start": 2022,
+          "end": 2022
+        },
+        "decision_ids": [],
+        "frequency": "annual",
+        "entities": [
+          {
+            "name": "Saudi Arabia",
+            "role": "donor"
+          }
+        ]
+      },
+      {
+        "measure": "Official development assistance grant equivalents across all donors in 2022",
+        "frequency": "annual",
+        "period": {
+          "end": 2022,
+          "start": 2022
+        },
+        "across": [
+          "donor"
+        ],
+        "source": "OECD DAC1",
+        "decision_ids": [],
+        "id": "oda_all_donors",
+        "kind": "dataset"
+      },
+      {
+        "group_by": [
+          "period"
+        ],
+        "kind": "aggregate",
+        "decision_ids": [],
+        "reduction": "sum",
+        "input_id": "oda_all_donors",
+        "id": "oda_all_donors_sum"
+      },
+      {
+        "numerator": {
+          "input_id": "oda_saudi",
+          "entity": "Saudi Arabia"
+        },
+        "id": "saudi_share",
+        "denominator": {
+          "input_id": "oda_all_donors_sum"
+        },
+        "decision_ids": [],
+        "kind": "share_of"
+      }
+    ],
+    "answer_mode": "computed",
+    "decisions": [],
+    "question": "What share of all donors' ODA came from Saudi Arabia in 2022? Search resolved to Grant equivalents from official donors (DAC), private donors (DAC), and Saudi Arabia for official development assistance in 2022 from OECD DAC1."
+  }
+}
