@@ -731,14 +731,8 @@ def _points_text(difference: float, *, places: int) -> str:
     with the stored number a filter compares against beside it, and a gap of 5 between
     two shares `5 percentage points`."""
     points = _format_number(round(float(Decimal(repr(difference + 0.0)).scaleb(places)), 2))
-    stored = f" (value {_stored_rate_text(difference)})" if places else ""
+    stored = f" (value {_format_number(difference)})" if places else ""
     return f"{points} percentage points{stored}"
-
-
-def _stored_rate_text(rate: float) -> str:
-    """A relative growth's stored fraction to four significant digits, as
-    `_format_number` writes a number: 0.31580000000000003 reads `0.3158`."""
-    return _format_number(float(f"{rate:.4g}"))
 
 
 def _growth_line(
@@ -756,7 +750,7 @@ def _growth_line(
     if ordinal:
         value_text = _places_text(growth.growth_rate)
     elif change == "relative":
-        value_text = f"{growth.growth_rate:+.1%} (value {_stored_rate_text(growth.growth_rate)})"
+        value_text = f"{growth.growth_rate:+.1%} (value {_format_number(growth.growth_rate)})"
     elif points_places is not None:
         # A difference of two values of a per-cent kind, such as two years of a
         # share or of a growth rate, in percentage points.

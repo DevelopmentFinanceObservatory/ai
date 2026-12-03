@@ -422,7 +422,7 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
 
 
 @pytest.mark.parametrize(
-    ("change", "resolved_unit", "derived", "value_end", "entity_line", "unit_line"),
+    ("change", "resolved_unit", "derived", "value_end", "entity_line", "unit_line", "growth_rate"),
     [
         # Two years of a share_of result.
         pytest.param(
@@ -432,6 +432,7 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
             105.0,
             "  reporter=dcid:USA: +5 percentage points (100 -> 105)",
             "unit: absolute change (percentage points)",
+            5.0,
             id="share",
         ),
         # A published "% of GDP" series.
@@ -442,6 +443,7 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
             105.0,
             "  reporter=dcid:USA: +5 percentage points (100 -> 105)",
             "unit: absolute change (percentage points)",
+            5.0,
             id="published",
         ),
         # Two relative growth rates, each a fraction in RelativeChange.
@@ -453,6 +455,7 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
             "  reporter=dcid:USA: +500 percentage points (value 5) (100 -> 105)",
             "unit: absolute change (a difference of rates stated as fractions: "
             "0.02 is 2 percentage points)",
+            5.0,
             id="relative-growth",
         ),
         # The same, as a runner that wrote no unit on a relative growth stated them.
@@ -464,6 +467,7 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
             "  reporter=dcid:USA: +500 percentage points (value 5) (100 -> 105)",
             "unit: absolute change (a difference of rates stated as fractions: "
             "0.02 is 2 percentage points)",
+            5.0,
             id="relative-growth-with-no-unit",
         ),
         # USD 100 -> 131.58 is a rate of +31.58 per cent, stored as the fraction 0.3158.
@@ -474,7 +478,30 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
             131.58,
             "  reporter=dcid:USA: +31.6% (value 0.3158) (100 -> 131.58)",
             "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
+            0.3158,
             id="relative-growth-of-dollars",
+        ),
+        # A stored fraction of more than four significant digits prints whole.
+        pytest.param(
+            "relative",
+            "CurrencyUSD",
+            None,
+            131.5794,
+            "  reporter=dcid:USA: +31.6% (value 0.315794) (100 -> 131.5794)",
+            "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
+            0.315794,
+            id="relative-growth-stored-past-four-digits",
+        ),
+        # Arithmetic noise in the stored fraction prints as stored: it is what a filter compares.
+        pytest.param(
+            "relative",
+            "CurrencyUSD",
+            None,
+            131.58,
+            "  reporter=dcid:USA: +31.6% (value 0.31580000000000014) (100 -> 131.58)",
+            "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
+            (131.58 - 100.0) / 100.0,
+            id="relative-growth-with-arithmetic-noise",
         ),
     ],
 )
@@ -485,6 +512,7 @@ def test_growth_digest_over_a_ratio_or_rate_states_how_the_change_reads(
     value_end: float,
     entity_line: str,
     unit_line: str,
+    growth_rate: float,
 ) -> None:
     digest = render_growth_digest(
         window_start="2020",
@@ -493,7 +521,7 @@ def test_growth_digest_over_a_ratio_or_rate_states_how_the_change_reads(
         result=_growth_result(
             change=change,
             resolved_unit=resolved_unit,
-            growth_rate=(value_end - 100.0) / 100.0 if change == "relative" else value_end - 100.0,
+            growth_rate=growth_rate,
             value_end=value_end,
         ),
         op_spec_hash="ops_" + "a" * 32,
@@ -737,7 +765,7 @@ def _per_cent_compare(unit: str, left: float, right: float) -> CompareFacts:
             "RelativeChange",
             0.3,
             0.7,
-            "  2021: 0.3 -> 0.7 (delta 40 percentage points (value 0.4))",
+            "  2021: 0.3 -> 0.7 (delta 40 percentage points (value 0.39999999999999997))",
             id="two-growth-rates",
         ),
         pytest.param(
