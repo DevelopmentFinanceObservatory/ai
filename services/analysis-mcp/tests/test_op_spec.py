@@ -27,7 +27,6 @@ from analysis_mcp.op_spec import (
     Verb,
     compare_on,
     compare_tool_on,
-    pairing_mapping,
     with_anchor_key,
 )
 from common.materialisation import FrameRef
@@ -853,30 +852,13 @@ def test_an_anchor_key_accompanies_exactly_a_rolling_op_spec() -> None:
             with_anchor_key(op_spec, anchor_key)
 
 
-def test_a_pairing_reads_a_list_as_each_column_with_itself_and_keeps_a_mapping() -> None:
-    assert pairing_mapping(["recipient", "donor"]) == {"recipient": "recipient", "donor": "donor"}
-    assert pairing_mapping({"recipient": "destination"}) == {"recipient": "destination"}
-
-
 @pytest.mark.parametrize(
     ("read", "on"),
     [
-        (pairing_mapping, ["recipient", "recipient"]),
-        (pairing_mapping, [{"a": "b"}]),
-        (pairing_mapping, "recipient"),
-        (pairing_mapping, {"recipient": "place", "donor": "place"}),
-        (pairing_mapping, {"recipient": 1}),
-        (pairing_mapping, {1: "recipient"}),
         (compare_on, {"recipient": "place", "donor": "place"}),
         (compare_tool_on, {"recipient": "place", "donor": "place"}),
     ],
     ids=[
-        "list-repeats",
-        "list-not-a-column",
-        "not-a-list-or-mapping",
-        "mapping-two-to-one",
-        "mapping-value-not-a-column",
-        "mapping-key-not-a-column",
         "compare-on-two-to-one",
         "compare-tool-on-two-to-one",
     ],

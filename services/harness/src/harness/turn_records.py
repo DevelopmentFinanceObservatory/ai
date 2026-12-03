@@ -737,7 +737,9 @@ class SearchReading(StrictModel):
     alone (`planner.parties.open_party`). `share_over` is the role column
     of each side a `share_of` operation of the part runs over, whose whole
     spans every member of it. `refusal_code` is the reason code a `no_data`
-    part gave. `unbound_qualifiers` and `flagged_match` explain a
+    part gave, and `category` its category: `unresolved` when search
+    could not read the words, `absent` when it read them and found nothing.
+    `unbound_qualifiers` and `flagged_match` explain a
     `qualifier_not_bound` refusal: its rejected phrase and the broader match
     search left unused. `fetch` is what a later `fetch` of `spec_id` returned.
     `counted_as` is the measure the part's block names, `alternatives`
@@ -792,6 +794,7 @@ class SearchReading(StrictModel):
     share_over: tuple[str, ...] = Field(default=(), exclude_if=lambda sides: not sides)
     recent_years: tuple[YearCount, ...] = ()
     refusal_code: str | None = None
+    category: str | None = Field(default=None, exclude_if=lambda category: category is None)
     # Search may refuse a same-variable match rather than silently widen the
     # request. These carry the rejected user language and the broader match it
     # deliberately left unused; neither is a source a later turn may fetch.
@@ -855,7 +858,8 @@ class SearchReading(StrictModel):
         `open_roles` (`harness.orchestrator_tools`) when present, `scope`
         among them, `planner_axes`, `entity_groups`,
         `entity_groups_unreadable` and `held_back` too. A `no_data` part's `reason` is the
-        reading's `refusal_code`, and `counted_as`, `alternatives` and
+        reading's `refusal_code` and its `category` the reading's own, and
+        `counted_as`, `alternatives` and
         `other_prices` are `harness.tool_contracts.measure_choice`'s.
         """
         window = part.get("window")
@@ -904,6 +908,7 @@ class SearchReading(StrictModel):
             open_roles=tuple(str(role) for role in part.get("open_roles") or ()),
             share_over=tuple(str(side) for side in part.get("share_over") or ()),
             refusal_code=_str_or_none(part.get("reason")),
+            category=_str_or_none(part.get("category")),
             unbound_qualifiers=tuple(
                 dict.fromkeys(
                     qualifier
@@ -2318,6 +2323,8 @@ def _ledger(
 
 def _reading_lines(number: int, reading: SearchReading, *, detail: int, folded: bool) -> list[str]:
     status = f"no data: {reading.refusal_code}" if reading.refusal_code else reading.status
+    if reading.category:
+        status += f" ({reading.category})"
     head = f'{number}. "{reading.text}" {status}' if reading.text else f"{number}. {status}"
     if reading.spec_id:
         head += f" {reading.spec_id}"

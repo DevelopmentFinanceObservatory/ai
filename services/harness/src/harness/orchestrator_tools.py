@@ -7,8 +7,9 @@ draws on the canvas through the graph's own presentation checks;
 with `path`; `recall` returns an earlier turn's plan record,
 readings or a canvas component in full; `explain_dfo` reads dfo-faq, DFO's
 own description of itself, beside the live counts of what DFO holds
-(`harness.dfo_faq`). `ask_user` and `plan` record one pending action and
-hand off (`orchestrator.call.HANDED_OFF`): the orchestrator's run ends on the
+(`harness.dfo_faq`); `sources` reads data-mcp's catalogue of the datasets DFO
+holds, or one dataset's documentation. `ask_user` and `plan` record one pending
+action and hand off (`orchestrator.call.HANDED_OFF`): the orchestrator's run ends on the
 call, and the turn pauses for the user's answer or runs the plan path.
 
 The model sees digests only: part readings, frame views, one-line
@@ -47,24 +48,18 @@ import json
 import logging
 import re
 import weakref
-from collections.abc import Awaitable, Callable, Collection, Coroutine, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Awaitable, Callable, Collection, Coroutine, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from types import FunctionType
-from typing import Annotated, Any, Literal, Protocol, get_args, get_type_hints
+from typing import Annotated, Any, Literal, Protocol, get_type_hints
 
 import httpx2
-import pyarrow as pa
-from analysis_mcp.frame_ref_resolution import read_derived_marker
 from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
-from analysis_mcp.runner_client import DerivedUnread, read_graph_nodes
+from analysis_mcp.runner_client import read_graph_nodes
 from common.breakdown_labels import CellLabels, entity_role_columns, label_cells
 from common.held_note import held_lines
-from common.materialisation import PERMANENT_STORE_ERRORS, FrameExpired, FrameRef
-from common.materialisation import get_store as get_frame_store
-from common.row_budget import RowBudgetExhausted, row_budget
 from compiler.sources import (
     default_reading,
     is_family,
@@ -75,9 +70,6 @@ from data_mcp.get_data_tool import Breakdown, GetDataScope
 from data_mcp.search_tool import MAX_RAW_QUERY_CHARS, SearchContext, SearchPart
 from data_mcp.tool_errors import ToolErrorCode
 from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role
-from dfo_frame_grammar import FrameError
-from dfo_frame_grammar.grammar import TimeGrain
-from dfo_frame_grammar.rolling import RollingError
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT
 from orchestrator.call import HANDED_OFF, OrchestratorCall
@@ -107,6 +99,7 @@ from planner.stated_scope import (
     settle_stated_scope_read,
     turn_licence,
 )
+from planner.workflow import ToolId
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
 from submission.prices_choice import measure_key
 from translator.discovery import (
@@ -121,30 +114,33 @@ from harness.chart_binding import (
     MAX_CHARTS_PER_CALL,
     MAX_SERIES_PER_COMPONENT,
     MAX_TABLE_ROWS,
-    FrameColumns,
     TopMembers,
-    chart_draws,
-    distinct_count,
-    empty_select_refusal,
-    every_series_selects,
-    frame_covers_every_row,
-    frame_latest_shared_period,
-    frame_ranking_rows,
     member_cells,
-    over_cap_dimension,
-    over_series_limit,
-    pick_is_unfollowed,
-    select_binding_ok,
-    top_members,
-    unsplit_facets,
+)
+from harness.chart_intent import (
+    PLACEMENT_FAULT,
+    ChartFacts,
+    ChartIntent,
+    ChartRefusal,
+    ChartRequest,
+    Placement,
+    decide_with_reads,
 )
 from harness.conversation import current_user_message
-from harness.derived_frames import DerivedFile, derived_file
 from harness.dfo_faq import (
     CANNOT_DESCRIBE_DFO,
     DfoFaqUnavailable,
     read_counts,
     read_dfo_faq,
+)
+from harness.frame_rows import (
+    FrameRows,
+    FrameUnread,
+    PlacementFacts,
+    PlacementQuery,
+    frame_reads_once,
+    frame_work,
+    placement_facts,
 )
 from harness.graph.interfaces import Executor
 from harness.graph.state import (
@@ -275,22 +271,17 @@ TOOL_NAMES = (
     "plan",
     "get_skill",
     "explain_dfo",
+    "sources",
     "recall",
     "remove_cards",
 )
 
+# data-mcp's catalogue of what DFO holds and each dataset's documentation.
+SOURCES = ToolId(server="data-mcp", name="sources")
+
 
 # The most periods a chart counts back from the latest data.
 MAX_LATEST_PERIODS = 200
-
-
-def _latest_window(periods: int) -> dict[str, dict[str, Any]]:
-    """The intent window of the `periods` most recent periods: relative periods,
-    which the platform resolves against the latest data each time the card is drawn."""
-    return {
-        "start": {"anchor": "latest", "offset": 1 - periods},
-        "end": {"anchor": "latest", "offset": 0},
-    }
 
 
 # `Chart.select_json`'s description on the `hydrogen` surface (`harness.surface`,
@@ -513,242 +504,6 @@ class FetchScope(GetDataScope):
 _ANSWER_NOW = "Answer with what you have, and say plainly what you could not do."
 
 
-@dataclass(frozen=True, kw_only=True)
-class _FrameRows:
-    """A frame's rows, read column by column, and whether its values are rank positions."""
-
-    frame: FrameColumns
-    rank_positions: bool
-
-
-@dataclass(frozen=True, kw_only=True)
-class _Readable:
-    """A frame found and not yet decoded: its row count, which a claim covers
-    before `load` decodes it, and `load`, which gives its columns and whether
-    its values are rank positions."""
-
-    num_rows: int
-    load: Callable[[], Awaitable[tuple[FrameColumns, bool]]]
-
-
-# The frame pairs one make_charts call cannot read: a stored frame that would fail
-# again (`_fails_again`), a derived frame dfo-apis did not serve, or a frame whose
-# columns do not decode, or no set outside a call. Every other pass claims its
-# frame's rows, reads and decodes the frame, runs and gives the rows back, as a
-# read outside a call does.
-_unread: ContextVar[set[tuple[str, str]] | None] = ContextVar("unread", default=None)
-
-# The derived files one make_charts call has read from dfo-apis, by frame pair, or
-# no mapping outside a call, so each pass decodes a derived frame's file without
-# asking dfo-apis again. The compressed Parquet bytes sit outside the row budget,
-# which counts decoded rows: a 250,000-row file is about 3 MB.
-_derived_files: ContextVar[dict[tuple[str, str], DerivedFile] | None] = ContextVar(
-    "derived_files", default=None
-)
-
-# The failures of decoding a frame's columns: the same file fails the same way
-# again. Running out of memory does not, so `pa.ArrowMemoryError` is left out.
-_UNDECODABLE = (FrameError, pa.ArrowException, KeyError)
-
-
-class _Undecoded(Exception):  # noqa: N818 -- named for the outcome, as `DerivedUnread` is
-    """A frame read whole whose columns do not decode (`_UNDECODABLE`)."""
-
-
-# The derived frame pairs whose read failed once for a cause that may pass (a
-# timeout, a transport error, a retryable refusal): the next pass asks dfo-apis
-# once more, and a second failure leaves the pair unread for the call.
-_derived_retried: ContextVar[set[tuple[str, str]] | None] = ContextVar(
-    "derived_retried", default=None
-)
-
-
-@contextmanager
-def _frame_reads_once() -> Iterator[None]:
-    """Inside the block, read each derived file from dfo-apis once, and each
-    frame pair that fails for good once, or for a cause that may pass twice."""
-    unread_token = _unread.set(set())
-    files_token = _derived_files.set({})
-    retried_token = _derived_retried.set(set())
-    try:
-        yield
-    finally:
-        _derived_retried.reset(retried_token)
-        _derived_files.reset(files_token)
-        _unread.reset(unread_token)
-
-
-def _pair(ref: Mapping[str, Any]) -> tuple[str, str]:
-    return str(ref["spec_id"]), str(ref["content_version"])
-
-
-def _fails_again(error: Exception) -> bool:
-    """Whether reading the same stored frame pair again meets `error` again: one
-    of the store's permanent errors (`PERMANENT_STORE_ERRORS`), an expired
-    object (`FrameExpired`), a frame the store's own decode refuses (`FrameError`
-    or an Arrow error), or columns that do not decode. Running out of memory
-    (`pa.ArrowMemoryError`) may pass."""
-    if isinstance(error, pa.ArrowMemoryError):
-        return False
-    return isinstance(
-        error, (*PERMANENT_STORE_ERRORS, FrameExpired, FrameError, pa.ArrowException, _Undecoded)
-    )
-
-
-async def _decoded(decode: Callable[[], FrameColumns]) -> FrameColumns:
-    """`decode` in a worker thread, its decode failures raised as `_Undecoded`."""
-    try:
-        return await asyncio.to_thread(decode)
-    except pa.ArrowMemoryError:
-        raise
-    except _UNDECODABLE as error:
-        raise _Undecoded(str(error)) from error
-
-
-def _keep_failed(ref: Mapping[str, Any], error: Exception) -> None:
-    """Keep the pair `ref` names as unread for this call when `error` fails again."""
-    unread = _unread.get()
-    if unread is not None and _fails_again(error):
-        unread.add(_pair(ref))
-
-
-async def _frame_work[T](ref: Mapping[str, Any], work: Callable[[_FrameRows], T]) -> T | None:
-    """What `work` makes of the rows of the frame `ref` names, or None when they
-    cannot be read. The store holds a frame `get_data` fetched. A derived (`ops_`)
-    frame is read from dfo-apis' analysis runner, which stored it
-    (`harness.derived_frames`), once a make_charts call (`_derived_files`). dfo-apis
-    is the authority for a derived frame, so the store is not read for one: a bucket
-    copy that dfo-apis revoked or never published charts no rows, and a card on such
-    a pair shows its select as written. A copy that has expired is served again once
-    a refresh restores it from the recipe dfo-apis holds. Each
-    pass claims the frame's rows on the process's row budget, decodes them and
-    runs `work` in a worker thread, off the event loop, and the rows stay claimed
-    until that thread returns, also when the task awaiting it is cancelled first.
-    Anything `work` raises propagates."""
-    find = _open_derived if _pair(ref)[0].startswith(OP_SPEC_HASH_PREFIX) else _open_stored
-    return await _columns_work(ref, work, find)
-
-
-async def _columns_work[T](
-    ref: Mapping[str, Any],
-    work: Callable[[_FrameRows], T],
-    find: Callable[[Mapping[str, Any]], Awaitable[_Readable | None]],
-) -> T | None:
-    """`work` over the columns of the frame `find` finds for `ref`, decoded under
-    a claim on their rows that ends with this pass. A read or a decode that
-    fails is logged and answers None."""
-    unread = _unread.get()
-    if unread is not None and _pair(ref) in unread:
-        return None
-    readable = await find(ref)
-    if readable is None:
-        return None
-    try:
-        claim = row_budget().claim(readable.num_rows)
-    except RowBudgetExhausted:
-        logger.warning("make_charts: no row budget left for %s", ref, exc_info=True)
-        return None
-    with claim:
-        try:
-            frame, rank_positions = await claim.hold_through(readable.load())
-        except Exception as error:
-            # A ranking leaves the select as the model wrote it when its frame is
-            # unread, and an empty select is refused.
-            if isinstance(error, _Undecoded):
-                _undecoded(ref)
-            else:
-                logger.warning("make_charts: could not read %s", ref, exc_info=True)
-            _keep_failed(ref, error)
-            return None
-        rows = _FrameRows(frame=frame, rank_positions=rank_positions)
-        return await claim.hold_through(asyncio.to_thread(work, rows))
-
-
-async def _open_stored(ref: Mapping[str, Any]) -> _Readable | None:
-    """The stored frame `ref` names as the store opens it, before any byte of
-    it is read, or None when the store holds none or it cannot be opened."""
-    pair = _pair(ref)
-    try:
-        held = await get_frame_store().open(FrameRef(spec_id=pair[0], content_version=pair[1]))
-    except Exception as error:
-        logger.warning("make_charts: could not read %s", ref, exc_info=True)
-        _keep_failed(ref, error)
-        return None
-    if held is None:
-        logger.warning("make_charts: the store holds no frame under %s", ref)
-        return None
-    num_rows = held.num_rows
-    if num_rows is None:
-        logger.warning("make_charts: the frame under %s states no row count", ref)
-        # An insert-only object never gains a row count.
-        if (unread := _unread.get()) is not None:
-            unread.add(pair)
-        return None
-
-    async def load() -> tuple[FrameColumns, bool]:
-        frame, trace = await held.read(max_rows=num_rows)
-        marker = read_derived_marker(trace)
-        columns = await _decoded(functools.partial(FrameColumns, frame))
-        return columns, marker is not None and marker.ordinal
-
-    return _Readable(num_rows=num_rows, load=load)
-
-
-async def _open_derived(ref: Mapping[str, Any]) -> _Readable | None:
-    """The derived frame `ref` names as dfo-apis serves its file, read once a
-    make_charts call (`_derived_files`), or None when it could not be read.
-
-    dfo-apis alone decides whether the frame exists, as `_frame_work` says. A read
-    that recurs (`DerivedUnread` not retryable, or a file that does not decode)
-    leaves the pair unread for the call; a timeout, a transport error or a retryable
-    refusal is asked once more on the next pass, and a second failure leaves the
-    pair unread for the call."""
-    pair, files = _pair(ref), _derived_files.get()
-    derived = None if files is None else files.get(pair)
-    if derived is None:
-        try:
-            derived = await derived_file(FrameRef(spec_id=pair[0], content_version=pair[1]))
-        except Exception as error:
-            # As an unread stored frame: the select stays as written. A refusal
-            # that recurs is kept for the call. A timeout, a transport error or a
-            # retryable refusal is asked again once, on the next pass.
-            unread, retried = _unread.get(), _derived_retried.get()
-            if isinstance(error, pa.ArrowException) and not isinstance(error, pa.ArrowMemoryError):
-                # `derived_file` reads the file's footer: a file that does not
-                # parse fails the same way again.
-                _undecoded(ref)
-                recurs = True
-            else:
-                logger.warning("make_charts: could not read %s from dfo-apis", ref, exc_info=True)
-                if isinstance(error, DerivedUnread) and not error.retryable:
-                    recurs = True
-                else:
-                    recurs = retried is not None and pair in retried
-                    if retried is not None:
-                        retried.add(pair)
-            if unread is not None and recurs:
-                unread.add(pair)
-            return None
-        if files is not None:
-            files[pair] = derived
-
-    async def load() -> tuple[FrameColumns, bool]:
-        return await _decoded(lambda: FrameColumns(derived.frame())), derived.rank_positions
-
-    return _Readable(num_rows=derived.num_rows, load=load)
-
-
-def _undecoded(ref: Mapping[str, Any]) -> None:
-    """Log a frame file this harness cannot decode, a defect on the side that
-    wrote it or on this one. The select stays as written, as for an unread frame."""
-    logger.error(
-        "make_charts: could not decode the frame %s/%s",
-        ref["spec_id"],
-        ref["content_version"],
-        exc_info=True,
-    )
-
-
 def _stated_frames(data: Mapping[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any] | None]]:
     """Each frame of a `get_data` outcome as its (frame ref, store ref), the
     store ref `None` where the executor states no `store_refs`."""
@@ -851,15 +606,7 @@ async def _licensed_window(
     )
 
 
-def _covering_selects(
-    held: _FrameRows, *, selects: Sequence[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """Those of `selects` that bind only dimensions every row of a stored
-    frame holds a value on (`frame_covers_every_row`), in their order."""
-    return [select for select in selects if frame_covers_every_row(select, held.frame)]
-
-
-def _role_cells(held: _FrameRows) -> dict[str, dict[str, str]]:
+def _role_cells(held: FrameRows) -> dict[str, dict[str, str]]:
     """Each typed role's members' kind or type cells among a stored frame's
     rows, the roles it carries no enrichment column for left out."""
     by_role = {role: member_cells(held.frame, role) for role in TYPED_ROLES}
@@ -886,7 +633,7 @@ async def _read_member_cells(
         return None
     cells: dict[str, dict[str, str]] = {}
     for ref, store_ref in _stated_frames(data):
-        read = await _frame_work(frame_store_ref({"ref": ref, "store_ref": store_ref}), _role_cells)
+        read = await frame_work(frame_store_ref({"ref": ref, "store_ref": store_ref}), _role_cells)
         if read is None:
             return None
         for role, members in read.items():
@@ -919,48 +666,6 @@ async def _member_cells(
         frame_id: {**frames[frame_id], _MEMBER_CELLS: cells},
     }
     return cells
-
-
-@dataclass(frozen=True)
-class _Unranked:
-    """Why a select's largest members were not picked: a cut of a typed role
-    whose rows carry no kind or type cell, which the frame's kind read
-    settles (`kinds_needed`), or anything else (`not_ranked`)."""
-
-    reason: Literal["kinds_needed", "not_ranked"]
-
-
-# The platform limits, by chart type, whose refusal of a write `make_charts`
-# meets by cutting the chart to its largest members (`_cut_refused`).
-# The series estimate (`MAX_SERIES_PER_COMPONENT`) bounds every component type,
-# `stat_card` included, but a `stat_card` draws one series, so a cut cannot
-# meet it and it has no entry.
-_CUT_LIMITS = {
-    "line_chart": frozenset({"MAX_LINE_CHART_SERIES", "MAX_SERIES_PER_COMPONENT"}),
-    "table": frozenset({"MAX_TABLE_ROWS", "MAX_SERIES_PER_COMPONENT"}),
-}
-
-
-def _cut_refused(chart: Chart, refusal: Mapping[str, Any]) -> bool:
-    """Whether the platform's `refusal` of a write is the `resource_exhausted`
-    limit on the series or rows `chart.type` draws, which a cut to the largest
-    members meets. apis raises `MAX_SERIES_PER_COMPONENT` from the estimate of
-    the select's shape alone, so a write the harness did not cut first meets it
-    when the harness's estimate (`over_series_limit`) and apis' disagree, or
-    when the cut before the write found no ranking."""
-    return refusal.get("code") == "resource_exhausted" and refusal.get(
-        "limit_name"
-    ) in _CUT_LIMITS.get(chart.type, ())
-
-
-@dataclass(frozen=True)
-class _Narrowed:
-    """A select with its one multiplying dimension listing members in rank
-    order, and for a select cut to what its chart draws, the cut, which
-    `_card_order` draws largest first."""
-
-    select: dict[str, Any]
-    cut: TopMembers | None
 
 
 # The suffix a cut card's title ends with, as `_card_title` writes it, the
@@ -1020,105 +725,6 @@ def _title_refusal(subject: str, view: Mapping[str, Any]) -> dict[str, Any] | No
     )
 
 
-def _period_text(label: str) -> str:
-    """A period label as a title states it, a span `2020/2024` as `2020 to 2024`."""
-    return " to ".join(label.split("/"))
-
-
-def _latest_text(periods: int, view: Mapping[str, Any]) -> str:
-    """The period of a card counting `periods` back from the latest data, in
-    the frame's grain (`TimeGrain`): `latest year`, `last 5 years`."""
-    grain = view.get("period_grain")
-    grain = grain if grain in get_args(TimeGrain) else "period"
-    return f"latest {grain}" if periods == 1 else f"last {periods} {grain}s"
-
-
-def _covered_range(view: Mapping[str, Any]) -> tuple[str, bool] | None:
-    """The periods a frame's coverage names, as a title states them, and
-    whether they are several: its one period, or its first and last. None for
-    a rolling frame, whose years were worked out from the latest data and move
-    on (`harness.rolling_cards`), and for a view that states no coverage."""
-    coverage = [str(label) for label in view.get("coverage") or []]
-    if view.get("rolling") or len(coverage) != 2:
-        return None
-    first, last = coverage
-    if first == last or "/" in first:
-        return _period_text(first), False
-    return f"{first} to {last}", True
-
-
-async def _card_period(
-    chart: Chart,
-    *,
-    frame: Mapping[str, Any],
-    select: dict[str, Any],
-    cut: TopMembers | None,
-) -> tuple[str | None, dict[str, Any] | None]:
-    """The period a card's title states, None when nothing can or a cut bar
-    chart's suffix states it, and the window its intent names, None for none.
-
-    A card counting `latest_periods` back states them as relative periods. A
-    card drawing every period its frame covers states them
-    (`_covered_range`): a line chart, a table, and a bar chart whose select
-    lists no dimension, which apis draws as one bar a period. A bar chart
-    whose select lists one is drawn at one period, the latest every selected
-    series holds inside its window, and a stat card states the period of its
-    value; on a frame of several periods both are read from the frame's
-    rows (`frame_latest_shared_period`) and the bar chart is pinned there,
-    since without a window it moves when the frame gains a newer period. A cut bar chart is
-    pinned at the cut's period, which its suffix states (`_card_title`), and
-    a cut line chart or table states its frame's periods beside it."""
-    view = frame["view"]
-    if chart.latest_periods is not None:
-        return _latest_text(chart.latest_periods, view), _latest_window(chart.latest_periods)
-    at_one = chart.type == "stat_card" or (
-        chart.type == "bar_chart" and any(isinstance(value, list) for value in select.values())
-    )
-    if cut is not None and at_one:
-        return None, {"start": cut.period, "end": cut.period}
-    covered = _covered_range(view)
-    if covered is None:
-        return None, None
-    text, several = covered
-    if cut is not None:
-        # The suffix states a frame of one period, the period the cut ranked at.
-        return text if several else None, None
-    if not (at_one and several):
-        return text, None
-    at = await _frame_work(frame_store_ref(frame), functools.partial(_drawn_period, select=select))
-    pinned = at is not None and chart.type == "bar_chart"
-    return at, {"start": at, "end": at} if pinned else None
-
-
-def _card_order(chart: Chart, cut: TopMembers | None) -> dict[str, str] | None:
-    """The `order` a card's intent names: largest first on a chart cut to its
-    largest members and on one the model asked to order by value, and None on
-    any other chart and on a stat card, which draws one value. A cut line chart
-    or table ranks at the period the cut ranked at, the one its title names,
-    since the platform's own choice among the drawn members can fall on
-    another. A bar chart takes no period: a cut one is pinned to the cut's
-    period by its window. An uncut chart names none, as neither its select nor
-    its window fixes one period, and the platform ranks at the period where
-    the most drawn series hold a value, the later on a tie."""
-    if chart.type == "stat_card" or (cut is None and not chart.order_by_value):
-        return None
-    order = {"by": "value", "direction": "descending"}
-    if cut is not None and chart.type in {"line_chart", "table"}:
-        order["period"] = cut.period
-    return order
-
-
-def _drawn_period(held: _FrameRows, *, select: dict[str, Any]) -> str | None:
-    """`frame_latest_shared_period` over a stored frame, read without its enrichment
-    columns, which describe a member and split no series."""
-    columns = [
-        name
-        for name in held.frame.columns
-        if name in select or enrichment_role(name, roles=TYPED_ROLES) is None
-    ]
-    return frame_latest_shared_period(held.frame, select=select, columns=columns)
-
-
 def _card_identity(intent: Mapping[str, Any]) -> str:
     """What a drawn card is: the intent the platform renders and checks it
     from (kind, frame, select, window, order, title). The figures a chart asks to be
@@ -1128,121 +734,75 @@ def _card_identity(intent: Mapping[str, Any]) -> str:
     return json.dumps(intent, sort_keys=True)
 
 
-def _cut_dimension(
-    chart: Chart, select: dict[str, Any], view: dict[str, Any]
-) -> tuple[str, int] | None:
-    """The one dimension whose members a cut of `select` lists, with how many
-    distinct members it lists, or leaves unbound where the view counts them.
-    None when the chart's period moves with the data, since a list picked
-    today would not follow it, or when no one dimension multiplies."""
-    if pick_is_unfollowed(
-        rolling=bool(view.get("rolling")), latest_periods=chart.latest_periods is not None
-    ):
-        return None
-    return over_cap_dimension(select=select, view=view)
+def _chart_request(chart: Chart, select: dict[str, Any]) -> ChartRequest:
+    """`chart`, whose select is `select`, as `decide` takes it. A Studio chart
+    states no window of fixed periods and no change."""
+    return ChartRequest(
+        type=chart.type,
+        select=select,
+        latest_periods=chart.latest_periods,
+        order_by_value=chart.order_by_value,
+    )
 
 
-def _plan_cut(
-    held: _FrameRows,
-    *,
-    type_: str,
-    select: dict[str, Any],
-    dimension: str,
-    view: dict[str, Any],
-    kinds: Mapping[str, str] | None,
-) -> _Narrowed | _Unranked:
-    """`select` cut to the largest members of `dimension` a `type_` chart
-    draws (`chart_draws`) among a stored frame's rows, or why its rows give no
-    cut: `not_ranked` for a plan's rank positions, rows that give no ranking
-    and members with no anchor period, and `kinds_needed` for a place or flow
-    party dimension whose rows carry no kind or type cell and for which
-    `kinds` gives none. Such a dimension compares only the members one ranking
-    compares, by the cells its rows carry or by `kinds`. Any other dimension
-    compares every member. Rows are ranked without enrichment columns and without the
-    facets `view` finds split none (`unsplit_facets`)."""
-    if held.rank_positions:
-        return _Unranked("not_ranked")
-    cells = None
-    if dimension in TYPED_ROLES:
-        cells = member_cells(held.frame, dimension) or kinds
-        if cells is None:
-            return _Unranked("kinds_needed")
-    unsplit = unsplit_facets(view)
-    columns = [
-        name
-        for name in held.frame.columns
-        if name in select
-        or (name not in unsplit and enrichment_role(name, roles=TYPED_ROLES) is None)
-    ]
-    try:
-        top = top_members(
-            rows=frame_ranking_rows(
-                held.frame, select=select, dimension=dimension, columns=columns
-            ),
-            select=select,
-            dimension=dimension,
-            limit=chart_draws(type_=type_, view=view),
-            cells=cells,
-        )
-    except RollingError:
-        return _Unranked("not_ranked")
-    if top is None or not top.members:
-        return _Unranked("not_ranked")
-    return _narrowed(select, dimension=dimension, top=top)
+def _chart_facts(frame: Mapping[str, Any]) -> ChartFacts:
+    """What the registered `frame` states of itself: whether its view says it
+    rolls, and whether dfo-apis' analysis runner computed it."""
+    return ChartFacts(
+        rolls=bool(frame["view"].get("rolling")),
+        derived=str(frame["ref"]["spec_id"]).startswith(OP_SPEC_HASH_PREFIX),
+    )
 
 
-async def _cut_plan(
+async def _decided(
     chart: Chart,
-    select: dict[str, Any],
+    request: ChartRequest,
     frame: Mapping[str, Any],
     state: Any,
     executor: Executor,
     *,
-    dimension: str,
-) -> _Narrowed | None:
-    """The cut of `select` to the members of `dimension` `chart.type` draws
-    (`_plan_cut`), from one read of its frame; None when there is no cut. A plan
-    that needs the members' kinds, on a frame whose rows carry no kind or
-    type cell, reads them (`_member_cells`) and plans from the frame once
-    more. The cut keeps the largest members, and `_card_order` draws them
-    largest first."""
-    view = frame["view"]
-    plan_with = functools.partial(
-        _plan_cut, type_=chart.type, select=select, dimension=dimension, view=view
+    placement: Placement,
+    refused: Mapping[str, Any] | None = None,
+) -> tuple[ChartIntent | ChartRefusal | None, Placement]:
+    """`decide` of `request` on `frame`, its reads run by the shared driver
+    (`harness.chart_intent.decide_with_reads`) through `_FrameReader`."""
+    return await decide_with_reads(
+        request,
+        frame["view"],
+        _chart_facts(frame),
+        placement,
+        reader=_FrameReader(chart=chart, frame=frame, state=state, executor=executor),
+        frame_ref=frame["ref"],
+        refused=refused,
     )
-    plan = await _frame_work(frame_store_ref(frame), functools.partial(plan_with, kinds=None))
-    analysis = str(frame["ref"]["spec_id"]).startswith(OP_SPEC_HASH_PREFIX)
-    if plan == _Unranked("kinds_needed") and not analysis:
-        kinds = await _member_cells(state, chart.frame, executor)
-        if kinds is None:
-            return None
-        plan = await _frame_work(
-            frame_store_ref(frame), functools.partial(plan_with, kinds=kinds.get(dimension, {}))
-        )
-    return plan if isinstance(plan, _Narrowed) else None
 
 
-def _one_values(select: dict[str, Any]) -> dict[str, Any]:
-    """`select` with each one-value list written as its value: apis reads a
-    one-value list as its one value, and refuses a second dimension listed
-    beside the one a chart lists."""
-    return {
-        name: value[0] if isinstance(value, list) and distinct_count(value) == 1 else value
-        for name, value in select.items()
-    }
+@dataclass(frozen=True, kw_only=True)
+class _FrameReader:
+    """Studio's reads of a chart's frame for `decide_with_reads`: its stored rows
+    (`harness.frame_rows.placement_facts`), its members' kinds (`_member_cells`), and
+    whether it rolls, which Studio reads from the view alone, as `_chart_facts` states
+    it up front, so `decide` never asks."""
 
+    chart: Chart
+    frame: Mapping[str, Any]
+    state: Any
+    executor: Executor
 
-def _narrowed(select: dict[str, Any], *, dimension: str, top: TopMembers) -> _Narrowed:
-    """`select` with `dimension` listing `top`'s members in rank order, only
-    those with a value at its period. Every other one-value list is written as
-    its value (`_one_values`). A cut that leaves out no member the rows hold is
-    drawn as a list, with no cut to state."""
-    members = top.members
-    whole = len(top.members) == top.holding and not top.unvalued and not top.other_kinds
-    return _Narrowed(
-        select={**_one_values(select), dimension: members},
-        cut=None if whole else top,
-    )
+    async def rows(self, query: PlacementQuery) -> PlacementFacts | None:
+        facts = await placement_facts(frame_store_ref(self.frame), query)
+        return None if isinstance(facts, FrameUnread) else facts
+
+    async def kinds(self) -> Mapping[str, Mapping[str, str]] | None:
+        return await _member_cells(self.state, self.chart.frame, self.executor)
+
+    async def rolls(self) -> bool:
+        return bool(self.frame["view"].get("rolling"))
+
+    @property
+    def refusals(self) -> tuple[type[Exception], ...]:
+        # Studio reads the view, which refuses nothing.
+        return ()
 
 
 def _whole_note(whole: str) -> str:
@@ -1280,7 +840,7 @@ def _drawn_store_ref(payload: Mapping[str, Any], frame: Mapping[str, Any]) -> di
     return dict(drawn)
 
 
-def _coordinate_rows(held: _FrameRows, *, series: Sequence[DrawnSeries]) -> list[DrawnSeries]:
+def _coordinate_rows(held: FrameRows, *, series: Sequence[DrawnSeries]) -> list[DrawnSeries]:
     """`series` with the coordinates a stored frame's rows give those that
     state none (`frame_with_coordinates`). The rows are read without their
     enrichment columns, which describe a member and split no series."""
@@ -2415,9 +1975,10 @@ def build_orchestrator_tools(
     """The orchestrator's tools, bound to this server's resolver, executor and tool surface.
 
     `dfo_faq_surface` is the surface `explain_dfo` reads dfo-faq and the
-    counts of what DFO holds through: the bare one, off the Activity feed,
-    since `explain_dfo`'s own call is the step the user sees. Left unset,
-    `explain_dfo` says it cannot describe DFO.
+    counts of what DFO holds through, and `sources` the catalogue and a
+    dataset's documentation: the bare one, off the Activity feed, since each
+    tool's own call is the step the user sees. Left unset, `explain_dfo` says
+    it cannot describe DFO and `sources` that it is not available.
     `definition_surface` is the surface `fetch` resolves a definition on
     record through (`_recorded_block`), the bare one, off the Activity feed,
     as the graph's `seed` node stores definitions. Left unset, such a fetch
@@ -2541,13 +2102,23 @@ def build_orchestrator_tools(
 
         Returns the result's `kind`: a `resolution` reads each part
         separately; a `catalogue` means the question asked what data DFO
-        holds, answered with a scope and no parts; a `declined` means
+        holds, answered with no parts, a `reading` saying so, and, for each
+        dataset or publisher the question named, `sources` with its ref,
+        label, kind and a dataset's `documentation` or a publisher's
+        `datasets`. A source with none of those carries `unread` when it was
+        not read, or its read failed in a way a retry may change; `refused`,
+        the code of a read a retry would not change, such as `node_not_held`,
+        `not_readable`, `request_invalid` or `capability_unavailable`; or
+        `unlisted` for a publisher the catalogue groups no datasets under.
+        For an `unread`, `refused` or `unlisted` source, whether DFO holds it
+        is unknown.
+        A `declined` answer's `sources` are all `unread`. A `declined` means
         Search would not answer, with a reason, such as a question outside
         DFO's scope or one that needs analysis. Then
         `parts`, one per part: its `status` (definite: a spec_id to fetch;
         candidates: readings to choose between, each with a spec_id and
-        label; no_data or unsupported: with warnings and, for no_data, a
-        `reason` code saying why; a part refused because search could not
+        label; no_data or unsupported: with warnings and, for no_data, its
+        `category` (unresolved or absent) and a `reason` code saying why; a part refused because search could not
         apply a phrase of it adds those phrases as `unbound_qualifiers` and,
         as `flagged_match`, the sentence of the match it found without
         them, which answers a broader question), a part worth one more search with the user's words says so in `retry_with_text`, what
@@ -2623,8 +2194,11 @@ def build_orchestrator_tools(
         _add_next_steps(readings)
         found: dict[str, Any] = {"kind": digest.get("kind") or "resolution", "parts": readings}
         if not readings:
-            found["status"] = digest.get("status")
+            if digest.get("status") is not None:
+                found["status"] = digest["status"]
             found["warnings"] = [w.get("message") for w in digest.get("warnings") or []]
+            # A catalogue answer's reading and the documentation of each source it named.
+            found.update({key: digest[key] for key in ("reading", "sources") if key in digest})
         # `graph_envelope`'s `skills`: every skill the result names, as
         # `{"id", "description"}`, most specific first.
         skills = digest.get("skills") or []
@@ -2973,7 +2547,7 @@ def build_orchestrator_tools(
             entity_columns=entity_role_columns(column for column, _ in cells),
         )
         if unplaced_names(labelled(series, labels), chart.state_values_for, labels=labels):
-            placed = await _frame_work(
+            placed = await frame_work(
                 _drawn_store_ref(payload, frame),
                 functools.partial(_coordinate_rows, series=series),
             )
@@ -3106,15 +2680,15 @@ def build_orchestrator_tools(
             *,
             subject: str,
             whole: str | None,
-            select: dict[str, Any],
+            decided: ChartIntent,
             own: dict[str, Any],
-            cut: TopMembers | None,
             later: bool,
         ) -> tuple[dict[str, Any], dict[str, Any] | None, bool]:
-            """Title `select` for `chart` and write it, or read the card on the
-            canvas that already draws it. A refused write of a select other
-            than the model's own (`own`), a cut or the select written for
-            `{}`, carries it as `written_select`, so the model reads the platform's refusal against the select it judged.
+            """Title the card `decide` gave for `chart` and write it, or read the
+            card on the canvas that already draws it. A refused write of a
+            select other than the model's own (`own`), a cut or the select
+            written for `{}`, carries it as `written_select`, so the model reads
+            the platform's refusal against the select it judged.
 
             Returns:
                 The chart's `make_charts` entry; the platform's refusal when it
@@ -3123,18 +2697,20 @@ def build_orchestrator_tools(
                 after a stored card the harness cannot read.
             """
             nonlocal landed, read
-            period, window = await _card_period(chart, frame=frame, select=select, cut=cut)
-            title, untitled = _card_title(subject, whole=whole, period=period, cut=cut)
+            select, cut = decided.select, decided.cut
+            title, untitled = _card_title(subject, whole=whole, period=decided.period, cut=cut)
             intent: dict[str, Any] = {
                 "type": chart.type,
                 "frame_ref": frame["ref"],
                 "select": select,
                 "title": title,
             }
-            if window is not None:
-                intent["window"] = window
-            if (order := _card_order(chart, cut)) is not None:
-                intent["order"] = order
+            if decided.window is not None:
+                intent["window"] = decided.window
+            if decided.order is not None:
+                intent["order"] = decided.order
+            if decided.change is not None:
+                intent["change"] = decided.change
             identity = _card_identity(intent)
             held = held_drawn.get(identity) or canvas.get(identity)
             # An earlier write of this card stored one the harness cannot read,
@@ -3247,25 +2823,6 @@ def build_orchestrator_tools(
             )
             return entry, None, False
 
-        async def _cut(
-            chart: Chart,
-            asked: dict[str, Any],
-            frame: Mapping[str, Any],
-            dimension: tuple[str, int] | None,
-        ) -> _Narrowed | None:
-            """`_cut_plan` of `asked`, or None when no one dimension is cut
-            (`_cut_dimension`)."""
-            if dimension is None:
-                return None
-            return await _cut_plan(
-                chart,
-                asked,
-                frame,
-                call.state,
-                executor,
-                dimension=dimension[0],
-            )
-
         entered = None
         try:
             attempted = charts[:MAX_CHARTS_PER_CALL]
@@ -3306,88 +2863,57 @@ def build_orchestrator_tools(
                         )
                     )
                     continue
-                issue = select_binding_ok(type_=chart.type, select=select, view=frame["view"])
                 own = select
-                if select == {} and issue is None and frame["view"].get("dimensions"):
-                    # The platform refuses an empty select, so one that names
-                    # every series is written for it, the first the frame's
-                    # rows hold a value on throughout. A frame that cannot be
-                    # read confirms none, and its refusal says so. A view that
-                    # states no dimensions gives nothing to write one from.
-                    selects = every_series_selects(type_=chart.type, view=frame["view"])
-                    covering: list[dict[str, Any]] | None = []
-                    if selects:
-                        covering = await _frame_work(
-                            frame_store_ref(frame),
-                            functools.partial(_covering_selects, selects=selects),
-                        )
-                    if covering:
-                        # A covering select over the chart's limit is cut below,
-                        # or the model's own select is written in its place.
-                        # `every_series_selects` keeps only selects whose shape
-                        # passes `select_binding_ok`.
-                        select = covering[0]
-                    else:
-                        issue = empty_select_refusal(
-                            type_=chart.type, view=frame["view"], unread=covering is None
-                        )
-                if issue is not None:
-                    drawn.append(_not_drawn(chart, issue["message"], refusal=issue))
+                request = _chart_request(chart, own)
+                try:
+                    decided, placement = await _decided(
+                        chart, request, frame, call.state, executor, placement=Placement()
+                    )
+                except Exception:
+                    # A fault placing this chart leaves the charts drawn before
+                    # it on the canvas and the ones after it still to try.
+                    logger.exception("placing a %s on %s failed", chart.type, frame["ref"])
+                    drawn.append(_not_drawn(chart, PLACEMENT_FAULT))
                     continue
-                cut = None
-                # `cut_tried` is whether the one cut has run.
-                cut_tried = False
-                # The one dimension a cut lists, worked out once.
-                dimension = _cut_dimension(chart, select, frame["view"])
-                over = functools.partial(over_series_limit, type_=chart.type, view=frame["view"])
-                if over(select=select):
-                    # A select dfo-apis certainly refuses for its series is cut
-                    # before the write; one no cut narrows is written as it is.
-                    cut_tried = True
-                    narrowed = await _cut(chart, select, frame, dimension)
-                    if narrowed is not None:
-                        select, cut = narrowed.select, narrowed.cut
-                    elif over(select=select):
-                        # The platform judges only the model's select or a cut,
-                        # so a covering select no cut narrows is not written.
-                        select = own
+                if isinstance(decided, ChartRefusal):
+                    refusal = decided.refusal
+                    drawn.append(_not_drawn(chart, refusal["message"], refusal=refusal))
+                    continue
+                assert isinstance(decided, ChartIntent)  # only a refusal stage keeps a refusal
                 entry, refused, stop = await _place(
                     chart,
                     frame,
                     subject=subject,
                     whole=whole,
-                    select=select,
+                    decided=decided,
                     own=own,
-                    cut=cut,
                     later=later,
                 )
-                if (
-                    refused is not None
-                    and dimension is not None
-                    and not cut_tried
-                    and _cut_refused(chart, refused)
-                    and dimension[1] > chart_draws(type_=chart.type, view=frame["view"])
-                ):
-                    # apis counts the series and rows a select resolves to, so
-                    # a write over the chart's limit is cut once to the largest
-                    # members its frame ranks and written again. A refused select
-                    # that lists no more distinct members of the dimension than the
-                    # chart draws, or leaves it unbound where the view counts no
-                    # more, is not cut, and nor is a facet column, a chart whose
-                    # period moves with the data, or a select with no one
-                    # dimension that multiplies, so no frame is read. Whatever the
-                    # platform answers, to either write, reaches the model as it
-                    # gave it.
-                    narrowed = await _cut(chart, select, frame, dimension)
-                    if narrowed is not None:
+                if refused is not None:
+                    # Whatever the platform answers, to either write, reaches
+                    # the model as it gave it.
+                    try:
+                        again, _ = await _decided(
+                            chart,
+                            request,
+                            frame,
+                            call.state,
+                            executor,
+                            placement=placement,
+                            refused=refused,
+                        )
+                    except Exception:
+                        # The platform's refusal stays this chart's entry.
+                        logger.exception("recutting a %s on %s failed", chart.type, frame["ref"])
+                        again = None
+                    if isinstance(again, ChartIntent):
                         entry, _, stop = await _place(
                             chart,
                             frame,
                             subject=subject,
                             whole=whole,
-                            select=narrowed.select,
+                            decided=again,
                             own=own,
-                            cut=narrowed.cut,
                             later=later,
                         )
                 drawn.append(entry)
@@ -3425,7 +2951,7 @@ def build_orchestrator_tools(
                     "make_charts needs at least one chart. It only adds charts; it "
                     "cannot remove or clear cards on the canvas. Nothing changed.",
                 )
-            with _frame_reads_once():
+            with frame_reads_once():
                 drawn = await _draw(charts, call)
         result: dict[str, Any] = {"charts": drawn}
         if len(charts) > MAX_CHARTS_PER_CALL:
@@ -3594,7 +3120,8 @@ def build_orchestrator_tools(
     async def explain_dfo() -> dict[str, Any]:
         """What the Development Finance Observatory is and what this assistant
         can do, in general. Whether DFO has data on a topic or a measure is
-        a data question, answered by searching for it. Returns DFO's own
+        a data question, answered by searching for it; which datasets it
+        holds, `sources` lists. Returns DFO's own
         description and `counts`, its whole-catalogue totals; quote a count
         only from `counts`. Or returns an error saying why the description
         could not be read, which you pass on plainly."""
@@ -3608,6 +3135,63 @@ def build_orchestrator_tools(
                 retry_mode=RetryMode.RETRY_AFTER_DELAY,
             )
         return {"explainer": faq, "counts": counts}
+
+    async def sources(
+        call: OrchestratorCall,
+        ref: Annotated[
+            str | None,
+            Field(
+                description="A dataset's ref as the catalogue lists it, for its documentation; "
+                "leave unset for the catalogue."
+            ),
+        ] = None,
+    ) -> dict[str, Any]:
+        """The datasets DFO holds, or how one of them is made.
+
+        With no `ref`, returns `catalogue`: every dataset DFO holds, grouped
+        under the publisher DFO reads it from, with its ref, years and
+        cadence. It shows each dataset under one name, so an acronym or
+        another title the user gave may not appear in it while DFO holds
+        that dataset, and it names no dataset's original publisher, so a
+        publisher it does not list may still reach DFO through another. A
+        catalogue returned with `cut` true leaves datasets out. With
+        a `ref` from the catalogue, returns `documentation`: what the dataset
+        is, who publishes it, its coverage and how DFO transforms it. Or
+        returns an error saying why it could not be read, which you pass on
+        plainly."""
+        if dfo_faq_surface is None:
+            return _failed(
+                HarnessCode.TOOL_NOT_CONFIGURED, "the source catalogue is not available here"
+            )
+        # Every call counts, a transient failure and its retry included, so a
+        # model that keeps retrying is stopped. The budget holds the catalogue,
+        # one retry and one documentation read.
+        if spent := _spend(call, "sources"):
+            return spent
+        arguments = {} if ref is None else {"ref": ref}
+        try:
+            result = await dfo_faq_surface.call_tool(tool=SOURCES, arguments=arguments)
+        except ToolSurfaceUnavailableError as exc:
+            logger.warning("orchestrator sources(%s) did not complete: %s", arguments, exc)
+            if not exc.retryable:
+                return _failed(
+                    HarnessCode.TOOL_NOT_CONFIGURED, "the source catalogue is not available here"
+                )
+            return _failed(
+                HarnessCode.TRANSIENT_UNAVAILABLE,
+                "The source catalogue could not be read just now. Call sources again, or "
+                "answer without it.",
+                retry_mode=RetryMode.RETRY_AFTER_DELAY,
+            )
+        if result.is_error:
+            body = result.structured_content or {}
+            return _service_failed(
+                body, str(body.get("message") or result.text or "the catalogue could not be read")
+            )
+        answer: dict[str, Any] = {"catalogue" if ref is None else "documentation": result.text}
+        if ref is None and (result.structured_content or {}).get("cut"):
+            answer["cut"] = True
+        return answer
 
     async def recall(
         part: RecallPart,
@@ -3752,6 +3336,7 @@ def build_orchestrator_tools(
                 plan,
                 get_skill,
                 explain_dfo,
+                sources,
                 recall,
                 remove_cards_tool,
             )

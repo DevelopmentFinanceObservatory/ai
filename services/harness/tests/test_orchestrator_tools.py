@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import httpx2
 import pyarrow as pa
@@ -57,7 +57,9 @@ from dfo_frame_grammar import Frame, FrameError
 from harness import (
     card_unit,
     chart_binding,
+    chart_intent,
     derived_frames,
+    frame_rows,
     orchestrator_tools,
     planner_adapter,
 )
@@ -66,6 +68,7 @@ from harness.chart_binding import (
     MAX_SERIES_PER_COMPONENT,
     empty_select_refusal,
 )
+from harness.chart_intent import ChartIntent, ChartRefusal, Placement, Reads
 from harness.conversation import current_user_message
 from harness.derived_frames import DerivedFile
 from harness.dfo_faq import CANNOT_DESCRIBE_DFO, DFO_FAQ_NOT_READ
@@ -122,6 +125,7 @@ from harness.studio_state import (
 from harness.studio_store import keep_turn_records
 from harness.surface import FLASH_SURFACE, HYDROGEN_SURFACE, Surface, set_studio_surface
 from harness.tool_contracts import (
+    CATALOGUE_POINTER,
     HarnessCode,
     ResolverError,
     graph_envelope,
@@ -220,8 +224,8 @@ def _passes_decide_as_their_row_forms(
     """In each test of `_ROW_FORM_CHECKED`, every frame pass fails where it
     decides otherwise than its row form."""
     if request.node.originalname in _ROW_FORM_CHECKED:
-        for name in row_binding.PASSES:
-            monkeypatch.setattr(orchestrator_tools, name, row_binding.checked_pass(name))
+        for module, name in row_binding.PASSES:
+            monkeypatch.setattr(module, name, row_binding.checked_pass(module, name))
 
 
 def test_every_row_form_checked_name_is_a_test_of_this_module() -> None:
@@ -1150,6 +1154,50 @@ async def test_search_reports_a_result_with_no_parts_by_its_status():
         "status": "unsupported",
         "warnings": ["no measure"],
     }
+
+
+_KENYA_CENSUS = {
+    "ref": "dc/d/OpenDataForAfrica_KenyaCensus",
+    "label": "Kenya Census",
+    "kind": "dataset",
+}
+_KENYA_CENSUS_DOC = "# Kenya Census [dc/d/OpenDataForAfrica_KenyaCensus]\n\nCoverage: 2009-2019."
+
+
+@pytest.mark.parametrize(
+    ("scope", "documents", "expected"),
+    [
+        pytest.param(
+            {"sources": [_KENYA_CENSUS]},
+            {_KENYA_CENSUS["ref"]: _KENYA_CENSUS_DOC},
+            {
+                "reading": "DFO holds Kenya Census. The question asked what it holds from it. "
+                f"{CATALOGUE_POINTER}",
+                "sources": [{**_KENYA_CENSUS, "documentation": _KENYA_CENSUS_DOC}],
+            },
+            id="named-dataset",
+        ),
+        pytest.param(
+            {"place": {"ref": "country/KEN", "label": "Kenya"}},
+            None,
+            {
+                "reading": f"The question asked what data DFO holds. It named Kenya. {CATALOGUE_POINTER}"
+            },
+            id="no-sources",
+        ),
+    ],
+)
+async def test_search_answers_a_catalogue_with_its_reading_and_named_documentation(
+    scope, documents, expected
+):
+    """A catalogue answer carries no status. Its `sources` hold each named dataset's
+    documentation, and its reading ends with the pointer to the `sources` tool."""
+    envelope = {"kind": "catalogue", "scope": scope, "diagnostics": {"warnings": []}}
+    tools, ctx = _tools(_resolver(resolver_digest(envelope, documents=documents)))
+
+    found = await tools["search"](ctx, text="what about the Kenya Census data?")
+
+    assert found == {"kind": "catalogue", "parts": [], "warnings": [], **expected}
 
 
 def test_search_tells_the_model_when_to_set_a_role():
@@ -2613,7 +2661,12 @@ async def test_a_table_of_breakdown_codes_names_its_series_by_their_labels(
     async def frame_work(ref: object, work: object) -> None:
         frame_reads.append(ref)
 
-    monkeypatch.setattr(orchestrator_tools, "_frame_work", frame_work)
+    async def read_frame(ref: object, work: object) -> frame_rows.FrameUnread:
+        frame_reads.append(ref)
+        return frame_rows.FrameUnread(reason="failed")
+
+    monkeypatch.setattr(orchestrator_tools, "frame_work", frame_work)
+    monkeypatch.setattr(frame_rows, "read_frame", read_frame)
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
     chart = _one_chart(frame_id_for(REF))[0] | {"state_values_for": [named]}
@@ -2766,7 +2819,7 @@ async def test_a_coordinate_the_frame_adds_is_named_by_its_place() -> None:
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(orchestrator_tools, "read_graph_nodes", read)
-        patch.setattr(orchestrator_tools, "_frame_work", frame_work)
+        patch.setattr(orchestrator_tools, "frame_work", frame_work)
         (card,) = (await tools["make_charts"]([chart], ctx))["charts"]
 
     assert asked == [["country/UKR"]]
@@ -2890,7 +2943,7 @@ async def test_a_named_series_is_placed_by_the_rows_of_the_frame_the_card_draws(
     """A card the rolling-card rules moved to a replayed frame draws that
     frame's values, so a series the platform's summary states no coordinates
     for is placed by its rows, not by those of the frame the intent named."""
-    monkeypatch.setattr(orchestrator_tools, "derived_file", two_derived_files)
+    monkeypatch.setattr(frame_rows, "derived_file", two_derived_files)
     tools, ctx = _tools(executor=ReplayingPlatform())
     await tools["fetch"](SPEC_LIFE, ctx)
     chart = _one_chart(frame_id_for(REF))[0] | {"state_values_for": ["donor/12"]}
@@ -2992,13 +3045,13 @@ async def test_make_charts_reads_a_derived_frame_once_a_call(
     """Two cards on one quotient each read its rows for a covering select and a
     drawn period, and dfo-apis serves the file once for the whole call."""
     reads: list[Any] = []
-    read_file = orchestrator_tools.derived_file
+    read_file = frame_rows.derived_file
 
     async def counting(ref: Any) -> Any:
         reads.append(ref)
         return await read_file(ref)
 
-    monkeypatch.setattr(orchestrator_tools, "derived_file", counting)
+    monkeypatch.setattr(frame_rows, "derived_file", counting)
     store = InMemoryMaterialisationStore()
     set_store(store)
     try:
@@ -3517,7 +3570,7 @@ async def _draw_wide(
     **chart: Any,
 ) -> tuple[WideFrameExecutor, dict[str, Any]]:
     """Fetch the wide frame and draw one chart of it over `store`."""
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: store)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: store)
     executor = WideFrameExecutor(providers=providers, view=copy.deepcopy(view or WIDE_VIEW))
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
@@ -3726,7 +3779,7 @@ async def _draw_capped(
     the platform refusing `refused` charts that list no providers with
     `refusal`."""
     held = store or HeldFrames(providers=providers)
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: held)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: held)
     executor = CapExecutor(
         refused=refused,
         refusal=refusal,
@@ -3797,26 +3850,46 @@ async def test_make_charts_cuts_a_chart_the_platform_refuses_over_its_limit(
 
 
 @pytest.mark.parametrize(
-    ("type_", "refusal", "view"),
+    ("type_", "refusal", "view", "chart"),
     [
-        pytest.param("line_chart", _LINE_SERIES_REFUSAL, None, id="line-chart-series"),
-        pytest.param("table", _TABLE_ROWS_REFUSAL, _MONTHLY_VIEW, id="table-rows"),
+        pytest.param(
+            "line_chart",
+            _LINE_SERIES_REFUSAL,
+            None,
+            {"latest_periods": 2},
+            id="line-chart-series",
+        ),
+        pytest.param(
+            "table", _TABLE_ROWS_REFUSAL, _MONTHLY_VIEW, {"latest_periods": 2}, id="table-rows"
+        ),
+        pytest.param(
+            "line_chart",
+            _LINE_SERIES_REFUSAL,
+            {**WIDE_VIEW, "rolling": True},
+            {},
+            id="rolling-frame",
+        ),
     ],
 )
-async def test_make_charts_relays_the_limit_a_refused_chart_with_no_cut_crossed(
-    monkeypatch: pytest.MonkeyPatch, type_: str, refusal: Refusal, view: Any
+async def test_make_charts_refuses_a_moving_chart_over_its_limit_before_the_write(
+    monkeypatch: pytest.MonkeyPatch,
+    type_: str,
+    refusal: Refusal,
+    view: Any,
+    chart: dict[str, Any],
 ) -> None:
-    """A chart whose period moves with the latest data is cut to no largest
-    members, so dfo-apis' refusal reaches the model as the platform gave it,
-    and the select is written once."""
+    """A chart whose period moves with the latest data, counted from the latest
+    or on a frame that rolls, is cut to no largest members, since a pick made
+    today would not follow it. Twenty providers are more than it draws, so it is
+    refused `show_over_cap` naming the providers, and nothing is written."""
     executor, result = await _draw_capped(
-        monkeypatch, refused=type_, refusal=refusal, view=view, latest_periods=2
+        monkeypatch, refused=type_, refusal=refusal, view=view, **chart
     )
 
-    (intent,) = _intents(executor)
-    assert "financingProvider" not in intent["select"]
+    assert _writes(executor) == 0
     (entry,) = result["charts"]
-    assert entry == _relayed(refusal)
+    assert entry["code"] == "show_over_cap"
+    assert entry["fix"]["dimension"] == "financingProvider"
 
 
 class RowFrames(HeldFrames):
@@ -3958,7 +4031,7 @@ async def _draw_ten(monkeypatch: pytest.MonkeyPatch) -> BarPlatform:
     """Draw `TEN_PROVIDERS` as one bar chart under a series cap of two."""
     for module in (orchestrator_tools, chart_binding):
         monkeypatch.setattr(module, "MAX_SERIES_PER_COMPONENT", 2)
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
     executor = BarPlatform(TEN_PROVIDERS)
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
@@ -3974,7 +4047,7 @@ async def test_the_state_names_the_cards_make_charts_cut(
     not offered. A card drawn whole is not named."""
     for module in (orchestrator_tools, chart_binding):
         monkeypatch.setattr(module, "MAX_SERIES_PER_COMPONENT", cap)
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
     executor = BarPlatform(TEN_PROVIDERS)
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
@@ -3994,7 +4067,7 @@ async def test_a_cut_cards_figures_cover_every_bar_it_draws(
     its value. The smallest is the smallest of the 24, said to be drawn from
     the 30 with a value."""
     values = {f"donor/{number:02d}": {"2023": 100.0 - number} for number in range(30)}
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: RowFrames(values))
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(values))
     executor = BarPlatform(values)
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
@@ -4138,7 +4211,7 @@ async def test_make_charts_writes_the_whole_a_card_of_shares_divides_by_into_its
     (`plan_display.share_wholes`) is drawn with that whole in the card's
     title, before the period, or in its note when the title of 120
     characters cannot hold it beside the subject."""
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
     executor = WideFrameExecutor(providers=10, view=copy.deepcopy(TEN_VIEW))
     tools, ctx = _tools(executor=executor)
     hand_back = HandBack(executor)
@@ -4188,7 +4261,7 @@ async def test_make_charts_refuses_a_title_naming_a_year_of_its_frame(
     subject alone is drawn with the cut's period once."""
     for module in (orchestrator_tools, chart_binding):
         monkeypatch.setattr(module, "MAX_SERIES_PER_COMPONENT", 2)
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
     executor = BarPlatform(TEN_PROVIDERS)
     executor.view = copy.deepcopy(TEN_VIEW)
     tools, ctx = _tools(executor=executor)
@@ -4245,7 +4318,7 @@ async def test_make_charts_reads_a_frames_kinds_once_a_turn(
 ) -> None:
     """Three over-cap charts of one frame, over two calls, ask the retrieval
     for its members' kinds once."""
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", HeldFrames)
+    monkeypatch.setattr(frame_rows, "get_frame_store", HeldFrames)
     executor = WideFrameExecutor()
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
@@ -4282,7 +4355,7 @@ async def test_make_charts_refuses_a_cut_whose_kind_read_failed(
     """A select over the cap whose cut cannot learn which members are group
     totals is written as it is and ends with dfo-apis' refusal. A failed read
     is not kept, so the same chart drawn again reads again and is cut."""
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", HeldFrames)
+    monkeypatch.setattr(frame_rows, "get_frame_store", HeldFrames)
     executor = KindReadFails(failure)
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
@@ -4376,8 +4449,8 @@ async def test_make_charts_holds_a_frames_rows_until_its_ranking_thread_returns(
     leaves the frame's rows claimed, and they are given back once the thread
     returns."""
     budget = RowBudget(max_rows=1_000)
-    monkeypatch.setattr(orchestrator_tools, "row_budget", lambda: budget)
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: HeldFrames(carried=True))
+    monkeypatch.setattr(frame_rows, "row_budget", lambda: budget)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: HeldFrames(carried=True))
     ranking, finish = threading.Event(), threading.Event()
     threads: list[threading.Thread] = []
 
@@ -4386,7 +4459,7 @@ async def test_make_charts_holds_a_frames_rows_until_its_ranking_thread_returns(
         ranking.set()
         finish.wait(timeout=5)
 
-    monkeypatch.setattr(orchestrator_tools, "top_members", held_ranking)
+    monkeypatch.setattr(frame_rows, "top_members", held_ranking)
     tools, ctx = _tools(executor=WideFrameExecutor())
     await tools["fetch"](SPEC_LIFE, ctx)
     try:
@@ -4458,7 +4531,7 @@ async def test_make_charts_asks_a_frame_with_no_fetch_for_its_kinds_by_its_spec(
     read from its spec alone. An analysis result, which no retrieval serves, is
     not narrowed. An entry that states no store pair, or one with a member
     missing, is read from the store by its own pair."""
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: HeldFrames(wide=WIDE_REF))
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: HeldFrames(wide=WIDE_REF))
     executor = WideFrameExecutor()
     tools, ctx = _tools(executor=executor)
     ref = {**WIDE_REF, "spec_id": spec_id}
@@ -4562,7 +4635,7 @@ async def _draw_wide_twice(
 ) -> tuple[Landing, list[dict[str, Any]]]:
     """Fetch the wide frame and draw `first` then `second`, in two calls of
     one turn or, when `later_turn`, the second in the next turn."""
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", HeldFrames)
+    monkeypatch.setattr(frame_rows, "get_frame_store", HeldFrames)
     executor, tools, ctx = _landing_tools(WideFrameExecutor())
     await tools["fetch"](SPEC_LIFE, ctx)
     results = [await tools["make_charts"]([_wide_chart(**first)], ctx)]
@@ -4603,7 +4676,7 @@ async def test_make_charts_reads_the_figures_asked_of_a_card_on_the_canvas(
     a later turn began with the card's series on the canvas, so it states
     only the bar named."""
     values = {f"donor/{number:02d}": {"2023": 100.0 - number} for number in range(30)}
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: RowFrames(values))
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(values))
     executor, tools, ctx = _landing_tools(BarPlatform(values))
     await tools["fetch"](SPEC_LIFE, ctx)
     await tools["make_charts"]([_wide_chart(type="bar_chart")], ctx)
@@ -4651,7 +4724,7 @@ async def test_make_charts_refuses_a_card_on_the_canvas_it_cannot_read_back(
     """A card on the canvas whose head revision cannot be read is refused
     under `figures_unread`, with no figure and no second copy written, and
     the call spends the failed budget."""
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", HeldFrames)
+    monkeypatch.setattr(frame_rows, "get_frame_store", HeldFrames)
     executor, tools, ctx = _landing_tools(WideFrameExecutor())
     await tools["fetch"](SPEC_LIFE, ctx)
     await tools["make_charts"]([_wide_chart()], ctx)
@@ -4674,7 +4747,7 @@ async def test_make_charts_counts_a_call_that_read_a_card_as_one_that_drew(
 ) -> None:
     """Rereads give figures, so they spend the drawn budget, not the failed
     one: after three of them a fifth call still draws."""
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", HeldFrames)
+    monkeypatch.setattr(frame_rows, "get_frame_store", HeldFrames)
     executor, tools, ctx = _landing_tools(WideFrameExecutor())
     await tools["fetch"](SPEC_LIFE, ctx)
     await tools["make_charts"]([_wide_chart()], ctx)
@@ -4699,7 +4772,7 @@ async def test_make_charts_draws_again_a_card_remove_cards_took_off(
     """A card taken off the canvas, by its id or with every card, is drawn
     again by a later call of the turn or of a later turn, and the card left
     on is not."""
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", HeldFrames)
+    monkeypatch.setattr(frame_rows, "get_frame_store", HeldFrames)
     executor, tools, ctx = _landing_tools(WideFrameExecutor())
     await tools["fetch"](SPEC_LIFE, ctx)
     table, bars = _wide_chart(), _wide_chart(type="bar_chart")
@@ -4726,7 +4799,7 @@ async def test_make_charts_reads_a_card_the_user_added_back(
 ) -> None:
     """A card the model took off and the user added back unchanged is the
     same card, so a later turn's ask for it reads it and writes nothing."""
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", HeldFrames)
+    monkeypatch.setattr(frame_rows, "get_frame_store", HeldFrames)
     executor, tools, ctx = _landing_tools(WideFrameExecutor())
     await tools["fetch"](SPEC_LIFE, ctx)
     await tools["make_charts"]([_wide_chart()], ctx)
@@ -4751,7 +4824,7 @@ async def test_make_charts_draws_again_a_card_revised_since_it_was_drawn(
 ) -> None:
     """A card the user revised through Edit Card no longer draws the intent
     it was written from, so asking for that intent draws it anew."""
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", HeldFrames)
+    monkeypatch.setattr(frame_rows, "get_frame_store", HeldFrames)
     executor, tools, ctx = _landing_tools(WideFrameExecutor())
     await tools["fetch"](SPEC_LIFE, ctx)
     await tools["make_charts"]([_wide_chart()], ctx)
@@ -4790,21 +4863,24 @@ async def test_make_charts_draws_a_card_of_another_kind_again(
 async def test_make_charts_counts_only_the_members_the_chart_lists(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A select listing ten providers draws the largest of those ten that are
-    parties, not of every provider the retrieval holds."""
+    """A select listing ten of the thirty providers the retrieval holds, more
+    than a line chart draws, is refused `show_over_cap` naming the ten it lists,
+    and nothing is written."""
     listed = [f"donor/{number:02d}" for number in range(10)]
     select = json.dumps({"financingRecipient": "country/KEN", "financingProvider": listed})
-    totals = frozenset({"donor/09"})
 
-    executor, _ = await _draw_wide(
-        monkeypatch, HeldFrames(totals=totals), type="line_chart", select_json=select
+    executor, result = await _draw_wide(
+        monkeypatch, HeldFrames(), type="line_chart", select_json=select
     )
 
-    (intent,) = _intents(executor)
-    assert intent["select"]["financingProvider"] == [f"donor/{n:02d}" for n in range(8, 0, -1)]
-    assert intent["title"] == "Aid to Kenya, 2023 to 2024 (8 largest of 9 in 2024)"
-    # The legend ranks at the period the title names.
-    assert intent["order"] == {"by": "value", "direction": "descending", "period": "2024"}
+    assert _writes(executor) == 0
+    (entry,) = result["charts"]
+    assert entry["code"] == "show_over_cap"
+    assert entry["fix"] == {
+        "dimension": "financingProvider",
+        "cap": LINE_CHART_MAX_VALUES,
+        "listed": 10,
+    }
 
 
 async def test_make_charts_keeps_the_cap_refusal_when_no_member_is_a_party(
@@ -5099,9 +5175,9 @@ async def test_a_failed_stored_read_is_tried_again_unless_it_fails_for_good(
     store's decode, Arrow or the columns refuse, leaves it unread for the
     call, opened once."""
     held = FirstReadFails(**store)
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: held)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: held)
     if decoding is not None:
-        decode = orchestrator_tools.FrameColumns
+        decode = frame_rows.FrameColumns
         decodes: list[Any] = []
 
         def first_fails(frame: Any) -> Any:
@@ -5110,12 +5186,12 @@ async def test_a_failed_stored_read_is_tried_again_unless_it_fails_for_good(
                 raise decoding
             return decode(frame)
 
-        monkeypatch.setattr(orchestrator_tools, "FrameColumns", first_fails)
+        monkeypatch.setattr(frame_rows, "FrameColumns", first_fails)
     rows, opens = outcome
 
-    with orchestrator_tools._frame_reads_once():
+    with frame_rows.frame_reads_once():
         read = [
-            await orchestrator_tools._frame_work(WIDE_STORE_REF, lambda frame: frame.frame.num_rows)
+            await frame_rows.frame_work(WIDE_STORE_REF, lambda frame: frame.frame.num_rows)
             for _ in range(4)
         ]
 
@@ -5213,16 +5289,16 @@ async def test_a_failed_derived_read_is_asked_again_once_when_it_may_pass(
     async def manifest(_: FrameRef) -> dict[str, Any]:
         return {}
 
-    monkeypatch.setattr(orchestrator_tools, "derived_file", derived)
+    monkeypatch.setattr(frame_rows, "derived_file", derived)
     monkeypatch.setattr(derived_frames, "read_derived_manifest", manifest)
     monkeypatch.setattr(derived_frames, "read_derived_file", read_file)
 
     with (
-        caplog.at_level(logging.ERROR, logger=orchestrator_tools.logger.name),
-        orchestrator_tools._frame_reads_once(),
+        caplog.at_level(logging.ERROR, logger=frame_rows.logger.name),
+        frame_rows.frame_reads_once(),
     ):
         read = [
-            await orchestrator_tools._frame_work(_DERIVED_REF, lambda held: held.frame.num_rows)
+            await frame_rows.frame_work(_DERIVED_REF, lambda held: held.frame.num_rows)
             for _ in range(4)
         ]
 
@@ -5241,18 +5317,18 @@ async def test_a_failure_of_the_work_on_a_read_frame_propagates(
 ) -> None:
     """A stored or a derived frame read and decoded, whose work raises, raises
     that error to the pass. Only a failed read or decode answers None."""
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", FirstReadFails)
+    monkeypatch.setattr(frame_rows, "get_frame_store", FirstReadFails)
 
     async def derived(_: FrameRef) -> DerivedFile:
         return _runner_file(_THREE_DERIVED_ROWS)
 
-    monkeypatch.setattr(orchestrator_tools, "derived_file", derived)
+    monkeypatch.setattr(frame_rows, "derived_file", derived)
 
     def work(_: Any) -> None:
         raise _WorkError
 
-    with orchestrator_tools._frame_reads_once(), pytest.raises(_WorkError):
-        await orchestrator_tools._frame_work(ref, work)
+    with frame_rows.frame_reads_once(), pytest.raises(_WorkError):
+        await frame_rows.frame_work(ref, work)
 
 
 @pytest.mark.parametrize(
@@ -5260,11 +5336,11 @@ async def test_a_failure_of_the_work_on_a_read_frame_propagates(
     [
         pytest.param(
             True,
-            orchestrator_tools._Narrowed,
+            frame_rows.Narrowed,
             [f"donor/{number:02d}" for number in range(19, 11, -1)],
             id="kinds",
         ),
-        pytest.param(False, orchestrator_tools._Unranked, None, id="no-kinds"),
+        pytest.param(False, frame_rows.Unranked, None, id="no-kinds"),
     ],
 )
 async def test_a_cut_of_a_derived_frame_never_reads_its_members_kinds(
@@ -5273,7 +5349,9 @@ async def test_a_cut_of_a_derived_frame_never_reads_its_members_kinds(
     """A line chart of twenty providers on a frame dfo-apis' analysis runner
     computed is cut from the derived file alone. Rows carrying each provider's
     kind give the largest eight. Rows carrying none are read and need the
-    members' kinds, which are not read from the retrieval, so they give no cut."""
+    members' kinds, which are not read from the retrieval, so they give no cut.
+    A refusal of the written card for its series limit reads neither again: the
+    select was over the cap before the write, so the refusal stands."""
     rows = [
         {
             "stat_var": "dcid:aid",
@@ -5298,34 +5376,137 @@ async def test_a_cut_of_a_derived_frame_never_reads_its_members_kinds(
     async def member_cells(*args: Any) -> None:
         kind_reads.append(args)
 
-    read = orchestrator_tools._frame_work
+    plan_cut = frame_rows.plan_cut
     plans: list[Any] = []
 
-    async def reading(ref: Any, work: Any) -> Any:
-        plans.append(await read(ref, work))
+    def planning(*args: Any, **kwargs: Any) -> Any:
+        plans.append(plan_cut(*args, **kwargs))
         return plans[-1]
 
-    monkeypatch.setattr(orchestrator_tools, "derived_file", derived)
+    monkeypatch.setattr(frame_rows, "derived_file", derived)
     monkeypatch.setattr(orchestrator_tools, "_member_cells", member_cells)
-    monkeypatch.setattr(orchestrator_tools, "_frame_work", reading)
+    monkeypatch.setattr(frame_rows, "plan_cut", planning)
     chart = orchestrator_tools.Chart.model_validate(
         _wide_chart(type="line_chart") | {"frame": frame_id_for(_DERIVED_REF)}
     )
     frame = {"ref": _DERIVED_REF, "view": copy.deepcopy(WIDE_VIEW)}
-    select = {"financingRecipient": "country/KEN"}
+    request = orchestrator_tools._chart_request(chart, {"financingRecipient": "country/KEN"})
 
-    with orchestrator_tools._frame_reads_once():
-        plan = await orchestrator_tools._cut_plan(
-            chart, select, frame, {}, FakeExecutor(), dimension="financingProvider"
+    with frame_rows.frame_reads_once():
+        plan, placement = await orchestrator_tools._decided(
+            chart, request, frame, {}, FakeExecutor(), placement=Placement()
+        )
+        again, _ = await orchestrator_tools._decided(
+            chart,
+            request,
+            frame,
+            {},
+            FakeExecutor(),
+            placement=placement,
+            refused={"code": "resource_exhausted", "limit_name": "MAX_LINE_CHART_SERIES"},
         )
 
+    assert again is None
     assert kind_reads == []
     assert len(reads) == 1
     (read_plan,) = plans
     assert type(read_plan) is planned
     if not carried:
-        assert read_plan == orchestrator_tools._Unranked("kinds_needed")
-    assert (None if plan is None else plan.select["financingProvider"]) == cut
+        assert read_plan == frame_rows.Unranked("kinds_needed")
+    assert isinstance(plan, ChartIntent)
+    assert plan.select.get("financingProvider") == cut
+
+
+async def test_a_recut_of_a_derived_frame_never_reads_its_members_kinds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A line chart of twenty providers under the harness's series estimate is
+    written uncut, and the platform refuses it for its series. The recut reads
+    the derived file once, and rows carrying no kinds give no cut, since a
+    derived frame's members' kinds are not read: the refusal stands."""
+    rows = [
+        {
+            "stat_var": "dcid:aid",
+            "financingProvider": f"donor/{number:02d}",
+            "financingRecipient": "country/KEN",
+            "time_period": period,
+            "value": float(number if period == "2024" else 100 - number),
+            "unit": "USDollar",
+        }
+        for number in range(20)
+        for period in ("2023", "2024")
+    ]
+    reads: list[Any] = []
+    kind_reads: list[Any] = []
+
+    async def derived(ref: FrameRef) -> DerivedFile:
+        reads.append(ref)
+        return _runner_file(rows)
+
+    async def member_cells(*args: Any) -> None:
+        kind_reads.append(args)
+
+    monkeypatch.setattr(frame_rows, "derived_file", derived)
+    monkeypatch.setattr(orchestrator_tools, "_member_cells", member_cells)
+    chart = orchestrator_tools.Chart.model_validate(
+        _wide_chart(type="line_chart") | {"frame": frame_id_for(_DERIVED_REF)}
+    )
+    frame = {"ref": _DERIVED_REF, "view": copy.deepcopy(_TWENTY_VIEW)}
+    request = orchestrator_tools._chart_request(chart, {"financingRecipient": "country/KEN"})
+
+    with frame_rows.frame_reads_once():
+        first, placement = await orchestrator_tools._decided(
+            chart, request, frame, {}, FakeExecutor(), placement=Placement()
+        )
+        again, _ = await orchestrator_tools._decided(
+            chart,
+            request,
+            frame,
+            {},
+            FakeExecutor(),
+            placement=placement,
+            refused={"code": "resource_exhausted", "limit_name": "MAX_LINE_CHART_SERIES"},
+        )
+
+    assert isinstance(first, ChartIntent)
+    assert first.cut is None
+    assert again is None
+    assert len(reads) == 1
+    assert kind_reads == []
+
+
+async def test_a_decision_asking_past_its_reads_refuses_that_chart_and_logs(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A decision that keeps asking for reads is a fault in `decide`. After two
+    reads a third is not run: the chart is refused with `chart_not_drawn` and
+    the fault logged at ERROR, so `make_charts` goes on to its other charts."""
+    answered: list[Any] = []
+
+    def asks_again(*_: Any, **__: Any) -> Reads:
+        return Reads(query=cast(Any, None))
+
+    async def answer(ref: Any, query: Any) -> frame_rows.PlacementFacts:
+        answered.append(query)
+        return frame_rows.PlacementFacts(select=None)
+
+    monkeypatch.setattr(chart_intent, "decide", asks_again)
+    monkeypatch.setattr(orchestrator_tools, "placement_facts", answer)
+    chart = orchestrator_tools.Chart.model_validate(
+        _wide_chart(type="line_chart") | {"frame": frame_id_for(_DERIVED_REF)}
+    )
+    frame = {"ref": _DERIVED_REF, "view": copy.deepcopy(WIDE_VIEW)}
+    request = orchestrator_tools._chart_request(chart, {})
+
+    with caplog.at_level(logging.ERROR, logger=orchestrator_tools.__name__):
+        decided, _ = await orchestrator_tools._decided(
+            chart, request, frame, {}, FakeExecutor(), placement=Placement()
+        )
+
+    assert isinstance(decided, ChartRefusal)
+    assert decided.refusal["code"] == "chart_not_drawn"
+    assert len(answered) == chart_intent.MOST_READS
+    assert [record.levelno for record in caplog.records] == [logging.ERROR]
 
 
 class UnreadableFrames:
@@ -5524,7 +5705,7 @@ async def test_make_charts_binds_an_empty_select_only_to_a_dimension_naming_ever
     every row of the frame holds a value on, and refused before any write
     where there is none. The refusal of a frame that could not be read gives
     that as its reason."""
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: store)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: store)
     platform = executor()
     tools, ctx = _tools(executor=platform)
     await tools["fetch"](SPEC_LIFE, ctx)
@@ -5655,8 +5836,6 @@ _UNIT_VIEW["dimensions"].append({"name": "unit", "values": [], "plural": True, "
         (UncountedFrames(), {}, None, True, 0),
         (_rank_positions(), {}, None, False, 0),
         (TwoUnitFrames(), {}, _UNIT_VIEW, False, 1),
-        (HeldFrames(), {}, {**WIDE_VIEW, "rolling": True}, False, 0),
-        (HeldFrames(), {"type": "line_chart", "latest_periods": 2}, None, False, 0),
     ],
     ids=[
         "unreadable",
@@ -5665,8 +5844,6 @@ _UNIT_VIEW["dimensions"].append({"name": "unit", "values": [], "plural": True, "
         "no_row_count",
         "rank_positions",
         "two_units",
-        "rolling",
-        "latest_periods",
     ],
 )
 async def test_make_charts_keeps_the_cap_refusal_when_the_frame_cannot_be_ranked(
@@ -5679,21 +5856,24 @@ async def test_make_charts_keeps_the_cap_refusal_when_the_frame_cannot_be_ranked
     kind_reads: int,
 ) -> None:
     """A frame the store cannot read, a plan's rank positions (where the
-    highest number is the worst), rows in two units, and a card whose period
-    moves with the data (a list picked today would not follow it) are never
+    highest number is the worst), and rows in two units are never
     narrowed: the select is written as it is, and dfo-apis' refusal reaches
     the model as the platform gave it, naming the limit the chart type
     crosses. A frame the store cannot read, does not hold or states no row
     count for is logged as a warning. Only rows in two units, which are ranked
     after the read of the members' kinds, start that read."""
-    monkeypatch.setattr(orchestrator_tools, "read_derived_marker", _marker_of)
+    monkeypatch.setattr(frame_rows, "read_derived_marker", _marker_of)
 
-    with caplog.at_level(logging.WARNING, logger=orchestrator_tools.__name__):
+    with caplog.at_level(logging.WARNING, logger=frame_rows.__name__):
         executor, result = await _draw_wide(monkeypatch, store, view=view, **chart)
 
     (refused,) = result["charts"]
     assert _writes(executor) == 1
-    assert (orchestrator_tools.__name__ in {record.name for record in caplog.records}) is warned
+    loggers = {record.name for record in caplog.records} & {
+        frame_rows.__name__,
+        orchestrator_tools.__name__,
+    }
+    assert loggers == ({frame_rows.__name__} if warned else set())
     assert refused == _relayed(executor.refusals[-1])
     assert refused["limit_name"] == (
         "MAX_LINE_CHART_SERIES" if chart else "MAX_SERIES_PER_COMPONENT"
@@ -6819,6 +6999,112 @@ async def test_explain_dfo_reads_dfo_faq_through_the_surface_and_the_counts_from
 
 
 @pytest.mark.parametrize(
+    ("ref", "arguments", "key"),
+    [(None, {}, "catalogue"), ("dc/d/Some_Dataset", {"ref": "dc/d/Some_Dataset"}, "documentation")],
+)
+async def test_sources_reads_data_mcp_s_catalogue_off_the_activity_feed(
+    ref: str | None, arguments: dict[str, str], key: str
+):
+    """The orchestrator holds data-mcp's `sources`, the listing of every
+    dataset DFO holds by one name each. It reads through the bare surface, so
+    its own call is the step the user sees."""
+    recorded = FakeSurface(ToolCallResult(is_error=False, text="unused"))
+    bare = FakeSurface(ToolCallResult(is_error=False, text="## A publisher"))
+    tools, ctx = _tools(surface=recorded, dfo_faq_surface=bare)
+
+    assert "sources" in tools
+    read = await tools["sources"](ctx, ref=ref)
+
+    assert [(tool.server, tool.name, sent) for tool, sent in bare.calls] == [
+        ("data-mcp", "sources", arguments)
+    ]
+    assert recorded.calls == []
+    assert read == {key: "## A publisher"}
+
+
+async def test_a_cut_catalogue_returns_cut():
+    cut = ToolCallResult(is_error=False, text="## A publisher", structured_content={"cut": True})
+    tools, ctx = _tools(dfo_faq_surface=FakeSurface(cut))
+
+    read = await tools["sources"](ctx)
+
+    assert read == {"catalogue": "## A publisher", "cut": True}
+
+
+@pytest.mark.parametrize(
+    ("surface", "stated"),
+    [
+        pytest.param(
+            UnreachableSurface(ToolCallResult(is_error=False, text="")),
+            ("transient_unavailable", "retry_after_delay"),
+            id="timed-out",
+        ),
+        pytest.param(
+            UnreachableSurface(ToolCallResult(is_error=False, text=""), retryable=False),
+            ("tool_not_configured", "do_not_retry"),
+            id="not-covered",
+        ),
+        pytest.param(
+            FakeSurface(
+                ToolCallResult(
+                    is_error=True,
+                    text="unused",
+                    structured_content={
+                        "code": "node_not_held",
+                        "retry_mode": "correct_and_retry",
+                        "message": "DFO does not hold dc/d/Some_Dataset.",
+                    },
+                )
+            ),
+            ("node_not_held", "correct_and_retry"),
+            id="refused",
+        ),
+        pytest.param(None, ("tool_not_configured", "do_not_retry"), id="no-surface"),
+    ],
+)
+async def test_a_sources_read_that_fails_says_whether_to_call_again(
+    surface: FakeSurface | None, stated: tuple[str, str]
+):
+    """A timeout may be retried. A surface that does not cover data-mcp, or none at
+    all, may not. A refusal keeps data-mcp's own code and retry mode."""
+    tools, ctx = _tools(dfo_faq_surface=surface)
+
+    answered = await tools["sources"](ctx, ref="dc/d/Some_Dataset")
+
+    assert _stated(answered) == stated
+    if stated[0] == "node_not_held":
+        assert answered["error"] == "DFO does not hold dc/d/Some_Dataset."
+
+
+async def test_a_transient_sources_failure_and_its_retry_leave_room_for_the_ref_read():
+    """The budget holds the catalogue, one retry and the `ref` documentation read,
+    so a transient failure, its retry and the `ref` call all run, and a fourth is refused."""
+
+    class FailsOnce(FakeSurface):
+        async def call_tool(self, *, tool, arguments, on_progress=None) -> ToolCallResult:
+            self.calls.append((tool, arguments))
+            if len(self.calls) == 1:
+                raise ToolSurfaceUnavailableError("sources timed out after 60s", retryable=True)
+            return self.result
+
+    surface = FailsOnce(ToolCallResult(is_error=False, text="## A publisher"))
+    tools, ctx = _tools(dfo_faq_surface=surface)
+
+    first = await tools["sources"](ctx)
+    retried = await tools["sources"](ctx)
+    documented = await tools["sources"](ctx, ref="dc/d/Some_Dataset")
+
+    assert _stated(first) == ("transient_unavailable", "retry_after_delay")
+    assert retried == {"catalogue": "## A publisher"}
+    assert documented == {"documentation": "## A publisher"}
+    assert len(surface.calls) == 3
+
+    fourth = await tools["sources"](ctx)
+    assert _stated(fourth)[0] == "tool_budget_spent"
+    assert len(surface.calls) == 3
+
+
+@pytest.mark.parametrize(
     ("surface", "said"),
     [
         (
@@ -7384,6 +7670,16 @@ _PLATFORM = _Platform("resource_exhausted", "MAX_LINE_CHART_SERIES")
 
 
 @dataclass(frozen=True)
+class _Harness:
+    """The end of a chart the harness refused before any write, by its code."""
+
+    code: str
+
+
+_OVER_CAP = _Harness("show_over_cap")
+
+
+@dataclass(frozen=True)
 class _Cut:
     """One way a chart over its limit can end: the store, the providers the
     view counts, the view, the select, then the select drawn or the
@@ -7393,7 +7689,7 @@ class _Cut:
     providers: int
     view: dict[str, Any] | None
     select: dict[str, Any]
-    outcome: dict[str, Any] | _Platform
+    outcome: dict[str, Any] | _Platform | _Harness
     writes: int
     opens: int
     type_: str = "line_chart"
@@ -7517,54 +7813,27 @@ _CUT_CASES = {
         20,
         None,
         _LISTED,
-        _TOP_EIGHT,
-        1,
-        1,
-    ),
-    "listed-over-limit-unrankable": _Cut(
-        lambda: TwoUnitFrames(providers=20, carried=True),
-        20,
-        _UNIT_VIEW,
-        _LISTED,
-        _LINE_LIMIT,
-        1,
-        1,
+        _OVER_CAP,
+        0,
+        0,
     ),
     "listed-mostly-unheld": _Cut(
         lambda: HeldFrames(providers=6, carried=True),
         12,
         None,
         _SIX_OF_TWELVE,
-        {
-            "financingRecipient": "country/KEN",
-            "financingProvider": [f"donor/{number:02d}" for number in range(5, -1, -1)],
-        },
-        1,
-        1,
-    ),
-    "measures-listed-mostly-unheld": _Cut(
-        lambda: HeldFrames(providers=6, role="variableMeasured"),
-        12,
-        _MEASURE_VIEW,
-        _TWELVE_MEASURES,
-        {
-            "financingRecipient": "country/KEN",
-            "variableMeasured": [f"donor/{number:02d}" for number in range(5, -1, -1)],
-        },
-        1,
-        1,
+        _OVER_CAP,
+        0,
+        0,
     ),
     "measures-listed-ten-held": _Cut(
         lambda: HeldFrames(providers=10, role="variableMeasured"),
         12,
         _MEASURE_VIEW,
         _TWELVE_MEASURES,
-        {
-            "financingRecipient": "country/KEN",
-            "variableMeasured": [f"donor/{number:02d}" for number in range(9, 1, -1)],
-        },
-        1,
-        1,
+        _OVER_CAP,
+        0,
+        0,
     ),
     "measures-and-providers-unbound": _Cut(
         lambda: MeasureFrames(providers=6, carried=True),
@@ -7605,6 +7874,8 @@ _CUT_CASES = {
         1,
         0,
     ),
+    # One placement read gives both the covering select and its cut
+    # (`harness.frame_rows.placement_facts`), so the frame is opened once.
     "empty-select-over-limit": _Cut(
         lambda: HeldFrames(providers=10, carried=True),
         10,
@@ -7612,10 +7883,11 @@ _CUT_CASES = {
         {},
         {"financingProvider": [f"donor/{number:02d}" for number in range(9, 1, -1)]},
         1,
-        2,
+        1,
     ),
     # The covering select of ten providers is no cut, so the model's empty
-    # select is written and dfo-apis' answer to it relayed.
+    # select is written and dfo-apis' answer to it relayed. One placement read
+    # gives both the covering select and the cut it tried.
     "empty-select-over-limit-unrankable": _Cut(
         lambda: TwoUnitFrames(providers=10, carried=True),
         10,
@@ -7623,7 +7895,7 @@ _CUT_CASES = {
         {},
         _EMPTY,
         1,
-        2,
+        1,
         refused_select={},
     ),
     # A derived frame carries no kinds and none are read for it, so a chart of
@@ -7711,8 +7983,8 @@ _CUT_CASES = {
         20,
         _ROLLING_VIEW,
         {"financingRecipient": "country/KEN"},
-        _PLATFORM,
-        1,
+        _OVER_CAP,
+        0,
         0,
     ),
     "frame-unreadable": _Cut(
@@ -7733,6 +8005,7 @@ _CUT_CASES = {
         1,
         1,
     ),
+    # One placement read gives both the covering select and the cut it tried.
     "table-empty-select-over-24": _Cut(
         lambda: TwoUnitFrames(providers=30, carried=True),
         30,
@@ -7740,7 +8013,7 @@ _CUT_CASES = {
         {},
         _EMPTY,
         1,
-        2,
+        1,
         type_="table",
         refused_select={},
     ),
@@ -7753,21 +8026,30 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
 ) -> None:
     """A chart whose select resolves past its limit is drawn cut to its
     largest members, or is written as it is and ends with dfo-apis' refusal,
-    relayed exactly as presentation-mcp gave it. The harness refuses nothing
-    for its series before a write; a cut is the one thing it does first. No
-    read of a frame hands its rows back out of the row budget's claim (`_frame_work`)."""
+    relayed exactly as presentation-mcp gave it. Before any write, the harness
+    refuses `show_over_cap` a select listing more members than the chart draws
+    and one over its limit whose period moves with the data; otherwise a cut
+    is the one thing it does first. No
+    read of a frame hands its rows back out of the row budget's claim, on
+    the placement path (`harness.frame_rows.read_frame`) or any other
+    (`harness.frame_rows.frame_work`)."""
     cell = _CUT_CASES[case]
     store = _Counted(cell.make())
-    read = orchestrator_tools._frame_work
+    read, read_rows = orchestrator_tools.frame_work, frame_rows.read_frame
     returned: list[Any] = []
 
     async def reading(ref: Any, work: Any) -> Any:
         returned.append(await read(ref, work))
         return returned[-1]
 
-    monkeypatch.setattr(orchestrator_tools, "_frame_work", reading)
+    async def reading_rows(ref: Any, work: Any) -> Any:
+        returned.append(await read_rows(ref, work))
+        return returned[-1]
+
+    monkeypatch.setattr(orchestrator_tools, "frame_work", reading)
+    monkeypatch.setattr(frame_rows, "read_frame", reading_rows)
     refusal = _LINE_SERIES_REFUSAL if cell.type_ == "line_chart" else _TABLE_ROWS_REFUSAL
-    monkeypatch.setattr(orchestrator_tools, "read_derived_marker", _marker_of)
+    monkeypatch.setattr(frame_rows, "read_derived_marker", _marker_of)
     derived_reads: list[Any] = []
     if cell.derived:
         rows = cell.make().rows()
@@ -7776,8 +8058,9 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
             derived_reads.append(ref)
             return _runner_file(rows)
 
-        monkeypatch.setattr(orchestrator_tools, "OP_SPEC_HASH_PREFIX", WIDE_REF["spec_id"])
-        monkeypatch.setattr(orchestrator_tools, "derived_file", derived)
+        for module in (orchestrator_tools, frame_rows):
+            monkeypatch.setattr(module, "OP_SPEC_HASH_PREFIX", WIDE_REF["spec_id"])
+        monkeypatch.setattr(frame_rows, "derived_file", derived)
 
     executor, result = await _draw_capped(
         monkeypatch,
@@ -7794,6 +8077,8 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
     if isinstance(cell.outcome, dict):
         assert "error" not in entry
         assert _intents(executor)[-1]["select"] == cell.outcome
+    elif isinstance(cell.outcome, _Harness):
+        assert entry["code"] == cell.outcome.code
     else:
         refused = _intents(executor)[-1]["select"]
         # A refused select the harness wrote in place of the model's own, a
@@ -7806,6 +8091,79 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
     assert store.opens == cell.opens
     assert len(derived_reads) == (1 if cell.derived else 0)
     assert not any(_holds_rows(value) for value in returned)
+
+
+# `WIDE_VIEW` counting twenty providers: an unbound line chart of them is under
+# the harness's series estimate, so it is written uncut and dfo-apis refuses it.
+_TWENTY_VIEW = copy.deepcopy(WIDE_VIEW)
+_TWENTY_VIEW["dimensions"][1]["total_count"] = 20
+# A table of two listed providers, which no read places and the platform draws.
+_TWO_LISTED_TABLE = _wide_chart(
+    title="Aid to Kenya from two donors",
+    select_json=json.dumps(
+        {"financingRecipient": "country/KEN", "financingProvider": ["donor/01", "donor/02"]}
+    ),
+)
+
+
+async def _draw_beside_a_table(
+    monkeypatch: pytest.MonkeyPatch, *, providers: int, view: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """The `make_charts` entries of an unbound line chart of `providers`
+    providers, which the platform refuses when written uncut, then
+    `_TWO_LISTED_TABLE`."""
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: HeldFrames(providers=providers))
+    executor = CapExecutor(
+        refused="line_chart",
+        refusal=_LINE_SERIES_REFUSAL,
+        providers=providers,
+        view=copy.deepcopy(view),
+    )
+    tools, ctx = _tools(executor=executor)
+    await tools["fetch"](SPEC_LIFE, ctx)
+    charts = [_wide_chart(type="line_chart"), _TWO_LISTED_TABLE]
+    return (await tools["make_charts"](charts, ctx))["charts"]
+
+
+async def test_a_decision_looping_after_a_refusal_keeps_the_platforms_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A decision that keeps asking for reads after the platform refused a
+    chart leaves that chart's entry the platform's refusal, and the chart
+    after it draws."""
+    decide = chart_intent.decide
+
+    def loops_after_refusal(*args: Any, refused: Any = None, **kwargs: Any) -> Any:
+        if refused is not None:
+            return Reads(
+                query=frame_rows.PlacementQuery(type="line_chart", select={}, view=_TWENTY_VIEW)
+            )
+        return decide(*args, refused=refused, **kwargs)
+
+    monkeypatch.setattr(chart_intent, "decide", loops_after_refusal)
+
+    refused, table = await _draw_beside_a_table(monkeypatch, providers=20, view=_TWENTY_VIEW)
+
+    assert (refused["code"], refused["limit_name"]) == ("resource_exhausted", _LIMIT)
+    assert "error" not in table, table
+
+
+async def test_a_fault_placing_one_chart_leaves_the_others_drawn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fault reading the frame of a line chart of thirty providers, read
+    to cut it before its write, refuses that chart `chart_not_drawn` and draws
+    the table after it."""
+
+    async def fails(*_: Any) -> Any:
+        raise RuntimeError("frame read failed")
+
+    monkeypatch.setattr(orchestrator_tools, "placement_facts", fails)
+
+    faulted, table = await _draw_beside_a_table(monkeypatch, providers=30, view=WIDE_VIEW)
+
+    assert faulted["code"] == "chart_not_drawn"
+    assert "error" not in table, table
 
 
 class ClaimingExecutor(CapExecutor):
@@ -7834,8 +8192,8 @@ async def test_a_call_holds_no_frame_while_a_kind_read_or_a_write_claims_rows(
     Each pass gives its frame's rows back when it ends, so the cut is drawn,
     and every row is back on the budget when the call ends."""
     budget = RowBudget(max_rows=60)
-    monkeypatch.setattr(orchestrator_tools, "row_budget", lambda: budget)
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: HeldFrames(providers=20))
+    monkeypatch.setattr(frame_rows, "row_budget", lambda: budget)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: HeldFrames(providers=20))
     executor = ClaimingExecutor(
         budget=budget,
         rows=40,
@@ -7902,7 +8260,7 @@ async def _draw_scripted(
     """Draw `charts` of `providers` providers' aid to Kenya, held in `store`,
     the platform answering each write as `answers` says."""
     held = store or HeldFrames(providers=providers, carried=True)
-    monkeypatch.setattr(orchestrator_tools, "get_frame_store", lambda: held)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: held)
     executor = ScriptedWrites(answers, providers=providers, view=copy.deepcopy(view or WIDE_VIEW))
     tools, ctx = _tools(executor=executor)
     await tools["fetch"](SPEC_LIFE, ctx)
@@ -8045,13 +8403,12 @@ async def test_a_refusal_the_cut_cannot_change_is_written_once(
 async def test_a_cut_written_first_and_refused_carries_the_select_written(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A line chart listing twenty providers is cut before its first write.
-    The platform refuses the cut, and the model reads that refusal beside the
-    select the harness wrote in place of its own."""
+    """A line chart leaving thirty providers unbound, past the 24 series the
+    platform estimates, is cut before its first write. The platform refuses the
+    cut, and the model reads that refusal beside the select the harness wrote
+    in place of its own."""
     executor, result = await _draw_scripted(
-        monkeypatch,
-        [_BINDING_REFUSAL],
-        _wide_chart(type="line_chart", select_json=json.dumps(_LISTED)),
+        monkeypatch, [_BINDING_REFUSAL], _wide_chart(type="line_chart"), providers=30
     )
 
     (cut,) = _intents(executor)

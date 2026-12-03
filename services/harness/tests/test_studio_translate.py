@@ -5026,3 +5026,28 @@ async def test_a_chart_batch_reads_its_cards_sums_together_under_one_deadline(
         "cmp_2",
     ]
     assert totals == [summed, summed, None]
+
+
+def test_a_named_source_with_no_documentation_or_datasets_adds_no_label_to_a_search_detail() -> (
+    None
+):
+    """A source whose read was refused, or that the catalogue lists no datasets under,
+    has no facts to show, so its label stays out of the detail."""
+    answer = {
+        "kind": "catalogue",
+        "sources": [
+            {
+                "label": "Kenya Census",
+                "documentation": "# Kenya Census [dc/d/KenyaCensus]\nCoverage: 2019.",
+            },
+            {"label": "Ghost Source", "refused": "node_not_held"},
+            {"label": "Unlisted Publisher", "unlisted": True},
+        ],
+    }
+
+    detail = studio_translate_module._search_detail(None, answer)
+
+    assert detail is not None
+    assert "Kenya Census" in detail
+    assert "Ghost Source" not in detail
+    assert "Unlisted Publisher" not in detail

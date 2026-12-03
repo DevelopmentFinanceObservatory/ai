@@ -8,8 +8,10 @@ completed with a resolved period, analysis-mcp's own op-spec models read them.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,6 +23,7 @@ from analysis_mcp.op_spec import (
     with_anchor_key,
 )
 from analysis_mcp.server import mcp as analysis_mcp
+from compiler import compile as compiler_compile
 from compiler import rolling as compiler_rolling
 from compiler.capabilities import CAPABILITIES, schema_drift
 from compiler.compile import CompileIssueCode, CompileResult, compile_plan
@@ -38,10 +41,10 @@ from compiler.rolling import (
     RollingBound,
     Root,
     anchor_groups,
+    group_populations,
     is_rolling,
     resolved_arguments,
     rolling_bounds,
-    step_populations,
 )
 from compiler.shapes import shapes_for
 from compiler.sources import member_digest, source_from_spec_block
@@ -56,10 +59,13 @@ from planner.operations import (
     FilterOperation,
     GrowthOperation,
     Operation,
+    QuotientOfOperation,
     RankOperation,
     Reduction,
     RetrieveOperation,
+    ShareOfOperation,
     Side,
+    SumOfOperation,
     Translation,
 )
 from planner.plan import (
@@ -77,8 +83,11 @@ from planner.plan import (
     GrowthRequirement,
     Plan,
     PlanStatus,
+    QuotientRequirement,
     RankRequirement,
     RequirementSide,
+    ShareOfRequirement,
+    SumOfRequirement,
     open_window,
     retrieves_period,
     split_of,
@@ -894,9 +903,10 @@ def test_a_rolling_rank_over_a_strict_country_filter_holds_the_population_to_cou
     build: Compile, decision: DecisionFactory, source: SourceFactory
 ) -> None:
     # Every recipient's debt service, kept to the countries, ranked over the
-    # last five years. The strict level reaches the rank's population, which
-    # analysis-mcp's op-spec rule reads at compile time
-    # (`compiler.arguments.op_spec_errors`): a strict level names a level column.
+    # last five years. The strict level reaches the rank's population, which the
+    # compiler checks against analysis-mcp's op-spec rule once the populations walk
+    # writes it (`compiler.arguments.op_spec_errors`): a strict level names a level
+    # column.
     every_recipient = source(
         entities=(), open_entity_axes=(OpenEntityAxis(column="destination", member_count=134),)
     )
@@ -1423,7 +1433,7 @@ def test_a_narrowing_above_a_compare_holds_on_the_side_its_output_takes_its_colu
             {"frame_ref": _FRAME.model_copy(update={"from_step": "compared"})},
         ),
         "grown": (
-            {"rolling": rolling},
+            {"window_start": "2019", "window_end": "2024", "rolling": rolling},
             {"frame_ref": _FRAME.model_copy(update={"from_step": "kept"})},
         ),
     }
@@ -1438,9 +1448,14 @@ def test_a_narrowing_above_a_compare_holds_on_the_side_its_output_takes_its_colu
         "grown": ["frame_ref"],
     }
 
-    compiled = step_populations(
-        written, terminal=["grown"], roots=roots, verbs=verbs, frame_slots=frame_slots
-    )
+    compiled = group_populations(
+        written,
+        members=["grown"],
+        terminal=["grown"],
+        roots=roots,
+        verbs=verbs,
+        frame_slots=frame_slots,
+    ).population
 
     def stored(step_id: str) -> dict[str, Any]:
         if step_id in roots:
@@ -1456,7 +1471,7 @@ def test_a_narrowing_above_a_compare_holds_on_the_side_its_output_takes_its_colu
         [{"dataset": {"spec_id": _AID}}, {"dataset": {"spec_id": _GNI}}],
         root_columns=[_REPORTER_COLUMNS, _REPORTER_COLUMNS],
     )
-    assert compiled == {"grown": recipe}
+    assert compiled == recipe
     assert recipe == [
         {"spec_id": _AID, "bindings": {}},
         {"spec_id": _GNI, "bindings": {"reporter": ["dcid:USA"]}},
@@ -1503,7 +1518,7 @@ def test_a_rolling_step_over_a_pairing_keys_it_as_the_tool_reads_on(
             },
         ),
         "grown": (
-            {"rolling": rolling},
+            {"window_start": "2019", "window_end": "2024", "rolling": rolling},
             {"frame_ref": _FRAME.model_copy(update={"from_step": "paired"})},
         ),
     }
@@ -1513,25 +1528,47 @@ def test_a_rolling_step_over_a_pairing_keys_it_as_the_tool_reads_on(
         "gni": Root(spec_id=_GNI, columns=columns | set(keys.values()), named={}),
     }
 
-    compiled = step_populations(
+    compiled = group_populations(
         written,
+        members=["grown"],
         terminal=["grown"],
         roots=roots,
         verbs={"paired": tool, "grown": "growth"},
         frame_slots={"paired": ["frame_ref", "right_frame_ref"], "grown": ["frame_ref"]},
-    )
+    ).population
 
-    assert compiled == {
-        "grown": [
-            {
-                "pair": [
-                    [{"spec_id": _AID, "bindings": {}}],
-                    [{"spec_id": _GNI, "bindings": {}}],
-                ],
-                "keys": keys,
-            }
-        ]
-    }
+    assert compiled == [
+        {
+            "pair": [
+                [{"spec_id": _AID, "bindings": {}}],
+                [{"spec_id": _GNI, "bindings": {}}],
+            ],
+            "keys": keys,
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("tool", "operation", "verb"),
+    [
+        ("compare", "difference", "compare"),
+        ("compare", "sum", "sum_of"),
+        ("share_of", "share", "share_of"),
+        ("share_of", "quotient", "quotient_of"),
+    ],
+    ids=["compare-difference", "compare-sum", "share_of-share", "share_of-quotient"],
+)
+def test_a_two_sided_step_is_read_as_the_verb_its_tool_sends(
+    tool: str, operation: str, verb: str
+) -> None:
+    """A recipe's tree names the op-spec's verb, which the tool picks from its
+    `operation`, and `operation` is no op-spec parameter."""
+    other = "right_frame_ref" if tool == "compare" else "denominator_frame_ref"
+    frames = {"frame_ref": FRAME, other: FRAME}
+
+    node = compiler_rolling._op_spec(tool, {**frames, "operation": operation})
+
+    assert node == {"verb": verb, "parameters": frames}
 
 
 @pytest.mark.parametrize(
@@ -1554,9 +1591,586 @@ def test_a_rolling_step_over_a_pairing_keys_it_as_the_tool_reads_on(
 def test_a_pairing_of_no_columns_member_by_member_is_refused_as_the_tool_refuses_it(
     tool: str, on: object
 ) -> None:
-    """`on` is read by the tool's own rule (`analysis_mcp.op_spec.pairing_mapping`),
-    so a column named twice, a list item or mapping entry that is no column name,
-    or two columns paired with one is refused, not collapsed into a key map or left
-    to fail on an unhashable item."""
+    """`on` is read as the op-spec the tool builds reads it
+    (`analysis_mcp.verbs.op_spec_of`), so a column named twice, a list item or
+    mapping entry that is no column name, or two columns paired with one is refused,
+    not collapsed into a key map or left to fail on an unhashable item."""
+    slots = ("frame_ref", "right_frame_ref")
+
     with pytest.raises(PairingInvalidError):
-        compiler_rolling._op_spec(tool, {"on": on})
+        compiler_rolling._op_spec(tool, {**dict.fromkeys(slots), "on": on}, frame_slots=slots)
+
+
+# --- Two-sided steps on a rolling chain ------------------------------------------------
+
+_ROLLING_COMPILED = Path(__file__).parent.parent / "fixtures" / "rolling_compiled_arguments.json"
+
+
+def _two_sided(
+    kind: str, left: str, right: str, *, reads: tuple[str, str]
+) -> tuple[EvidenceRequirement, Operation]:
+    """A `kind` step named `two` over Kenya's slice of `left` and of `right`, as a
+    requirement and the operation carrying it out. `reads` names the operations the
+    sides read."""
+    sides = (
+        RequirementSide(input_id=left, entity="Kenya"),
+        RequirementSide(input_id=right, entity="Kenya"),
+    )
+    on = (Side(input=reads[0], entity="Kenya"), Side(input=reads[1], entity="Kenya"))
+    named = {"id": "two", "decision_ids": ["measure"]}
+    ids = {"id": "two", "requirement_id": "two"}
+    if kind == "compare":
+        return (
+            ComparisonRequirement(**named, minuend=sides[1], subtrahend=sides[0]),
+            CompareOperation(**ids, left=on[0], right=on[1]),
+        )
+    if kind == "sum_of":
+        return (
+            SumOfRequirement(**named, left=sides[0], right=sides[1]),
+            SumOfOperation(**ids, left=on[0], right=on[1]),
+        )
+    if kind == "share_of":
+        return (
+            ShareOfRequirement(**named, numerator=sides[0], denominator=sides[1]),
+            ShareOfOperation(**ids, numerator=on[0], denominator=on[1]),
+        )
+    return (
+        QuotientRequirement(**named, numerator=sides[0], denominator=sides[1]),
+        QuotientOfOperation(**ids, numerator=on[0], denominator=on[1]),
+    )
+
+
+def _debt_against_gdp(
+    build: Compile,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    *,
+    kind: str,
+    rolling: str,
+) -> CompileResult:
+    """Kenya's debt service set against GDP by a `kind` step named `two`, compiled.
+    `below` reads the newest year of each dataset under `two`, `above` grows its
+    result over the last five years."""
+    debt = requirement(period_end_open=True)
+    gdp = requirement(id="annual_gdp", measure="gross domestic product", period_end_open=True)
+    retrievals = [_retrieve(), _retrieve(id="gdp", requirement_id="annual_gdp", spec_id=SPEC_GDP)]
+    if rolling == "below":
+        debt_req, debt_newest = _newest_year_pair()
+        gdp_req, gdp_newest = _newest_year_pair(input_id="annual_gdp", reads="gdp")
+        gdp_req = gdp_req.model_copy(update={"id": "gdp_newest"})
+        gdp_newest = gdp_newest.model_copy(
+            update={"id": "gdp_newest", "requirement_id": "gdp_newest"}
+        )
+        two_req, two = _two_sided(kind, "newest", "gdp_newest", reads=("newest", "gdp_newest"))
+        requirements = [debt, gdp, debt_req, gdp_req, two_req]
+        operations = [*retrievals, debt_newest, gdp_newest, two]
+        terminal = ["two"]
+    else:
+        two_req, two = _two_sided(kind, "annual_debt_service", "annual_gdp", reads=("debt", "gdp"))
+        # A relative growth of a share misreads a ratio.
+        change = {"change": "absolute"} if kind == "share_of" else {}
+        growth_req, growth = _growth_pair(input_id="two", reads="two", **change)
+        requirements = [debt, gdp, two_req, growth_req]
+        operations = [*retrievals, two, growth]
+        terminal = ["change"]
+
+    return build(
+        requirements,
+        operations,
+        terminal=terminal,
+        decisions=[decision()],
+        discovered={
+            # Two StatVars, so a sum of them counts no value twice.
+            "annual_debt_service": source(
+                identity={"shape": {"kind": "stat_var", "id": "DebtServicePaid"}}
+            ),
+            "annual_gdp": source(
+                spec_id=SPEC_GDP,
+                shape_member_digest=member_digest(["Gdp"]),
+                identity={"shape": {"kind": "stat_var", "id": "Gdp"}},
+            ),
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "rolling"),
+    [
+        ("compare", "below"),
+        ("sum_of", "below"),
+        ("share_of", "below"),
+        ("quotient_of", "below"),
+        ("sum_of", "above"),
+        ("share_of", "above"),
+        ("quotient_of", "above"),
+    ],
+    ids=lambda value: value,
+)
+def test_a_rolling_chain_through_a_two_sided_step_compiles_to_the_recorded_arguments(
+    build: Compile,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    kind: str,
+    rolling: str,
+) -> None:
+    """The populations walk reads each two-sided step as the op-spec its tool sends, and
+    a rolling plan's populations are hashed into its revision, so the arguments
+    compiled for Kenya's debt service set against GDP stay as recorded. A comparison
+    feeds no growth, so it is read `below` alone."""
+    result = _debt_against_gdp(build, decision, requirement, source, kind=kind, rolling=rolling)
+
+    assert result.ok, result.issues
+    assert result.workflow is not None
+    compiled = {
+        step.id: {"tool": step.tool.name, "args": step.args} for step in result.workflow.steps
+    }
+    recorded = json.loads(_ROLLING_COMPILED.read_text())[f"{kind}-{rolling}"]
+    assert json.dumps(compiled, sort_keys=True) == json.dumps(recorded, sort_keys=True)
+
+
+# Arguments no op-spec takes: an overlay field the tool does not declare, and a unit
+# pin that is no unit.
+_BAD_ARGUMENTS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    "newest": lambda arguments: {**arguments, "rolling": {**arguments["rolling"], "of": 1}},
+    "two": lambda arguments: {**arguments, "numerator_unit": 5},
+}
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [("two",), ("newest",), ("newest", "two")],
+    ids=["plain", "rolling", "rolling-and-plain"],
+)
+def test_each_step_whose_arguments_form_no_op_spec_is_refused_as_bad_args_alone(
+    build: Compile,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    bad: tuple[str, ...],
+) -> None:
+    """Every step's arguments are checked before the populations walk, a rolling
+    step's with a placeholder population, so each step that forms no op-spec is
+    refused as `BAD_ARGS`, and the walk, which would read it, is left out and adds
+    no rolling issue. `newest` is a rolling filter under the `share_of` `two`."""
+    arguments = compiler_compile._Build._arguments
+
+    def written(build: Any, operation: Operation) -> Any:
+        built = arguments(build, operation)
+        if built is None or operation.id not in bad:
+            return built
+        return _BAD_ARGUMENTS[operation.id](built[0]), built[1]
+
+    monkeypatch.setattr(compiler_compile._Build, "_arguments", written)
+
+    result = _debt_against_gdp(
+        build, decision, requirement, source, kind="share_of", rolling="below"
+    )
+
+    assert {(issue.code, issue.operation_id) for issue in result.issues} == {
+        (CompileIssueCode.BAD_ARGS, op_id) for op_id in bad
+    }
+    assert result.workflow is None
+
+
+_LONG_REF = "country/" + "K" * 500
+
+
+@pytest.mark.parametrize(
+    ("sibling", "refused"),
+    [
+        (None, {"change"}),
+        ("Ghana", {"change", "named"}),
+        ("Kenya", {"change", "named"}),
+    ],
+    ids=["alone", "beside-a-filter-that-builds", "beside-a-filter-that-does-not-build"],
+)
+def test_a_population_the_tool_refuses_is_refused_as_bad_args_on_its_rolling_step(
+    build: Compile,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    sibling: str | None,
+    refused: set[str],
+) -> None:
+    """The populations walk writes entity refs no argument held before it, so each
+    rolling step is checked again with its own population: a ref longer than
+    analysis-mcp takes is refused on the step that carries it.
+
+    A sibling filter names one country under its role and under none, one predicate
+    stated twice, and is refused before the walk. It is on no chain through the
+    rolling step, so the walk never reads it, whether or not it forms an op-spec:
+    Ghana's ref does, and Kenya's, the long one, does not."""
+    growth_req, change = _growth_pair()
+    named = [Entity(name="Kenya", role="debtor"), Entity(name="Ghana", role="debtor")]
+    requirements: list[EvidenceRequirement] = [
+        requirement(entities=named, period_end_open=True),
+        growth_req,
+    ]
+    operations: list[Operation] = [_retrieve(), change]
+    terminal = ["change"]
+    if sibling is not None:
+        twice = (EntityIn(names=(sibling,), role="debtor"), EntityIn(names=(sibling,)))
+        requirements.append(
+            FilterRequirement(
+                id="named",
+                decision_ids=["measure"],
+                input_id="annual_debt_service",
+                predicates=twice,
+            )
+        )
+        operations.append(
+            FilterOperation(id="named", requirement_id="named", input="debt", predicates=twice)
+        )
+        terminal.append("named")
+
+    result = build(
+        requirements,
+        operations,
+        terminal=terminal,
+        decisions=[decision()],
+        discovered={
+            "annual_debt_service": source(
+                entities=(
+                    ResolvedEntity(role="destination", ref=_LONG_REF, label="Kenya"),
+                    ResolvedEntity(role="destination", ref="country/GHA", label="Ghana"),
+                )
+            )
+        },
+    )
+
+    assert {(issue.code, issue.operation_id) for issue in result.issues} == {
+        (CompileIssueCode.BAD_ARGS, op_id) for op_id in refused
+    }
+    assert result.workflow is None
+
+
+def _written_badly(
+    monkeypatch: pytest.MonkeyPatch, step_id: str, bad: Callable[[dict[str, Any]], Any]
+) -> None:
+    """Make the compiler write `bad(arguments)` for the step `step_id`."""
+    arguments = compiler_compile._Build._arguments
+
+    def written(build: Any, operation: Operation) -> Any:
+        built = arguments(build, operation)
+        if built is None or operation.id != step_id:
+            return built
+        return bad(built[0]), built[1]
+
+    monkeypatch.setattr(compiler_compile._Build, "_arguments", written)
+
+
+def test_a_compare_whose_on_pairs_no_columns_beside_a_rolling_growth_is_refused_alone(
+    build: Compile,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A compare on no chain through the rolling growth is never read by the
+    populations walk, so its `on`, which pairs two columns with one, is refused
+    once, as `BAD_ARGS`, and the growth is still walked and checked."""
+    _written_badly(monkeypatch, "two", lambda arguments: {**arguments, "on": {"a": "x", "b": "x"}})
+    growth_req, change = _growth_pair()
+    gdp = requirement(id="annual_gdp", measure="gross domestic product")
+    two_req, two = _two_sided("compare", "annual_debt_service", "annual_gdp", reads=("debt", "gdp"))
+
+    result = build(
+        [requirement(period_end_open=True), gdp, growth_req, two_req],
+        [
+            _retrieve(),
+            _retrieve(id="gdp", requirement_id="annual_gdp", spec_id=SPEC_GDP),
+            change,
+            two,
+        ],
+        terminal=["change", "two"],
+        decisions=[decision()],
+        discovered={
+            "annual_debt_service": source(),
+            "annual_gdp": source(spec_id=SPEC_GDP),
+        },
+    )
+
+    assert {(issue.code, issue.operation_id) for issue in result.issues} == {
+        (CompileIssueCode.BAD_ARGS, "two")
+    }
+
+
+def test_each_rolling_group_is_walked_alone(
+    build: Compile,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Debt service and GDP each grow over the last five years, two groups with a
+    newest period each. GDP's growth is written with an overlay field the tool does
+    not take and refused, so its group is not walked. Debt's group is walked, and
+    its population, which holds Kenya's over-long ref, is refused on its own step."""
+    _written_badly(
+        monkeypatch,
+        "gdp_change",
+        lambda arguments: {**arguments, "rolling": {**arguments["rolling"], "of": 1}},
+    )
+    debt_req, debt_change = _growth_pair()
+    gdp_req, gdp_change = _growth_pair(input_id="annual_gdp", reads="gdp")
+    gdp_req = gdp_req.model_copy(update={"id": "gdp_growth"})
+    gdp_change = gdp_change.model_copy(update={"id": "gdp_change", "requirement_id": "gdp_growth"})
+
+    result = build(
+        [
+            requirement(period_end_open=True),
+            requirement(id="annual_gdp", measure="gross domestic product", period_end_open=True),
+            debt_req,
+            gdp_req,
+        ],
+        [
+            _retrieve(),
+            _retrieve(id="gdp", requirement_id="annual_gdp", spec_id=SPEC_GDP),
+            debt_change,
+            gdp_change,
+        ],
+        terminal=["change", "gdp_change"],
+        decisions=[decision()],
+        discovered={
+            "annual_debt_service": source(
+                entities=(ResolvedEntity(role="destination", ref=_LONG_REF, label="Kenya"),)
+            ),
+            "annual_gdp": source(spec_id=SPEC_GDP),
+        },
+    )
+
+    assert {(issue.code, issue.operation_id) for issue in result.issues} == {
+        (CompileIssueCode.BAD_ARGS, "change"),
+        (CompileIssueCode.BAD_ARGS, "gdp_change"),
+    }
+
+
+def _kenya_against_ghana(
+    *, rolling: str = "newest", compared: str = "gap"
+) -> tuple[list[EvidenceRequirement], list[Operation]]:
+    """A rolling filter `rolling` keeping Kenya's newest year of debt service, and a
+    compare `compared` of its Ghana side against the retrieval's Kenya side, which
+    keeps no series of the retrieval, as requirements and operations."""
+    newest_req, newest = _newest_year_pair(extra=(EntityIn(names=("Kenya",)),))
+    newest_req = newest_req.model_copy(update={"id": rolling})
+    newest = newest.model_copy(update={"id": rolling, "requirement_id": rolling})
+    gap_req = ComparisonRequirement(
+        id=compared,
+        decision_ids=["measure"],
+        minuend=RequirementSide(input_id="annual_debt_service", entity="Kenya"),
+        subtrahend=RequirementSide(input_id=rolling, entity="Ghana"),
+    )
+    gap = CompareOperation(
+        id=compared,
+        requirement_id=compared,
+        left=Side(input=rolling, entity="Ghana"),
+        right=Side(input="debt", entity="Kenya"),
+    )
+    return [newest_req, gap_req], [newest, gap]
+
+
+def _kenya_and_ghana(requirement: RequirementFactory) -> EvidenceRequirement:
+    return requirement(
+        entities=[Entity(name="Kenya", role="debtor"), Entity(name="Ghana", role="debtor")],
+        period_end_open=True,
+    )
+
+
+def test_a_refused_step_on_one_chain_leaves_the_faults_of_the_group_s_other_chains_reported(
+    build: Compile,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    wide_source: SourceFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rolling filter `newest` is read by two terminals: a filter `chosen`, written
+    with an argument the tool does not take and refused, and a compare `gap`, whose
+    chain keeps no series of the retrieval. `chosen`'s tree is walked first, and the
+    walk passes over it alone, so `gap`'s empty population is reported in the same
+    round."""
+    _written_badly(monkeypatch, "chosen", lambda arguments: {**arguments, "bogus": 1})
+    gap_reqs, gap_ops = _kenya_against_ghana()
+    kenya = (EntityIn(names=("Kenya",)),)
+    chosen_req = FilterRequirement(
+        id="chosen", decision_ids=["measure"], input_id="newest", predicates=kenya
+    )
+    chosen = FilterOperation(id="chosen", requirement_id="chosen", input="newest", predicates=kenya)
+
+    result = build(
+        [_kenya_and_ghana(requirement), gap_reqs[0], chosen_req, gap_reqs[1]],
+        [_retrieve(), gap_ops[0], chosen, gap_ops[1]],
+        terminal=["chosen", "gap"],
+        decisions=[decision()],
+        discovered={"annual_debt_service": wide_source()},
+    )
+
+    assert {(issue.code, issue.operation_id) for issue in result.issues} == {
+        (CompileIssueCode.BAD_ARGS, "chosen"),
+        (CompileIssueCode.ROLLING_POPULATION_UNUSABLE, "debt"),
+    }
+
+
+def test_a_retrieval_two_groups_find_empty_is_reported_once(
+    build: Compile,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    wide_source: SourceFactory,
+) -> None:
+    """Two rolling filters each stand on their own newest period, and each one's
+    chain keeps no series of the one retrieval, which is reported once."""
+    first_reqs, first_ops = _kenya_against_ghana()
+    second_reqs, second_ops = _kenya_against_ghana(rolling="newest_too", compared="gap_too")
+
+    result = build(
+        [_kenya_and_ghana(requirement), *first_reqs, *second_reqs],
+        [_retrieve(), *first_ops, *second_ops],
+        terminal=["gap", "gap_too"],
+        decisions=[decision()],
+        discovered={"annual_debt_service": wide_source()},
+    )
+
+    assert [(issue.code, issue.operation_id) for issue in result.issues] == [
+        (CompileIssueCode.ROLLING_POPULATION_UNUSABLE, "debt")
+    ]
+
+
+def test_a_rolling_step_refused_before_the_walk_is_checked_with_the_population_it_states(
+    build: Compile,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A growth naming one entity column twice is refused by the tool's identity
+    step, which the walk does not take, so the walk states its population, and the
+    growth is checked with it as the tool reads it: Kenya's over-long ref is refused,
+    and the identity step, which reads only an op-spec the model accepts, is not
+    reached."""
+    _written_badly(
+        monkeypatch,
+        "change",
+        lambda arguments: {**arguments, "entity_by": ["destination", "destination"]},
+    )
+    growth_req, change = _growth_pair()
+
+    result = build(
+        [requirement(period_end_open=True), growth_req],
+        [_retrieve(), change],
+        terminal=["change"],
+        decisions=[decision()],
+        discovered={
+            "annual_debt_service": source(
+                entities=(ResolvedEntity(role="destination", ref=_LONG_REF, label="Kenya"),)
+            )
+        },
+    )
+
+    assert {(issue.code, issue.operation_id) for issue in result.issues} == {
+        (CompileIssueCode.BAD_ARGS, "change")
+    }
+    assert all(
+        "rolling/population/" in issue.reason and "entity_by" not in issue.reason
+        for issue in result.issues
+    )
+
+
+def test_a_step_the_walk_cannot_build_after_its_check_is_reported_on_the_group_s_first_step(
+    build: Compile,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The growth `change` reads the rolling filter `newest`, so the two stand on one
+    period. A growth the walk cannot build after the argument check built it is the
+    compiler's own fault, reported on the group's first rolling step."""
+    built = compiler_rolling._op_spec
+
+    def unbuilt(tool: str, parameters: Any, **kwargs: Any) -> dict[str, Any]:
+        if tool == "growth":
+            raise PairingInvalidError("on names a column twice")
+        return built(tool, parameters, **kwargs)
+
+    monkeypatch.setattr(compiler_rolling, "_op_spec", unbuilt)
+    since = (PeriodThreshold(op="gte", year=2019, rolling=RelativePeriod(offset=-5)),)
+    newest_req = FilterRequirement(
+        id="newest", decision_ids=["measure"], input_id="annual_debt_service", predicates=since
+    )
+    newest = FilterOperation(id="newest", requirement_id="newest", input="debt", predicates=since)
+    growth_req, change = _growth_pair(input_id="newest", reads="newest")
+
+    result = build(
+        [requirement(period_end_open=True), newest_req, growth_req],
+        [_retrieve(), newest, change],
+        terminal=["change"],
+        decisions=[decision()],
+    )
+
+    assert [(issue.code, issue.operation_id) for issue in result.issues] == [
+        (CompileIssueCode.ROLLING_STEPS_REFUSED, "newest")
+    ]
+
+
+@pytest.mark.parametrize("tool", ["compare", "sum_of"])
+def test_an_on_refused_beside_another_field_is_no_pairing_fault(tool: str) -> None:
+    """`on` is the pairing's fault only when it is all the op-spec refuses."""
+    slots = ("frame_ref", "right_frame_ref")
+
+    with pytest.raises(compiler_rolling.OpSpecUnbuiltError):
+        compiler_rolling._op_spec(
+            tool,
+            {**dict.fromkeys(slots), "on": ["recipient", 1], "left_entity": 5},
+            frame_slots=slots,
+        )
+
+
+def test_the_chains_walked_beside_a_refused_one_check_the_group_s_other_steps(
+    build: Compile,
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two growths read the rolling filter `newest`, so the three stand on one period.
+    `change` is written with an overlay field the tool does not take and refused, and
+    the walk passes over its chain. The chain through `change2` is still walked, and
+    the population it states is part of the group's: it holds Kenya's over-long ref,
+    so `newest` and `change2` are refused for it too."""
+    _written_badly(
+        monkeypatch,
+        "change",
+        lambda arguments: {**arguments, "rolling": {**arguments["rolling"], "of": 1}},
+    )
+    since = (PeriodThreshold(op="gte", year=2019, rolling=RelativePeriod(offset=-5)),)
+    newest_req = FilterRequirement(
+        id="newest", decision_ids=["measure"], input_id="annual_debt_service", predicates=since
+    )
+    newest = FilterOperation(id="newest", requirement_id="newest", input="debt", predicates=since)
+    growth_req, change = _growth_pair(input_id="newest", reads="newest")
+    growth2_req = growth_req.model_copy(update={"id": "growth_of_debt2"})
+    change2 = change.model_copy(update={"id": "change2", "requirement_id": "growth_of_debt2"})
+
+    result = build(
+        [requirement(period_end_open=True), newest_req, growth_req, growth2_req],
+        [_retrieve(), newest, change, change2],
+        terminal=["change", "change2"],
+        decisions=[decision()],
+        discovered={
+            "annual_debt_service": source(
+                entities=(ResolvedEntity(role="destination", ref=_LONG_REF, label="Kenya"),)
+            )
+        },
+    )
+
+    assert sorted((issue.code, issue.operation_id) for issue in result.issues) == [
+        (CompileIssueCode.BAD_ARGS, "change"),
+        (CompileIssueCode.BAD_ARGS, "change2"),
+        (CompileIssueCode.BAD_ARGS, "newest"),
+    ]
+    population_faults = {
+        issue.operation_id for issue in result.issues if "rolling/population/" in issue.reason
+    }
+    assert population_faults == {"change2", "newest"}
+    assert result.workflow is None
