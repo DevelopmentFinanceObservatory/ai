@@ -24,7 +24,11 @@ the frame has none, and `groupby`, its `by` sorted, when the frame was fetched w
 for. These are the spellings a stored recipe's root names
 (`common.materialisation.rendering.root_rendering`). On a public call
 (`default_enrichment`), a record of the plain rendering sends no `columns`, so the root
-takes what a Spec root takes. A `spec_` pair neither the store nor dfo-apis names is
+takes what a Spec root takes. A record that names the file its frame was read from
+(`MintRecord.artifact_digest`) puts that digest on the root as `artifact_digest`, which
+pins the file: dfo-apis reads that file or refuses `artifact_expired`, so a file a later
+render linked in its place never answers for the frame. A record of the version's own
+frame names no file and its root pins none. A `spec_` pair neither the store nor dfo-apis names is
 sent as a version read with no columns, and an INFO line names the pair: a canonical
 frame's pair is its own dataset version, and dfo-apis refuses any other pair it does not
 hold, which the runner client reads as the frame not held. Every other verdict of the
@@ -44,7 +48,8 @@ it, are those of the same call over the frame `get_data` returns. A bare
 `spec_id` argument is held in the op-spec as `newest_ref`, a pair naming no
 version, and `verb_tree` sends its Spec root in its place (`replaced`). A frame
 fetched again after the runner lost it is the Spec root of the rendering its mint
-record states. A frame neither the store nor dfo-apis names refuses `frame_not_held`,
+record states, pinning no file, since the newest version may link another. A frame
+neither the store nor dfo-apis names refuses `frame_not_held`,
 saying the server could not rebuild it, since a Spec root of another rendering holds
 other rows, and any other verdict refuses as for a root. A call reads each pair's lookup once
 (`common.materialisation.lookups_for_call`, opened by `tool_pipeline.run_on_runner`), so
@@ -85,7 +90,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from common.materialisation import (
@@ -117,6 +122,9 @@ from analysis_mcp.runner_client import (
     Anchor,
     DerivedUnread,
     Pair,
+    Pin,
+    RefsByPin,
+    node_pin,
     read_derived_manifest,
 )
 from analysis_mcp.tool_errors import ToolRefusal
@@ -157,11 +165,14 @@ def newest_ref(spec_id: str) -> FrameRef:
 @dataclass(frozen=True, kw_only=True)
 class Tree:
     """A request tree, the caller's frame refs each of its roots stands for, by the
-    pair the root names (the runner's refusals name a root by that pair), a rolling
-    call's anchor record, and the Specs sent as Spec roots, which name no pair."""
+    pair the root names (the runner's refusals name a root by that pair) and, for a
+    root that pins its file, by its pin as well (a pinned root's refusal names the pin),
+    a rolling call's anchor record, and the Specs sent as Spec roots, which name no
+    pair."""
 
     node: dict[str, Any]
     refs_by_root: Mapping[Pair, tuple[FrameRef, ...]]
+    refs_by_pin: RefsByPin = field(default_factory=dict)
     anchor: Anchor | None = None
     spec_roots: frozenset[str] = frozenset()
 
@@ -224,6 +235,8 @@ async def root_node(
     dataset = record.dataset
     rendering = root_rendering(record, default_enrichment=default_enrichment)
     node = {**dataset.model_dump(), "rendering": rendering}
+    if record.artifact_digest is not None:
+        node["artifact_digest"] = record.artifact_digest
     return node, (dataset.spec_id, dataset.content_version)
 
 
@@ -431,6 +444,7 @@ async def verb_tree(
     arguments = _arguments(op_spec)
     inputs: dict[str, Any] = {}
     refs_by_root: dict[Pair, tuple[FrameRef, ...]] = {}
+    refs_by_pin: dict[Pin, tuple[FrameRef, ...]] = {}
     spec_roots: set[str] = set()
     data, other = _sides(op_spec)
     keys = dict(zip(("data", "other"), _side_keys(op_spec), strict=True))
@@ -458,6 +472,9 @@ async def verb_tree(
         else:
             held = refs_by_root.get(pair, ())
             refs_by_root[pair] = held if ref in held else (*held, ref)
+        if (pin := node_pin(node)) is not None:
+            held = refs_by_pin.get(pin, ())
+            refs_by_pin[pin] = held if ref in held else (*held, ref)
     anchor: Anchor | None = None
     # `op_spec.with_anchor_key` gives a key to every rolling call and to no other.
     rolling = getattr(op_spec, "rolling", None)
@@ -468,5 +485,9 @@ async def verb_tree(
         anchor = anchored
     node = {"verb": str(op_spec.verb), "arguments": arguments, "inputs": inputs}
     return Tree(
-        node=node, refs_by_root=refs_by_root, anchor=anchor, spec_roots=frozenset(spec_roots)
+        node=node,
+        refs_by_root=refs_by_root,
+        refs_by_pin=refs_by_pin,
+        anchor=anchor,
+        spec_roots=frozenset(spec_roots),
     )
