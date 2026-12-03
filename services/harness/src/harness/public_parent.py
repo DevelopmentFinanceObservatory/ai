@@ -20,6 +20,9 @@ adds it outermost first:
 - `_ExternalCallBudget` runs each call under data-mcp's
   `EXTERNAL_CALL_BUDGET`, whose `get_data` deadline ends 3 s inside the
   call limit.
+- `_RecordReads` runs each tool call under one `common.materialisation.lookups_for_call`,
+  so the call reads each frame's mint record once and every reader in it, in-process
+  children included, answers the same verdict.
 - `_PublicSurface` runs each resource read as a public one
   (`common.public_shape.on_public_surface`), so presentation-mcp's view page names
   the parent's `describe` as the call its view re-reads a component with.
@@ -109,6 +112,7 @@ from common.caller import MCP_CLIENT_NAME_LIMIT, current_caller, current_user_ag
 from common.echoed_text import truncate_value
 from common.logging import JSON_FIELDS
 from common.materialisation import get_store as get_frame_store
+from common.materialisation import lookups_for_call
 from common.public_shape import PublicShape, on_public_surface
 from common.refusal import (
     REFUSAL_META_KEY,
@@ -339,6 +343,7 @@ def build_public_parent(
         parent.mount(child)
     for middleware in (
         _ExternalCallBudget(),
+        _RecordReads(),
         _PublicSurface(),
         _RequestLog(),
         _InFlightLimit(slots=limits.in_flight, costs=costs),
@@ -435,6 +440,21 @@ class _ExternalCallBudget(Middleware):
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
         with use_call_budget(EXTERNAL_CALL_BUDGET):
+            return await call_next(context)
+
+
+class _RecordReads(Middleware):
+    """Runs each tool call under one `common.materialisation.lookups_for_call`, so every
+    read of a frame's mint record in it, the macros', `chart`'s and each in-process
+    child verb's, reads the store and dfo-apis once per pair and answers one verdict."""
+
+    @override
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
+    ) -> ToolResult:
+        with lookups_for_call():
             return await call_next(context)
 
 

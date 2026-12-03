@@ -154,14 +154,15 @@ async def test_the_pair_a_bare_call_names_reads_the_frame_that_call_read(
     assert _ids(named) == _ids(bare)
 
 
-async def test_a_frame_lost_with_its_mint_record_refuses_for_want_of_its_rendering(
+async def test_a_frame_lost_with_its_mint_record_refuses_as_not_held(
     store: _RecordingStore, runner: ReplayedRunner
 ) -> None:
+    """Neither the store nor dfo-apis names the frame, so no root rebuilds it."""
     lost = await _fetch(store, recorded=False)
     refused = await verbs.growth(frame_ref=lost, rebuild_lost_frames=True, **_WINDOW)
 
     assert refused.structured_content is not None
-    assert refused.structured_content["code"] == "rendering_not_recorded"
+    assert refused.structured_content["code"] == "frame_not_held"
     assert [request["tree"]["inputs"]["data"] for request in runner.requests] == [
         {**lost, "rendering": {"without_party_totals": False, "columns": []}},
     ]

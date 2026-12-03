@@ -50,7 +50,7 @@ from common.breakdown_labels import (
     label_cells,
 )
 from common.call_limit import current_call_deadline
-from common.materialisation import FrameRef
+from common.materialisation import FrameRef, lookups_for_call
 from common.materialisation.rendering import RECORD_WRITE_TIMEOUT_S
 from common.next_moves import moves_meta
 from common.refusal import REPOST_RECOVERS_CODES
@@ -275,6 +275,33 @@ async def run_on_runner(
     rebuild_lost_frames: bool = False,
     refine: Callable[[ToolRefusal], ToolRefusal] | None = None,
     heading: str | None = None,
+) -> ToolResult:
+    """`_run_on_runner`, reading each frame's record lookup once for the call
+    (`common.materialisation.lookups_for_call`), so a rebuild or a call sent again
+    reads the verdict the first send read."""
+    with lookups_for_call():
+        return await _run_on_runner(
+            op_spec,
+            anchor_key=anchor_key,
+            place_level=place_level,
+            newest=newest,
+            follows_tree=follows_tree,
+            rebuild_lost_frames=rebuild_lost_frames,
+            refine=refine,
+            heading=heading,
+        )
+
+
+async def _run_on_runner(
+    op_spec: OpSpecVariant,
+    *,
+    anchor_key: str | None,
+    place_level: PlaceLevel | None,
+    newest: Collection[str],
+    follows_tree: bool,
+    rebuild_lost_frames: bool,
+    refine: Callable[[ToolRefusal], ToolRefusal] | None,
+    heading: str | None,
 ) -> ToolResult:
     """The reply every registered verb returns for `op_spec`, computed by the runner.
     A rolling call's `anchor_key` sends the roots of its anchor record beside the

@@ -17,17 +17,27 @@ from typing import Any
 
 import pytest
 from common.echoed_text import MAX_LABEL_CHARS
+from common.materialisation import (
+    DEFAULT_MINT_OPTIONS,
+    FrameRef,
+    InMemoryMaterialisationStore,
+    MintRecord,
+    set_store,
+)
 from common.move_facts import MoveFacts
 from common.next_moves import MOVES_META_KEY
 from common.refusal import RetryMode
 from common.refusal_result import refusal_result
+from data_mcp import client_holder
 from fastmcp import Client
 from fastmcp.tools.base import ToolResult
 from harness.chart_binding import chart_draws
 from harness.combined_mcp import CHILDREN, HANDLERS, build_combined_mcp
+from harness.public_mcp import chart as chart_module
 from harness.public_mcp.catalogue import CHART, DESCRIBE_SCHEMA, Catalogue, read_catalogue
 from harness.public_mcp.chart import CAPS, ChartTool, _is_latest, chart_handler, run_chart
 from harness.public_mcp.describe import DescribeTool, describe_ref
+from harness.public_mcp.macros import stated_facts
 from harness.public_mcp.ops import (
     OpResult,
     op_result,
@@ -208,6 +218,45 @@ async def test_a_trend_of_one_series_selects_its_stat_var_and_names_its_handles(
         "write_token=cmw_Su0XPAJuAnbLHSi2OA4haA."
     )
     assert result.frame_ref is None
+
+
+class _CountedSnapshot:
+    """dfo-apis' snapshot route, counting each path read; it answers nothing."""
+
+    def __init__(self) -> None:
+        self.paths: list[str] = []
+
+    async def request(self, method: str, path: str, **_: Any) -> Any:
+        self.paths.append(path)
+        raise AssertionError(f"read {path}")
+
+    async def aclose(self) -> None:
+        pass
+
+
+async def test_a_line_chart_reads_its_frames_verdict_and_no_move_facts() -> None:
+    """A trend under its cap needs no comparison, so `chart` reads the frame's mint record
+    for its verdict and no snapshot manifest, though its facts source would read one."""
+    store = InMemoryMaterialisationStore()
+    await store.put_mint_record(
+        MintRecord(
+            frame=FrameRef(**DEU),
+            dataset=FrameRef(**DEU),
+            options=dict(DEFAULT_MINT_OPTIONS),
+            artifact_digest="sha256:" + "d" * 64,
+        )
+    )
+    snapshot = _CountedSnapshot()
+    set_store(store)
+    client_holder.set_client(snapshot)  # ty: ignore[invalid-argument-type]
+    try:
+        result = await run_chart(DEU_TREND_ARGS, _Replay(), facts_of=stated_facts)
+    finally:
+        client_holder.set_client(None)
+        set_store(None)
+
+    assert result.ok, result.text
+    assert snapshot.paths == []
 
 
 def _facts(*calls: dict[str, Any]) -> MoveFacts:
@@ -657,9 +706,19 @@ async def test_a_refused_over_cap_rank_keeps_its_retry_mode_unless_the_call_can_
 # Revising, with no chart state held
 
 
-async def test_a_title_revise_in_a_fresh_process_reads_the_stored_chart_and_patches_it() -> None:
+async def test_a_title_revise_in_a_fresh_process_reads_the_stored_chart_and_patches_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Nothing in this process drew the chart: the revise reads the stored intent
-    through `describe_component` and sends only the changed title."""
+    through `describe_component` and sends only the changed title. It reads no frame,
+    so it reads no frame's mint record either."""
+    verdicts: list[tuple[str, str]] = []
+
+    async def frame_verdict(spec_id: str, content_version: str, **_: Any) -> Any:
+        verdicts.append((spec_id, content_version))
+        raise AssertionError("a title revise read a frame's verdict")
+
+    monkeypatch.setattr(chart_module, "frame_verdict", frame_verdict)
     component = "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1"
     replay = _Replay(
         {
@@ -688,6 +747,7 @@ async def test_a_title_revise_in_a_fresh_process_reads_the_stored_chart_and_patc
         }
     ]
     assert result.expansion == ("write_component",)
+    assert verdicts == []
 
 
 @pytest.mark.parametrize(

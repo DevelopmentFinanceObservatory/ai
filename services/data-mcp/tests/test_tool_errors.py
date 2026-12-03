@@ -2007,7 +2007,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     "licence_not_redistributable": ("export_data", {"detail": "d"}),
     "rendering_not_recorded": (
         "export_data",
-        {"spec_id": _SPEC, "content_version": "cv_1", "options": []},
+        {"spec_id": _SPEC, "content_version": "cv_1", "options": ["currency"]},
     ),
     "frame_unavailable": ("export_data", {"spec_id": _SPEC, "upstream_code": "artifact_expired"}),
     "skill_not_found": ("get_skill", {"skill_id": "oda-concepts"}),
