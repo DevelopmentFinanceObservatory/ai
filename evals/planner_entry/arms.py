@@ -12,9 +12,11 @@ together, interleaved, into one run directory, the only input `decide.py` reads.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
-from entry import Entry, RequestEdit, baseline_entry
+from entry import Entry, EntryRun, EntrySettings, EntrySurface, RequestEdit, Task, baseline_entry
 
 
 @dataclass(frozen=True)
@@ -25,9 +27,25 @@ class Arm:
     entry: Entry = baseline_entry
 
 
+async def minimal(
+    task: Task,
+    recording: Mapping[str, Any],
+    surface: EntrySurface,
+    *,
+    settings: EntrySettings,
+) -> EntryRun:
+    """The minimal planner's entry (`minimal_entry.minimal_entry`), imported when a run
+    of it starts, since a loader of this module that registers each eval module by
+    name has not registered `minimal_entry`."""
+    from minimal_entry import minimal_entry  # noqa: PLC0415
+
+    return await minimal_entry(task, recording, surface, settings=settings)
+
+
 BASELINE = "baseline"
 REPLICA = "baseline-replica"
 BASELINE_AA = "baseline-aa"
+MINIMAL = "minimal"
 
 ARMS: dict[str, Arm] = {
     arm.name: arm
@@ -42,6 +60,12 @@ ARMS: dict[str, Arm] = {
             "The baseline under a third name, a candidate that is the baseline, which "
             "`decide.py` must adopt: the check that the instrument finds no difference "
             "where there is none.",
+        ),
+        Arm(
+            MINIMAL,
+            "The minimal planner: a draft program through one plan tool, lowered, "
+            "admitted, translated and compiled by the server (`planner.minimal`).",
+            entry=minimal,
         ),
     )
 }
