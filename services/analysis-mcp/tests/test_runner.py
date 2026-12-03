@@ -15,7 +15,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from analysis_mcp import digest, tool_pipeline, verbs
+from analysis_mcp import digest, runner_tree, tool_pipeline, verbs
 from analysis_mcp.digest import render_summary_digest
 from analysis_mcp.runner_client import (
     DEFAULT_RETRY_AFTER_S,
@@ -28,6 +28,7 @@ from analysis_mcp.summary import LIST_CAP, VerbSummary
 from analysis_mcp.tool_errors import ToolRefusal, to_tool_result
 from common.breakdown_labels import LABELS_READ_DEADLINE_S, NODES_PATH, NODES_READ_TIMEOUT_S
 from common.call_limit import CallDeadline, use_call_deadline
+from common.live_apis import LiveApisClient
 from common.materialisation import (
     DEFAULT_MINT_OPTIONS,
     AnchorRecord,
@@ -35,8 +36,10 @@ from common.materialisation import (
     FrameRef,
     InMemoryMaterialisationStore,
     MintRecord,
+    frame_ref_for,
     record_bare_read,
     rendering,
+    set_record_lookup,
     set_store,
 )
 from common.move_facts import MoveFacts
@@ -702,6 +705,203 @@ async def test_a_failed_mint_record_read_refuses_before_any_call(
     structured = result.structured_content
     assert structured is not None
     assert (structured["code"], structured["retry_mode"]) == (code, retry_mode)
+    assert runner.requests == []
+
+
+# A frame named by dfo-apis' rendering name route, the store holding no record of it.
+_NAMED_DIGEST = "sha256:" + "6" * 64
+_NAMED_FRAME = frame_ref_for(
+    spec_id=_SPEC,
+    content_version=_DATASET_CV,
+    groupby=_SUM,
+    without_party_totals=True,
+    artifact_digest=_NAMED_DIGEST,
+)
+_NAMED_RENDERING = {"groupby": _SUM, "without_party_totals": True}
+
+
+def _naming_apis(name: httpx2.Response | Exception) -> list[str]:
+    """Install a lookup client whose rendering name route answers `name`, and return the
+    paths it is asked."""
+    paths: list[str] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        if isinstance(name, Exception):
+            raise name
+        return name
+
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(answer), max_attempts=1
+        )
+    )
+    return paths
+
+
+def _apis_problem(status: int, code: str) -> httpx2.Response:
+    return httpx2.Response(status, json={"code": code, "retryable": False, "detail": code})
+
+
+@pytest.fixture
+def _lookup_cleared() -> Iterator[None]:
+    yield
+    set_record_lookup(None)
+
+
+@pytest.mark.usefixtures("_lookup_cleared")
+async def test_a_frame_the_store_lacks_is_sent_as_the_version_dfo_apis_names(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    name = {
+        "spec_id": _SPEC,
+        "frame_version": _NAMED_FRAME.content_version,
+        "content_version": _DATASET_CV,
+        "rendering": _NAMED_RENDERING,
+        "artifact_digest": _NAMED_DIGEST,
+        "enrichment_stamp": None,
+        "artifact_rendering": {**DEFAULT_MINT_OPTIONS, **_NAMED_RENDERING},
+        "current": True,
+        "created_at": "2026-12-01T10:00:00Z",
+    }
+    paths = _naming_apis(httpx2.Response(200, json=name))
+    runner = _install(_problem(422, "op_spec_invalid"))
+    await verbs.aggregate(frame_ref=_NAMED_FRAME.model_dump(), aggregation="sum")
+
+    assert runner.body["tree"]["inputs"] == {
+        "data": {
+            "spec_id": _SPEC,
+            "content_version": _DATASET_CV,
+            "rendering": {"without_party_totals": True, "columns": [], "groupby": _SUM},
+        }
+    }
+    assert paths == [f"/api/datasets/{_SPEC}/renderings/{_NAMED_FRAME.content_version}"]
+    assert (await store.get_mint_record(_NAMED_FRAME)) is None
+
+
+@pytest.mark.usefixtures("_lookup_cleared")
+@pytest.mark.parametrize(
+    ("name", "code", "service"),
+    [
+        (_apis_problem(410, "snapshot_revoked"), "snapshot_revoked", None),
+        (_apis_problem(410, "artifact_expired"), "frame_expired", None),
+        (httpx2.ConnectError("refused"), "service_unavailable", "dfo-apis"),
+    ],
+    ids=["revoked", "file-gone", "unreachable"],
+)
+async def test_a_frame_dfo_apis_cannot_name_refuses_before_any_call(
+    store: InMemoryMaterialisationStore,
+    name: httpx2.Response | Exception,
+    code: str,
+    service: str | None,
+) -> None:
+    _naming_apis(name)
+    runner = _install(_problem(422, "op_spec_invalid"))
+    result = await verbs.aggregate(frame_ref=_NAMED_FRAME.model_dump(), aggregation="sum")
+
+    structured = result.structured_content
+    assert structured is not None
+    assert (structured["code"], structured["fix"].get("service")) == (code, service)
+    assert runner.requests == []
+
+
+@pytest.mark.usefixtures("_lookup_cleared")
+@pytest.mark.parametrize(
+    "name",
+    [
+        _apis_problem(404, "snapshot_not_found"),
+        _apis_problem(403, "forbidden"),
+        RuntimeError("lookup fault"),
+    ],
+    ids=["not-named", "credentials-refused", "lookup-raises"],
+)
+async def test_a_frame_dfo_apis_names_no_frame_by_is_sent_as_given(
+    store: InMemoryMaterialisationStore, name: httpx2.Response | Exception
+) -> None:
+    """dfo-apis refuses a pair it holds no version under, which reads as the frame not
+    held (`runner_client`), and serves a dataset version's own pair, so a pair it names
+    nothing by reads as it did with no lookup. So does a pair whose lookup a
+    misconfigured dfo-apis refused, or whose lookup raised, which no retry mends."""
+    _naming_apis(name)
+    runner = _install(_problem(422, "op_spec_invalid"))
+    await verbs.aggregate(frame_ref=_NAMED_FRAME.model_dump(), aggregation="sum")
+
+    assert runner.body["tree"]["inputs"] == {
+        "data": {
+            **_NAMED_FRAME.model_dump(),
+            "rendering": {"without_party_totals": False, "columns": []},
+        }
+    }
+
+
+@pytest.mark.usefixtures("_lookup_cleared")
+@pytest.mark.parametrize(
+    ("name", "code", "service"),
+    [
+        (httpx2.ConnectError("refused"), "service_unavailable", "dfo-apis"),
+        (_apis_problem(410, "artifact_expired"), "frame_expired", None),
+    ],
+    ids=["unreachable", "file-gone"],
+)
+async def test_a_lost_frame_whose_name_dfo_apis_cannot_give_refuses_as_it_says(
+    store: InMemoryMaterialisationStore,
+    name: httpx2.Response | Exception,
+    code: str,
+    service: str | None,
+) -> None:
+    _naming_apis(name)
+
+    refusal = await runner_tree.spec_root(_NAMED_FRAME)
+
+    assert isinstance(refusal, ToolRefusal)
+    assert (refusal.code, refusal.fix.get("service")) == (code, service)
+
+
+@pytest.mark.usefixtures("_lookup_cleared")
+async def test_a_gone_frame_asks_dfo_apis_once_and_is_never_rebuilt(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """The root's lookup says the frame's file is gone; the rebuild its lost-frame code
+    starts reads the same verdict from the call's lookups, so dfo-apis is asked once and
+    the call refuses as a frame the server could not rebuild."""
+    paths = _naming_apis(_apis_problem(410, "artifact_expired"))
+    runner = _install(_problem(422, "op_spec_invalid"))
+
+    result = await verbs.aggregate(
+        frame_ref=_NAMED_FRAME.model_dump(), aggregation="sum", rebuild_lost_frames=True
+    )
+
+    structured = result.structured_content
+    assert structured is not None
+    assert (structured["code"], structured["retry_mode"]) == ("frame_expired", "correct_and_retry")
+    assert structured["message"] == (
+        ToolRefusal.frame_file_gone(spec_id=_SPEC, content_version=_NAMED_FRAME.content_version)
+        .not_rebuilt()
+        .message
+    )
+    assert len(paths) == 1
+    assert runner.requests == []
+
+
+@pytest.mark.usefixtures("_lookup_cleared")
+async def test_a_gone_frame_sent_with_no_rebuild_names_get_data_and_no_rebuild(
+    store: InMemoryMaterialisationStore,
+) -> None:
+    """With no rebuild attempted, the refusal says get_data returns a new frame_ref and
+    nothing of a rebuild."""
+    _naming_apis(_apis_problem(410, "artifact_expired"))
+    runner = _install(_problem(422, "op_spec_invalid"))
+
+    result = await verbs.aggregate(frame_ref=_NAMED_FRAME.model_dump(), aggregation="sum")
+
+    structured = result.structured_content
+    assert structured is not None
+    assert (structured["code"], structured["retry_mode"]) == ("frame_expired", "correct_and_retry")
+    assert structured["message"] == (
+        ToolRefusal.frame_file_gone(
+            spec_id=_SPEC, content_version=_NAMED_FRAME.content_version
+        ).message
+    )
     assert runner.requests == []
 
 
@@ -2231,20 +2431,19 @@ async def test_a_refusal_over_another_frame_is_not_read_as_the_rebuilt_ones(
 
 
 async def test_a_refusal_no_retry_mends_stays_so_on_the_call_sent_again(
-    store: InMemoryMaterialisationStore, monkeypatch: pytest.MonkeyPatch
+    store: InMemoryMaterialisationStore,
 ) -> None:
     await store.put_mint_record(_record({"format": "parquet"}))
     lost = {"spec_id": _SPEC, "content_version": _DATASET_CV}
-    read_record = store.get_mint_record
-
-    async def corrupt_beside_it(ref: FrameRef) -> MintRecord | None:
-        if ref == FrameRef(**_OTHER_FRAME):
-            raise FrameIntegrityError(ref, reason="sha256 mismatch")
-        return await read_record(ref)
+    answers = iter(
+        [
+            _problem(404, "snapshot_not_found", fix=lost),
+            _problem(422, "non_finite_result"),
+        ]
+    )
 
     def answer(body: dict[str, Any]) -> httpx2.Response:
-        monkeypatch.setattr(store, "get_mint_record", corrupt_beside_it)
-        return _problem(404, "snapshot_not_found", fix=lost)
+        return next(answers)
 
     _install(answer)
     result = await verbs.compare(
@@ -2254,7 +2453,7 @@ async def test_a_refusal_no_retry_mends_stays_so_on_the_call_sent_again(
     structured = result.structured_content
     assert structured is not None
     assert (structured["code"], structured["retry_mode"]) == (
-        "frame_integrity_failed",
+        "non_finite_result",
         "do_not_retry",
     )
 
@@ -2354,12 +2553,14 @@ async def test_a_lost_frame_no_record_states_refuses_with_no_rebuild(
 
     structured = result.structured_content
     assert structured is not None
-    assert (structured["code"], structured["retry_mode"]) == (
-        "rendering_not_recorded",
-        "correct_and_retry",
+    assert structured["message"] == (
+        ToolRefusal.frame_not_held(
+            spec_id=_FRAME["spec_id"], content_version=_FRAME["content_version"]
+        )
+        .not_rebuilt()
+        .message
     )
-    assert structured["fix"]["tool"] == "get_data"
-    assert structured["fix"]["options"] == []
+    assert structured["code"] == "frame_not_held"
     assert len(runner.requests) == 1
 
 
@@ -2375,10 +2576,19 @@ class _RecordUnreadableAfterFirstRead(InMemoryMaterialisationStore):
         return await super().get_mint_record(ref)
 
 
-async def test_a_lost_frame_whose_record_read_fails_refuses_retryably() -> None:
-    set_store(_RecordUnreadableAfterFirstRead())
+async def test_a_lost_frame_is_rebuilt_from_the_record_its_root_read() -> None:
+    """The call reads the frame's record once (`lookups_for_call`): the rebuild after the
+    runner lost the frame takes the verdict the root read, so a store that fails a
+    second read is never read again in the call."""
+    store = _RecordUnreadableAfterFirstRead()
+    await store.put_mint_record(_record({"format": "parquet"}))
+    set_store(store)
+    lost = {"spec_id": _SPEC, "content_version": _DATASET_CV}
+    answers = iter(
+        [_problem(404, "snapshot_not_found", fix=lost), _problem(422, "non_finite_result")]
+    )
     try:
-        runner = _install(_problem(404, "snapshot_not_found", fix=_FRAME))
+        runner = _install(lambda _: next(answers))
         result = await verbs.aggregate(
             frame_ref=_FRAME, aggregation="sum", rebuild_lost_frames=True
         )
@@ -2387,11 +2597,13 @@ async def test_a_lost_frame_whose_record_read_fails_refuses_retryably() -> None:
 
     structured = result.structured_content
     assert structured is not None
-    assert (structured["code"], structured["retry_after_s"]) == (
-        "service_unavailable",
-        DEFAULT_RETRY_AFTER_S,
-    )
-    assert len(runner.requests) == 1
+    assert structured["code"] == "non_finite_result"
+    assert store.reads == 1
+    assert len(runner.requests) == 2
+    assert json.loads(runner.requests[1].content)["tree"]["inputs"]["data"] == {
+        "spec_id": _SPEC,
+        "rendering": {"without_party_totals": False, "columns": []},
+    }
 
 
 async def test_an_input_whose_year_cannot_be_read_is_named_as_unconfirmed(

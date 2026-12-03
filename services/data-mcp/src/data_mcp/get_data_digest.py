@@ -248,7 +248,6 @@ def render_get_data_digest(
     dropped_roles: Sequence[str],
     remint_persist_failed: bool = False,
     degraded_frame: MaterialisationOutcome | None = None,
-    record_unstored: bool = False,
     series_stats: Sequence[SeriesStatisticsModel] | None = None,
     statistics_fetch_failed: bool = False,
     operation_poll: OperationPollNote | None = None,
@@ -281,10 +280,6 @@ def render_get_data_digest(
             confirmed held. A `"fetch"` or `"store_unchecked"` outcome read no rows,
             so its note says the columns are unconfirmed. A `"store_write"` outcome
             read the frame and renders no note, as does `None` (the default).
-        record_unstored: This call's mint record was not stored
-            (`MaterialisationOutcome.record_unstored`). A `frame_ref` that is not the
-            manifest's own pair resolves to its dataset only through that record, so
-            it renders a note that the reference may not resolve yet.
         series_stats: The rows `data_mcp.series_statistics.fetch_series_statistics`
             read off `manifest`'s own statistics artifact, already fetched
             by the caller -- this function does no I/O of its own. Only
@@ -381,11 +376,6 @@ def render_get_data_digest(
         sections.append(_operation_poll_line(operation_poll))
     if degraded_frame is not None and degraded_frame.degraded_reason != "store_write":
         sections.append(DEGRADED_FRAME_NOTE)
-    if record_unstored and (frame_ref.spec_id, frame_ref.content_version) != (
-        manifest.definition.spec_id,
-        manifest.content_version,
-    ):
-        sections.append(_RECORD_UNSTORED_NOTE)
     sections.extend(_warning_lines(summed_warnings))
     sections.extend(_warning_lines(shown_other))
     if warning_remainder > 0:
@@ -756,15 +746,6 @@ def _operation_poll_line(note: OperationPollNote) -> str:
 DEGRADED_FRAME_NOTE = (
     "Note: this call could not read the frame's rows, so its columns are unconfirmed. "
     "Call get_data again with the same arguments to confirm them."
-)
-
-
-# A rendering's `frame_ref` maps to its dataset pair through its mint record
-# (`common.materialisation.holder.dataset_pair`), which the next `get_data` with the same
-# arguments writes again.
-_RECORD_UNSTORED_NOTE = (
-    "Note: the frame_ref may not resolve for analysis verbs and charts yet. To record it, "
-    "call get_data again with the same arguments."
 )
 
 

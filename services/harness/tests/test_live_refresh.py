@@ -1067,6 +1067,9 @@ async def test_root_mints_a_caller_hands_in_stand_for_the_first_replays_alone(
         ),
         (httpx2.Response(502, text="bad gateway"), "upstream_unavailable"),
         (httpx2.ConnectError("refused"), "upstream_unavailable"),
+        # An answer arrived and cannot be read: no retry mends it.
+        (httpx2.DecodingError("bad gzip"), "response_invalid"),
+        (httpx2.TooManyRedirects("loop"), "response_invalid"),
     ],
 )
 async def test_a_render_refusal_keeps_dfo_apis_code_and_a_failure_is_upstream_unavailable(

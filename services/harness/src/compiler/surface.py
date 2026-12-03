@@ -414,25 +414,32 @@ def _record_tool_result(
     )
 
 
-def record_call_failure(tool: str, exc: BaseException) -> None:
-    """Record the `TOOL_RESULT_EVENT` failure of a `call_tool` that raised
-    `exc`: `timeout` for a server timeout or a cancel by the step's expired
-    budget (`step_budget`), `cancelled` for any other cancel, and
-    `transport_failed` otherwise."""
+# How a tool call that produced no result ended (`record_tool_failure`).
+type ToolFailure = Literal["timeout", "cancelled", "transport_failed", "uncovered_server"]
+
+
+def failure_outcome(exc: BaseException) -> ToolFailure:
+    """How a `call_tool` that raised `exc` ended: `timeout` for a server timeout
+    or a cancel by the step's expired budget (`step_budget`), `cancelled` for
+    any other cancel, and `transport_failed` otherwise."""
     if isinstance(exc, asyncio.CancelledError):
         budget = step_budget.get()
-        expired = budget is not None and budget.expired()
-        record_tool_failure(tool, outcome="timeout" if expired else "cancelled")
-    elif isinstance(exc, MCPError) and exc.error.code == REQUEST_TIMEOUT:
-        record_tool_failure(tool, outcome="timeout")
-    else:
-        record_tool_failure(tool, outcome="transport_failed")
+        return "timeout" if budget is not None and budget.expired() else "cancelled"
+    if isinstance(exc, MCPError) and exc.error.code == REQUEST_TIMEOUT:
+        return "timeout"
+    return "transport_failed"
+
+
+def record_call_failure(tool: str, exc: BaseException) -> None:
+    """Record the `TOOL_RESULT_EVENT` failure of a `call_tool` that raised
+    `exc`, as `failure_outcome` names it."""
+    record_tool_failure(tool, outcome=failure_outcome(exc))
 
 
 def record_tool_failure(
     tool: str,
     *,
-    outcome: Literal["timeout", "cancelled", "transport_failed", "uncovered_server"],
+    outcome: ToolFailure,
     background: bool = False,
 ) -> None:
     """Add one `TOOL_RESULT_EVENT` observation for a tool call that produced

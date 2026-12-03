@@ -4,18 +4,15 @@ A frame recovered at its Spec's newest version, or exported from the dataset ver
 its record names, must hold the rows the caller's frame holds. Those rows depend on
 the frame's rendering: a `groupby` sums them and `without_party_totals` cuts them.
 `get_data` records the rendering of every frame it reads, default arguments included
-(`data_mcp.frame_materialisation.materialise_and_register`), so a pair with no record
-is one whose rendering nobody can state: a mint that saw no frame, a record write that
-ran out of deadline, a record the bucket's lifecycle rule deleted, or a pair `get_data`
-never named.
+(`data_mcp.frame_materialisation.materialise_and_register`), and dfo-apis names the
+frame of every file a mint lists. A record write that ran out of deadline, or a record
+the bucket's lifecycle rule deleted, leaves the store without one, and dfo-apis' name
+stands in (`record_lookup.named_record`). A pair neither names is one whose rendering
+nobody can state, such as a pair `get_data` never named.
 
-`frame_rendering` is the one answer the recovering tools share:
-
-- `FrameRendering`: the record stands, and it says how a root is read.
-- `RenderingUnknown`: no record is held, the record does not decode, or it holds an
-  option no root is read with. Each reads the same on every retry, and only `get_data`
-  mends it.
-- `RecordUnread`: the store failed the read, which a retry may mend.
+`FrameRendering` states how a root of the frame is read from a record that stands. What
+each reader does with a frame's record, or with the outcome of reading one, is
+`record_verdict.verdict_of`.
 
 A pair dfo-apis resolved a bare `spec_id` to is the dataset version itself, the pair a
 default `get_data` names, so `record_bare_read` writes the record `get_data` writes for
@@ -29,17 +26,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping
 from dataclasses import dataclass
-from types import MappingProxyType
 from typing import Any
 
 from pydantic import ValidationError
 
 from common.materialisation.frame_ref import FrameRef
 from common.materialisation.holder import get_store
-from common.materialisation.mint_record import MintRecord, normal_groupby
-from common.materialisation.store import FrameIntegrityError
+from common.materialisation.mint_record import DEFAULT_MINT_OPTIONS, MintRecord, normal_groupby
 
 # The mint options a root is read with: the frame-layout Parquet, its enrichment
 # columns, the party-total cut and the groupby of a breakdown or a sum (dfo-apis
@@ -48,19 +42,6 @@ ROOT_READ_OPTIONS = frozenset(
     {"format", "bundle", "layout", "columns", "without_party_totals", "groupby"}
 )
 
-
-# The `options` of a mint that sums nothing and selects no columns. Its frame is
-# read from the version's canonical frame
-# (`data_mcp.frame_materialisation.CANONICAL_FRAME_RENDERING`), and the requested
-# rendering itself is never fetched. A mint cannot ask for the canonical frame alone,
-# since apis' `MintOptions.format` is `csv`, `xlsx` or `parquet` and every mint renders
-# one of them, so this asks for the cheapest, a bare parquet file in the frame layout,
-# written with no projection and no graph name read. A mint with `columns` adds them
-# to these options, and its frame is that rendering
-# (`data_mcp.frame_materialisation.select_requested_artifact`).
-DEFAULT_MINT_OPTIONS: Mapping[str, Any] = MappingProxyType(
-    {"format": "parquet", "bundle": False, "layout": "frame"}
-)
 
 # How long a reply waits on the store for a best-effort record write.
 RECORD_WRITE_TIMEOUT_S = 2.0
@@ -116,45 +97,6 @@ class FrameRendering:
         return not self.summed and not self.rendering["without_party_totals"]
 
 
-@dataclass(frozen=True, kw_only=True)
-class RenderingUnknown:
-    """No record states the frame's rendering. `options` are those of a record no root
-    is read with, empty when no readable record is held."""
-
-    options: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, kw_only=True)
-class RecordUnread:
-    """The store failed a read of the frame's mint record."""
-
-
-async def frame_rendering(
-    ref: FrameRef, *, logger: logging.Logger
-) -> FrameRendering | RenderingUnknown | RecordUnread:
-    """The rendering of the `spec_` frame `ref`. See the module docstring. A failed read
-    is logged on `logger`, the caller's own."""
-    try:
-        record = await get_store().get_mint_record(ref)
-    except FrameIntegrityError as exc:
-        logger.warning(
-            "mint record of %s/%s undecodable: %s", ref.spec_id, ref.content_version, exc.reason
-        )
-        return RenderingUnknown()
-    except Exception:
-        # Broad on purpose, as `holder.frame_mint_record` reads it. The store's failures
-        # belong to its backend.
-        logger.warning(
-            "mint record of %s/%s unreadable", ref.spec_id, ref.content_version, exc_info=True
-        )
-        return RecordUnread()
-    if record is None:
-        return RenderingUnknown()
-    if unread := unread_options(record):
-        return RenderingUnknown(options=tuple(unread))
-    return FrameRendering(record=record)
-
-
 async def write_mint_record(record: MintRecord, *, logger: logging.Logger) -> bool:
     """Write `record`, reporting whether the store took it within
     `RECORD_WRITE_TIMEOUT_S`, for a reply that stands either way. A failed write is
@@ -163,7 +105,7 @@ async def write_mint_record(record: MintRecord, *, logger: logging.Logger) -> bo
         async with asyncio.timeout(RECORD_WRITE_TIMEOUT_S):
             await get_store().put_mint_record(record)
     except Exception:
-        # Broad on purpose, as `frame_rendering` reads it. The store's failures belong
+        # Broad on purpose, as `holder.frame_mint_record` reads it. The store's failures belong
         # to its backend.
         logger.warning(
             "mint record of %s/%s unstored",

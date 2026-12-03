@@ -14,28 +14,44 @@ import asyncio
 import json
 import logging
 import random
+import ssl
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast, override
 
 import compiler.surface as surface_module
 import harness.mcp_client as mcp_client_module
 import httpx2
+import mcp.types as mt
 import pytest
 from analysis_mcp.runner_client import DerivedUnread
+from common import telemetry
 from common.auth import apply_gate
-from common.caller import conversation_caller
+from common.caller import conversation_caller, current_caller, current_mcp_client, current_turn
 from common.materialisation import FrameRef
+from common.mcp_telemetry import (
+    WRITE_TOKEN_KEY,
+    _call_attributes_from_loopback_request,
+    from_harness,
+)
 from common.period_note import period_note
+from common.supplied_call import HARNESS_MCP_CLIENT, supplied_call_meta
 from compiler.caller_clients import CallerClients, CallerTurn
-from compiler.surface import ProgressReport, ToolSurfaceUnavailableError, current_spec_uses
-from data_mcp import client_holder, mint_admission, stat_var_list
+from compiler.surface import (
+    ProgressReport,
+    ToolSurfaceUnavailableError,
+    current_spec_uses,
+    transient,
+)
+from data_mcp import client_holder, get_data_tool, mint_admission, search_tool, stat_var_list
 from data_mcp.client import UpstreamClient
 from data_mcp.digest import render_answer
 from data_mcp.manifest import Manifest
+from data_mcp.operations import PollUpdate
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.search_tool import SearchContext
 from data_mcp.server import mcp as data_mcp
@@ -43,6 +59,9 @@ from data_mcp.settings import Settings as DataMcpSettings
 from data_mcp.stat_var_list import STAT_VARS_OMITTED_KEY
 from executor.classify import MAX_ATTEMPTS_PER_STEP
 from fastmcp import Client, Context, FastMCP
+from fastmcp.client.transports import http as fastmcp_http
+from fastmcp.server.dependencies import get_context
+from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import ToolResult
 from harness import mcp_client
 from harness.conversation import current_conversation_id, current_conversation_key, current_turn_id
@@ -66,7 +85,8 @@ from harness.provenance import (
     ProvenanceStore,
 )
 from harness.rolling_cards import AdmittedWrite, RollingCards
-from harness.settings import Settings
+from harness.server import create_app
+from harness.settings import DATA_MCP_MOUNT_PATH, PRESENTATION_MCP_MOUNT_PATH, Settings
 from harness.studio_state import ConversationState, DatabaseUnavailable, land_component
 from harness.tool_contracts import HarnessCode, ResolverError, graph_envelope
 from harness.wire import (
@@ -77,17 +97,21 @@ from harness.wire import (
     component_revised,
 )
 from mcp import MCPError
-from mcp.types import INVALID_PARAMS, REQUEST_TIMEOUT, ErrorData
+from mcp.types import INTERNAL_ERROR, INVALID_PARAMS, REQUEST_TIMEOUT, ErrorData
+from opentelemetry import context as otel_context
 from presentation_mcp import server as presentation_server
 from presentation_mcp.platform_contract import (
     PERIOD_META_KEY,
     RESOLVED_PAYLOAD_META_KEY,
+    Caller,
     Ceiling,
     Refusal,
     RetryMode,
 )
+from pydantic import TypeAdapter, ValidationError
 
 from .resolved_revision import resolved_revision
+from .test_parent_surface import _routed_into, _until
 from .test_turn_records import _manifest, _served_identity
 
 
@@ -250,7 +274,7 @@ async def test_call_tool_tags_a_real_client_deadline_as_a_timeout() -> None:
 
 
 async def test_empty_parts_list_refuses_before_the_search_call(
-    captured_clients: list[Client],
+    captured_clients: list[Client], transport: str
 ) -> None:
     """`search` must not be sent an empty `parts`, which its schema rejects
     with a raw MCP validation failure. The refusal carries a usable code
@@ -279,38 +303,30 @@ async def test_empty_parts_list_refuses_before_the_search_call(
     ids=["raw-text", "parsed"],
 )
 async def test_a_search_sends_its_words_or_its_parts_alone(
-    monkeypatch: pytest.MonkeyPatch, call: dict[str, Any], arguments: dict[str, Any]
+    scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
+    call: dict[str, Any],
+    arguments: dict[str, Any],
 ) -> None:
     """`raw_text` sends `search` the question alone, so data-mcp reads it
     through Search's raw-text door instead of refusing for missing parts; a
     parsed search with no question sends its parts and no raw query."""
-    sent: list[dict[str, Any]] = []
-
-    async def call_held(clients: Any, client: Any, tool: str, arguments: dict[str, Any], **_: Any):
-        sent.append({"tool": tool, **arguments})
-        return SimpleNamespace(is_error=True, structured_content={"code": "stop"}, meta=None)
-
-    async def get() -> object:
-        return object()
-
-    async def release(client: object) -> None:
-        return None
-
-    monkeypatch.setattr("harness.mcp_client._call_held", call_held)
+    client = scripted_presentation_client(
+        [SimpleNamespace(is_error=True, structured_content={"code": "stop"}, meta=None)]
+    )
     resolver = McpResolver(settings=Settings())
-    monkeypatch.setattr(resolver, "_clients", SimpleNamespace(get=get, release=release))
 
     with pytest.raises(ResolverError):
         await resolver(**call)
 
-    assert sent == [{"tool": "search", **arguments}]
+    assert client.calls == ["search"]
+    assert client.arguments == [arguments]
 
 
 async def test_a_parsed_search_carries_its_context_through_data_mcp_to_search(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, transport: str
 ) -> None:
     """The context rides the call's `_meta` to data-mcp's own `search`, which
-    posts it to Search as the parsed input's members."""
+    posts it to Search as the parsed input's members, on either transport."""
     monkeypatch.setenv("SEARCH_SENDS_CONVERSATION_CONTEXT", "true")
     envelope = json.loads(
         (
@@ -335,19 +351,12 @@ async def test_a_parsed_search_carries_its_context_through_data_mcp_to_search(
     client_holder.set_client(
         UpstreamClient(settings=DataMcpSettings(), transport=httpx2.MockTransport(search_api))
     )
+    _serve(transport, monkeypatch, data_mcp)
+    resolver = McpResolver(settings=Settings())
     try:
-        async with Client(data_mcp) as client:
-
-            async def get() -> Client:
-                return client
-
-            async def release(_client: Client) -> None:
-                return None
-
-            resolver = McpResolver(settings=Settings())
-            monkeypatch.setattr(resolver, "_clients", SimpleNamespace(get=get, release=release))
-            digest = await resolver(question=None, parts=[{"variable": "aid"}], context=context)
+        digest = await resolver(question=None, parts=[{"variable": "aid"}], context=context)
     finally:
+        await resolver.aclose()
         client_holder.set_client(None)
 
     (body,) = posted
@@ -369,7 +378,7 @@ async def test_the_executor_get_data_client_carries_its_180s_deadline(
 
 
 async def test_the_executor_refuses_an_analysis_tool_as_unknown(
-    captured_clients: list[Client],
+    captured_clients: list[Client], transport: str
 ) -> None:
     """Analysis verbs (`aggregate` and friends) reach analysis-mcp through the
     execute node's `ToolSurface`, not through `McpExecutor` -- this module
@@ -490,12 +499,73 @@ def test_a_refusal_with_no_structured_body_is_still_a_service_refusal() -> None:
     assert refusal["message"] == "argument validation failed"
 
 
+class _StandInChild(Middleware):
+    """Answers every call the in-process path sends a child with the stand-in
+    client a test installed as `McpTimeoutPolicy.client`, so one script drives
+    either transport. A scripted request timeout hangs the child, which only the
+    call's own deadline ends, as a timeout is reached in process."""
+
+    @override
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
+    ) -> ToolResult:
+        client = McpTimeoutPolicy.client(
+            cast("McpTimeoutPolicy", None), "", auth=None, caller=CallerTurn(None)
+        )
+        try:
+            return await client.call_tool(
+                context.message.name,
+                dict(context.message.arguments or {}),
+                meta=dict(supplied_call_meta() or {}),
+                progress_handler=None,
+                raise_on_error=False,
+            )
+        except MCPError as exc:
+            if exc.error.code != REQUEST_TIMEOUT:
+                raise
+            await asyncio.Event().wait()
+            raise
+
+
+def _stand_in_child(name: str) -> FastMCP:
+    """A child server named `name` that answers through `_StandInChild`."""
+    server = FastMCP(name=name)
+    server.add_middleware(_StandInChild())
+    return server
+
+
+@pytest.fixture(params=["loopback", "in_process"])
+def transport(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Which transport `Settings()` names (`STUDIO_TOOL_TRANSPORT`). In process, the
+    children answer as the stand-in client the test installs (`_StandInChild`)
+    unless the test serves a server of its own (`_serve`)."""
+    if request.param == "in_process":
+        monkeypatch.setenv("STUDIO_TOOL_TRANSPORT", "in_process")
+        monkeypatch.setattr(mcp_client_module, "_child_server", _stand_in_child)
+    return request.param
+
+
+# For a test of the held clients only loopback has.
+_LOOPBACK_ONLY = pytest.mark.parametrize("transport", ["loopback"], indirect=True)
+
+
+def _serve(transport: str, monkeypatch: pytest.MonkeyPatch, server: FastMCP) -> None:
+    """Serve every child call from `server`: over an in-memory client on loopback,
+    and as the child the in-process path calls through its vouched executor."""
+    if transport == "loopback":
+        monkeypatch.setattr(McpTimeoutPolicy, "client", lambda *args, **kwargs: Client(server))
+    else:
+        monkeypatch.setattr(mcp_client_module, "_child_server", lambda _name: server)
+
+
 @pytest.fixture
 def scripted_presentation_client(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, transport: str
 ) -> Callable[[list[Any]], _ScriptedMcpClient]:
     """Makes the executor's presentation client a `_ScriptedMcpClient` that
-    answers `script`, one result per call, and returns it."""
+    answers `script`, one result per call, and returns it, on either transport."""
 
     def _install(script: list[Any]) -> _ScriptedMcpClient:
         client = _ScriptedMcpClient(script)
@@ -1999,13 +2069,16 @@ async def test_a_get_data_call_with_no_result_still_leaves_one_tool_result(
     on_connect: bool,
     outcome: str,
     background: bool,
+    transport: str,
 ) -> None:
     """A `get_data` that times out, whose transport fails, or that is
     cancelled raises and adds one `dfo.tool_result` observation naming how it
     ended. That holds for a run's call and an early mint's
     (`get_data_in_background`, marked background) alike, and for one that
-    cannot connect at all (`transport_failed`). An early mint whose segment
-    has ended starts a flush of its root and does not wait for it."""
+    cannot connect at all (`transport_failed`), in process one whose caller
+    cannot be named. An early mint whose segment has ended starts a flush of
+    its root and does not wait for it. In process a timeout is the call's own
+    deadline expiring, and a cancel is its caller's."""
     events: list[tuple[str, dict[str, Any]]] = []
     monkeypatch.setattr(
         surface_module,
@@ -2022,25 +2095,57 @@ async def test_a_get_data_call_with_no_result_still_leaves_one_tool_result(
     monkeypatch.setattr(
         mcp_client_module, "start_telemetry_flush", lambda: flushes.append("started")
     )
-    scripted_presentation_client([] if on_connect else [raised])
+    in_process = transport == "in_process"
+    if in_process and outcome == "timeout":
+        monkeypatch.setattr(McpTimeoutPolicy, "call_timeout_s", lambda self, tool: 0.05)
+    # In process the caller's cancel is the one a call hears: the child hangs until it.
+    hangs = in_process and outcome == "cancelled"
+    client = scripted_presentation_client(
+        [] if on_connect else [MCPError(code=REQUEST_TIMEOUT, message="hang") if hangs else raised]
+    )
     executor = McpExecutor(settings=Settings())
     if on_connect:
+
+        def unnamed() -> CallerTurn:
+            raise raised
 
         async def refuse() -> None:
             raise raised
 
-        monkeypatch.setattr(executor._get_data_clients, "get", refuse)
+        if in_process:
+            monkeypatch.setattr(mcp_client_module, "current_caller_turn", unnamed)
+        else:
+            monkeypatch.setattr(executor._get_data_clients, "get", refuse)
 
     call = executor.get_data_in_background if background else executor._get_data
-    with pytest.raises((_McpTimeoutError, RuntimeError, asyncio.CancelledError)):
-        await call({"spec_id": "spec_" + "1" * 32})
+    raises: tuple[type[BaseException], ...] = (
+        _McpTimeoutError,
+        RuntimeError,
+        asyncio.CancelledError,
+    )
+    if in_process and outcome == "transport_failed" and not on_connect:
+        # The scripted fault, raised in the child, reaches the call as the
+        # server's internal error, as an exception escaping a mount's child does.
+        raises = (MCPError,)
+    with pytest.raises(raises) as raised_info:
+        if hangs:
+            step = asyncio.create_task(call({"spec_id": "spec_" + "1" * 32}))
+            await _until(lambda: bool(client.calls))
+            step.cancel()
+            await step
+        else:
+            await call({"spec_id": "spec_" + "1" * 32})
 
+    if raises == (MCPError,):
+        assert type(raised_info.value) is MCPError
+        assert raised_info.value.error.code == INTERNAL_ERROR
     marked = {"mint": "background"} if background else {}
     assert events == [("dfo.tool_result", {"tool": "get_data", "outcome": outcome, **marked})]
     flushed = ["started"] if background else []
     assert flushes == flushed
 
 
+@_LOOPBACK_ONLY
 async def test_a_get_data_whose_release_is_cancelled_has_recorded_its_result(
     scripted_presentation_client: Callable[[list[Any]], _ScriptedMcpClient],
     monkeypatch: pytest.MonkeyPatch,
@@ -2878,7 +2983,11 @@ async def test_the_executor_hands_a_get_data_steps_progress_to_on_progress(
     ids=["declined", "unavailable"],
 )
 async def test_a_background_get_data_marks_its_mint_post_and_is_sent_once(
-    monkeypatch: pytest.MonkeyPatch, status: int, problem: dict[str, Any], outcome: str
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    problem: dict[str, Any],
+    outcome: str,
+    transport: str,
 ) -> None:
     """Through the real data-mcp to a fake apis: the background call's mint POST
     carries the admission header and is not retried, apis' decline reads as
@@ -2891,17 +3000,7 @@ async def test_a_background_get_data_marks_its_mint_post_and_is_sent_once(
         body = {"title": "refused", "detail": "busy", "retryable": True, **problem}
         return httpx2.Response(status, json=body, headers={"Retry-After": "1"})
 
-    def _in_memory_client(
-        self: McpTimeoutPolicy,
-        url: str,
-        *,
-        auth: str | None,
-        caller: str | None,
-        tool: str | None = None,
-    ) -> Any:
-        return Client(data_mcp)
-
-    monkeypatch.setattr(McpTimeoutPolicy, "client", _in_memory_client)
+    _serve(transport, monkeypatch, data_mcp)
     # The in-memory client has no HTTP request for the harness's loopback guard to
     # mark, so the mark is read as set.
     monkeypatch.setattr(mint_admission, "is_loopback_request", lambda: True)
@@ -2932,7 +3031,7 @@ _YEAR_COUNTS_MANIFEST = Path(__file__).parent / "fixtures" / "mint_manifest_rece
 
 @pytest.mark.parametrize("stated", [True, False], ids=["year_counts", "no_year_counts"])
 async def test_get_data_carries_the_period_note_of_a_mint_that_states_its_year_counts(
-    monkeypatch: pytest.MonkeyPatch, stated: bool
+    monkeypatch: pytest.MonkeyPatch, stated: bool, transport: str
 ) -> None:
     """The mint's `coverage.recent_years` and the noun of its counted
     dimension pass data-mcp's manifest model, and the executor's result
@@ -2951,7 +3050,7 @@ async def test_get_data_carries_the_period_note_of_a_mint_that_states_its_year_c
             structured_content=Manifest.model_validate(minted).model_dump(mode="json"),
         )
 
-    monkeypatch.setattr(McpTimeoutPolicy, "client", lambda *args, **kwargs: Client(server))
+    _serve(transport, monkeypatch, server)
     executor = McpExecutor(settings=Settings())
     try:
         outcome = await executor(tool="get_data", args={"spec_id": minted["definition"]["spec_id"]})
@@ -3344,7 +3443,7 @@ class _SlowRefusalClient(_ScriptedMcpClient):
     ],
 )
 async def test_the_executor_retries_only_within_the_tools_own_call_deadline(
-    monkeypatch: pytest.MonkeyPatch, call_seconds: float, calls: int
+    monkeypatch: pytest.MonkeyPatch, call_seconds: float, calls: int, transport: str
 ) -> None:
     clock = _Clock()
     manifest = {"definition": {"spec_id": "spec_" + "1" * 32}, "content_version": "cv_1"}
@@ -3394,7 +3493,7 @@ class _HangingRetryClient(_ScriptedMcpClient):
 
 
 async def test_a_retry_still_running_at_the_call_deadline_is_cut_off(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, transport: str
 ) -> None:
     """The cut-off attempt leaves a `timeout` `dfo.tool_result` beside the
     first attempt's refusal, so every `get_data` attempt is recorded."""
@@ -3430,7 +3529,7 @@ async def test_a_retry_still_running_at_the_call_deadline_is_cut_off(
 
 
 async def test_a_retry_cut_off_after_its_result_is_recorded_adds_no_timeout(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, transport: str
 ) -> None:
     """The retry's `ok` is recorded when its result arrives. A deadline that
     expires while the manifest is still being read discards the outcome but
@@ -3478,7 +3577,7 @@ async def test_a_retry_cut_off_after_its_result_is_recorded_adds_no_timeout(
 
 
 async def test_a_write_retry_cut_off_at_the_call_deadline_raises_the_timeout_not_the_refusal(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, transport: str
 ) -> None:
     """The cut-off retry was sent, so the platform may have stored the write: the
     call ends as a first attempt's timeout does, never with the earlier busy refusal."""
@@ -3538,3 +3637,551 @@ async def test_a_retrieval_with_no_observations_reports_its_row_count_and_warnin
     assert outcome["outcome"] == "ok"
     assert outcome["rows"] == 0
     assert outcome["warnings"] == [warning]
+
+
+# --- in process: the same deadlines, timeouts and child readings as loopback ---
+
+
+@pytest.mark.parametrize(
+    ("tool", "args", "deadline_s"),
+    [
+        ("search", None, 60.0),
+        ("get_data", {"spec_id": "spec_" + "1" * 32}, 180.0),
+        ("describe_frame", {"frame_ref": {"spec_id": "s", "content_version": "c"}}, 42.0),
+    ],
+    ids=["search", "get_data", "presentation"],
+)
+@pytest.mark.parametrize("transport", ["in_process"], indirect=True)
+async def test_an_in_process_call_runs_under_its_tools_own_deadline_on_no_client(
+    captured_clients: list[Client],
+    monkeypatch: pytest.MonkeyPatch,
+    transport: str,
+    tool: str,
+    args: dict[str, Any] | None,
+    deadline_s: float,
+) -> None:
+    """Each call is bounded by the deadline its loopback client carries
+    (`McpTimeoutPolicy.call_timeout_s`), and no MCP client is built."""
+    deadlines: list[float] = []
+    real_call_child = mcp_client_module.call_child
+
+    async def spied(*args: Any, timeout_s: float, **kwargs: Any) -> Any:
+        deadlines.append(timeout_s)
+        return await real_call_child(*args, timeout_s=timeout_s, **kwargs)
+
+    monkeypatch.setattr(mcp_client_module, "call_child", spied)
+    refused = SimpleNamespace(
+        is_error=True, structured_content={"code": "stop"}, content=[], meta=None
+    )
+    monkeypatch.setattr(McpTimeoutPolicy, "client", lambda *a, **k: _ScriptedMcpClient([refused]))
+    settings = Settings(mcp_call_timeout_s=42.0)
+
+    if args is None:
+        with pytest.raises(ResolverError):
+            await McpResolver(settings=settings)(question="q", parts=[{"variable": "x"}])
+    else:
+        await McpExecutor(settings=settings)(tool=tool, args=args)
+
+    assert deadlines == [deadline_s]
+    assert captured_clients == []
+
+
+@pytest.mark.parametrize("transport", ["in_process"], indirect=True)
+async def test_an_in_process_call_past_its_deadline_raises_the_timeout_and_cancels_the_child(
+    monkeypatch: pytest.MonkeyPatch, transport: str
+) -> None:
+    """The deadline ends the call as a loopback client's read timeout does: an
+    `_McpTimeoutError` naming the tool and the call, which
+    `harness.studio_translate` reads, and the child's tool is cancelled."""
+    ended: list[str] = []
+    presentation = FastMCP(name="presentation-mcp")
+
+    @presentation.tool(name="describe_frame")
+    async def describe_frame(frame_ref: dict[str, Any]) -> ToolResult:
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            ended.append("cancelled")
+            raise
+        return ToolResult(content="never")
+
+    _serve(transport, monkeypatch, presentation)
+    frame_ref = {"spec_id": "s", "content_version": "c"}
+
+    with pytest.raises(_McpTimeoutError) as raised:
+        await McpExecutor(settings=Settings(mcp_call_timeout_s=0.05))(
+            tool="describe_frame", args={"frame_ref": frame_ref}
+        )
+
+    assert raised.value.error.code == REQUEST_TIMEOUT
+    assert raised.value.timeout_tool == "describe_frame"
+    assert (
+        raised.value.timeout_key
+        == _McpTimeoutError(
+            raised.value.error, tool="describe_frame", arguments={"frame_ref": frame_ref}
+        ).timeout_key
+    )
+    await _until(lambda: bool(ended))
+    assert ended == ["cancelled"]
+
+
+_PARITY_TOKEN = "parity-token"
+_PARITY_TURN = "tr_" + "4" * 16
+_PARITY_CONVERSATION = "user-1/conv-mcp-client-parity"
+_PARITY_SPEC = "spec_" + "4" * 32
+_PARITY_FRAME = {"spec_id": _PARITY_SPEC, "content_version": "cv_1"}
+_PARITY_WRITE_TOKEN = "wt_" + "4" * 32
+
+
+class _ChildSees(Middleware):
+    """Outermost on a child: records what each call carries as the child's own
+    readers read it, then answers as the test scripts it without running the tool.
+    A foreground `get_data` reports progress through the relay the real tool uses."""
+
+    def __init__(self) -> None:
+        self.seen: list[dict[str, Any]] = []
+
+    @override
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
+    ) -> ToolResult:
+        name = context.message.name
+        ctx = get_context()
+        seen = {
+            "tool": name,
+            "arguments": dict(context.message.arguments or {}),
+            "caller": (current_caller(), current_turn(), current_mcp_client()),
+            "from_harness": from_harness(),
+            "session": _call_attributes_from_loopback_request(),
+            "search_context": search_tool._request_context(),
+            "admission": mint_admission.requested_admission(),
+            "writer": presentation_server._transport_caller(),
+            "views": presentation_server._view_support(ctx),
+        }
+        self.seen.append(seen)
+        if name == "get_data" and seen["admission"] is None:
+            update = PollUpdate(operation_id="op", status="running", elapsed_s=4.0, poll_attempts=1)
+            await get_data_tool._report_progress(ctx)(update)
+        return _parity_answer(name, seen)
+
+
+def _parity_answer(tool: str, seen: Mapping[str, Any]) -> ToolResult:
+    """What the scripted child answers `tool` with."""
+    if tool == "search":
+        envelope = json.loads(
+            (_DATA_MCP_FIXTURES / "resolve_population_guatemala.json").read_text()
+        )
+        return ToolResult(
+            structured_content=render_answer(envelope), meta={SEARCH_ENVELOPE_META_KEY: envelope}
+        )
+    if tool == "get_data":
+        if seen["admission"] is not None:
+            outcome = {"spec_id": _PARITY_SPEC, mint_admission.BACKGROUND_OUTCOME_KEY: "posted"}
+            return ToolResult(content="posted", structured_content=outcome)
+        manifest = {"definition": {"spec_id": _PARITY_SPEC}, "content_version": "cv_1"}
+        return ToolResult(content="fetched", structured_content=manifest)
+    revise = "component_id" in seen["arguments"]
+    revision = 2 if revise else 1
+    body: dict[str, Any] = {"component_id": "cmp_1", "revision": revision, "fact_summary": {}}
+    if not revise:
+        body[WRITE_TOKEN_KEY] = _PARITY_WRITE_TOKEN
+    payload = resolved_revision(
+        "line_chart", component_id="cmp_1", revision=revision, frame_ref=_PARITY_FRAME
+    )
+    return ToolResult(structured_content=body, meta={RESOLVED_PAYLOAD_META_KEY: payload})
+
+
+@contextmanager
+def _turn_session() -> Iterator[None]:
+    """Run the block as a turn whose Langfuse session, user and tags ride each MCP
+    call's `_meta` (`common.telemetry.turn_call_meta`), as a turn segment on the
+    Langfuse backend holds them."""
+    meta = {
+        telemetry.SESSION_META_KEY: "sess-1",
+        telemetry.USER_META_KEY: "user-1",
+        telemetry.TAGS_META_KEY: ["studio"],
+    }
+    token = otel_context.attach(otel_context.set_value(telemetry._turn_call_meta_key(), meta))
+    try:
+        yield
+    finally:
+        otel_context.detach(token)
+
+
+def _without_clock(outcome: dict[str, Any]) -> dict[str, Any]:
+    """`outcome` without the time its card's provenance was generated at."""
+    component = outcome.get("component")
+    if not isinstance(component, dict):
+        return outcome
+    provenance = dict(component["provenance"])
+    provenance.pop("generated_at")
+    return {**outcome, "component": {**component, "provenance": provenance}}
+
+
+async def test_one_turn_sends_and_answers_the_same_on_both_transports(
+    monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
+) -> None:
+    """One scripted turn, a search with conversation context, a fetch, an early mint,
+    and a card's create and revise, runs on loopback through the composed app's
+    mounts and in process on the same children. Each child is sent the same
+    arguments, reads the same caller, turn, harness mark, Langfuse session, search
+    context, mint admission, writer and view support, and the caller gets the same
+    results and progress."""
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=_PARITY_TOKEN))
+    routed = _routed_into(app)
+    # The HTTP clients each transport opens to the mounts.
+    opened: dict[str, int] = {"loopback": 0, "in_process": 0}
+    current: list[str] = []
+
+    def counted(*args: Any, **kwargs: Any) -> httpx2.AsyncClient:
+        opened[current[-1]] += 1
+        return routed(*args, **kwargs)
+
+    monkeypatch.setattr(fastmcp_http, "create_mcp_http_client", counted)
+    base = Settings(
+        mcp_api_token=_PARITY_TOKEN,
+        data_mcp_url=f"http://127.0.0.1{DATA_MCP_MOUNT_PATH}/mcp",
+        presentation_mcp_url=f"http://127.0.0.1{PRESENTATION_MCP_MOUNT_PATH}/mcp",
+    )
+    context = SearchContext(
+        user_message="aid to Africa\n(then: now Kenya)",
+        carried_entries=[
+            {
+                "axis": "region",
+                "option_id": "region:members_only",
+                "provenance": "carried",
+                "origin": {"kind": "choice", "choice_id": "spec_0123:region"},
+            }
+        ],
+    )
+    seen: dict[str, _ChildSees] = {}
+    answered: dict[str, list[Any]] = {}
+    heard: dict[str, list[ProgressReport]] = {}
+
+    async with running_lifespan(app):
+        current_conversation_id.set(_PARITY_CONVERSATION)
+        current_turn_id.set(_PARITY_TURN)
+        for transport in ("loopback", "in_process"):
+            settings = base.model_copy(update={"studio_tool_transport": transport})
+            recorder = seen[transport] = _ChildSees()
+            heard[transport] = []
+            current.append(transport)
+            servers = (data_mcp, presentation_server.mcp)
+            for server in servers:
+                server.middleware.insert(0, recorder)
+            resolver = McpResolver(settings=settings)
+            executor = McpExecutor(settings=settings)
+            try:
+                with _turn_session():
+                    digest = await resolver(
+                        question=None, parts=[{"variable": "population"}], context=context
+                    )
+                    fetched = await executor(
+                        tool="get_data",
+                        args={"spec_id": _PARITY_SPEC},
+                        on_progress=heard[transport].append,
+                    )
+                    minted = await executor.get_data_in_background({"spec_id": _PARITY_SPEC})
+                    created = await executor(
+                        tool="write_component",
+                        args={"intent": {"type": "line_chart", "frame_ref": _PARITY_FRAME}},
+                    )
+                    revised = await executor(
+                        tool="write_component",
+                        args={
+                            "component_id": "cmp_1",
+                            "write_token": _PARITY_WRITE_TOKEN,
+                            "intent": {"scale": "log"},
+                        },
+                    )
+            finally:
+                for server in servers:
+                    server.middleware.remove(recorder)
+                await resolver.aclose()
+                await executor.aclose()
+            answered[transport] = [
+                digest,
+                fetched,
+                minted,
+                _without_clock(created),
+                _without_clock(revised),
+            ]
+
+    calls = seen["loopback"].seen
+    assert [call["tool"] for call in calls] == [
+        "search",
+        "get_data",
+        "get_data",
+        "write_component",
+        "write_component",
+    ]
+    assert opened["loopback"] > 0
+    assert opened["in_process"] == 0
+    assert seen["in_process"].seen == calls
+    assert answered["in_process"] == answered["loopback"]
+    assert heard["in_process"] == heard["loopback"]
+    # The readings are the ones a working loopback call carries, so none of the
+    # comparisons above is between two empty readings.
+    search, fetch, mint, create, _ = calls
+    assert {call["caller"] for call in calls} == {
+        (conversation_caller(_PARITY_CONVERSATION), _PARITY_TURN, HARNESS_MCP_CLIENT)
+    }
+    assert all(call["from_harness"] for call in calls)
+    assert search["session"] == {"session_id": "sess-1", "user_id": "user-1", "tags": ["studio"]}
+    assert search["search_context"] == context.model_dump(mode="json", exclude_none=True)
+    assert (fetch["admission"], mint["admission"]) == (None, "background")
+    assert create["writer"] == Caller.FIRST_PARTY
+    assert create["arguments"]["include_projection"] == "none"
+    assert [report.message for report in heard["loopback"]] == [
+        "Preparing the dataset (in progress, 4s)"
+    ]
+    _, fetched_loopback, minted_loopback, created_loopback, _ = answered["loopback"]
+    assert fetched_loopback["outcome"] == "ok"
+    assert minted_loopback == "posted"
+    assert created_loopback["outcome"] == "ok"
+    assert created_loopback[WRITE_TOKEN_KEY] == _PARITY_WRITE_TOKEN
+
+
+class _Raises(Middleware):
+    """Raises `raised` on every call, as a fault in a child's own middleware would."""
+
+    def __init__(self, raised: BaseException) -> None:
+        self.raised = raised
+
+    @override
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
+    ) -> ToolResult:
+        raise self.raised
+
+
+class _Hangs(Middleware):
+    """Holds every call until it is cancelled, and notes the cancel. With
+    `answers_the_cancel`, it then raises a `RuntimeError` in the cancel's place."""
+
+    def __init__(self, *, answers_the_cancel: bool = False) -> None:
+        self.cancelled = 0
+        self.answers_the_cancel = answers_the_cancel
+
+    @override
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
+    ) -> ToolResult:
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.cancelled += 1
+            if self.answers_the_cancel:
+                raise RuntimeError("the child's cleanup failed") from None
+            raise
+        return await call_next(context)
+
+
+def _raising_tool() -> None:
+    raise RuntimeError("the child's tool failed")
+
+
+def _raising_describe_frame(frame_ref: dict[str, Any]) -> None:
+    raise RuntimeError("the child's tool failed")
+
+
+async def _classified(call: Callable[[], Awaitable[Any]]) -> tuple[Any, ...]:
+    """How `call` ended, as its caller classifies it: the outcome it returned, or
+    the class of what it raised, its MCP error code, its text and whether it is
+    transient."""
+    try:
+        return ("returned", await call())
+    except (Exception, asyncio.CancelledError) as exc:
+        error = getattr(exc, "error", None)
+        return (type(exc).__name__, getattr(error, "code", None), str(exc), transient(exc))
+
+
+def _validation_error() -> ValidationError:
+    try:
+        TypeAdapter(int).validate_python("not a number")
+    except ValidationError as exc:
+        return exc
+    raise AssertionError("validated")
+
+
+def _unnamed_caller() -> CallerTurn:
+    raise LookupError("no conversation turn is set")
+
+
+# What each fault in the parity test raises in the child's middleware, by name.
+_MIDDLEWARE_RAISES: dict[str, Callable[[], BaseException]] = {
+    "middleware-raises": lambda: RuntimeError("the child's middleware failed"),
+    "middleware-raises-timeout-error": lambda: TimeoutError("an upstream read timed out"),
+    "middleware-raises-connection-error": lambda: ConnectionError("upstream refused"),
+    "middleware-raises-request-timeout": lambda: MCPError(
+        code=REQUEST_TIMEOUT, message="the child's own deadline"
+    ),
+    "middleware-raises-its-own-code": lambda: MCPError(code=-32021, message="the child's code"),
+    "middleware-raises-validation-error": _validation_error,
+    "middleware-raises-a-permanent-fault": lambda: ssl.SSLCertVerificationError(
+        "certificate verify failed"
+    ),
+    "middleware-cancels-itself": asyncio.CancelledError,
+}
+
+_FAULTS = (
+    "data-tool-raises",
+    "presentation-tool-raises",
+    "data-middleware-raises",
+    "presentation-middleware-raises",
+    "data-middleware-raises-timeout-error",
+    "data-middleware-raises-connection-error",
+    "data-middleware-raises-request-timeout",
+    "data-middleware-raises-its-own-code",
+    "data-middleware-raises-validation-error",
+    "data-middleware-raises-a-permanent-fault",
+    "data-middleware-cancels-itself",
+    "data-caller-unnamed",
+    "data-hangs-past-its-deadline",
+    "presentation-hangs-past-its-deadline",
+    "data-hangs-past-its-deadline-and-raises-on-the-cancel",
+)
+
+
+async def _classified_on_both(
+    fault: str, base: Settings, monkeypatch: pytest.MonkeyPatch
+) -> tuple[dict[str, tuple[Any, ...]], dict[str, int]]:
+    """How a call to a real child with `fault` ends on each transport, and how many
+    times the child saw the call cancelled."""
+    child, kind = fault.split("-", 1)
+    server = data_mcp if child == "data" else presentation_server.mcp
+    # Short only where the call is held: a refused call's traceback is logged
+    # before it answers, which can take longer.
+    held = kind.startswith("hangs-past-its-deadline")
+    deadline_s = 0.3 if held else 30.0
+    hangs = _Hangs(answers_the_cancel=kind.endswith("raises-on-the-cancel"))
+    classified: dict[str, tuple[Any, ...]] = {}
+    cancelled: dict[str, int] = {}
+    with monkeypatch.context() as patch:
+        patch.setattr(McpTimeoutPolicy, "call_timeout_s", lambda self, tool: deadline_s)
+        events: list[str] = []
+        patch.setattr(
+            surface_module,
+            "record_event",
+            lambda name, *, level, metadata: events.append(metadata.get("outcome")),
+        )
+        added: Middleware | None = None
+        if kind == "tool-raises" and child == "data":
+            patch.setattr(search_tool, "get_client", _raising_tool)
+        elif kind == "tool-raises":
+            # Tests start presentation-mcp with no platform, so it mounts no tools.
+            presentation_server.mcp.tool(name="describe_frame")(_raising_describe_frame)
+        elif kind == "caller-unnamed":
+            patch.setattr(mcp_client_module, "current_caller_turn", _unnamed_caller)
+        else:
+            added = _MIDDLEWARE_RAISES[kind]() if kind in _MIDDLEWARE_RAISES else hangs
+            if not isinstance(added, Middleware):
+                added = _Raises(added)
+            server.middleware.append(added)
+        try:
+            for transport in ("loopback", "in_process"):
+                settings = base.model_copy(
+                    update={"studio_tool_transport": transport, "mcp_call_timeout_s": deadline_s}
+                )
+                resolver = McpResolver(settings=settings)
+                executor = McpExecutor(settings=settings)
+                before = hangs.cancelled
+                events.clear()
+                if child == "data" and kind == "tool-raises":
+                    call = partial(resolver, question=None, parts=[{"variable": "aid"}])
+                elif child == "data":
+                    call = partial(executor, tool="get_data", args={"spec_id": _PARITY_SPEC})
+                else:
+                    call = partial(
+                        executor, tool="describe_frame", args={"frame_ref": _PARITY_FRAME}
+                    )
+                try:
+                    classified[transport] = (*await _classified(call), tuple(events))
+                    if held:
+                        await _until(partial(lambda seen: hangs.cancelled > seen, before))
+                    cancelled[transport] = hangs.cancelled - before
+                finally:
+                    await resolver.aclose()
+                    # `httpx2.ASGITransport` asserts, as the held client closes,
+                    # on the response the cancelled call never finished; a socket
+                    # has no such check.
+                    with suppress(AssertionError):
+                        await executor.aclose()
+        finally:
+            if kind == "tool-raises" and child == "presentation":
+                presentation_server.mcp.local_provider.remove_tool("describe_frame")
+            if added is not None:
+                server.middleware.remove(added)
+    return classified, cancelled
+
+
+async def test_a_failing_child_is_classified_the_same_on_both_transports(
+    monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
+) -> None:
+    """The real data-mcp and presentation-mcp children, through the composed app's
+    mounts and in process: a tool that raises answers as an error result, an
+    exception that escapes a child's middleware raises the server's JSON-RPC
+    internal error, which is no transient fault whatever was raised, an `MCPError`
+    that escapes it keeps its code (`REQUEST_TIMEOUT` as `_McpTimeoutError`), a
+    caller that cannot be named raises what naming it raised, and a call held past
+    its deadline raises `_McpTimeoutError` and is cancelled in the child. One app serves every
+    case, since each app's start and stop costs seconds; the 22 calls take about 5 s."""
+    app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=_PARITY_TOKEN))
+    monkeypatch.setattr(
+        fastmcp_http, "create_mcp_http_client", _routed_into(app, raise_app_exceptions=False)
+    )
+    base = Settings(
+        mcp_api_token=_PARITY_TOKEN,
+        data_mcp_url=f"http://127.0.0.1{DATA_MCP_MOUNT_PATH}/mcp",
+        presentation_mcp_url=f"http://127.0.0.1{PRESENTATION_MCP_MOUNT_PATH}/mcp",
+    )
+    outcomes: dict[str, tuple[dict[str, tuple[Any, ...]], dict[str, int]]] = {}
+    async with running_lifespan(app):
+        current_conversation_id.set(_PARITY_CONVERSATION)
+        current_turn_id.set(_PARITY_TURN)
+        for fault in _FAULTS:
+            outcomes[fault] = await _classified_on_both(fault, base, monkeypatch)
+
+    # The class raised, its MCP error code, whether it is transient, and the
+    # `dfo.tool_result` outcomes recorded (`get_data` records its failures). The
+    # text is compared across the transports alone.
+    internal_error = ("MCPError", INTERNAL_ERROR, False)
+    timed_out = ("_McpTimeoutError", REQUEST_TIMEOUT, True)
+    failed = ("transport_failed",)
+    expected = {
+        "data-tool-raises": ("ResolverError", None, False, ()),
+        "presentation-tool-raises": "returned",
+        "data-middleware-raises": (*internal_error, failed),
+        "presentation-middleware-raises": (*internal_error, ()),
+        "data-middleware-raises-timeout-error": (*internal_error, failed),
+        "data-middleware-raises-connection-error": (*internal_error, failed),
+        "data-middleware-raises-a-permanent-fault": (*internal_error, failed),
+        "data-middleware-raises-request-timeout": (*timed_out, ("timeout",)),
+        "data-middleware-raises-its-own-code": ("MCPError", -32021, False, failed),
+        "data-middleware-raises-validation-error": ("MCPError", INVALID_PARAMS, False, failed),
+        # Its mount's handler ends with no answer, which the server answers
+        # with an HTTP error.
+        "data-middleware-cancels-itself": (*internal_error, failed),
+        "data-caller-unnamed": ("LookupError", None, False, failed),
+        "data-hangs-past-its-deadline": (*timed_out, ("timeout",)),
+        "presentation-hangs-past-its-deadline": (*timed_out, ()),
+        # Past the deadline the loopback client has given up, whatever the
+        # child then raises.
+        "data-hangs-past-its-deadline-and-raises-on-the-cancel": (*timed_out, ("timeout",)),
+    }
+    for fault, (classified, cancelled) in outcomes.items():
+        assert classified["in_process"] == classified["loopback"], fault
+        assert cancelled["in_process"] == cancelled["loopback"], fault
+        loopback = classified["loopback"]
+        if expected[fault] == "returned":
+            assert (loopback[0], loopback[1]["outcome"]) == ("returned", "refusal"), fault
+        else:
+            kind, code, _text, is_transient, recorded = loopback
+            assert (kind, code, is_transient, recorded) == expected[fault], fault
+        assert cancelled["loopback"] == (1 if "past-its-deadline" in fault else 0), fault

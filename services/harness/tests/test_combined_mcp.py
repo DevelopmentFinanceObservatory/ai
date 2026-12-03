@@ -3012,7 +3012,7 @@ async def test_each_call_through_the_combined_server_is_logged(
         *(
             f"combined mcp call tool=run_steps outcome={outcome} revision={revision} "
             f"caller=ip:test trace_id=<id> {call_host} {user_agent}"
-            for outcome in ("ok", "rendering_not_recorded")
+            for outcome in ("ok", "frame_not_held")
         ),
     ]
     trace_ids = [re.findall(r"trace_id=([0-9a-f]{32})", message) for message in messages]

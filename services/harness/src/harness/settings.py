@@ -58,13 +58,14 @@ type StudioHistorySetting = Literal["digest", "full", "split"]
 DEFAULT_STUDIO_HISTORY: StudioHistorySetting = "split"
 DEFAULT_STUDIO_HISTORY_FULL_SHARE = 0.5
 
-# How Studio reaches data-mcp's and analysis-mcp's tools (`harness.agents.
-# build_studio_surface`): `loopback`, over streamable HTTP to the per-server mounts
-# (`compiler.surface.McpSurface`), or `in_process`, on the child servers the public
-# parent mounts, under the vouched argument profile
-# (`compiler.parent_surface.ParentSurface`). `in_process` calls the copies this
-# process mounts, so Settings refuses it beside a DATA_MCP_URL or ANALYSIS_MCP_URL
-# other than this process's own mount URL, which can name a split-out server.
+# How Studio reaches data-mcp's, analysis-mcp's and presentation-mcp's tools
+# (`harness.agents.build_studio_surface`, `harness.mcp_client`): `loopback`, over
+# streamable HTTP to the per-server mounts (`compiler.surface.McpSurface`), or
+# `in_process`, on the child servers this process mounts, under the vouched
+# argument profile (`compiler.parent_surface`). `in_process` calls the copies this
+# process mounts, so Settings refuses it beside a DATA_MCP_URL, ANALYSIS_MCP_URL or
+# PRESENTATION_MCP_URL other than this process's own mount URL, which can name a
+# split-out server.
 type StudioToolTransport = Literal["loopback", "in_process"]
 
 
@@ -76,10 +77,10 @@ class SplitOutServerError(ValueError):
     def __init__(self, settings: tuple[str, ...]) -> None:
         self.settings = settings
         super().__init__(
-            f"STUDIO_TOOL_TRANSPORT=in_process calls the data-mcp and analysis-mcp this "
-            f"process mounts, but {', '.join(settings)} names another server. Use "
-            "STUDIO_TOOL_TRANSPORT=loopback, or leave DATA_MCP_URL and ANALYSIS_MCP_URL "
-            "unset."
+            f"STUDIO_TOOL_TRANSPORT=in_process calls the data-mcp, analysis-mcp and "
+            f"presentation-mcp this process mounts, but {', '.join(settings)} names "
+            "another server. Use STUDIO_TOOL_TRANSPORT=loopback, or leave DATA_MCP_URL, "
+            "ANALYSIS_MCP_URL and PRESENTATION_MCP_URL unset."
         )
 
 
@@ -473,6 +474,21 @@ class Settings(BaseServiceSettings):
         """The URL of the MCP server this process mounts at `mount_path`."""
         return f"http://127.0.0.1:{self.port}{mount_path}{_MCP_PROTOCOL_SUFFIX}"
 
+    def _names_own_mount(self, url: str, mount_path: str) -> bool:
+        """Whether `url` names the MCP server this process mounts at `mount_path`:
+        a loopback host (`common.mcp_telemetry.is_loopback_url`, any of its names),
+        this process's port, and the mount's path, a trailing slash aside."""
+        parts = urlsplit(url)
+        try:
+            port = parts.port
+        except ValueError:  # a port that is not a number names no mount here
+            return False
+        return (
+            is_loopback_url(url)
+            and port == self.port
+            and parts.path.rstrip("/") == f"{mount_path}{_MCP_PROTOCOL_SUFFIX}"
+        )
+
     @model_validator(mode="after")
     def _default_mcp_urls_to_loopback(self) -> Settings:
         if not self.data_mcp_url:
@@ -529,8 +545,9 @@ class Settings(BaseServiceSettings):
     @model_validator(mode="after")
     def _refuse_in_process_beside_a_split_out_server(self) -> Settings:
         # Runs after `_default_mcp_urls_to_loopback`, so an unset URL is already
-        # this process's mount and never trips it. Any other URL, a loopback one on
-        # another port included, can name a server split out of this process.
+        # this process's mount and never trips it, nor does the same mount written
+        # another way (`_names_own_mount`). Any other URL, a loopback one on another
+        # port or path included, can name a server split out of this process.
         if self.studio_tool_transport != "in_process":
             return self
         elsewhere = tuple(
@@ -538,8 +555,13 @@ class Settings(BaseServiceSettings):
             for name, url, mount_path in (
                 ("DATA_MCP_URL", self.data_mcp_url, DATA_MCP_MOUNT_PATH),
                 ("ANALYSIS_MCP_URL", self.analysis_mcp_url, ANALYSIS_MCP_MOUNT_PATH),
+                (
+                    "PRESENTATION_MCP_URL",
+                    self.presentation_mcp_url,
+                    PRESENTATION_MCP_MOUNT_PATH,
+                ),
             )
-            if url != self._loopback_mount_url(mount_path)
+            if not self._names_own_mount(url, mount_path)
         )
         if elsewhere:
             raise SplitOutServerError(elsewhere)

@@ -23,6 +23,7 @@ from common.live_apis import (
     LiveApisError,
     LiveApisNotConfigured,
     LiveApisTransportError,
+    LiveApisUnreadableAnswerError,
     Moved,
     Pending,
     StatedScopeEntry,
@@ -865,6 +866,24 @@ async def test_stream_render_data_transport_failure_is_unreachable() -> None:
                 pytest.fail("an unreachable stream must not open")
 
 
+@pytest.mark.parametrize(
+    "fault",
+    [httpx2.DecodingError("bad gzip"), httpx2.TooManyRedirects("loop")],
+    ids=["undecodable-body", "redirect-loop"],
+)
+async def test_stream_render_data_answer_unreadable_is_response_invalid(
+    fault: httpx2.HTTPError,
+) -> None:
+    calls = Calls(fault)
+
+    async with make_client(calls) as client:
+        with pytest.raises(LiveApisUnreadableAnswerError) as raised:
+            async with client.stream_render_data(component_id="cmp_1", revision=3, frame=FRAME):
+                pytest.fail("an unreadable stream must not open")
+
+    assert (raised.value.code, raised.value.retryable) == (RESPONSE_INVALID, False)
+
+
 # read_component
 
 
@@ -1153,6 +1172,24 @@ async def test_transport_failure_raises_unreachable_after_the_attempts() -> None
 
     assert (raised.value.status, raised.value.code, raised.value.retryable) == (None, None, True)
     assert len(calls.requests) == 3
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [httpx2.DecodingError("bad gzip"), httpx2.TooManyRedirects("loop")],
+    ids=["undecodable-body", "redirect-loop"],
+)
+async def test_an_answer_no_retry_mends_raises_response_invalid_at_once(
+    fault: httpx2.HTTPError,
+) -> None:
+    calls = Calls(fault)
+
+    async with make_client(calls, max_attempts=3) as client:
+        with pytest.raises(LiveApisUnreadableAnswerError) as raised:
+            await client.refresh_frame(spec_id=SPEC, content_version=CV)
+
+    assert (raised.value.code, raised.value.retryable) == (RESPONSE_INVALID, False)
+    assert len(calls.requests) == 1
 
 
 async def test_a_retryable_5xx_is_retried_until_it_succeeds() -> None:

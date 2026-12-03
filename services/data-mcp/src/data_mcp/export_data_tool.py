@@ -20,16 +20,19 @@ other bare id refuses `frame_ref_incomplete`.
 
 A `spec_` pair `get_data` fetched with options, such as the type columns, is held under a
 pair of its own, which dfo-apis never stored. The mint record the frame store keeps beside
-that frame names the dataset version dfo-apis holds (`MintRecord.dataset`), and the tool
-exports that version (`_exported_pair`). The result names the pair the caller passed and
-the version exported. A summed frame (a `breakdown` or a `stat_vars` sum) exports the same
-way: its mint record names the dataset pair whose file holds the summed rows. A pair no
-record states the rendering of (`common.materialisation.frame_rendering`) refuses before
-any call to dfo-apis, since a file of that pair might hold other rows than the frame. A
-failed read of the record refuses `service_unavailable`.
+that frame, or the name dfo-apis keeps for it, names the dataset version dfo-apis holds
+(`MintRecord.dataset`), and the tool exports that version (`_exported_pair`). The result
+names the pair the caller passed and the version exported. A summed frame (a `breakdown`
+or a `stat_vars` sum) exports the same way: its mint record names the dataset pair whose
+file holds the summed rows. A pair neither the store nor dfo-apis names
+(`common.materialisation.frame_verdict`) goes to dfo-apis as given, and dfo-apis refuses
+it unless it is a stored version's own pair. Before any call to dfo-apis, a record
+naming an option no stored file is read with refuses `rendering_not_recorded`, a record
+that does not decode `frame_integrity_failed`, and a failed read of the record
+`service_unavailable`.
 
-dfo-apis answers `snapshot_not_found`, `artifact_expired` or `spec_not_found` for a frame
-it cannot export, and the tool refuses `frame_unavailable`. It never exports
+dfo-apis answers `snapshot_not_found`, `artifact_expired`, `snapshot_revoked` or
+`spec_not_found` for a frame it cannot export, and the tool refuses `frame_unavailable`. It never exports
 another version in place of the one named.
 """
 
@@ -45,11 +48,12 @@ from common.call_limit import (
     current_call_deadline,
 )
 from common.derived_replay import DEFAULT_RETRY_AFTER_S
+from common.live_apis import ARTIFACT_EXPIRED, SNAPSHOT_REVOKED
 from common.materialisation import (
     FrameRef,
-    FrameRendering,
-    RenderingUnknown,
-    frame_rendering,
+    RecordVerdict,
+    Verdict,
+    frame_verdict,
     record_bare_read,
 )
 from fastmcp.tools import ToolResult
@@ -76,7 +80,9 @@ _DERIVED_PREFIX = "ops_"
 _FETCHED_PREFIX = "spec_"
 
 # The codes dfo-apis answers for a frame it cannot find or read back.
-_FRAME_UNAVAILABLE_CODES = frozenset({"snapshot_not_found", "artifact_expired", "spec_not_found"})
+_FRAME_UNAVAILABLE_CODES = frozenset(
+    {"snapshot_not_found", "artifact_expired", "snapshot_revoked", "spec_not_found"}
+)
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -134,9 +140,11 @@ async def _exported_pair(spec_id: str, content_version: str) -> tuple[str, str] 
     for a frame no stored version is known to hold the rows of.
 
     An `ops_` pair is its own stored version. A `spec_` pair maps to its mint record's
-    dataset pair (`MintRecord.dataset`), summed or not. A frame whose rendering cannot be
-    established (`frame_rendering`) refuses. A pair that is no frame's goes to dfo-apis,
-    which refuses it.
+    dataset pair (`MintRecord.dataset`), summed or not, and a pair neither the store nor
+    dfo-apis names (`Verdict.SEND_AS_GIVEN`) is exported as given, as every other reader
+    sends it. Every other verdict of the record read
+    (`common.materialisation.frame_verdict`) refuses as `_record_refusal` says. A pair
+    that is no frame's goes to dfo-apis, which refuses it.
     """
     if not spec_id.startswith(_FETCHED_PREFIX):
         return spec_id, content_version
@@ -144,16 +152,36 @@ async def _exported_pair(spec_id: str, content_version: str) -> tuple[str, str] 
         ref = FrameRef(spec_id=spec_id, content_version=content_version)
     except ValidationError:
         return spec_id, content_version
-    match await frame_rendering(ref, logger=logger):
-        case FrameRendering(record=record):
-            return record.dataset.spec_id, record.dataset.content_version
-        case RenderingUnknown(options=options):
+    read = await frame_verdict(ref.spec_id, ref.content_version, logger=logger)
+    if read.verdict in (Verdict.READ, Verdict.SEND_AS_GIVEN):
+        return read.held or (spec_id, content_version)
+    return _record_refusal(spec_id, content_version, read)
+
+
+def _record_refusal(spec_id: str, content_version: str, read: RecordVerdict) -> ToolRefusal:
+    """The refusal of the frame whose record read gave the refusing verdict `read`, here
+    and nowhere else: an option no read carries `rendering_not_recorded`, a record that
+    does not decode `frame_integrity_failed` with the store's reason, a file dfo-apis no
+    longer serves or a version it took down `frame_unavailable` with `artifact_expired`
+    or `snapshot_revoked`, as a store hit dfo-apis refuses so answers
+    (`_FRAME_UNAVAILABLE_CODES`), and a failed read `service_unavailable`."""
+    match read.verdict:
+        case Verdict.UNKNOWN_RENDERING:
             return ToolRefusal.rendering_not_recorded(
-                spec_id=spec_id, content_version=content_version, options=options
+                spec_id=spec_id, content_version=content_version, options=read.options
             )
+        case Verdict.UNDECODABLE:
+            # A record that does not decode reads the same on every retry.
+            return ToolRefusal.frame_integrity_failed(
+                spec_id=spec_id, content_version=content_version, reason=read.reason or ""
+            )
+        case Verdict.GONE | Verdict.REVOKED:
+            code = ARTIFACT_EXPIRED if read.verdict is Verdict.GONE else SNAPSHOT_REVOKED
+            return ToolRefusal.frame_unavailable(spec_id=spec_id, upstream_code=code)
         case _:
+            # `Verdict.RETRY`, the one refusing verdict left.
             return ToolRefusal.service_unavailable(
-                service="the frame store",
+                service="dfo-apis" if read.service == "dfo-apis" else "the frame store",
                 retry_after_s=DEFAULT_RETRY_AFTER_S,
                 detail=f"the record of {spec_id}, {content_version} could not be read",
             )

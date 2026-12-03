@@ -30,7 +30,12 @@ its context instead:
   (`tests/test_parent_surface.py` measures both on a `get_data` that outlives its
   deadline). A mint already posted to dfo-apis runs on there either way. A call
   the child cancels itself, its caller not cancelled, raises a retryable
-  `ToolSurfaceUnavailableError`, as the same fault does over loopback.
+  `ToolSurfaceUnavailableError` from the server's error response, as the same
+  fault does over loopback.
+
+`call_child` runs one such call, and is the one place the caller, `_meta`,
+progress, deadline and cancel are applied: `ParentSurface.call_tool` calls it, and
+so do `harness.mcp_client`'s `McpResolver` and `McpExecutor` in process.
 """
 
 from __future__ import annotations
@@ -47,7 +52,9 @@ from common.telemetry import turn_call_meta
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
 from fastmcp.utilities.versions import dedupe_with_versions
-from mcp.types import TextContent
+from mcp import MCPError
+from mcp.server.runner import modern_error_data
+from mcp.types import INTERNAL_ERROR, REQUEST_TIMEOUT, TextContent
 from planner.workflow import ToolId
 
 from compiler.caller_clients import CallerTurn
@@ -106,6 +113,9 @@ class ParentSurface:
         default_call_timeout_s: The deadline of a tool `call_timeouts` leaves out.
         list_timeout_s: The deadline of reading one server's tools.
         caller: The caller and turn each call is made for.
+        labels: How a failed call names each server, by name: its mount's URL,
+            as `compiler.surface.McpSurface` names the source it calls over
+            loopback. A server absent from it is named by its own name.
     """
 
     def __init__(
@@ -117,8 +127,10 @@ class ParentSurface:
         default_call_timeout_s: float = DEFAULT_CALL_TIMEOUT_S,
         list_timeout_s: float = DEFAULT_LIST_TIMEOUT_S,
         caller: Callable[[], CallerTurn] = _no_caller,
+        labels: Mapping[str, str] | None = None,
     ) -> None:
         self._servers = {server.name: server for server in servers}
+        self._labels = dict(labels or {})
         self._executors = {server.name: executor(server) for server in servers}
         self._call_timeouts = dict(call_timeouts or {})
         self._default_call_timeout_s = default_call_timeout_s
@@ -188,62 +200,36 @@ class ParentSurface:
                 f"no server named {tool.server!r} is covered; covered: {sorted(self._executors)!r}",
                 retryable=False,
             )
-        timeout = self._call_timeouts.get(tool, self._default_call_timeout_s)
         try:
-            context = _call_context(self._caller())
-        except Exception as exc:
-            record_tool_failure(tool.name, outcome="transport_failed")
-            raise ToolSurfaceUnavailableError(
-                f"could not name the caller of {tool.name!r} on {tool.server!r}: {exc}",
-                retryable=retryable_failure(exc),
-            ) from exc
-        # Compared on a cancel, as `asyncio.timeout` compares: only a cancel of this
-        # task made while the call runs is the caller's.
-        task = asyncio.current_task()
-        cancelling = task.cancelling() if task is not None else 0
-        call = asyncio.create_task(
-            executor.raw_call(
-                tool.name,
-                dict(arguments),
+            result = await call_child(
+                executor,
+                server=tool.server,
+                tool=tool.name,
+                arguments=arguments,
+                timeout_s=self._call_timeouts.get(tool, self._default_call_timeout_s),
+                caller=self._caller,
                 meta=turn_call_meta(),
-                on_progress=mcp_progress_handler(on_progress),
-            ),
-            context=context,
-        )
-        try:
-            async with asyncio.timeout(timeout) as limit:
-                # A cancel of this task, or the limit's, cancels `call` too.
-                result = await call
-        except TimeoutError as exc:
-            if not limit.expired():
-                record_call_failure(tool.name, exc)
-                raise ToolSurfaceUnavailableError(
-                    f"could not call {tool.name!r} on {tool.server!r}: {exc}",
-                    retryable=retryable_failure(exc),
-                ) from exc
-            record_tool_failure(tool.name, outcome="timeout")
-            raise ToolSurfaceUnavailableError(
-                f"{tool.name!r} did not finish within {timeout:g}s", retryable=True
-            ) from exc
+                on_progress=on_progress,
+            )
+        except ChildCallError as exc:
+            failed: ChildCallError | None = exc
         except asyncio.CancelledError as exc:
-            if task is not None and task.cancelling() > cancelling:
-                record_call_failure(tool.name, exc)
-                raise
-            # The child cancelled itself, such as shared work it joined that was
-            # cancelled at shutdown: over loopback the server answers that request in
-            # error, which the client raises as a transport failure.
-            record_tool_failure(tool.name, outcome="transport_failed")
-            raise ToolSurfaceUnavailableError(
-                f"could not call {tool.name!r} on {tool.server!r}: the call was cancelled",
-                retryable=True,
-            ) from exc
-        except Exception as exc:
-            logger.warning("%r on %r failed", tool.name, tool.server, exc_info=True)
             record_call_failure(tool.name, exc)
+            raise
+        else:
+            failed = None
+        if failed is not None:
+            # Recorded and raised as `McpSurface.call_tool` records and raises
+            # the client's exception over loopback, from it, so
+            # `compiler.surface.transient` walks the same chain on both. Raised
+            # outside the handler, so no `ChildCallError` rides along.
+            error = failed.client_error
+            record_call_failure(tool.name, error)
             raise ToolSurfaceUnavailableError(
-                f"could not call {tool.name!r} on {tool.server!r}: {exc}",
-                retryable=retryable_failure(exc),
-            ) from exc
+                f"could not call {tool.name!r} at "
+                f"{self._labels.get(tool.server, tool.server)!r}: {error}",
+                retryable=retryable_failure(error),
+            ) from error
         structured = result.structured_content
         content = dict(structured) if isinstance(structured, Mapping) else None
         record_tool_result(tool.name, is_error=result.is_error, structured_content=content)
@@ -255,6 +241,110 @@ class ParentSurface:
                 block.text for block in result.content if isinstance(block, TextContent)
             ),
         )
+
+
+# What the MCP client raises for a loopback call past its deadline
+# (`mcp.shared.jsonrpc_dispatcher.JSONRPCDispatcher.send_raw_request`).
+LOOPBACK_TIMEOUT_MESSAGE = "Request 'tools/call' timed out"
+
+# What the MCP client raises when the server answers a request with an HTTP error
+# (`mcp.client.streamable_http`), as a mount does for a handler that ended with
+# no answer.
+_ERROR_RESPONSE_MESSAGE = "Server returned an error response"
+
+
+class ChildCallError(Exception):
+    """An in-process call (`call_child`) that ended with no result.
+
+    `client_error` is what the MCP client raises for the same end of a loopback
+    call to the child's mount, which each surface wraps as it wraps the client's
+    exception over loopback, and records as it records it
+    (`compiler.surface.failure_outcome`). `reached_child` is `False` for a caller
+    that could not be named: a loopback call fails on that looking up its held
+    client (`compiler.caller_clients.CallerClients.get`), before any request, so
+    `client_error` is what naming the caller raised."""
+
+    def __init__(self, client_error: BaseException, *, reached_child: bool = True) -> None:
+        super().__init__(str(client_error))
+        self.client_error = client_error
+        self.reached_child = reached_child
+
+
+def _server_error(exc: Exception) -> MCPError:
+    """The error a mount answers with for `exc`, escaped from its child
+    (`mcp.server.runner.modern_error_data`, which logs `exc`), as the MCP client
+    raises it."""
+    error = modern_error_data(exc)
+    return MCPError(code=error.code, message=error.message, data=error.data)
+
+
+async def call_child(
+    executor: ChildCaller,
+    *,
+    server: str,
+    tool: str,
+    arguments: Mapping[str, object],
+    timeout_s: float,
+    caller: Callable[[], CallerTurn],
+    meta: Mapping[str, Any] | None,
+    on_progress: ProgressCallback | None,
+) -> ToolResult:
+    """Run `tool` on `executor`, the child server `server`, in process, as a
+    loopback call to its mount runs: named for `caller()` (`_call_context`), its
+    `_meta` `meta`, its progress to `on_progress`, and bounded by `timeout_s`.
+
+    `ParentSurface.call_tool` and `harness.mcp_client`'s in-process calls both run
+    through here, and each records the outcome its loopback counterpart records.
+    A refusal is an answer: the child's whole result, with `is_error` set.
+
+    Raises:
+        ChildCallError: The call ended with no result: the caller could not be
+            named, the call ran past `timeout_s` (the child's tool was
+            cancelled), the child raised, or the child cancelled itself with its
+            caller not cancelled.
+        asyncio.CancelledError: The awaiting task was cancelled; the child's tool
+            was cancelled too.
+    """
+    try:
+        context = _call_context(caller())
+    except Exception as exc:
+        raise ChildCallError(exc, reached_child=False) from exc
+    # Compared on a cancel, as `asyncio.timeout` compares: only a cancel of this
+    # task made while the call runs is the caller's.
+    task = asyncio.current_task()
+    cancelling = task.cancelling() if task is not None else 0
+    call = asyncio.create_task(
+        executor.raw_call(
+            tool, dict(arguments), meta=meta, on_progress=mcp_progress_handler(on_progress)
+        ),
+        context=context,
+    )
+    limit = asyncio.timeout(timeout_s)
+    # Past the deadline a loopback client has given up on the request, whatever
+    # the child then raises or returns.
+    timed_out = MCPError(code=REQUEST_TIMEOUT, message=LOOPBACK_TIMEOUT_MESSAGE)
+    try:
+        async with limit:
+            # A cancel of this task, or the limit's, cancels `call` too.
+            result = await call
+    except asyncio.CancelledError as exc:
+        if task is not None and task.cancelling() > cancelling:
+            raise
+        if limit.expired():
+            raise ChildCallError(timed_out) from exc
+        # The child cancelled itself, such as shared work it joined that was
+        # cancelled at shutdown: its mount's handler ends with no answer, and
+        # the server answers the request with an HTTP error.
+        raise ChildCallError(
+            MCPError(code=INTERNAL_ERROR, message=_ERROR_RESPONSE_MESSAGE)
+        ) from exc
+    except Exception as exc:
+        if limit.expired():
+            raise ChildCallError(timed_out) from exc
+        raise ChildCallError(_server_error(exc)) from exc
+    if limit.expired():
+        raise ChildCallError(timed_out)
+    return result
 
 
 def _call_context(caller: CallerTurn) -> contextvars.Context:
