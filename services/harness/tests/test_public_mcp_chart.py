@@ -53,9 +53,9 @@ from fastmcp import Client
 from fastmcp.tools.base import ToolResult
 from harness import combined_mcp, rolling_cards
 from harness.chart_binding import FrameColumns, chart_draws, frame_latest_shared_period
+from harness.chart_intent import ChartRequest, cut_dimension
 from harness.combined_mcp import CHILDREN, build_combined_mcp
 from harness.mcp_client import McpExecutor
-from harness.orchestrator_tools import _cut_dimension
 from harness.public_mcp import chart
 from harness.public_mcp.catalogue import CHART, DESCRIBE_SCHEMA, Catalogue, read_catalogue
 from harness.public_mcp.chart import (
@@ -537,7 +537,7 @@ async def test_a_chart_counting_its_periods_from_the_latest_data_is_not_cut_to_a
     caller states a window counted from the latest data, on a frame that does not roll, is
     refused `show_over_cap` with no rank, since a list of the largest values picked today
     would not follow it. A ranked bar with no window is placed at a concrete period, as
-    Studio pins its cut (`_card_period`): the one the facts say is complete, else the
+    Studio pins its cut (`harness.chart_intent.decide`): the one the facts say is complete, else the
     frame's coverage end, 2023, so it is cut and drawn there. Periods stated as years leave
     it cut as before."""
     executor = _Leaders(CAPS[recipe] + 1)
@@ -3621,7 +3621,7 @@ class _Ranking(_Rolling):
 
 
 def _studio_cuts(total: int) -> bool:
-    """Whether Studio's `_cut_dimension` cuts a compare of `total` values over a frame that
+    """Whether Studio's `cut_dimension` cuts a compare of `total` values over a frame that
     does not roll, with no periods counted from the latest data."""
     view = {
         "rolling": False,
@@ -3629,7 +3629,8 @@ def _studio_cuts(total: int) -> bool:
             {"name": "financingProvider", "values": [], "plural": True, "total_count": total}
         ],
     }
-    return _cut_dimension(SimpleNamespace(latest_periods=None), {}, view) is not None
+    request = ChartRequest(type="line_chart", select={})
+    return cut_dimension(request, {}, view, rolls=False) is not None
 
 
 @pytest.mark.parametrize(
@@ -3640,7 +3641,7 @@ async def test_studio_and_mcp_cut_a_default_placed_compare_at_a_pinned_period(
     recipe: str, window: dict[str, Any] | None
 ) -> None:
     """A compare over the cap with no window is ranked at the latest period by default.
-    Studio cuts it and pins its card at the cut's period (`_card_period`); `/mcp` ranks at a
+    Studio cuts it and pins its card at the cut's period (`harness.chart_intent.decide`); `/mcp` ranks at a
     concrete period too, the frame's coverage end, 2023, for every recipe, and draws a
     ranked bar there, so no rank is taken at a latest period that would move."""
     count = CAPS[recipe] + 1
@@ -3750,7 +3751,7 @@ async def test_studio_and_mcp_cut_an_over_cap_compare_on_the_same_frames(
     rolling_scene: Scene, monkeypatch: pytest.MonkeyPatch, rolling: bool, latest: bool
 ) -> None:
     """A compare past the cap is cut to its largest members on a frame whose period does
-    not move, by Studio (`_cut_dimension`) and by `/mcp` (a rank). Neither cuts a rolling
+    not move, by Studio (`cut_dimension`) and by `/mcp` (a rank). Neither cuts a rolling
     frame, nor a chart counting its periods from the latest data (Studio's `latest_periods`,
     `/mcp`'s relative window): `/mcp` refuses `show_over_cap` where Studio draws no cut."""
     monkeypatch.setitem(chart.CAPS, "trend", 2)
@@ -3760,9 +3761,8 @@ async def test_studio_and_mcp_cut_an_over_cap_compare_on_the_same_frames(
         "rolling": rolling,
         "dimensions": [{"name": "reporter", "values": [], "plural": True, "total_count": 30}],
     }
-    studio_cuts = (
-        _cut_dimension(SimpleNamespace(latest_periods=3 if latest else None), {}, view) is not None
-    )
+    request = ChartRequest(type="line_chart", select={}, latest_periods=3 if latest else None)
+    studio_cuts = cut_dimension(request, {}, view, rolls=rolling) is not None
     executor = _Ranking()
     arguments: dict[str, Any] = {"frame_ref": frame, "recipe": "trend", "compare": "reporter"}
     if latest:

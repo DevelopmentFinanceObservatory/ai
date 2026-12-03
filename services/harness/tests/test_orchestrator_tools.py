@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import httpx2
 import pyarrow as pa
@@ -67,6 +67,7 @@ from harness.chart_binding import (
     MAX_SERIES_PER_COMPONENT,
     empty_select_refusal,
 )
+from harness.chart_intent import ChartIntent, ChartRefusal, Placement, Reads
 from harness.conversation import current_user_message
 from harness.derived_frames import DerivedFile
 from harness.dfo_faq import CANNOT_DESCRIBE_DFO, DFO_FAQ_NOT_READ
@@ -5279,7 +5280,9 @@ async def test_a_cut_of_a_derived_frame_never_reads_its_members_kinds(
     """A line chart of twenty providers on a frame dfo-apis' analysis runner
     computed is cut from the derived file alone. Rows carrying each provider's
     kind give the largest eight. Rows carrying none are read and need the
-    members' kinds, which are not read from the retrieval, so they give no cut."""
+    members' kinds, which are not read from the retrieval, so they give no cut.
+    A refusal of the written card for its series limit reads neither again: the
+    select was over the cap before the write, so the refusal stands."""
     rows = [
         {
             "stat_var": "dcid:aid",
@@ -5318,21 +5321,123 @@ async def test_a_cut_of_a_derived_frame_never_reads_its_members_kinds(
         _wide_chart(type="line_chart") | {"frame": frame_id_for(_DERIVED_REF)}
     )
     frame = {"ref": _DERIVED_REF, "view": copy.deepcopy(WIDE_VIEW)}
-    select = {"financingRecipient": "country/KEN"}
+    request = orchestrator_tools._chart_request(chart, {"financingRecipient": "country/KEN"})
 
     with frame_rows.frame_reads_once():
-        placed = await orchestrator_tools._placement(chart, select, frame, {}, FakeExecutor())
-        assert isinstance(placed, orchestrator_tools._Placement)
-        recut = await orchestrator_tools._recut(chart, placed, frame, {}, FakeExecutor())
-    plan = None if recut is None else recut[0]
+        plan, placement = await orchestrator_tools._decided(
+            chart, request, frame, {}, FakeExecutor(), placement=Placement()
+        )
+        again, _ = await orchestrator_tools._decided(
+            chart,
+            request,
+            frame,
+            {},
+            FakeExecutor(),
+            placement=placement,
+            refused={"code": "resource_exhausted", "limit_name": "MAX_LINE_CHART_SERIES"},
+        )
 
+    assert again is None
     assert kind_reads == []
     assert len(reads) == 1
     (read_plan,) = plans
     assert type(read_plan) is planned
     if not carried:
         assert read_plan == frame_rows.Unranked("kinds_needed")
-    assert (None if plan is None else plan.select["financingProvider"]) == cut
+    assert isinstance(plan, ChartIntent)
+    assert plan.select.get("financingProvider") == cut
+
+
+async def test_a_recut_of_a_derived_frame_never_reads_its_members_kinds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A line chart of twenty providers under the harness's series estimate is
+    written uncut, and the platform refuses it for its series. The recut reads
+    the derived file once, and rows carrying no kinds give no cut, since a
+    derived frame's members' kinds are not read: the refusal stands."""
+    rows = [
+        {
+            "stat_var": "dcid:aid",
+            "financingProvider": f"donor/{number:02d}",
+            "financingRecipient": "country/KEN",
+            "time_period": period,
+            "value": float(number if period == "2024" else 100 - number),
+            "unit": "USDollar",
+        }
+        for number in range(20)
+        for period in ("2023", "2024")
+    ]
+    reads: list[Any] = []
+    kind_reads: list[Any] = []
+
+    async def derived(ref: FrameRef) -> DerivedFile:
+        reads.append(ref)
+        return _runner_file(rows)
+
+    async def member_cells(*args: Any) -> None:
+        kind_reads.append(args)
+
+    monkeypatch.setattr(frame_rows, "derived_file", derived)
+    monkeypatch.setattr(orchestrator_tools, "_member_cells", member_cells)
+    chart = orchestrator_tools.Chart.model_validate(
+        _wide_chart(type="line_chart") | {"frame": frame_id_for(_DERIVED_REF)}
+    )
+    frame = {"ref": _DERIVED_REF, "view": copy.deepcopy(_TWENTY_VIEW)}
+    request = orchestrator_tools._chart_request(chart, {"financingRecipient": "country/KEN"})
+
+    with frame_rows.frame_reads_once():
+        first, placement = await orchestrator_tools._decided(
+            chart, request, frame, {}, FakeExecutor(), placement=Placement()
+        )
+        again, _ = await orchestrator_tools._decided(
+            chart,
+            request,
+            frame,
+            {},
+            FakeExecutor(),
+            placement=placement,
+            refused={"code": "resource_exhausted", "limit_name": "MAX_LINE_CHART_SERIES"},
+        )
+
+    assert isinstance(first, ChartIntent)
+    assert first.cut is None
+    assert again is None
+    assert len(reads) == 1
+    assert kind_reads == []
+
+
+async def test_a_decision_asking_past_its_reads_refuses_that_chart_and_logs(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A decision that keeps asking for reads is a fault in `decide`. After two
+    reads a third is not run: the chart is refused with `chart_not_drawn` and
+    the fault logged at ERROR, so `make_charts` goes on to its other charts."""
+    answered: list[Reads] = []
+
+    def asks_again(*_: Any, **__: Any) -> Reads:
+        return Reads(query=cast(Any, None))
+
+    async def answer(reads: Reads, *_: Any) -> Placement:
+        answered.append(reads)
+        return Placement(read=True)
+
+    monkeypatch.setattr(orchestrator_tools, "decide", asks_again)
+    monkeypatch.setattr(orchestrator_tools, "_answered", answer)
+    chart = orchestrator_tools.Chart.model_validate(
+        _wide_chart(type="line_chart") | {"frame": frame_id_for(_DERIVED_REF)}
+    )
+    frame = {"ref": _DERIVED_REF, "view": copy.deepcopy(WIDE_VIEW)}
+    request = orchestrator_tools._chart_request(chart, {})
+
+    with caplog.at_level(logging.ERROR, logger=orchestrator_tools.__name__):
+        decided, _ = await orchestrator_tools._decided(
+            chart, request, frame, {}, FakeExecutor(), placement=Placement()
+        )
+
+    assert isinstance(decided, ChartRefusal)
+    assert decided.refusal["code"] == "chart_not_drawn"
+    assert len(answered) == orchestrator_tools._MOST_READS
+    assert [record.levelno for record in caplog.records] == [logging.ERROR]
 
 
 class UnreadableFrames:
@@ -7829,6 +7934,79 @@ async def test_a_chart_over_its_limit_ends_cut_or_refused(
     assert store.opens == cell.opens
     assert len(derived_reads) == (1 if cell.derived else 0)
     assert not any(_holds_rows(value) for value in returned)
+
+
+# `WIDE_VIEW` counting twenty providers: an unbound line chart of them is under
+# the harness's series estimate, so it is written uncut and dfo-apis refuses it.
+_TWENTY_VIEW = copy.deepcopy(WIDE_VIEW)
+_TWENTY_VIEW["dimensions"][1]["total_count"] = 20
+# A table of two listed providers, which no read places and the platform draws.
+_TWO_LISTED_TABLE = _wide_chart(
+    title="Aid to Kenya from two donors",
+    select_json=json.dumps(
+        {"financingRecipient": "country/KEN", "financingProvider": ["donor/01", "donor/02"]}
+    ),
+)
+
+
+async def _draw_beside_a_table(
+    monkeypatch: pytest.MonkeyPatch, *, providers: int, view: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """The `make_charts` entries of an unbound line chart of `providers`
+    providers, which the platform refuses when written uncut, then
+    `_TWO_LISTED_TABLE`."""
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: HeldFrames(providers=providers))
+    executor = CapExecutor(
+        refused="line_chart",
+        refusal=_LINE_SERIES_REFUSAL,
+        providers=providers,
+        view=copy.deepcopy(view),
+    )
+    tools, ctx = _tools(executor=executor)
+    await tools["fetch"](SPEC_LIFE, ctx)
+    charts = [_wide_chart(type="line_chart"), _TWO_LISTED_TABLE]
+    return (await tools["make_charts"](charts, ctx))["charts"]
+
+
+async def test_a_decision_looping_after_a_refusal_keeps_the_platforms_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A decision that keeps asking for reads after the platform refused a
+    chart leaves that chart's entry the platform's refusal, and the chart
+    after it draws."""
+    decide = orchestrator_tools.decide
+
+    def loops_after_refusal(*args: Any, refused: Any = None, **kwargs: Any) -> Any:
+        if refused is not None:
+            return Reads(
+                query=frame_rows.PlacementQuery(type="line_chart", select={}, view=_TWENTY_VIEW)
+            )
+        return decide(*args, refused=refused, **kwargs)
+
+    monkeypatch.setattr(orchestrator_tools, "decide", loops_after_refusal)
+
+    refused, table = await _draw_beside_a_table(monkeypatch, providers=20, view=_TWENTY_VIEW)
+
+    assert (refused["code"], refused["limit_name"]) == ("resource_exhausted", _LIMIT)
+    assert "error" not in table, table
+
+
+async def test_a_fault_placing_one_chart_leaves_the_others_drawn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fault reading the frame of a line chart of thirty providers, read
+    to cut it before its write, refuses that chart `chart_not_drawn` and draws
+    the table after it."""
+
+    async def fails(*_: Any) -> Any:
+        raise RuntimeError("frame read failed")
+
+    monkeypatch.setattr(orchestrator_tools, "placement_facts", fails)
+
+    faulted, table = await _draw_beside_a_table(monkeypatch, providers=30, view=WIDE_VIEW)
+
+    assert faulted["code"] == "chart_not_drawn"
+    assert "error" not in table, table
 
 
 class ClaimingExecutor(CapExecutor):
