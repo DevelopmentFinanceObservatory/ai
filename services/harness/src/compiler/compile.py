@@ -1782,9 +1782,12 @@ class _Build:
 
         `sides` holds each side with the ratio it holds (`_ratio_held`) and
         its unit. The issue is about the side holding no ratio, when there is
-        one. A source for its requirement in the ratio side's unit would
-        pair, such as a published share in `PERCENT_UNIT` against a computed
-        share.
+        one. Against a share or a rank position, a source for that side's
+        requirement in the ratio side's unit would pair, such as a published
+        share in `PERCENT_UNIT` against a computed share, so the issue names
+        the requirement. A relative growth's `RELATIVE_CHANGE_UNIT` is one only
+        `growth` writes, so no source clears a pair with one and the issue
+        names no requirement.
         """
         (ratio_side, ratio, ratio_unit), (other, other_ratio, other_unit) = (
             sides if sides[0][1] is not None else sides[::-1]
@@ -1795,7 +1798,11 @@ class _Build:
             else f"in {self._unit_words(ratio_side.input, ratio_unit)}"
         )
         tool = self.operations[op_id].kind.value
-        requirement = self._requirement_upstream(other.input) if other_ratio is None else None
+        requirement = (
+            self._requirement_upstream(other.input)
+            if other_ratio is None and ratio is not _Ratio.CHANGE
+            else None
+        )
         other_side = (
             f"requirement {requirement.id!r}" if requirement is not None else repr(other.input)
         )

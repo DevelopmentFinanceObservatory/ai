@@ -5104,6 +5104,112 @@ def test_how_has_kenyas_rank_changed_compiles_with_the_filter_between_rank_and_g
     assert steps_by_id["growth_of_rank"].args["change"] == "absolute"
 
 
+def test_a_relative_growth_compared_with_a_change_in_rank_is_refused_before_running(
+    build: Callable[..., CompileResult],
+    decision: DecisionFactory,
+    source: SourceFactory,
+) -> None:
+    # Kenya's exports grow 2010 to 2024 as a fraction in RelativeChange, and its
+    # rank as an aid recipient moves by a count of places with no unit. analysis-mcp refuses the pair
+    # (`cross_frame_unit_unbound`), so the compiler does too, and names no
+    # requirement, since no source states a value in RelativeChange.
+    kenya = (EntityIn(names=("Kenya",), role="recipient"),)
+    window = {"window_start": 2010, "window_end": 2024}
+    rank_fields: dict[str, Any] = {
+        "direction": RankDirection.HIGHEST_FIRST,
+        "among": RankAmong.POPULATION,
+        "axis": "recipient",
+        "per_period": True,
+        **window,
+    }
+    aid = DatasetRequirement(
+        id="annual_debt_service",
+        decision_ids=["measure"],
+        measure="aid received",
+        entities=[Entity(name="Kenya", role="recipient")],
+        period=Period(start=2010, end=2024),
+    )
+    exports = DatasetRequirement(
+        id="exports",
+        decision_ids=["measure"],
+        measure="exports of goods and services",
+        entities=[Entity(name="Kenya", role="recipient")],
+        period=Period(start=2010, end=2024),
+    )
+    requirements = [
+        aid,
+        exports,
+        RankRequirement(
+            id="ranked",
+            decision_ids=["measure", "population"],
+            input_id="annual_debt_service",
+            **rank_fields,
+        ),
+        FilterRequirement(
+            id="kenya_only", decision_ids=["measure"], input_id="ranked", predicates=kenya
+        ),
+        GrowthRequirement(
+            id="moved",
+            decision_ids=["measure"],
+            input_id="kenya_only",
+            change=GrowthChange.ABSOLUTE,
+            **window,
+        ),
+        GrowthRequirement(
+            id="grown",
+            decision_ids=["measure"],
+            input_id="exports",
+            change=GrowthChange.RELATIVE,
+            **window,
+        ),
+        ComparisonRequirement(
+            id="against",
+            decision_ids=["measure"],
+            minuend=RequirementSide(input_id="grown"),
+            subtrahend=RequirementSide(input_id="moved"),
+        ),
+    ]
+    population = decision(slot="population", fixes=DecisionFixes(among=RankAmong.POPULATION))
+    operations = [
+        _retrieve(),
+        _retrieve(id="sold", requirement_id="exports", spec_id=SPEC_OTHER),
+        RankOperation(id="ranked", requirement_id="ranked", input="debt", **rank_fields),
+        FilterOperation(
+            id="kenya_only", requirement_id="kenya_only", input="ranked", predicates=kenya
+        ),
+        GrowthOperation(
+            id="moved",
+            requirement_id="moved",
+            input="kenya_only",
+            change=GrowthChange.ABSOLUTE,
+            **window,
+        ),
+        GrowthOperation(
+            id="grown",
+            requirement_id="grown",
+            input="sold",
+            change=GrowthChange.RELATIVE,
+            **window,
+        ),
+        CompareOperation(
+            id="against",
+            requirement_id="against",
+            left=Side(input="moved"),
+            right=Side(input="grown"),
+        ),
+    ]
+
+    result = build(
+        _draft([decision(), population], requirements),
+        _translation(*operations, terminal=["against"]),
+        discovered={"annual_debt_service": source(), "exports": source(spec_id=SPEC_OTHER)},
+    )
+
+    assert [(i.code, i.operation_id, i.requirement_id) for i in result.issues] == [
+        (Code.FRAME_UNIT_UNBOUND, "against", None)
+    ]
+
+
 # --- A population left open: `across` over the source's open axis ----------------------
 
 
@@ -8722,7 +8828,7 @@ _SPEC_FOURTH = "spec_" + "d" * 32
             "gdp_growth",
             "published_change",
             PERCENT_UNIT,
-            [(Code.FRAME_UNIT_UNBOUND, "again", "published")],
+            [(Code.FRAME_UNIT_UNBOUND, "again", None)],
             id="relative-growth-compared-with-a-change-in-a-published-per-cent",
         ),
         pytest.param(
@@ -8741,8 +8847,16 @@ _SPEC_FOURTH = "spec_" + "d" * 32
             "exports_growth",
             "gdp_change",
             None,
-            [(Code.FRAME_UNIT_UNBOUND, "again", "gdp")],
+            [(Code.FRAME_UNIT_UNBOUND, "again", None)],
             id="relative-growth-compared-with-a-change-in-dollars",
+        ),
+        pytest.param(
+            "compare",
+            "gdp_growth",
+            "published_change",
+            None,
+            [(Code.FRAME_UNIT_UNBOUND, "again", None)],
+            id="relative-growth-compared-with-a-change-in-a-unit-less-series",
         ),
     ],
 )
@@ -8764,10 +8878,11 @@ def test_a_share_pairs_only_with_another_side_in_percent(
     # GDP in dollars or a unit-less count analysis-mcp refuses the units, and
     # `quotient_of` takes no ratio, so no operation computes the pair; the
     # issue names the side a source in per cent would clear. A relative
-    # growth is a fraction in RelativeChange and pairs only with another, so a
-    # growth rate and a share, or a change of either, refuse one another
-    # (`cross_frame_unit_mismatch`); against a published per-cent series the
-    # issue names that series' requirement.
+    # growth is a fraction in RelativeChange, a unit only growth writes, and
+    # pairs only with another growth: against a share, a change of one, a
+    # series in a unit or a unit-less series analysis-mcp refuses the units
+    # (`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`), and since no
+    # source declares RelativeChange the issue names no requirement.
     requirement_of = {"output": "gdp"}
     gdp = requirement(id="gdp", measure="gross domestic product")
     exports = requirement(id="exports", measure="exports of goods and services")
