@@ -39,6 +39,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextvars import ContextVar
+from decimal import ROUND_HALF_UP, Context, Decimal
 from typing import Any, Literal
 
 from common.breakdown_labels import NO_LABELS, Cell, CellLabels, cell_text, widest_cell_text
@@ -47,7 +48,7 @@ from dfo_analysis_engine.artifact import Exclusion, Interval, Time
 from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.place_type import party_roles_on
 from dfo_analysis_engine.time_grain import span_label
-from dfo_analysis_engine.unit_refs import PERCENT_UNIT
+from dfo_analysis_engine.unit_refs import PERCENT_UNIT, RELATIVE_CHANGE_UNIT
 from dfo_frame_grammar.grammar import UnitCell
 
 from analysis_mcp.result import AnalysisWarning, StatVarsSummed
@@ -127,8 +128,8 @@ def _signed_number_text(value: float) -> str:
     """`_format_number`, with an explicit leading `+` for a non-negative
     value -- `repr`'s own text already carries the `-` for a negative one,
     so nothing is added there. Used for an absolute growth's difference,
-    where the sign is the point (an increase vs. a decrease) and
-    `growth_rate:+.1%`'s own percentage formatting does not apply."""
+    where the sign is the point (an increase vs. a decrease) and a relative
+    growth's per cent reading does not apply."""
     text = _format_number(value)
     return text if text.startswith("-") else f"+{text}"
 
@@ -555,7 +556,7 @@ def _derived_note(derived: Mapping[str, object] | None) -> str | None:
     producer verb. Every flag that's set folds into one `"; "`-joined
     sentence rather than a line per flag. `dimensionless` names no field,
     since a share states its unit (per cent) and a relative growth rate
-    states none, and both are true of the result.
+    its own (`RELATIVE_CHANGE_UNIT`), and both are true of the result.
     """
     if not derived:
         return None
@@ -710,18 +711,79 @@ def _places_text(value: float) -> str:
     return "no change"
 
 
-def _growth_line(growth: EntityGrowth, *, change: str, ordinal: bool) -> str:
+def _points_places(unit: UnitCell | None, derived: Mapping[str, object] | None) -> int | None:
+    """How many places a difference of two values in `unit` moves to read in percentage
+    points: 2 for a fraction in `RELATIVE_CHANGE_UNIT`, or with no unit on a
+    `dimensionless` input, as a runner before that unit wrote a relative growth; 0 for
+    a value in `PERCENT_UNIT`; `None` for any other unit, whose difference is no
+    percentage."""
+    if unit == RELATIVE_CHANGE_UNIT or (
+        unit is None and derived is not None and derived.get("dimensionless")
+    ):
+        return 2
+    return 0 if unit == PERCENT_UNIT else None
+
+
+# Wide enough to round any finite float's exact expansion without a signal.
+_EXACT = Context(prec=400)
+
+
+def _per_cent_figure(value: float, *, places: int) -> str:
+    """The figure a per cent or a percentage-point difference reads as: `value` moved
+    `places` places on its shortest decimal form, rounded half away from zero to one
+    decimal, a trailing ".0" dropped. This is presentation-mcp's `per_cent_text` rule
+    without its thousands separators, since the digest groups no number. 0.3158 moved
+    two places reads `31.6`, 0.0035 moved two places `0.4`, 25 moved two places
+    `2500`, and a value that rounds to zero, such as 0.00003 moved two places or float
+    noise, an unsigned `0`."""
+    moved = Decimal(repr(value + 0.0)).scaleb(places)
+    figure = moved.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP, context=_EXACT)
+    text = f"{figure:f}".removesuffix(".0")
+    return "0" if text == "-0" else text
+
+
+def _signed_figure(figure: str) -> str:
+    """`figure` with a leading `+` unless it is negative or zero, so the sign comes
+    from the rounded figure: a rise that rounds to zero reads `0`."""
+    return figure if figure == "0" or figure.startswith("-") else f"+{figure}"
+
+
+def _points_text(difference: float, *, places: int, signed: bool = False) -> str:
+    """A difference of two per-cent-kind values in percentage points, its figure read
+    by `_per_cent_figure` after moving `places` places (`_points_places`), with its
+    sign where `signed` asks (`_signed_figure`). The stored number follows in
+    `(value ...)` where it differs from that figure, which is where a reader finds the
+    exact number: 0.4 between two relative growths reads `40 percentage points (value
+    0.4)`, 12.3456 between two shares `12.3 percentage points (value 12.3456)`, -7e-15
+    `0 percentage points (value -7e-15)`, and 5 `5 percentage points`."""
+    points = _per_cent_figure(difference, places=places)
+    stored = _format_number(difference)
+    suffix = "" if stored == points else f" (value {stored})"
+    figure = _signed_figure(points) if signed else points
+    return f"{figure} percentage points{suffix}"
+
+
+def _growth_line(
+    growth: EntityGrowth, *, change: str, ordinal: bool, points_places: int | None = None
+) -> str:
     key_text = _key_text(growth.entity_key)
     # `ordinal`: the input carried a rank position, so the difference reads
     # in places, in words -- see `_places_text`. `change == "relative"`: a
-    # percentage, the established formatting. `change == "absolute"`: a
-    # plain signed difference in the input's own unit (stated separately,
-    # on `unit_line`) -- a percentage format here would misstate an
-    # absolute USD or places difference as a rate.
+    # fraction of the start value, read in per cent and followed by the
+    # stored number, which is what a filter on the result compares against
+    # (+31.6% (value 0.3158)). `change == "absolute"`: a plain signed
+    # difference in the input's own unit (stated separately, on
+    # `unit_line`) -- a percentage format here would misstate an absolute
+    # USD or places difference as a rate.
     if ordinal:
         value_text = _places_text(growth.growth_rate)
     elif change == "relative":
-        value_text = f"{growth.growth_rate:+.1%}"
+        figure = _signed_figure(_per_cent_figure(growth.growth_rate, places=2))
+        value_text = f"{figure}% (value {_format_number(growth.growth_rate)})"
+    elif points_places is not None:
+        # A difference of two values of a per-cent kind, such as two years of a
+        # share or of a growth rate, in percentage points.
+        value_text = _points_text(growth.growth_rate, places=points_places, signed=True)
     else:
         value_text = _signed_number_text(growth.growth_rate)
     return (
@@ -750,8 +812,10 @@ def render_growth_digest(
     output, or a growth reading one), every entity's own line and the
     `unit:` line both read in places, in words, rather than as a signed
     number or a bare `None` unit -- see `_places_text`. A relative change is
-    a rate with no unit, which the `unit:` line states before naming the
-    input's unit.
+    a fraction of the start value in `RELATIVE_CHANGE_UNIT`, which the
+    `unit:` line states before naming the input's unit. Each entity's line
+    reads it in per cent and gives the stored fraction beside it, since a
+    filter on the result compares the stored fraction.
     """
     entity_by_text = (
         ", ".join(entity_by) if entity_by else "(none -- the whole frame is one entity)"
@@ -761,27 +825,37 @@ def render_growth_digest(
     ordinal = bool(derived and derived.get("ordinal"))
     shown = result.entity_growths.shown
     count = result.entity_growths.count
-    lines = [_growth_line(growth, change=result.change, ordinal=ordinal) for growth in shown]
+    points_places = (
+        _points_places(result.resolved_unit, derived) if result.change == "absolute" else None
+    )
+    lines = [
+        _growth_line(growth, change=result.change, ordinal=ordinal, points_places=points_places)
+        for growth in shown
+    ]
     entities_block = "\n".join([f"{count} entit(y/ies):", *lines])
     entities_block += _truncation_note(shown, count, selection=_MAGNITUDE_SELECTION)
 
     if ordinal:
         unit_line = "unit: absolute change (places)"
     elif result.change == "relative":
-        # A rate carries no unit, whatever the input was measured in.
+        # A rate is a fraction of the start value, whatever the input was
+        # measured in.
         input_text = (
             f"input in {_unit_text(result.resolved_unit)}"
             if result.resolved_unit is not None
             else "the input declared no unit"
         )
-        unit_line = f"unit: none (a relative change; {input_text})"
+        unit_line = f"unit: {RELATIVE_CHANGE_UNIT} (a fraction of the start value; {input_text})"
     elif result.resolved_unit == PERCENT_UNIT:
         # A difference of two per cent figures, such as two years of a
         # share_of result or a published "% of GDP" series.
         unit_line = "unit: absolute change (percentage points)"
-    elif result.resolved_unit is None and derived is not None and derived.get("dimensionless"):
-        # The input was a relative growth rate, a unit-less fraction, so a
-        # difference of two rates is a fraction too.
+    elif result.resolved_unit == RELATIVE_CHANGE_UNIT or (
+        result.resolved_unit is None and derived is not None and derived.get("dimensionless")
+    ):
+        # The input was a relative growth rate, a fraction in
+        # `RELATIVE_CHANGE_UNIT` or, as a runner before that unit wrote it,
+        # with none, so a difference of two rates is a fraction too.
         unit_line = (
             "unit: absolute change (a difference of rates stated as fractions: "
             "0.02 is 2 percentage points)"
@@ -806,11 +880,24 @@ def render_growth_digest(
     return "\n\n".join(sections)
 
 
-def _comparison_line(comparison: PeriodComparison) -> str:
+def _comparison_line(comparison: PeriodComparison, *, points_places: int | None = None) -> str:
+    """A compared period's two values and their delta, in percentage points between
+    two values of a per-cent kind (`points_places`, `_points_text`)."""
+    delta = (
+        _format_number(comparison.delta)
+        if points_places is None
+        else _points_text(comparison.delta, places=points_places)
+    )
     return (
         f"  {comparison.time_period}: {_format_number(comparison.left_value)} -> "
-        f"{_format_number(comparison.right_value)} (delta {_format_number(comparison.delta)})"
+        f"{_format_number(comparison.right_value)} (delta {delta})"
     )
+
+
+def _compared_points_places(left: UnitCell | None, right: UnitCell | None) -> int | None:
+    """`_points_places` of a compare's two sides when they share a per-cent-kind unit,
+    else `None`."""
+    return _points_places(left, None) if left == right else None
 
 
 def _difference_label(result: CompareFacts) -> str:
@@ -981,7 +1068,8 @@ def render_compare_digest(
     # to "in which years did these two match?"
     shown = result.period_comparisons.shown
     count = result.period_comparisons.count
-    lines = [_comparison_line(comparison) for comparison in shown]
+    points_places = _compared_points_places(result.left_resolved_unit, result.right_resolved_unit)
+    lines = [_comparison_line(comparison, points_places=points_places) for comparison in shown]
     comparisons_block = "\n".join([f"{count} compared period(s):", *lines])
     comparisons_block += _truncation_note(shown, count, selection=_MAGNITUDE_SELECTION)
 
@@ -1718,12 +1806,15 @@ def _quotient_left_out_lines(result: QuotientOfFacts) -> list[str]:
     return lines
 
 
-def _paired_line(cell: PairedCell, *, compare: bool) -> str:
+def _paired_line(cell: PairedCell, *, compare: bool, points_places: int | None = None) -> str:
+    """A paired cell's two values and their delta or sum; a delta between two values of
+    a per-cent kind in percentage points (`points_places`, `_points_text`)."""
     left, right, value = (
         _format_number(number) for number in (cell.left_value, cell.right_value, cell.value)
     )
     if compare:
-        return f"  {cell.time_period}: {left} -> {right} (delta {value})"
+        delta = value if points_places is None else _points_text(cell.value, places=points_places)
+        return f"  {cell.time_period}: {left} -> {right} (delta {delta})"
     return f"  {cell.time_period}: {left} + {right} = {value}"
 
 
@@ -1809,8 +1900,21 @@ def render_paired_digest(
         f"stat_var {result.stat_var}: "
         f"{_paired_label(result, summed=not compare, on=on)}, member by member"
     )
+    points_places = (
+        _compared_points_places(result.left_resolved_unit, result.right_resolved_unit)
+        if compare
+        else None
+    )
     cells_block = "\n\n".join(
-        "\n".join([f"{_key_text(key)}:", *(_paired_line(cell, compare=compare) for cell in cells)])
+        "\n".join(
+            [
+                f"{_key_text(key)}:",
+                *(
+                    _paired_line(cell, compare=compare, points_places=points_places)
+                    for cell in cells
+                ),
+            ]
+        )
         for key, cells in grouped.items()
     )
     if (left_out := result.cells.count - len(shown)) > 0:

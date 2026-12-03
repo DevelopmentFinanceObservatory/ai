@@ -35,6 +35,7 @@ from presentation_mcp.chart_image import (
     chart_png,
     chart_svg,
 )
+from presentation_mcp.projection import RELATIVE_CHANGE_UNIT
 from presentation_mcp.theme import SERIES_COLOURS, SERIES_COLOURS_LIGHT
 
 from .stub_assembler import resolved_revision
@@ -713,6 +714,85 @@ def test_every_vendored_font_sits_beside_its_licence() -> None:
 )
 def test_ticks_read_as_intl_compact_writes_them(value: float, text: str) -> None:
     assert _tick_text(value) == text
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [
+        (0, "0%"),
+        (0.1, "10%"),
+        (0.05, "5%"),
+        (0.015, "1.5%"),
+        (0.3158, "31.6%"),
+        (-0.2, "-20%"),
+        (-0.0004, "0%"),
+        (25, "2500%"),
+    ],
+)
+def test_percent_ticks_read_as_per_cents(value: float, text: str) -> None:
+    assert _tick_text(value, percent=True) == text
+
+
+@pytest.mark.parametrize(
+    ("steps", "labels"),
+    [
+        (None, ["0%", "10%", "20%", "30%", "40%"]),
+        (
+            [{"id": "s1", "op": "compare", "unit": {"ref": RELATIVE_CHANGE_UNIT}}],
+            ["0", "10", "20", "30", "40"],
+        ),
+    ],
+    ids=["relative-growth", "gap-between-growth-rates"],
+)
+def test_a_relative_change_chart_draws_its_reading_at_the_same_positions(
+    steps: list[dict[str, Any]] | None, labels: list[str]
+) -> None:
+    """A relative growth ticks in per cent; a difference of two growth rates ticks in
+    percentage points, the numbers the view binds, without "%"."""
+    envelope = resolved_revision("line_chart")
+    if steps is not None:
+        envelope["description"] = resolved_revision("line_chart_description")["description"]
+        envelope["description"]["steps"] = steps
+    envelope["component"]["y_axis"]["range"] = {"min": 0, "max": 0.4}
+    (one,) = envelope["component"]["series"]
+    one["points"] = [{"period": "2015", "value": 0.1}, {"period": "2016", "value": 0.3158}]
+    plain = _value_ticks_drawn(_svg(envelope))
+    one["unit"] = RELATIVE_CHANGE_UNIT
+
+    drawn = _value_ticks_drawn(_svg(envelope))
+
+    assert [label for label, _ in drawn] == labels
+    assert [at for _, at in drawn] == [at for _, at in plain]
+
+
+def test_a_chart_mixing_relative_change_with_another_unit_draws_the_scaled_series() -> None:
+    """The image draws the rows and labels the view binds: a per-cent series beside a
+    plain one plots 0.3158 as 31.58, ticks in the compact form, and its legend names
+    "per cent"."""
+    envelope = resolved_revision("line_chart")
+    (one,) = envelope["component"]["series"]
+    envelope["component"]["y_axis"].pop("range", None)
+    envelope["component"]["series"] = [
+        {
+            **one,
+            "label": "GDP growth",
+            "unit": RELATIVE_CHANGE_UNIT,
+            "points": [{"period": "2015", "value": 0.1}, {"period": "2016", "value": 0.3158}],
+        },
+        {
+            **one,
+            "id": "other",
+            "label": "Rate",
+            "unit": "US Dollar",
+            "points": [{"period": "2015", "value": 10.0}, {"period": "2016", "value": 20.0}],
+        },
+    ]
+
+    svg = _svg(envelope)
+
+    assert "GDP growth (per cent)" in _texts(svg)
+    # 31.58 sets the top tick; plotted as 0.3158 the axis would stop at 20.
+    assert [label for label, _ in _value_ticks_drawn(svg)] == ["0", "8", "16", "24", "32"]
 
 
 @pytest.mark.parametrize(
