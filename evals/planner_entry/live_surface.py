@@ -12,9 +12,11 @@ through only with `trust_listener=True`.
 
 The proxy can stop forwarding mid-run with no error of its own, after which every
 call answers a polite refusal and a scored run looks like a planner fault.
-`ApisWatchdog` reads the proxy's `/docs` page every `WATCH_INTERVAL_S` seconds, and
-`LiveSurface` raises `DevApisUnavailableError` before and after every call once one
-read failed, so a run stops loudly instead of recording void results.
+`ApisWatchdog` reads the proxy's `/docs` page every `WATCH_INTERVAL_S` seconds. A
+failed read is read again up to `READS_BEFORE_DOWN` times, `READ_AGAIN_S` seconds
+apart, and once every read fails `LiveSurface` raises `DevApisUnavailableError`
+before and after every call, so a run stops loudly instead of recording void results.
+One slow `/docs` answer under load leaves the run going.
 
 Each in-process server runs its lifespan once for every session open on it, and
 ends it when the last one closes, closing the upstream client, the definition store
@@ -76,6 +78,8 @@ DATA_SERVER = "data-mcp"
 DEFAULT_APIS_URL = "http://localhost:8083"
 WATCH_INTERVAL_S = 30.0
 PROBE_TIMEOUT_S = 10.0
+READS_BEFORE_DOWN = 3
+READ_AGAIN_S = 5.0
 # The host every dev Cloud Run service is named under.
 DEV_HOST_MARK = "dfo-dev-"
 
@@ -173,13 +177,21 @@ async def probe_apis(url: str, *, timeout_s: float = PROBE_TIMEOUT_S) -> None:
 
 
 class ApisWatchdog:
-    """Reads `url`'s `/docs` every `interval_s` seconds once started, and keeps the
-    first failure in `failure`. A failed read stops the watch: the run it guards
-    is void from then on."""
+    """Reads `url`'s `/docs` every `interval_s` seconds once started. A failed read
+    is read again up to `READS_BEFORE_DOWN` times in all, `read_again_s` seconds
+    apart; when every one fails, the last failure is kept in `failure` and the watch
+    stops: the run it guards is void from then on."""
 
-    def __init__(self, url: str, *, interval_s: float = WATCH_INTERVAL_S) -> None:
+    def __init__(
+        self,
+        url: str,
+        *,
+        interval_s: float = WATCH_INTERVAL_S,
+        read_again_s: float = READ_AGAIN_S,
+    ) -> None:
         self.url = url
         self.interval_s = interval_s
+        self.read_again_s = read_again_s
         self.failure: str | None = None
         self._task: asyncio.Task[None] | None = None
 
@@ -196,7 +208,7 @@ class ApisWatchdog:
         """
         self.raise_if_down()
         try:
-            await probe_apis(self.url)
+            await self._read()
         except DevApisUnavailableError as exc:
             self.failure = str(exc)
             raise
@@ -219,11 +231,27 @@ class ApisWatchdog:
         if self.failure is not None:
             raise DevApisUnavailableError(self.failure)
 
+    async def _read(self) -> None:
+        """Reads `/docs` until it answers, at most `READS_BEFORE_DOWN` times.
+
+        Raises:
+            DevApisUnavailableError: Every read failed; the last failure.
+        """
+        for attempt in range(1, READS_BEFORE_DOWN + 1):
+            try:
+                await probe_apis(self.url)
+            except DevApisUnavailableError:
+                if attempt == READS_BEFORE_DOWN:
+                    raise
+                await asyncio.sleep(self.read_again_s)
+            else:
+                return
+
     async def _watch(self) -> None:
         while True:
             await asyncio.sleep(self.interval_s)
             try:
-                await probe_apis(self.url)
+                await self._read()
             except DevApisUnavailableError as exc:
                 self.failure = str(exc)
                 return
