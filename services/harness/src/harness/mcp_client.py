@@ -146,7 +146,12 @@ from data_mcp.mint_admission import (
     MINT_ADMISSION_META_KEY,
     background_outcome,
 )
-from data_mcp.search_result import SEARCH_CONTEXT_META_KEY, SEARCH_ENVELOPE_META_KEY
+from data_mcp.search_result import (
+    SEARCH_CONTEXT_META_KEY,
+    SEARCH_DOCUMENTS_META_KEY,
+    SEARCH_ENVELOPE_META_KEY,
+    SEARCH_REFUSED_META_KEY,
+)
 from data_mcp.search_tool import SearchContext
 from executor.classify import MAX_ATTEMPTS_PER_STEP, Jitter, delay_before_retry
 from executor.completion import FramePublished, PublishFault
@@ -575,7 +580,13 @@ class McpResolver:
             raise ResolverError(
                 f"search succeeded but carried no envelope under _meta[{SEARCH_ENVELOPE_META_KEY!r}]"
             )
-        return resolver_digest(envelope)
+        documents = (result.meta or {}).get(SEARCH_DOCUMENTS_META_KEY)
+        refused = (result.meta or {}).get(SEARCH_REFUSED_META_KEY)
+        return resolver_digest(
+            envelope,
+            documents=documents if isinstance(documents, Mapping) else None,
+            refused=refused if isinstance(refused, Mapping) else None,
+        )
 
 
 def _drawn_periods(outcome: dict[str, Any]) -> DrawnPeriods | None:

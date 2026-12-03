@@ -1,12 +1,13 @@
 """The `/mcp` catalogue (`harness.public_mcp.catalogue`), read from the combined server's
 mounted children as `public_tool` lists them."""
 
+import re
 from typing import Any
 
 import jsonschema
 import pytest
 from fastmcp.tools import Tool
-from harness.combined_mcp import CHILDREN
+from harness.combined_mcp import CHILDREN, PassthroughListing
 from harness.public_mcp.catalogue import (
     MACROS,
     OPS,
@@ -104,3 +105,14 @@ def test_first_sentence_does_not_end_at_an_abbreviation(text: str, expected: str
     cap = 2 if expected.endswith("...") else 22
 
     assert first_sentence(text, cap=cap) == expected
+
+
+async def test_the_export_listing_names_both_links_to_cite() -> None:
+    """The public listing keeps only the first sentence of `export_data`'s description, so
+    that sentence must name both `snapshot_url` and `url`."""
+    (export_data,) = [tool for tool in await _children_tools() if tool.name == "export_data"]
+
+    (listed,) = await PassthroughListing().list_tools([export_data])
+
+    assert re.search(r"\bsnapshot_url\b", listed.description or "")
+    assert re.search(r"\burl\b", listed.description or "")

@@ -102,7 +102,8 @@ COMBINED_MCP_INSTRUCTIONS = (
     "with its source. `run_steps` runs a short plan of analysis steps over the frames "
     "`get_data` returns, and `chart` draws a frame as a chart, table or headline card. "
     "`describe` explains any id a result names, or an operation. `export_data` turns a "
-    "frame into a CSV, Excel, Parquet or zip file and returns a lasting link to it. "
+    "frame into a CSV, Excel, Parquet or zip file and returns a lasting link to it. For a "
+    "dataset it can also return snapshot_url, the page to cite. Else cite url. "
     "`get_skill` loads the dfo skill, which shows how these tools fit together, with "
     "worked plans. A `search` result names other skills by id: `get_skill` loads one, "
     "or a file it lists."
@@ -236,7 +237,7 @@ def build_combined_mcp(
             catalogue=catalogue,
             handlers={
                 **HANDLERS,
-                CHART: chart_handler(facts_of=stated_facts, rolling=rolling, deadline_s=deadline_s),
+                CHART: chart_handler(rolling=rolling, deadline_s=deadline_s),
             },
             executor=executor,
             line=step_line(catalogue, facts_of=stated_facts),
@@ -246,7 +247,6 @@ def build_combined_mcp(
     parent.add_tool(
         ChartTool.build(
             executor=executor,
-            facts_of=stated_facts,
             catalogue=catalogue,
             rolling=rolling,
             # The call's deadline ends before the limit that stops it, as `get_data`'s does.

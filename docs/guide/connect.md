@@ -114,7 +114,7 @@ A few notes:
 - A `get_data` result, and each frame a `run_steps` call returns, ends with a `Next:` line that offers the frame's likely next steps, written as `run_steps` steps ready to send where the data states every argument.
 - `describe` explains any id a result names, or an operation. With `ref` set to `sources` it lists the datasets the DFO holds and how each is made.
 - `get_skill` loads the `dfo` skill, which shows how the tools fit together with worked plans. With a `path` it reads one file from a skill.
-- `export_data` writes a fetched or derived frame as CSV, xlsx or Parquet and returns a public link that needs no key and does not expire. CSV and xlsx hold up to 250,000 rows.
+- `export_data` writes a fetched or derived frame as CSV, xlsx or Parquet and returns a public link, `url`, that needs no key and does not expire. For a dataset frame it also returns `snapshot_url`, the permanent page of the dataset version the frame came from. Cite `snapshot_url` when the result has one, else `url`. When the pin fails, the result carries `snapshot_note` with the reason, and `cite` names `url`. CSV and xlsx hold up to 250,000 rows.
 
 ### How components are returned
 

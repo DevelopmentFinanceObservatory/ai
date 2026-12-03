@@ -1034,15 +1034,25 @@ async def _matches_when_a_workflow_compiled(task: Any, run: Any) -> Any:
     )
 
 
-# Three tasks, each arm proposing every task's reference plan. Broken, the arm loses
-# every task on both shape-free outcomes, which fires their triggers; intact, it loses
-# none.
+# Six tasks, each arm proposing every task's reference plan. Broken, the arm loses
+# every task on both shape-free outcomes, more than the triggers' net margin, which fires
+# them; intact, it loses none.
 @pytest.mark.parametrize("broken", [False, True], ids=["intact", "broken"])
 async def test_a_broken_arm_fails_the_shape_free_triggers(
     broken: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     entry.quiet_logs()
-    tasks = [_task(t) for t in (_PLAIN, "series-gdp-ghana", "rank-top-donors-malawi")]
+    tasks = [
+        _task(t)
+        for t in (
+            _PLAIN,
+            "series-gdp-ghana",
+            "rank-top-donors-malawi",
+            "aggregate-average-gdp-ghana",
+            "aggregate-average-oda-kenya",
+            "aggregate-combined-oda-kenya-uganda",
+        )
+    ]
     model = _ProposingEachTasksPlan(tasks)
     monkeypatch.setattr(entry, "live_client", lambda: model.client)
     args = argparse.Namespace(out=tmp_path, run_timeout=60.0, concurrency=1, reps=1, passes=1)
@@ -1079,8 +1089,64 @@ async def test_a_broken_arm_fails_the_shape_free_triggers(
     }
     fired = {row["trigger"].split(":")[0]: row["fired"] for row in machine["triggers"]}
     assert (fired["Compiled"], fired["Result match"]) == (broken, broken)
-    assert machine["arms"]["baseline-replica"]["compiled"] == (0 if broken else 3)
-    assert machine["paired"]["Result match"]["worse"] == (3 if broken else 0)
+    assert machine["arms"]["baseline-replica"]["compiled"] == (0 if broken else 6)
+    assert machine["paired"]["Result match"]["worse"] == (6 if broken else 0)
+
+
+# The first and third rows of each pair are the spread of a baseline run against itself
+# (4 tasks lost and 1 gained; 2 runs closed against 1), which no trigger may fire on.
+@pytest.mark.parametrize(
+    ("lost", "gained", "arm_closed", "baseline_closed", "cases_fire", "budget_fires"),
+    [
+        (4, 1, 0, 0, False, False),
+        (7, 1, 0, 0, True, False),
+        (0, 0, 2, 1, False, False),
+        (0, 0, 4, 1, False, True),
+    ],
+    ids=["a-a-cases", "cases-lost", "a-a-closed", "closed"],
+)
+def test_the_triggers_sit_above_the_spread_of_a_baseline_against_itself(
+    lost: int,
+    gained: int,
+    arm_closed: int,
+    baseline_closed: int,
+    cases_fire: bool,
+    budget_fires: bool,
+) -> None:
+    task = _task(_PLAIN)
+    # One run per task: the arm loses the first `lost` tasks and gains the next `gained`,
+    # and passes the last, with the baseline. The closed runs are further repetitions
+    # of that last task.
+    outcomes = [(False, True)] * lost + [(True, False)] * gained + [(True, True)]
+    records = [
+        {**_record(name, f"t{index}", 1, kinds=["dataset"]), "compiled": compiled}
+        for index, pair in enumerate(outcomes)
+        for name, compiled in zip(("arm", "baseline"), pair, strict=True)
+    ]
+    for name, closed in (("arm", arm_closed), ("baseline", baseline_closed)):
+        records += [
+            _record(
+                name,
+                f"t{len(outcomes) - 1}",
+                rep,
+                kinds=["dataset"],
+                stop="turn_model_time_spent",
+                finished=False,
+                closed="turn_model_time_spent",
+            )
+            for rep in range(2, 2 + closed)
+        ]
+    runs: dict[str, list[summarise.Run]] = {"arm": [], "baseline": []}
+    for record in records:
+        runs[record["arm"]].append(summarise.reduce_run(record, task))
+
+    fired = {
+        row[0].split(" ")[0].rstrip(":"): row[1]
+        for row in summarise.triggers(runs["arm"], runs["baseline"], None)
+    }
+
+    assert fired["Compiled"] == cases_fire
+    assert fired["More"] == budget_fires
 
 
 def test_an_arm_making_no_proposals_pairs_only_on_shape_free_outcomes() -> None:
@@ -1464,15 +1530,20 @@ def test_the_summary_pairs_by_task_and_leaves_out_what_it_cannot_vouch_for() -> 
             _record("arm", changed, rep, kinds=["dataset"], first=refused, inputs="re-recorded"),
         ]
     records += [
-        _record(
-            "arm",
-            total,
-            4,
-            kinds=["aggregate", "dataset"],
-            stop="turn_model_time_spent",
-            wall_s=200.0,
-            finished=False,
-            closed="turn_model_time_spent",
+        # Three runs the turn budget closed, more than the budget trigger's margin over
+        # the baseline's none.
+        *(
+            _record(
+                "arm",
+                total,
+                rep,
+                kinds=["aggregate", "dataset"],
+                stop="turn_model_time_spent",
+                wall_s=200.0,
+                finished=False,
+                closed="turn_model_time_spent",
+            )
+            for rep in (4, 5, 6)
         ),
         # A baseline run that missed its recording, and worse on every count, is left out.
         _record(
@@ -1508,11 +1579,11 @@ def test_the_summary_pairs_by_task_and_leaves_out_what_it_cannot_vouch_for() -> 
             "unscored": {},
         },
     }
-    assert machine["attempts"] == {"baseline": 16, "arm": 16}
+    assert machine["attempts"] == {"baseline": 16, "arm": 18}
     assert machine["changed_inputs"] == [changed]
     assert machine["arms"]["arm"]["expected_ending"] == 3
-    assert machine["arms"]["arm"]["usage_unknown"] == 1
-    assert machine["budget_alarm"] == {"baseline": 0, "arm": 1}
+    assert machine["arms"]["arm"]["usage_unknown"] == 3
+    assert machine["budget_alarm"] == {"baseline": 0, "arm": 3}
     # Two shared tasks leave the first-proposal interval touching zero; the series task,
     # whose arm runs all errored, is no kind-pass task lost, and the task whose inputs
     # changed between the arms, worse in every arm run, pairs nothing.

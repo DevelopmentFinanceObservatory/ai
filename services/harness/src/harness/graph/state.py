@@ -15,6 +15,7 @@ import hashlib
 import json
 import logging
 from collections.abc import (
+    Callable,
     Iterable,
     Mapping,
     Sequence,
@@ -37,8 +38,23 @@ from planner.plan import (
 )
 from planner.plan import Plan as PlannerPlan
 from pydantic import BaseModel, BeforeValidator, Field, TypeAdapter, ValidationError
-from submission.prices_choice import UNIT_SLOT_PREFIX, measure_key, plan_unit
+from submission.prices_choice import (
+    UNIT_SLOT_PREFIX,
+    USER_PRICES_SLOT_PREFIXES,
+    measure_key,
+    plan_unit,
+)
 
+from harness.price_decisions import (
+    PRICES_BEFORE_DECISIONS,
+    HeldUnit,
+    decided,
+    decision_keys,
+    held_decision,
+    merged_decisions,
+    merged_links,
+    user_priced_parts,
+)
 from harness.settings import StudioHistory
 from harness.tool_contracts import (
     reading_facts,
@@ -46,7 +62,7 @@ from harness.tool_contracts import (
 from harness.turn.events import APPROVE_UNIT_OFFERS_KEY
 from harness.turn.store import SPECS_KEY, WAITING_HISTORY_KEY, FrameKey, FrameKeys
 from harness.turn_records import Origin, PricesForm, SearchReading, open_prices, prices_form
-from harness.unit_offer import offered_unit_refusal, unit_offer
+from harness.unit_offer import offered_unit_refusal, served_unit, unit_offer
 from harness.wire import UnitChoice, UnitOffer
 
 logger = logging.getLogger(__name__)
@@ -117,10 +133,30 @@ ORCHESTRATOR_UNIT_SERVED_KEY = "orchestrator:unit_served"
 # parts alone, and read only for them (`submission.service._user_prices`):
 # a part a later plan adds is pinned in the row's unit to that series.
 ORCHESTRATOR_UNIT_REREAD_KEY = "orchestrator:unit_reread"
+# The decision on each part's prices this turn, part identity
+# (`harness.price_decisions.part_identity`) -> a decision
+# (`harness.price_decisions.decided`): the one record of the unit a part is
+# served in, read on every path that reads a part's data
+# (`harness.price_gate.serve_part`). A part's first read writes `default` or
+# `default_refused` once (`decide_price`); a user's pick of prices writes
+# `user` for the parts it covered, replacing any other (`user_prices`). The `default` and `user`
+# decisions are kept with the turn (`harness.studio_store.keep_turn_records`)
+# and reach later turns as the prior ledger's `price_decisions`.
+ORCHESTRATOR_PRICE_DECISIONS_KEY = "orchestrator:price_decisions"
+# The series a `fetch` or a card change served a part through in constant
+# prices by default this turn -> its links, `{"part", "unit", "sibling",
+# "facets"}` (`harness.unit_series.Served.link`, `record_unit_default`): a
+# later fetch of the part over those facets, this turn or a later one, is
+# served through the series with no resolve, and a card change on the
+# series reads its part and facets. Add-only, the earlier turns' as the
+# prior ledger's `unit_defaults`.
+ORCHESTRATOR_UNIT_DEFAULTS_KEY = "orchestrator:unit_defaults"
 # The search readings of the conversation's earlier turns, with the warnings
-# of the spec_ids they name and the spec_ids whose block an earlier turn
-# stored, seeded by `harness.studio` from `ConversationState.
-# prior_ledger_state`; unset when no earlier turn read any. The blocks
+# of the spec_ids they name, the spec_ids whose block an earlier turn
+# stored, the decisions on prices those turns kept (`price_decisions`) and
+# the series their fetches defaulted (`unit_defaults`), seeded by
+# `harness.studio` from `ConversationState.prior_ledger_state`; unset when no
+# earlier turn read any. The blocks
 # themselves resolve through `planner.plan.earlier_block`.
 ORCHESTRATOR_PRIOR_LEDGER_KEY = "orchestrator:prior_ledger"
 # The orchestrator's conversation while its run waits on a hand-back, as
@@ -489,6 +525,186 @@ def record_unit_served(
         spec_id=spec_id, unit=stated, group=group, chosen=stated_unit(chosen)
     ).model_dump(mode="json")
     state[ORCHESTRATOR_UNIT_SERVED_KEY] = served
+
+
+def price_decision(
+    state: SessionState, part: str, spec_id: str | None = None
+) -> dict[str, Any] | None:
+    """The decision on the prices of the part whose identity is `part`
+    (`ORCHESTRATOR_PRICE_DECISIONS_KEY`), else of `spec_id`, the key a part
+    with no block in reach is decided under: each this turn's, else the
+    earlier turns' (the prior ledger's `price_decisions`). A `user` decision
+    under either key wins over any other (`held_decision`); `None` when none
+    is held."""
+    earlier = stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("price_decisions") or {}
+    return held_decision(
+        stored_mapping(state, ORCHESTRATOR_PRICE_DECISIONS_KEY),
+        earlier,
+        [key for key in (part, spec_id) if key is not None],
+    )
+
+
+def prices_before_decisions(state: SessionState) -> bool:
+    """Whether the conversation holds a turn recorded before turn records
+    kept `price_decisions` (the prior ledger's `PRICES_BEFORE_DECISIONS`):
+    no part of it is served in a default unit."""
+    return stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get(PRICES_BEFORE_DECISIONS) is True
+
+
+def spec_price_decision(state: SessionState, spec_id: str) -> dict[str, Any] | None:
+    """The decision on the prices of the part `spec_id` stands for
+    (`price_keys`, `price_decision`)."""
+    for key in price_keys(state, [spec_id]):
+        if (held := price_decision(state, key, spec_id)) is not None:
+            return held
+    return None
+
+
+def decide_price(
+    state: SessionState, part: str, decision: Mapping[str, Any], spec_id: str | None = None
+) -> None:
+    """Write `decision` on the prices of the part whose identity is `part`,
+    unless the conversation holds one under it or under `spec_id`: a part's
+    first read decides it once."""
+    if price_decision(state, part, spec_id) is None:
+        state[ORCHESTRATOR_PRICE_DECISIONS_KEY] = {
+            **stored_mapping(state, ORCHESTRATOR_PRICE_DECISIONS_KEY),
+            part: dict(decision),
+        }
+
+
+def price_keys(state: SessionState, spec_ids: Iterable[str]) -> list[str]:
+    """The part identities `spec_ids` stand for, each block read from this
+    turn's or an earlier turn's (`harness.price_decisions.decision_keys`)."""
+    specs = stored_mapping(state, ORCHESTRATOR_SPECS_KEY)
+    return decision_keys(
+        spec_ids, lambda spec_id: specs.get(spec_id) or earlier_block(spec_id), unit_defaults(state)
+    )
+
+
+def user_prices(
+    state: SessionState,
+    spec_ids: Iterable[str],
+    unit: HeldUnit,
+    *,
+    source: Literal["user", "default"] = "user",
+) -> None:
+    """Write that the user picked `unit` for the parts `spec_ids` stand for (`price_keys`),
+    replacing any decision on them; with `source` `default`, that the user
+    left the choice to the harness and the parts go on in `unit`, unless a
+    decision on them is held or the conversation's parts take no default
+    (`prices_before_decisions`)."""
+    keys = price_keys(state, spec_ids)
+    if source == "default":
+        if prices_before_decisions(state):
+            return
+        for key in keys:
+            decide_price(state, key, decided(unit, source="default"))
+        return
+    state[ORCHESTRATOR_PRICE_DECISIONS_KEY] = merged_decisions(
+        stored_mapping(state, ORCHESTRATOR_PRICE_DECISIONS_KEY),
+        {key: decided(unit, source="user") for key in keys},
+    )
+
+
+def user_priced(
+    plan: PlannerPlan, block_of: Callable[[str], Mapping[str, Any] | None] | None = None
+) -> dict[str, Unit]:
+    """The unit `plan` holds each part the user priced to, by the part's
+    spec_id, over its prices and unit rows (`USER_PRICES_SLOT_PREFIXES`):
+    each series a requirement citing a row pins, the sibling a pick of
+    constant prices moved it to among them, in the unit the requirement
+    states, and the part the row names in the one unit every requirement
+    citing it states (`plan_unit`). Where the requirements state no single
+    unit, the unit the row's decision fixes stands, else the one unit the
+    blocks of the pins (`block_of`) are served in
+    (`harness.unit_offer.served_unit`). A part stated in more than one unit,
+    or in none readable, is left out."""
+    stated: dict[str, dict[str, Unit]] = {}
+    for decision in plan.decisions:
+        slot = decision.slot
+        if not slot.startswith(USER_PRICES_SLOT_PREFIXES):
+            continue
+        fixed = decision.fixes.unit if decision.fixes is not None else None
+        citing = [
+            requirement
+            for requirement in plan.evidence_requirements
+            if isinstance(requirement, DatasetRequirement)
+            and requirement.source_spec_id
+            and slot in requirement.decision_ids
+        ]
+        held = [
+            (
+                part,
+                plan_unit(plan, slot)
+                or fixed
+                or _served_in([r.source_spec_id for r in citing], block_of),
+            )
+            for part in user_priced_parts([slot])
+        ]
+        held += [
+            (
+                requirement.source_spec_id,
+                requirement.unit or fixed or _served_in([requirement.source_spec_id], block_of),
+            )
+            for requirement in citing
+            if requirement.source_spec_id
+        ]
+        for part, unit in held:
+            if unit is not None:
+                stated.setdefault(part, {})[unit.model_dump_json()] = unit
+    return {
+        part: unit for part, units in stated.items() if len(units) == 1 for unit in units.values()
+    }
+
+
+def _served_in(
+    pins: Iterable[str | None], block_of: Callable[[str], Mapping[str, Any] | None] | None
+) -> Unit | None:
+    """The one unit the blocks of `pins` are served in (`served_unit`), as a
+    plan states it; `None` when a block is not on record, a unit cannot be
+    read, or they differ."""
+    units: set[str] = set()
+    for pin in pins:
+        block = block_of(pin) if block_of is not None and pin is not None else None
+        served = served_unit(block) if block is not None else None
+        if served is None:
+            return None
+        units.add(served.model_dump_json(exclude_none=True))
+    if len(units) != 1:
+        return None
+    try:
+        return Unit.model_validate_json(units.pop())
+    except ValidationError:
+        return None
+
+
+def record_user_priced(state: SessionState, plan: PlannerPlan) -> None:
+    """Decide `user` each part `plan` holds to the prices the user chose, in
+    the unit it holds it to (`user_priced`), the plan's pick replacing an
+    earlier one in another unit; a `user` decision naming that unit is kept."""
+    for part, unit in user_priced(plan, lambda pin: pin_block(state, pin)).items():
+        wanted = unit.model_dump(mode="json", exclude_none=True)
+        held = spec_price_decision(state, part)
+        if held is not None and held.get("source") == "user" and held.get("unit") == wanted:
+            continue
+        user_prices(state, [part], wanted)
+
+
+def unit_defaults(state: SessionState) -> dict[str, list[dict[str, Any]]]:
+    """The links of each series a `fetch` or a card change served by default,
+    over the conversation: the earlier turns' (the prior ledger's
+    `unit_defaults`), then this turn's (`ORCHESTRATOR_UNIT_DEFAULTS_KEY`)."""
+    earlier = stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("unit_defaults") or {}
+    return merged_links(earlier, stored_mapping(state, ORCHESTRATOR_UNIT_DEFAULTS_KEY))
+
+
+def record_unit_default(state: SessionState, *, series: str, link: Mapping[str, Any]) -> None:
+    """Keep that `series` served the part `link` names in constant prices by
+    default (`ORCHESTRATOR_UNIT_DEFAULTS_KEY`)."""
+    state[ORCHESTRATOR_UNIT_DEFAULTS_KEY] = merged_links(
+        stored_mapping(state, ORCHESTRATOR_UNIT_DEFAULTS_KEY), {series: [link]}
+    )
 
 
 def count_block(block: Mapping[str, Any], count: str) -> dict[str, Any] | None:
@@ -872,6 +1088,8 @@ BUDGETS = {
     "get_skill": 2,
     # `get_skill` with a `path`: a file a skill links, or the next page of a long one.
     "get_skill_file": 4,
+    # The catalogue of what DFO holds, one retry, and one dataset's documentation.
+    "sources": 3,
     "recall": 3,
     # recall(part="canvas") with no component: the canvas listing.
     "recall_canvas": 2,
