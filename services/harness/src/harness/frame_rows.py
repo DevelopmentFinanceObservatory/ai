@@ -1,0 +1,572 @@
+"""The rows of a frame a chart is placed from, read once under a claim on the
+process's row budget, and the facts a chart's placement takes from them.
+
+`frame_work` and `read_frame` run a pass over one frame's rows: a stored frame
+from the frame store, a derived (`ops_`) frame from the file dfo-apis'
+analysis runner stored (`harness.derived_frames`). Each read runs inside a
+`frame.read` span stating the frame's kind, the rows read and how the read
+ended (`_read_span`). Inside `frame_reads_once` a derived file is asked of
+dfo-apis once and a frame that fails for good is not read again.
+
+`placement_facts` reads a frame once and gives what a chart's placement needs
+of its rows (`PlacementFacts`): the select that names every series, the cut to
+the largest members of the one dimension that multiplies, and the latest
+period every series of each select the chart may write holds. Studio's
+`make_charts` places each chart through it (`harness.orchestrator_tools`).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import functools
+import json
+import logging
+import time
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+import pyarrow as pa
+from analysis_mcp.frame_ref_resolution import read_derived_marker
+from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
+from analysis_mcp.runner_client import DerivedUnread
+from common.materialisation import PERMANENT_STORE_ERRORS, FrameExpired, FrameRef
+from common.materialisation import get_store as get_frame_store
+from common.row_budget import RowBudgetExhausted, RowClaim, row_budget
+from common.telemetry import work_span
+from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role
+from dfo_frame_grammar import FrameError
+from dfo_frame_grammar.rolling import RollingError
+
+from harness.chart_binding import (
+    FrameColumns,
+    TopMembers,
+    chart_draws,
+    distinct_count,
+    frame_covers_every_row,
+    frame_latest_shared_period,
+    frame_ranking_rows,
+    member_cells,
+    over_cap_dimension,
+    over_series_limit,
+    top_members,
+    unsplit_facets,
+)
+from harness.derived_frames import DerivedFile, derived_file
+
+logger = logging.getLogger(__name__)
+
+# The name of the span each frame read runs inside (`_read_span`).
+FRAME_READ_SPAN = "frame.read"
+
+
+@dataclass(frozen=True, kw_only=True)
+class FrameRows:
+    """A frame's rows, read column by column, and whether its values are rank positions."""
+
+    frame: FrameColumns
+    rank_positions: bool
+
+
+# Why a frame's rows were not read: its pair failed for good earlier inside
+# `frame_reads_once` (`skipped`), the store holds no frame under it
+# (`not_held`), the stored frame states no row count (`uncounted`), the row
+# budget had no room for it (`no_budget`), its columns do not decode
+# (`undecoded`), or the store or dfo-apis failed to serve it (`failed`).
+type UnreadReason = Literal["skipped", "not_held", "uncounted", "no_budget", "undecoded", "failed"]
+
+
+@dataclass(frozen=True, kw_only=True)
+class FrameUnread:
+    """A frame whose rows were not read, and why."""
+
+    reason: UnreadReason
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Readable:
+    """A frame found and not yet decoded: its row count, which a claim covers
+    before `load` decodes it, and `load`, which gives its columns and whether
+    its values are rank positions."""
+
+    num_rows: int
+    load: Callable[[], Awaitable[tuple[FrameColumns, bool]]]
+
+
+# The frame pairs one `frame_reads_once` block cannot read: a stored frame that
+# would fail again (`_fails_again`), a derived frame dfo-apis did not serve, or
+# a frame whose columns do not decode, or no set outside a block. Every other
+# pass claims its frame's rows, reads and decodes the frame, runs and gives the
+# rows back, as a read outside a block does.
+_unread: ContextVar[set[tuple[str, str]] | None] = ContextVar("unread", default=None)
+
+# The derived files one `frame_reads_once` block has read from dfo-apis, by
+# frame pair, or no mapping outside a block, so each pass decodes a derived
+# frame's file without asking dfo-apis again. The compressed Parquet bytes sit
+# outside the row budget, which counts decoded rows: a 250,000-row file is
+# about 3 MB.
+_derived_files: ContextVar[dict[tuple[str, str], DerivedFile] | None] = ContextVar(
+    "derived_files", default=None
+)
+
+# The failures of decoding a frame's columns: the same file fails the same way
+# again. Running out of memory does not, so `pa.ArrowMemoryError` is left out.
+_UNDECODABLE = (FrameError, pa.ArrowException, KeyError)
+
+
+class _Undecoded(Exception):  # noqa: N818 -- named for the outcome, as `DerivedUnread` is
+    """A frame read whole whose columns do not decode (`_UNDECODABLE`)."""
+
+
+# The derived frame pairs whose read failed once for a cause that may pass (a
+# timeout, a transport error, a retryable refusal): the next pass asks dfo-apis
+# once more, and a second failure leaves the pair unread for the block.
+_derived_retried: ContextVar[set[tuple[str, str]] | None] = ContextVar(
+    "derived_retried", default=None
+)
+
+
+@contextmanager
+def frame_reads_once() -> Iterator[None]:
+    """Inside the block, read each derived file from dfo-apis once, and each
+    frame pair that fails for good once, or for a cause that may pass twice."""
+    unread_token = _unread.set(set())
+    files_token = _derived_files.set({})
+    retried_token = _derived_retried.set(set())
+    try:
+        yield
+    finally:
+        _derived_retried.reset(retried_token)
+        _derived_files.reset(files_token)
+        _unread.reset(unread_token)
+
+
+def _pair(ref: Mapping[str, Any]) -> tuple[str, str]:
+    return str(ref["spec_id"]), str(ref["content_version"])
+
+
+def _fails_again(error: Exception) -> bool:
+    """Whether reading the same stored frame pair again meets `error` again: one
+    of the store's permanent errors (`PERMANENT_STORE_ERRORS`), an expired
+    object (`FrameExpired`), a frame the store's own decode refuses (`FrameError`
+    or an Arrow error), or columns that do not decode. Running out of memory
+    (`pa.ArrowMemoryError`) may pass."""
+    if isinstance(error, pa.ArrowMemoryError):
+        return False
+    return isinstance(
+        error, (*PERMANENT_STORE_ERRORS, FrameExpired, FrameError, pa.ArrowException, _Undecoded)
+    )
+
+
+async def _decoded(decode: Callable[[], FrameColumns]) -> FrameColumns:
+    """`decode` in a worker thread, its decode failures raised as `_Undecoded`."""
+    try:
+        return await asyncio.to_thread(decode)
+    except pa.ArrowMemoryError:
+        raise
+    except _UNDECODABLE as error:
+        raise _Undecoded(str(error)) from error
+
+
+def _keep_failed(ref: Mapping[str, Any], error: Exception) -> None:
+    """Keep the pair `ref` names as unread for the block when `error` fails again."""
+    unread = _unread.get()
+    if unread is not None and _fails_again(error):
+        unread.add(_pair(ref))
+
+
+async def frame_work[T](ref: Mapping[str, Any], work: Callable[[FrameRows], T]) -> T | None:
+    """What `work` makes of the rows of the frame `ref` names, or None when they
+    cannot be read (`read_frame`)."""
+    done = await read_frame(ref, work)
+    return None if isinstance(done, FrameUnread) else done
+
+
+async def read_frame[T](ref: Mapping[str, Any], work: Callable[[FrameRows], T]) -> T | FrameUnread:
+    """What `work` makes of the rows of the frame `ref` names, or why they
+    cannot be read. The store holds a frame `get_data` fetched. A derived
+    (`ops_`) frame is read from dfo-apis' analysis runner, which stored it
+    (`harness.derived_frames`), once inside `frame_reads_once`
+    (`_derived_files`). dfo-apis is the authority for a derived frame, so the
+    store is not read for one: a bucket copy that dfo-apis revoked or never
+    published charts no rows, and a card on such a pair shows its select as
+    written. A copy that has expired is served again once a refresh restores it
+    from the recipe dfo-apis holds. Each pass claims the frame's rows on the
+    process's row budget, decodes them and runs `work` in a worker thread, off
+    the event loop, and the rows stay claimed until that thread returns, also
+    when the task awaiting it is cancelled first. Anything `work` raises
+    propagates."""
+    derived = _pair(ref)[0].startswith(OP_SPEC_HASH_PREFIX)
+    find = _open_derived if derived else _open_stored
+    claimed = await _read_span(ref, find, kind="derived" if derived else "stored")
+    if isinstance(claimed, FrameUnread):
+        return claimed
+    claim, rows = claimed
+    with claim:
+        return await claim.hold_through(asyncio.to_thread(work, rows))
+
+
+async def _read_span(
+    ref: Mapping[str, Any],
+    find: Callable[[Mapping[str, Any]], Awaitable[_Readable | FrameUnread]],
+    *,
+    kind: Literal["stored", "derived"],
+) -> tuple[RowClaim, FrameRows] | FrameUnread:
+    """`_claimed_read` inside a `FRAME_READ_SPAN` span, which states the
+    frame's `kind`, the rows read, how the read ended (`read` or an
+    `UnreadReason`) and its seconds; the span's own duration is the read's."""
+    with work_span(FRAME_READ_SPAN, {"dfo.frame.kind": kind}) as note:
+        started = time.perf_counter()
+        claimed = await _claimed_read(ref, find)
+        read = not isinstance(claimed, FrameUnread)
+        note(
+            {
+                "dfo.frame.rows": claimed[1].frame.num_rows if read else 0,
+                "dfo.frame.outcome": "read" if read else claimed.reason,
+                "dfo.frame.read_s": round(time.perf_counter() - started, 3),
+            }
+        )
+    return claimed
+
+
+async def _claimed_read(
+    ref: Mapping[str, Any],
+    find: Callable[[Mapping[str, Any]], Awaitable[_Readable | FrameUnread]],
+) -> tuple[RowClaim, FrameRows] | FrameUnread:
+    """The columns of the frame `find` finds for `ref`, decoded under a claim
+    on their rows, with the claim, which the caller releases. A pair left
+    unread inside `frame_reads_once` is not read again. A read or a decode that
+    fails is logged and answers why."""
+    unread = _unread.get()
+    if unread is not None and _pair(ref) in unread:
+        return FrameUnread(reason="skipped")
+    readable = await find(ref)
+    if isinstance(readable, FrameUnread):
+        return readable
+    try:
+        claim = row_budget().claim(readable.num_rows)
+    except RowBudgetExhausted:
+        logger.warning("make_charts: no row budget left for %s", ref, exc_info=True)
+        return FrameUnread(reason="no_budget")
+    try:
+        frame, rank_positions = await claim.hold_through(readable.load())
+    except BaseException as error:
+        claim.release()
+        if not isinstance(error, Exception):
+            raise
+        # A ranking leaves the select as the model wrote it when its frame is
+        # unread, and an empty select is refused.
+        if isinstance(error, _Undecoded):
+            _undecoded(ref)
+        else:
+            logger.warning("make_charts: could not read %s", ref, exc_info=True)
+        _keep_failed(ref, error)
+        return FrameUnread(reason="undecoded" if isinstance(error, _Undecoded) else "failed")
+    return claim, FrameRows(frame=frame, rank_positions=rank_positions)
+
+
+async def _open_stored(ref: Mapping[str, Any]) -> _Readable | FrameUnread:
+    """The stored frame `ref` names as the store opens it, before any byte of
+    it is read, or why the store holds none or it cannot be opened."""
+    pair = _pair(ref)
+    try:
+        held = await get_frame_store().open(FrameRef(spec_id=pair[0], content_version=pair[1]))
+    except Exception as error:
+        logger.warning("make_charts: could not read %s", ref, exc_info=True)
+        _keep_failed(ref, error)
+        return FrameUnread(reason="failed")
+    if held is None:
+        logger.warning("make_charts: the store holds no frame under %s", ref)
+        return FrameUnread(reason="not_held")
+    num_rows = held.num_rows
+    if num_rows is None:
+        logger.warning("make_charts: the frame under %s states no row count", ref)
+        # An insert-only object never gains a row count.
+        if (unread := _unread.get()) is not None:
+            unread.add(pair)
+        return FrameUnread(reason="uncounted")
+
+    async def load() -> tuple[FrameColumns, bool]:
+        frame, trace = await held.read(max_rows=num_rows)
+        marker = read_derived_marker(trace)
+        columns = await _decoded(functools.partial(FrameColumns, frame))
+        return columns, marker is not None and marker.ordinal
+
+    return _Readable(num_rows=num_rows, load=load)
+
+
+async def _open_derived(ref: Mapping[str, Any]) -> _Readable | FrameUnread:
+    """The derived frame `ref` names as dfo-apis serves its file, read once
+    inside `frame_reads_once` (`_derived_files`), or why it could not be read.
+
+    dfo-apis alone decides whether the frame exists, as `read_frame` says. A
+    read that recurs (`DerivedUnread` not retryable, or a file that does not
+    decode) leaves the pair unread for the block; a timeout, a transport error
+    or a retryable refusal is asked once more on the next pass, and a second
+    failure leaves the pair unread for the block."""
+    pair, files = _pair(ref), _derived_files.get()
+    derived = None if files is None else files.get(pair)
+    if derived is None:
+        try:
+            derived = await derived_file(FrameRef(spec_id=pair[0], content_version=pair[1]))
+        except Exception as error:
+            # As an unread stored frame: the select stays as written. A refusal
+            # that recurs is kept for the block. A timeout, a transport error or
+            # a retryable refusal is asked again once, on the next pass.
+            unread, retried = _unread.get(), _derived_retried.get()
+            reason: UnreadReason = "failed"
+            if isinstance(error, pa.ArrowException) and not isinstance(error, pa.ArrowMemoryError):
+                # `derived_file` reads the file's footer: a file that does not
+                # parse fails the same way again.
+                _undecoded(ref)
+                reason, recurs = "undecoded", True
+            else:
+                logger.warning("make_charts: could not read %s from dfo-apis", ref, exc_info=True)
+                if isinstance(error, DerivedUnread) and not error.retryable:
+                    recurs = True
+                else:
+                    recurs = retried is not None and pair in retried
+                    if retried is not None:
+                        retried.add(pair)
+            if unread is not None and recurs:
+                unread.add(pair)
+            return FrameUnread(reason=reason)
+        if files is not None:
+            files[pair] = derived
+
+    async def load() -> tuple[FrameColumns, bool]:
+        return await _decoded(lambda: FrameColumns(derived.frame())), derived.rank_positions
+
+    return _Readable(num_rows=derived.num_rows, load=load)
+
+
+def _undecoded(ref: Mapping[str, Any]) -> None:
+    """Log a frame file this harness cannot decode, a defect on the side that
+    wrote it or on this one. The select stays as written, as for an unread frame."""
+    logger.error(
+        "make_charts: could not decode the frame %s/%s",
+        ref["spec_id"],
+        ref["content_version"],
+        exc_info=True,
+    )
+
+
+def covering_selects(held: FrameRows, *, selects: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Those of `selects` that bind only dimensions every row of a stored
+    frame holds a value on (`frame_covers_every_row`), in their order."""
+    return [select for select in selects if frame_covers_every_row(select, held.frame)]
+
+
+def drawn_period(held: FrameRows, *, select: dict[str, Any]) -> str | None:
+    """`frame_latest_shared_period` over a stored frame, read without its enrichment
+    columns, which describe a member and split no series."""
+    columns = [
+        name
+        for name in held.frame.columns
+        if name in select or enrichment_role(name, roles=TYPED_ROLES) is None
+    ]
+    return frame_latest_shared_period(held.frame, select=select, columns=columns)
+
+
+@dataclass(frozen=True)
+class Unranked:
+    """Why a select's largest members were not picked: a cut of a typed role
+    whose rows carry no kind or type cell, which the frame's kind read
+    settles (`kinds_needed`), or anything else (`not_ranked`)."""
+
+    reason: Literal["kinds_needed", "not_ranked"]
+
+
+@dataclass(frozen=True)
+class Narrowed:
+    """A select with its one multiplying dimension listing members in rank
+    order, and for a select cut to what its chart draws, the cut, which a card
+    draws largest first."""
+
+    select: dict[str, Any]
+    cut: TopMembers | None
+
+
+def plan_cut(
+    held: FrameRows,
+    *,
+    type_: str,
+    select: dict[str, Any],
+    dimension: str,
+    view: dict[str, Any],
+    kinds: Mapping[str, str] | None,
+) -> Narrowed | Unranked:
+    """`select` cut to the largest members of `dimension` a `type_` chart
+    draws (`chart_draws`) among a stored frame's rows, or why its rows give no
+    cut: `not_ranked` for a plan's rank positions, rows that give no ranking
+    and members with no anchor period, and `kinds_needed` for a place or flow
+    party dimension whose rows carry no kind or type cell and for which
+    `kinds` gives none. Such a dimension compares only the members one ranking
+    compares, by the cells its rows carry or by `kinds`. Any other dimension
+    compares every member. Rows are ranked without enrichment columns and without the
+    facets `view` finds split none (`unsplit_facets`)."""
+    if held.rank_positions:
+        return Unranked("not_ranked")
+    cells = None
+    if dimension in TYPED_ROLES:
+        cells = member_cells(held.frame, dimension) or kinds
+        if cells is None:
+            return Unranked("kinds_needed")
+    unsplit = unsplit_facets(view)
+    columns = [
+        name
+        for name in held.frame.columns
+        if name in select
+        or (name not in unsplit and enrichment_role(name, roles=TYPED_ROLES) is None)
+    ]
+    try:
+        top = top_members(
+            rows=frame_ranking_rows(
+                held.frame, select=select, dimension=dimension, columns=columns
+            ),
+            select=select,
+            dimension=dimension,
+            limit=chart_draws(type_=type_, view=view),
+            cells=cells,
+        )
+    except RollingError:
+        return Unranked("not_ranked")
+    if top is None or not top.members:
+        return Unranked("not_ranked")
+    return narrowed(select, dimension=dimension, top=top)
+
+
+def _one_values(select: dict[str, Any]) -> dict[str, Any]:
+    """`select` with each one-value list written as its value: apis reads a
+    one-value list as its one value, and refuses a second dimension listed
+    beside the one a chart lists."""
+    return {
+        name: value[0] if isinstance(value, list) and distinct_count(value) == 1 else value
+        for name, value in select.items()
+    }
+
+
+def narrowed(select: dict[str, Any], *, dimension: str, top: TopMembers) -> Narrowed:
+    """`select` with `dimension` listing `top`'s members in rank order, only
+    those with a value at its period. Every other one-value list is written as
+    its value (`_one_values`). A cut that leaves out no member the rows hold is
+    drawn as a list, with no cut to state."""
+    members = top.members
+    whole = len(top.members) == top.holding and not top.unvalued and not top.other_kinds
+    return Narrowed(
+        select={**_one_values(select), dimension: members},
+        cut=None if whole else top,
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class PlacementQuery:
+    """What a chart's placement asks of its frame's rows.
+
+    `select` is the chart's own select. `candidates`, given for an empty
+    select, are the selects that may name every series (`every_series_selects`),
+    tried in order. `cuts` is False when the chart's period moves with the data
+    (`pick_is_unfollowed`), so no cut lists members. `kinds` holds each typed
+    role's member cells from a kind read, for a cut of a role whose rows carry
+    none. `periods` asks for the period a card states of each select it may
+    write uncut and draws at one period (`drawn_at_one`): the select placed,
+    the chart's own select when a cut of the placed one is tried and gives no
+    cut, and the select of a cut that lists every member
+    (`PlacementFacts.periods`).
+    """
+
+    type: str
+    select: dict[str, Any]
+    view: dict[str, Any]
+    candidates: tuple[dict[str, Any], ...] | None = None
+    cuts: bool = True
+    kinds: Mapping[str, Mapping[str, str]] | None = None
+    periods: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class PlacementFacts:
+    """What one read of a frame gives a chart's placement.
+
+    `select` is the select placed before any cut: the first of the query's
+    `candidates` every row holds a value on (`covering_selects`), or the
+    query's select when it gives none; None when no candidate covers every
+    row, and then nothing else is read. `dimension` is the one dimension that
+    multiplies its series, with how many members it counts
+    (`over_cap_dimension`). `cut` is `select` cut to the members of that
+    dimension the chart draws (`plan_cut`), planned when a cut may list members
+    and the select is over the chart's series limit or the dimension counts
+    more members than the chart draws, and None otherwise; a cut states the
+    period it ranked at. `periods` holds, for each select the query's
+    `periods` names, the latest period every series of it holds
+    (`drawn_period`).
+    """
+
+    select: dict[str, Any] | None
+    dimension: tuple[str, int] | None = None
+    cut: Narrowed | Unranked | None = None
+    periods: Mapping[str, str | None] = field(default_factory=dict)
+
+    def period_at(self, select: Mapping[str, Any]) -> str | None:
+        """The period `periods` holds for `select`, None when it holds none."""
+        return self.periods.get(_select_key(select))
+
+
+def drawn_at_one(type_: str, select: Mapping[str, Any]) -> bool:
+    """Whether a card of `type_` drawing `select` draws one period: a stat
+    card, or a bar chart whose select lists a dimension."""
+    return type_ == "stat_card" or (
+        type_ == "bar_chart" and any(isinstance(value, list) for value in select.values())
+    )
+
+
+def _select_key(select: Mapping[str, Any]) -> str:
+    return json.dumps(select, sort_keys=True)
+
+
+async def placement_facts(
+    ref: Mapping[str, Any], query: PlacementQuery
+) -> PlacementFacts | FrameUnread:
+    """The `PlacementFacts` of `query` from one read of the frame `ref` names
+    (`read_frame`), or why its rows could not be read."""
+    return await read_frame(ref, functools.partial(_placement, query=query))
+
+
+def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
+    select = query.select
+    if query.candidates is not None:
+        covering = covering_selects(held, selects=query.candidates)
+        if not covering:
+            return PlacementFacts(select=None)
+        select = covering[0]
+    dimension = over_cap_dimension(select=select, view=query.view) if query.cuts else None
+    cut = None
+    if dimension is not None and (
+        over_series_limit(type_=query.type, select=select, view=query.view)
+        or dimension[1] > chart_draws(type_=query.type, view=query.view)
+    ):
+        kinds = None if query.kinds is None else query.kinds.get(dimension[0], {})
+        cut = plan_cut(
+            held,
+            type_=query.type,
+            select=select,
+            dimension=dimension[0],
+            view=query.view,
+            kinds=kinds,
+        )
+    periods: dict[str, str | None] = {}
+    if query.periods:
+        uncut = [select]
+        if over_series_limit(type_=query.type, select=select, view=query.view) and not (
+            isinstance(cut, Narrowed)
+        ):
+            uncut.append(query.select)
+        if isinstance(cut, Narrowed) and cut.cut is None:
+            uncut.append(cut.select)
+        for one in uncut:
+            key = _select_key(one)
+            if key not in periods and drawn_at_one(query.type, one):
+                periods[key] = drawn_period(held, select=one)
+    return PlacementFacts(select=select, dimension=dimension, cut=cut, periods=periods)
