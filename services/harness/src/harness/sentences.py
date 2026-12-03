@@ -874,6 +874,7 @@ _CLASS_CODES: Mapping[FailureClass, frozenset[str]] = {
             "composed_unit_sum_unsupported",
             "quotient_of_side_unit_unsupported",
             "recipe_not_declared",
+            HarnessCode.UNIT_NOT_SERVED,
         }
     ),
     FailureClass.CANNOT_CALCULATE: frozenset(

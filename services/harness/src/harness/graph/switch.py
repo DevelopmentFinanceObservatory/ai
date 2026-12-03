@@ -165,6 +165,7 @@ from harness.graph.state import (
     unit_row_offers,
     unit_rows,
     units_served,
+    user_prices,
 )
 from harness.plan_display import (
     DECISION_CHOICE_PREFIX,
@@ -773,7 +774,9 @@ async def _switched_unit(
     (`planner.plan.repinned`) and states the unit. The plan is revised with
     no model call, the unit picked held for the row (`PlannerModel.revise`'s
     `units`), and admission writes the row again in that unit
-    (`submission.prices_choice.prices_decisions`).
+    (`submission.prices_choice.prices_decisions`). Each pin, each such part
+    and each series read for them is decided `user` in the unit picked
+    (`harness.graph.state.user_prices`).
 
     Raises:
         SwitchFailedError: Non-retryable when the plan holds no such row or
@@ -878,6 +881,11 @@ async def _switched_unit(
             for part, fetched in outside.items()
             if fetched in read_as
         },
+    )
+    user_prices(
+        state,
+        [*pins, *outside, *outside.values(), *(read.spec_id for read in read_as.values())],
+        picked,
     )
     logger.info(
         "plan unit switched: slot=%s unit=%s moves=%s version=%d",

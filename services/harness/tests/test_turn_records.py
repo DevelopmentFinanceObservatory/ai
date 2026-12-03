@@ -28,8 +28,10 @@ from harness.scope_choices import (
 )
 from harness.tool_contracts import reading_facts
 from harness.turn_records import (
+    NoPriceDefault,
     PlanAsk,
     PlanRecord,
+    PriceDefault,
     ScopeChip,
     SearchReading,
     SiblingReading,
@@ -39,11 +41,13 @@ from harness.turn_records import (
     loose_match_notes,
     open_prices,
     part_name,
+    price_default,
     prices_form,
     render_readings,
     scope_chips,
     stored_count,
 )
+from harness.wire import UnitChoice, UnitPrices
 from planner.plan import (
     CUT_MARKER,
     AskAnswer,
@@ -2323,3 +2327,165 @@ def test_a_stored_reading_carrying_a_category_reads_back() -> None:
 
     assert reading.category == "unresolved"
     assert SearchReading.model_validate(reading.model_dump()) == reading
+
+
+# dev Search's block for US total ODA, net disbursements, 2010 to 2023, in
+# current US dollars, with the units it converts into: US dollars in constant
+# prices at a base year from 1960 to 2025, completing to 2024
+# (`fixtures/share_wholes_through_search.json`).
+_US_TOTAL = json.loads(
+    (Path(__file__).parent / "fixtures" / "share_wholes_through_search.json").read_text()
+)["us_total"]["part"]
+_TREND = {"start": 2010, "end": 2022, "source": "requested"}
+
+
+def _us_total(**resolved: Any) -> dict[str, Any]:
+    """`_US_TOTAL` with each of `resolved` set on its `resolved` block, `None` removing a key."""
+    block = copy.deepcopy(_US_TOTAL)
+    for key, value in resolved.items():
+        if value is None:
+            block["resolved"].pop(key, None)
+        else:
+            block["resolved"][key] = value
+    return block
+
+
+def _usd_range(high: int) -> dict[str, Any]:
+    """`_US_TOTAL`'s conversion with US dollars alone, its base years ending at `high`."""
+    conversion = copy.deepcopy(_US_TOTAL["resolved"]["unit_conversion"])
+    conversion["currencies"] = [
+        {**currency, "base_year_max": high}
+        for currency in conversion["currencies"]
+        if currency["code"] == "USD"
+    ]
+    return conversion
+
+
+def _sibling_block() -> dict[str, Any]:
+    """`_US_TOTAL` served in constant prices only as another reading, `spec_c`,
+    whose unit id names constant 2022 US dollars."""
+    block = _us_total(
+        unit_conversion=None,
+        price_bases=[
+            {"prices": "current", "via": "served"},
+            {"prices": "constant", "via": "alternative"},
+        ],
+    )
+    identity = {
+        **block["definition"]["identity"],
+        "facets": {"unit": {"state": "value", "ref": "ConstantUSD_2022"}},
+    }
+    block["resolved"]["alternative_measures"] = [
+        {
+            "axis": "unit",
+            "label": "constant prices",
+            "definition": {"spec_id": "spec_c", "identity": identity},
+        }
+    ]
+    return block
+
+
+def _bound_prices() -> dict[str, Any]:
+    block = _us_total()
+    block["resolved"]["facets"]["unit"]["request_basis"] = {"prices": "bound"}
+    return block
+
+
+def _native_constant() -> dict[str, Any]:
+    block = _us_total()
+    block["resolved"]["facets"]["unit"]["ref"] = "ConstantUSD_2022"
+    return block
+
+
+def _in_euros() -> dict[str, Any]:
+    """`_US_TOTAL` as Search reads it in current euros, by the request form."""
+    block = _us_total()
+    block["definition"]["identity"]["facets"] = {
+        "unit": {"state": "value", "request": {"currency": "EUR", "prices": "current"}}
+    }
+    return block
+
+
+_CONSTANT_2024 = UnitChoice(currency="USD", prices=UnitPrices.CONSTANT, base_year=2024)
+
+
+@pytest.mark.parametrize(
+    ("blocks", "window", "other_prices", "expected"),
+    [
+        ([_us_total()], _TREND, [], PriceDefault(_CONSTANT_2024, "unit_request")),
+        (
+            [_us_total(unit_conversion={**_usd_range(2025), "default_base_year": 2030})],
+            _TREND,
+            [],
+            PriceDefault(_CONSTANT_2024.model_copy(update={"base_year": 2025}), "unit_request"),
+        ),
+        (
+            [_us_total(), _us_total(unit_conversion=_usd_range(2023))],
+            _TREND,
+            [],
+            PriceDefault(_CONSTANT_2024.model_copy(update={"base_year": 2023}), "unit_request"),
+        ),
+        (
+            [_sibling_block()],
+            _TREND,
+            [_CONSTANT_OFFER],
+            PriceDefault(
+                _CONSTANT_2024.model_copy(update={"base_year": 2022}), "sibling", "spec_c"
+            ),
+        ),
+        ([_us_total()], {"start": 2022, "end": 2022, "source": "elected"}, [], "single_period"),
+        ([_us_total()], None, [], "single_period"),
+        ([_bound_prices()], _TREND, [], "prices_bound"),
+        ([_native_constant()], _TREND, [], "not_current_money"),
+        ([_us_total(price_bases=None)], _TREND, [], "bases_not_listed"),
+        (
+            [_us_total(price_bases=[{"prices": "current", "via": "served"}])],
+            _TREND,
+            [],
+            "constant_not_served",
+        ),
+        (
+            [_us_total(), _us_total(price_bases=[{"prices": "current", "via": "served"}])],
+            _TREND,
+            [],
+            "constant_not_served",
+        ),
+        ([_us_total(), _in_euros()], _TREND, [], "no_shared_unit"),
+    ],
+    ids=[
+        "trend-in-current-dollars",
+        "default-base-year-clamped",
+        "parts-share-the-base-years-both-serve",
+        "constant-reading-offered",
+        "one-year",
+        "no-window",
+        "prices-the-user-stated",
+        "already-constant",
+        "price-bases-absent",
+        "current-only",
+        "one-part-current-only-moves-none",
+        "parts-in-different-currencies",
+    ],
+)
+def test_a_trend_in_current_money_defaults_to_constant_prices(
+    blocks: list[dict[str, Any]],
+    window: dict[str, Any] | None,
+    other_prices: list[dict[str, str]],
+    expected: PriceDefault | str,
+) -> None:
+    """Figures read over several years in current money whose prices the user
+    left open default to constant prices at the latest base year every part
+    serves, or to the constant reading Search offers beside the part; any
+    other part stays in the prices it is served in, with the reason."""
+    found = price_default(blocks, window=window, other_prices=other_prices)
+
+    if isinstance(expected, str):
+        assert found == NoPriceDefault(expected)
+    else:
+        assert found == expected
+
+
+def test_the_recorded_trend_block_is_one_whose_prices_are_open() -> None:
+    """The control: dev Search's US total ODA block over 2010 to 2022 asks its
+    prices in the "unit" form, served in current US dollars."""
+    assert prices_form(_US_TOTAL, window=_TREND, other_prices=[]) == "unit"
