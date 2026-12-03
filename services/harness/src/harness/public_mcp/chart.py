@@ -1481,7 +1481,7 @@ async def _refuse_cut_of_moving_period(
 def _complete_end(facts: MoveFacts | None, view: FrameView) -> Any:
     """The period a comparison with no stated window is placed at: the last one the
     facts say is complete (`MovePeriods.complete_through`), else the frame's last covered
-    period, as Studio's cut is pinned (`_card_period`), else the latest."""
+    period, as Studio's cut is pinned (`harness.chart_intent.decide`), else the latest."""
     complete = facts.periods.complete_through if facts is not None else None
     if complete is not None:
         return complete

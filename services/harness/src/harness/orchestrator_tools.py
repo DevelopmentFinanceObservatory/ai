@@ -52,7 +52,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from types import FunctionType
-from typing import Annotated, Any, Literal, Protocol, get_args, get_type_hints
+from typing import Annotated, Any, Literal, Protocol, get_type_hints
 
 import httpx2
 from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
@@ -69,7 +69,6 @@ from data_mcp.get_data_tool import Breakdown, GetDataScope
 from data_mcp.search_tool import MAX_RAW_QUERY_CHARS, SearchContext, SearchPart
 from data_mcp.tool_errors import ToolErrorCode
 from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role
-from dfo_frame_grammar.grammar import TimeGrain
 from mcp import MCPError
 from mcp.types import REQUEST_TIMEOUT
 from orchestrator.call import HANDED_OFF, OrchestratorCall
@@ -114,14 +113,16 @@ from harness.chart_binding import (
     MAX_SERIES_PER_COMPONENT,
     MAX_TABLE_ROWS,
     TopMembers,
-    chart_draws,
-    empty_select_refusal,
-    every_series_selects,
     member_cells,
-    over_cap_dimension,
-    over_series_limit,
-    pick_is_unfollowed,
-    select_binding_ok,
+)
+from harness.chart_intent import (
+    ChartFacts,
+    ChartIntent,
+    ChartRefusal,
+    ChartRequest,
+    Placement,
+    Reads,
+    decide,
 )
 from harness.conversation import current_user_message
 from harness.dfo_faq import (
@@ -133,11 +134,6 @@ from harness.dfo_faq import (
 from harness.frame_rows import (
     FrameRows,
     FrameUnread,
-    Narrowed,
-    PlacementFacts,
-    PlacementQuery,
-    Unranked,
-    drawn_at_one,
     frame_reads_once,
     frame_work,
     placement_facts,
@@ -278,15 +274,6 @@ TOOL_NAMES = (
 
 # The most periods a chart counts back from the latest data.
 MAX_LATEST_PERIODS = 200
-
-
-def _latest_window(periods: int) -> dict[str, dict[str, Any]]:
-    """The intent window of the `periods` most recent periods: relative periods,
-    which the platform resolves against the latest data each time the card is drawn."""
-    return {
-        "start": {"anchor": "latest", "offset": 1 - periods},
-        "end": {"anchor": "latest", "offset": 0},
-    }
 
 
 # `Chart.select_json`'s description on the `hydrogen` surface (`harness.surface`,
@@ -673,29 +660,6 @@ async def _member_cells(
     return cells
 
 
-# The platform limits, by chart type, whose refusal of a write `make_charts`
-# meets by cutting the chart to its largest members (`_cut_refused`).
-# The series estimate (`MAX_SERIES_PER_COMPONENT`) bounds every component type,
-# `stat_card` included, but a `stat_card` draws one series, so a cut cannot
-# meet it and it has no entry.
-_CUT_LIMITS = {
-    "line_chart": frozenset({"MAX_LINE_CHART_SERIES", "MAX_SERIES_PER_COMPONENT"}),
-    "table": frozenset({"MAX_TABLE_ROWS", "MAX_SERIES_PER_COMPONENT"}),
-}
-
-
-def _cut_refused(chart: Chart, refusal: Mapping[str, Any]) -> bool:
-    """Whether the platform's `refusal` of a write is the `resource_exhausted`
-    limit on the series or rows `chart.type` draws, which a cut to the largest
-    members meets. apis raises `MAX_SERIES_PER_COMPONENT` from the estimate of
-    the select's shape alone, so a write the harness did not cut first meets it
-    when the harness's estimate (`over_series_limit`) and apis' disagree, or
-    when the cut before the write found no ranking."""
-    return refusal.get("code") == "resource_exhausted" and refusal.get(
-        "limit_name"
-    ) in _CUT_LIMITS.get(chart.type, ())
-
-
 # The suffix a cut card's title ends with, as `_card_title` writes it, the
 # periods a cut line chart or table draws included.
 _CUT_SUFFIX = re.compile(r"(?:, [\d/-]+ to [\d/-]+)? \(\d+ largest of \d+ in [^()]+\)$")
@@ -753,106 +717,6 @@ def _title_refusal(subject: str, view: Mapping[str, Any]) -> dict[str, Any] | No
     )
 
 
-def _period_text(label: str) -> str:
-    """A period label as a title states it, a span `2020/2024` as `2020 to 2024`."""
-    return " to ".join(label.split("/"))
-
-
-def _latest_text(periods: int, view: Mapping[str, Any]) -> str:
-    """The period of a card counting `periods` back from the latest data, in
-    the frame's grain (`TimeGrain`): `latest year`, `last 5 years`."""
-    grain = view.get("period_grain")
-    grain = grain if grain in get_args(TimeGrain) else "period"
-    return f"latest {grain}" if periods == 1 else f"last {periods} {grain}s"
-
-
-def _covered_range(view: Mapping[str, Any]) -> tuple[str, bool] | None:
-    """The periods a frame's coverage names, as a title states them, and
-    whether they are several: its one period, or its first and last. None for
-    a rolling frame, whose years were worked out from the latest data and move
-    on (`harness.rolling_cards`), and for a view that states no coverage."""
-    coverage = [str(label) for label in view.get("coverage") or []]
-    if view.get("rolling") or len(coverage) != 2:
-        return None
-    first, last = coverage
-    if first == last or "/" in first:
-        return _period_text(first), False
-    return f"{first} to {last}", True
-
-
-def _card_period(
-    chart: Chart,
-    *,
-    view: Mapping[str, Any],
-    select: dict[str, Any],
-    cut: TopMembers | None,
-    drawn: str | None,
-) -> tuple[str | None, dict[str, Any] | None]:
-    """The period a card's title states, None when nothing can or a cut bar
-    chart's suffix states it, and the window its intent names, None for none.
-
-    A card counting `latest_periods` back states them as relative periods. A
-    card drawing every period its frame covers states them
-    (`_covered_range`): a line chart, a table, and a bar chart whose select
-    lists no dimension, which apis draws as one bar a period. A bar chart
-    whose select lists one is drawn at one period, the latest every selected
-    series holds inside its window, and a stat card states the period of its
-    value; on a frame of several periods both are read from the frame's
-    rows (`frame_latest_shared_period`) and the bar chart is pinned there,
-    since without a window it moves when the frame gains a newer period. A cut bar chart is
-    pinned at the cut's period, which its suffix states (`_card_title`), and
-    a cut line chart or table states its frame's periods beside it. `drawn` is
-    that latest period as the frame's rows give it for `select`
-    (`harness.frame_rows.PlacementFacts.period_at`), None when they were not
-    read."""
-    if chart.latest_periods is not None:
-        return _latest_text(chart.latest_periods, view), _latest_window(chart.latest_periods)
-    at_one = drawn_at_one(chart.type, select)
-    if cut is not None and at_one:
-        return None, {"start": cut.period, "end": cut.period}
-    covered = _covered_range(view)
-    if covered is None:
-        return None, None
-    text, several = covered
-    if cut is not None:
-        # The suffix states a frame of one period, the period the cut ranked at.
-        return text if several else None, None
-    if not (at_one and several):
-        return text, None
-    pinned = drawn is not None and chart.type == "bar_chart"
-    return drawn, {"start": drawn, "end": drawn} if pinned else None
-
-
-def _reads_period(chart: Chart, select: Mapping[str, Any], view: Mapping[str, Any]) -> bool:
-    """Whether an uncut card of `chart` drawing `select` states the period read
-    from its frame's rows (`_card_period`)."""
-    covered = _covered_range(view)
-    return (
-        chart.latest_periods is None
-        and covered is not None
-        and covered[1]
-        and drawn_at_one(chart.type, select)
-    )
-
-
-def _card_order(chart: Chart, cut: TopMembers | None) -> dict[str, str] | None:
-    """The `order` a card's intent names: largest first on a chart cut to its
-    largest members and on one the model asked to order by value, and None on
-    any other chart and on a stat card, which draws one value. A cut line chart
-    or table ranks at the period the cut ranked at, the one its title names,
-    since the platform's own choice among the drawn members can fall on
-    another. A bar chart takes no period: a cut one is pinned to the cut's
-    period by its window. An uncut chart names none, as neither its select nor
-    its window fixes one period, and the platform ranks at the period where
-    the most drawn series hold a value, the later on a tie."""
-    if chart.type == "stat_card" or (cut is None and not chart.order_by_value):
-        return None
-    order = {"by": "value", "direction": "descending"}
-    if cut is not None and chart.type in {"line_chart", "table"}:
-        order["period"] = cut.period
-    return order
-
-
 def _card_identity(intent: Mapping[str, Any]) -> str:
     """What a drawn card is: the intent the platform renders and checks it
     from (kind, frame, select, window, order, title). The figures a chart asks to be
@@ -862,170 +726,102 @@ def _card_identity(intent: Mapping[str, Any]) -> str:
     return json.dumps(intent, sort_keys=True)
 
 
-def _cut_dimension(
-    chart: Chart, select: dict[str, Any], view: dict[str, Any]
-) -> tuple[str, int] | None:
-    """The one dimension whose members a cut of `select` lists, with how many
-    distinct members it lists, or leaves unbound where the view counts them.
-    None when the chart's period moves with the data, since a list picked
-    today would not follow it, or when no one dimension multiplies."""
-    if pick_is_unfollowed(
-        rolling=bool(view.get("rolling")), latest_periods=chart.latest_periods is not None
-    ):
-        return None
-    return over_cap_dimension(select=select, view=view)
-
-
-@dataclass(frozen=True, kw_only=True)
-class _Placement:
-    """How `make_charts` writes a chart first: `select` and the `cut` it draws,
-    `drawn`, the period its frame's rows give `select`, and what a cut after a
-    limit refusal starts from (`_recut`): the select before any cut (`base`),
-    the one dimension a cut lists (`_cut_dimension`), whether the one cut has
-    run, the query, and the facts of the read, None when no read ran or it
-    failed."""
-
-    select: dict[str, Any]
-    cut: TopMembers | None
-    drawn: str | None
-    base: dict[str, Any]
-    dimension: tuple[str, int] | None
-    cut_tried: bool
-    query: PlacementQuery
-    facts: PlacementFacts | None
-
-
-def _placement_query(
-    chart: Chart,
-    select: dict[str, Any],
-    view: dict[str, Any],
-    *,
-    candidates: tuple[dict[str, Any], ...] | None = None,
-) -> PlacementQuery:
-    covered = _covered_range(view)
-    return PlacementQuery(
+def _chart_request(chart: Chart, select: dict[str, Any]) -> ChartRequest:
+    """`chart`, whose select is `select`, as `decide` takes it. A Studio chart
+    states no window of fixed periods and no change."""
+    return ChartRequest(
         type=chart.type,
         select=select,
-        view=view,
-        candidates=candidates,
-        cuts=not pick_is_unfollowed(
-            rolling=bool(view.get("rolling")), latest_periods=chart.latest_periods is not None
-        ),
-        periods=chart.latest_periods is None and covered is not None and covered[1],
+        latest_periods=chart.latest_periods,
+        order_by_value=chart.order_by_value,
     )
 
 
-async def _facts(frame: Mapping[str, Any], query: PlacementQuery) -> PlacementFacts | None:
-    """`placement_facts` of `query` over `frame`'s rows, None when they cannot be read."""
-    facts = await placement_facts(frame_store_ref(frame), query)
-    return None if isinstance(facts, FrameUnread) else facts
+def _chart_facts(frame: Mapping[str, Any]) -> ChartFacts:
+    """What the registered `frame` states of itself: whether its view says it
+    rolls, and whether dfo-apis' analysis runner computed it."""
+    return ChartFacts(
+        rolls=bool(frame["view"].get("rolling")),
+        derived=str(frame["ref"]["spec_id"]).startswith(OP_SPEC_HASH_PREFIX),
+    )
 
 
-async def _with_kinds(
+# The reason a chart states when placing it on its frame failed inside the
+# harness: a fault no change to the call's arguments avoids.
+_PLACEMENT_FAULT = (
+    "DFO could not place this chart on its frame. This is a fault inside DFO, not "
+    "in the call's arguments: drawing this chart again meets the same fault. Do not "
+    "replace it with other data; tell the user this chart could not be shown."
+)
+
+
+# The most reads one decision asks for: the frame's rows, then the members'
+# kinds with the rows once more.
+_MOST_READS = 2
+
+
+async def _decided(
     chart: Chart,
+    request: ChartRequest,
     frame: Mapping[str, Any],
-    query: PlacementQuery,
-    facts: PlacementFacts,
     state: Any,
     executor: Executor,
-) -> PlacementFacts:
-    """`facts`, or, when their cut needs the members' kinds on a frame whose rows
-    carry no kind or type cell, the facts of one more read with the kinds read
-    from the retrieval (`_member_cells`). A derived frame's kinds are not read,
-    and a kind read or a read that fails leaves `facts`, which give no cut."""
-    analysis = str(frame["ref"]["spec_id"]).startswith(OP_SPEC_HASH_PREFIX)
-    if facts.cut != Unranked("kinds_needed") or analysis:
-        return facts
+    *,
+    placement: Placement,
+    refused: Mapping[str, Any] | None = None,
+) -> tuple[ChartIntent | ChartRefusal | None, Placement]:
+    """`decide` of `request` on `frame`, running each read it asks for
+    (`_answered`), with the reads' `Placement` the first write's decision gave,
+    which a decision after the platform's `refused` starts from. A decision
+    that asks for more than `_MOST_READS` reads is a fault in `decide`: it is
+    logged at ERROR and refuses this chart alone, so the others still draw."""
+    facts = _chart_facts(frame)
+    recut = None
+    for reads in range(_MOST_READS + 1):
+        decided = decide(request, frame["view"], facts, placement, refused=refused, recut=recut)
+        if not isinstance(decided, Reads):
+            return decided, placement
+        if reads == _MOST_READS:
+            break
+        if refused is None:
+            placement = await _answered(decided, placement, chart, frame, state, executor)
+        else:
+            prior = placement if recut is None else recut
+            recut = await _answered(decided, prior, chart, frame, state, executor)
+    logger.error(
+        "decide asked for more than %d reads of %s for a %s",
+        _MOST_READS,
+        frame["ref"],
+        chart.type,
+    )
+    refusal = harness_refusal(code=HarnessCode.CHART_NOT_DRAWN, message=_PLACEMENT_FAULT)
+    return ChartRefusal(refusal=refusal), placement
+
+
+async def _answered(
+    reads: Reads,
+    prior: Placement,
+    chart: Chart,
+    frame: Mapping[str, Any],
+    state: Any,
+    executor: Executor,
+) -> Placement:
+    """What `reads` gives: one read of `frame`'s rows
+    (`harness.frame_rows.placement_facts`), or the members' kinds
+    (`_member_cells`) and one read with them. A kind read, or the read after
+    it, that fails leaves `prior`'s facts, marked as having asked."""
+    ref = frame_store_ref(frame)
+    if not reads.kinds:
+        facts = await placement_facts(ref, reads.query)
+        return Placement(facts=None if isinstance(facts, FrameUnread) else facts, read=True)
+    tried = replace(prior, kinds_tried=True)
     kinds = await _member_cells(state, chart.frame, executor)
     if kinds is None:
-        return facts
-    again = await _facts(frame, replace(query, kinds=kinds))
-    return facts if again is None else again
-
-
-async def _placement(
-    chart: Chart,
-    own: dict[str, Any],
-    frame: Mapping[str, Any],
-    state: Any,
-    executor: Executor,
-) -> _Placement | dict[str, Any]:
-    """How `make_charts` first writes `chart`, whose select is `own`, or the
-    refusal of an empty select no select can replace. The frame's rows are
-    read once (`harness.frame_rows.placement_facts`), and only when the chart
-    needs them: for the select written for `{}`, for a cut of a select over the
-    chart's series limit, or for the period an uncut card states.
-
-    The platform refuses an empty select, so one that names every series is
-    written for it, the first the frame's rows hold a value on throughout. A
-    frame that cannot be read confirms none, and its refusal says so. A view
-    that states no dimensions gives nothing to write one from. A select dfo-apis
-    certainly refuses for its series is cut before the write; one no cut
-    narrows is written as the model gave it, since the platform judges only the
-    model's select or a cut."""
-    view = frame["view"]
-    candidates = None
-    if own == {} and view.get("dimensions"):
-        # `every_series_selects` keeps only selects whose shape passes
-        # `select_binding_ok`.
-        candidates = tuple(every_series_selects(type_=chart.type, view=view))
-        if not candidates:
-            return empty_select_refusal(type_=chart.type, view=view, unread=False)
-    query = _placement_query(chart, own, view, candidates=candidates)
-    over = functools.partial(over_series_limit, type_=chart.type, view=view)
-    facts = None
-    if (
-        candidates is not None
-        or (over(select=own) and _cut_dimension(chart, own, view) is not None)
-        or _reads_period(chart, own, view)
-    ):
-        facts = await _facts(frame, query)
-    if candidates is not None and (facts is None or facts.select is None):
-        return empty_select_refusal(type_=chart.type, view=view, unread=facts is None)
-    base = own if facts is None or facts.select is None else facts.select
-    select, cut, cut_tried = base, None, over(select=base)
-    if cut_tried and facts is not None:
-        facts = await _with_kinds(chart, frame, query, facts, state, executor)
-        if isinstance(facts.cut, Narrowed):
-            select, cut = facts.cut.select, facts.cut.cut
-        elif over(select=select):
-            select = own
-    elif cut_tried:
-        select = own
-    return _Placement(
-        select=select,
-        cut=cut,
-        drawn=None if facts is None else facts.period_at(select),
-        base=base,
-        dimension=_cut_dimension(chart, base, view) if facts is None else facts.dimension,
-        cut_tried=cut_tried,
-        query=query,
-        facts=facts,
-    )
-
-
-async def _recut(
-    chart: Chart,
-    placed: _Placement,
-    frame: Mapping[str, Any],
-    state: Any,
-    executor: Executor,
-) -> tuple[Narrowed, str | None] | None:
-    """The cut of `placed.base` after the platform refused its write for a
-    limit a cut meets, with the period its frame's rows give the cut's select;
-    None when there is no cut. A cut the first read planned is taken from it,
-    and otherwise the frame is read for it."""
-    facts = placed.facts
-    query = placed.query
-    if facts is None or facts.cut is None:
-        query = replace(query, select=placed.base, candidates=None)
-        facts = await _facts(frame, query)
-        if facts is None:
-            return None
-    facts = await _with_kinds(chart, frame, query, facts, state, executor)
-    if not isinstance(facts.cut, Narrowed):
-        return None
-    return facts.cut, facts.period_at(facts.cut.select)
+        return tried
+    facts = await placement_facts(ref, replace(reads.query, kinds=kinds))
+    if isinstance(facts, FrameUnread):
+        return tried
+    return Placement(facts=facts, read=True, kinds_tried=True)
 
 
 def _whole_note(whole: str) -> str:
@@ -2889,17 +2685,15 @@ def build_orchestrator_tools(
             *,
             subject: str,
             whole: str | None,
-            select: dict[str, Any],
+            decided: ChartIntent,
             own: dict[str, Any],
-            cut: TopMembers | None,
-            drawn: str | None,
             later: bool,
         ) -> tuple[dict[str, Any], dict[str, Any] | None, bool]:
-            """Title `select` for `chart` and write it, or read the card on the
-            canvas that already draws it. A refused write of a select other
-            than the model's own (`own`), a cut or the select written for
-            `{}`, carries it as `written_select`, so the model reads the platform's refusal against the select it judged.
-            `drawn` is the period the frame's rows give `select` (`_card_period`).
+            """Title the card `decide` gave for `chart` and write it, or read the
+            card on the canvas that already draws it. A refused write of a
+            select other than the model's own (`own`), a cut or the select
+            written for `{}`, carries it as `written_select`, so the model reads
+            the platform's refusal against the select it judged.
 
             Returns:
                 The chart's `make_charts` entry; the platform's refusal when it
@@ -2908,20 +2702,20 @@ def build_orchestrator_tools(
                 after a stored card the harness cannot read.
             """
             nonlocal landed, read
-            period, window = _card_period(
-                chart, view=frame["view"], select=select, cut=cut, drawn=drawn
-            )
-            title, untitled = _card_title(subject, whole=whole, period=period, cut=cut)
+            select, cut = decided.select, decided.cut
+            title, untitled = _card_title(subject, whole=whole, period=decided.period, cut=cut)
             intent: dict[str, Any] = {
                 "type": chart.type,
                 "frame_ref": frame["ref"],
                 "select": select,
                 "title": title,
             }
-            if window is not None:
-                intent["window"] = window
-            if (order := _card_order(chart, cut)) is not None:
-                intent["order"] = order
+            if decided.window is not None:
+                intent["window"] = decided.window
+            if decided.order is not None:
+                intent["order"] = decided.order
+            if decided.change is not None:
+                intent["change"] = decided.change
             identity = _card_identity(intent)
             held = held_drawn.get(identity) or canvas.get(identity)
             # An earlier write of this card stored one the harness cannot read,
@@ -3074,55 +2868,57 @@ def build_orchestrator_tools(
                         )
                     )
                     continue
-                issue = select_binding_ok(type_=chart.type, select=select, view=frame["view"])
-                if issue is not None:
-                    drawn.append(_not_drawn(chart, issue["message"], refusal=issue))
-                    continue
                 own = select
-                placed = await _placement(chart, own, frame, call.state, executor)
-                if not isinstance(placed, _Placement):
-                    drawn.append(_not_drawn(chart, placed["message"], refusal=placed))
+                request = _chart_request(chart, own)
+                try:
+                    decided, placement = await _decided(
+                        chart, request, frame, call.state, executor, placement=Placement()
+                    )
+                except Exception:
+                    # A fault placing this chart leaves the charts drawn before
+                    # it on the canvas and the ones after it still to try.
+                    logger.exception("placing a %s on %s failed", chart.type, frame["ref"])
+                    drawn.append(_not_drawn(chart, _PLACEMENT_FAULT))
                     continue
+                if isinstance(decided, ChartRefusal):
+                    refusal = decided.refusal
+                    drawn.append(_not_drawn(chart, refusal["message"], refusal=refusal))
+                    continue
+                assert isinstance(decided, ChartIntent)  # only a refusal stage keeps a refusal
                 entry, refused, stop = await _place(
                     chart,
                     frame,
                     subject=subject,
                     whole=whole,
-                    select=placed.select,
+                    decided=decided,
                     own=own,
-                    cut=placed.cut,
-                    drawn=placed.drawn,
                     later=later,
                 )
-                if (
-                    refused is not None
-                    and placed.dimension is not None
-                    and not placed.cut_tried
-                    and _cut_refused(chart, refused)
-                    and placed.dimension[1] > chart_draws(type_=chart.type, view=frame["view"])
-                ):
-                    # apis counts the series and rows a select resolves to, so
-                    # a write over the chart's limit is cut once to the largest
-                    # members its frame ranks and written again. A refused select
-                    # that lists no more distinct members of the dimension than the
-                    # chart draws, or leaves it unbound where the view counts no
-                    # more, is not cut, and nor is a facet column, a chart whose
-                    # period moves with the data, or a select with no one
-                    # dimension that multiplies, so no frame is read. Whatever the
-                    # platform answers, to either write, reaches the model as it
-                    # gave it.
-                    recut = await _recut(chart, placed, frame, call.state, executor)
-                    if recut is not None:
-                        narrowed, at = recut
+                if refused is not None:
+                    # Whatever the platform answers, to either write, reaches
+                    # the model as it gave it.
+                    try:
+                        again, _ = await _decided(
+                            chart,
+                            request,
+                            frame,
+                            call.state,
+                            executor,
+                            placement=placement,
+                            refused=refused,
+                        )
+                    except Exception:
+                        # The platform's refusal stays this chart's entry.
+                        logger.exception("recutting a %s on %s failed", chart.type, frame["ref"])
+                        again = None
+                    if isinstance(again, ChartIntent):
                         entry, _, stop = await _place(
                             chart,
                             frame,
                             subject=subject,
                             whole=whole,
-                            select=narrowed.select,
+                            decided=again,
                             own=own,
-                            cut=narrowed.cut,
-                            drawn=at,
                             later=later,
                         )
                 drawn.append(entry)
