@@ -30,7 +30,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -95,6 +95,16 @@ def from_harness() -> bool:
         return False
 
 
+def call_meta() -> Mapping[str, Any] | None:
+    """The `_meta` of the tool call running now: an in-process call's supplied
+    `_meta` (`common.supplied_call`), else the MCP request's. `None` when the call
+    carries none, or outside both."""
+    if in_process_call():
+        return supplied_call_meta()
+    request_context = fastmcp_request_ctx.get()
+    return request_context.meta if request_context is not None else None
+
+
 def _call_attributes_from_loopback_request() -> dict[str, Any]:
     """The `use_call_session` arguments the harness's call carries in `_meta`:
     `session_id` (a string under `SESSION_META_KEY`), `user_id` (a string under
@@ -106,11 +116,7 @@ def _call_attributes_from_loopback_request() -> dict[str, Any]:
     try:
         if not from_harness():
             return {}
-        if in_process_call():
-            meta = supplied_call_meta()
-        else:
-            request_context = fastmcp_request_ctx.get()
-            meta = request_context.meta if request_context is not None else None
+        meta = call_meta()
         if not meta:
             return {}
         session, user, tags = (

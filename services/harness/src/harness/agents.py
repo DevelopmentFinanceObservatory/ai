@@ -84,4 +84,7 @@ def build_studio_surface(*, settings: Settings) -> McpSurface | ParentSurface:
         default_call_timeout_s=policy.default_call_timeout_s,
         list_timeout_s=policy.list_timeout_s,
         caller=current_caller_turn,
+        # The URLs `build_tool_surface` calls, which name this process's own
+        # mounts under `in_process` (`Settings`).
+        labels={"data-mcp": settings.data_mcp_url, "analysis-mcp": settings.analysis_mcp_url},
     )
