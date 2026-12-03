@@ -18,15 +18,15 @@
     },
     {
       "id": "compare_on_capped_30_members_14_unmatched",
-      "digest_chars": 2077
+      "digest_chars": 2067
     },
     {
       "id": "compare_on_capped_40_members_12_periods",
-      "digest_chars": 1399
+      "digest_chars": 1389
     },
     {
       "id": "compare_on_one_member_three_left_out",
-      "digest_chars": 1044
+      "digest_chars": 1034
     },
     {
       "id": "compare_single_period",
@@ -62,11 +62,11 @@
     },
     {
       "id": "growth_capped_25_entities",
-      "digest_chars": 1355
+      "digest_chars": 1625
     },
     {
       "id": "growth_single_entity",
-      "digest_chars": 350
+      "digest_chars": 372
     },
     {
       "id": "join_capped_25_keys",
@@ -170,15 +170,15 @@
     },
     {
       "id": "vector_compare",
-      "digest_chars": 1386
+      "digest_chars": 1376
     },
     {
       "id": "vector_compare_daily",
-      "digest_chars": 1433
+      "digest_chars": 1423
     },
     {
       "id": "vector_compare_stat_var_changes",
-      "digest_chars": 1121
+      "digest_chars": 1111
     },
     {
       "id": "vector_filter",
@@ -186,11 +186,11 @@
     },
     {
       "id": "vector_growth",
-      "digest_chars": 1641
+      "digest_chars": 1897
     },
     {
       "id": "vector_growth_annual",
-      "digest_chars": 629
+      "digest_chars": 673
     },
     {
       "id": "vector_join",
@@ -202,19 +202,19 @@
     },
     {
       "id": "vector_paired_compare_crossed_stat_vars",
-      "digest_chars": 922
+      "digest_chars": 912
     },
     {
       "id": "vector_paired_compare_same_stat_vars",
-      "digest_chars": 1527
+      "digest_chars": 1517
     },
     {
       "id": "vector_paired_compare_unmatched",
-      "digest_chars": 2077
+      "digest_chars": 2067
     },
     {
       "id": "vector_paired_compare_wide",
-      "digest_chars": 1399
+      "digest_chars": 1389
     },
     {
       "id": "vector_paired_sum_of_some_stat_vars",
@@ -226,15 +226,15 @@
     },
     {
       "id": "vector_quotient_of_keyed",
-      "digest_chars": 2684
+      "digest_chars": 2670
     },
     {
       "id": "vector_quotient_of_keyed_daily",
-      "digest_chars": 1871
+      "digest_chars": 1857
     },
     {
       "id": "vector_quotient_of_unkeyed",
-      "digest_chars": 1222
+      "digest_chars": 1208
     },
     {
       "id": "vector_rank",
@@ -281,6 +281,10 @@
       "digest_chars": 1566
     },
     {
+      "id": "vector_rank_pooled_recipients",
+      "digest_chars": 591
+    },
+    {
       "id": "vector_rank_private",
       "digest_chars": 1786
     },
@@ -290,23 +294,23 @@
     },
     {
       "id": "vector_share_of_keyed",
-      "digest_chars": 3590
+      "digest_chars": 3579
     },
     {
       "id": "vector_share_of_keyed_monthly",
-      "digest_chars": 1226
+      "digest_chars": 1215
     },
     {
       "id": "vector_share_of_keyed_review",
-      "digest_chars": 3231
+      "digest_chars": 3220
     },
     {
       "id": "vector_share_of_keyed_ties",
-      "digest_chars": 2874
+      "digest_chars": 2863
     },
     {
       "id": "vector_share_of_unkeyed",
-      "digest_chars": 1377
+      "digest_chars": 1366
     },
     {
       "id": "vector_sum_of",

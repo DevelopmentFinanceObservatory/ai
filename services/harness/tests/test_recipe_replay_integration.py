@@ -395,7 +395,7 @@ async def test_a_growth_holds_one_scale_across_its_answer_its_frame_and_a_replay
     cells = {row["reporter"]: row for row in (await result_table(grown)).to_pylist()}
 
     assert france["growth_rate"] == cells["dcid:FRA"]["value"]
-    assert cells["dcid:FRA"]["unit"] == "RelativeChange"
+    assert cells["dcid:FRA"]["unit"]["ref"] == "RelativeChange"
     assert cells["dcid:FRA"]["value"] == pytest.approx(0.3158)
     assert "+31.6% (value 0.3158)" in answered.text
 

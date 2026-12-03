@@ -1,11 +1,11 @@
 {
   "aggregate_by_reporter": {
-    "content_version": "ocv_fe527eb364f0b78e94247edd51908ad8",
+    "content_version": "ocv_cb9112b4e4f4b6ac1d749fbec5b9a9e3",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
@@ -510,12 +510,12 @@
     "verb": "aggregate"
   },
   "aggregate_by_year": {
-    "content_version": "ocv_c59b48c5883f792646dacdb5d5fa31c1",
+    "content_version": "ocv_51b24accffa997593ef4ab09c75d49e8",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
@@ -1121,12 +1121,12 @@
     "verb": "aggregate"
   },
   "compare": {
-    "content_version": "ocv_394e73f1c8ed79792085586d3b112a35",
+    "content_version": "ocv_327056857cf65b55e3c61e842cbd7ad7",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1+compare-1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
@@ -1482,12 +1482,12 @@
     "verb": "compare"
   },
   "filter": {
-    "content_version": "ocv_f86b21e1c1834944565fcb1ea6db59b5",
+    "content_version": "ocv_4dbd48887f8769853d862101c1c1dab4",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
@@ -2132,7 +2132,7 @@
     "verb": "filter"
   },
   "growth": {
-    "content_version": "ocv_e2460340db92096147fd326d03e6d4c5",
+    "content_version": "ocv_e091621450f9a9f962455f3028e3ebc1",
     "derived": {
       "dimensionless": true,
       "inherited_stat_var": true
@@ -2140,11 +2140,11 @@
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1+growth-1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
-    "frame_content_version": "cv_c4a5b7016119ebdd88e931c3e12d480b",
+    "frame_content_version": "cv_ec517ac4cdbfc32c24b45621be83a50f",
     "move_facts": {
       "additive_across_entities": false,
       "calls": [],
@@ -2193,7 +2193,7 @@
               "dcid:R00"
             ]
           ],
-          "growth_rate": 100.0,
+          "growth_rate": 1.0,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 200.0,
           "value_start": 100.0
@@ -2205,7 +2205,7 @@
               "dcid:R01"
             ]
           ],
-          "growth_rate": 101.0,
+          "growth_rate": 1.01,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 201.0,
           "value_start": 100.0
@@ -2217,7 +2217,7 @@
               "dcid:R02"
             ]
           ],
-          "growth_rate": 102.0,
+          "growth_rate": 1.02,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 202.0,
           "value_start": 100.0
@@ -2229,7 +2229,7 @@
               "dcid:R03"
             ]
           ],
-          "growth_rate": 103.0,
+          "growth_rate": 1.03,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 203.0,
           "value_start": 100.0
@@ -2241,7 +2241,7 @@
               "dcid:R04"
             ]
           ],
-          "growth_rate": 104.0,
+          "growth_rate": 1.04,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 204.0,
           "value_start": 100.0
@@ -2253,7 +2253,7 @@
               "dcid:R05"
             ]
           ],
-          "growth_rate": 105.0,
+          "growth_rate": 1.05,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 205.0,
           "value_start": 100.0
@@ -2265,7 +2265,7 @@
               "dcid:R06"
             ]
           ],
-          "growth_rate": 106.0,
+          "growth_rate": 1.06,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 206.0,
           "value_start": 100.0
@@ -2277,7 +2277,7 @@
               "dcid:R07"
             ]
           ],
-          "growth_rate": 107.0,
+          "growth_rate": 1.07,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 207.0,
           "value_start": 100.0
@@ -2289,7 +2289,7 @@
               "dcid:R08"
             ]
           ],
-          "growth_rate": 108.0,
+          "growth_rate": 1.08,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 208.0,
           "value_start": 100.0
@@ -2301,7 +2301,7 @@
               "dcid:R09"
             ]
           ],
-          "growth_rate": 109.00000000000001,
+          "growth_rate": 1.09,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 209.0,
           "value_start": 100.0
@@ -2313,7 +2313,7 @@
               "dcid:R10"
             ]
           ],
-          "growth_rate": 110.00000000000001,
+          "growth_rate": 1.1,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 210.0,
           "value_start": 100.0
@@ -2325,7 +2325,7 @@
               "dcid:R11"
             ]
           ],
-          "growth_rate": 111.00000000000001,
+          "growth_rate": 1.11,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 211.0,
           "value_start": 100.0
@@ -2337,7 +2337,7 @@
               "dcid:R12"
             ]
           ],
-          "growth_rate": 112.00000000000001,
+          "growth_rate": 1.12,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 212.0,
           "value_start": 100.0
@@ -2349,7 +2349,7 @@
               "dcid:R13"
             ]
           ],
-          "growth_rate": 112.99999999999999,
+          "growth_rate": 1.13,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 213.0,
           "value_start": 100.0
@@ -2361,7 +2361,7 @@
               "dcid:R14"
             ]
           ],
-          "growth_rate": 113.99999999999999,
+          "growth_rate": 1.14,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 214.0,
           "value_start": 100.0
@@ -2373,7 +2373,7 @@
               "dcid:R15"
             ]
           ],
-          "growth_rate": 50.0,
+          "growth_rate": 0.5,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 150.0,
           "value_start": 100.0
@@ -2385,7 +2385,7 @@
               "dcid:R16"
             ]
           ],
-          "growth_rate": -50.0,
+          "growth_rate": -0.5,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 50.0,
           "value_start": 100.0
@@ -2397,7 +2397,7 @@
               "dcid:R17"
             ]
           ],
-          "growth_rate": 50.0,
+          "growth_rate": 0.5,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 150.0,
           "value_start": 100.0
@@ -2409,7 +2409,7 @@
               "dcid:R18"
             ]
           ],
-          "growth_rate": -50.0,
+          "growth_rate": -0.5,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 50.0,
           "value_start": 100.0
@@ -2421,7 +2421,7 @@
               "dcid:R19"
             ]
           ],
-          "growth_rate": 50.0,
+          "growth_rate": 0.5,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 150.0,
           "value_start": 100.0
@@ -2433,7 +2433,7 @@
               "dcid:R20"
             ]
           ],
-          "growth_rate": -50.0,
+          "growth_rate": -0.5,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 50.0,
           "value_start": 100.0
@@ -2445,7 +2445,7 @@
               "dcid:R21"
             ]
           ],
-          "growth_rate": 50.0,
+          "growth_rate": 0.5,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 150.0,
           "value_start": 100.0
@@ -2457,7 +2457,7 @@
               "dcid:R22"
             ]
           ],
-          "growth_rate": -50.0,
+          "growth_rate": -0.5,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 50.0,
           "value_start": 100.0
@@ -2469,7 +2469,7 @@
               "dcid:R23"
             ]
           ],
-          "growth_rate": 50.0,
+          "growth_rate": 0.5,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 150.0,
           "value_start": 100.0
@@ -2481,7 +2481,7 @@
               "dcid:R24"
             ]
           ],
-          "growth_rate": -50.0,
+          "growth_rate": -0.5,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 50.0,
           "value_start": 100.0
@@ -2493,7 +2493,7 @@
               "dcid:R25"
             ]
           ],
-          "growth_rate": 50.0,
+          "growth_rate": 0.5,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 150.0,
           "value_start": 100.0
@@ -2505,7 +2505,7 @@
               "dcid:R26"
             ]
           ],
-          "growth_rate": -50.0,
+          "growth_rate": -0.5,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 50.0,
           "value_start": 100.0
@@ -2517,7 +2517,7 @@
               "dcid:R27"
             ]
           ],
-          "growth_rate": 7.000000000000001,
+          "growth_rate": 0.07,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 107.0,
           "value_start": 100.0
@@ -2529,7 +2529,7 @@
               "dcid:R28"
             ]
           ],
-          "growth_rate": 8.0,
+          "growth_rate": 0.08,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 108.0,
           "value_start": 100.0
@@ -2541,7 +2541,7 @@
               "dcid:R29"
             ]
           ],
-          "growth_rate": 9.0,
+          "growth_rate": 0.09,
           "realised_coverage_fraction": 0.18181818181818182,
           "value_end": 109.0,
           "value_start": 100.0
@@ -2590,7 +2590,7 @@
     "verb": "growth"
   },
   "join": {
-    "content_version": "ocv_14eec90fcd5fe624888f73de1f487ab1",
+    "content_version": "ocv_91a54298fa034273b324d09ae59dce2d",
     "derived": null,
     "dropped_key_count": 2,
     "exclusions": [
@@ -2620,7 +2620,7 @@
       }
     ],
     "execution_identity": {
-      "engine_version": "0.9.1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
@@ -3080,7 +3080,7 @@
     "verb": "join"
   },
   "quotient_of_keyed": {
-    "content_version": "ocv_fe1f712d6bf1abe4a36eb03f7ddba138",
+    "content_version": "ocv_4435a9edadc2e5c1c9d5c85e610f04a9",
     "derived": null,
     "dropped_key_count": 22,
     "exclusions": [
@@ -3188,7 +3188,7 @@
       }
     ],
     "execution_identity": {
-      "engine_version": "0.9.1+quotient-of-1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
@@ -4303,12 +4303,12 @@
     "verb": "quotient_of"
   },
   "quotient_of_unkeyed": {
-    "content_version": "ocv_20030b452295db3949b4dcf42d087b72",
+    "content_version": "ocv_b3f1d769b87d1548a4e7383c6d250c2d",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1+quotient-of-1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
@@ -4821,12 +4821,12 @@
     "verb": "quotient_of"
   },
   "rank": {
-    "content_version": "ocv_c6ab79be246c37a7062deb20ffe4a1fe",
+    "content_version": "ocv_a4d3120b82eba8cc9e14cbce895de77e",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
@@ -5326,7 +5326,7 @@
     "verb": "rank"
   },
   "rank_limit": {
-    "content_version": "ocv_d316f01a8f72ce64526e1e4d0c93bf18",
+    "content_version": "ocv_47713a59c12d9c8dabcc83e96df56d45",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [
@@ -5349,7 +5349,7 @@
       }
     ],
     "execution_identity": {
-      "engine_version": "0.9.1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
@@ -5903,7 +5903,7 @@
     "verb": "rank"
   },
   "rank_partitioned_deep": {
-    "content_version": "ocv_400d7cdd2f9f4cfefb74c523daaf0f5e",
+    "content_version": "ocv_d8275043872c8386d7b39f102d7ac53b",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [
@@ -5922,7 +5922,7 @@
       }
     ],
     "execution_identity": {
-      "engine_version": "0.9.1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
@@ -7323,12 +7323,12 @@
     "verb": "rank"
   },
   "rank_partitioned_many": {
-    "content_version": "ocv_b407a6bbd8ee17bf5d828227173290a8",
+    "content_version": "ocv_c1efa3847dc41f2537476085cf2cf90f",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
@@ -9901,14 +9901,14 @@
     "verb": "rank"
   },
   "rank_partitioned_per_period": {
-    "content_version": "ocv_376ce98a78235625c49958576f9ea466",
+    "content_version": "ocv_3193a8bfbbaf98c922ed2bb99d20ddc3",
     "derived": {
       "ordinal": true
     },
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
@@ -11726,14 +11726,14 @@
     "verb": "rank"
   },
   "rank_per_period": {
-    "content_version": "ocv_79c48c67527486b5596a820d1111a140",
+    "content_version": "ocv_24c5ba0e58f2da50950eff7047f30871",
     "derived": {
       "ordinal": true
     },
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
@@ -12907,12 +12907,12 @@
     "verb": "rank"
   },
   "rank_private": {
-    "content_version": "ocv_fba75a458a418be743ecef96069d41f6",
+    "content_version": "ocv_5a3a702dde6fb7811e861f8666f47d2a",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
@@ -13502,12 +13502,12 @@
     "verb": "rank"
   },
   "rank_private_partitioned": {
-    "content_version": "ocv_dac8cfdfcdf4dd1fa87a1b39baa88e00",
+    "content_version": "ocv_8cd053de1dd5cd90cc9450e4b779d3a3",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
@@ -15320,10 +15320,10 @@
     "verb": "rank"
   },
   "recorded_with": {
-    "dfo_apis": "effcba861771fc8e62bbca0b8783fd1c7f3158df"
+    "dfo_apis": "eafbd42ae34623a2b0327230e81f323886a396d9"
   },
   "share_of_keyed": {
-    "content_version": "ocv_45d85c6e6097e5a1a42133e10194c1f1",
+    "content_version": "ocv_b8a42146d84f0f21d2ca08ba389a34b4",
     "derived": {
       "dimensionless": true
     },
@@ -15402,7 +15402,7 @@
       }
     ],
     "execution_identity": {
-      "engine_version": "0.9.1+share-of-1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
@@ -16670,14 +16670,14 @@
     "verb": "share_of"
   },
   "share_of_unkeyed": {
-    "content_version": "ocv_d68e671678e6623ab478b554d6d6c29c",
+    "content_version": "ocv_8671078d6efea4b8a3f6bf61498b57ed",
     "derived": {
       "dimensionless": true
     },
     "dropped_key_count": 0,
     "exclusions": [],
     "execution_identity": {
-      "engine_version": "0.9.1+share-of-1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
@@ -17323,7 +17323,7 @@
     "verb": "share_of"
   },
   "sum_of": {
-    "content_version": "ocv_b8bb73049a312ed5bc7b5495a385bcf4",
+    "content_version": "ocv_e1b5159126292ef7f86018f3da87fa7f",
     "derived": null,
     "dropped_key_count": 0,
     "exclusions": [
@@ -17340,7 +17340,7 @@
       }
     ],
     "execution_identity": {
-      "engine_version": "0.9.1",
+      "engine_version": "0.9.2",
       "frame_grammar_version": "1.3.0",
       "reduction_policy_version": "0.3.0"
     },
