@@ -67,6 +67,10 @@ class HarnessCode(StrEnum):
 
     # `harness.chart_binding`: a chart select that is malformed.
     SELECT_INVALID = "select_invalid"
+    # `harness.chart_intent.decide`: a chart listing more members of a
+    # dimension than it draws, or leaving one unbound over that count on a
+    # period that moves with the data, so no cut follows it.
+    SHOW_OVER_CAP = "show_over_cap"
     # `harness.rolling_cards`: what a card whose period moves can meet before
     # it is written.
     TITLE_QUOTES_ROLLING_PERIOD = "title_quotes_rolling_period"
@@ -142,6 +146,7 @@ class HarnessCode(StrEnum):
 _RETRY_MODES: Mapping[HarnessCode, RetryMode] = {
     HarnessCode.TOOL_ARGUMENTS_INVALID: RetryMode.CORRECT_AND_RETRY,
     HarnessCode.SELECT_INVALID: RetryMode.CORRECT_AND_RETRY,
+    HarnessCode.SHOW_OVER_CAP: RetryMode.CORRECT_AND_RETRY,
     HarnessCode.TITLE_NAMES_PERIOD: RetryMode.CORRECT_AND_RETRY,
     HarnessCode.FIELD_CREATE_ONLY: RetryMode.CORRECT_AND_RETRY,
     HarnessCode.STATE_NOT_SAVED: RetryMode.RETRY_AFTER_DELAY,
