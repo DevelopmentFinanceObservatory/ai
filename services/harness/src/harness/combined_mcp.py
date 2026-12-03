@@ -236,7 +236,7 @@ def build_combined_mcp(
             catalogue=catalogue,
             handlers={
                 **HANDLERS,
-                CHART: chart_handler(facts_of=stated_facts, rolling=rolling, deadline_s=deadline_s),
+                CHART: chart_handler(rolling=rolling, deadline_s=deadline_s),
             },
             executor=executor,
             line=step_line(catalogue, facts_of=stated_facts),
@@ -246,7 +246,6 @@ def build_combined_mcp(
     parent.add_tool(
         ChartTool.build(
             executor=executor,
-            facts_of=stated_facts,
             catalogue=catalogue,
             rolling=rolling,
             # The call's deadline ends before the limit that stops it, as `get_data`'s does.

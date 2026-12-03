@@ -6,6 +6,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
+import pyarrow as pa
 import pytest
 from dfo_frame_grammar import Frame
 from harness import frame_rows
@@ -178,3 +179,160 @@ async def test_a_pair_left_unread_is_skipped_inside_its_own_span(
         "uncounted",
         "skipped",
     ]
+
+
+def _by_period(values: dict[str, dict[str, float]], *, unvalued: bool = False) -> Frame:
+    """Each provider's aid to Kenya at each period `values` gives it; with `unvalued`,
+    a second unit's row beside each, holding no value, as a stored frame may."""
+    rows: list[dict[str, Any]] = [
+        {
+            "stat_var": "dcid:aid",
+            _PROVIDER: provider,
+            "financingRecipient": "country/KEN",
+            _KIND: "party",
+            "time_period": period,
+            "value": value,
+            "unit": unit,
+        }
+        for provider, by_period in values.items()
+        for period, value in by_period.items()
+        # The unvalued unit's rows sort after the valued ones, as a repeat is met.
+        for unit in (("EUR", "USDollar") if unvalued else ("USDollar",))
+    ]
+    frame = Frame.build(role_keys=[_PROVIDER, "financingRecipient", _KIND], rows=rows)
+    if not unvalued:
+        return frame
+    table = frame.table
+    index = table.schema.get_field_index("value")
+    units = table.column("unit").to_pylist()
+    cells = [
+        None if "USDollar" in str(unit) else value
+        for unit, value in zip(units, table.column("value").to_pylist(), strict=True)
+    ]
+    table = table.set_column(index, table.schema.field(index), pa.array(cells, pa.float64()))
+    return Frame.from_table(columns=frame.columns, table=table)
+
+
+_MONTHS = [f"{year}-{month:02d}" for year in (2023, 2024) for month in range(1, 13)]
+
+
+@pytest.mark.parametrize(
+    ("periods", "within", "at"),
+    [
+        pytest.param(_MONTHS, ("2024", "2024"), "2024-12", id="months-in-a-year-window"),
+        pytest.param(_MONTHS, ("2023-Q2", "2023-Q3"), "2023-09", id="months-in-a-quarter-window"),
+        pytest.param(
+            ["2024-12-30", "2024-12-31", "2025-01-01"],
+            ("2023", "2024"),
+            "2024-12-31",
+            id="days-in-a-year-window",
+        ),
+    ],
+)
+def test_a_window_of_years_or_quarters_holds_every_period_of_its_ends(
+    periods: list[str], within: tuple[str, str], at: str
+) -> None:
+    """A window is read at its own grain: a year window holds each month or day of its
+    years, so the drawn period and the cut are the latest inside it, at the frame's own
+    grain. Ten providers hold every period; the later a provider's number, the larger
+    its value inside the window, and the smaller outside it."""
+    inside = [period for period in periods if period <= at and period >= periods[0]]
+    values = {
+        f"donor/{number:02d}": {
+            period: float(number + 1 if period in inside else 100 - number) for period in periods
+        }
+        for number in range(10)
+    }
+    held = FrameRows(frame=FrameColumns(_by_period(values)), rank_positions=False)
+
+    cut = frame_rows.plan_cut(
+        held,
+        type_="line_chart",
+        select={},
+        dimension=_PROVIDER,
+        view=_VIEW,
+        kinds=None,
+        within=within,
+    )
+
+    assert frame_rows.drawn_period(held, select={}, within=within) == at
+    assert isinstance(cut, Narrowed)
+    assert cut.cut is not None
+    assert cut.cut.period == at
+    assert sorted(cut.select[_PROVIDER]) == [f"donor/{number:02d}" for number in range(2, 10)]
+
+
+def test_a_series_value_beside_a_row_holding_none_at_its_period_is_read() -> None:
+    """A row with no value at a period, beside the series' valued row there, leaves the
+    series' values whole: only two valued rows at one period give no series."""
+    held = FrameRows(
+        frame=FrameColumns(_by_period({"donor/01": {"2023": 4.0, "2024": 5.0}}, unvalued=True)),
+        rank_positions=False,
+    )
+
+    assert frame_rows.series_values(held, select={_PROVIDER: "donor/01"}) == {
+        "2023": 4.0,
+        "2024": 5.0,
+    }
+
+
+def test_a_fiscal_span_no_grain_reads_is_placed_in_its_window_as_text() -> None:
+    """A fiscal span such as `2019/20` spells no period `period_days` reads, so it is
+    compared with the window's ends as text, as apis orders labels, and kept inside a
+    window of fiscal spans."""
+    frame = _by_period({"donor/01": {"2019": 1.0, "2020": 2.0, "2021": 3.0}})
+    table = frame.table
+    index = table.schema.get_field_index("time_period")
+    spans = {"2019": "2018/19", "2020": "2019/20", "2021": "2020/21"}
+    cells = [spans[str(cell)] for cell in table.column(index).to_pylist()]
+    table = table.set_column(index, table.schema.field(index), pa.array(cells, pa.string()))
+    held = FrameRows(
+        frame=FrameColumns(Frame.from_table(columns=frame.columns, table=table)),
+        rank_positions=False,
+    )
+
+    assert frame_rows.drawn_period(held, select={}, within=("2018/19", "2019/20")) == "2019/20"
+
+
+def test_a_cut_along_a_named_compare_is_tried_beside_another_plural_dimension() -> None:
+    """Thirty StatVars, each of one of three recipients, compared on a trend: with the
+    compare named, the read tries the cut along it, though the recipients multiply the
+    series too; with no compare, no one dimension multiplies and none is tried. The
+    ranking reads members whose rows share every other coordinate, so this frame, whose
+    recipients differ by StatVar, gives no ranking."""
+    stat_vars = [f"dcid:Var{n:02d}" for n in range(30)]
+    frame = Frame.build(
+        role_keys=[_PROVIDER, "financingRecipient"],
+        rows=[
+            {
+                "stat_var": stat_var,
+                _PROVIDER: "country/DEU",
+                "financingRecipient": f"country/R{n % 3}",
+                "time_period": "2022",
+                "value": float(n + 1),
+                "unit": "USDollar",
+            }
+            for n, stat_var in enumerate(stat_vars)
+        ],
+    )
+    view = {
+        "dimensions": [
+            {"name": "stat_var", "values": stat_vars, "total_count": 30},
+            {"name": "financingRecipient", "values": [], "total_count": 3},
+            {"name": _PROVIDER, "values": ["country/DEU"], "total_count": 1},
+        ],
+        "series_count": 30,
+    }
+    held = FrameRows(frame=FrameColumns(frame), rank_positions=False)
+    select = {_PROVIDER: "country/DEU"}
+
+    named = frame_rows._placement(
+        held,
+        query=PlacementQuery(type="line_chart", select=select, view=view, compare="stat_var"),
+    )
+    unnamed = frame_rows._placement(
+        held, query=PlacementQuery(type="line_chart", select=select, view=view)
+    )
+
+    assert (named.dimension, unnamed.dimension) == (("stat_var", 30), None)
+    assert (named.cut, unnamed.cut) == (frame_rows.Unranked("not_ranked"), None)
