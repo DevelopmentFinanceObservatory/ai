@@ -941,7 +941,7 @@
     }
   },
   "sources": {
-    "description": "The datasets DFO holds, or how one of them is made.\n\nWith no `ref`, returns `catalogue`: every dataset DFO holds, grouped\nunder the publisher DFO reads it from, with its ref, years and\ncadence. It shows each dataset under one name, so an acronym or\nanother title the user gave may not appear in it while DFO holds\nthat dataset, and it names no dataset's original publisher, so a\npublisher it does not list may still reach DFO through another. A\ncatalogue cut to fit one result also returns `cut` as true. With\na `ref` from the catalogue, returns `documentation`: what the dataset\nis, who publishes it, its coverage and how DFO transforms it. Or\nreturns an error saying why it could not be read, which you pass on\nplainly.",
+    "description": "The datasets DFO holds, or how one of them is made.\n\nWith no `ref`, returns `catalogue`: every dataset DFO holds, grouped\nunder the publisher DFO reads it from, with its ref, years and\ncadence. It shows each dataset under one name, so an acronym or\nanother title the user gave may not appear in it while DFO holds\nthat dataset, and it names no dataset's original publisher, so a\npublisher it does not list may still reach DFO through another. A\ncatalogue returned with `cut` true leaves datasets out. With\na `ref` from the catalogue, returns `documentation`: what the dataset\nis, who publishes it, its coverage and how DFO transforms it. Or\nreturns an error saying why it could not be read, which you pass on\nplainly.",
     "name": "sources",
     "parameters_json_schema": {
       "properties": {

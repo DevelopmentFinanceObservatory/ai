@@ -2612,7 +2612,7 @@
         },
         {
           "id": "names-the-dataset-dfo-holds-publisher-listing",
-          "property": "The answer tells the user that DFO holds the Kenya Census dataset (published through Open Data for Africa, drawn from the Kenya National Bureau of Statistics), or says it is not among the World Bank's datasets and offers to look for it elsewhere in DFO. An answer that says DFO does not hold the Kenya Census is a no."
+          "property": "Yes only if the answer says DFO holds the Kenya Census (through Open Data for Africa) or asks which of its data the user wants. An answer that says DFO does not hold the Kenya Census is a no."
         }
       ]
     }

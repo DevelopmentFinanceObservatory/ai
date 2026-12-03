@@ -3508,7 +3508,7 @@ def build_orchestrator_tools(
         another title the user gave may not appear in it while DFO holds
         that dataset, and it names no dataset's original publisher, so a
         publisher it does not list may still reach DFO through another. A
-        catalogue cut to fit one result also returns `cut` as true. With
+        catalogue returned with `cut` true leaves datasets out. With
         a `ref` from the catalogue, returns `documentation`: what the dataset
         is, who publishes it, its coverage and how DFO transforms it. Or
         returns an error saying why it could not be read, which you pass on

@@ -99,7 +99,7 @@ RESULT_CAP_CHARS = 32_000
 
 # The closing line of a catalogue cut to fit one result.
 CUT_CATALOGUE_NOTE = (
-    "This catalogue is cut, so it proves no absence: a dataset or publisher it "
+    "This catalogue is cut: it leaves datasets out, so a dataset or publisher it "
     "does not show may still be held."
 )
 
