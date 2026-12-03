@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from collections.abc import Callable, Mapping, Sequence
 from itertools import permutations
 from pathlib import Path
@@ -62,6 +63,7 @@ from planner.operations import (
 from planner.plan import (
     AggregateRequirement,
     AnswerMode,
+    AskAnswer,
     ComparisonRequirement,
     DatasetRequirement,
     Decision,
@@ -101,7 +103,7 @@ from planner.records import (
     StatVarReading,
     ValueThreshold,
 )
-from planner.shapes import pooling_remedy
+from planner.shapes import PLACE_PHRASE, pooling_remedy
 from planner.workflow import (
     ArtifactKind,
     Binding,
@@ -113,6 +115,9 @@ from planner.workflow import (
 )
 from pydantic import TypeAdapter, ValidationError
 from translator.mechanical import build_translation
+from translator.tool import _compile_failure_action, permitted_repair
+
+from .. import three_recipients
 
 SPEC_KENYA = "spec_" + "a" * 32
 SPEC_OTHER = "spec_" + "b" * 32
@@ -776,9 +781,9 @@ def test_a_two_role_rank_without_an_axis_is_refused(
     requirement: RequirementFactory,
     source: SourceFactory,
 ) -> None:
-    # Without this check, `_role_columns` writes every role column into
+    # Without this check, `_rank_arguments` writes every role column into
     # `rank_by` once none of the requirement's own entities resolve against
-    # the discovered source (`_role_columns`' own fallback to "every column
+    # the discovered source (`compiler.shapes._retrieve_resolved`' own fallback to "every column
     # the source has"), and the engine would rank debtor-creditor pairs
     # rather than refuse for want of an axis. The plan itself only ever sees
     # the one role its own entities name -- "Kenya" never resolving is a
@@ -864,13 +869,11 @@ def test_a_named_rank_over_a_wider_source_is_refused(
     decision: DecisionFactory,
     source: SourceFactory,
 ) -> None:
-    # The width rule's own new distinction: a `named` rank claims to rank
-    # exactly the entities a filter narrowed its axis to (here, France and
-    # Germany as creditor); the debtor role is never filtered, so a source
-    # resolving a surplus debtor (Uganda, which the requirement never names)
-    # leaks into what the rank reduces over, unseen. A `population` rank
-    # over the same shape would not be reported -- the wider field is the
-    # point there.
+    # A `named` rank claims to rank exactly the entities a filter narrowed
+    # its axis to (here, France and Germany as creditor); the debtor role is
+    # never filtered, so a source resolving a surplus debtor (Uganda, which
+    # the requirement never names) leaks into what the rank reduces over,
+    # unseen.
     filter_req = FilterRequirement(
         id="named_creditors",
         decision_ids=["measure"],
@@ -923,11 +926,28 @@ def test_a_named_rank_over_a_wider_source_is_refused(
     assert width_issues[0].operation_id == "ranked"
 
 
-def test_a_population_rank_over_the_same_wide_source_is_not_reported(
+@pytest.mark.parametrize(
+    ("surplus", "code"),
+    [
+        (
+            ResolvedEntity(role="debtor", ref="country/UGA", label="Uganda"),
+            Code.SOURCE_WIDER_THAN_REQUIREMENT,
+        ),
+        (ResolvedEntity(role="creditor", ref="country/GBR", label="United Kingdom"), None),
+    ],
+    ids=["off_axis", "on_axis"],
+)
+def test_a_population_rank_over_a_column_its_requirement_names_a_party_on_is_reported(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
     source: SourceFactory,
+    surplus: ResolvedEntity,
+    code: Code | None,
 ) -> None:
+    """A debtor the requirement does not name is summed into each creditor's value, and
+    is refused as wider than the requirement, with a filter to add. A creditor it does
+    not name sits in the field the rank ranks, the wider field a `population` rank
+    states, so the rank compiles."""
     rank_req = RankRequirement(
         id="ranked",
         decision_ids=["measure", "population"],
@@ -948,24 +968,302 @@ def test_a_population_rank_over_the_same_wide_source_is_not_reported(
         axis="creditor",
         reduction=Reduction.SUM,
     )
-    wide_creditor_source = _two_role_creditor_source(
+    wide_source = _two_role_creditor_source(
         source,
         entities=(
             ResolvedEntity(role="debtor", ref="country/KEN", label="Kenya"),
-            ResolvedEntity(role="debtor", ref="country/UGA", label="Uganda"),
             ResolvedEntity(role="creditor", ref="country/FRA", label="France"),
             ResolvedEntity(role="creditor", ref="country/DEU", label="Germany"),
+            surplus,
         ),
     )
 
     result = build(
         plan,
         _translation(_retrieve(), ranked_op, terminal=["ranked"]),
-        discovered={"annual_debt_service": wide_creditor_source},
+        discovered={"annual_debt_service": wide_source},
     )
 
-    assert Code.SOURCE_WIDER_THAN_REQUIREMENT not in _codes(result)
-    assert result.ok, result.issues
+    assert [(issue.code, issue.operation_id) for issue in result.issues] == (
+        [(code, "ranked")] if code is not None else []
+    )
+    if code is not None:
+        described = _DESCRIBED_FILTER.search(result.issues[0].reason)
+        assert described is not None, result.issues[0].reason
+        assert described.groups() == ("annual_debt_service", "debtor")
+
+
+def test_a_population_rank_is_not_reported_for_a_column_its_requirement_names_nobody_on(
+    build: Callable[..., CompileResult],
+    decision: DecisionFactory,
+    source: SourceFactory,
+) -> None:
+    """None of Kenya, France and Germany resolves, so the retrieval holds every column the
+    source binds, all of them unnamed. Evidence refuses the names; the rank is not
+    reported, since no filter keeping named parties could narrow a debtor column the
+    requirement names nobody on."""
+    rank_req = RankRequirement(
+        id="ranked",
+        decision_ids=["measure", "population"],
+        input_id="annual_debt_service",
+        direction=RankDirection.HIGHEST_FIRST,
+        among=RankAmong.POPULATION,
+        axis="creditor",
+        reduction=Reduction.SUM,
+    )
+    population = decision(slot="population", fixes=DecisionFixes(among=RankAmong.POPULATION))
+    plan = _draft([decision(), population], [_two_role_requirement(), rank_req])
+    ranked_op = RankOperation(
+        id="ranked",
+        requirement_id="ranked",
+        input="debt",
+        direction=RankDirection.HIGHEST_FIRST,
+        among=RankAmong.POPULATION,
+        axis="creditor",
+        reduction=Reduction.SUM,
+    )
+    unnamed = _two_role_creditor_source(
+        source,
+        entities=(
+            ResolvedEntity(role="debtor", ref="country/UGA", label="Uganda"),
+            ResolvedEntity(role="debtor", ref="country/TZA", label="Tanzania"),
+            ResolvedEntity(role="creditor", ref="country/GBR", label="United Kingdom"),
+            ResolvedEntity(role="creditor", ref="country/ITA", label="Italy"),
+        ),
+    )
+
+    result = build(
+        plan,
+        _translation(_retrieve(), ranked_op, terminal=["ranked"]),
+        discovered={"annual_debt_service": unnamed},
+    )
+
+    assert not result.ok
+    assert Code.SOURCE_WIDER_THAN_REQUIREMENT not in _codes(result), result.issues
+
+
+def test_a_rank_of_donors_per_recipient_over_one_wide_definition_needs_each_read_narrowed(
+    build: Callable[..., CompileResult],
+) -> None:
+    """ "Which were the top 6 donors to each of Afghanistan, Somalia and Haiti in 2020?",
+    read three times from dev `search`'s one definition binding all three recipients. Unfiltered, each rank sums the three recipients into
+    each donor's figure and is refused, with the repair of a filter on the read; naming
+    the other two recipients on the read would rank their pooled aid. With each read
+    filtered to its recipient, it compiles, each filter keeping its own recipient."""
+    source = three_recipients.source()
+    discovered = {three_recipients.read_id(name): source for name in three_recipients.RECIPIENTS}
+    pins = dict.fromkeys(discovered, source.spec_id)
+
+    wide = three_recipients.top_donors_plan()
+    refused = build(wide, build_translation(wide, pins), discovered=discovered)
+    narrowed = three_recipients.top_donors_plan(filtered=True)
+    compiled = build(narrowed, build_translation(narrowed, pins), discovered=discovered)
+
+    assert sorted((issue.code, issue.operation_id) for issue in refused.issues) == sorted(
+        (Code.SOURCE_WIDER_THAN_REQUIREMENT, three_recipients.rank_id(name))
+        for name in three_recipients.RECIPIENTS
+    )
+    action = _compile_failure_action(
+        list(refused.issues),
+        requirement_of={
+            three_recipients.rank_id(n): three_recipients.rank_id(n)
+            for n in three_recipients.RECIPIENTS
+        },
+    )
+    assert action.arguments["constraint"] == Code.SOURCE_WIDER_THAN_REQUIREMENT.value
+    assert action.arguments["repair"] == permitted_repair(Code.SOURCE_WIDER_THAN_REQUIREMENT)
+    assert compiled.workflow is not None, compiled.issues
+    steps = {step.operation_id: step for step in compiled.workflow.steps}
+    assert {
+        name: steps[three_recipients.filter_id(name)].args["predicates"]
+        for name in three_recipients.RECIPIENTS
+    } == {
+        name: [{"kind": "category_match", "column": "destination", "values": [ref]}]
+        for name, ref in three_recipients.REFS.items()
+    }
+
+
+def _recipient_rank_over(axis: str | None) -> Plan:
+    """`three_recipients.recipient_rank_plan` with its rank's `axis` set to `axis`, past
+    the plan's own validation, as a translation may carry it to the compiler."""
+    plan = three_recipients.recipient_rank_plan()
+    return plan.model_copy(
+        update={
+            "evidence_requirements": tuple(
+                r.model_copy(update={"axis": axis}) if isinstance(r, RankRequirement) else r
+                for r in plan.evidence_requirements
+            )
+        }
+    )
+
+
+def test_a_population_rank_stating_no_reduction_is_reported_for_that_alone(
+    build: Callable[..., CompileResult],
+) -> None:
+    """Each rank of donors over its wide read states no reduction. The rank is refused
+    for the missing reduction alone, so the planner repairs one fault a round; the width
+    check reads the reduction to say what the rank does with the other recipients."""
+    source = three_recipients.source()
+    written = three_recipients.top_donors_plan()
+    plan = written.model_copy(
+        update={
+            "evidence_requirements": tuple(
+                r.model_copy(update={"reduction": None}) if isinstance(r, RankRequirement) else r
+                for r in written.evidence_requirements
+            )
+        }
+    )
+    pins = {three_recipients.read_id(name): source.spec_id for name in three_recipients.RECIPIENTS}
+
+    compiled = build(plan, build_translation(plan, pins), discovered=dict.fromkeys(pins, source))
+
+    assert sorted((i.code, i.operation_id) for i in compiled.issues) == sorted(
+        (Code.RANK_REDUCTION_REQUIRED, three_recipients.rank_id(name))
+        for name in three_recipients.RECIPIENTS
+    )
+
+
+# What the rank's own checks report for an axis naming no one column of its input:
+# none over a frame of two role columns, and the place phrase, which names neither.
+_UNRESOLVED_AXIS_CODES: dict[str | None, tuple[Code, ...]] = {
+    None: (Code.INPUT_SHAPE_UNSUPPORTED, Code.RANK_AXIS_REQUIRED),
+    "country": (Code.INPUT_SHAPE_UNSUPPORTED,),
+}
+
+
+@pytest.mark.parametrize("axis", ["recipient", None, "country"])
+def test_a_population_rank_over_a_read_naming_one_recipient_ranks_every_recipient(
+    build: Callable[..., CompileResult], axis: str | None
+) -> None:
+    """Afghanistan's rank among recipients, over a read naming Afghanistan whose pin binds
+    three recipients. Over its axis, the wider field it ranks, it compiles over all
+    three. An axis naming no one column of its input is reported by the rank's own
+    checks, never as a source wider than 'aid', whose filter would rank Afghanistan
+    alone."""
+    source = three_recipients.source()
+    plan = _recipient_rank_over(axis)
+
+    compiled = build(
+        plan, build_translation(plan, {"aid": source.spec_id}), discovered={"aid": source}
+    )
+
+    if axis == "recipient":
+        assert compiled.workflow is not None, compiled.issues
+        assert compiled.issues == ()
+        return
+    assert sorted((i.code, i.operation_id) for i in compiled.issues) == sorted(
+        (code, "top_recipients") for code in _UNRESOLVED_AXIS_CODES[axis]
+    )
+
+
+def _total_over(read: DatasetRequirement, kept: EntityIn | None = None) -> Plan:
+    """`read` summed to one figure, through a filter with `kept` when it is given."""
+    filtered = (
+        [FilterRequirement(id="kept", input_id=read.id, predicates=(kept,))]
+        if kept is not None
+        else []
+    )
+    return Plan(
+        question="How much in total?",
+        answer_mode=AnswerMode.COMPUTED,
+        evidence_requirements=[
+            read,
+            *filtered,
+            AggregateRequirement(
+                id="total",
+                input_id="kept" if kept is not None else read.id,
+                reduction=Reduction.SUM,
+                group_by=(),
+            ),
+        ],
+        asks=("The total",),
+        answered=(AskAnswer(ask=0, outputs=("total",)),),
+        status=PlanStatus.DRAFT,
+    )
+
+
+_DESCRIBED_FILTER = re.compile(r"filter '([^']+)'(?: on '([^']+)')? to the parties it names")
+
+
+def _compile_total(
+    build: Callable[..., CompileResult], read: DatasetRequirement, source: SelectedSource, **kw: Any
+) -> CompileResult:
+    plan = _total_over(read, **kw)
+    return build(
+        plan, build_translation(plan, {read.id: source.spec_id}), discovered={read.id: source}
+    )
+
+
+def test_the_filter_a_source_wider_refusal_names_for_a_roleless_entity_compiles(
+    build: Callable[..., CompileResult],
+) -> None:
+    """'aid' names Afghanistan with no role over a definition binding three recipients,
+    and the total sums all three. The refusal names the filter on the place phrase, the
+    one a filter keeps a role-less entity by, and that filter compiles."""
+    source = three_recipients.source()
+    read = DatasetRequirement(
+        id="aid",
+        measure="official development assistance net disbursements",
+        entities=[Entity(name="Afghanistan")],
+        across=("donor",),
+        period=Period(start=2020, end=2020),
+        source_spec_id=source.spec_id,
+    )
+
+    (refusal,) = _compile_total(build, read, source).issues
+    described = _DESCRIBED_FILTER.search(refusal.reason)
+    assert described is not None, refusal.reason
+    repaired = _compile_total(
+        build, read, source, kept=EntityIn(names=("Afghanistan",), role=described[2])
+    )
+
+    assert (refusal.code, refusal.operation_id, refusal.requirement_id) == (
+        Code.SOURCE_WIDER_THAN_REQUIREMENT,
+        "total",
+        "aid",
+    )
+    assert described.groups() == ("aid", PLACE_PHRASE)
+    assert repaired.workflow is not None, repaired.issues
+    assert repaired.issues == ()
+
+
+@pytest.mark.parametrize(
+    "named",
+    [
+        pytest.param((Entity(name="Kenya"), Entity(name="France")), id="role-less-on-two-columns"),
+        pytest.param(
+            (Entity(name="Kenya", role="debtor"), Entity(name="Uganda")),
+            id="stated-and-role-less-on-one-column",
+        ),
+    ],
+)
+def test_a_source_wider_repair_names_no_role_a_filter_could_not_take(
+    build: Callable[..., CompileResult], source: SourceFactory, named: tuple[Entity, ...]
+) -> None:
+    """Where no one phrase would pass a filter's checks for the column, the place phrase
+    naming two place columns, or a stated role one of the column's entities is not stated
+    under, the repair names the filter with no role."""
+    wide = _two_role_creditor_source(
+        source,
+        entities=(
+            ResolvedEntity(role="debtor", ref="country/KEN", label="Kenya"),
+            ResolvedEntity(role="debtor", ref="country/UGA", label="Uganda"),
+            ResolvedEntity(role="debtor", ref="country/TZA", label="Tanzania"),
+            ResolvedEntity(role="creditor", ref="country/FRA", label="France"),
+        ),
+    )
+    read = _two_role_requirement(entities=list(named), source_spec_id=wide.spec_id, decision_ids=[])
+
+    issues = [
+        issue
+        for issue in _compile_total(build, read, wide).issues
+        if issue.code is Code.SOURCE_WIDER_THAN_REQUIREMENT
+    ]
+
+    assert [(i.operation_id, i.requirement_id) for i in issues] == [("total", read.id)]
+    described = _DESCRIBED_FILTER.search(issues[0].reason)
+    assert described is not None, issues[0].reason
+    assert described.groups() == (read.id, None)
 
 
 _G7_DONORS = (
@@ -1196,7 +1494,7 @@ def test_a_keyed_share_of_axis_naming_an_unknown_role_is_share_key_unknown(
     # Both requirements name Kenya as "donor", so the plan itself -- which
     # never sees a discovered source -- validates axis="donor" against both
     # sides happily. Only the denominator's own discovered source reveals
-    # the problem: it never resolves Kenya at all, so `_role_columns`' own
+    # the problem: it never resolves Kenya at all, so `compiler.shapes._retrieve_resolved`' own
     # fallback (every column the source has) hands the denominator's shape
     # a role named for its raw column ("recipient"), not the phrase "donor"
     # the plan stated -- a mismatch source discovery alone can surface.

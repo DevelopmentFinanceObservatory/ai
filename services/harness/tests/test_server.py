@@ -29,6 +29,7 @@ from harness.settings import (
     DATA_MCP_MOUNT_PATH,
     PRESENTATION_MCP_MOUNT_PATH,
     Settings,
+    StudioToolTransport,
 )
 from harness.studio_stream import SHUTDOWN_WAIT_S
 from harness.studio_translate import _RecordingSurface
@@ -330,13 +331,25 @@ def test_the_server_says_at_startup_whether_early_mints_are_on(
     assert any(line.startswith(f"early mints: {'on' if on else 'off'}") for line in infos)
 
 
+@pytest.mark.parametrize("transport", ["loopback", "in_process"])
+def test_the_server_says_at_startup_which_studio_tool_transport_it_runs(
+    monkeypatch: pytest.MonkeyPatch, transport: StudioToolTransport, pg_database_url: str
+) -> None:
+    logged: list[tuple[object, ...]] = []
+    monkeypatch.setattr(server_module.logger, "info", lambda msg, *args: logged.append(args))
+
+    create_app(settings=Settings(database_url=pg_database_url, studio_tool_transport=transport))
+
+    assert (transport,) in logged
+
+
 def test_the_execute_node_runs_against_the_recorded_surface(
     monkeypatch: pytest.MonkeyPatch,
     pg_database_url: str,
 ) -> None:
     """The `execute` node must run the approved plan against the RECORDED
     surface (`_RecordingSurface`, wrapping `StudioRunner.surface_recorder`),
-    not the bare `ToolSurface` `build_tool_surface` returns -- otherwise
+    not the bare `ToolSurface` `build_studio_surface` returns -- otherwise
     every plan step's `activity.step` frame goes missing on the served path
     and only compose's presentation calls show up. A test that only checked
     the constructor lambda's arity would pass while the feed stayed dark;
@@ -518,7 +531,6 @@ async def test_mounted_data_mcp_reports_its_tools(pg_database_url: str) -> None:
         "sources",
         "export_data",
         "resolve_definition",
-        "catalogue_counts",
     ]
 
 
@@ -721,7 +733,6 @@ async def test_mcp_auth_disabled_lets_an_unauthenticated_request_through(
         "sources",
         "export_data",
         "resolve_definition",
-        "catalogue_counts",
     ]
 
 

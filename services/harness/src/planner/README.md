@@ -262,6 +262,20 @@ over the requirement's own period (`_window_pins`,
 years it states, and records the copy beside the original. One decision
 cannot fix a pin over two periods.
 
+A pin keeps every party its definition binds. A definition found for aid to
+Afghanistan, Somalia and Haiti, pinned by a read naming Afghanistan, retrieves
+all three recipients. A step that pools such a read, an aggregate grouped by no
+entity or a whole side of a two-sided step, and a `named` rank over it are
+refused as `source_wider_than_requirement` over any column binding a party the
+requirement does not name on it. A `population` rank is refused only over a
+column, other than its axis, on which the requirement names a party, and only
+once it states a reduction; its axis is the field it ranks, and stays whole
+(`compiler.compile._Build._check_source_width`). Where the requirement names a
+party on the column, the repair is a filter on the read keeping those parties
+before the step, under the role a filter on the read accepts for that column,
+or with no role where none does. Where it names none there, the repair is to
+name on the read the parties the question asks for.
+
 Each requirement cites the decisions that fixed it
 in `decision_ids` and, if derived, names the requirements it reads: the
 requirements form a DAG, and a comparison is terminal: nothing may read one.

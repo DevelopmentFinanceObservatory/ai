@@ -471,11 +471,13 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
         "frame_unavailable",
         "allowance_exhausted",
     ),
-    # presentation-mcp's lost `spec_` frame it cannot build again with the same rows.
+    # presentation-mcp's `spec_` frame no read is known to hold the rows of: its record
+    # holds an option no read carries, or the frame is lost and cannot be built again.
     "rendering_not_recorded": (
-        "A frame {name} reads is no longer held, and it cannot be built again with the "
-        "same rows: no record states how, or the rebuild was refused. Call get_data for "
-        "the same data and pass the frame it returns."
+        "A frame {name} reads cannot be read with the same rows: it was fetched with an "
+        "option no read carries, or it is no longer held and no record states how to "
+        "build it again, or the rebuild was refused. Call get_data for the same data and "
+        "pass the frame it returns."
     ),
     "not_found": "No component or frame is held under this id.",
     "method_not_allowed": Row(

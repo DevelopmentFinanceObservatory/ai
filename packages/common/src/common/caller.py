@@ -44,6 +44,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import Context, ContextVar, copy_context
 
+from common.supplied_call import HARNESS_MCP_CLIENT, clear_supplied_call, in_process_call
+
 CALLER_HEADER = "x-dfo-caller"
 
 # Sent beside `CALLER_HEADER` to dfo-apis (`vouched_caller_headers`): the secret
@@ -223,10 +225,15 @@ def current_mcp_client() -> str | None:
     `clientInfo`, so they name none, and analytics reads `x-dfo-user-agent` for them.
     The stripped name is returned when it fully matches `MCP_CLIENT_NAME`, so the
     value is always a valid header value, and `MCP_CLIENT_INVALID` when it does not.
-    `None` for a blank name, outside an MCP request and inside `shared_work_context`.
+    `None` for a blank name, outside an MCP request and inside `shared_work_context`,
+    which belongs to no client, an in-process call it makes included. Any other
+    in-process call of the harness's (`common.supplied_call.in_process_call`) has no
+    MCP session and names `HARNESS_MCP_CLIENT`, the name its loopback client sends.
     """
     if _shared_work.get():
         return None
+    if in_process_call():
+        return HARNESS_MCP_CLIENT
     # Imported here so that `import common` stays free of fastmcp, as in
     # `_request_headers`.
     from fastmcp.server.dependencies import get_context  # noqa: PLC0415
@@ -391,7 +398,8 @@ def shared_work_context(*, surface: str | None) -> Context:
     wait on or a fetch several MCP requests share: run it in this context
     (`asyncio.create_task(..., context=...)`) so the dfo-apis calls it makes name
     neither the caller nor the turn that happened to start it. The supplied
-    caller and turn are cleared, and `current_caller`, `current_turn` and
+    caller and turn are cleared, as is an in-process call's mark, `_meta` and
+    progress sink (`common.supplied_call`), and `current_caller`, `current_turn` and
     `current_user_agent` read no header of the MCP request in flight
     (`in_shared_work`), and `current_mcp_client` names no client. Its dfo-apis calls name `surface`
     (`vouched_caller_headers`), so name only a surface every request that can
@@ -408,6 +416,7 @@ def shared_work_context(*, surface: str | None) -> Context:
     context.run(_supplied_turn.set, None)
     context.run(_shared_work.set, True)
     context.run(_shared_surface.set, surface)
+    context.run(clear_supplied_call)
     return context
 
 
