@@ -114,7 +114,7 @@ from presentation_mcp.projection import (
     describe,
     freshness_text,
     half_up,
-    rounded_text,
+    per_cent_text,
     shared_unit,
     source_url,
     sources_for,
@@ -614,8 +614,15 @@ def _datum(
     fraction by 100, else scaled by `reading`, so points and per cents bind
     the numbers the text states."""
     if "value" in point:
-        row[key] = point["value"] if percent else reading.scaled(point["value"])
+        row[key] = _per_cent_bound(point["value"]) if percent else reading.scaled(point["value"])
     return row
+
+
+def _per_cent_bound(value: float) -> float:
+    """A fraction bound for Prefab's `percent:1`, which writes `(n * 100).toFixed(1)`:
+    0.0 where the per cent reads "0" (`per_cent_text`), so a tiny fall shows "0.0%"
+    and never "-0.0%"."""
+    return 0.0 if per_cent_text(value, places=2) == "0" else value
 
 
 def _table_cell(row: Mapping[str, Any], key: str, reading: Reading, *, numeric: bool) -> Any:
@@ -629,26 +636,26 @@ def _table_cell(row: Mapping[str, Any], key: str, reading: Reading, *, numeric: 
         value = row["value"]
         if not numeric:
             return reading.figure(value)
-        return value if reading.kind == "per_cent" else reading.scaled(value)
+        return _per_cent_bound(value) if reading.kind == "per_cent" else reading.scaled(value)
     return row["dimensions"].get(key, "")
 
 
 def _compact(value: float) -> str:
-    """`value` in website's `compact()` steps: billions, millions, or
+    """`value` as website's `compact()` writes it: billions, millions, or
     thousands to one decimal with a spaced letter ("1.2 B"), anything smaller
-    to at most two decimals with en-US grouping (`projection.rounded_text`).
+    to at most two decimals with en-US grouping, a value that rounds to zero
+    reading "0", never "-0".
 
     The website rounds the first with `toFixed`, which rounds the float's
     exact binary value, and the second with `Intl.NumberFormat`, which
     rounds its shortest decimal form, so 1.005 gives "1.01". Both round
-    halves away from zero. Below 0.01 this departs from the website, which
-    writes 0.0034 as "0": a value that two decimals would round to zero keeps
-    two significant digits, "0.0034", as the text projection keeps its digits.
+    halves away from zero.
     """
     for step, letter in _COMPACT_STEPS:
         if abs(value) >= step:
             return f"{half_up(Decimal(value / step), 1)} {letter}"
-    return rounded_text(value)
+    text = f"{half_up(Decimal(repr(value)), 2):,f}".rstrip("0").rstrip(".")
+    return "0" if text == "-0" else text
 
 
 def _source_label(facts: CardFacts) -> str:

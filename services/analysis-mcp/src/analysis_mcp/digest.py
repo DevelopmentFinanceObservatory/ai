@@ -729,33 +729,38 @@ _EXACT = Context(prec=400)
 
 
 def _per_cent_figure(value: float, *, places: int) -> str:
-    """`value` moved `places` places on its shortest decimal form and read to one
-    decimal, or to two significant digits where one decimal would keep fewer, up to
-    six decimals: the figure a per cent or a percentage-point difference reads as,
-    as presentation-mcp's `rounded_text` writes it. 0.3158 moved two places reads
-    `31.6`, 0.0035 moved two places `0.35`, 12.3456 unmoved `12.3`, and float noise
-    such as 7e-15 `0`."""
+    """The figure a per cent or a percentage-point difference reads as: `value` moved
+    `places` places on its shortest decimal form, rounded half away from zero to one
+    decimal, a trailing ".0" dropped. This is presentation-mcp's `per_cent_text` rule
+    without its thousands separators, since the digest groups no number. 0.3158 moved
+    two places reads `31.6`, 0.0035 moved two places `0.4`, 25 moved two places
+    `2500`, and a value that rounds to zero, such as 0.00003 moved two places or float
+    noise, `0`, never `-0`."""
     moved = Decimal(repr(value + 0.0)).scaleb(places)
-    decimals = 1
-    if not moved.is_zero() and moved.adjusted() < 0:
-        decimals = min(max(1, 1 - moved.adjusted()), 6)
-    figure = moved.quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP, context=_EXACT)
-    text = f"{figure:f}"
-    if "." in text:
-        text = text.rstrip("0").rstrip(".")
+    figure = moved.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP, context=_EXACT)
+    text = f"{figure:f}".removesuffix(".0")
     return "0" if text == "-0" else text
 
 
-def _points_text(difference: float, *, places: int) -> str:
+def _signed_figure(figure: str) -> str:
+    """`figure` with a leading `+` unless it is negative or zero, so the sign comes
+    from the rounded figure: a rise that rounds to zero reads `0`."""
+    return figure if figure == "0" or figure.startswith("-") else f"+{figure}"
+
+
+def _points_text(difference: float, *, places: int, signed: bool = False) -> str:
     """A difference of two per-cent-kind values in percentage points, its figure read
-    by `_per_cent_figure` after moving `places` places (`_points_places`). The stored
-    number follows in `(value ...)` where it differs from that figure: 0.4 between two
-    relative growths reads `40 percentage points (value 0.4)`, 12.3456 between two
-    shares `12.3 percentage points (value 12.3456)`, and 5 `5 percentage points`."""
+    by `_per_cent_figure` after moving `places` places (`_points_places`), with its
+    sign where `signed` asks (`_signed_figure`). The stored number follows in
+    `(value ...)` where it differs from that figure, which is where a reader finds the
+    exact number: 0.4 between two relative growths reads `40 percentage points (value
+    0.4)`, 12.3456 between two shares `12.3 percentage points (value 12.3456)`, -7e-15
+    `0 percentage points (value -7e-15)`, and 5 `5 percentage points`."""
     points = _per_cent_figure(difference, places=places)
     stored = _format_number(difference)
     suffix = "" if stored == points else f" (value {stored})"
-    return f"{points} percentage points{suffix}"
+    figure = _signed_figure(points) if signed else points
+    return f"{figure} percentage points{suffix}"
 
 
 def _growth_line(
@@ -773,14 +778,12 @@ def _growth_line(
     if ordinal:
         value_text = _places_text(growth.growth_rate)
     elif change == "relative":
-        figure = _per_cent_figure(growth.growth_rate, places=2)
-        sign = "" if figure.startswith("-") else "+"
-        value_text = f"{sign}{figure}% (value {_format_number(growth.growth_rate)})"
+        figure = _signed_figure(_per_cent_figure(growth.growth_rate, places=2))
+        value_text = f"{figure}% (value {_format_number(growth.growth_rate)})"
     elif points_places is not None:
         # A difference of two values of a per-cent kind, such as two years of a
         # share or of a growth rate, in percentage points.
-        points = _points_text(growth.growth_rate, places=points_places)
-        value_text = points if points.startswith("-") else f"+{points}"
+        value_text = _points_text(growth.growth_rate, places=points_places, signed=True)
     else:
         value_text = _signed_number_text(growth.growth_rate)
     return (

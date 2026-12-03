@@ -1841,14 +1841,17 @@ class _Build:
                     if units[0] is None
                     else ((right, held[1]), (left, units[0]))
                 )
+                assert not isinstance(bound_unit, _ComposedUnit)
+                bound_denoted = self._side_denoted(bound.input, bound_unit)
                 self._report_unit_unbound(
                     op_id,
                     unbound=self._requirement_upstream(unbound.input) if unbound_held else None,
                     bound=self._requirement_upstream(bound.input),
+                    # A unit requested by role is named as one; any other exactly.
                     bound_unit=(
-                        _bound_unit_words(bound_unit, self._side_denoted(bound.input, bound_unit))
-                        if not isinstance(bound_unit, _ComposedUnit)
-                        else self._unit_words(bound.input, bound_unit)
+                        _unit_cell(bound_unit, bound_denoted)
+                        if isinstance(bound_unit, dict)
+                        else _bound_unit_words(bound_unit, bound_denoted)
                     ),
                 )
                 return

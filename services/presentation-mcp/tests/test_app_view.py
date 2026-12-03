@@ -432,6 +432,16 @@ def test_table_formats_its_value_column_as_per_cent_only_where_every_row_is_rela
     assert [column.get("format") for column in table["columns"]][:3] == [None, None, value_format]
 
 
+@pytest.mark.parametrize(("value", "bound"), [(-0.000004, 0.0), (0.0004, 0.0), (0.3158, 0.3158)])
+def test_a_per_cent_table_binds_a_value_reading_zero_as_zero(value: float, bound: float) -> None:
+    # Prefab's `percent:1` writes `(n * 100).toFixed(1)`, which reads a tiny fall "-0.0%".
+    envelope = resolved_revision("table")
+    row = envelope["component"]["rows"][0]
+    envelope["component"]["rows"] = [{**row, "value": value, "unit": RELATIVE_CHANGE_UNIT}]
+
+    assert app_data(envelope)["rows"][0]["c2"] == bound
+
+
 def test_a_table_mixing_units_reads_each_value_cell_by_its_own_rows_unit() -> None:
     envelope = resolved_revision("table")
     row = envelope["component"]["rows"][0]
@@ -521,31 +531,20 @@ def test_a_relative_change_stat_reads_its_value_and_change_in_its_own_terms() ->
 
 @pytest.mark.parametrize(
     ("value", "text"),
-    [(0.3158, "+31.6%"), (0.00004, "+0.004%"), (-0.0004, "-0.04%")],
+    [
+        (0.3158, "+31.6%"),
+        (0.0035, "+0.4%"),
+        (-0.0035, "-0.4%"),
+        (0.0004, "0%"),
+        (-0.0004, "0%"),
+        (7.105427357601002e-15, "0%"),
+    ],
 )
-def test_a_relative_change_stat_reads_to_one_decimal_keeping_small_values(
-    value: float, text: str
-) -> None:
+def test_a_relative_change_stat_reads_to_one_decimal(value: float, text: str) -> None:
     envelope = resolved_revision("stat_card")
     envelope["component"] |= {"value": value, "unit": RELATIVE_CHANGE_UNIT}
 
     assert app_data(envelope)["value"] == text
-
-
-def test_a_small_plain_stat_keeps_its_significant_digits() -> None:
-    """A plain amount or change below 0.01 keeps two significant digits, as the text
-    projection keeps its digits, where website's `compact()` writes "0"."""
-    envelope = resolved_revision("stat_card")
-    component = envelope["component"]
-    component |= {
-        "value": 0.0034,
-        "change": {**component["change"], "derivation": "difference", "value": -0.0012},
-    }
-
-    data = app_data(envelope)
-
-    assert data["value"] == "0.0034"
-    assert data["change"] == "Change: -0.0012 (difference, 2023 to 2024)."
 
 
 def test_a_log_scale_relative_change_chart_table_formats_its_values_as_per_cents() -> None:
@@ -598,9 +597,19 @@ def test_entity_bar_chart_binds_one_bar_per_entity() -> None:
     assert chart["valueFormat"] == "compact"
 
 
-def test_bar_chart_with_long_labels_lays_out_horizontally() -> None:
+@pytest.mark.parametrize(
+    ("label", "unit"),
+    [("Democratic Republic of the Congo", None), ("Ethiopia", RELATIVE_CHANGE_UNIT)],
+    ids=["long-label", "short-label-with-unit-words"],
+)
+def test_bar_chart_with_long_labels_lays_out_horizontally(label: str, unit: str | None) -> None:
+    """A label is long with the unit words a chart mixing units adds, so "Ethiopia"
+    reads "Ethiopia (per cent)" beside bars in another unit."""
     envelope = resolved_revision("bar_chart")
-    envelope["component"]["series"][0]["label"] = "Democratic Republic of the Congo"
+    one = envelope["component"]["series"][0]
+    one["label"] = label
+    if unit is not None:
+        one["unit"] = unit
 
     chart = _only(_shell(envelope), "BarChart")
 
@@ -794,14 +803,11 @@ def test_a_large_stat_carries_its_magnitude_with_its_unit() -> None:
         (1_000_000, "1.0 M"),
         (1_450_000, "1.4 M"),
         (1_234_567_890, "1.2 B"),
-        (0.0034, "0.0034"),
-        (-0.001, "-0.001"),
+        (-0.001, "0"),
         (-0.0, "0"),
     ],
 )
-def test_compact_rounds_as_the_website_but_keeps_small_values(value: float, text: str) -> None:
-    """Website's `compact()` steps and two-decimal rounding, but a value two decimals
-    would round to zero keeps two significant digits, where the website writes "0"."""
+def test_compact_follows_the_website_rule(value: float, text: str) -> None:
     assert _compact(value) == text
 
 

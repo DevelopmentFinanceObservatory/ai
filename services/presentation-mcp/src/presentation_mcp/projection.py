@@ -250,26 +250,15 @@ def number_text(value: float) -> str:
     return f"{value:,}"
 
 
-def rounded_text(value: float, places: int = 2) -> str:
-    """A value as digits with thousands separators, rounded half away from zero from
-    its shortest decimal form, so 1.005 gives "1.01". It rounds to `places` decimals,
-    or to two significant digits where `places` would keep fewer, up to
-    `_MOST_PLACES` decimals: 0.0345 gives "0.035" and 0.0034 "0.0034" at two places,
-    and float noise such as 7e-15 gives "0". With two places a value from 0.1 to 1,000
-    reads as website's `compact()` writes it; a smaller one keeps the digits
-    `compact()` drops."""
-    exact = Decimal(repr(float(value)))
-    decimals = places
-    if not exact.is_zero() and exact.adjusted() < 0:
-        decimals = min(max(places, 1 - exact.adjusted()), _MOST_PLACES)
-    text = f"{half_up(exact, decimals):,f}"
-    if "." in text:
-        text = text.rstrip("0").rstrip(".")
+def per_cent_text(value: float, *, places: int = 0) -> str:
+    """A per cent or a count of percentage points: `value` with its decimal point moved
+    `places` places on its shortest decimal form, then rounded half away from zero to
+    one decimal, a trailing ".0" dropped, with thousands separators. 0.0035 moved two
+    places gives "0.4", 25 moved two places "2,500", and a value that rounds to zero,
+    such as 0.0004 moved two places or float noise, gives "0", never "-0"."""
+    exact = Decimal(repr(float(value))).scaleb(places)
+    text = f"{half_up(exact, 1):,f}".removesuffix(".0")
     return "0" if text == "-0" else text
-
-
-# The most decimals `rounded_text` writes: past this a value reads 0.
-_MOST_PLACES = 6
 
 
 def half_up(value: Decimal, places: int) -> Decimal:
@@ -278,8 +267,10 @@ def half_up(value: Decimal, places: int) -> Decimal:
 
 
 def signed_text(value: float, *, number: Callable[[float], str] = number_text) -> str:
-    """`value` written by `number`, with a leading `+` on a positive value."""
-    return f"{'+' if value > 0 else ''}{number(value)}"
+    """`value` written by `number`, with a leading `+` on a positive value whose written
+    figure is not zero, so a value that `number` rounds to "0" takes no sign."""
+    text = number(value)
+    return f"+{text}" if value > 0 and text.strip("0.,") else text
 
 
 @dataclass(frozen=True)
@@ -297,9 +288,9 @@ class Reading:
     relative growths is "40 percentage points", 5 between two values in `Percent` is
     "5 percentage points". `places` is how far a stored value's decimal point moves to
     read so: two for a fraction, none for a value already in per cent. Per cents and
-    points round to `PER_CENT_PLACES` decimals with `rounded_text`, as the analysis
-    digest, the app view's `percent:1` format and the chart image's ticks do, so
-    0.00004 is "+0.004%"."""
+    points read to one decimal (`per_cent_text`), as the analysis digest, the app view's
+    `percent:1` format and the chart image's ticks do, so 0.0035 is "+0.4%" and 0.0004
+    is "0%". The sign comes from the rounded figure."""
 
     kind: Literal["plain", "per_cent", "points"]
     places: int = 0
@@ -317,10 +308,12 @@ class Reading:
         rounded, signed where `signed` asks."""
         if self.kind == "plain":
             return signed_text(value) if signed else number_text(value)
-        scaled = self.scaled(value)
         if self.kind == "per_cent":
-            return f"{signed_text(scaled, number=_per_cent_text)}%"
-        return signed_text(scaled, number=_per_cent_text) if signed else _per_cent_text(scaled)
+            return f"{signed_text(value, number=self._per_cent)}%"
+        return signed_text(value, number=self._per_cent) if signed else self._per_cent(value)
+
+    def _per_cent(self, value: float) -> str:
+        return per_cent_text(value, places=self.places)
 
     def text(self, value: float, *, signed: bool = False) -> str:
         """`figure`, followed by "percentage points" for points."""
@@ -334,13 +327,6 @@ class Reading:
 
 
 PLAIN = Reading("plain")
-
-# The decimals a per cent or a count of percentage points reads to.
-PER_CENT_PLACES = 1
-
-
-def _per_cent_text(value: float) -> str:
-    return rounded_text(value, PER_CENT_PLACES)
 
 
 def value_reading(unit: Any, points_of: str | None) -> Reading:
@@ -380,13 +366,14 @@ def change_text(
     """A stat card's change under a headline in `unit`: its signed value, its
     derivation, and its basis periods.
 
-    A `percent_change` is in per cent already, so it is rounded as every per cent is
-    (`PER_CENT_PLACES`, as the website's card writes it) and takes "%". A `difference` of two values of a per-cent kind reads in percentage
-    points (`difference_reading`), so 0.004 under a relative growth gives "+0.4
-    percentage points"; any other difference is written by `number`."""
+    A `percent_change` is in per cent already, so it reads to one decimal as every
+    per cent does (`per_cent_text`) and takes "%". A `difference` of two values of a
+    per-cent kind reads in percentage points (`difference_reading`), so 0.004 under a
+    relative growth gives "+0.4 percentage points"; any other difference is written
+    by `number`."""
     start, end = change["basis"]
     if change["derivation"] == "percent_change":
-        value = signed_text(change["value"], number=_per_cent_text)
+        value = signed_text(change["value"], number=per_cent_text)
         return f"{value}% (percent change, {start} to {end})"
     reading = difference_reading(unit)
     if reading.kind == "plain":

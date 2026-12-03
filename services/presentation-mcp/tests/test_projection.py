@@ -29,7 +29,6 @@ from presentation_mcp.projection import (
     delta_projection,
     describe,
     number_text,
-    rounded_text,
     shared_unit,
     text_projection,
     unit_text,
@@ -391,32 +390,6 @@ def test_unit_text_words_every_unit_form_whole_on_one_line(unit: object, text: s
 @pytest.mark.parametrize(
     ("value", "text"),
     [
-        (31.57894736842105, "31.58"),
-        (-0.7673417, "-0.77"),
-        (1.005, "1.01"),
-        (2.5, "2.5"),
-        (17_200_000_000.0, "17,200,000,000"),
-        (1234.5678, "1,234.57"),
-        (-123456789.123456, "-123,456,789.12"),
-        (0.0034, "0.0034"),
-        (0.0345, "0.035"),
-        (0.005, "0.005"),
-        (0.0072, "0.0072"),
-        (7.105427357601002e-15, "0"),
-        (-0.00012345, "-0.00012"),
-        (0.0, "0"),
-        (-0.001, "-0.001"),
-    ],
-)
-def test_rounded_text_rounds_to_two_decimals_and_keeps_two_significant_digits(
-    value: float, text: str
-) -> None:
-    assert rounded_text(value) == text
-
-
-@pytest.mark.parametrize(
-    ("value", "text"),
-    [
         (0.0034, "0.0034"),
         (0.0345, "0.0345"),
         (31.57894736842105, "31.57894736842105"),
@@ -436,17 +409,18 @@ def test_number_text_keeps_every_digit_of_a_plain_value(value: float, text: str)
         (0.3158, "RelativeChange", None, "+31.6%"),
         (0.31580000000000003, "RelativeChange", None, "+31.6%"),
         (0.3155, "RelativeChange", None, "+31.6%"),
-        (-0.0005, "RelativeChange", None, "-0.05%"),
-        (0.0035, "RelativeChange", None, "+0.35%"),
-        (-0.0004, "RelativeChange", None, "-0.04%"),
+        (0.0035, "RelativeChange", None, "+0.4%"),
+        (-0.0035, "RelativeChange", None, "-0.4%"),
+        (0.0004, "RelativeChange", None, "0%"),
+        (-0.0004, "RelativeChange", None, "0%"),
+        (7.105427357601002e-15, "RelativeChange", None, "0%"),
         (0.0, "RelativeChange", None, "0%"),
         (25.0, "RelativeChange", None, "+2,500%"),
-        (0.00003, "RelativeChange", None, "+0.003%"),
-        (0.00004, "RelativeChange", None, "+0.004%"),
         (0.4, "RelativeChange", "RelativeChange", "40 percentage points"),
         (0.004, "RelativeChange", "RelativeChange", "0.4 percentage points"),
         (0.12345, "RelativeChange", "RelativeChange", "12.3 percentage points"),
-        (0.0004, "RelativeChange", "RelativeChange", "0.04 percentage points"),
+        (0.0004, "RelativeChange", "RelativeChange", "0 percentage points"),
+        (-7e-15, "Percent", "Percent", "0 percentage points"),
         (5.25, "Percent", "Percent", "5.3 percentage points"),
         (0.3158, "Percent", None, "0.3158"),
         (0.3158, None, None, "0.3158"),
@@ -457,8 +431,8 @@ def test_value_text_reads_per_cents_and_points_to_one_decimal(
     value: float, unit: object, points_of: str | None, text: str
 ) -> None:
     """A relative growth is a fraction, moved two places before rounding to one decimal,
-    so 0.3158 reads "+31.6%"; points round alike; a value that one decimal would round
-    to zero keeps two significant digits; a value in any other unit keeps its digits."""
+    so 0.3158 reads "+31.6%"; points round alike; a value that rounds to zero reads "0"
+    with no sign; a value in any other unit keeps its digits."""
     assert value_text(value, unit, points_of=points_of) == text
 
 
@@ -470,8 +444,13 @@ def test_value_text_reads_per_cents_and_points_to_one_decimal(
         ("difference", 1.5, "Percent", "+1.5 percentage points"),
         ("difference", -45_678.0, "US Dollar", "-45,678"),
         ("difference", 0.0034, None, "+0.0034"),
+        ("difference", 7e-15, "RelativeChange", "0 percentage points"),
+        ("difference", -0.00004, "RelativeChange", "0 percentage points"),
         ("percent_change", 1.89, "US Dollar", "+1.9%"),
         ("percent_change", 12.345678, "RelativeChange", "+12.3%"),
+        ("percent_change", 0.04, "US Dollar", "0%"),
+        ("percent_change", -0.04, "US Dollar", "0%"),
+        ("percent_change", -0.35, "US Dollar", "-0.4%"),
     ],
 )
 def test_change_text_reads_the_change_in_the_headlines_terms(
