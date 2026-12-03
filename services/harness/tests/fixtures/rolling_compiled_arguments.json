@@ -1,0 +1,618 @@
+{
+  "compare-below": {
+    "debt": {
+      "args": {
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "without_party_totals": true
+      },
+      "tool": "get_data"
+    },
+    "gdp": {
+      "args": {
+        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "without_party_totals": true
+      },
+      "tool": "get_data"
+    },
+    "gdp_newest": {
+      "args": {
+        "predicates": [
+          {
+            "column": "time_period",
+            "kind": "ordered_threshold",
+            "op": "eq",
+            "rolling": {
+              "anchor": "latest",
+              "offset": 0,
+              "rule": "half1"
+            },
+            "value": "2024"
+          }
+        ],
+        "rolling": {
+          "population": [
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ]
+        }
+      },
+      "tool": "filter"
+    },
+    "newest": {
+      "args": {
+        "predicates": [
+          {
+            "column": "time_period",
+            "kind": "ordered_threshold",
+            "op": "eq",
+            "rolling": {
+              "anchor": "latest",
+              "offset": 0,
+              "rule": "half1"
+            },
+            "value": "2024"
+          }
+        ],
+        "rolling": {
+          "population": [
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ]
+        }
+      },
+      "tool": "filter"
+    },
+    "two": {
+      "args": {
+        "left_entity": {
+          "destination": "country/KEN"
+        },
+        "right_entity": {
+          "destination": "country/KEN"
+        }
+      },
+      "tool": "compare"
+    }
+  },
+  "quotient_of-above": {
+    "change": {
+      "args": {
+        "entity_by": [],
+        "rolling": {
+          "population": [
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ],
+          "window_end": {
+            "anchor": "latest",
+            "offset": 0,
+            "rule": "half1"
+          },
+          "window_start": {
+            "anchor": "latest",
+            "offset": -5,
+            "rule": "half1"
+          }
+        },
+        "window_end": "2024",
+        "window_start": "2019"
+      },
+      "tool": "growth"
+    },
+    "debt": {
+      "args": {
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "without_party_totals": true
+      },
+      "tool": "get_data"
+    },
+    "gdp": {
+      "args": {
+        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "without_party_totals": true
+      },
+      "tool": "get_data"
+    },
+    "two": {
+      "args": {
+        "denominator_entity": {
+          "destination": "country/KEN"
+        },
+        "denominator_unit": "usd",
+        "numerator_entity": {
+          "destination": "country/KEN"
+        },
+        "numerator_unit": "usd"
+      },
+      "tool": "quotient_of"
+    }
+  },
+  "quotient_of-below": {
+    "debt": {
+      "args": {
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "without_party_totals": true
+      },
+      "tool": "get_data"
+    },
+    "gdp": {
+      "args": {
+        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "without_party_totals": true
+      },
+      "tool": "get_data"
+    },
+    "gdp_newest": {
+      "args": {
+        "predicates": [
+          {
+            "column": "time_period",
+            "kind": "ordered_threshold",
+            "op": "eq",
+            "rolling": {
+              "anchor": "latest",
+              "offset": 0,
+              "rule": "half1"
+            },
+            "value": "2024"
+          }
+        ],
+        "rolling": {
+          "population": [
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ]
+        }
+      },
+      "tool": "filter"
+    },
+    "newest": {
+      "args": {
+        "predicates": [
+          {
+            "column": "time_period",
+            "kind": "ordered_threshold",
+            "op": "eq",
+            "rolling": {
+              "anchor": "latest",
+              "offset": 0,
+              "rule": "half1"
+            },
+            "value": "2024"
+          }
+        ],
+        "rolling": {
+          "population": [
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ]
+        }
+      },
+      "tool": "filter"
+    },
+    "two": {
+      "args": {
+        "denominator_entity": {
+          "destination": "country/KEN"
+        },
+        "denominator_unit": "usd",
+        "numerator_entity": {
+          "destination": "country/KEN"
+        },
+        "numerator_unit": "usd"
+      },
+      "tool": "quotient_of"
+    }
+  },
+  "share_of-above": {
+    "change": {
+      "args": {
+        "change": "absolute",
+        "entity_by": [],
+        "rolling": {
+          "population": [
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ],
+          "window_end": {
+            "anchor": "latest",
+            "offset": 0,
+            "rule": "half1"
+          },
+          "window_start": {
+            "anchor": "latest",
+            "offset": -5,
+            "rule": "half1"
+          }
+        },
+        "window_end": "2024",
+        "window_start": "2019"
+      },
+      "tool": "growth"
+    },
+    "debt": {
+      "args": {
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "without_party_totals": true
+      },
+      "tool": "get_data"
+    },
+    "gdp": {
+      "args": {
+        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "without_party_totals": true
+      },
+      "tool": "get_data"
+    },
+    "two": {
+      "args": {
+        "denominator_entity": {
+          "destination": "country/KEN"
+        },
+        "numerator_entity": {
+          "destination": "country/KEN"
+        }
+      },
+      "tool": "share_of"
+    }
+  },
+  "share_of-below": {
+    "debt": {
+      "args": {
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "without_party_totals": true
+      },
+      "tool": "get_data"
+    },
+    "gdp": {
+      "args": {
+        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "without_party_totals": true
+      },
+      "tool": "get_data"
+    },
+    "gdp_newest": {
+      "args": {
+        "predicates": [
+          {
+            "column": "time_period",
+            "kind": "ordered_threshold",
+            "op": "eq",
+            "rolling": {
+              "anchor": "latest",
+              "offset": 0,
+              "rule": "half1"
+            },
+            "value": "2024"
+          }
+        ],
+        "rolling": {
+          "population": [
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ]
+        }
+      },
+      "tool": "filter"
+    },
+    "newest": {
+      "args": {
+        "predicates": [
+          {
+            "column": "time_period",
+            "kind": "ordered_threshold",
+            "op": "eq",
+            "rolling": {
+              "anchor": "latest",
+              "offset": 0,
+              "rule": "half1"
+            },
+            "value": "2024"
+          }
+        ],
+        "rolling": {
+          "population": [
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ]
+        }
+      },
+      "tool": "filter"
+    },
+    "two": {
+      "args": {
+        "denominator_entity": {
+          "destination": "country/KEN"
+        },
+        "numerator_entity": {
+          "destination": "country/KEN"
+        }
+      },
+      "tool": "share_of"
+    }
+  },
+  "sum_of-above": {
+    "change": {
+      "args": {
+        "entity_by": [],
+        "rolling": {
+          "population": [
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ],
+          "window_end": {
+            "anchor": "latest",
+            "offset": 0,
+            "rule": "half1"
+          },
+          "window_start": {
+            "anchor": "latest",
+            "offset": -5,
+            "rule": "half1"
+          }
+        },
+        "window_end": "2024",
+        "window_start": "2019"
+      },
+      "tool": "growth"
+    },
+    "debt": {
+      "args": {
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "without_party_totals": true
+      },
+      "tool": "get_data"
+    },
+    "gdp": {
+      "args": {
+        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "without_party_totals": true
+      },
+      "tool": "get_data"
+    },
+    "two": {
+      "args": {
+        "left_entity": {
+          "destination": "country/KEN"
+        },
+        "left_unit": "usd",
+        "right_entity": {
+          "destination": "country/KEN"
+        },
+        "right_unit": "usd"
+      },
+      "tool": "sum_of"
+    }
+  },
+  "sum_of-below": {
+    "debt": {
+      "args": {
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "without_party_totals": true
+      },
+      "tool": "get_data"
+    },
+    "gdp": {
+      "args": {
+        "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "without_party_totals": true
+      },
+      "tool": "get_data"
+    },
+    "gdp_newest": {
+      "args": {
+        "predicates": [
+          {
+            "column": "time_period",
+            "kind": "ordered_threshold",
+            "op": "eq",
+            "rolling": {
+              "anchor": "latest",
+              "offset": 0,
+              "rule": "half1"
+            },
+            "value": "2024"
+          }
+        ],
+        "rolling": {
+          "population": [
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ]
+        }
+      },
+      "tool": "filter"
+    },
+    "newest": {
+      "args": {
+        "predicates": [
+          {
+            "column": "time_period",
+            "kind": "ordered_threshold",
+            "op": "eq",
+            "rolling": {
+              "anchor": "latest",
+              "offset": 0,
+              "rule": "half1"
+            },
+            "value": "2024"
+          }
+        ],
+        "rolling": {
+          "population": [
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            {
+              "bindings": {
+                "destination": [
+                  "country/KEN"
+                ]
+              },
+              "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ]
+        }
+      },
+      "tool": "filter"
+    },
+    "two": {
+      "args": {
+        "left_entity": {
+          "destination": "country/KEN"
+        },
+        "left_unit": "usd",
+        "right_entity": {
+          "destination": "country/KEN"
+        },
+        "right_unit": "usd"
+      },
+      "tool": "sum_of"
+    }
+  }
+}

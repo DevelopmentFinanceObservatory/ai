@@ -1,0 +1,1132 @@
+[
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "ascending": false,
+      "rank_by": [
+        "destination"
+      ],
+      "rolling": {
+        "population": [
+          {
+            "bindings": {
+              "destination": [
+                "country/GHA",
+                "country/KEN"
+              ]
+            },
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": -5,
+          "rule": "half1"
+        }
+      },
+      "window_end": "2024",
+      "window_start": "2019"
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "rank"
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "ascending": false,
+      "rank_by": [
+        "destination"
+      ],
+      "rolling": {
+        "population": [
+          {
+            "bindings": {
+              "destination": [
+                "country/KEN"
+              ]
+            },
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": -5,
+          "rule": "half1"
+        }
+      },
+      "window_end": "2024",
+      "window_start": "2019"
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "rank"
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "ascending": false,
+      "rank_by": [
+        "destination"
+      ],
+      "rolling": {
+        "population": [
+          {
+            "bindings": {},
+            "levels": {
+              "destination_type": "Country"
+            },
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "strict_levels": [
+              "destination_type"
+            ]
+          }
+        ],
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": -5,
+          "rule": "half1"
+        }
+      },
+      "window_end": "2024",
+      "window_start": "2019"
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "rank"
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "group_by": [
+        "a",
+        "a"
+      ]
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [
+      "duplicate entry in group_by: 'a'"
+    ],
+    "tool": "aggregate"
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "group_by": [
+        "time_period"
+      ]
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "aggregate"
+  },
+  {
+    "arguments": {
+      "aggregation": "sum",
+      "limit": 0,
+      "rank_by": [
+        "destination"
+      ]
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [
+      "limit: Input should be greater than or equal to 1"
+    ],
+    "tool": "rank"
+  },
+  {
+    "arguments": {
+      "ascending": false,
+      "rank_by": [
+        "destination"
+      ],
+      "rolling": {
+        "population": [
+          {
+            "bindings": {
+              "destination": [
+                "country/KEN"
+              ]
+            },
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        }
+      },
+      "window_end": "2024",
+      "window_start": "2024"
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "rank"
+  },
+  {
+    "arguments": {
+      "bogus": 1,
+      "window_end": "2024",
+      "window_start": "2019"
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [
+      "got an unexpected keyword argument 'bogus'"
+    ],
+    "tool": "growth"
+  },
+  {
+    "arguments": {
+      "change": "ratio",
+      "window_end": "2024",
+      "window_start": "2019"
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [
+      "change: Input should be 'relative' or 'absolute'"
+    ],
+    "tool": "growth"
+  },
+  {
+    "arguments": {
+      "denominator_by": {
+        "a": 1
+      }
+    },
+    "bound": [
+      "frame_ref",
+      "denominator_frame_ref"
+    ],
+    "errors": [
+      "denominator_by/a: Input should be a valid string"
+    ],
+    "tool": "quotient_of"
+  },
+  {
+    "arguments": {
+      "entity_by": "abc",
+      "window_end": "2024",
+      "window_start": "2019"
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [
+      "entity_by: Input should be a valid tuple"
+    ],
+    "tool": "growth"
+  },
+  {
+    "arguments": {
+      "entity_by": [
+        "destination"
+      ],
+      "rolling": {
+        "population": [
+          {
+            "bindings": {
+              "destination": [
+                "country/KEN"
+              ]
+            },
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": -5,
+          "rule": "half1"
+        }
+      },
+      "window_end": "2023",
+      "window_start": "2018"
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "growth"
+  },
+  {
+    "arguments": {
+      "entity_by": [
+        "destination"
+      ],
+      "rolling": {
+        "population": [
+          {
+            "bindings": {
+              "destination": [
+                "country/KEN"
+              ]
+            },
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": -5,
+          "rule": "half1"
+        }
+      },
+      "window_end": "2024",
+      "window_start": "2019"
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "growth"
+  },
+  {
+    "arguments": {
+      "entity_by": [
+        "destination"
+      ],
+      "rolling": {
+        "population": [
+          {
+            "bindings": {
+              "destination": [
+                "country/KEN"
+              ]
+            },
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        }
+      },
+      "window_end": "2024",
+      "window_start": "2015"
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "growth"
+  },
+  {
+    "arguments": {
+      "entity_by": [
+        "destination"
+      ],
+      "window_end": "2024",
+      "window_start": "2019"
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "growth"
+  },
+  {
+    "arguments": {
+      "entity_by": [
+        "place"
+      ],
+      "rolling": {
+        "population": [
+          {
+            "bindings": {
+              "place": [
+                "country/KEN"
+              ]
+            },
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": -5,
+          "rule": "half1"
+        }
+      },
+      "window_end": "2024",
+      "window_start": "2019"
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "growth"
+  },
+  {
+    "arguments": {
+      "entity_by": [],
+      "rolling": {
+        "population": [
+          {
+            "bindings": {
+              "destination": [
+                "country/KEN"
+              ]
+            },
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "window_end": {
+          "anchor": "latest",
+          "offset": 0,
+          "rule": "half1"
+        },
+        "window_start": {
+          "anchor": "latest",
+          "offset": -5,
+          "rule": "half1"
+        }
+      },
+      "window_end": "2024",
+      "window_start": "2019"
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "growth"
+  },
+  {
+    "arguments": {
+      "entity_by": [],
+      "window_end": "2024",
+      "window_start": "2019"
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "growth"
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "on": null,
+      "operation": "difference"
+    },
+    "bound": [],
+    "errors": [],
+    "tool": "compare"
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "on": null,
+      "operation": "sum"
+    },
+    "bound": [],
+    "errors": [],
+    "tool": "compare"
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "on": null
+    },
+    "bound": [],
+    "errors": [],
+    "tool": "sum_of"
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "on": {
+        "financingProvider": "observationAbout",
+        "financingRecipient": "observationAbout"
+      },
+      "operation": "difference"
+    },
+    "bound": [],
+    "errors": [
+      "on: Value error, on pairs two left-side columns with one right-side column"
+    ],
+    "tool": "compare"
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "on": {
+        "financingProvider": "observationAbout",
+        "financingRecipient": "observationAbout"
+      },
+      "operation": "sum"
+    },
+    "bound": [],
+    "errors": [
+      "on: Value error, on pairs two left-side columns with one right-side column"
+    ],
+    "tool": "compare"
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "on": {
+        "financingProvider": "observationAbout",
+        "financingRecipient": "observationAbout"
+      }
+    },
+    "bound": [],
+    "errors": [
+      "on: Value error, on pairs two left-side columns with one right-side column"
+    ],
+    "tool": "compare"
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "on": {
+        "financingProvider": "observationAbout",
+        "financingRecipient": "observationAbout"
+      }
+    },
+    "bound": [],
+    "errors": [
+      "on: Value error, on pairs two left-side columns with one right-side column"
+    ],
+    "tool": "sum_of"
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "on": {
+        "financingRecipient": "observationAbout"
+      },
+      "operation": "difference"
+    },
+    "bound": [],
+    "errors": [],
+    "tool": "compare"
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "on": {
+        "financingRecipient": "observationAbout"
+      },
+      "operation": "sum"
+    },
+    "bound": [],
+    "errors": [],
+    "tool": "compare"
+  },
+  {
+    "arguments": {
+      "frame_ref": {
+        "content_version": "cv_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "predicates": [
+        {
+          "column": "destination",
+          "kind": "category_match",
+          "values": [
+            "country/KEN"
+          ]
+        }
+      ],
+      "rolling": {
+        "population": []
+      }
+    },
+    "bound": [],
+    "errors": [
+      "rolling/population: Tuple should have at least 1 item after validation, not 0"
+    ],
+    "tool": "filter"
+  },
+  {
+    "arguments": {
+      "join_keys": []
+    },
+    "bound": [
+      "frame_ref",
+      "right_frame_ref"
+    ],
+    "errors": [],
+    "tool": "join"
+  },
+  {
+    "arguments": {
+      "left_entity": {
+        "destination": "country/GHA"
+      },
+      "right_entity": {
+        "destination": "country/KEN"
+      }
+    },
+    "bound": [
+      "frame_ref",
+      "right_frame_ref"
+    ],
+    "errors": [],
+    "tool": "compare"
+  },
+  {
+    "arguments": {
+      "left_entity": {
+        "destination": "country/KEN"
+      },
+      "right_entity": {
+        "destination": "country/GHA"
+      }
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "compare"
+  },
+  {
+    "arguments": {
+      "left_entity": {
+        "destination": "country/KEN"
+      },
+      "right_entity": {
+        "destination": "country/KEN"
+      }
+    },
+    "bound": [
+      "frame_ref",
+      "right_frame_ref"
+    ],
+    "errors": [],
+    "tool": "compare"
+  },
+  {
+    "arguments": {
+      "left_unit": 5
+    },
+    "bound": [
+      "frame_ref",
+      "right_frame_ref"
+    ],
+    "errors": [
+      "left_unit: Value error, a unit pin is a unit ref string, a converted-unit object or a composed-unit object"
+    ],
+    "tool": "sum_of"
+  },
+  {
+    "arguments": {
+      "numerator_by": 5
+    },
+    "bound": [
+      "frame_ref",
+      "denominator_frame_ref"
+    ],
+    "errors": [
+      "numerator_by: Input should be a valid tuple"
+    ],
+    "tool": "share_of"
+  },
+  {
+    "arguments": {
+      "numerator_by": [
+        "a",
+        "a"
+      ]
+    },
+    "bound": [
+      "frame_ref",
+      "denominator_frame_ref"
+    ],
+    "errors": [
+      "duplicate entry in numerator_by: 'a'"
+    ],
+    "tool": "share_of"
+  },
+  {
+    "arguments": {
+      "on": [
+        "recipient",
+        "recipient"
+      ]
+    },
+    "bound": [
+      "frame_ref",
+      "right_frame_ref"
+    ],
+    "errors": [
+      "on: Value error, on names a column twice: ['recipient', 'recipient']"
+    ],
+    "tool": "compare"
+  },
+  {
+    "arguments": {
+      "predicates": [
+        {
+          "column": "destination",
+          "kind": "category_match",
+          "values": [
+            "country/KEN"
+          ]
+        },
+        {
+          "column": "destination",
+          "kind": "category_match",
+          "values": [
+            "country/KEN"
+          ]
+        }
+      ]
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [
+      "duplicate predicate: {'kind': 'category_match', 'column': 'destination', 'values': ['country/KEN']}"
+    ],
+    "tool": "filter"
+  },
+  {
+    "arguments": {
+      "predicates": [
+        {
+          "column": "destination",
+          "kind": "category_match",
+          "values": [
+            "country/KEN"
+          ]
+        }
+      ]
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "filter"
+  },
+  {
+    "arguments": {
+      "predicates": [
+        {
+          "column": "destination",
+          "kind": "category_match",
+          "values": []
+        }
+      ]
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [
+      "predicates/0/category_match/values: Tuple should have at least 1 item after validation, not 0"
+    ],
+    "tool": "filter"
+  },
+  {
+    "arguments": {
+      "predicates": [
+        {
+          "column": "destination_type",
+          "kind": "place_level",
+          "level": "Country",
+          "strict": true
+        }
+      ]
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "filter"
+  },
+  {
+    "arguments": {
+      "predicates": [
+        {
+          "column": "time_period",
+          "kind": "ordered_threshold",
+          "op": "eq",
+          "rolling": {
+            "anchor": "latest",
+            "offset": -12,
+            "rule": "half1"
+          },
+          "value": "2012"
+        }
+      ],
+      "rolling": {
+        "population": [
+          {
+            "bindings": {
+              "destination": [
+                "country/KEN"
+              ]
+            },
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ]
+      }
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "filter"
+  },
+  {
+    "arguments": {
+      "predicates": [
+        {
+          "column": "time_period",
+          "kind": "ordered_threshold",
+          "op": "eq",
+          "rolling": {
+            "anchor": "latest",
+            "offset": 0,
+            "rule": "half1"
+          },
+          "value": "2024"
+        },
+        {
+          "column": "observationAbout_type",
+          "kind": "place_level",
+          "level": "Country"
+        }
+      ],
+      "rolling": {
+        "population": [
+          {
+            "bindings": {},
+            "levels": {
+              "observationAbout_type": "Country"
+            },
+            "spec_id": "spec_b606479ee85689bf3aa04db903b4d94e"
+          }
+        ]
+      }
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "filter"
+  },
+  {
+    "arguments": {
+      "predicates": [
+        {
+          "column": "time_period",
+          "kind": "ordered_threshold",
+          "op": "eq",
+          "rolling": {
+            "anchor": "latest",
+            "offset": 0,
+            "rule": "half1"
+          },
+          "value": "2024"
+        },
+        {
+          "column": "value",
+          "kind": "ordered_threshold",
+          "op": "gt",
+          "value": 0.0
+        }
+      ],
+      "rolling": {
+        "population": [
+          {
+            "bindings": {
+              "destination": [
+                "country/KEN"
+              ]
+            },
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ]
+      }
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "filter"
+  },
+  {
+    "arguments": {
+      "predicates": [
+        {
+          "column": "time_period",
+          "kind": "ordered_threshold",
+          "op": "eq",
+          "rolling": {
+            "anchor": "latest",
+            "offset": 0,
+            "rule": "half1"
+          },
+          "value": "2024"
+        }
+      ],
+      "rolling": {
+        "population": [
+          {
+            "bindings": {
+              "destination": [
+                "country/GHA"
+              ]
+            },
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "bindings": {
+              "destination": [
+                "country/KEN"
+              ]
+            },
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ]
+      }
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "filter"
+  },
+  {
+    "arguments": {
+      "predicates": [
+        {
+          "column": "time_period",
+          "kind": "ordered_threshold",
+          "op": "eq",
+          "rolling": {
+            "anchor": "latest",
+            "offset": 0,
+            "rule": "half1"
+          },
+          "value": "2024"
+        }
+      ],
+      "rolling": {
+        "population": [
+          {
+            "bindings": {
+              "destination": [
+                "country/KEN"
+              ]
+            },
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "bindings": {
+              "destination": [
+                "country/KEN"
+              ]
+            },
+            "spec_id": "spec_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      }
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "filter"
+  },
+  {
+    "arguments": {
+      "predicates": [
+        {
+          "column": "time_period",
+          "kind": "ordered_threshold",
+          "op": "eq",
+          "rolling": {
+            "anchor": "latest",
+            "offset": 0,
+            "rule": "half1"
+          },
+          "value": "2024"
+        }
+      ],
+      "rolling": {
+        "population": [
+          {
+            "bindings": {
+              "destination": [
+                "country/KEN"
+              ]
+            },
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ]
+      }
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "filter"
+  },
+  {
+    "arguments": {
+      "predicates": [
+        {
+          "column": "time_period",
+          "kind": "ordered_threshold",
+          "op": "gte",
+          "rolling": {
+            "anchor": "latest",
+            "offset": -5,
+            "rule": "half1"
+          },
+          "value": "2019"
+        }
+      ],
+      "rolling": {
+        "population": [
+          {
+            "bindings": {
+              "destination": [
+                "country/KEN"
+              ]
+            },
+            "spec_id": "spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ]
+      }
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [],
+    "tool": "filter"
+  },
+  {
+    "arguments": {
+      "predicates": [
+        {
+          "kind": "nonsense"
+        }
+      ]
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [
+      "predicates/0: Input tag 'nonsense' found using 'kind' does not match any of the expected tags: 'ordered_threshold', 'category_match', 'place_level'"
+    ],
+    "tool": "filter"
+  },
+  {
+    "arguments": {
+      "predicates": null
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [
+      "predicates: Input should be a valid tuple"
+    ],
+    "tool": "filter"
+  },
+  {
+    "arguments": {
+      "window_end": "20x4",
+      "window_start": "2019"
+    },
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [
+      "window_end/constrained-str: String should match pattern '^[0-9]{4}$'",
+      "window_end/RelativeYear: Input should be a valid dictionary or instance of RelativeYear"
+    ],
+    "tool": "growth"
+  },
+  {
+    "arguments": {},
+    "bound": [
+      "frame_ref"
+    ],
+    "errors": [
+      "missing a required argument: 'aggregation'"
+    ],
+    "tool": "aggregate"
+  }
+]
