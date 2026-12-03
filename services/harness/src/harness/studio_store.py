@@ -131,9 +131,12 @@ from harness.graph.state import (
     ORCHESTRATOR_CARRIES_KEY,
     ORCHESTRATOR_CHAIN_RESET_KEY,
     ORCHESTRATOR_PLAN_RECORDS_KEY,
+    ORCHESTRATOR_PRICE_DECISIONS_KEY,
     ORCHESTRATOR_SEARCHES_KEY,
     ORCHESTRATOR_SPECS_KEY,
+    ORCHESTRATOR_UNIT_DEFAULTS_KEY,
 )
+from harness.price_decisions import lasting, merged_decisions, merged_links
 from harness.provenance import (
     CardLineage,
     CardLineageDecodeError,
@@ -232,6 +235,8 @@ _KEY_TURN_RECORDED = "turn_recorded"
 _KEY_TURN_PLANS = "turn_plans"
 _KEY_TURN_PROJECTION_ASKED = "turn_projection_asked"
 _KEY_TURN_READINGS = "turn_readings"
+_KEY_TURN_PRICE_DECISIONS = "turn_price_decisions"
+_KEY_TURN_UNIT_DEFAULTS = "turn_unit_defaults"
 _KEY_TURN_APPLIED_CHOICE = "turn_applied_choice"
 _KEY_TURN_CARD_CHANGE = "turn_card_change"
 _KEY_TURN_IDENTITIES = "turn_identities"
@@ -259,6 +264,8 @@ _SCALAR_KEYS = frozenset(
         _KEY_TURN_PLANS,
         _KEY_TURN_PROJECTION_ASKED,
         _KEY_TURN_READINGS,
+        _KEY_TURN_PRICE_DECISIONS,
+        _KEY_TURN_UNIT_DEFAULTS,
         _KEY_TURN_APPLIED_CHOICE,
         _KEY_TURN_CARD_CHANGE,
         _KEY_TURN_IDENTITIES,
@@ -914,6 +921,8 @@ def _serialize_durable(state: ConversationState) -> Snapshot:
         _KEY_TURN_PLANS: state.turn_plans,
         _KEY_TURN_PROJECTION_ASKED: state.turn_projection_asked,
         _KEY_TURN_READINGS: state.turn_readings,
+        _KEY_TURN_PRICE_DECISIONS: state.turn_price_decisions,
+        _KEY_TURN_UNIT_DEFAULTS: state.turn_unit_defaults,
         _KEY_TURN_APPLIED_CHOICE: state.turn_applied_choice,
         _KEY_TURN_CARD_CHANGE: _card_change_stamped(state),
         _KEY_TURN_IDENTITIES: _identities_stamped(state),
@@ -1001,6 +1010,10 @@ def _apply_delta(state: ConversationState, delta: dict[str, Any]) -> None:
             state.turn_projection_asked = value is True
         elif key == _KEY_TURN_READINGS:
             state.turn_readings = list(value)
+        elif key == _KEY_TURN_PRICE_DECISIONS:
+            state.turn_price_decisions = merged_decisions(value or {})
+        elif key == _KEY_TURN_UNIT_DEFAULTS:
+            state.turn_unit_defaults = merged_links(value or {})
         elif key == _KEY_TURN_APPLIED_CHOICE:
             state.turn_applied_choice = dict(value) if value else None
         elif key in {_KEY_TURN_CARD_CHANGE, _KEY_TURN_IDENTITIES}:
@@ -2037,15 +2050,18 @@ async def _insert_card_lineage(conn: AsyncConnection, pk: int, row: Mapping[str,
 
 
 def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any]) -> None:
-    """Keep the plan records, search readings, spec blocks and applied chip
-    `state`, a turn's state, holds, for `ConversationState.close_turn` to
+    """Keep the plan records, search readings, spec blocks, the turn's lasting
+    decisions on prices and the series its fetches defaulted, and applied
+    chip `state`, a turn's state, holds, for `ConversationState.close_turn` to
     store with the turn, whether the read of the turn's own words asked about
     projections (`ConversationState.turn_projection_asked`), the
     conversation's licence that read left (`ConversationState.licence`), and
     on the `full` history arm a reset of the chain its orchestrator met as
     it opened (`ORCHESTRATOR_CHAIN_RESET_KEY`) as the turn's
     `history_chain`. Each key holds the whole value, so the latest write
-    replaces. The blocks stay in process (`turn_specs`) until the turn
+    replaces, but the decisions on prices, which a user's pick replaces
+    (`harness.price_decisions.merged_decisions`), and the defaulted series,
+    which only grow. The blocks stay in process (`turn_specs`) until the turn
     closes."""
     if LICENCE_STATE_KEY in state:
         conversation.licence = dict(state[LICENCE_STATE_KEY] or {}) or None
@@ -2060,6 +2076,14 @@ def keep_turn_records(conversation: ConversationState, state: Mapping[str, Any])
         conversation.turn_readings = list(state[ORCHESTRATOR_SEARCHES_KEY] or [])
     if ORCHESTRATOR_SPECS_KEY in state:
         conversation.turn_specs = dict(state[ORCHESTRATOR_SPECS_KEY] or {})
+    # A card's unit change may have added to them this turn.
+    conversation.turn_price_decisions = merged_decisions(
+        conversation.turn_price_decisions,
+        lasting(state.get(ORCHESTRATOR_PRICE_DECISIONS_KEY) or {}),
+    )
+    conversation.turn_unit_defaults = merged_links(
+        conversation.turn_unit_defaults, state.get(ORCHESTRATOR_UNIT_DEFAULTS_KEY) or {}
+    )
     if ORCHESTRATOR_APPLIED_KEY in state:
         conversation.turn_applied_choice = dict(state[ORCHESTRATOR_APPLIED_KEY] or {})
     if reset := state.get(ORCHESTRATOR_CHAIN_RESET_KEY):
