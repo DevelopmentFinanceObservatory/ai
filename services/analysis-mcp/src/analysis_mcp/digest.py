@@ -238,6 +238,12 @@ _PRIVATE_TOTAL_NOUNS: dict[str, tuple[str, str]] = dict.fromkeys(
     _ORIGIN_ROLES, ("total of private donors", "totals of private donors")
 )
 _OTHER_PRIVATE_TOTAL_NOUNS = ("private total", "private totals")
+# What a rank's pooled party count calls the parties of a role: the origin roles' members,
+# the destination role's recipients, and `parties` for any other role.
+_POOLED_NOUNS: dict[str, str] = {
+    **dict.fromkeys(_ORIGIN_ROLES, "providers"),
+    **dict.fromkeys(party_roles_on("destination"), "recipients"),
+}
 
 
 def _counted(count: int, nouns: tuple[str, str], *, qualifier: str = "") -> str:
@@ -306,6 +312,16 @@ def _unshown_pools_lines(pooled: Bounded[PooledParties], *, subject: str) -> lis
     if pooled.complete:
         return []
     return [f"{subject} pools {pooled.count - len(pooled.shown)} more role(s) not shown."]
+
+
+def _pooled_clause(pooled: Bounded[PooledParties]) -> str:
+    """`, pooling up to 3 recipients`: the most parties of each role a rank's kept value
+    pools, each count a maximum; empty when no entry is shown."""
+    parts = [
+        f"up to {entry.count} {_POOLED_NOUNS.get(entry.role, _OTHER_MEMBER_NOUNS[1])}"
+        for entry in pooled.shown
+    ]
+    return f", pooling {' and '.join(parts)}" if parts else ""
 
 
 def _two_sided_pooled_lines(
@@ -1394,6 +1410,7 @@ def render_rank_digest(
             f", limit {result.limit}{scope} (kept {result.kept_rank_count} of "
             f"{result.entity_ranks.count} ranked {counted})"
         )
+    header += _pooled_clause(result.pooled_parties)
 
     # Each block shows the head of its ranks. The ranks within the limit come in
     # the order the caller asked for (`ascending`, or its default) within each
