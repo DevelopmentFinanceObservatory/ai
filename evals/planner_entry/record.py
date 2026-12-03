@@ -6,9 +6,10 @@ orchestrator's own `search` tool, as `entry.orchestrator_state` replays them, so
 recording holds exactly the calls a replay makes. Then every skill a search names, and
 `dfo-faq`, is read with each file it lists, page by page, and each first-year read
 `propose_plan` can make for a dataset the planner is shown (`submission.service.first_year_reads`).
-Then every call `propose_plan` makes while it admits each of the task's payloads, such
-as the `resolve_definition` call that checks a `whole_of` total can be counted.
-Last, every call production's translation makes for each of the task's payloads: the
+Then every call `propose_plan` makes while it admits each of the task's payloads, and
+the re-draft of each plan-change amendment of it (`entry.plan_changes_on`), such as
+the `resolve_definition` call that checks a `whole_of` total can be counted.
+Last, every call production's translation makes for each of those payloads: the
 search `discover_source` sends for each dataset requirement, with its warnings, each
 definition it resolves or describes, each entity name it resolves, and each code node
 it reads to climb a breakdown's named codes up their hierarchy.
@@ -50,6 +51,7 @@ from entry import (
     load_recording,
     load_tasks,
     orchestrator_state,
+    plan_changes_on,
     quiet_logs,
     run_entry,
     save_recording,
@@ -65,7 +67,7 @@ from planner.plan import SessionState
 from planner.skills import DFO_FAQ_SKILL_ID
 from planner.source_reads import read_full_history
 from submission.service import first_year_reads
-from validate import ScriptedModel, accepted_run, task_payloads, tool_schemas
+from validate import Payload, ScriptedModel, accepted_run, task_payloads, tool_schemas
 
 
 class RecordingResolver:
@@ -210,6 +212,16 @@ async def _first_year_results(
     return surface.results
 
 
+def proposed(task: Task) -> list[tuple[Task, Payload]]:
+    """Each plan an entry over `task`'s recording proposes, with the task it is proposed
+    in: `task`'s own payloads, then each plan-change re-draft on it."""
+    return [
+        (proposer, payload)
+        for proposer in (task, *plan_changes_on(task))
+        for payload in task_payloads(proposer)
+    ]
+
+
 class ProposalRecordError(RuntimeError):
     """A live proposal that would leave its recording short. The task is not saved."""
 
@@ -236,9 +248,9 @@ async def _proposal_calls(
         )
 
     surface = RecordedSurface(recording["tools"], live=live)
-    payloads = task_payloads(task)
-    for payload in payloads:
-        run = await accepted_run(task, recording, payload, timeout_s=wall_s, surface=surface)
+    payloads = proposed(task)
+    for proposer, payload in payloads:
+        run = await accepted_run(proposer, recording, payload, timeout_s=wall_s, surface=surface)
         if run.timed_out:
             raise ProposalRecordError(f"{payload.label}: ran past {wall_s:g} s")
         if surface.failures:
@@ -248,8 +260,8 @@ async def _proposal_calls(
         if run.probe.plan is None:
             raise ProposalRecordError(f"{payload.label}: no proposal was accepted")
     replayed = {**recording, "tools": {**recording["tools"], **surface.added}}
-    for payload in payloads:
-        run = await accepted_run(task, replayed, payload)
+    for proposer, payload in payloads:
+        run = await accepted_run(proposer, replayed, payload)
         if run.surface_misses:
             raise ProposalRecordError(
                 f"{payload.label}: a replay misses {run.surface_misses[0]}, which the live "
@@ -284,9 +296,9 @@ async def _translation_calls(
 
     schemas = await tool_schemas()
     calls = TranslationCalls(recording.get("translation") or {}, schemas=schemas, live=live)
-    payloads = task_payloads(task)
-    for payload in payloads:
-        run = await accepted_run(task, recording, payload, calls, timeout_s=wall_s)
+    payloads = proposed(task)
+    for proposer, payload in payloads:
+        run = await accepted_run(proposer, recording, payload, calls, timeout_s=wall_s)
         if run.timed_out:
             raise TranslationRecordError(f"{payload.label}: ran past {wall_s:g} s")
         if calls.failures:
@@ -295,8 +307,8 @@ async def _translation_calls(
             raise TranslationRecordError(f"{payload.label}: {run.error.splitlines()[0]}")
     kept = calls.kept()
     replay = TranslationCalls(kept, schemas=schemas)
-    for payload in payloads:
-        await accepted_run(task, recording, payload, replay)
+    for proposer, payload in payloads:
+        await accepted_run(proposer, recording, payload, replay)
         if replay.misses:
             raise TranslationRecordError(
                 f"{payload.label}: a replay misses {replay.misses[0]}, which the live "

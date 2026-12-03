@@ -61,7 +61,7 @@ from data_mcp.frame_materialisation import (
     frame_from_parquet_bytes,
     frame_ref_for,
 )
-from data_mcp.get_data_digest import _DEGRADED_FRAME_NOTE
+from data_mcp.get_data_digest import DEGRADED_FRAME_NOTE
 from data_mcp.get_data_tool import RootMint
 from data_mcp.manifest import Manifest, SeriesStatisticsModel, strip_manifest
 from data_mcp.mint_admission import (
@@ -2651,7 +2651,7 @@ async def test_an_unconfirmed_frame_store_write_returns_the_digest_without_a_not
     assert result.structured_content["frame_ref"]["spec_id"] == stored.spec_id
     assert result.structured_content["role_keys"] == ["observationAbout"]
     assert MOVES_META_KEY not in (result.meta or {})
-    assert _DEGRADED_FRAME_NOTE not in text_of(result)
+    assert DEGRADED_FRAME_NOTE not in text_of(result)
 
 
 async def test_the_result_reports_the_frames_role_keys_and_stat_var_count_beside_the_manifest(

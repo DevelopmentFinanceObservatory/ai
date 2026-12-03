@@ -1,0 +1,180 @@
+{
+  "schema_version": 1,
+  "task_id": "rank-top-donors-malawi",
+  "recorded_at": "2026-12-02T10:54:36+00:00",
+  "tolerance": {
+    "relative": 1e-06,
+    "absolute": 1e-09
+  },
+  "references": [
+    {
+      "label": "reference",
+      "plan_revision": "d405d79771cb9419b40e853058913175f6ae0f9a26585b068f79e12cd7496ebb",
+      "workflow_revision": "2d1e20f716706011a273818036f89ac0f6cea2e8af4e0fcddc143015bb42e100",
+      "result": {
+        "datasets": [
+          "OECD DAC2A"
+        ],
+        "tables": [
+          {
+            "step": "top_donors",
+            "columns": [
+              "stat_var",
+              "financingProvider",
+              "financingProvider_party_class",
+              "financingProvider_party_kind",
+              "financingProvider_party_whole",
+              "time_period",
+              "unit",
+              "measurementMethod",
+              "provenance"
+            ],
+            "rows": [
+              {
+                "key": [
+                  "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal",
+                  "EuropeanUnionInstitutions",
+                  "official",
+                  "party",
+                  "false",
+                  "2024",
+                  "CurrencyUSD",
+                  null,
+                  "provenance/OECDDAC2A"
+                ],
+                "value": 109796311.0
+              },
+              {
+                "key": [
+                  "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal",
+                  "Gavi",
+                  "official",
+                  "party",
+                  "false",
+                  "2024",
+                  "CurrencyUSD",
+                  null,
+                  "provenance/OECDDAC2A"
+                ],
+                "value": 34089492.0
+              },
+              {
+                "key": [
+                  "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal",
+                  "GlobalFund",
+                  "official",
+                  "party",
+                  "false",
+                  "2024",
+                  "CurrencyUSD",
+                  null,
+                  "provenance/OECDDAC2A"
+                ],
+                "value": 231243928.0
+              },
+              {
+                "key": [
+                  "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal",
+                  "InternationalDevelopmentAssociation",
+                  "official",
+                  "party",
+                  "false",
+                  "2024",
+                  "CurrencyUSD",
+                  null,
+                  "provenance/OECDDAC2A"
+                ],
+                "value": 542859710.0
+              },
+              {
+                "key": [
+                  "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal",
+                  "InternationalFundForAgriculturalDevelopment",
+                  "official",
+                  "party",
+                  "false",
+                  "2024",
+                  "CurrencyUSD",
+                  null,
+                  "provenance/OECDDAC2A"
+                ],
+                "value": 33411000.0
+              },
+              {
+                "key": [
+                  "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal",
+                  "country/DEU",
+                  "official",
+                  "party",
+                  "false",
+                  "2024",
+                  "CurrencyUSD",
+                  null,
+                  "provenance/OECDDAC2A"
+                ],
+                "value": 55113779.0
+              },
+              {
+                "key": [
+                  "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal",
+                  "country/GBR",
+                  "official",
+                  "party",
+                  "false",
+                  "2024",
+                  "CurrencyUSD",
+                  null,
+                  "provenance/OECDDAC2A"
+                ],
+                "value": 61582867.0
+              },
+              {
+                "key": [
+                  "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal",
+                  "country/IRL",
+                  "official",
+                  "party",
+                  "false",
+                  "2024",
+                  "CurrencyUSD",
+                  null,
+                  "provenance/OECDDAC2A"
+                ],
+                "value": 26994383.0
+              },
+              {
+                "key": [
+                  "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal",
+                  "country/NOR",
+                  "official",
+                  "party",
+                  "false",
+                  "2024",
+                  "CurrencyUSD",
+                  null,
+                  "provenance/OECDDAC2A"
+                ],
+                "value": 45723884.0
+              },
+              {
+                "key": [
+                  "dcid:Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal",
+                  "country/USA",
+                  "official",
+                  "party",
+                  "false",
+                  "2024",
+                  "CurrencyUSD",
+                  null,
+                  "provenance/OECDDAC2A"
+                ],
+                "value": 398956060.0
+              }
+            ]
+          }
+        ]
+      },
+      "failure": null
+    }
+  ]
+}

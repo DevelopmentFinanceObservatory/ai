@@ -380,7 +380,7 @@ def render_get_data_digest(
     if operation_poll is not None:
         sections.append(_operation_poll_line(operation_poll))
     if degraded_frame is not None and degraded_frame.degraded_reason != "store_write":
-        sections.append(_DEGRADED_FRAME_NOTE)
+        sections.append(DEGRADED_FRAME_NOTE)
     if record_unstored and (frame_ref.spec_id, frame_ref.content_version) != (
         manifest.definition.spec_id,
         manifest.content_version,
@@ -753,7 +753,7 @@ def _operation_poll_line(note: OperationPollNote) -> str:
 
 # A `get_data` with the same arguments names the same frame_ref and reads the store
 # first (`materialise_and_register`), so it confirms the columns.
-_DEGRADED_FRAME_NOTE = (
+DEGRADED_FRAME_NOTE = (
     "Note: this call could not read the frame's rows, so its columns are unconfirmed. "
     "Call get_data again with the same arguments to confirm them."
 )
