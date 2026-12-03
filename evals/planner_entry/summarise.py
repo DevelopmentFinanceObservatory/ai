@@ -64,8 +64,13 @@ TRIGGER_P90_SECONDS = 10.0
 # A shape-free outcome (`CASE_OUTCOMES`) fires when the arm loses more tasks than it
 # gains by more than this, or the sign test over the tasks that differ favours the
 # baseline below `TRIGGER_CASE_P`. A task passes on more than half its repetitions.
-TRIGGER_CASES_LOST = 2
+TRIGGER_CASES_LOST = 5
 TRIGGER_CASE_P = 0.1
+# The turn-budget trigger fires when the arm has more runs closed by the budget than
+# the baseline by more than this.
+TRIGGER_BUDGET_CLOSED_MARGIN = 2
+# These two sit above the spread of a baseline run against itself, which lost a net 3
+# tasks on one outcome and had 1 more run closed by the turn budget.
 
 # Why a run is left out of every figure.
 
@@ -640,8 +645,9 @@ def triggers(
     }
     rows.append(
         (
-            "More runs closed by the turn budget than the baseline",
-            closed["arm"] > closed["baseline"],
+            f"More than {TRIGGER_BUDGET_CLOSED_MARGIN} more runs closed by the turn budget "
+            "than the baseline",
+            closed["arm"] - closed["baseline"] > TRIGGER_BUDGET_CLOSED_MARGIN,
             f"{closed['arm']} of {len(on_shared['arm'])} runs against "
             f"{closed['baseline']} of {len(on_shared['baseline'])}",
         )
