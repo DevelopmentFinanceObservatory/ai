@@ -762,7 +762,7 @@ def test_stat_card_binds_its_amount_unit_and_change() -> None:
     assert app_data(envelope) == {
         "value": "441.9",
         "unit": "USD millions, constant 2023 prices",
-        "change": "Change: +1.89% (percent change, 2023 to 2024).",
+        "change": "Change: +1.9% (percent change, 2023 to 2024).",
     }
 
 

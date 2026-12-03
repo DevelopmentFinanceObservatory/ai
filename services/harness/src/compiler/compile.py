@@ -1836,16 +1836,20 @@ class _Build:
         )
         if not any(isinstance(unit, _ComposedUnit) for unit in units):
             if None in units and not shares:
-                (unbound, unbound_held), (bound, bound_words) = (
-                    ((left, held[0]), (right, right_words))
+                (unbound, unbound_held), (bound, bound_unit) = (
+                    ((left, held[0]), (right, units[1]))
                     if units[0] is None
-                    else ((right, held[1]), (left, left_words))
+                    else ((right, held[1]), (left, units[0]))
                 )
                 self._report_unit_unbound(
                     op_id,
                     unbound=self._requirement_upstream(unbound.input) if unbound_held else None,
                     bound=self._requirement_upstream(bound.input),
-                    bound_unit=bound_words,
+                    bound_unit=(
+                        _bound_unit_words(bound_unit, self._side_denoted(bound.input, bound_unit))
+                        if not isinstance(bound_unit, _ComposedUnit)
+                        else self._unit_words(bound.input, bound_unit)
+                    ),
                 )
                 return
             denoted = [

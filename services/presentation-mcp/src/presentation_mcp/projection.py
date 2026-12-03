@@ -191,7 +191,7 @@ def title_text(component: Mapping[str, Any]) -> str | None:
 
 
 # The unit the analysis engine writes on a relative growth: a fraction of the window's
-# start value, so a stored 0.3158 is a rise of 31.58 per cent (`value_text`).
+# start value, so a stored 0.3158 is a rise of 31.58 per cent (`value_reading`).
 RELATIVE_CHANGE_UNIT = "RelativeChange"
 
 # The words a unit ref the analysis engine writes reads as, as dfo-apis labels it.
@@ -251,19 +251,25 @@ def number_text(value: float) -> str:
 
 
 def rounded_text(value: float, places: int = 2) -> str:
-    """A value as digits with thousands separators, rounded to at most `places` decimals,
-    half away from zero from the value's shortest decimal form, so 1.005 gives "1.01".
-    With two places it rounds as website's `compact()` rounds a value under 1,000, with
-    one exception: a non-zero value that would round to zero keeps two significant
-    digits, so 0.0034 gives "0.0034" where `compact()` writes "0"."""
+    """A value as digits with thousands separators, rounded half away from zero from
+    its shortest decimal form, so 1.005 gives "1.01". It rounds to `places` decimals,
+    or to two significant digits where `places` would keep fewer, up to
+    `_MOST_PLACES` decimals: 0.0345 gives "0.035" and 0.0034 "0.0034" at two places,
+    and float noise such as 7e-15 gives "0". With two places a value from 0.1 to 1,000
+    reads as website's `compact()` writes it; a smaller one keeps the digits
+    `compact()` drops."""
     exact = Decimal(repr(float(value)))
-    rounded = half_up(exact, places)
-    if rounded.is_zero() and not exact.is_zero():
-        rounded = half_up(exact, 1 - exact.adjusted())
-    text = f"{rounded:,f}"
+    decimals = places
+    if not exact.is_zero() and exact.adjusted() < 0:
+        decimals = min(max(places, 1 - exact.adjusted()), _MOST_PLACES)
+    text = f"{half_up(exact, decimals):,f}"
     if "." in text:
         text = text.rstrip("0").rstrip(".")
     return "0" if text == "-0" else text
+
+
+# The most decimals `rounded_text` writes: past this a value reads 0.
+_MOST_PLACES = 6
 
 
 def half_up(value: Decimal, places: int) -> Decimal:
@@ -374,13 +380,13 @@ def change_text(
     """A stat card's change under a headline in `unit`: its signed value, its
     derivation, and its basis periods.
 
-    A `percent_change` is in per cent already, so it is rounded (`rounded_text`) and
-    takes "%". A `difference` of two values of a per-cent kind reads in percentage
+    A `percent_change` is in per cent already, so it is rounded as every per cent is
+    (`PER_CENT_PLACES`, as the website's card writes it) and takes "%". A `difference` of two values of a per-cent kind reads in percentage
     points (`difference_reading`), so 0.004 under a relative growth gives "+0.4
     percentage points"; any other difference is written by `number`."""
     start, end = change["basis"]
     if change["derivation"] == "percent_change":
-        value = signed_text(change["value"], number=rounded_text)
+        value = signed_text(change["value"], number=_per_cent_text)
         return f"{value}% (percent change, {start} to {end})"
     reading = difference_reading(unit)
     if reading.kind == "plain":

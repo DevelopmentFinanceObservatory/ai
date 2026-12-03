@@ -44,7 +44,7 @@ note_narration and source_card to text. Each value reads by its own unit's
 share. Chart ticks use Prefab's `compact` format and a table's value column
 its `number` format, or `percent:1` for both where every value is a relative
 growth, bound as a fraction. Otherwise a per cent or points value binds
-scaled (`Reading.scaled`), so +31.6% plots as 31.6; points read under the
+scaled (`Reading.scaled`), so a stored 0.3158 plots as 31.58; points read under the
 unit "percentage points", and a chart mixing units names each series' unit
 words in its label ("GDP growth (per cent)"). A table whose rows read in
 different ways binds each value cell as its reading's text, since one column
@@ -250,7 +250,7 @@ def chart_model(envelope: Mapping[str, Any]) -> ChartModel | None:
         series=plotted,
         legend=not entity,
         horizontal=entity
-        and (len(series) > _MANY_BARS or any(len(one["label"]) > _LONG_LABEL for one in series)),
+        and (len(series) > _MANY_BARS or any(len(label) > _LONG_LABEL for label in labels)),
         percent=percent,
         log=axis["scale"] == "log",
         axis_min=_bound_value(bounds.get("min"), percent=percent, scale=scale),

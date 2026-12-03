@@ -730,16 +730,20 @@ _EXACT = Context(prec=400)
 
 def _per_cent_figure(value: float, *, places: int) -> str:
     """`value` moved `places` places on its shortest decimal form and read to one
-    decimal, or to two significant digits where one decimal would drop every digit:
-    the figure a per cent or a percentage-point difference reads as. 0.3158 moved two
-    places reads `31.6`, 0.00003 moved two places `0.003`, and 12.3456 unmoved `12.3`."""
+    decimal, or to two significant digits where one decimal would keep fewer, up to
+    six decimals: the figure a per cent or a percentage-point difference reads as,
+    as presentation-mcp's `rounded_text` writes it. 0.3158 moved two places reads
+    `31.6`, 0.0035 moved two places `0.35`, 12.3456 unmoved `12.3`, and float noise
+    such as 7e-15 `0`."""
     moved = Decimal(repr(value + 0.0)).scaleb(places)
-    figure = moved.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP, context=_EXACT)
-    if figure.is_zero() and not moved.is_zero():
-        figure = moved.quantize(
-            Decimal(1).scaleb(moved.adjusted() - 1), rounding=ROUND_HALF_UP, context=_EXACT
-        )
-    return _format_number(float(figure))
+    decimals = 1
+    if not moved.is_zero() and moved.adjusted() < 0:
+        decimals = min(max(1, 1 - moved.adjusted()), 6)
+    figure = moved.quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP, context=_EXACT)
+    text = f"{figure:f}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return "0" if text == "-0" else text
 
 
 def _points_text(difference: float, *, places: int) -> str:

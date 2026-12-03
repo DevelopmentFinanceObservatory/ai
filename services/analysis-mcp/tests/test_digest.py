@@ -526,6 +526,17 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
             3e-05,
             id="relative-growth-below-one-decimal",
         ),
+        # A growth past four decimals of a per cent reads in plain digits.
+        pytest.param(
+            "relative",
+            "CurrencyUSD",
+            None,
+            100.00001,
+            "  reporter=dcid:USA: +0.00001% (value 1e-07) (100 -> 100.00001)",
+            "unit: RelativeChange (a fraction of the start value; input in CurrencyUSD)",
+            1e-07,
+            id="relative-growth-in-plain-digits",
+        ),
         # Arithmetic noise in the stored fraction prints as stored: it is what a filter compares.
         pytest.param(
             "relative",
@@ -825,6 +836,14 @@ def _per_cent_compare(unit: str, left: float, right: float) -> CompareFacts:
             10.004,
             "  2021: 10 -> 10.004 (delta 0.004 percentage points (value 0.0039999999999995595))",
             id="two-shares-float-noise",
+        ),
+        # A difference of pure float noise reads 0, with the stored number beside it.
+        pytest.param(
+            "Percent",
+            0.3,
+            0.1 + 0.2,
+            "  2021: 0.3 -> 0.30000000000000004 (delta 0 percentage points (value 5.551115123125783e-17))",
+            id="two-shares-equal-but-for-float-noise",
         ),
         pytest.param(
             "Percent",
