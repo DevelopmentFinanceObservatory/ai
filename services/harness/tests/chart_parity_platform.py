@@ -197,7 +197,7 @@ class Platform:
         return _response(reply)
 
     def write(self) -> None:
-        self.path.write_text(json.dumps(self.replies, indent=1, sort_keys=True) + "\n")
+        self.path.write_text(json.dumps(self.replies, indent=2, sort_keys=True) + "\n")
 
 
 async def _reply(response: httpx2.Response) -> dict[str, Any]:

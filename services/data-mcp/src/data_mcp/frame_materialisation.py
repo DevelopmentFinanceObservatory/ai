@@ -28,6 +28,7 @@ distinct StatVar count.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import io
 import json
@@ -200,7 +201,7 @@ def resolved_options(options: Mapping[str, Any], *, manifest: Manifest) -> Mappi
             {key: value for key, value in rendering.items() if key != "columns"} == base
             and isinstance(columns := rendering.get("columns", []), list)
             and requested <= set(columns)
-            and rendering not in served
+            and canonical_columns(rendering) not in map(canonical_columns, served)
         ):
             served.append(rendering)
     if len(served) != 1:
@@ -962,51 +963,78 @@ def _named_digest(manifest: Manifest, *, options: Mapping[str, Any], ref: FrameR
 def select_requested_artifact(
     manifest: Manifest, *, options: Mapping[str, Any]
 ) -> ArtifactEntry | None:
-    """The artifact whose `rendering` equals the mint request's `options` under their
-    normal form (`_normal_rendering`), else its incomplete twin
-    (`is_incomplete_rendering`) whose `complete_rendering` does, or `None`.
+    """The artifact whose `rendering` equals the mint request's `options` with their
+    `columns` sorted (`canonical_columns`), else the one whose `rendering` equals `options`
+    as sent, else the first whose `rendering` equals them under their normal form
+    (`_normal_rendering`), else its incomplete twin (`is_incomplete_rendering`) whose
+    `complete_rendering` does, or `None`.
 
     apis stores each artifact's `rendering` as the request's options with unset
-    fields left out, `groupby.by` in the order sent (dfo-apis `render.artifact_rendering`),
-    and a manifest lists every rendering stored under its pair: other callers' groupby
-    sums and column selections sit beside the requested one, in no set order. Two
-    orders of one `by` sum the same rows, and `frame_ref_for` names both by one pair, so
-    they are matched as one rendering, an artifact rendered under the order sent first.
-    A manifest whose own artifact has expired lists none that matches.
+    fields left out, `columns` and `groupby.by` in the order sent (dfo-apis
+    `render.artifact_rendering`), and a manifest lists every rendering stored under its
+    pair: other callers' groupby sums and column selections sit beside the requested
+    one, in no set order. Two orders of one `columns` or one `by` hold the same cells
+    and rows, and `frame_ref_for` names both by one pair, so they are matched as one
+    rendering. A version can hold a file for each order of one `columns`, and dfo-apis
+    reads a root's file under its `columns` sorted (`root_options.mint_options`) and
+    refuses a root pinned to another file. So the sorted file is taken whatever order
+    the request sent, and the digest a frame's mint record pins is the file its root
+    reads. A root that states a `groupby` is read with no pin check, so a `by` sent in
+    another order reads the file rendered for that order where one is listed. A
+    manifest whose own artifact has expired lists none that matches.
 
     apis links a file whose graph metadata read failed under its incomplete rendering,
     and lists it alone when no complete file of that rendering is linked. That file is
     read under its own digest (`frame_ref_for`), so its frame stays apart from a
     complete one, and `get_data` warns that its labels or types are incomplete.
     """
-    exact = next((a for a in manifest.artifacts if a.rendering == options), None)
-    if exact is not None:
-        return exact
+    sorted_columns = canonical_columns(options)
     wanted = _normal_rendering(options)
-    return next(
-        (a for a in manifest.artifacts if _normal_rendering(a.rendering) == wanted),
-        None,
-    ) or next(
-        (
-            a
-            for a in manifest.artifacts
-            if is_incomplete_rendering(a.rendering)
-            and _normal_rendering(complete_rendering(a.rendering)) == wanted
-        ),
-        None,
+    return (
+        next((a for a in manifest.artifacts if a.rendering == sorted_columns), None)
+        or next((a for a in manifest.artifacts if a.rendering == options), None)
+        or next(
+            (a for a in manifest.artifacts if _normal_rendering(a.rendering) == wanted),
+            None,
+        )
+        or next(
+            (
+                a
+                for a in manifest.artifacts
+                if is_incomplete_rendering(a.rendering)
+                and _normal_rendering(complete_rendering(a.rendering)) == wanted
+            ),
+            None,
+        )
     )
 
 
+def canonical_columns(rendering: Mapping[str, Any]) -> dict[str, Any]:
+    """`rendering` with a frame layout's `columns` sorted and each listed once, as dfo-apis
+    reads a root's file (`root_options.mint_options`) and `root_rendering` states it.
+    A pivot, which apis refuses beside the frame layout, writes its columns in the order
+    listed, so another layout's `columns` are kept as written, as are `columns` that
+    are no list of names."""
+    columns = rendering.get("columns")
+    if (
+        rendering.get("layout") != "frame"
+        or not isinstance(columns, list)
+        or not all(isinstance(column, str) for column in columns)
+    ):
+        return dict(rendering)
+    return {**rendering, "columns": sorted(set(columns))}
+
+
 def _normal_rendering(rendering: Mapping[str, Any]) -> dict[str, Any]:
-    """`rendering` with `groupby.by` sorted (`normal_groupby`), so two orders of one
-    `by` compare equal. A `groupby` whose `by` is no list of names is kept as written."""
-    groupby = rendering.get("groupby")
-    if not isinstance(groupby, Mapping):
-        return dict(rendering)
-    try:
-        return {**rendering, "groupby": normal_groupby(groupby)}
-    except ValueError:
-        return dict(rendering)
+    """`rendering` with its `columns` sorted (`canonical_columns`) and `groupby.by` sorted
+    (`normal_groupby`), so two orders of one `columns` or one `by` compare equal. A
+    `groupby` whose `by` is no list of names is kept as written."""
+    normal = canonical_columns(rendering)
+    groupby = normal.get("groupby")
+    if isinstance(groupby, Mapping):
+        with contextlib.suppress(ValueError):
+            normal["groupby"] = normal_groupby(groupby)
+    return normal
 
 
 def is_incomplete_rendering(rendering: Mapping[str, Any]) -> bool:

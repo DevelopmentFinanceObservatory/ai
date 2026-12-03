@@ -300,7 +300,7 @@ class _FirstCallStops:
 
 async def _charted(arguments: Mapping[str, Any], *, stored: bool = False) -> Answer:
     try:
-        result = await run_chart(arguments, _FirstCallStops(stored=stored), facts_of=stated_facts)
+        result = await run_chart(arguments, _FirstCallStops(stored=stored))
     except _ProceededError:
         return None
     refusal = result.refusal or {}

@@ -118,13 +118,13 @@ from harness.chart_binding import (
     member_cells,
 )
 from harness.chart_intent import (
+    PLACEMENT_FAULT,
     ChartFacts,
     ChartIntent,
     ChartRefusal,
     ChartRequest,
     Placement,
-    Reads,
-    decide,
+    decide_with_reads,
 )
 from harness.conversation import current_user_message
 from harness.dfo_faq import (
@@ -136,6 +136,8 @@ from harness.dfo_faq import (
 from harness.frame_rows import (
     FrameRows,
     FrameUnread,
+    PlacementFacts,
+    PlacementQuery,
     frame_reads_once,
     frame_work,
     placement_facts,
@@ -752,20 +754,6 @@ def _chart_facts(frame: Mapping[str, Any]) -> ChartFacts:
     )
 
 
-# The reason a chart states when placing it on its frame failed inside the
-# harness: a fault no change to the call's arguments avoids.
-_PLACEMENT_FAULT = (
-    "DFO could not place this chart on its frame. This is a fault inside DFO, not "
-    "in the call's arguments: drawing this chart again meets the same fault. Do not "
-    "replace it with other data; tell the user this chart could not be shown."
-)
-
-
-# The most reads one decision asks for: the frame's rows, then the members'
-# kinds with the rows once more.
-_MOST_READS = 2
-
-
 async def _decided(
     chart: Chart,
     request: ChartRequest,
@@ -776,58 +764,45 @@ async def _decided(
     placement: Placement,
     refused: Mapping[str, Any] | None = None,
 ) -> tuple[ChartIntent | ChartRefusal | None, Placement]:
-    """`decide` of `request` on `frame`, running each read it asks for
-    (`_answered`), with the reads' `Placement` the first write's decision gave,
-    which a decision after the platform's `refused` starts from. A decision
-    that asks for more than `_MOST_READS` reads is a fault in `decide`: it is
-    logged at ERROR and refuses this chart alone, so the others still draw."""
-    facts = _chart_facts(frame)
-    recut = None
-    for reads in range(_MOST_READS + 1):
-        decided = decide(request, frame["view"], facts, placement, refused=refused, recut=recut)
-        if not isinstance(decided, Reads):
-            return decided, placement
-        if reads == _MOST_READS:
-            break
-        if refused is None:
-            placement = await _answered(decided, placement, chart, frame, state, executor)
-        else:
-            prior = placement if recut is None else recut
-            recut = await _answered(decided, prior, chart, frame, state, executor)
-    logger.error(
-        "decide asked for more than %d reads of %s for a %s",
-        _MOST_READS,
-        frame["ref"],
-        chart.type,
+    """`decide` of `request` on `frame`, its reads run by the shared driver
+    (`harness.chart_intent.decide_with_reads`) through `_FrameReader`."""
+    return await decide_with_reads(
+        request,
+        frame["view"],
+        _chart_facts(frame),
+        placement,
+        reader=_FrameReader(chart=chart, frame=frame, state=state, executor=executor),
+        frame_ref=frame["ref"],
+        refused=refused,
     )
-    refusal = harness_refusal(code=HarnessCode.CHART_NOT_DRAWN, message=_PLACEMENT_FAULT)
-    return ChartRefusal(refusal=refusal), placement
 
 
-async def _answered(
-    reads: Reads,
-    prior: Placement,
-    chart: Chart,
-    frame: Mapping[str, Any],
-    state: Any,
-    executor: Executor,
-) -> Placement:
-    """What `reads` gives: one read of `frame`'s rows
-    (`harness.frame_rows.placement_facts`), or the members' kinds
-    (`_member_cells`) and one read with them. A kind read, or the read after
-    it, that fails leaves `prior`'s facts, marked as having asked."""
-    ref = frame_store_ref(frame)
-    if not reads.kinds:
-        facts = await placement_facts(ref, reads.query)
-        return Placement(facts=None if isinstance(facts, FrameUnread) else facts, read=True)
-    tried = replace(prior, kinds_tried=True)
-    kinds = await _member_cells(state, chart.frame, executor)
-    if kinds is None:
-        return tried
-    facts = await placement_facts(ref, replace(reads.query, kinds=kinds))
-    if isinstance(facts, FrameUnread):
-        return tried
-    return Placement(facts=facts, read=True, kinds_tried=True)
+@dataclass(frozen=True, kw_only=True)
+class _FrameReader:
+    """Studio's reads of a chart's frame for `decide_with_reads`: its stored rows
+    (`harness.frame_rows.placement_facts`), its members' kinds (`_member_cells`), and
+    whether it rolls, which Studio reads from the view alone, as `_chart_facts` states
+    it up front, so `decide` never asks."""
+
+    chart: Chart
+    frame: Mapping[str, Any]
+    state: Any
+    executor: Executor
+
+    async def rows(self, query: PlacementQuery) -> PlacementFacts | None:
+        facts = await placement_facts(frame_store_ref(self.frame), query)
+        return None if isinstance(facts, FrameUnread) else facts
+
+    async def kinds(self) -> Mapping[str, Mapping[str, str]] | None:
+        return await _member_cells(self.state, self.chart.frame, self.executor)
+
+    async def rolls(self) -> bool:
+        return bool(self.frame["view"].get("rolling"))
+
+    @property
+    def refusals(self) -> tuple[type[Exception], ...]:
+        # Studio reads the view, which refuses nothing.
+        return ()
 
 
 def _whole_note(whole: str) -> str:
@@ -2898,7 +2873,7 @@ def build_orchestrator_tools(
                     # A fault placing this chart leaves the charts drawn before
                     # it on the canvas and the ones after it still to try.
                     logger.exception("placing a %s on %s failed", chart.type, frame["ref"])
-                    drawn.append(_not_drawn(chart, _PLACEMENT_FAULT))
+                    drawn.append(_not_drawn(chart, PLACEMENT_FAULT))
                     continue
                 if isinstance(decided, ChartRefusal):
                     refusal = decided.refusal
