@@ -186,5 +186,12 @@
         ]
       }
     ]
-  }
+  },
+  "picks": [
+    {
+      "axis": "provider",
+      "option_id": "provider:bilateral",
+      "words": "bilateral"
+    }
+  ]
 }

@@ -126,7 +126,8 @@ class GrowthOperation(TaggedModel):
     change: GrowthChange = Field(
         default=GrowthChange.RELATIVE,
         description=(
-            "How the two endpoint values are compared: 'relative' reads a dimensionless ratio, "
+            "How the two endpoint values are compared: 'relative' reads a fraction, 0.316 for "
+            "+31.6%, under RelativeChange; "
             "'absolute' reads a difference in the input's own unit."
         ),
     )

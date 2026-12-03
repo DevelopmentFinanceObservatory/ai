@@ -75,6 +75,7 @@ from common.live_apis import (
     LiveApisClient,
     LiveApisError,
     LiveApisNotConfigured,
+    LiveApisTransportError,
     RefreshResult,
 )
 from common.materialisation import (
@@ -84,7 +85,7 @@ from common.materialisation import (
 )
 from common.recipe import recipe_migration, replay_key, root_identity
 from common.telemetry import EventLevel, use_request_span
-from compiler.surface import McpSurface, ToolSurfaceUnavailableError
+from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.frame_materialisation import requests_kinds
 from data_mcp.get_data_tool import RootMint
 from fastapi import APIRouter, Header, Request
@@ -94,7 +95,7 @@ from planner.workflow import ToolId
 from presentation_mcp.settings import Settings as PresentationSettings
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from harness.agents import build_tool_surface
+from harness.agents import build_studio_surface
 from harness.auth import live_refresh_admits
 from harness.recipe_replay import (
     RESUME_RETRY_AFTER_S,
@@ -302,8 +303,13 @@ _CURRENT: Final = _Answer(status=200, body={"status": "current"}, outcome="curre
 
 def _apis_refusal(exc: LiveApisError) -> _Answer:
     """What a failed apis call makes of the refresh: `upstream_unavailable` for
-    no answer, a 5xx, or a refusal apis marks retryable, else its own code."""
-    if exc.retryable or exc.status is None or exc.status >= 500:
+    no answer, a 5xx, or a refusal apis marks retryable, else its own code, an answer
+    that cannot be read (`LiveApisUnreadableAnswerError`) `response_invalid` among them."""
+    if (
+        isinstance(exc, LiveApisTransportError)
+        or exc.retryable
+        or (exc.status is not None and exc.status >= 500)
+    ):
         return _refusal(UPSTREAM_UNAVAILABLE, f"dfo-apis did not serve the call: {exc}")
     return _refusal(exc.code or DFO_APIS_REFUSED, exc.detail or str(exc))
 
@@ -520,6 +526,10 @@ class LiveRefresh:
         # The run of each card being refreshed now, so concurrent requests for one
         # card replay it once.
         self._runs: dict[tuple[str, int], asyncio.Task[_Answer]] = {}
+
+    def call_tool(self, *, name: str, arguments: Mapping[str, object]) -> Awaitable[ToolAnswer]:
+        """Call the analysis-mcp tool `name` as the replayer does, refusal included."""
+        return self._call_tool(name=name, arguments=arguments)
 
     async def aclose(self) -> None:
         """Release the dependencies' connections."""
@@ -770,8 +780,10 @@ def build_live_refresh(*, settings: Settings) -> LiveRefresh:
     apis' origin is `settings.dfo_apis_url`, for the refresh's reads and the
     ID-token audience alike. The datasets principal is presentation-mcp's
     (`DATASETS_FIRST_PARTY_PRINCIPAL`), which apis' recipe and replay routes ask
-    for. The verbs run on a tool surface of the refresh's own over the loopback
-    mounts.
+    for. The verbs run on a tool surface of the refresh's own, built as Studio's is
+    (`harness.agents.build_studio_surface`): over the loopback mounts, or under
+    `studio_tool_transport="in_process"` through the vouched executor on the child
+    servers.
     """
     presentation = PresentationSettings(dfo_apis_url=settings.dfo_apis_url)
     auth = apis_auth_provider(base_url=settings.dfo_apis_url)
@@ -781,7 +793,7 @@ def build_live_refresh(*, settings: Settings) -> LiveRefresh:
         live_refresh_principal=settings.live_refresh_principal,
         auth=auth,
     )
-    surface = build_tool_surface(settings=settings)
+    surface = build_studio_surface(settings=settings)
     return LiveRefresh(
         apis=apis,
         call_tool=_analysis_tools(surface),
@@ -793,7 +805,7 @@ def build_live_refresh(*, settings: Settings) -> LiveRefresh:
     )
 
 
-def _analysis_tools(surface: McpSurface) -> CallTool:
+def _analysis_tools(surface: ToolSurface) -> CallTool:
     async def call_tool(*, name: str, arguments: Mapping[str, object]) -> ToolAnswer:
         return await surface.call_tool(
             tool=ToolId(server="analysis-mcp", name=name), arguments=arguments

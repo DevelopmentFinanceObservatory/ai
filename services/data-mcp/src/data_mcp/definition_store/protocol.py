@@ -11,6 +11,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+# The `schema_version` every definition is stored and registered under. Both
+# `CanonicalDefinition.schema_version` and `MintRequest.schema_version` are `Literal[1]`
+# upstream.
+SCHEMA_VERSION = 1
+
 
 @dataclass(frozen=True, kw_only=True)
 class StoredDefinition:

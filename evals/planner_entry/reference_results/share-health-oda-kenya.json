@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "task_id": "share-health-oda-kenya",
+  "recorded_at": "2026-12-02T10:54:26+00:00",
+  "tolerance": {
+    "relative": 1e-06,
+    "absolute": 1e-09
+  },
+  "references": [
+    {
+      "label": "reference",
+      "plan_revision": "d146940f326b7e122212f643af347d69bf693570a24a632f451347643e3b02df",
+      "workflow_revision": "8eb1969d9d5e47b49bb3f520f048ced57b62b5bd1a4fc0f87ab7bf004a5402b8",
+      "result": {
+        "datasets": [
+          "OECD Creditor Reporting System (CRS)",
+          "OECD DAC2a (bilateral flows)"
+        ],
+        "tables": [
+          {
+            "step": "share",
+            "columns": [
+              "stat_var",
+              "time_period",
+              "unit",
+              "measurementMethod",
+              "provenance"
+            ],
+            "rows": [
+              {
+                "key": [
+                  "computed",
+                  "2015/2022",
+                  "Percent",
+                  null,
+                  null
+                ],
+                "value": 27.029314355201084
+              }
+            ]
+          }
+        ]
+      },
+      "failure": null
+    },
+    {
+      "label": "alternative 0",
+      "plan_revision": "0f8cf5c0e0fdb60fd5502284a2ff6baacd0e6523609e2455f9d086ea66ac8317",
+      "workflow_revision": "75a2b9a3c03e1679a05caa05f32ace6c24a1e9e62ea9a68811e84c0b409b76fa",
+      "result": {
+        "datasets": [
+          "OECD Creditor Reporting System (CRS)",
+          "OECD DAC2a (bilateral flows)"
+        ],
+        "tables": [
+          {
+            "step": "share",
+            "columns": [
+              "stat_var",
+              "time_period",
+              "unit",
+              "measurementMethod",
+              "provenance"
+            ],
+            "rows": [
+              {
+                "key": [
+                  "computed",
+                  "2015/2022",
+                  "Percent",
+                  null,
+                  null
+                ],
+                "value": 27.029314355201084
+              }
+            ]
+          }
+        ]
+      },
+      "failure": null
+    }
+  ]
+}

@@ -1,0 +1,319 @@
+{
+  "requests": [
+    {
+      "model": "gemini-3.8-flash",
+      "config": {
+        "shared": "request_config_recorded_entry"
+      },
+      "contents": [
+        {
+          "parts": [
+            {
+              "text": "analyse the targeting of French aid by sector"
+            }
+          ],
+          "role": "user"
+        },
+        {
+          "parts": [
+            {
+              "text": "<brief>"
+            }
+          ],
+          "role": "user"
+        }
+      ]
+    }
+  ],
+  "plan": {
+    "question": "Analyse the targeting of France's gross ODA disbursements by sector (top-level CRS purpose) in 2024, summed across all recipients, ranked from largest to smallest with each sector's share of total French ODA. Use OECD Creditor Reporting System (CRS) (spec_6a1cf7b6572b9482e13b90957d3cd867).",
+    "answer_mode": "computed",
+    "decisions": [
+      {
+        "slot": "share_denominator",
+        "description": "Whether each sector's share is divided by the total across all sectors (pooled) or by each sector's own total.",
+        "options": [
+          "pooled",
+          "per_axis"
+        ],
+        "chosen": "pooled",
+        "resolved_by": "planner_default",
+        "rationale": "The question asks for each sector's share of total French ODA, which is the pooled total across all sectors.",
+        "fixes": {
+          "period": null,
+          "unit": null,
+          "entities": null,
+          "across": null,
+          "measure": null,
+          "source_spec_id": null,
+          "stat_vars": null,
+          "reduction": null,
+          "group_by": null,
+          "window_start": null,
+          "window_end": null,
+          "direction": null,
+          "predicates": null,
+          "among": null,
+          "axis": null,
+          "denominator_scope": "pooled",
+          "change": null,
+          "per_period": null,
+          "limit": null
+        }
+      },
+      {
+        "slot": "scope_measure_basis_spec_a06dbf555021acf542e4b26da9ed6d80",
+        "description": "Which basis the figures are measured on.",
+        "options": [
+          "gross disbursements, current USD",
+          "net disbursements, current USD",
+          "grant equivalents, current USD",
+          "commitments, current USD"
+        ],
+        "chosen": "gross disbursements, current USD",
+        "resolved_by": "planner_default",
+        "rationale": "Search's default for this question.",
+        "fixes": {
+          "period": null,
+          "unit": null,
+          "entities": null,
+          "across": null,
+          "measure": null,
+          "source_spec_id": "spec_a06dbf555021acf542e4b26da9ed6d80",
+          "stat_vars": null,
+          "reduction": null,
+          "group_by": null,
+          "window_start": null,
+          "window_end": null,
+          "direction": null,
+          "predicates": null,
+          "among": null,
+          "axis": null,
+          "denominator_scope": null,
+          "change": null,
+          "per_period": null,
+          "limit": null
+        },
+        "scope": {
+          "choice_id": "spec_6a1cf7b6572b9482e13b90957d3cd867:measure_basis",
+          "axis": "measure_basis",
+          "options": [
+            {
+              "option_id": "measure_basis:gross",
+              "status": "available",
+              "years": null,
+              "code": null
+            },
+            {
+              "option_id": "measure_basis:net",
+              "status": "available",
+              "years": null,
+              "code": null
+            },
+            {
+              "option_id": "measure_basis:grant_equivalent",
+              "status": "available",
+              "years": null,
+              "code": null
+            },
+            {
+              "option_id": "measure_basis:commitments",
+              "status": "available",
+              "years": null,
+              "code": null
+            }
+          ],
+          "provenance": "default"
+        }
+      },
+      {
+        "slot": "scope_provider_spec_a06dbf555021acf542e4b26da9ed6d80",
+        "description": "Whose spending the figures count.",
+        "options": [
+          "bilateral flows only",
+          "bilateral plus imputed multilateral, 2024"
+        ],
+        "chosen": "bilateral flows only",
+        "resolved_by": "planner_default",
+        "rationale": "Search's default for this question.",
+        "fixes": {
+          "period": null,
+          "unit": null,
+          "entities": null,
+          "across": null,
+          "measure": null,
+          "source_spec_id": "spec_a06dbf555021acf542e4b26da9ed6d80",
+          "stat_vars": null,
+          "reduction": null,
+          "group_by": null,
+          "window_start": null,
+          "window_end": null,
+          "direction": null,
+          "predicates": null,
+          "among": null,
+          "axis": null,
+          "denominator_scope": null,
+          "change": null,
+          "per_period": null,
+          "limit": null
+        },
+        "scope": {
+          "choice_id": "spec_6a1cf7b6572b9482e13b90957d3cd867:provider",
+          "axis": "provider",
+          "options": [
+            {
+              "option_id": "provider:bilateral",
+              "status": "available",
+              "years": null,
+              "code": null
+            },
+            {
+              "option_id": "provider:inclusive",
+              "status": "available",
+              "years": null,
+              "code": null
+            }
+          ],
+          "provenance": "default"
+        }
+      }
+    ],
+    "evidence_requirements": [
+      {
+        "kind": "dataset",
+        "id": "french_oda_by_sector",
+        "decision_ids": [
+          "scope_measure_basis_spec_a06dbf555021acf542e4b26da9ed6d80",
+          "scope_provider_spec_a06dbf555021acf542e4b26da9ed6d80"
+        ],
+        "measure": "gross ODA disbursements",
+        "entities": [
+          {
+            "name": "France",
+            "role": "donor"
+          }
+        ],
+        "across": [],
+        "period": {
+          "start": 2024,
+          "end": 2024
+        },
+        "period_end_open": false,
+        "frequency": "annual",
+        "unit": null,
+        "source": null,
+        "source_ref": null,
+        "source_exclude": false,
+        "source_code": null,
+        "source_spec_id": "spec_a06dbf555021acf542e4b26da9ed6d80",
+        "coverage": {
+          "on_missing": "report_gaps"
+        },
+        "stat_vars": "separate",
+        "breakdown": {
+          "dimension": "sector",
+          "level": 0
+        }
+      },
+      {
+        "kind": "aggregate",
+        "id": "sector_totals",
+        "decision_ids": [],
+        "input_id": "french_oda_by_sector",
+        "reduction": "sum",
+        "group_by": [
+          "period",
+          "breakdown"
+        ]
+      },
+      {
+        "kind": "aggregate",
+        "id": "total_oda",
+        "decision_ids": [],
+        "input_id": "french_oda_by_sector",
+        "reduction": "sum",
+        "group_by": [
+          "period"
+        ]
+      },
+      {
+        "kind": "rank",
+        "id": "sector_ranking",
+        "decision_ids": [],
+        "input_id": "sector_totals",
+        "direction": "highest_first",
+        "among": "population",
+        "axis": "sector",
+        "reduction": null,
+        "window_start": 2024,
+        "window_end": 2024,
+        "per_period": false,
+        "limit": null,
+        "rolling": null
+      },
+      {
+        "kind": "share_of",
+        "id": "sector_shares",
+        "decision_ids": [
+          "share_denominator"
+        ],
+        "numerator": {
+          "input_id": "sector_totals",
+          "entity": null
+        },
+        "denominator": {
+          "input_id": "total_oda",
+          "entity": null
+        },
+        "axis": "sector",
+        "denominator_scope": "pooled"
+      }
+    ],
+    "declined": [],
+    "asks": [
+      "France's gross ODA disbursements by sector in 2024, ranked largest to smallest",
+      "Share of each sector in France's total gross ODA disbursements in 2024"
+    ],
+    "answered": [
+      {
+        "ask": 0,
+        "outputs": [
+          "sector_ranking"
+        ]
+      },
+      {
+        "ask": 1,
+        "outputs": [
+          "sector_shares"
+        ]
+      }
+    ],
+    "ask_breakdowns": [
+      {
+        "ask": 0,
+        "by": [],
+        "over": [
+          "recipient"
+        ]
+      },
+      {
+        "ask": 1,
+        "by": [],
+        "over": [
+          "recipient"
+        ]
+      }
+    ],
+    "asks_across_years": [],
+    "period_licences": [],
+    "rolling_copies": [],
+    "first_years": [],
+    "translation": null,
+    "workflow": null,
+    "version": 1,
+    "previous_version": null,
+    "status": "draft",
+    "approved_revision": null,
+    "approved_at": null
+  }
+}

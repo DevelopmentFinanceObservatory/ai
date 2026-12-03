@@ -1,0 +1,362 @@
+{
+  "requests": [
+    {
+      "model": "gemini-3.8-flash",
+      "config": {
+        "shared": "request_config_recorded_entry"
+      },
+      "contents": [
+        {
+          "parts": [
+            {
+              "text": "What share of the ODA Kenya receives goes to health?"
+            }
+          ],
+          "role": "user"
+        },
+        {
+          "parts": [
+            {
+              "text": "<brief>"
+            }
+          ],
+          "role": "user"
+        }
+      ]
+    }
+  ],
+  "plan": {
+    "question": "Compute the share of ODA received by Kenya that goes to health in 2024 (latest year with data), using OECD CRS gross ODA disbursements to Kenya for health and population policy, programme, and reproductive health (spec_b0aaab8a459bac00041b9681016cdbdc) divided by total gross ODA disbursements to Kenya across all providers in the CRS (spec_63d84d844b9f651d876054cee5c629da).",
+    "answer_mode": "computed",
+    "decisions": [
+      {
+        "slot": "scope_sector_spec_3da47d8bcd03524659a9a9301af2877e",
+        "description": "Which sector codes the figures count.",
+        "options": [
+          "health incl. population and reproductive health (CRS 120 + 130)",
+          "health, CRS 120 alone",
+          "population policy, programme, and reproductive health, CRS 130 alone"
+        ],
+        "chosen": "health incl. population and reproductive health (CRS 120 + 130)",
+        "resolved_by": "planner_default",
+        "rationale": "Search's default for this question.",
+        "fixes": {
+          "period": null,
+          "unit": null,
+          "entities": null,
+          "across": null,
+          "measure": null,
+          "source_spec_id": "spec_3da47d8bcd03524659a9a9301af2877e",
+          "stat_vars": null,
+          "reduction": null,
+          "group_by": null,
+          "window_start": null,
+          "window_end": null,
+          "direction": null,
+          "predicates": null,
+          "among": null,
+          "axis": null,
+          "denominator_scope": null,
+          "change": null,
+          "per_period": null,
+          "limit": null
+        },
+        "scope": {
+          "choice_id": "spec_b0aaab8a459bac00041b9681016cdbdc:sector",
+          "axis": "sector",
+          "options": [
+            {
+              "option_id": "sector:120+130",
+              "status": "available",
+              "years": null,
+              "code": null
+            },
+            {
+              "option_id": "sector:120",
+              "status": "available",
+              "years": null,
+              "code": null
+            },
+            {
+              "option_id": "sector:130",
+              "status": "available",
+              "years": null,
+              "code": null
+            }
+          ],
+          "provenance": "default"
+        }
+      },
+      {
+        "slot": "scope_measure_basis_spec_3da47d8bcd03524659a9a9301af2877e",
+        "description": "Which basis the figures are measured on.",
+        "options": [
+          "gross disbursements, current USD",
+          "net disbursements, current USD",
+          "grant equivalents, current USD",
+          "commitments, current USD"
+        ],
+        "chosen": "gross disbursements, current USD",
+        "resolved_by": "planner_default",
+        "rationale": "Search's default for this question.",
+        "fixes": {
+          "period": null,
+          "unit": null,
+          "entities": null,
+          "across": null,
+          "measure": null,
+          "source_spec_id": "spec_3da47d8bcd03524659a9a9301af2877e",
+          "stat_vars": null,
+          "reduction": null,
+          "group_by": null,
+          "window_start": null,
+          "window_end": null,
+          "direction": null,
+          "predicates": null,
+          "among": null,
+          "axis": null,
+          "denominator_scope": null,
+          "change": null,
+          "per_period": null,
+          "limit": null
+        },
+        "scope": {
+          "choice_id": "spec_b0aaab8a459bac00041b9681016cdbdc:measure_basis",
+          "axis": "measure_basis",
+          "options": [
+            {
+              "option_id": "measure_basis:gross",
+              "status": "available",
+              "years": null,
+              "code": null
+            },
+            {
+              "option_id": "measure_basis:net",
+              "status": "available",
+              "years": null,
+              "code": null
+            },
+            {
+              "option_id": "measure_basis:grant_equivalent",
+              "status": "available",
+              "years": null,
+              "code": null
+            },
+            {
+              "option_id": "measure_basis:commitments",
+              "status": "available",
+              "years": null,
+              "code": null
+            }
+          ],
+          "provenance": "default"
+        }
+      },
+      {
+        "slot": "scope_measure_basis_spec_63d84d844b9f651d876054cee5c629da",
+        "description": "Which basis the figures are measured on.",
+        "options": [
+          "gross disbursements, current USD",
+          "net disbursements, current USD",
+          "grant equivalents, current USD",
+          "commitments, current USD"
+        ],
+        "chosen": "gross disbursements, current USD",
+        "resolved_by": "user",
+        "rationale": "The user's question asked for gross disbursements, current USD.",
+        "fixes": {
+          "period": null,
+          "unit": null,
+          "entities": null,
+          "across": null,
+          "measure": null,
+          "source_spec_id": "spec_63d84d844b9f651d876054cee5c629da",
+          "stat_vars": null,
+          "reduction": null,
+          "group_by": null,
+          "window_start": null,
+          "window_end": null,
+          "direction": null,
+          "predicates": null,
+          "among": null,
+          "axis": null,
+          "denominator_scope": null,
+          "change": null,
+          "per_period": null,
+          "limit": null
+        },
+        "scope": {
+          "choice_id": "spec_63d84d844b9f651d876054cee5c629da:measure_basis",
+          "axis": "measure_basis",
+          "options": [
+            {
+              "option_id": "measure_basis:gross",
+              "status": "available",
+              "years": null,
+              "code": null
+            },
+            {
+              "option_id": "measure_basis:net",
+              "status": "available",
+              "years": null,
+              "code": null
+            },
+            {
+              "option_id": "measure_basis:grant_equivalent",
+              "status": "available",
+              "years": null,
+              "code": null
+            },
+            {
+              "option_id": "measure_basis:commitments",
+              "status": "available",
+              "years": null,
+              "code": null
+            }
+          ],
+          "provenance": "explicit"
+        }
+      }
+    ],
+    "evidence_requirements": [
+      {
+        "kind": "dataset",
+        "id": "health_oda_kenya",
+        "decision_ids": [
+          "scope_sector_spec_3da47d8bcd03524659a9a9301af2877e",
+          "scope_measure_basis_spec_3da47d8bcd03524659a9a9301af2877e"
+        ],
+        "measure": "Gross ODA disbursements for health and population policy, programme, and reproductive health",
+        "entities": [
+          {
+            "name": "Kenya",
+            "role": "recipient"
+          }
+        ],
+        "across": [
+          "donor"
+        ],
+        "period": {
+          "start": 2024,
+          "end": 2024
+        },
+        "period_end_open": false,
+        "frequency": "annual",
+        "unit": null,
+        "source": null,
+        "source_ref": null,
+        "source_exclude": false,
+        "source_code": null,
+        "source_spec_id": "spec_3da47d8bcd03524659a9a9301af2877e",
+        "coverage": {
+          "on_missing": "report_gaps"
+        },
+        "stat_vars": null,
+        "breakdown": null
+      },
+      {
+        "kind": "aggregate",
+        "id": "health_oda_kenya_total",
+        "decision_ids": [],
+        "input_id": "health_oda_kenya",
+        "reduction": "sum",
+        "group_by": [
+          "period",
+          "entity"
+        ]
+      },
+      {
+        "kind": "dataset",
+        "id": "total_oda_kenya",
+        "decision_ids": [
+          "scope_measure_basis_spec_63d84d844b9f651d876054cee5c629da"
+        ],
+        "measure": "Total gross ODA disbursements",
+        "entities": [
+          {
+            "name": "Kenya",
+            "role": "recipient"
+          }
+        ],
+        "across": [
+          "donor"
+        ],
+        "period": {
+          "start": 2024,
+          "end": 2024
+        },
+        "period_end_open": false,
+        "frequency": "annual",
+        "unit": null,
+        "source": null,
+        "source_ref": null,
+        "source_exclude": false,
+        "source_code": null,
+        "source_spec_id": "spec_63d84d844b9f651d876054cee5c629da",
+        "coverage": {
+          "on_missing": "report_gaps"
+        },
+        "stat_vars": null,
+        "breakdown": null
+      },
+      {
+        "kind": "aggregate",
+        "id": "total_oda_kenya_sum",
+        "decision_ids": [],
+        "input_id": "total_oda_kenya",
+        "reduction": "sum",
+        "group_by": [
+          "period",
+          "entity"
+        ]
+      },
+      {
+        "kind": "share_of",
+        "id": "health_share",
+        "decision_ids": [],
+        "numerator": {
+          "input_id": "health_oda_kenya_total",
+          "entity": null
+        },
+        "denominator": {
+          "input_id": "total_oda_kenya_sum",
+          "entity": null
+        },
+        "axis": null,
+        "denominator_scope": null
+      }
+    ],
+    "declined": [],
+    "asks": [
+      "Share of ODA received by Kenya that goes to health in 2024"
+    ],
+    "answered": [
+      {
+        "ask": 0,
+        "outputs": [
+          "health_share"
+        ]
+      }
+    ],
+    "ask_breakdowns": [
+      {
+        "ask": 0,
+        "by": [],
+        "over": [
+          "donor"
+        ]
+      }
+    ],
+    "asks_across_years": [],
+    "period_licences": [],
+    "rolling_copies": [],
+    "first_years": [],
+    "translation": null,
+    "workflow": null,
+    "version": 1,
+    "previous_version": null,
+    "status": "draft",
+    "approved_revision": null,
+    "approved_at": null
+  }
+}

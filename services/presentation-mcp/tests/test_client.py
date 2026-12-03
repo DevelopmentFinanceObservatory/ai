@@ -29,15 +29,16 @@ from common.caller import (
     supplied_caller,
 )
 from common.derived_replay import DEFAULT_RETRY_AFTER_S
+from common.live_apis import LiveApisClient
 from common.materialisation import (
     KIND_COLUMNS,
     FrameIntegrityError,
     FrameRef,
-    FrameRendering,
     InMemoryMaterialisationStore,
     MintRecord,
     frame_ref_for,
-    frame_rendering,
+    frame_verdict,
+    set_record_lookup,
     set_store,
 )
 from common.refusal import REFUSAL_META_KEY
@@ -466,26 +467,20 @@ async def test_a_spec_pair_goes_to_the_platform_as_the_dataset_pair_its_mint_rec
     if record is not None:
         await materialisation_store.put_mint_record(record)
 
-    assert await _frame_ref_on_the_wire(call, called) == sent.model_dump()
+    # A revise's patch names a create-only field the platform refuses, so it goes as given.
+    expected = called if call == "revise_component" else sent
+    assert await _frame_ref_on_the_wire(call, called) == expected.model_dump()
 
 
-@pytest.mark.parametrize("call", ["get_frame_view", "create_component", "revise_component"])
-@pytest.mark.parametrize(
-    "failure",
-    [
-        pytest.param(FrameIntegrityError(_DERIVED_REF, reason="sha256_mismatch"), id="integrity"),
-        pytest.param(OSError("storage unreachable"), id="storage"),
-    ],
-)
-async def test_a_spec_pair_whose_mint_record_lookup_fails_goes_to_the_platform_unchanged(
+@pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
+async def test_a_spec_pair_whose_mint_record_does_not_decode_goes_to_the_platform_unchanged(
     materialisation_store: InMemoryMaterialisationStore,
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
     call: str,
-    failure: Exception,
 ) -> None:
     async def failing_get_mint_record(ref: FrameRef) -> MintRecord | None:
-        raise failure
+        raise FrameIntegrityError(_DERIVED_REF, reason="sha256_mismatch")
 
     monkeypatch.setattr(materialisation_store, "get_mint_record", failing_get_mint_record)
     caplog.set_level(logging.WARNING, logger=client_module.__name__)
@@ -495,8 +490,39 @@ async def test_a_spec_pair_whose_mint_record_lookup_fails_goes_to_the_platform_u
     [record] = [r for r in caplog.records if r.name == "presentation_mcp.client"]
     assert record.levelno == logging.WARNING
     assert _DERIVED_REF.spec_id in record.getMessage()
-    assert record.exc_info is not None
-    assert record.exc_info[1] is failure
+
+
+@pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
+async def test_a_spec_pair_whose_mint_record_read_fails_refuses_retryably_unsent(
+    materialisation_store: InMemoryMaterialisationStore,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    call: str,
+) -> None:
+    """A store that failed a read may serve it on a retry, so the call refuses retryably
+    rather than send a pair the platform may never have held."""
+
+    async def failing_get_mint_record(ref: FrameRef) -> MintRecord | None:
+        raise OSError("storage unreachable")
+
+    monkeypatch.setattr(materialisation_store, "get_mint_record", failing_get_mint_record)
+    caplog.set_level(logging.WARNING, logger=client_module.__name__)
+    requests, handler = _counting_handler(httpx2.Response(200, json=WRITE_BODY))
+    ref = _DERIVED_REF.model_dump()
+
+    async with _assembler(handler) as assembler:
+        if call == "get_frame_view":
+            reply = await assembler.get_frame_view(frame_ref=ref)
+        else:
+            reply = await assembler.create_component(
+                intent={"frame_ref": ref}, caller=Caller.EXTERNAL
+            )
+
+    assert isinstance(reply, Refusal)
+    assert (reply.error, reply.retry) == ("transient_unavailable", RetryMode.RETRY_AFTER_DELAY)
+    assert requests == []
+    [record] = [r for r in caplog.records if r.name == "presentation_mcp.client"]
+    assert isinstance(record.exc_info and record.exc_info[1], OSError)
 
 
 async def test_a_cancelled_mint_record_lookup_propagates(
@@ -1334,9 +1360,11 @@ async def test_the_pair_a_bare_read_names_gets_a_mint_record_of_the_default_rend
     async with _assembler(handler) as assembler:
         await assembler.get_frame_view(frame_ref={"spec_id": _NEWEST_REF.spec_id})
 
-    answer = await frame_rendering(_NEWEST_REF, logger=logging.getLogger("caller"))
-    assert isinstance(answer, FrameRendering)
-    assert answer.default_rows
+    answer = await frame_verdict(
+        _NEWEST_REF.spec_id, _NEWEST_REF.content_version, logger=logging.getLogger("caller")
+    )
+    assert answer.stated is not None
+    assert answer.stated.default_rows
 
 
 async def test_the_pair_a_bare_create_draws_gets_a_mint_record_of_the_default_rendering(
@@ -1353,9 +1381,11 @@ async def test_the_pair_a_bare_create_draws_gets_a_mint_record_of_the_default_re
             caller=Caller.EXTERNAL,
         )
 
-    answer = await frame_rendering(_NEWEST_REF, logger=logging.getLogger("caller"))
-    assert isinstance(answer, FrameRendering)
-    assert answer.default_rows
+    answer = await frame_verdict(
+        _NEWEST_REF.spec_id, _NEWEST_REF.content_version, logger=logging.getLogger("caller")
+    )
+    assert answer.stated is not None
+    assert answer.stated.default_rows
 
 
 async def test_a_bare_read_keeps_its_view_when_its_record_cannot_be_written() -> None:
@@ -1536,11 +1566,11 @@ async def _lost_spec_reply(call: str) -> tuple[Mapping[str, Any] | WriteReply | 
 
 
 @pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
-async def test_a_lost_spec_pair_with_an_option_no_read_carries_refuses(
+async def test_a_spec_pair_with_an_option_no_read_carries_refuses_before_the_platform(
     materialisation_store: InMemoryMaterialisationStore, call: str
 ) -> None:
-    """Neither a read of the spec_id alone nor the refresh route carries the option, so
-    the frame refuses without reaching either."""
+    """The platform holds the record's dataset pair in its own rendering, which is not
+    the frame's, so the frame refuses before the platform is sent anything."""
     await materialisation_store.put_mint_record(
         MintRecord(frame=_DERIVED_REF, dataset=_DERIVED_REF, options={"currency": "EUR"})
     )
@@ -1550,7 +1580,9 @@ async def test_a_lost_spec_pair_with_an_option_no_read_carries_refuses(
     assert isinstance(reply, Refusal)
     assert (reply.error, reply.retry) == ("rendering_not_recorded", RetryMode.CORRECT_AND_RETRY)
     assert "get_data" in str(reply.fix)
-    assert requests == 1
+    # The detail names the option the record holds.
+    assert "currency" in reply.detail
+    assert requests == 0
 
 
 _REFRESH_PATH = "/api/datasets/frames/refresh"
@@ -1753,43 +1785,6 @@ async def test_a_refreshed_pair_with_nothing_to_record_gets_no_record(
     assert await materialisation_store.get_mint_record(_moved_frame(options or {})) is None
 
 
-class _RecordReadFailsOnce(InMemoryMaterialisationStore):
-    """A store whose first mint record read fails, the one that maps the frame's pair."""
-
-    failed = False
-
-    async def get_mint_record(self, ref: FrameRef) -> MintRecord | None:
-        if not self.failed:
-            self.failed = True
-            raise OSError("store unreachable")
-        return await super().get_mint_record(ref)
-
-
-@pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
-async def test_a_record_read_only_after_the_pair_was_sent_never_reaches_the_route(
-    call: str,
-) -> None:
-    """The platform checked the hash pair it was sent, not the version the record names,
-    and the route checks no revocation, so that version is not refreshed."""
-    store = _RecordReadFailsOnce()
-    await store.put_mint_record(
-        MintRecord(frame=_DERIVED_REF, dataset=_ROOT_REF, options={"without_party_totals": True})
-    )
-    set_store(store)
-    try:
-        reply, requests = await _rebuilt_spec(call, _refreshed_pair("moved", _MOVED_REF))
-    finally:
-        set_store(None)
-
-    assert isinstance(reply, Refusal)
-    assert (reply.error, reply.retry, reply.retry_after_s) == (
-        "transient_unavailable",
-        RetryMode.RETRY_AFTER_DELAY,
-        DEFAULT_RETRY_AFTER_S,
-    )
-    assert len(requests) == 1
-
-
 @pytest.mark.usefixtures("materialisation_store")
 @pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
 async def test_a_lost_spec_pair_whose_refresh_is_queued_refuses_with_its_delay(call: str) -> None:
@@ -1886,26 +1881,123 @@ async def test_a_deployment_with_no_refresh_principal_refuses_before_the_route(c
     assert len(requests) == 1
 
 
-class _UnreadableMintRecords(InMemoryMaterialisationStore):
-    async def get_mint_record(self, ref: FrameRef) -> MintRecord | None:
-        raise OSError("store unreachable")
+def _lookup_answering(answer: Callable[[httpx2.Request], httpx2.Response]) -> list[str]:
+    """Install a record lookup whose rendering name route answers with `answer`, and
+    return the paths it is asked."""
+    asked: list[str] = []
+
+    def route(request: httpx2.Request) -> httpx2.Response:
+        asked.append(request.url.path)
+        return answer(request)
+
+    set_record_lookup(
+        LiveApisClient(
+            base_url="http://apis.test", transport=httpx2.MockTransport(route), max_attempts=1
+        )
+    )
+    return asked
 
 
+def _lookup_problem(status: int, code: str) -> Callable[[httpx2.Request], httpx2.Response]:
+    body = {"code": code, "retryable": False, "detail": code}
+    return lambda _: httpx2.Response(status, json=body)
+
+
+def _lookup_unreachable(request: httpx2.Request) -> httpx2.Response:
+    raise httpx2.ConnectError("refused", request=request)
+
+
+@pytest.mark.usefixtures("materialisation_store")
 @pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
-async def test_a_lost_spec_pair_whose_record_read_fails_refuses_retryably(call: str) -> None:
-    set_store(_UnreadableMintRecords())
+@pytest.mark.parametrize(
+    ("answer", "error", "retry"),
+    [
+        (
+            _lookup_problem(410, "snapshot_revoked"),
+            "frame_unavailable",
+            RetryMode.CORRECT_AND_RETRY,
+        ),
+        (
+            _lookup_problem(410, "artifact_expired"),
+            "frame_unavailable",
+            RetryMode.CORRECT_AND_RETRY,
+        ),
+        (_lookup_unreachable, "transient_unavailable", RetryMode.RETRY_AFTER_DELAY),
+    ],
+    ids=["revoked", "file-gone", "unreachable"],
+)
+async def test_a_spec_pair_dfo_apis_cannot_name_refuses_before_the_platform(
+    call: str, answer: Callable[[httpx2.Request], httpx2.Response], error: str, retry: RetryMode
+) -> None:
+    """The store holds no record of the frame and dfo-apis' rendering name route says no
+    pair can be sent for it, so the call refuses as that answer says, with no platform
+    call: a retry mends an unread name, and the platform would refuse the frame's own
+    pair as one it never held."""
+    _lookup_answering(answer)
+    requests, handler = _counting_handler(httpx2.Response(404, content=_VERSION_LOST))
+    ref = _DERIVED_REF.model_dump()
+    try:
+        async with _assembler(handler) as assembler:
+            if call == "get_frame_view":
+                reply = await assembler.get_frame_view(frame_ref=ref, rebuild_lost_frames=True)
+            else:
+                reply = await assembler.create_component(
+                    intent={**INTENT, "frame_ref": ref},
+                    caller=Caller.EXTERNAL,
+                    rebuild_lost_frames=True,
+                )
+    finally:
+        set_record_lookup(None)
+
+    assert isinstance(reply, Refusal)
+    assert (reply.error, reply.retry) == (error, retry)
+    assert requests == []
+
+
+@pytest.mark.usefixtures("materialisation_store")
+async def test_a_revise_sends_its_patch_frame_ref_as_given_with_no_lookup() -> None:
+    """The platform refuses a patch naming `frame_ref` whatever pair it names, so a
+    failed lookup must not stand in for that refusal."""
+    asked = _lookup_answering(_lookup_unreachable)
+    requests, handler = _counting_handler(httpx2.Response(200, json=WRITE_BODY))
+    try:
+        async with _assembler(handler) as assembler:
+            await assembler.revise_component(
+                component_id="cmp_1",
+                patch={"frame_ref": _DERIVED_REF.model_dump()},
+                write_token=WRITE_TOKEN,
+                caller=Caller.EXTERNAL,
+            )
+    finally:
+        set_record_lookup(None)
+
+    assert asked == []
+    assert json.loads(requests[0].content)["intent"]["frame_ref"] == _DERIVED_REF.model_dump()
+
+
+@pytest.mark.usefixtures("materialisation_store")
+@pytest.mark.parametrize("call", ["get_frame_view", "create_component"])
+async def test_a_lost_spec_pair_asks_dfo_apis_for_its_name_once(call: str) -> None:
+    """The pair goes to the platform as given, which refuses it as lost, and the rebuild
+    reads the lookup the send made: the refresh route is asked for the pair, refuses it,
+    and the frame refuses as one whose rendering no record states."""
+    asked = _lookup_answering(_lookup_problem(404, "snapshot_not_found"))
     try:
         reply, requests = await _lost_spec_reply(call)
     finally:
-        set_store(None)
+        set_record_lookup(None)
 
     assert isinstance(reply, Refusal)
     assert (reply.error, reply.retry, reply.retry_after_s) == (
-        "transient_unavailable",
-        RetryMode.RETRY_AFTER_DELAY,
-        DEFAULT_RETRY_AFTER_S,
+        "rendering_not_recorded",
+        RetryMode.CORRECT_AND_RETRY,
+        None,
     )
-    assert requests == 1
+    # The send the platform refuses and the refresh route's call.
+    assert requests == 2
+    assert asked == [
+        f"/api/datasets/{_DERIVED_REF.spec_id}/renderings/{_DERIVED_REF.content_version}"
+    ]
 
 
 @pytest.mark.usefixtures("materialisation_store")

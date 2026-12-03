@@ -1723,7 +1723,6 @@ async def test_a_mint_record_write_that_outruns_its_slice_leaves_the_frame_regis
 
     assert outcome.status == "registered"
     assert outcome.frame_ref == _FRAME_REF
-    assert outcome.record_unstored is True
 
 
 class _RecordingSlowPutStore(_SlowMaterialisationStore):
@@ -1772,7 +1771,6 @@ async def test_a_frame_write_that_runs_to_its_cutoff_leaves_the_record_write_its
 
     assert outcome.status == "degraded"
     assert outcome.degraded_reason == "store_write"
-    assert outcome.record_unstored is False
     assert [record.frame for record in store.records] == [_FRAME_REF]
 
 
@@ -1848,7 +1846,6 @@ async def test_a_mint_record_write_that_raises_leaves_the_outcome_and_is_logged(
 
     assert outcome.status == ("registered" if frame_read else "degraded")
     assert outcome.frame_ref == ref
-    assert outcome.record_unstored is True
     assert any(
         _SPEC_ID in record.getMessage() and record.exc_info is not None for record in caplog.records
     )

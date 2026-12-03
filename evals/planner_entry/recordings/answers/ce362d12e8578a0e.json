@@ -1,0 +1,11 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "spec_id": "spec_d1b0d537f93395c1cd942ee4c72a95a1",
+      "status": "definite"
+    },
+    "text": "Search resolved the identity of spec_d1b0d537f93395c1cd942ee4c72a95a1: definite."
+  },
+  "call": "resolve_definition {\"identity\":{\"entities\":{},\"facets\":{\"provenance\":{\"ref\":\"provenance/OECDDAC1\",\"state\":\"value\"}},\"identity_version\":\"spec1\",\"open_roles\":[\"origin\"],\"requested_window\":{\"kind\":\"all\"},\"shape\":{\"kind\":\"statvar_schema\",\"measured_property\":\"grantEquivalent\",\"measurement_qualifier\":\"Nominal\",\"population_type\":\"FinancialFlow\",\"stat_type\":\"measuredValue\"},\"slots\":[{\"binding\":{\"ref\":\"DAC1AidType1010\",\"state\":\"value\"},\"property\":\"dac1AidType\"},{\"binding\":{\"ref\":\"Disbursement\",\"state\":\"value\"},\"property\":\"financialFlowType\"}]},\"spec_id\":\"spec_d1b0d537f93395c1cd942ee4c72a95a1\"}"
+}

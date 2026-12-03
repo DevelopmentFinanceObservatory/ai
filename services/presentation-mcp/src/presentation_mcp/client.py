@@ -50,13 +50,11 @@ from common.live_apis import (
 from common.materialisation import (
     WITHOUT_PARTY_TOTALS,
     FrameRef,
-    FrameRendering,
     MintRecord,
-    RecordUnread,
-    RenderingUnknown,
-    dataset_pair,
+    RecordVerdict,
+    Verdict,
     frame_ref_for,
-    frame_rendering,
+    frame_verdict,
     record_bare_read,
     write_mint_record,
 )
@@ -244,30 +242,94 @@ def _rebuilt_note(spec_id: str, asked: str, *, how: str, read: tuple[object, obj
     return f"{lead}."
 
 
-def _rendering_not_recorded(spec_id: str, asked: str) -> Refusal:
-    """The refusal for a lost `spec_` frame no read is known to hold the rows of: the
-    platform's refresh names no current frame of its rendering, or its record holds an
-    option no read carries."""
+def _rendering_not_recorded(spec_id: str, asked: str, *, options: Sequence[str] = ()) -> Refusal:
+    """The refusal for a `spec_` frame no read is known to hold the rows of: its record
+    holds the `options` no read carries, or, for a lost frame with no `options`, the
+    platform's refresh names no current frame of its rendering."""
+    if options:
+        return Refusal(
+            error="rendering_not_recorded",
+            retry=RetryMode.CORRECT_AND_RETRY,
+            detail=(
+                f"The frame {spec_id}, {asked} was fetched with {', '.join(options)}, which "
+                "this call cannot read the frame with."
+            ),
+            fix=(
+                "Call get_data for the same data without those options and pass the "
+                "frame_ref it returns."
+            ),
+        )
     return Refusal(
         error="rendering_not_recorded",
         retry=RetryMode.CORRECT_AND_RETRY,
-        detail=(
-            f"The frame {spec_id}, {asked} is no longer held, and no record states how to "
-            "build it again with the same rows."
-        ),
+        detail=(f"No record states how to read the frame {spec_id}, {asked} with the same rows."),
         fix="Call get_data for the same data and pass the frame_ref it returns.",
     )
 
 
 def _retry_shortly(failure: str) -> Refusal:
-    """The retryable refusal for a lost frame `failure` says could not be rebuilt, which
-    names no wait of its own."""
+    """The retryable refusal for the failure `failure` describes, one that names no wait
+    of its own, so the caller retries after `DEFAULT_RETRY_AFTER_S`."""
     return Refusal(
         error="transient_unavailable",
         retry=RetryMode.RETRY_AFTER_DELAY,
         detail=f"{failure} Retry the same call after {DEFAULT_RETRY_AFTER_S:.1f}s.",
         retry_after_s=DEFAULT_RETRY_AFTER_S,
     )
+
+
+def _frame_gone(spec_id: str, asked: str) -> Refusal:
+    """The refusal for a `spec_` frame whose file dfo-apis no longer serves
+    (`artifact_expired`): it aged out or a later render replaced it, so no read holds the
+    frame's rows."""
+    return Refusal(
+        error="frame_unavailable",
+        retry=RetryMode.CORRECT_AND_RETRY,
+        detail=f"The frame {spec_id}, {asked} is no longer held.",
+        fix="Call get_data for the same data and pass the frame_ref it returns.",
+    )
+
+
+def _frame_taken_down(spec_id: str, asked: str) -> Refusal:
+    """The refusal for a `spec_` frame read from a dataset version dfo-apis took down
+    (`snapshot_revoked`)."""
+    return Refusal(
+        error="frame_unavailable",
+        retry=RetryMode.CORRECT_AND_RETRY,
+        detail=f"The data behind the frame {spec_id}, {asked} was taken down.",
+        fix="Call get_data for the same data and pass the frame_ref it returns.",
+    )
+
+
+def _verdict_refusal(spec_id: str, asked: str, read: RecordVerdict) -> Refusal | None:
+    """The refusal of the frame `spec_id`, `asked` whose record read gave `read`
+    (`common.materialisation.verdict_of`) before the platform is called, `None` for a
+    verdict that sends a pair. The one place this module turns a verdict into a refusal
+    that names no platform answer."""
+    match read.verdict:
+        case Verdict.READ | Verdict.SEND_AS_GIVEN | Verdict.UNDECODABLE:
+            return None
+        case Verdict.UNKNOWN_RENDERING:
+            # The record names a dataset pair whose plain file holds other rows.
+            return _rendering_not_recorded(spec_id, asked, options=read.options)
+        case Verdict.RETRY:
+            return _retry_shortly(
+                f"The record of the frame {spec_id}, {asked} could not be read just now."
+            )
+        case Verdict.GONE:
+            return _frame_gone(spec_id, asked)
+        case Verdict.REVOKED:
+            return _frame_taken_down(spec_id, asked)
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Sent:
+    """The pair the platform is sent for a frame_ref, and the verdict of its record read
+    (`common.materialisation.frame_verdict`). A rebuild of the frame reads this verdict,
+    so dfo-apis is asked once per frame."""
+
+    pair: tuple[str, str]
+    read: RecordVerdict
 
 
 def _replay_waits(spec_id: str, asked: str, waiting: ReplayPending | ReplayBusy) -> Refusal:
@@ -617,12 +679,15 @@ class PlatformAssembler:
         ):
             return _frame_ref_incomplete(spec_id)
         presentable = await self._presentable(intent)
+        if isinstance(presentable, Refusal):
+            return presentable
+        body, sent = presentable
         try:
-            response = await self._post_create(presentable, write_token=write_token, caller=caller)
+            response = await self._post_create(body, write_token=write_token, caller=caller)
         except PlatformError as exc:
             rebuild = (
-                await self._rebuilt_intent(intent, presentable, exc)
-                if rebuild_lost_frames
+                await self._rebuilt_intent(intent, sent, exc)
+                if rebuild_lost_frames and sent is not None
                 else None
             )
             if rebuild is None:
@@ -664,11 +729,11 @@ class PlatformAssembler:
         return replace(reply, frame_note=note)
 
     async def _rebuilt_intent(
-        self, intent: Mapping[str, Any], sent: Mapping[str, Any], lost: PlatformError
+        self, intent: Mapping[str, Any], sent: _Sent, lost: PlatformError
     ) -> _Rebuild | Refusal | None:
-        """`intent`, sent as `sent`, with the frame_ref the platform refused as `lost` built again,
-        the refusal of a rebuild that could not, or `None` when the refusal is no
-        lost frame. A `spec_` frame_ref names the pair the refresh route answered, or
+        """`intent`, its frame_ref sent as `sent`, with the frame_ref the platform refused as
+        `lost` built again, the refusal of a rebuild that could not, or `None` when the
+        refusal is no lost frame. A `spec_` frame_ref names the pair the refresh route answered, or
         loses its content_version, which the platform reads as the Spec's newest
         version, when that read holds its rows (`_lost_spec_frame`). An `ops_` frame_ref
         names the pair its replay computed."""
@@ -681,10 +746,7 @@ class PlatformAssembler:
         ):
             return None
         if _resolves_alone(spec_id):
-            pair = sent["frame_ref"]
-            stand_in = await self._lost_spec_frame(
-                spec_id, asked, lost, sent=(pair["spec_id"], pair["content_version"])
-            )
+            stand_in = await self._lost_spec_frame(spec_id, asked, lost, sent=sent)
             if isinstance(stand_in, Refusal):
                 return stand_in
             if stand_in is None:
@@ -718,36 +780,29 @@ class PlatformAssembler:
         )
 
     async def _lost_spec_frame(
-        self, spec_id: str, asked: str, lost: PlatformError, *, sent: tuple[str, str]
+        self, spec_id: str, asked: str, lost: PlatformError, *, sent: _Sent
     ) -> _Refreshed | Refusal | None:
         """What stands for the lost `spec_` frame `spec_id`, `asked`: `None` when a read of
         `spec_id` alone does, the refresh route's answer (`_refreshed`) when its rendering
         is another or no record states it, or the refusal of a frame neither can build. A
         bare read holds the frame's rows only when its mint record states the default rows.
-        A record holding an option no read carries refuses, and a pair that is no frame's
-        refuses as `lost`.
+        A pair that is no frame's refuses as `lost`, and any other verdict as
+        `_verdict_refusal` says.
 
-        The route does not check revocation, so it reads only `sent`, the pair the platform
-        refused as `lost`. A record read that failed when the pair was sent and succeeds
-        here names another pair, which refuses retryably."""
+        The verdict is the one read when the pair was sent (`sent.read`), so a call asks
+        dfo-apis for it once. The route does not check revocation, so it reads only
+        `sent.pair`, the pair the platform refused as `lost`."""
         try:
             ref = FrameRef(spec_id=spec_id, content_version=asked)
         except ValidationError:
             return self._refusal(lost)
-        rendering = await frame_rendering(ref, logger=logger)
-        match rendering:
-            case FrameRendering() as known if known.default_rows:
-                return None
-            case RecordUnread():
-                return _retry_shortly(
-                    f"The record of the frame {spec_id}, {asked} could not be read just now."
-                )
-            case RenderingUnknown(options=options) if options:
-                return _rendering_not_recorded(spec_id, asked)
-        record = rendering.record if isinstance(rendering, FrameRendering) else None
+        read = sent.read
+        if (refusal := _verdict_refusal(spec_id, asked, read)) is not None:
+            return refusal
+        if (known := read.stated) is not None and known.default_rows:
+            return None
+        record = read.record
         held = record.dataset if record else ref
-        if (held.spec_id, held.content_version) != sent:
-            return _retry_shortly(f"The frame {spec_id}, {asked} could not be rebuilt just now.")
         answer = await self._refreshed(held, spec_id, asked)
         return answer if isinstance(answer, Refusal) else await _named_frame(answer, record)
 
@@ -855,7 +910,8 @@ class PlatformAssembler:
         refusal = _component_id_refusal(component_id) or _write_token_refusal(write_token)
         if refusal is not None:
             return refusal
-        patch = await self._presentable(patch)
+        # A patch's `frame_ref` goes as given: the field is create-only, and the platform
+        # refuses a patch naming it whatever pair it names.
         path = _COMPONENT_ROUTE.format(component_id=component_id)
         try:
             response = await self.request(
@@ -906,9 +962,10 @@ class PlatformAssembler:
         } or None
         if content_version is None:
             return await self._newest_frame_view(spec_id, params=params)
-        platform_spec_id, platform_content_version = await self._platform_pair(
-            spec_id, content_version
-        )
+        sent = await self._platform_pair(spec_id, content_version)
+        if isinstance(sent, Refusal):
+            return sent
+        platform_spec_id, platform_content_version = sent.pair
         path = _FRAME_ROUTE.format(
             spec_id=platform_spec_id, content_version=platform_content_version
         )
@@ -917,11 +974,7 @@ class PlatformAssembler:
         except PlatformError as exc:
             if rebuild_lost_frames and _frame_lost(exc, spec_id):
                 return await self._rebuilt_frame_view(
-                    spec_id,
-                    content_version,
-                    exc,
-                    sent=(platform_spec_id, platform_content_version),
-                    params=params,
+                    spec_id, content_version, exc, sent=sent, params=params
                 )
             return self._refusal(exc)
         return response.json()
@@ -932,7 +985,7 @@ class PlatformAssembler:
         asked: str,
         lost: PlatformError,
         *,
-        sent: tuple[str, str],
+        sent: _Sent,
         params: Mapping[str, str] | None,
     ) -> Mapping[str, Any] | Refusal:
         """The view of the frame `spec_id`, `asked`, which the platform refused as
@@ -1130,10 +1183,12 @@ class PlatformAssembler:
         """
         return self._retry_modes.get(code, RetryMode.RETRY_AFTER_DELAY)
 
-    async def _presentable(self, body: Mapping[str, Any]) -> Mapping[str, Any]:
-        """`body` (an intent or a patch) with its `frame_ref` turned into the
-        pair the platform holds -- `create_component`/`revise_component`'s own
-        hook. Unlike
+    async def _presentable(
+        self, body: Mapping[str, Any]
+    ) -> tuple[Mapping[str, Any], _Sent | None] | Refusal:
+        """The intent `body` with its `frame_ref` turned into the pair the platform
+        holds -- `create_component`'s own hook -- with what was sent for it, `None` when nothing was looked up, or the
+        refusal of a frame_ref no pair can be sent for (`_platform_pair`). Unlike
         `get_frame_view`'s own `frame_ref` argument, the one under `body` is
         never locally validated at all (`platform_contract.py`'s own
         docstring: intents and patches stay opaque to this client, `frame_ref`
@@ -1144,16 +1199,17 @@ class PlatformAssembler:
         """
         frame_ref = body.get("frame_ref")
         if not isinstance(frame_ref, Mapping):
-            return body
+            return body, None
         spec_id = frame_ref.get("spec_id")
         content_version = frame_ref.get("content_version")
         if not isinstance(spec_id, str) or not isinstance(content_version, str):
-            return body
-        platform_spec_id, platform_content_version = await self._platform_pair(
-            spec_id, content_version
-        )
-        if (platform_spec_id, platform_content_version) == (spec_id, content_version):
-            return body
+            return body, None
+        sent = await self._platform_pair(spec_id, content_version)
+        if isinstance(sent, Refusal):
+            return sent
+        if sent.pair == (spec_id, content_version):
+            return body, sent
+        platform_spec_id, platform_content_version = sent.pair
         return {
             **body,
             "frame_ref": {
@@ -1161,17 +1217,27 @@ class PlatformAssembler:
                 "spec_id": platform_spec_id,
                 "content_version": platform_content_version,
             },
-        }
+        }, sent
 
-    async def _platform_pair(self, spec_id: str, content_version: str) -> tuple[str, str]:
-        """The pair apis holds for the frame `{spec_id, content_version}`
-        (`common.materialisation.dataset_pair`).
+    async def _platform_pair(self, spec_id: str, content_version: str) -> _Sent | Refusal:
+        """The pair apis holds for the frame `{spec_id, content_version}`, with the verdict
+        of the record read that named it (`common.materialisation.frame_verdict`), or the
+        refusal of a frame no pair can be sent for (`_verdict_refusal`).
 
-        A pair apis never stored, whose lookup failed or found no record, goes to the
-        platform as given, which refuses it `frame_unavailable`. `get_frame_view` and
-        `create_component` with `rebuild_lost_frames` then build it again.
+        A record names the dataset pair (`MintRecord.dataset`); one holding an option no
+        read carries refuses `rendering_not_recorded`, since the platform holds the
+        version's own rendering under that pair, not the frame's. A pair nothing names, or
+        whose stored record does not decode, goes to the platform as given, which
+        refuses it `frame_unavailable` when it does not hold it; `get_frame_view` and
+        `create_component` with `rebuild_lost_frames` then build it again. A frame whose
+        file dfo-apis no longer serves refuses as no longer held, one read from a version
+        it took down as taken down, and a record the store or dfo-apis could not read
+        retryably, before the platform is called.
         """
-        return await dataset_pair(spec_id, content_version, logger=logger)
+        read = await frame_verdict(spec_id, content_version, logger=logger)
+        if (refusal := _verdict_refusal(spec_id, content_version, read)) is not None:
+            return refusal
+        return _Sent(pair=read.held or (spec_id, content_version), read=read)
 
     async def request(
         self,

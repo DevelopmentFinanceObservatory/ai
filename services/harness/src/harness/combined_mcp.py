@@ -47,6 +47,7 @@ from typing import Any, override
 
 from analysis_mcp.server import mcp as analysis_mcp
 from common.call_limit import EXTERNAL_CALL_LIMIT_S
+from common.caller import MCP_SURFACE
 from data_mcp.server import mcp as data_mcp
 from fastmcp import FastMCP
 from fastmcp.server.providers.fastmcp_provider import FastMCPProvider
@@ -84,8 +85,10 @@ from harness.public_parent import (
     PublicLimits,
     ToolCost,
     build_public_parent,
+    external_deadline_s,
     public_tool,
 )
+from harness.rolling_cards import CardReplay, RollingCards
 from harness.settings import Settings
 
 COMBINED_MCP_NAME = "dfo"
@@ -119,12 +122,12 @@ PUBLIC_TOOLS: dict[str, ToolCost] = {
 # The children whose tools a step runs, in process.
 CHILDREN = (data_mcp, analysis_mcp, presentation_mcp)
 
-# The op each `run_steps` step can name, with the handler that runs it. A macro and a
-# chart read each frame's move facts through `stated_facts`.
+# The op each `run_steps` step can name, with the handler that runs it, but for `chart`,
+# whose handler holds the server's card rules and deadline and is built with them
+# (`build_combined_mcp`). A macro reads each frame's move facts through `stated_facts`.
 HANDLERS: dict[str, OpHandler] = {
     **{verb: verb_handler(verb) for verb in VERBS},
     **macro_handlers(facts_of=stated_facts),
-    CHART: chart_handler(facts_of=stated_facts),
 }
 
 # The most words a passthrough tool's listed description keeps.
@@ -191,14 +194,19 @@ def build_combined_mcp(
     settings: Settings,
     limits: PublicLimits | None = None,
     call_limit_s: float = EXTERNAL_CALL_LIMIT_S,
+    card_replay: CardReplay | None = None,
 ) -> FastMCP:
     """Build the `/mcp/` parent.
 
     `limits` is the in-flight count and token bucket the parent admits calls under;
     without one it gets limits sized by `settings` (`PublicLimits.from_settings`).
     Tests pass their own to read the in-flight count. `call_limit_s` is the longest a
-    tool call or resource read runs; tests shorten it. Call `common.auth.apply_gate`
-    on the result before building its app.
+    tool call or resource read runs; tests shorten it. `card_replay` replays a rolling
+    frame's recipe over the series a chart draws (`harness.rolling_cards.CardReplay`);
+    every `chart` write, and a `run_steps` chart step's, passes the rules for a card whose
+    period follows the latest data, and without it such a card refuses
+    `rolling_replay_not_configured`. Call
+    `common.auth.apply_gate` on the result before building its app.
     """
     catalogue = _catalogue_once()
     skill = DfoSkill(catalogue=catalogue)
@@ -214,15 +222,37 @@ def build_combined_mcp(
         registered_tools=frozenset(PASSTHROUGH_TOOLS),
     )
     executor = ChildExecutor(servers=CHILDREN)
+    # Always built, so a deployment with no replay refuses `rolling_replay_not_configured`
+    # for a card whose period follows the latest data, as Studio does, instead of drawing it.
+    rolling = RollingCards(
+        replay=card_replay,
+        surface=MCP_SURFACE,
+        max_replays=settings.live_refresh_max_in_flight,
+        keep_recipes=True,
+    )
+    deadline_s = external_deadline_s(call_limit_s)
     parent.add_tool(
         RunStepsTool.build(
             catalogue=catalogue,
-            handlers=HANDLERS,
+            handlers={
+                **HANDLERS,
+                CHART: chart_handler(facts_of=stated_facts, rolling=rolling, deadline_s=deadline_s),
+            },
             executor=executor,
             line=step_line(catalogue, facts_of=stated_facts),
+            deadline_s=deadline_s,
         )
     )
-    parent.add_tool(ChartTool.build(executor=executor, facts_of=stated_facts, catalogue=catalogue))
+    parent.add_tool(
+        ChartTool.build(
+            executor=executor,
+            facts_of=stated_facts,
+            catalogue=catalogue,
+            rolling=rolling,
+            # The call's deadline ends before the limit that stops it, as `get_data`'s does.
+            deadline_s=deadline_s,
+        )
+    )
     parent.add_tool(
         DescribeTool.build(
             catalogue=catalogue, executor=DfoSkillExecutor(skill=skill, inner=executor)

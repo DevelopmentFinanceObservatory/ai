@@ -226,6 +226,7 @@ from enum import StrEnum
 from typing import Any, Self
 
 from common.echoed_text import truncate_value
+from common.live_apis import SNAPSHOT_REVOKED
 from common.materialisation import FrameRef
 from common.refusal import SERVICE_FAILURE, RetryMode, internal_error_message
 from common.refusal_result import refusal_result
@@ -400,7 +401,8 @@ class ToolRefusal:
     """A tool's structured refusal, built by one of its typed factories, or passed
     through from dfo-apis' analysis runner (`runner_client.refusal_for`). A runner
     refusal keeps the runner's `code`, which may be one this module does not define,
-    and the `runner_retry_mode` its problem document states."""
+    and the `runner_retry_mode` its problem document states. A factory that refuses
+    with a dfo-apis code (`frame_revoked`) states its mode there too."""
 
     code: ToolErrorCode | str
     message: str
@@ -501,6 +503,37 @@ class ToolRefusal:
                 "fresh result and retry with its reference."
             ),
             fix={"spec_id": spec_id, "content_version": content_version},
+        )
+
+    @classmethod
+    def frame_revoked(cls, *, spec_id: str, content_version: str) -> Self:
+        """dfo-apis took down the dataset version the `spec_` frame was read from
+        (`snapshot_revoked`, the code its analysis runner refuses such a root with), so
+        no read stands for the frame. A `get_data` call names a version still served."""
+        return cls(
+            code=SNAPSHOT_REVOKED,
+            message=(
+                f"The data behind spec_id={spec_id!r}, content_version={content_version!r} "
+                "was taken down, so this frame cannot be read. Call get_data for the same "
+                "data and retry with the frame_ref it returns."
+            ),
+            fix={"spec_id": spec_id, "content_version": content_version, "tool": "get_data"},
+            runner_retry_mode=RetryMode.CORRECT_AND_RETRY,
+        )
+
+    @classmethod
+    def frame_file_gone(cls, *, spec_id: str, content_version: str) -> Self:
+        """`frame_expired` for the `get_data` frame whose file dfo-apis no longer serves
+        (`artifact_expired`): it aged out or a later render replaced it, so `get_data`
+        reads the data again and returns a new frame_ref."""
+        return cls(
+            code=ToolErrorCode.FRAME_EXPIRED,
+            message=(
+                f"The file the frame spec_id={spec_id!r}, content_version={content_version!r} "
+                "was read from aged out or was replaced, so no read holds its rows. Call "
+                "get_data with this spec_id and pass the new frame_ref it returns."
+            ),
+            fix={"spec_id": spec_id, "content_version": content_version, "tool": "get_data"},
         )
 
     @classmethod
@@ -847,10 +880,15 @@ class ToolRefusal:
 
     @classmethod
     def frame_store_unavailable(
-        cls, *, spec_id: str, content_version: str, retry_after_s: float
+        cls,
+        *,
+        spec_id: str,
+        content_version: str,
+        retry_after_s: float,
+        service: str = "frame-store",
     ) -> Self:
-        """The frame store failed a read of the mint record of a `get_data` frame,
-        which names the dataset version the runner reads it as."""
+        """`service`, the frame store or dfo-apis, failed a read of the mint record of a
+        `get_data` frame, which names the dataset version the runner reads it as."""
         return cls(
             code=ToolErrorCode.SERVICE_UNAVAILABLE,
             message=(
@@ -858,7 +896,7 @@ class ToolRefusal:
                 f"content_version={content_version!r} could not be read just now. Retry "
                 f"the same call after {retry_after_s:.1f}s."
             ),
-            fix={"service": "frame-store", "spec_id": spec_id, "content_version": content_version},
+            fix={"service": service, "spec_id": spec_id, "content_version": content_version},
             retry_after_s=retry_after_s,
         )
 

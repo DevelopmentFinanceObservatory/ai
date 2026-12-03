@@ -20,6 +20,9 @@ adds it outermost first:
 - `_ExternalCallBudget` runs each call under data-mcp's
   `EXTERNAL_CALL_BUDGET`, whose `get_data` deadline ends 3 s inside the
   call limit.
+- `_RecordReads` runs each tool call under one `common.materialisation.lookups_for_call`,
+  so the call reads each frame's mint record once and every reader in it, in-process
+  children included, answers the same verdict.
 - `_PublicSurface` runs each resource read as a public one
   (`common.public_shape.on_public_surface`), so presentation-mcp's view page names
   the parent's `describe` as the call its view re-reads a component with.
@@ -105,10 +108,12 @@ from analysis_mcp.server import PUBLIC_SHAPES as ANALYSIS_PUBLIC_SHAPES
 from analysis_mcp.server import healthz as analysis_healthz
 from analysis_mcp.server import mcp as analysis_mcp
 from common.auth import BearerTokenVerifier
+from common.call_limit import EXTERNAL_CALL_MARGIN_S
 from common.caller import MCP_CLIENT_NAME_LIMIT, current_caller, current_user_agent
 from common.echoed_text import truncate_value
 from common.logging import JSON_FIELDS
 from common.materialisation import get_store as get_frame_store
+from common.materialisation import lookups_for_call
 from common.public_shape import PublicShape, on_public_surface
 from common.refusal import (
     REFUSAL_META_KEY,
@@ -119,7 +124,12 @@ from common.refusal import (
 from common.refusal_result import refusal_result
 from common.telemetry import EventLevel, RequestSpan, current_trace_id, use_request_span
 from common.uri_redaction import loggable_uri
-from data_mcp.deadline import DEADLINE_RETRY_AFTER_S, EXTERNAL_CALL_BUDGET, use_call_budget
+from data_mcp.deadline import (
+    DEADLINE_RETRY_AFTER_S,
+    EXTERNAL_CALL_BUDGET,
+    CallBudget,
+    use_call_budget,
+)
 from data_mcp.definition_registration import register_held_definition
 from data_mcp.definition_store import get_store as get_definition_store
 from data_mcp.definition_writes import SPEC_ID_PATTERN
@@ -191,11 +201,10 @@ _IN_FLIGHT_RETRY_AFTER_S = 5.0
 # per session.
 _SKILLS_READ_LIMIT_S = 10.0
 
-# Each mounted child with its own `/healthz` handler, which the parent's
-# `/healthz` calls in process. An outside client's `write_component` reaches
-# presentation-mcp here directly, so it does not pass the rules for a card whose
-# period follows the latest data, which `harness.mcp_client.McpExecutor` applies
-# to the Studio's own writes (`harness.rolling_cards`).
+# Each mounted child with its own `/healthz` handler, which the parent's `/healthz`
+# calls in process. An outside client reaches `write_component` only through `chart`,
+# which holds each write to the rules for a card whose period follows the latest data
+# (`harness.rolling_cards`) as `harness.mcp_client.McpExecutor` does for Studio's.
 _CHILDREN: tuple[tuple[FastMCP, Callable[[Request], Awaitable[Response]]], ...] = (
     (data_mcp, data_healthz),
     (analysis_mcp, analysis_healthz),
@@ -342,7 +351,8 @@ def build_public_parent(
     for child, _ in _CHILDREN:
         parent.mount(child)
     for middleware in (
-        _ExternalCallBudget(),
+        _ExternalCallBudget(deadline_s=external_deadline_s(call_limit_s)),
+        _RecordReads(),
         _PublicSurface(),
         _RequestLog(),
         _InFlightLimit(slots=limits.in_flight, costs=costs),
@@ -424,13 +434,40 @@ def _refusal(
     )
 
 
-class _ExternalCallBudget(Middleware):
-    """Runs each tool call under `EXTERNAL_CALL_BUDGET`, which `get_data` reads to
-    size its deadline. A call to data-mcp's own mount keeps the direct budget.
+def external_deadline_s(call_limit_s: float) -> float:
+    """The deadline of a call through the server, which ends `EXTERNAL_CALL_MARGIN_S`
+    before `call_limit_s` (half of it for a limit under twice the margin), so the
+    refusal of what ran to the deadline reaches the caller before `_CallLimit` cancels the
+    call. `get_data`'s budget and the chart's default deadline both follow it."""
+    return max(call_limit_s - EXTERNAL_CALL_MARGIN_S, call_limit_s / 2)
 
-    That deadline ends `EXTERNAL_CALL_MARGIN_S` before `EXTERNAL_CALL_LIMIT_S`, so
-    `get_data`'s own refusal at its deadline reaches the caller before `_CallLimit`
-    cancels the call."""
+
+class _ExternalCallBudget(Middleware):
+    """Runs each tool call under `EXTERNAL_CALL_BUDGET` with the deadline `deadline_s`,
+    which `get_data` reads to size its own. A call to data-mcp's own mount keeps the
+    direct budget.
+
+    That deadline ends `EXTERNAL_CALL_MARGIN_S` before the call limit, so `get_data`'s
+    own refusal at its deadline reaches the caller before `_CallLimit` cancels the
+    call."""
+
+    def __init__(self, *, deadline_s: float) -> None:
+        # The deadline is the server's own, never longer than its limit, so the standard
+        # budget's reserves are scaled to fit it (all of them, so the standard deadline
+        # keeps the standard reserves). `CallBudget` raises for a deadline no budget fits,
+        # when the server is built.
+        standard = EXTERNAL_CALL_BUDGET
+        assert standard.deadline_s is not None
+        scale = deadline_s / standard.deadline_s
+        post = standard.post_mint_reserve_s * scale
+        least_mint = standard.min_mint_timeout_s * scale
+        self._budget = CallBudget(
+            deadline_s=deadline_s,
+            pre_mint_reserve_s=post + least_mint,
+            mint_timeout_s=deadline_s - post,
+            min_mint_timeout_s=least_mint,
+            post_mint_reserve_s=post,
+        )
 
     @override
     async def on_call_tool(
@@ -438,7 +475,22 @@ class _ExternalCallBudget(Middleware):
         context: MiddlewareContext[mt.CallToolRequestParams],
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
-        with use_call_budget(EXTERNAL_CALL_BUDGET):
+        with use_call_budget(self._budget):
+            return await call_next(context)
+
+
+class _RecordReads(Middleware):
+    """Runs each tool call under one `common.materialisation.lookups_for_call`, so every
+    read of a frame's mint record in it, the macros', `chart`'s and each in-process
+    child verb's, reads the store and dfo-apis once per pair and answers one verdict."""
+
+    @override
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
+    ) -> ToolResult:
+        with lookups_for_call():
             return await call_next(context)
 
 

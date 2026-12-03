@@ -76,9 +76,9 @@ from harness.graph.state import (
 from harness.orchestrator_tools import _search_context
 from harness.plan_display import card_questions, plan_words, shown_decisions, switchable_decision
 from harness.planner_adapter import (
-    _as_authored,
     _reading_pin_sources,
     _RevisionSession,
+    as_authored,
 )
 from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, DerivedSide, DerivedWhole
 from harness.sentences import PlanWords, refusal_reason, refusal_sentence
@@ -9436,7 +9436,7 @@ async def test_a_whole_search_leaves_open_is_summed_by_one_step_admission_adds(
     assert (added.reduction, added.group_by) == (Reduction.SUM, (GroupBy.PERIOD, GroupBy.ENTITY))
     over_sum = [r for r in plan.evidence_requirements if added.id in inputs_of(r)]
     assert [type(r) for r in over_sum] == [AggregateRequirement if pooled else ShareOfRequirement]
-    shown = _as_authored(plan)
+    shown = as_authored(plan)
     assert shown is not None
     assert added.id not in [r["id"] for r in shown["evidence_requirements"]]
     assert "whole_sums" not in shown

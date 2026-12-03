@@ -38,11 +38,13 @@ over the harness's loopback mount.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import Context, ContextVar, copy_context
+from typing import Any
 
 from common.supplied_call import HARNESS_MCP_CLIENT, clear_supplied_call, in_process_call
 
@@ -390,6 +392,14 @@ def set_supplied_turn(turn: str | None) -> None:
     _supplied_turn.set(turn)
 
 
+# The verdict of each frame pair read in the call running now, `None` outside one
+# (`common.materialisation.lookups_for_call`). It lives here so that work several requests
+# join, which belongs to no one call, can start with none (`shared_work_context`).
+call_verdicts: ContextVar[dict[tuple[str, str], asyncio.Task[Any]] | None] = ContextVar(
+    "record_verdicts_for_call", default=None
+)
+
+
 def shared_work_context(*, surface: str | None) -> Context:
     """A copy of the current context that names no caller and no turn, and
     serves `surface`, one of `SHARED_SURFACES`, or no surface for `None`.
@@ -398,8 +408,9 @@ def shared_work_context(*, surface: str | None) -> Context:
     wait on or a fetch several MCP requests share: run it in this context
     (`asyncio.create_task(..., context=...)`) so the dfo-apis calls it makes name
     neither the caller nor the turn that happened to start it. The supplied
-    caller and turn are cleared, as is an in-process call's mark, `_meta` and
-    progress sink (`common.supplied_call`), and `current_caller`, `current_turn` and
+    caller and turn are cleared, as are an in-process call's mark, `_meta` and
+    progress sink (`common.supplied_call`) and the call's record verdicts
+    (`call_verdicts`), and `current_caller`, `current_turn` and
     `current_user_agent` read no header of the MCP request in flight
     (`in_shared_work`), and `current_mcp_client` names no client. Its dfo-apis calls name `surface`
     (`vouched_caller_headers`), so name only a surface every request that can
@@ -417,6 +428,9 @@ def shared_work_context(*, surface: str | None) -> Context:
     context.run(_shared_work.set, True)
     context.run(_shared_surface.set, surface)
     context.run(clear_supplied_call)
+    # The starting call's record verdicts are cancelled when that call ends, which would
+    # cancel a read the work's other joiners wait on.
+    context.run(call_verdicts.set, None)
     return context
 
 

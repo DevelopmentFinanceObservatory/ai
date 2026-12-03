@@ -18,7 +18,9 @@ from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from typing import Any
 
 import pytest
+import rfc8785
 from common.call_limit import CallDeadline
+from common.derived_replay import ANALYSIS_PATH
 from common.materialisation import FrameRef, get_store
 from compiler.surface import McpSurface, ToolCallResult
 from data_mcp import client_holder, frame_materialisation
@@ -341,3 +343,94 @@ async def test_a_rolling_step_is_replayed_with_the_anchor_roots_the_runner_store
         if request.get("tree", {}).get("verb") == "growth"
     ]
     assert "anchor_roots" in sent
+
+
+# France rises 100 -> 131.58 and then 150 -> 197.37, a growth of 0.3158 in each version;
+# Britain and the United States rise a tenth.
+_GROWING = {
+    "dcid:FRA": {"2019": 100.0, "2022": 131.58},
+    "dcid:GBR": {"2019": 200.0, "2022": 220.0},
+    "dcid:USA": {"2019": 300.0, "2022": 330.0},
+}
+_GROWN_AGAIN = {
+    "dcid:FRA": {"2019": 150.0, "2022": 197.37},
+    "dcid:GBR": {"2019": 300.0, "2022": 330.0},
+    "dcid:USA": {"2019": 450.0, "2022": 495.0},
+}
+
+
+async def test_a_growth_holds_one_scale_across_its_answer_its_frame_and_a_replayed_filter(
+    services: Services, runner: Any
+) -> None:
+    """A relative growth of 100 to 131.58 is the fraction 0.3158 under `RelativeChange`
+    in the runner's summary and in the frame it stored, and the digest reads it as
+    +31.6% beside that stored number. A threshold of `value >= 0.30` saved over it keeps
+    France when the recipe is replayed on moved data, and the same filter at `>= 30`
+    keeps no row."""
+    services.upstream.move(_GROWING)
+    root = (await services.call("data-mcp", "get_data", {"spec_id": SPEC}))["frame_ref"]
+    answered = await services.surface.call_tool(
+        tool=ToolId(server="analysis-mcp", name="growth"),
+        arguments={
+            "frame_ref": root,
+            "window_start": "2019",
+            "window_end": "2022",
+            "entity_by": ["reporter"],
+        },
+    )
+    assert answered.is_error is False, answered.text
+    assert answered.structured_content is not None
+    grown = FrameRef(
+        spec_id=answered.structured_content["spec_id"],
+        content_version=answered.structured_content["content_version"],
+    )
+    # The runner's own answer to the growth, as `runner_replay.request_key` keys it.
+    sent = f"{ANALYSIS_PATH} {rfc8785.dumps(runner.requests[-1]).decode()}"
+    summary = runner.replies[sent]["body"]["summary"]
+    (france,) = [
+        growth
+        for growth in summary["bounded"]["entity_growths"]
+        if growth["entity_key"] == [["reporter", "dcid:FRA"]]
+    ]
+    cells = {row["reporter"]: row for row in (await result_table(grown)).to_pylist()}
+
+    assert france["growth_rate"] == cells["dcid:FRA"]["value"]
+    assert cells["dcid:FRA"]["unit"]["ref"] == "RelativeChange"
+    assert cells["dcid:FRA"]["value"] == pytest.approx(0.3158)
+    # The digest prints the stored cell exactly, as analysis-mcp's `_format_number`
+    # writes it, so a filter can compare against the number it reads.
+    stored = repr(cells["dcid:FRA"]["value"]).removesuffix(".0")
+    assert f"+31.6% (value {stored})" in answered.text
+
+    kept, recipe = await services.published(
+        await services.call(
+            "analysis-mcp",
+            "filter",
+            {
+                "frame_ref": {"spec_id": grown.spec_id, "content_version": grown.content_version},
+                "predicates": [
+                    {"kind": "ordered_threshold", "column": "value", "op": "gte", "value": 0.30}
+                ],
+            },
+        )
+    )
+    per_cent = await services.call(
+        "analysis-mcp",
+        "filter",
+        {
+            "frame_ref": {"spec_id": grown.spec_id, "content_version": grown.content_version},
+            "predicates": [
+                {"kind": "ordered_threshold", "column": "value", "op": "gte", "value": 30}
+            ],
+        },
+    )
+    services.upstream.move(_GROWN_AGAIN)
+
+    replayed = await services.replay(recipe)
+
+    assert isinstance(replayed, Replayed), replayed
+    assert replayed.frame != kept
+    recorded_keys = {row["reporter"] for row in (await result_table(kept)).to_pylist()}
+    replayed_keys = {row["reporter"] for row in (await result_table(replayed.frame)).to_pylist()}
+    assert recorded_keys == replayed_keys == {"dcid:FRA"}
+    assert per_cent["rows"] == 0

@@ -62,11 +62,11 @@
     },
     {
       "id": "growth_capped_25_entities",
-      "digest_chars": 1345
+      "digest_chars": 1585
     },
     {
       "id": "growth_single_entity",
-      "digest_chars": 340
+      "digest_chars": 369
     },
     {
       "id": "join_capped_25_keys",
@@ -186,11 +186,11 @@
     },
     {
       "id": "vector_growth",
-      "digest_chars": 1622
+      "digest_chars": 1857
     },
     {
       "id": "vector_growth_annual",
-      "digest_chars": 610
+      "digest_chars": 682
     },
     {
       "id": "vector_join",
@@ -279,6 +279,10 @@
     {
       "id": "vector_rank_per_period_daily",
       "digest_chars": 1566
+    },
+    {
+      "id": "vector_rank_pooled_recipients",
+      "digest_chars": 619
     },
     {
       "id": "vector_rank_private",
