@@ -179,6 +179,14 @@ from compiler.sources import (
     stat_var_reading,
 )
 from compiler.surface import ToolSchema, schema_hash_error
+from compiler.unit_pairs import (
+    Carried,
+    Composed,
+    DerivedUnit,
+    Retrieved,
+    frame_unit_source,
+    paired_sides,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -936,9 +944,19 @@ class _Build:
             elif isinstance(operation, GrowthOperation):
                 self._check_growth(operation)
             elif isinstance(operation, CompareOperation):
-                self._check_two_sided(operation.id, operation.left, operation.right)
+                self._check_two_sided(
+                    operation.id,
+                    operation.left,
+                    operation.right,
+                    any_units=paired_sides(operation) is None,
+                )
             elif isinstance(operation, SumOfOperation):
-                self._check_two_sided(operation.id, operation.left, operation.right)
+                self._check_two_sided(
+                    operation.id,
+                    operation.left,
+                    operation.right,
+                    any_units=paired_sides(operation) is None,
+                )
                 self._check_sum_of(operation)
             elif isinstance(operation, RankOperation):
                 self._check_rank(operation)
@@ -948,6 +966,7 @@ class _Build:
                     operation.numerator,
                     operation.denominator,
                     keyed=_keyed_axes(operation),
+                    any_units=paired_sides(operation) is None,
                 )
                 self._check_key_axes(operation)
                 self._check_share_holds_part(operation)
@@ -958,7 +977,7 @@ class _Build:
                     operation.numerator,
                     operation.denominator,
                     keyed=_keyed_axes(operation),
-                    any_units=True,
+                    any_units=paired_sides(operation) is None,
                 )
                 self._check_key_axes(operation)
                 self._check_quotient_parts(operation)
@@ -2146,8 +2165,10 @@ class _Build:
     ) -> FrameUnit | _ComposedUnit:
         """The unit the frame at `op_id` declares in its `unit` cells, as far as it is known ahead.
 
-        A retrieval declares its source's unit (`_frame_unit`), and an aggregate, a
-        filter or a rank keeps its input's. A `share_of` result declares
+        Where the unit comes from is `compiler.unit_pairs.frame_unit_source`'s,
+        which plan pricing reads too (`compiler.unit_pairs.unit_groups`). A
+        retrieval declares its source's unit (`_frame_unit`), and an aggregate,
+        a filter or a rank keeps its input's. A `share_of` result declares
         `PERCENT_UNIT`. A relative `growth` declares `RELATIVE_CHANGE_UNIT`, a
         fraction of the start value, and an absolute one its input's unit, as the
         runner writes them. A `quotient_of` result declares the composed pair of its
@@ -2161,24 +2182,25 @@ class _Build:
         its unit.
         """
         operation = None if op_id in seen else self.operations.get(op_id)
+        if operation is None:
+            return _PerRowUnit.PER_ROW
         walked = seen | {op_id}
-        if isinstance(operation, GrowthOperation):
-            return (
-                RELATIVE_CHANGE_UNIT
-                if operation.change is GrowthChange.RELATIVE
-                else self._side_unit(operation.input, seen=walked)
-            )
-        if isinstance(operation, AggregateOperation | FilterOperation | RankOperation):
-            return self._side_unit(operation.input, seen=walked)
-        if isinstance(operation, ShareOfOperation):
+        source = frame_unit_source(operation)
+        if isinstance(source, Retrieved):
+            upstream = self._source_upstream(op_id)
+            return _frame_unit(upstream) if upstream is not None else _PerRowUnit.PER_ROW
+        if isinstance(source, Carried):
+            if isinstance(operation, SumOfOperation):
+                return self._summed_unit(operation, seen=walked)
+            (input_id,) = source.inputs
+            return self._side_unit(input_id, seen=walked)
+        if source is DerivedUnit.PERCENT:
             return PERCENT_UNIT
-        if isinstance(operation, RetrieveOperation):
-            source = self._source_upstream(op_id)
-            return _frame_unit(source) if source is not None else _PerRowUnit.PER_ROW
-        if isinstance(operation, QuotientOfOperation):
+        if source is DerivedUnit.RELATIVE_CHANGE:
+            return RELATIVE_CHANGE_UNIT
+        if isinstance(source, Composed):
+            assert isinstance(operation, QuotientOfOperation)
             return self._quotient_unit(operation)
-        if isinstance(operation, SumOfOperation):
-            return self._summed_unit(operation, seen=walked)
         return _PerRowUnit.PER_ROW
 
     def _summed_unit(

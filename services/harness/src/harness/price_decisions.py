@@ -1,7 +1,7 @@
 """Each part's prices decision: the one record of the unit a part is served in.
 
 A decision (`decided`) is `{"unit", "route", "sibling", "source", "reason"}`
-by part identity (`part_identity`), so a re-search of the part under another
+by part key (`part_key`), so a re-search of the part under another
 window or spec_id finds it. Its `source` says who decided: `default`, the
 part's first read served it through a series in constant prices, `unit` (on
 the `route` `harness.turn_records.PriceDefault` names, `sibling` the constant
@@ -21,9 +21,15 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from typing import Any, Literal, overload
 
-from submission.prices_choice import USER_PRICES_SLOT_PREFIXES, measure_key
+from planner.workflow import SelectedSource
+from submission.prices_choice import (
+    USER_PRICES_SLOT_PREFIXES,
+    measure_key,
+    source_measure_key,
+)
 
 from harness.wire import UnitChoice
 
@@ -35,18 +41,54 @@ type PriceSource = Literal["default", "default_refused", "user"]
 PRICES_BEFORE_DECISIONS = "prices_before_decisions"
 
 
+@dataclass(frozen=True)
+class Part:
+    """A part a decision on prices is keyed by: `key`, its identity
+    (`part_key`), `spec_id`, the dataset read as it, and `block`, its block
+    on record, `None` when none is held."""
+
+    key: str
+    spec_id: str
+    block: Mapping[str, Any] | None
+
+
+def part_key(
+    spec_id: str,
+    *,
+    block: Mapping[str, Any] | None = None,
+    source: SelectedSource | None = None,
+) -> str:
+    """The identity a decision on the part `spec_id` is keyed by: what it
+    measures, its window and price basis left out, with the currency it is
+    served in (`submission.prices_choice.measure_key`), as `part_<32 hex>`,
+    read from `block` when held, else from `source`, the source a search or a
+    resolve stated for it. Two reads of one dataset over other windows, or in
+    another price basis, share it; datasets, measure-changing facets and
+    currencies set it apart. `spec_id` itself for a part with no identity
+    from either, which is never open to a price choice."""
+    if block:
+        key = measure_key(block)
+    elif source is not None:
+        key = source_measure_key(source)
+    else:
+        key = None
+    return _keyed(key, spec_id)
+
+
 def part_identity(block: Mapping[str, Any] | None, spec_id: str) -> str:
-    """The identity a decision on the part `spec_id`, whose block is `block`,
-    is keyed by: what the block measures, its window and price basis left
-    out, with the currency it is served in (`submission.prices_choice.
-    measure_key`), as `part_<32 hex>`. Two blocks of one dataset searched over
-    other windows, or read in another price basis, share it; datasets,
-    measure-changing facets and currencies set it apart. `spec_id` itself
-    when `block` states no identity."""
-    key = measure_key(block) if block else None
+    """`part_key` of the part `spec_id` whose block is `block`."""
+    return part_key(spec_id, block=block)
+
+
+# What every part key a part's identity gives starts with; a raw spec_id never does.
+_PART_PREFIX = "part_"
+
+
+def _keyed(key: str | None, spec_id: str) -> str:
+    """`key`, a part's `measure_key`, as `part_<32 hex>`; `spec_id` for none."""
     if key is None:
         return spec_id
-    return "part_" + hashlib.sha256(key.encode()).hexdigest()[:32]
+    return _PART_PREFIX + hashlib.sha256(key.encode()).hexdigest()[:32]
 
 
 def decision_keys(
@@ -54,37 +96,77 @@ def decision_keys(
     block_of: Callable[[str], Mapping[str, Any] | None],
     links: Mapping[str, Iterable[Mapping[str, Any]]],
 ) -> list[str]:
-    """The identities `spec_ids` stand for (`part_identity`, each block read
+    """The identities `spec_ids` stand for (`part_key`, each block read
     through `block_of`), each series a default served through also standing
     for the parts its `links` name, once each."""
     keys: dict[str, None] = {}
     for spec_id in spec_ids:
-        keys[part_identity(block_of(spec_id), spec_id)] = None
+        keys[part_key(spec_id, block=block_of(spec_id))] = None
         for link in links.get(spec_id) or ():
             part = link.get("part")
             if isinstance(part, str):
-                keys[part_identity(block_of(part), part)] = None
+                keys[part_key(part, block=block_of(part))] = None
     return list(keys)
 
 
 def held_decision(
     turn: Mapping[str, Any], earlier: Mapping[str, Any], keys: Iterable[str]
 ) -> dict[str, Any] | None:
-    """The decision on a part's prices held under `keys`, each read in
-    `turn`, the open turn's decisions, else in `earlier`, the earlier
-    turns': a `user` decision under any key wins over every other, else the
-    first held. `None` when no key holds one."""
-    held: list[Mapping[str, Any]] = []
+    """The decision on a part's prices held under `keys` (`held_decision_at`),
+    `None` when no key holds one."""
+    held = held_decision_at(turn, earlier, keys)
+    return held[0] if held is not None else None
+
+
+def held_decision_at(
+    turn: Mapping[str, Any], earlier: Mapping[str, Any], keys: Iterable[str]
+) -> tuple[dict[str, Any], str] | None:
+    """The decision on a part's prices held under `keys`, and the key it is
+    held under: each key read in `turn`, the open turn's decisions, else in
+    `earlier`, the earlier turns'; a `user` decision under any key wins over
+    every other, else the first held. `None` when no key holds one."""
+    held: dict[str, Mapping[str, Any]] = {}
     for key in dict.fromkeys(keys):
         one = turn.get(key)
         if one is None:
             one = earlier.get(key)
         if isinstance(one, Mapping):
-            held.append(one)
-    chosen = next((one for one in held if one.get("source") == "user"), None)
-    if chosen is None and held:
-        chosen = held[0]
-    return dict(chosen) if chosen is not None else None
+            held[key] = one
+    chosen = next((key for key, one in held.items() if one.get("source") == "user"), None)
+    if chosen is None:
+        chosen = next(iter(held), None)
+    return (dict(held[chosen]), chosen) if chosen is not None else None
+
+
+def read_decision(
+    turn: Mapping[str, Any],
+    earlier: Mapping[str, Any],
+    *,
+    keys: Iterable[str],
+    key_of: Callable[[str], str],
+) -> tuple[dict[str, Any], str] | None:
+    """The decision on the prices of the part `keys` name, its key and its
+    spec_ids, and the key it is held under: the one read rule every reader of
+    a decision follows.
+
+    A writer with no block in reach keys a decision by the raw spec_id
+    (`decision_keys`), so the key set is read from the record as well: every
+    key held in `turn` or `earlier` that is no part key (`part_key`) and that
+    `key_of`, the reader's resolver, maps to a part key among `keys`, joins
+    them. Each key is read as `held_decision_at` reads it. Writes nothing."""
+    named = list(dict.fromkeys(keys))
+    parts = {key for key in named if key.startswith(_PART_PREFIX)}
+    if not parts:
+        return held_decision_at(turn, earlier, named)
+    resolved: dict[str, str] = {}
+    raw = [
+        key
+        for key in dict.fromkeys((*turn, *earlier))
+        if not key.startswith(_PART_PREFIX)
+        and key not in named
+        and (resolved.get(key) or resolved.setdefault(key, key_of(key))) in parts
+    ]
+    return held_decision_at(turn, earlier, [*named, *raw])
 
 
 type HeldUnit = UnitChoice | Mapping[str, Any]
