@@ -1751,6 +1751,31 @@ def test_rejects_share_of_over_an_ordinal_side():
     assert "rank position" in reason
 
 
+@pytest.mark.parametrize("as_numerator", [True, False], ids=["numerator", "denominator"])
+@pytest.mark.parametrize(
+    ("value", "refused"),
+    [
+        pytest.param(ValueKind.MEASURED, False, id="measured"),
+        pytest.param(ValueKind.DIFFERENCE, False, id="difference"),
+        pytest.param(ValueKind.RATIO, True, id="ratio"),
+        pytest.param(ValueKind.ORDINAL, True, id="ordinal"),
+    ],
+)
+def test_a_share_of_divides_only_a_side_holding_an_amount(
+    value: ValueKind, refused: bool, as_numerator: bool
+):
+    # analysis-mcp refuses a share or a relative growth as a share_of side
+    # (`quotient_of_side_unit_unsupported`), as it does for quotient_of, and a
+    # rank position (`derived_input_ordinal`).
+    side = _shape(roles=(_role(role="recipient"),), value=value)
+    options: dict[str, object] = (
+        {"axis": "recipient", "other": _shape(roles=(_role(role="recipient"),))}
+        if as_numerator
+        else {"axis": None}
+    )
+    assert (rejects(ShapeVerb.SHARE_OF, side, **options) is not None) is refused
+
+
 def test_a_limited_per_period_rank_carries_the_measured_value_and_share_of_reads_it():
     """`run_rank` writes the measured value for a limited per-period rank, so
     "the top 5 donors each year" plots amounts and a share over it is legal."""

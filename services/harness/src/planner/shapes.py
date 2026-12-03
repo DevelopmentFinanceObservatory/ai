@@ -2745,10 +2745,10 @@ def _rejects_share_of(
     )
     if reason is not None:
         return reason
-    if shape.value is ValueKind.ORDINAL:
+    if (held := _NO_QUOTIENT_PART.get(shape.value)) is not None:
         return (
-            "share_of reads a measured value or a ratio, not a rank position; "
-            "a rank position has no share"
+            f"share_of divides one measured value by another, and this side holds {held}; "
+            "divide the measured series it was computed from"
         )
     per_entity_cut = shape.cut_per_period and (axis is not None or entity is not None)
     per_axis_cut = scope is DenominatorScope.PER_AXIS and other is not None and other.cut_per_period
@@ -2792,10 +2792,10 @@ def _rejects_share_of(
     return reason
 
 
-# What a side `quotient_of` refuses holds, by its value kind. analysis-mcp
-# refuses each (`quotient_of_side_unit_unsupported`, `derived_input_ordinal`),
-# and a side in a composed unit with them (`_no_quotient_part`): none is an
-# amount in a unit of its own to compose into the result's.
+# What a side `quotient_of` or `share_of` refuses holds, by its value kind.
+# analysis-mcp refuses each (`quotient_of_side_unit_unsupported`,
+# `derived_input_ordinal`), and a quotient_of side in a composed unit with them
+# (`_no_quotient_part`): none is an amount in a unit of its own to divide.
 _NO_QUOTIENT_PART: Final = {
     ValueKind.RATIO: "a share or a relative growth, a ratio already",
     ValueKind.ORDINAL: "a rank position, which has no unit",

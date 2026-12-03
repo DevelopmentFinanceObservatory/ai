@@ -397,7 +397,10 @@ async def test_a_growth_holds_one_scale_across_its_answer_its_frame_and_a_replay
     assert france["growth_rate"] == cells["dcid:FRA"]["value"]
     assert cells["dcid:FRA"]["unit"]["ref"] == "RelativeChange"
     assert cells["dcid:FRA"]["value"] == pytest.approx(0.3158)
-    assert "+31.6% (value 0.3158)" in answered.text
+    # The digest prints the stored cell exactly, as analysis-mcp's `_format_number`
+    # writes it, so a filter can compare against the number it reads.
+    stored = repr(cells["dcid:FRA"]["value"]).removesuffix(".0")
+    assert f"+31.6% (value {stored})" in answered.text
 
     kept, recipe = await services.published(
         await services.call(
