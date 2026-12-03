@@ -15,7 +15,7 @@ import pytest
 from compiler.sources import source_from_spec_block
 from data_mcp.search_tool import SearchSource
 from dfo_analysis_engine.hashed_fields import revision_content
-from harness.planner_adapter import _as_authored
+from harness.planner_adapter import as_authored
 from planner.operations import (
     AggregateOperation,
     FilterOperation,
@@ -7573,7 +7573,7 @@ def test_an_approved_plan_stored_with_a_whole_stating_coverage_runs_without_reap
 
     assert loaded is not None
     assert loaded.start_execution().status == PlanStatus.EXECUTING
-    shown = _as_authored(loaded)
+    shown = as_authored(loaded)
     assert shown is not None
     (shown_whole,) = (r for r in shown["evidence_requirements"] if r["id"] == _G7_WHOLE.id)
     assert not shown_whole.get("entities")

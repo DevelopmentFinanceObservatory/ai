@@ -471,11 +471,13 @@ _PRESENTATION_MESSAGES: dict[str, str | Row] = {
         "frame_unavailable",
         "allowance_exhausted",
     ),
-    # presentation-mcp's lost `spec_` frame it cannot build again with the same rows.
+    # presentation-mcp's `spec_` frame no read is known to hold the rows of: its record
+    # holds an option no read carries, or the frame is lost and cannot be built again.
     "rendering_not_recorded": (
-        "A frame {name} reads is no longer held, and it cannot be built again with the "
-        "same rows: no record states how, or the rebuild was refused. Call get_data for "
-        "the same data and pass the frame it returns."
+        "A frame {name} reads cannot be read with the same rows: it was fetched with an "
+        "option no read carries, or it is no longer held and no record states how to "
+        "build it again, or the rebuild was refused. Call get_data for the same data and "
+        "pass the frame it returns."
     ),
     "not_found": "No component or frame is held under this id.",
     "method_not_allowed": Row(
@@ -644,6 +646,117 @@ def _rows(messages: Mapping[str, str | Row]) -> dict[str, Row]:
     }
 
 
+# The rows of every refusal `harness.rolling_cards.RollingCards.admit` raises, as `chart`
+# holds each write to the rules for a card whose period follows the latest data
+# (`harness.public_mcp.chart._Run.write`), with the retry mode each states there
+# (`harness.public_mcp.chart._WITHHELD_RETRY`). The refusals of a window that is not stated
+# are in `_CHART_WINDOW_ROWS`.
+_CHART_WRITE_ROWS: dict[tuple[str, str], Row] = {
+    ("write_component", "rolling_replay_pending"): Row(
+        message=(
+            "The latest period of the series this chart shows could not be worked out yet, "
+            "in time or because the data service is not ready. Repeat the call after "
+            "retry_after_s."
+        )
+    ),
+    ("write_component", "rolling_replay_refused"): Row(
+        message=(
+            "The latest period of the series this chart shows could not be worked out, so "
+            "{name} did not draw it."
+        )
+    ),
+    ("write_component", "rolling_replay_not_configured"): Row(
+        message=(
+            "This deployment cannot work out the latest period of the series a chart shows, "
+            "so {name} did not draw it."
+        )
+    ),
+    ("write_component", "title_quotes_rolling_period"): Row(
+        message=(
+            "The title names a period the chart worked out from the latest data, and the "
+            "chart will move past it when newer data arrives. Give {name} a title that "
+            "leaves that period out; fix lists the period. When the chart was already stored, "
+            "fix also lists its component_id and write_token: call {name} with them and the "
+            "new title to patch it."
+        ),
+        data=("period", "component_id", "write_token"),
+    ),
+    ("write_component", "rolling_select_needs_new_frame"): Row(
+        message=(
+            "The series now selected have another latest period than the chart's data was "
+            "computed for, so {name} cannot change it in place. Call {name} without "
+            "component_id to draw a new chart."
+        )
+    ),
+    ("write_component", "relative_period_on_closed_window"): Row(
+        message=(
+            "This data is defined to end at a stated year, so a period counted back from "
+            "the latest data would never move on it; fix lists that year. Call get_data "
+            'again with a scope window {"kind": "range", "start_year": Y} and no end_year '
+            "(for a frame an analysis verb made, run the steps again on that new get_data "
+            "frame), then pass that frame to {name} without component_id, since a revise "
+            "keeps the stored chart's frame."
+        ),
+        data=("end_year",),
+    ),
+}
+
+# The pseudo-tool whose refusals say that no stored object states the window a frame was
+# fetched with (`harness.public_mcp.chart._window_unknown`). Its rows are its own, so the
+# rows `presentation-mcp`'s `write_component` states for the same codes keep their words.
+CHART_WINDOW = "chart_window"
+
+# The codes dfo-apis states for a derived frame it does not serve and that trying again does
+# not mend, which `chart_window` answers as they are.
+WINDOW_UNREAD_CODES = frozenset(
+    {
+        "artifact_expired",
+        "snapshot_not_found",
+        "snapshot_revoked",
+        "spec_not_found",
+        "recipe_frozen",
+    }
+)
+
+# The rows of those refusals, each corrected by stating the window's years.
+_CHART_WINDOW_ROWS: dict[tuple[str, str], Row] = {
+    **{
+        (CHART_WINDOW, code): Row(
+            message=(
+                "The data the result {name} reads is no longer held, so the period it was "
+                "fetched for cannot be read. Name the window's years in place of a period "
+                "counted back from the latest data. Otherwise run the steps again on a new "
+                "get_data frame and pass the frame that returns."
+            )
+        )
+        for code in sorted(WINDOW_UNREAD_CODES)
+    },
+    (CHART_WINDOW, "frame_unavailable"): Row(
+        message=(
+            "A frame {name} reads is not held, or nothing stored says what period it was "
+            "fetched for. Name the window's years in place of a period counted back from the "
+            "latest data. Otherwise call get_data again for the same data, repeat the steps "
+            "that made the frame, and pass the frame that returns."
+        )
+    ),
+    (CHART_WINDOW, "frame_integrity_failed"): Row(
+        message=(
+            "A stored object that states the period the frame was fetched for failed its "
+            "integrity check. Name the window's years in place of a period counted back from "
+            "the latest data. Otherwise call get_data again for the same data, repeat the "
+            "steps that made the frame, and pass the frame that returns."
+        )
+    ),
+    (CHART_WINDOW, "recipe_not_found"): Row(
+        message=(
+            "dfo-apis holds no recipe of the result {name} reads, so the period its data was "
+            "fetched for cannot be read. Name the window's years in place of a period counted "
+            "back from the latest data. Otherwise run the steps again on a new get_data frame "
+            "and pass the frame that returns."
+        )
+    ),
+}
+
 # The row of each code each child tool behind a public tool answers with.
 PUBLIC_REFUSALS: Mapping[tuple[str, str], Row] = MappingProxyType(
     {
@@ -657,6 +770,8 @@ PUBLIC_REFUSALS: Mapping[tuple[str, str], Row] = MappingProxyType(
         for code, row in _rows(messages).items()
     }
     | _VERB_ROWS
+    | _CHART_WRITE_ROWS
+    | _CHART_WINDOW_ROWS
 )
 
 

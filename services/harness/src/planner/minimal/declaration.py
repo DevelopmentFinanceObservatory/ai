@@ -1,0 +1,188 @@
+"""The minimal planner's three tool declarations: `plan`, `ask_user` and `get_skill`.
+
+`plan` takes the draft program (`planner.draft.Draft`) as one flat step object, with
+no `$ref` and no `anyOf`. Its description carries the op signatures, and each
+property a text of ten words or fewer; the server checks which fields each op takes
+(`planner.draft.lower`). `removed_asks` numbers the asks a change of a plan
+removes, and `new_question` marks a change that asks a different question, sent
+with no steps.
+
+`ask_user` and `get_skill` are built from `harness.shared_tools` through the walk the
+orchestrator's served declarations take
+(`orchestrator.declarations.described_declaration`), so this module states no text
+for them and the two agents declare the same schema.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from google.genai import types
+from harness.shared_tools import (
+    ASK_USER_DESCRIPTION,
+    ASK_USER_NAME,
+    ASK_USER_PARAM_DESCRIPTIONS,
+    GET_SKILL_DESCRIPTION,
+    GET_SKILL_NAME,
+    GET_SKILL_PARAM_DESCRIPTIONS,
+    ask_user_fields,
+    get_skill_fields,
+)
+from orchestrator.declarations import described_declaration
+
+from planner.draft import Op
+
+PLAN_NAME = "plan"
+
+PLAN_DESCRIPTION = """\
+Record the program. Returns ok, or every problem with its fix.
+read(spec, from?, to?): a reading, by its id
+read(measure, who?, across?, from?, to?, unit?, code?, source?): where no reading fits
+aggregate(of, by?, how=sum): total or average per period, by at most one side
+top_n(of, by, n=10, how=largest, per_period?, from?, to?): n=0 keeps the whole ranking
+share_of_total(of, over): the read's share of the whole of one side
+share_of(of, per, how): how=share when of is part of per, a percentage; ratio for two different measures
+change_over(of, from?, to?, change=relative)
+compare(of, with, how=difference): difference or sum of two results
+join(of, with)
+filter(of, keep): named members, a place level, or a threshold
+A period is "2019", "latest" or "latest-5"."""
+
+
+def _text(description: str) -> dict[str, Any]:
+    return {"type": "string", "description": description}
+
+
+def _texts(description: str) -> dict[str, Any]:
+    return {"type": "array", "items": {"type": "string"}, "description": description}
+
+
+_PARTY: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "name": _text("As the question names it."),
+        "role": _text("donor, recipient, creditor or debtor."),
+        "members": {"type": "boolean", "description": "True to read each member."},
+    },
+    "required": ["name"],
+}
+
+_UNIT: dict[str, Any] = {
+    "type": "object",
+    "description": "Unit the question states.",
+    "properties": {
+        "currency": _text("e.g. USD."),
+        "prices": {
+            "type": "string",
+            "enum": ["current", "constant"],
+            "description": "Price basis.",
+        },
+        "base_year": {"type": "integer", "description": "Base year of constant prices."},
+    },
+    "required": ["currency", "prices"],
+}
+
+_STEP: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "id": _text("Its own name."),
+        "op": {"type": "string", "enum": [op.value for op in Op], "description": "What it does."},
+        "ask": {
+            "type": "array",
+            "items": {"type": "integer"},
+            "description": "Asks this step answers.",
+        },
+        "spec": _text("A reading's id."),
+        "measure": _text("What is measured, where no reading fits."),
+        "who": {"type": "array", "items": _PARTY, "description": "Parties the read names."},
+        "across": _texts("Sides read member by member."),
+        "unit": _UNIT,
+        "code": _text("Series code the question names."),
+        "source": _text("Publisher the question names."),
+        "of": _text("Step it computes from."),
+        "with": _text("Second step it uses."),
+        "per": _text("Step it divides by."),
+        "by": _text("Side it groups or ranks by."),
+        "over": _text("Side whose whole is the total."),
+        "n": {"type": "integer", "description": "How many to keep; 0 keeps all."},
+        "per_period": {"type": "boolean", "description": "True to rank each period apart."},
+        "from": _text("First period, if the question names it."),
+        "to": _text("Last period, if named."),
+        "how": _text("The variant its signature lists."),
+        "change": _text("relative or absolute."),
+        "keep": _texts("Members, a place level, or a threshold."),
+    },
+    "required": ["id", "op"],
+}
+
+PLAN_PARAMETERS: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "steps": {"type": "array", "items": _STEP, "description": "Read steps, then the rest."},
+        "declined": {
+            "type": "array",
+            "description": "Asks no step answers.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "ask": {"type": "integer", "description": "The ask's number."},
+                    "why": _text("Why."),
+                },
+                "required": ["ask", "why"],
+            },
+        },
+        "removed_asks": {
+            "type": "array",
+            "items": {"type": "integer"},
+            "description": "Asks the user's change removes.",
+        },
+        "new_question": {
+            "type": "boolean",
+            "description": "True when the user's change asks a different question; send no steps.",
+        },
+    },
+    "required": ["steps"],
+}
+
+
+def plan_declaration() -> types.FunctionDeclaration:
+    """The `plan` tool's declaration."""
+    return types.FunctionDeclaration(
+        name=PLAN_NAME, description=PLAN_DESCRIPTION, parameters_json_schema=PLAN_PARAMETERS
+    )
+
+
+def ask_user_declaration() -> types.FunctionDeclaration:
+    """`ask_user` as `harness.shared_tools` states it, the orchestrator's own parameters."""
+    return described_declaration(
+        ASK_USER_NAME,
+        description=ASK_USER_DESCRIPTION,
+        fields=ask_user_fields(),
+        texts=ASK_USER_PARAM_DESCRIPTIONS,
+    )
+
+
+def get_skill_declaration() -> types.FunctionDeclaration:
+    """`get_skill` as `harness.shared_tools` states it, data-mcp's parameters."""
+    return described_declaration(
+        GET_SKILL_NAME,
+        description=GET_SKILL_DESCRIPTION,
+        fields=get_skill_fields(),
+        texts=GET_SKILL_PARAM_DESCRIPTIONS,
+    )
+
+
+def declarations() -> list[types.FunctionDeclaration]:
+    """The three declarations the minimal planner sends, in a fixed order."""
+    return [plan_declaration(), ask_user_declaration(), get_skill_declaration()]
+
+
+__all__ = [
+    "PLAN_DESCRIPTION",
+    "PLAN_NAME",
+    "PLAN_PARAMETERS",
+    "ask_user_declaration",
+    "declarations",
+    "get_skill_declaration",
+    "plan_declaration",
+]

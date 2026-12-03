@@ -1,0 +1,115 @@
+{
+  "id": "growth-uk-total-oda-2010-2025",
+  "kind": "growth",
+  "origin": "trace 59c454a2dad50425c5a9f1e2f6134fa8",
+  "question": "How has total ODA from the United Kingdom changed since 2010?",
+  "searches": [
+    {
+      "parts": [
+        {
+          "time": "since 2010",
+          "operations": [
+            {
+              "verb": "growth",
+              "phrase": "changed",
+              "over": "year"
+            }
+          ],
+          "variable": "total ODA",
+          "entities": [
+            {
+              "role": "from",
+              "text": "United Kingdom"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "brief": "Compute how total ODA from the United Kingdom (OECD DAC1 headline ODA, spec_56c3a6dec2309168d31e7a565a7f4e47, 2010 to 2025, current US dollars) has changed since 2010, including the annual series and the overall change from 2010 to 2025.",
+  "asks": [
+    {
+      "across_years": false,
+      "text": "Annual total ODA from the United Kingdom from 2010 to 2025"
+    },
+    {
+      "across_years": true,
+      "text": "Change in total ODA from the United Kingdom between 2010 and 2025"
+    }
+  ],
+  "required_kinds": [
+    "dataset",
+    "growth"
+  ],
+  "acceptable_kinds": [
+    "dataset",
+    "growth"
+  ],
+  "unit_asked": true,
+  "period_reduction": "none",
+  "reference_payload": {
+    "answer_mode": "computed",
+    "evidence_requirements": [
+      {
+        "period": {
+          "start": 2010,
+          "end": 2025
+        },
+        "kind": "dataset",
+        "entities": [
+          {
+            "role": "donor",
+            "name": "United Kingdom"
+          }
+        ],
+        "measure": "total ODA",
+        "id": "uk_oda",
+        "frequency": "annual",
+        "source_spec_id": "spec_56c3a6dec2309168d31e7a565a7f4e47"
+      },
+      {
+        "decision_ids": [
+          "growth_change_type"
+        ],
+        "change": "relative",
+        "window_end": 2025,
+        "kind": "growth",
+        "input_id": "uk_oda",
+        "window_start": 2010,
+        "id": "uk_oda_growth"
+      }
+    ],
+    "answered": [
+      {
+        "outputs": [
+          "uk_oda"
+        ],
+        "ask": 0
+      },
+      {
+        "outputs": [
+          "uk_oda_growth"
+        ],
+        "ask": 1
+      }
+    ],
+    "decisions": [
+      {
+        "fixes": [
+          "change"
+        ],
+        "rationale": "Relative percentage change is standard for expressing how an aid total has changed over a multi-year period.",
+        "description": "How to measure the overall change in UK total ODA from 2010 to 2025.",
+        "chosen": "relative",
+        "resolved_by": "planner_default",
+        "options": [
+          "relative",
+          "absolute"
+        ],
+        "slot": "growth_change_type"
+      }
+    ],
+    "question": "Compute how total ODA from the United Kingdom (OECD DAC1 headline ODA, spec_56c3a6dec2309168d31e7a565a7f4e47, 2010 to 2025, current US dollars) has changed since 2010, including the annual series and the overall change from 2010 to 2025.",
+    "across_years": []
+  }
+}

@@ -66,6 +66,16 @@ def test_every_other_code_is_correct_and_retry() -> None:
         assert refusal.retry_mode == RetryMode.CORRECT_AND_RETRY
 
 
+def test_a_frame_read_from_a_revoked_version_is_fetched_again_and_never_rebuilt() -> None:
+    """The fix names get_data, so the mode says to correct the call; the code is no
+    lost-frame code, so a public call does not rebuild the frame by asking again."""
+    refusal = ToolRefusal.frame_revoked(spec_id=_SPEC, content_version=_CV)
+
+    assert refusal.retry_mode == RetryMode.CORRECT_AND_RETRY
+    assert refusal.fix["tool"] == "get_data"
+    assert refusal.lost_frames == ()
+
+
 def test_op_spec_invalid_carries_the_detail_in_fix() -> None:
     refusal = ToolRefusal.op_spec_invalid(detail="missing field 'aggregation'")
     assert refusal.code == ToolErrorCode.OP_SPEC_INVALID
@@ -196,6 +206,8 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     ),
     "frame_not_held": ("aggregate", {"spec_id": _SPEC, "content_version": _CV}),
     "frame_expired": ("aggregate", {"spec_id": _SPEC, "content_version": _CV}),
+    "frame_file_gone": ("aggregate", {"spec_id": _SPEC, "content_version": _CV}),
+    "frame_revoked": ("aggregate", {"spec_id": _SPEC, "content_version": _CV}),
     "frames_lost": ("compare", {"frame_refs": [_PAIR, _PAIR], "expired": False}),
     "bare_frames_lost": ("compare", {"spec_ids": ["spec_" + "1" * 32], "expired": False}),
     "frame_ref_incomplete": (

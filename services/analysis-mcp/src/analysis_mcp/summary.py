@@ -418,7 +418,9 @@ class RankFacts(_BoundedFacts):
     rank order, and counts every ranked entry; `kept_rank_count` counts those within
     `limit`; and `rank_blocks` states the blocks, one per period ranked when
     `per_period`, each naming its `time_period`, else one: the first period and the
-    latest `period_cap - 1`, beside how many there are."""
+    latest `period_cap - 1`, beside how many there are. `pooled_parties` is the rank's
+    entry per pooled role, none when the rank sums nothing or no role pools two parties;
+    each `count` is a maximum."""
 
     resolved_unit: Unit = None
     warnings: tuple[str, ...] = ()
@@ -433,6 +435,7 @@ class RankFacts(_BoundedFacts):
     private_parties: ReadKey = ()
     kept_rank_count: int = Field(ge=0)
     rank_blocks: Bounded[RankBlock]
+    pooled_parties: Bounded[PooledParties] = Field(default_factory=_none)
 
 
 class PeriodComparison(_Facts):

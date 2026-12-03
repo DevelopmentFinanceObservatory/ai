@@ -22,6 +22,7 @@ from common.caller import (
     TURN_HEADER,
     USER_AGENT_HEADER,
     WEBSITE_CALLER,
+    call_verdicts,
     conversation_caller,
     current_caller,
     current_mcp_client,
@@ -533,6 +534,19 @@ def test_shared_work_serves_only_a_surface_dfo_apis_accepts() -> None:
     refuses one."""
     with pytest.raises(ValueError, match="direct"):
         shared_work_context(surface="direct")
+
+
+def test_shared_work_reads_no_record_verdicts_of_the_call_that_started_it() -> None:
+    """A call's record verdicts are cancelled when it ends, so work that outlives it and
+    other calls join starts with none and keeps its own."""
+    started: dict[tuple[str, str], Any] = {}
+    token = call_verdicts.set(started)
+    try:
+        context = shared_work_context(surface="studio")
+    finally:
+        call_verdicts.reset(token)
+
+    assert context.run(call_verdicts.get) is None
 
 
 def test_shared_work_belongs_to_no_in_process_call() -> None:

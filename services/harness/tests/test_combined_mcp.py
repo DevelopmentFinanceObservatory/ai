@@ -2111,6 +2111,16 @@ def _limited_app(*, call_limit_s: float = LIMIT_S, **settings: Any) -> Any:
     return public_http_app(combined)
 
 
+def _overrun_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give every call the standard `get_data` deadline whatever the limit, so a call that
+    overruns its own deadline reaches the limit's stop, the safety net a server's own
+    deadline normally sits inside (`public_parent.external_deadline_s`)."""
+    assert EXTERNAL_CALL_BUDGET.deadline_s is not None
+    monkeypatch.setattr(
+        public_parent, "external_deadline_s", lambda _: EXTERNAL_CALL_BUDGET.deadline_s
+    )
+
+
 def _stopped_envelope(tool: str, limit_s: float = LIMIT_S) -> dict[str, Any]:
     return {
         "code": "service_unavailable",
@@ -2199,6 +2209,7 @@ async def test_a_stalled_resource_read_is_stopped_at_the_limit(
 
 
 async def test_a_get_data_mint_stopped_at_the_limit_keeps_its_mint_ledger_slot(
+    monkeypatch: pytest.MonkeyPatch,
     stalled_upstream: _StalledUpstream,
     empty_mint_ledger: MintLedger,
     running_lifespan: Callable[..., Any],
@@ -2206,7 +2217,9 @@ async def test_a_get_data_mint_stopped_at_the_limit_keeps_its_mint_ledger_slot(
 ) -> None:
     """apis keeps running a mint whose client went away, so the slot the
     cancelled POST took stays held, and a repeat of the call refuses rather than
-    starting the same mint twice."""
+    starting the same mint twice. The call overruns its own deadline
+    (`_overrun_the_limit`), so the limit stops it."""
+    _overrun_the_limit(monkeypatch)
     app = _limited_app()
 
     async with (
@@ -2317,7 +2330,7 @@ class _JumpingClock:
 @pytest.mark.parametrize(
     ("poll_time_left_s", "outcome"),
     [(0.2, "operation_still_processing"), (3.0, "stopped")],
-    ids=["deadline inside the limit", "deadline past the limit"],
+    ids=["poll deadline inside the limit", "overrun past the limit"],
 )
 async def test_get_data_refuses_on_its_own_deadline_before_the_limit_stops_it(
     poll_time_left_s: float,
@@ -2330,7 +2343,9 @@ async def test_get_data_refuses_on_its_own_deadline_before_the_limit_stops_it(
     """apis accepts the mint as a background operation that never finishes.
     When the POST is answered, the call's deadline clock jumps so its poll has
     `poll_time_left_s` of real time left. With that inside the limit, `get_data`
-    answers its own refusal; past it, the limit stops the call."""
+    answers its own refusal; past it, the limit stops the call. The call's deadline is the
+    standard one (`_overrun_the_limit`), past this short limit."""
+    _overrun_the_limit(monkeypatch)
     limit_s = 1.5
     clock = _JumpingClock()
     monkeypatch.setattr(get_data_tool, "_deadline_clock", clock)
@@ -2378,6 +2393,30 @@ async def test_get_data_refuses_on_its_own_deadline_before_the_limit_stops_it(
     else:
         assert _envelope(result)["code"] == "operation_still_processing"
         assert answered_after < limit_s
+
+
+async def test_get_data_at_a_short_limit_refuses_on_its_own_deadline(
+    stalled_upstream: _StalledUpstream,
+    empty_mint_ledger: MintLedger,
+    running_lifespan: Callable[..., Any],
+    mounted_mcp_transport: Callable[..., StreamableHttpTransport],
+) -> None:
+    """At a short limit the call's deadline is scaled inside it, so a mint apis does not
+    answer ends with `get_data`'s own refusal, not the limit's stop."""
+    app = _limited_app()
+
+    async with (
+        running_lifespan(app),
+        Client(mounted_mcp_transport(app, "/", token=TOKEN), timeout=_CLIENT_TIMEOUT_S) as client,
+    ):
+        refused = await client.call_tool(
+            "get_data", {"spec_id": _UNSTORED_SPEC}, raise_on_error=False
+        )
+
+    envelope = _envelope(refused)
+    assert envelope != _stopped_envelope("get_data")
+    assert envelope["code"] == "service_unavailable"
+    assert envelope["fix"]["spec_id"] == _UNSTORED_SPEC
 
 
 @REVISIONS
@@ -3012,7 +3051,7 @@ async def test_each_call_through_the_combined_server_is_logged(
         *(
             f"combined mcp call tool=run_steps outcome={outcome} revision={revision} "
             f"caller=ip:test trace_id=<id> {call_host} {user_agent}"
-            for outcome in ("ok", "rendering_not_recorded")
+            for outcome in ("ok", "frame_not_held")
         ),
     ]
     trace_ids = [re.findall(r"trace_id=([0-9a-f]{32})", message) for message in messages]

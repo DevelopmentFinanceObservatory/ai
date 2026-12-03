@@ -241,8 +241,7 @@ class MaterialisationOutcome:
     on a `"store_write"` degrade. `frame_ref` is the reference the frame is held under
     (`frame_ref_for`), set on every outcome but a refusal. The outcome holds no
     reference to the frame itself, so the frame's rows are freed when the row claim they
-    were read under ends. `record_unstored` is set when the call's mint record write
-    failed or ran out of its slice (`_RECORD_WRITE_S`).
+    were read under ends.
     """
 
     status: Literal["registered", "degraded", "refused"]
@@ -253,7 +252,6 @@ class MaterialisationOutcome:
     stat_var_count: int | None = None
     family_summed: bool | None = None
     frame_ref: FrameRef | None = None
-    record_unstored: bool = False
 
 
 async def materialise_and_register(
@@ -289,8 +287,9 @@ async def materialise_and_register(
     (`_write_mint_record`), whether this call registered the frame, found it held, or
     degraded, so a frame stored without a record gains one the next time it is minted.
     The record's `stat_var_count` is `None` when this call read no frame (a `"fetch"` or
-    `"store_unchecked"` degrade). A failed or late write is logged, sets
-    `record_unstored` and changes no other part of the outcome. A bare read's record (`common.materialisation.record_bare_read`) holds no
+    `"store_unchecked"` degrade). A failed or late write is logged and changes no part of
+    the outcome: a reference whose record the store lacks resolves through dfo-apis
+    (`common.materialisation.named_record`). A bare read's record (`common.materialisation.record_bare_read`) holds no
     `groupby`.
 
     Called once per successful `get_data` mint, after the manifest itself has already
@@ -362,7 +361,7 @@ async def materialise_and_register(
                 retry_after_s=DEADLINE_RETRY_AFTER_S,
             ),
         )
-    stored = await _write_mint_record(
+    await _write_mint_record(
         MintRecord(
             frame=ref,
             # The pair `_ref_or_refusal` has already checked against `FrameRef`'s shape.
@@ -376,18 +375,19 @@ async def materialise_and_register(
             artifact_digest=_named_digest(manifest, options=options, ref=ref),
         ),
     )
-    return replace(outcome, frame_ref=ref, record_unstored=not stored)
+    return replace(outcome, frame_ref=ref)
 
 
-async def _write_mint_record(record: MintRecord) -> bool:
-    """Write `record` to the store within `_RECORD_WRITE_S`, reporting whether the store
-    took it. The slice is the write's own: the frame write's cutoff leaves it
-    (`_RECORD_WRITE_S`), so a frame write that ran to its cutoff does not starve it.
+async def _write_mint_record(record: MintRecord) -> None:
+    """Write `record` to the store within `_RECORD_WRITE_S`. The slice is the write's own:
+    the frame write's cutoff leaves it (`_RECORD_WRITE_S`), so a frame write that ran to
+    its cutoff does not starve it.
 
     The store keeps the first record written under a pair, so this is safe on every
     mint. A write that runs out of its slice or that the store fails is logged and left,
-    since the outcome stands either way, and the next mint of the pair writes the record
-    again.
+    since the outcome stands either way: a later read of the reference resolves it
+    through dfo-apis (`common.materialisation.named_record`), and the next mint of the
+    pair writes the record again.
     """
     try:
         async with asyncio.timeout(_RECORD_WRITE_S):
@@ -398,7 +398,6 @@ async def _write_mint_record(record: MintRecord) -> bool:
             record.frame.spec_id,
             record.frame.content_version,
         )
-        return False
     except Exception:
         # Broad on purpose: the store's failure modes belong to its backend, and the
         # record only improves a later call.
@@ -408,8 +407,6 @@ async def _write_mint_record(record: MintRecord) -> bool:
             record.frame.content_version,
             exc_info=True,
         )
-        return False
-    return True
 
 
 async def _register(

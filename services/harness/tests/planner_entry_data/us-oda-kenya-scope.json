@@ -1,0 +1,651 @@
+{
+  "_about": "dev's 2026-12-02 answers for US ODA to Kenya, 2022, trimmed to the scope choices: `default`, the search part as Search elected it (net); `gross`, Search's compile of the part on measure_basis:gross over its base, as a stated switch posts it.",
+  "default": {
+    "resolved": {
+      "scope_choices": {
+        "base": {
+          "identity": {
+            "entities": {
+              "destination": [
+                "country/KEN"
+              ],
+              "origin": [
+                "country/USA"
+              ]
+            },
+            "facets": {
+              "provenance": {
+                "ref": "provenance/ONEDAC2aBilateral",
+                "state": "value"
+              }
+            },
+            "identity_version": "spec1",
+            "requested_window": {
+              "end_year": 2022,
+              "kind": "range",
+              "start_year": 2022
+            },
+            "shape": {
+              "kind": "statvar_schema",
+              "measured_property": "amount",
+              "measurement_qualifier": "Nominal",
+              "population_type": "FinancialFlow",
+              "stat_type": "measuredValue"
+            },
+            "slots": [
+              {
+                "binding": {
+                  "ref": "DAC2aAidType206",
+                  "state": "value"
+                },
+                "property": "dac2aAidType"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "dacTypeOfFinance"
+              },
+              {
+                "binding": {
+                  "ref": "Disbursement",
+                  "state": "value"
+                },
+                "property": "financialFlowType"
+              },
+              {
+                "binding": {
+                  "ref": "Net",
+                  "state": "value"
+                },
+                "property": "nettingBasis"
+              }
+            ]
+          },
+          "schema_version": 1,
+          "spec_id": "spec_de8a0ae97795306d56e0e2c7e268520d"
+        },
+        "choices": [
+          {
+            "active": "measure_basis:net",
+            "axis": "measure_basis",
+            "id": "spec_de8a0ae97795306d56e0e2c7e268520d:measure_basis",
+            "options": [
+              {
+                "availability": {
+                  "detail": {},
+                  "status": "available"
+                },
+                "binding": {
+                  "kind": "shape",
+                  "measured_property": "amount",
+                  "netting_basis": "Gross"
+                },
+                "label": "gross disbursements, current USD",
+                "option_id": "measure_basis:gross"
+              },
+              {
+                "availability": {
+                  "detail": {},
+                  "status": "available"
+                },
+                "binding": {
+                  "kind": "shape",
+                  "measured_property": "amount",
+                  "netting_basis": "Net"
+                },
+                "label": "net disbursements, current USD",
+                "option_id": "measure_basis:net"
+              },
+              {
+                "availability": {
+                  "code": "basis_not_published",
+                  "detail": {
+                    "dataset": "provenance/OECDDAC2A"
+                  },
+                  "status": "unavailable"
+                },
+                "binding": {
+                  "kind": "shape",
+                  "measured_property": "grantEquivalent",
+                  "netting_basis": null
+                },
+                "label": "grant equivalents, current USD",
+                "option_id": "measure_basis:grant_equivalent"
+              },
+              {
+                "availability": {
+                  "code": "basis_not_published",
+                  "detail": {
+                    "dataset": "provenance/OECDDAC2A"
+                  },
+                  "status": "unavailable"
+                },
+                "binding": {
+                  "kind": "shape",
+                  "measured_property": "amount",
+                  "netting_basis": null
+                },
+                "label": "commitments, current USD",
+                "option_id": "measure_basis:commitments"
+              }
+            ],
+            "provenance": "default",
+            "rule": "measure_basis_convention"
+          },
+          {
+            "active": "provider:bilateral",
+            "axis": "provider",
+            "id": "spec_de8a0ae97795306d56e0e2c7e268520d:provider",
+            "options": [
+              {
+                "availability": {
+                  "detail": {},
+                  "status": "available"
+                },
+                "binding": {
+                  "kind": "provider",
+                  "provenance": "provenance/ONEDAC2aBilateral",
+                  "scope": "bilateral"
+                },
+                "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
+                "option_id": "provider:bilateral"
+              },
+              {
+                "availability": {
+                  "detail": {},
+                  "status": "available"
+                },
+                "binding": {
+                  "kind": "provider",
+                  "provenance": "provenance/ONEDAC2aBilateralAndImputedMultilateral",
+                  "scope": "inclusive"
+                },
+                "label": "net bilateral plus imputed multilateral as published, by convention",
+                "option_id": "provider:inclusive"
+              },
+              {
+                "availability": {
+                  "code": "provider_not_offered",
+                  "detail": {
+                    "why": "destination_bilateral"
+                  },
+                  "status": "unavailable"
+                },
+                "binding": {
+                  "kind": "provider",
+                  "scope": "contributions"
+                },
+                "label": "total ODA, including core contributions to multilateral agencies",
+                "option_id": "provider:contributions"
+              }
+            ],
+            "provenance": "default",
+            "rule": "bilateral_destinations"
+          }
+        ],
+        "compiled": {
+          "components": [
+            {
+              "identity": {
+                "entities": {
+                  "destination": [
+                    "country/KEN"
+                  ],
+                  "origin": [
+                    "country/USA"
+                  ]
+                },
+                "identity_version": "spec1",
+                "requested_window": {
+                  "end_year": 2022,
+                  "kind": "range",
+                  "start_year": 2022
+                },
+                "shape": {
+                  "kind": "statvar_schema",
+                  "measured_property": "amount",
+                  "measurement_qualifier": "Nominal",
+                  "population_type": "FinancialFlow",
+                  "stat_type": "measuredValue"
+                },
+                "slots": [
+                  {
+                    "binding": {
+                      "ref": "DAC2aAidType206",
+                      "state": "value"
+                    },
+                    "property": "dac2aAidType"
+                  },
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "dacTypeOfFinance"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Disbursement",
+                      "state": "value"
+                    },
+                    "property": "financialFlowType"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Net",
+                      "state": "value"
+                    },
+                    "property": "nettingBasis"
+                  }
+                ]
+              },
+              "periods": [
+                [
+                  2022,
+                  2022
+                ]
+              ],
+              "provenance": "provenance/OECDDAC2A",
+              "role": "bilateral",
+              "stat_vars": 1
+            }
+          ],
+          "identity": {
+            "entities": {
+              "destination": [
+                "country/KEN"
+              ],
+              "origin": [
+                "country/USA"
+              ]
+            },
+            "facets": {
+              "provenance": {
+                "ref": "provenance/ONEDAC2aBilateral",
+                "state": "value"
+              }
+            },
+            "identity_version": "spec1",
+            "requested_window": {
+              "end_year": 2022,
+              "kind": "range",
+              "start_year": 2022
+            },
+            "shape": {
+              "kind": "statvar_schema",
+              "measured_property": "amount",
+              "measurement_qualifier": "Nominal",
+              "population_type": "FinancialFlow",
+              "stat_type": "measuredValue"
+            },
+            "slots": [
+              {
+                "binding": {
+                  "ref": "DAC2aAidType206",
+                  "state": "value"
+                },
+                "property": "dac2aAidType"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "dacTypeOfFinance"
+              },
+              {
+                "binding": {
+                  "ref": "Disbursement",
+                  "state": "value"
+                },
+                "property": "financialFlowType"
+              },
+              {
+                "binding": {
+                  "ref": "Net",
+                  "state": "value"
+                },
+                "property": "nettingBasis"
+              }
+            ]
+          },
+          "spec_id": "spec_de8a0ae97795306d56e0e2c7e268520d"
+        },
+        "dropped_entries": [],
+        "entries": [],
+        "id": "spec_de8a0ae97795306d56e0e2c7e268520d",
+        "ledger": [],
+        "rule_version": "scope1:53882235e0394c954e2f07d945a163aa"
+      }
+    },
+    "spec_id": "spec_de8a0ae97795306d56e0e2c7e268520d"
+  },
+  "gross": {
+    "resolved": {
+      "scope_choices": {
+        "base": {
+          "identity": {
+            "entities": {
+              "destination": [
+                "country/KEN"
+              ],
+              "origin": [
+                "country/USA"
+              ]
+            },
+            "facets": {
+              "provenance": {
+                "ref": "provenance/ONEDAC2aBilateral",
+                "state": "value"
+              }
+            },
+            "identity_version": "spec1",
+            "requested_window": {
+              "end_year": 2022,
+              "kind": "range",
+              "start_year": 2022
+            },
+            "shape": {
+              "kind": "statvar_schema",
+              "measured_property": "amount",
+              "measurement_qualifier": "Nominal",
+              "population_type": "FinancialFlow",
+              "stat_type": "measuredValue"
+            },
+            "slots": [
+              {
+                "binding": {
+                  "ref": "DAC2aAidType206",
+                  "state": "value"
+                },
+                "property": "dac2aAidType"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "dacTypeOfFinance"
+              },
+              {
+                "binding": {
+                  "ref": "Disbursement",
+                  "state": "value"
+                },
+                "property": "financialFlowType"
+              },
+              {
+                "binding": {
+                  "ref": "Net",
+                  "state": "value"
+                },
+                "property": "nettingBasis"
+              }
+            ]
+          },
+          "schema_version": 1,
+          "spec_id": "spec_de8a0ae97795306d56e0e2c7e268520d"
+        },
+        "choices": [
+          {
+            "active": "measure_basis:gross",
+            "axis": "measure_basis",
+            "id": "spec_de8a0ae97795306d56e0e2c7e268520d:measure_basis",
+            "options": [
+              {
+                "availability": {
+                  "detail": {},
+                  "status": "available"
+                },
+                "binding": {
+                  "kind": "shape",
+                  "measured_property": "amount",
+                  "netting_basis": "Gross"
+                },
+                "label": "gross disbursements, current USD",
+                "option_id": "measure_basis:gross"
+              },
+              {
+                "availability": {
+                  "detail": {},
+                  "status": "available"
+                },
+                "binding": {
+                  "kind": "shape",
+                  "measured_property": "amount",
+                  "netting_basis": "Net"
+                },
+                "label": "net disbursements, current USD",
+                "option_id": "measure_basis:net"
+              },
+              {
+                "availability": {
+                  "code": "basis_not_published",
+                  "detail": {
+                    "dataset": "provenance/OECDDAC2A"
+                  },
+                  "status": "unavailable"
+                },
+                "binding": {
+                  "kind": "shape",
+                  "measured_property": "grantEquivalent",
+                  "netting_basis": null
+                },
+                "label": "grant equivalents, current USD",
+                "option_id": "measure_basis:grant_equivalent"
+              },
+              {
+                "availability": {
+                  "code": "basis_not_published",
+                  "detail": {
+                    "dataset": "provenance/OECDDAC2A"
+                  },
+                  "status": "unavailable"
+                },
+                "binding": {
+                  "kind": "shape",
+                  "measured_property": "amount",
+                  "netting_basis": null
+                },
+                "label": "commitments, current USD",
+                "option_id": "measure_basis:commitments"
+              }
+            ],
+            "provenance": "explicit",
+            "rule": "measure_basis_convention"
+          },
+          {
+            "active": "provider:bilateral",
+            "axis": "provider",
+            "id": "spec_de8a0ae97795306d56e0e2c7e268520d:provider",
+            "options": [
+              {
+                "availability": {
+                  "detail": {},
+                  "status": "available"
+                },
+                "binding": {
+                  "kind": "provider",
+                  "provenance": "provenance/ONEDAC2aBilateral",
+                  "scope": "bilateral"
+                },
+                "label": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
+                "option_id": "provider:bilateral"
+              },
+              {
+                "availability": {
+                  "detail": {},
+                  "status": "available"
+                },
+                "binding": {
+                  "kind": "provider",
+                  "provenance": "provenance/ONEDAC2aBilateralAndImputedMultilateral",
+                  "scope": "inclusive"
+                },
+                "label": "net bilateral plus imputed multilateral as published, by convention",
+                "option_id": "provider:inclusive"
+              },
+              {
+                "availability": {
+                  "code": "provider_not_offered",
+                  "detail": {
+                    "why": "destination_bilateral"
+                  },
+                  "status": "unavailable"
+                },
+                "binding": {
+                  "kind": "provider",
+                  "scope": "contributions"
+                },
+                "label": "total ODA, including core contributions to multilateral agencies",
+                "option_id": "provider:contributions"
+              }
+            ],
+            "provenance": "default",
+            "rule": "bilateral_destinations"
+          }
+        ],
+        "compiled": {
+          "components": [
+            {
+              "identity": {
+                "entities": {
+                  "destination": [
+                    "country/KEN"
+                  ],
+                  "origin": [
+                    "country/USA"
+                  ]
+                },
+                "identity_version": "spec1",
+                "requested_window": {
+                  "end_year": 2022,
+                  "kind": "range",
+                  "start_year": 2022
+                },
+                "shape": {
+                  "kind": "statvar_schema",
+                  "measured_property": "amount",
+                  "measurement_qualifier": "Nominal",
+                  "population_type": "FinancialFlow",
+                  "stat_type": "measuredValue"
+                },
+                "slots": [
+                  {
+                    "binding": {
+                      "ref": "DAC2aAidType206",
+                      "state": "value"
+                    },
+                    "property": "dac2aAidType"
+                  },
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "dacTypeOfFinance"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Disbursement",
+                      "state": "value"
+                    },
+                    "property": "financialFlowType"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Gross",
+                      "state": "value"
+                    },
+                    "property": "nettingBasis"
+                  }
+                ]
+              },
+              "periods": [
+                [
+                  2022,
+                  2022
+                ]
+              ],
+              "provenance": "provenance/OECDDAC2A",
+              "role": "bilateral",
+              "stat_vars": 1
+            }
+          ],
+          "identity": {
+            "entities": {
+              "destination": [
+                "country/KEN"
+              ],
+              "origin": [
+                "country/USA"
+              ]
+            },
+            "facets": {
+              "provenance": {
+                "ref": "provenance/ONEDAC2aBilateral",
+                "state": "value"
+              }
+            },
+            "identity_version": "spec1",
+            "requested_window": {
+              "end_year": 2022,
+              "kind": "range",
+              "start_year": 2022
+            },
+            "shape": {
+              "kind": "statvar_schema",
+              "measured_property": "amount",
+              "measurement_qualifier": "Nominal",
+              "population_type": "FinancialFlow",
+              "stat_type": "measuredValue"
+            },
+            "slots": [
+              {
+                "binding": {
+                  "ref": "DAC2aAidType206",
+                  "state": "value"
+                },
+                "property": "dac2aAidType"
+              },
+              {
+                "binding": {
+                  "state": "unbound"
+                },
+                "property": "dacTypeOfFinance"
+              },
+              {
+                "binding": {
+                  "ref": "Disbursement",
+                  "state": "value"
+                },
+                "property": "financialFlowType"
+              },
+              {
+                "binding": {
+                  "ref": "Gross",
+                  "state": "value"
+                },
+                "property": "nettingBasis"
+              }
+            ]
+          },
+          "spec_id": "spec_2c2d5883deee6df3bb54c5ffdbe91619"
+        },
+        "dropped_entries": [],
+        "entries": [
+          {
+            "axis": "measure_basis",
+            "option_id": "measure_basis:gross",
+            "origin": {
+              "choice_id": "spec_de8a0ae97795306d56e0e2c7e268520d:measure_basis",
+              "kind": "choice"
+            },
+            "provenance": "explicit"
+          }
+        ],
+        "id": "spec_de8a0ae97795306d56e0e2c7e268520d",
+        "ledger": [],
+        "rule_version": "scope1:53882235e0394c954e2f07d945a163aa"
+      }
+    },
+    "spec_id": "spec_2c2d5883deee6df3bb54c5ffdbe91619"
+  }
+}

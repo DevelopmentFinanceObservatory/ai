@@ -263,6 +263,15 @@ def empty_select_refusal(
     )
 
 
+def pick_is_unfollowed(*, rolling: bool, latest_periods: bool = False) -> bool:
+    """Whether a list of the largest members of a dimension, picked from today's data,
+    would not follow the chart: its period moves with the data (`rolling`, a card on a
+    rolling frame, or `latest_periods`, a chart that states periods back from the latest).
+    Such a chart is not cut to a pick, and an over-cap one is refused instead; both the
+    Studio card path and `/mcp`'s `chart` ask this."""
+    return rolling or latest_periods
+
+
 def over_cap_dimension(*, select: dict[str, Any], view: dict[str, Any]) -> tuple[str, int] | None:
     """The one dimension whose values multiply `_series_estimate` past one,
     unbound or listed, with the factor it contributes, when exactly one does;

@@ -728,7 +728,7 @@ async def test_the_planner_entry_evals_stand_in_read_records_the_plan_as_written
     real_schemas: list[ToolSchema],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`evals/planner_entry` replays a translation with `entry._no_anchor_read` as its
+    """`evals/planner_entry` replays a translation with `entry.no_anchor_read` as its
     newest-year read, called as `propose_operations` calls the served one."""
     path = Path(__file__).resolve().parents[4] / "evals" / "planner_entry" / "entry.py"
     spec = importlib.util.spec_from_file_location("planner_entry_eval_entry", path)
@@ -738,7 +738,7 @@ async def test_the_planner_entry_evals_stand_in_read_records_the_plan_as_written
     spec.loader.exec_module(entry)
     context = _Context(rolling_draft(), source())
     surface = ScriptedSurface(schemas=real_schemas, responses={})
-    core = build_translator_core(surface=surface, anchor_read=entry._no_anchor_read)
+    core = build_translator_core(surface=surface, anchor_read=entry.no_anchor_read)
 
     answer = await core.propose_operations(
         translation=build_translation(context.plan(), context.specs), state=context.state

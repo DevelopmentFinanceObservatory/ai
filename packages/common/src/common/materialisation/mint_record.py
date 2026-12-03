@@ -95,15 +95,16 @@ columns do not name, or a flow request without the party kind, class and whole
 columns. The migration rewrites both to the request `get_data` sends and marks the
 recipe canonical by its `schema_version` (`common.recipe.recipe_migration`).
 
-`holder.dataset_pair` maps a frame's pair to the dataset pair its record names, the
-pair apis holds, for a caller that sends a frame to apis. `rendering.frame_rendering`
-answers what a record says about the frame's rows, for a caller that recovers it.
+`holder.frame_mint_record` reads a frame's record, whose `dataset` is the pair apis
+holds, and `record_verdict.frame_verdict` what every reader does with the read, a
+caller that recovers the frame's rows included.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any, Literal
 
 import rfc8785
@@ -112,6 +113,19 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from common.materialisation.frame_ref import FrameRef
 
 MINT_RECORD_SCHEMA_VERSION = 1
+
+# The `options` of a mint that sums nothing and selects no columns. Its frame is
+# read from the version's canonical frame
+# (`data_mcp.frame_materialisation.CANONICAL_FRAME_RENDERING`), and the requested
+# rendering itself is never fetched. A mint cannot ask for the canonical frame alone,
+# since apis' `MintOptions.format` is `csv`, `xlsx` or `parquet` and every mint renders
+# one of them, so this asks for the cheapest, a bare parquet file in the frame layout,
+# written with no projection and no graph name read. A mint with `columns` adds them
+# to these options, and its frame is that rendering
+# (`data_mcp.frame_materialisation.select_requested_artifact`).
+DEFAULT_MINT_OPTIONS: Mapping[str, Any] = MappingProxyType(
+    {"format": "parquet", "bundle": False, "layout": "frame"}
+)
 
 
 class MintRecord(BaseModel):

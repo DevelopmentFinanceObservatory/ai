@@ -1,0 +1,172 @@
+{
+  "id": "share-kenya-health-of-oda-2024",
+  "kind": "share_of",
+  "origin": "trace f12071cb01f54d577158a82500f9465f",
+  "question": "What share of the ODA Kenya receives goes to health?",
+  "searches": [
+    {
+      "parts": [
+        {
+          "operations": [
+            {
+              "phrase": "share of the ODA Kenya receives goes to health",
+              "verb": "share_of"
+            }
+          ],
+          "time": "latest",
+          "entities": [
+            {
+              "role": "to",
+              "text": "Kenya"
+            }
+          ],
+          "variable": "ODA for health"
+        }
+      ]
+    },
+    {
+      "parts": [
+        {
+          "variable": "total ODA",
+          "time": "latest",
+          "entities": [
+            {
+              "role": "to",
+              "text": "Kenya"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "parts": [
+        {
+          "variable": "Total gross ODA disbursements",
+          "entities": [
+            {
+              "text": "Kenya",
+              "role": "recipient"
+            }
+          ],
+          "time": "2024 to 2024",
+          "open_roles": [
+            "donor"
+          ],
+          "sources": [
+            {
+              "text": "OECD CRS"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "brief": "Compute the share of ODA received by Kenya that goes to health in 2024 (latest year with data), using OECD CRS gross ODA disbursements to Kenya for health and population policy, programme, and reproductive health (spec_b0aaab8a459bac00041b9681016cdbdc) divided by total gross ODA disbursements to Kenya across all providers in the CRS (spec_63d84d844b9f651d876054cee5c629da).",
+  "asks": [
+    {
+      "over": [
+        "donor"
+      ],
+      "by": [],
+      "text": "Share of ODA received by Kenya that goes to health in 2024",
+      "across_years": false
+    }
+  ],
+  "required_kinds": [
+    "dataset",
+    "aggregate",
+    "share_of"
+  ],
+  "acceptable_kinds": [
+    "dataset",
+    "aggregate",
+    "share_of"
+  ],
+  "unit_asked": false,
+  "period_reduction": "none",
+  "reference_payload": {
+    "answer_mode": "computed",
+    "evidence_requirements": [
+      {
+        "across": [
+          "donor"
+        ],
+        "kind": "dataset",
+        "source_spec_id": "spec_b0aaab8a459bac00041b9681016cdbdc",
+        "id": "health_oda_kenya",
+        "measure": "Gross ODA disbursements for health and population policy, programme, and reproductive health",
+        "entities": [
+          {
+            "name": "Kenya",
+            "role": "recipient"
+          }
+        ],
+        "period": {
+          "end": 2024,
+          "start": 2024
+        },
+        "frequency": "annual"
+      },
+      {
+        "id": "health_oda_kenya_total",
+        "input_id": "health_oda_kenya",
+        "kind": "aggregate",
+        "group_by": [
+          "period",
+          "entity"
+        ],
+        "reduction": "sum"
+      },
+      {
+        "across": [
+          "donor"
+        ],
+        "measure": "Total gross ODA disbursements",
+        "period": {
+          "start": 2024,
+          "end": 2024
+        },
+        "id": "total_oda_kenya",
+        "entities": [
+          {
+            "name": "Kenya",
+            "role": "recipient"
+          }
+        ],
+        "kind": "dataset",
+        "frequency": "annual",
+        "source_spec_id": "spec_63d84d844b9f651d876054cee5c629da"
+      },
+      {
+        "kind": "aggregate",
+        "reduction": "sum",
+        "input_id": "total_oda_kenya",
+        "id": "total_oda_kenya_sum",
+        "group_by": [
+          "period",
+          "entity"
+        ]
+      },
+      {
+        "id": "health_share",
+        "denominator": {
+          "input_id": "total_oda_kenya_sum"
+        },
+        "kind": "share_of",
+        "numerator": {
+          "input_id": "health_oda_kenya_total"
+        }
+      }
+    ],
+    "answered": [
+      {
+        "outputs": [
+          "health_share"
+        ],
+        "ask": 0
+      }
+    ],
+    "decisions": [],
+    "question": "Compute the share of ODA received by Kenya that goes to health in 2024 (latest year with data), using OECD CRS gross ODA disbursements to Kenya for health and population policy, programme, and reproductive health (spec_b0aaab8a459bac00041b9681016cdbdc) divided by total gross ODA disbursements to Kenya across all providers in the CRS (spec_63d84d844b9f651d876054cee5c629da)."
+  }
+}

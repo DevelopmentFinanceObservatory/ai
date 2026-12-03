@@ -1,0 +1,11 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "spec_id": "spec_ceaf1fe89c25fbf6120fee7a029a2892",
+      "status": "definite"
+    },
+    "text": "Search resolved the identity of spec_ceaf1fe89c25fbf6120fee7a029a2892: definite."
+  },
+  "call": "resolve_definition {\"identity\":{\"entities\":{\"origin\":[\"DACCountriesTotal\"]},\"facets\":{\"provenance\":{\"ref\":\"provenance/ONEOECDHeadlineODA\",\"state\":\"value\"}},\"identity_version\":\"spec1\",\"requested_window\":{\"kind\":\"all\"},\"shape\":{\"kind\":\"statvar_schema\",\"measured_property\":\"amount\",\"measurement_qualifier\":\"Nominal\",\"population_type\":\"FinancialFlow\",\"stat_type\":\"measuredValue\"},\"slots\":[{\"binding\":{\"ref\":\"DAC1AidType1010\",\"state\":\"value\"},\"property\":\"dac1AidType\"},{\"binding\":{\"state\":\"unbound\"},\"property\":\"dacTypeOfFinance\"},{\"binding\":{\"ref\":\"Disbursement\",\"state\":\"value\"},\"property\":\"financialFlowType\"},{\"binding\":{\"ref\":\"Net\",\"state\":\"value\"},\"property\":\"nettingBasis\"}]},\"spec_id\":\"spec_ceaf1fe89c25fbf6120fee7a029a2892\"}"
+}

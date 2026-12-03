@@ -591,31 +591,13 @@ class PlannerAdapter:
                     readings,
                     skills_read={page["skill_id"] for page in skills if page["path"] is None},
                 )
-                # An earlier turn's spec_id pins from the block its own turn
-                # stored; this turn's search of one replaces it.
-                prior = stored_mapping(ctx.state, ORCHESTRATOR_PRIOR_LEDGER_KEY)
-                blocks = stored_mapping(ctx.state, ORCHESTRATOR_SPECS_KEY)
-                searched = {
-                    *_named(stored_sequence(ctx.state, ORCHESTRATOR_SEARCHES_KEY)),
-                    *blocks,
-                }
-                sources = _reading_pin_sources(
-                    readings,
-                    ledger.spec_ids,
-                    blocks=blocks,
-                    earlier=_named(prior.get("readings", ())) - searched,
-                    warnings={
-                        **prior.get("warnings", {}),
-                        **(ctx.state.get(ORCHESTRATOR_SPEC_WARNINGS_KEY) or {}),
-                    },
-                )
-                sources = {k: v for k, v in sources.items() if k not in excluded}
+                sources = pin_sources(ctx.state, readings, ledger.spec_ids, excluded=excluded)
                 save_pin_sources(state, sources)
                 stated_line = await self._stated_scope_line(state, sources)
                 message = self._message(
                     question=question,
                     stated_line=stated_line,
-                    prior_plan=_as_authored(changing),
+                    prior_plan=as_authored(changing),
                     refusal=refusal,
                     refused=excluded,
                     amendment=amendment,
@@ -1058,7 +1040,7 @@ class PlannerAdapter:
         (`planner.plan.cut_user_text`), the size `Plan.question` holds.
 
         `prior_plan` is the plan being changed as the model wrote it
-        (`_as_authored`), and renders as a digest, through `_plan_context`. The
+        (`as_authored`), and renders as a digest, through `_plan_context`. The
         instruction above the readings keeps its own wording. It is what
         stops the model inventing a `spec_id`.
         """
@@ -1707,6 +1689,33 @@ def store_searched_pin_readings(state: SessionState) -> None:
         stored.add(found.spec_id)
 
 
+def pin_sources(
+    state: SessionState,
+    readings: Sequence[Mapping[str, Any]],
+    shown: Sequence[str],
+    *,
+    excluded: Collection[str] = (),
+) -> dict[str, PinSource]:
+    """A `PinSource` for each of `shown` less `excluded`, the pins a planner
+    entry over `state` admits (`_reading_pin_sources`). An earlier turn's
+    spec_id pins from the block its own turn stored; this turn's search of
+    one replaces it."""
+    prior = stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY)
+    blocks = stored_mapping(state, ORCHESTRATOR_SPECS_KEY)
+    searched = {*_named(stored_sequence(state, ORCHESTRATOR_SEARCHES_KEY)), *blocks}
+    sources = _reading_pin_sources(
+        readings,
+        shown,
+        blocks=blocks,
+        earlier=_named(prior.get("readings", ())) - searched,
+        warnings={
+            **prior.get("warnings", {}),
+            **(state.get(ORCHESTRATOR_SPEC_WARNINGS_KEY) or {}),
+        },
+    )
+    return {spec_id: source for spec_id, source in sources.items() if spec_id not in excluded}
+
+
 def _named(readings: Iterable[Mapping[str, Any]]) -> set[str]:
     """Every spec_id `readings` name, as their own or as a candidate."""
     return {
@@ -1767,7 +1776,7 @@ def _reading_pin_sources(
     return sources
 
 
-def _as_authored(plan: Plan | None) -> dict[str, Any] | None:
+def as_authored(plan: Plan | None) -> dict[str, Any] | None:
     """`plan` as the model wrote it, for `_plan_context` to render.
 
     A stored plan holds the copies the split of whole-history reads added
@@ -2242,4 +2251,4 @@ def _section(title: str, body: dict[str, Any] | None) -> str:
     return f"\n{title}:\n{json.dumps(body)}\n" if body else ""
 
 
-__all__ = ["PlannerAdapter", "PlannerAdapterError"]
+__all__ = ["PlannerAdapter", "PlannerAdapterError", "as_authored", "pin_sources"]

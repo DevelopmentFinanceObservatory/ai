@@ -1,0 +1,11 @@
+{
+  "answer": {
+    "is_error": false,
+    "structured_content": {
+      "spec_id": "spec_7f585a1f2350b1f180c28db7d615acac",
+      "status": "definite"
+    },
+    "text": "Search resolved the identity of spec_7f585a1f2350b1f180c28db7d615acac: definite."
+  },
+  "call": "resolve_definition {\"identity\":{\"entities\":{\"origin\":[\"country/USA\"]},\"facets\":{\"provenance\":{\"ref\":\"provenance/ONEOECDHeadlineODA\",\"state\":\"value\"}},\"identity_version\":\"spec1\",\"requested_window\":{\"kind\":\"all\"},\"shape\":{\"kind\":\"statvar_schema\",\"measured_property\":\"amount\",\"measurement_qualifier\":\"Nominal\",\"population_type\":\"FinancialFlow\",\"stat_type\":\"measuredValue\"},\"slots\":[{\"binding\":{\"ref\":\"DAC1AidType1010\",\"state\":\"value\"},\"property\":\"dac1AidType\"},{\"binding\":{\"state\":\"unbound\"},\"property\":\"dacTypeOfFinance\"},{\"binding\":{\"ref\":\"Disbursement\",\"state\":\"value\"},\"property\":\"financialFlowType\"},{\"binding\":{\"ref\":\"Net\",\"state\":\"value\"},\"property\":\"nettingBasis\"}]},\"spec_id\":\"spec_7f585a1f2350b1f180c28db7d615acac\"}"
+}

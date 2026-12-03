@@ -2238,6 +2238,62 @@ def test_an_operation_reading_a_comparison_is_reported(
     assert result.workflow is None
 
 
+def test_an_operation_reading_a_comparison_reports_no_unit_for_it(
+    build: Callable[..., CompileResult],
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    wide_source: SourceFactory,
+    source: SourceFactory,
+) -> None:
+    # Kenya's debt service less Ghana's, both in usd, set against GDP in euros. A
+    # comparison is terminal, so the reader's fault is that it reads one; the
+    # comparison declares no unit to set against the other side. The plan's own
+    # comparison reads GDP against Kenya, as `Plan` refuses a read of a
+    # comparison, so the operation also mismatches its requirement.
+    comparison = ComparisonRequirement(
+        id="gap",
+        decision_ids=["measure", "comparison"],
+        minuend=RequirementSide(input_id="annual_debt_service", entity="Ghana"),
+        subtrahend=RequirementSide(input_id="annual_debt_service", entity="Kenya"),
+    )
+    again = ComparisonRequirement(
+        id="again",
+        decision_ids=["measure"],
+        minuend=RequirementSide(input_id="gdp"),
+        subtrahend=RequirementSide(input_id="annual_debt_service", entity="Kenya"),
+    )
+    gdp = requirement(id="gdp", measure="gross domestic product")
+    plan = _two_country_plan(decision, requirement, comparison, gdp, again)
+    translation = _translation(
+        _retrieve(),
+        _retrieve(id="output", requirement_id="gdp", spec_id=SPEC_OTHER),
+        CompareOperation(
+            id="gap",
+            requirement_id="gap",
+            left=Side(input="debt", entity="Kenya"),
+            right=Side(input="debt", entity="Ghana"),
+        ),
+        CompareOperation(
+            id="again", requirement_id="again", left=Side(input="gap"), right=Side(input="output")
+        ),
+        terminal=["again"],
+    )
+
+    result = build(
+        plan,
+        translation,
+        discovered={
+            "annual_debt_service": wide_source(),
+            "gdp": source(spec_id=SPEC_OTHER, **_pinned("Gdp", {"unit_ref": "Euro"})),
+        },
+    )
+
+    assert [issue.code for issue in result.issues if issue.operation_id == "again"] == [
+        Code.OPERATION_MISMATCH,
+        Code.INPUT_IS_TERMINAL,
+    ]
+
+
 def test_a_terminal_that_is_not_an_operation_is_reported(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
@@ -4239,6 +4295,170 @@ def test_two_sides_in_different_units_report_the_code_of_the_verb_that_pairs_the
     assert [(i.code, i.operation_id) for i in result.issues] == [(code, "two")]
 
 
+# Current US dollars as a unit ref whose StatVar shape states the price basis.
+_NOMINAL_USD = {"unit_ref": "CurrencyUSD", "identity": _NOMINAL}
+
+
+@pytest.mark.parametrize(
+    ("verb", "summed", "other", "pins", "issues"),
+    [
+        pytest.param(
+            "compare",
+            {},
+            {"unit_ref": "Euro"},
+            None,
+            [(Code.FRAME_UNITS_DIFFER, None, ())],
+            id="compared-in-euros",
+        ),
+        pytest.param("compare", {}, {"unit_ref": "usd"}, None, [], id="compared-in-its-own-unit"),
+        pytest.param(
+            "compare",
+            {},
+            {"unit_ref": None},
+            None,
+            [(Code.FRAME_UNIT_UNBOUND, "other", ("other",))],
+            id="compared-with-a-unit-less-series",
+        ),
+        pytest.param(
+            "compare",
+            _BOUND_BY_REQUEST,
+            _NOMINAL_USD,
+            None,
+            [(Code.FRAME_UNIT_FORMS_DIFFER, "other", ("other",))],
+            id="a-sum-by-request-compared-with-the-unit-as-a-ref",
+        ),
+        pytest.param(
+            "compare",
+            _NOMINAL_USD,
+            _BOUND_BY_REQUEST,
+            None,
+            [
+                (
+                    Code.FRAME_UNIT_FORMS_DIFFER,
+                    "annual_debt_service",
+                    ("annual_debt_service", "uganda_debt"),
+                )
+            ],
+            id="a-sum-of-refs-compared-with-the-unit-by-request",
+        ),
+        pytest.param(
+            "sum_of",
+            {},
+            {"unit_ref": "usd"},
+            {"left_unit": "usd", "right_unit": "usd"},
+            [],
+            id="summed-again",
+        ),
+        pytest.param(
+            "quotient_of", {}, {"unit_ref": None}, {"numerator_unit": "usd"}, [], id="divided"
+        ),
+    ],
+)
+def test_a_sum_declares_its_sides_unit_to_the_operation_reading_it(
+    build: Callable[..., CompileResult],
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    verb: str,
+    summed: dict[str, Any],
+    other: dict[str, Any],
+    pins: dict[str, str] | None,
+    issues: list[tuple[CompileIssueCode, str | None, tuple[str, ...]]],
+) -> None:
+    # Kenya's and Uganda's debt service, each from a source in usd, add up to a frame
+    # in usd, as `sum_of` writes its left side's unit. A compare against GDP in euros
+    # or in no unit is refused, and a sum or a quotient reading the total pins it to
+    # usd. A sum in current dollars by request against a side in current dollars as
+    # a ref differs in form alone, and the refusal names every requirement in a ref,
+    # the sum's two included, to retrieve by request.
+    uganda = ResolvedEntity(role="destination", ref="country/UGA", label="Uganda")
+    sides = {"compare": ("left", "right"), "sum_of": ("left", "right")}
+    reader_sides = sides.get(verb, ("numerator", "denominator"))
+    both = SumOfRequirement(
+        id="both",
+        decision_ids=["measure"],
+        left=RequirementSide(input_id="annual_debt_service"),
+        right=RequirementSide(input_id="uganda_debt"),
+    )
+    other_requirement = requirement(
+        id="other",
+        measure="gross domestic product" if verb != "quotient_of" else "total population",
+        unit=None if other["unit_ref"] is None else Unit(currency="USD", prices="current"),
+    )
+    reader_types: dict[str, tuple[type[Any], type[Any]]] = {
+        "compare": (ComparisonRequirement, CompareOperation),
+        "sum_of": (SumOfRequirement, SumOfOperation),
+        "quotient_of": (QuotientRequirement, QuotientOfOperation),
+    }
+    requirement_type, operation_type = reader_types[verb]
+    requirement_sides = ("subtrahend", "minuend") if verb == "compare" else reader_sides
+    reader = requirement_type(
+        id="read",
+        decision_ids=["measure"],
+        **{
+            requirement_sides[0]: RequirementSide(input_id="both"),
+            requirement_sides[1]: RequirementSide(input_id="other"),
+        },
+    )
+    translation = _translation(
+        _retrieve(),
+        _retrieve(id="fetch_uganda", requirement_id="uganda_debt", spec_id=SPEC_OTHER),
+        _retrieve(id="fetch_other", requirement_id="other", spec_id=_SPEC_THIRD),
+        SumOfOperation(
+            id="both",
+            requirement_id="both",
+            left=Side(input="debt"),
+            right=Side(input="fetch_uganda"),
+        ),
+        operation_type(
+            id="read",
+            requirement_id="read",
+            **{
+                reader_sides[0]: Side(input="both"),
+                reader_sides[1]: Side(input="fetch_other"),
+            },
+        ),
+        terminal=["read"],
+    )
+
+    result = build(
+        _draft(
+            [decision()],
+            [
+                requirement(),
+                requirement(id="uganda_debt", entities=[Entity(name="Uganda", role="debtor")]),
+                both,
+                other_requirement,
+                reader,
+            ],
+        ),
+        translation,
+        discovered={
+            "annual_debt_service": source(**_pinned("DebtServicePaid", summed)),
+            "uganda_debt": source(
+                spec_id=SPEC_OTHER, entities=(uganda,), **_pinned("DebtServicePaid", summed)
+            ),
+            "other": source(spec_id=_SPEC_THIRD, **_pinned("Other", other)),
+        },
+    )
+
+    named = ("annual_debt_service", "uganda_debt", "other")
+    assert [
+        (
+            i.code,
+            i.operation_id,
+            i.requirement_id,
+            tuple(req for req in named if repr(req) in i.reason),
+        )
+        for i in result.issues
+    ] == [(code, "read", about, names) for code, about, names in issues]
+    if pins is None:
+        return
+    assert result.workflow is not None
+    steps = {step.id: step for step in result.workflow.steps}
+    assert {key: steps["read"].args[key] for key in pins} == pins
+
+
 def test_a_total_of_two_sources_over_a_span_sums_the_yearly_series_then_the_years(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
@@ -5400,6 +5620,112 @@ def test_how_has_kenyas_rank_changed_compiles_with_the_filter_between_rank_and_g
     steps_by_id = {step.id: step for step in result.workflow.steps}
     assert steps_by_id["ranked"].args["per_period"] is True
     assert steps_by_id["growth_of_rank"].args["change"] == "absolute"
+
+
+def test_a_relative_growth_compared_with_a_change_in_rank_is_refused_before_running(
+    build: Callable[..., CompileResult],
+    decision: DecisionFactory,
+    source: SourceFactory,
+) -> None:
+    # Kenya's exports grow 2010 to 2024 as a fraction in RelativeChange, and its
+    # rank as an aid recipient moves by a count of places with no unit. analysis-mcp refuses the pair
+    # (`cross_frame_unit_unbound`), so the compiler does too, and names no
+    # requirement, since no source states a value in RelativeChange.
+    kenya = (EntityIn(names=("Kenya",), role="recipient"),)
+    window = {"window_start": 2010, "window_end": 2024}
+    rank_fields: dict[str, Any] = {
+        "direction": RankDirection.HIGHEST_FIRST,
+        "among": RankAmong.POPULATION,
+        "axis": "recipient",
+        "per_period": True,
+        **window,
+    }
+    aid = DatasetRequirement(
+        id="annual_debt_service",
+        decision_ids=["measure"],
+        measure="aid received",
+        entities=[Entity(name="Kenya", role="recipient")],
+        period=Period(start=2010, end=2024),
+    )
+    exports = DatasetRequirement(
+        id="exports",
+        decision_ids=["measure"],
+        measure="exports of goods and services",
+        entities=[Entity(name="Kenya", role="recipient")],
+        period=Period(start=2010, end=2024),
+    )
+    requirements = [
+        aid,
+        exports,
+        RankRequirement(
+            id="ranked",
+            decision_ids=["measure", "population"],
+            input_id="annual_debt_service",
+            **rank_fields,
+        ),
+        FilterRequirement(
+            id="kenya_only", decision_ids=["measure"], input_id="ranked", predicates=kenya
+        ),
+        GrowthRequirement(
+            id="moved",
+            decision_ids=["measure"],
+            input_id="kenya_only",
+            change=GrowthChange.ABSOLUTE,
+            **window,
+        ),
+        GrowthRequirement(
+            id="grown",
+            decision_ids=["measure"],
+            input_id="exports",
+            change=GrowthChange.RELATIVE,
+            **window,
+        ),
+        ComparisonRequirement(
+            id="against",
+            decision_ids=["measure"],
+            minuend=RequirementSide(input_id="grown"),
+            subtrahend=RequirementSide(input_id="moved"),
+        ),
+    ]
+    population = decision(slot="population", fixes=DecisionFixes(among=RankAmong.POPULATION))
+    operations = [
+        _retrieve(),
+        _retrieve(id="sold", requirement_id="exports", spec_id=SPEC_OTHER),
+        RankOperation(id="ranked", requirement_id="ranked", input="debt", **rank_fields),
+        FilterOperation(
+            id="kenya_only", requirement_id="kenya_only", input="ranked", predicates=kenya
+        ),
+        GrowthOperation(
+            id="moved",
+            requirement_id="moved",
+            input="kenya_only",
+            change=GrowthChange.ABSOLUTE,
+            **window,
+        ),
+        GrowthOperation(
+            id="grown",
+            requirement_id="grown",
+            input="sold",
+            change=GrowthChange.RELATIVE,
+            **window,
+        ),
+        CompareOperation(
+            id="against",
+            requirement_id="against",
+            left=Side(input="moved"),
+            right=Side(input="grown"),
+        ),
+    ]
+
+    result = build(
+        _draft([decision(), population], requirements),
+        _translation(*operations, terminal=["against"]),
+        discovered={"annual_debt_service": source(), "exports": source(spec_id=SPEC_OTHER)},
+    )
+
+    assert [(i.code, i.operation_id, i.requirement_id) for i in result.issues] == [
+        (Code.FRAME_UNIT_UNBOUND, "against", None)
+    ]
 
 
 # --- A population left open: `across` over the source's open axis ----------------------
@@ -7793,10 +8119,156 @@ def test_a_quotient_side_holding_a_ratio_a_rate_or_a_rank_position_is_refused(
     )
 
     assert measured.ok, measured.issues
-    assert (Code.INPUT_SHAPE_UNSUPPORTED, "over") in [
-        (issue.code, issue.operation_id) for issue in derived.issues
-    ]
+    # The shape refuses the side, and the unit check leaves it to that one issue.
+    side_issues = (Code.INPUT_SHAPE_UNSUPPORTED, Code.FRAME_UNIT_UNBOUND)
+    assert [
+        issue.code
+        for issue in derived.issues
+        if issue.operation_id == "over" and issue.code in side_issues
+    ] == [Code.INPUT_SHAPE_UNSUPPORTED]
     assert derived.workflow is None
+
+
+@pytest.mark.parametrize("verb", ["quotient_of", "share_of"])
+@pytest.mark.parametrize("numerator", ["moved", "summed"], ids=["a-change", "a-sum-of-changes"])
+def test_a_dividing_side_holding_a_change_in_a_share_is_refused(
+    build: Callable[..., CompileResult],
+    decision: DecisionFactory,
+    requirement: RequirementFactory,
+    source: SourceFactory,
+    verb: str,
+    numerator: str,
+) -> None:
+    # Kenya's debt service as a share of its GDP moves in percentage points, and
+    # so does that change added to the change in its exports' share of its trade. The
+    # value kind is a difference, so only the unit shows the side holds no
+    # amount. analysis-mcp refuses it as a quotient side
+    # (`quotient_of_side_unit_unsupported`), marking a sum as a ratio when
+    # either side is one, and the harness refuses it as a share side. The issue
+    # is the compiler's alone.
+    population = requirement(id="population", measure="total population", unit=None)
+    gdp = requirement(id="gdp", measure="gross domestic product")
+    exports = requirement(id="exports", measure="exports of goods and services")
+    trade = requirement(id="trade", measure="total trade in goods and services")
+    window = {"window_start": 2016, "window_end": 2020}
+
+    def share(share_id: str, part: str, whole: str) -> ShareOfRequirement:
+        return ShareOfRequirement(
+            id=share_id,
+            decision_ids=["measure"],
+            numerator=RequirementSide(input_id=part),
+            denominator=RequirementSide(input_id=whole),
+        )
+
+    def growth(growth_id: str, input_id: str) -> GrowthRequirement:
+        return GrowthRequirement(
+            id=growth_id,
+            decision_ids=["measure"],
+            input_id=input_id,
+            change=GrowthChange.ABSOLUTE,
+            **window,
+        )
+
+    def divide(share_id: str, part: str, whole: str) -> ShareOfOperation:
+        return ShareOfOperation(
+            id=share_id,
+            requirement_id=share_id,
+            numerator=Side(input=part),
+            denominator=Side(input=whole),
+        )
+
+    def grow(growth_id: str, input_id: str) -> GrowthOperation:
+        return GrowthOperation(
+            id=growth_id,
+            requirement_id=growth_id,
+            input=input_id,
+            change=GrowthChange.ABSOLUTE,
+            **window,
+        )
+
+    reader_types: dict[str, tuple[type[Any], type[Any]]] = {
+        "quotient_of": (QuotientRequirement, QuotientOfOperation),
+        "share_of": (ShareOfRequirement, ShareOfOperation),
+    }
+    requirement_type, operation_type = reader_types[verb]
+    summed = numerator == "summed"
+    result = build(
+        _draft(
+            [decision()],
+            [
+                requirement(),
+                gdp,
+                population,
+                share("of_gdp", "annual_debt_service", "gdp"),
+                growth("moved", "of_gdp"),
+                *(
+                    (
+                        exports,
+                        trade,
+                        share("of_trade", "exports", "trade"),
+                        growth("exports_moved", "of_trade"),
+                        SumOfRequirement(
+                            id="summed",
+                            decision_ids=["measure"],
+                            left=RequirementSide(input_id="moved"),
+                            right=RequirementSide(input_id="exports_moved"),
+                        ),
+                    )
+                    if summed
+                    else ()
+                ),
+                growth("added", "population"),
+                requirement_type(
+                    id="over",
+                    decision_ids=["measure"],
+                    numerator=RequirementSide(input_id=numerator),
+                    denominator=RequirementSide(input_id="added"),
+                ),
+            ],
+        ),
+        _translation(
+            _retrieve(),
+            _retrieve(id="people", requirement_id="population", spec_id=SPEC_OTHER),
+            _retrieve(id="output", requirement_id="gdp", spec_id=_SPEC_THIRD),
+            divide("of_gdp", "debt", "output"),
+            grow("moved", "of_gdp"),
+            *(
+                (
+                    _retrieve(id="sold", requirement_id="exports", spec_id=_SPEC_FOURTH),
+                    _retrieve(id="traded", requirement_id="trade", spec_id=_SPEC_FIFTH),
+                    divide("of_trade", "sold", "traded"),
+                    grow("exports_moved", "of_trade"),
+                    SumOfOperation(
+                        id="summed",
+                        requirement_id="summed",
+                        left=Side(input="moved"),
+                        right=Side(input="exports_moved"),
+                    ),
+                )
+                if summed
+                else ()
+            ),
+            grow("added", "people"),
+            operation_type(
+                id="over",
+                requirement_id="over",
+                numerator=Side(input=numerator),
+                denominator=Side(input="added"),
+            ),
+            terminal=["over"],
+        ),
+        discovered={
+            "annual_debt_service": source(**_pinned("DebtServicePaid")),
+            "population": source(spec_id=SPEC_OTHER, **_pinned("Count_Person", {"unit_ref": None})),
+            "gdp": source(spec_id=_SPEC_THIRD, **_pinned("GDP")),
+            "exports": source(spec_id=_SPEC_FOURTH, **_pinned("Exports")),
+            "trade": source(spec_id=_SPEC_FIFTH, **_pinned("Trade")),
+        },
+    )
+
+    assert [(issue.code, issue.operation_id) for issue in result.issues] == [
+        (Code.FRAME_UNIT_UNBOUND, "over")
+    ]
 
 
 @pytest.mark.parametrize(
@@ -7905,22 +8377,28 @@ def _reading_the_division(kind: str) -> tuple[EvidenceRequirement, Operation]:
     )
 
 
+_KEYED_READERS: dict[str, dict[str, Any]] = {
+    "compare": {"left_entity": _KENYA_ON_KEY, "right_entity": _UGANDA_ON_KEY},
+    "share_of": {"numerator_entity": _KENYA_ON_KEY, "denominator_entity": _UGANDA_ON_KEY},
+    "filter": {
+        "predicates": [
+            {"kind": "category_match", "column": "destination", "values": ["country/KEN"]}
+        ]
+    },
+}
+
+
+# The harness refuses a share as a share_of side, so a share_of reading a share
+# is no reader here (`_check_ratio_sides`).
 @pytest.mark.parametrize(
-    ("kind", "args"),
+    ("verb", "kind", "args"),
     [
-        ("compare", {"left_entity": _KENYA_ON_KEY, "right_entity": _UGANDA_ON_KEY}),
-        ("share_of", {"numerator_entity": _KENYA_ON_KEY, "denominator_entity": _UGANDA_ON_KEY}),
-        (
-            "filter",
-            {
-                "predicates": [
-                    {"kind": "category_match", "column": "destination", "values": ["country/KEN"]}
-                ]
-            },
-        ),
+        (verb, kind, args)
+        for verb in ("quotient_of", "share_of")
+        for kind, args in _KEYED_READERS.items()
+        if (verb, kind) != ("share_of", "share_of")
     ],
 )
-@pytest.mark.parametrize("verb", ["quotient_of", "share_of"])
 def test_an_entity_named_on_a_keyed_division_binds_on_its_key_column(
     build: Callable[..., CompileResult],
     decision: DecisionFactory,
@@ -8945,36 +9423,16 @@ def test_a_filter_naming_role_less_places_by_a_place_word_narrows_their_column(
     assert result.ok, result.issues
 
 
-# --- A share of a share --------------------------------------------------------------
+# --- A share or a growth rate set against another side -------------------------------
 
 _SPEC_FOURTH = "spec_" + "d" * 32
+_SPEC_FIFTH = "spec_" + "e" * 32
 
 
 @pytest.mark.parametrize(
-    ("verb", "left", "right", "published_unit", "issues"),
+    ("left", "right", "published_unit", "issues"),
     [
         pytest.param(
-            "share_of",
-            "of_gdp",
-            "output",
-            None,
-            [(Code.FRAME_UNIT_UNBOUND, "again", "gdp")],
-            id="share-over-a-side-in-dollars",
-        ),
-        pytest.param("share_of", "of_gdp", "other_share", None, [], id="share-over-another-share"),
-        pytest.param(
-            "share_of", "of_gdp", "published", PERCENT_UNIT, [], id="share-over-a-published-share"
-        ),
-        pytest.param(
-            "share_of",
-            "of_gdp",
-            "published",
-            None,
-            [(Code.FRAME_UNIT_UNBOUND, "again", "published")],
-            id="share-over-a-unitless-side",
-        ),
-        pytest.param(
-            "compare",
             "of_gdp",
             "output",
             None,
@@ -8982,7 +9440,6 @@ _SPEC_FOURTH = "spec_" + "d" * 32
             id="compared-with-a-side-in-dollars",
         ),
         pytest.param(
-            "compare",
             "of_gdp",
             "published",
             PERCENT_UNIT,
@@ -8990,7 +9447,6 @@ _SPEC_FOURTH = "spec_" + "d" * 32
             id="compared-with-a-published-share",
         ),
         pytest.param(
-            "compare",
             "share_change",
             "gdp_growth",
             None,
@@ -8998,15 +9454,33 @@ _SPEC_FOURTH = "spec_" + "d" * 32
             id="change-in-a-share-compared-with-a-relative-growth",
         ),
         pytest.param(
-            "compare", "gdp_growth", "exports_growth", None, [], id="two-relative-growths"
+            "gdp_growth",
+            "published_change",
+            PERCENT_UNIT,
+            [(Code.FRAME_UNIT_UNBOUND, "again", None)],
+            id="relative-growth-compared-with-a-change-in-a-published-per-cent",
         ),
         pytest.param(
-            "compare",
+            "share_change",
+            "published_change",
+            PERCENT_UNIT,
+            [],
+            id="change-in-a-share-compared-with-a-change-in-a-published-per-cent",
+        ),
+        pytest.param("gdp_growth", "exports_growth", None, [], id="two-relative-growths"),
+        pytest.param(
             "exports_growth",
             "gdp_change",
             None,
-            [(Code.FRAME_UNIT_UNBOUND, "again", "gdp")],
+            [(Code.FRAME_UNIT_UNBOUND, "again", None)],
             id="relative-growth-compared-with-a-change-in-dollars",
+        ),
+        pytest.param(
+            "gdp_growth",
+            "published_change",
+            None,
+            [(Code.FRAME_UNIT_UNBOUND, "again", None)],
+            id="relative-growth-compared-with-a-change-in-a-unit-less-series",
         ),
     ],
 )
@@ -9015,20 +9489,23 @@ def test_a_share_pairs_only_with_another_side_in_percent(
     decision: DecisionFactory,
     requirement: RequirementFactory,
     source: SourceFactory,
-    verb: str,
     left: str,
     right: str,
     published_unit: str | None,
     issues: list[tuple[Code, str, str | None]],
 ) -> None:
     # Kenya's debt service as a share of its GDP is in per cent, and so is
-    # its change in percentage points. It divides by, or compares with,
-    # another share or a published series in per cent as it stands. Against
-    # GDP in dollars, a unit-less count or a relative growth analysis-mcp
-    # refuses the units, and `quotient_of` takes no ratio, so no operation
-    # computes the pair; the issue names the side a source in per cent
-    # would clear. A relative growth has no unit: it pairs with another and
-    # not with a change in dollars.
+    # its change in percentage points. It compares with a published series in
+    # per cent as it stands. Plan validation refuses it as a share_of side
+    # (`planner.shapes.rejects`). Against
+    # GDP in dollars or a unit-less count analysis-mcp refuses the units, and
+    # `quotient_of` takes no ratio, so no operation computes the pair; the
+    # issue names the side a source in per cent would clear. A relative
+    # growth is a fraction in RelativeChange, a unit only growth writes, and
+    # pairs only with another growth: against a share, a change of one, a
+    # series in a unit or a unit-less series analysis-mcp refuses the units
+    # (`cross_frame_unit_mismatch`, `cross_frame_unit_unbound`), and since no
+    # source declares RelativeChange the issue names no requirement.
     requirement_of = {"output": "gdp"}
     gdp = requirement(id="gdp", measure="gross domestic product")
     exports = requirement(id="exports", measure="exports of goods and services")
@@ -9039,8 +9516,11 @@ def test_a_share_pairs_only_with_another_side_in_percent(
         "gdp_growth": ("gdp", "output", GrowthChange.RELATIVE),
         "gdp_change": ("gdp", "output", GrowthChange.ABSOLUTE),
         "exports_growth": ("exports", "sold", GrowthChange.RELATIVE),
+        "published_change": ("published", "published", GrowthChange.ABSOLUTE),
     }
     used = {left, right}
+    if "published_change" in used:
+        used.add("published")
 
     def share(share_id: str, numerator: str, denominator: str) -> EvidenceRequirement:
         return ShareOfRequirement(
@@ -9080,15 +9560,11 @@ def test_a_share_pairs_only_with_another_side_in_percent(
                     for growth_id, (input_req, _, change) in growths.items()
                     if growth_id in used
                 ),
-                (
-                    share("again", left_req, right_req)
-                    if verb == "share_of"
-                    else ComparisonRequirement(
-                        id="again",
-                        decision_ids=["measure"],
-                        minuend=RequirementSide(input_id=right_req),
-                        subtrahend=RequirementSide(input_id=left_req),
-                    )
+                ComparisonRequirement(
+                    id="again",
+                    decision_ids=["measure"],
+                    minuend=RequirementSide(input_id=right_req),
+                    subtrahend=RequirementSide(input_id=left_req),
                 ),
             ],
         ),
@@ -9114,15 +9590,11 @@ def test_a_share_pairs_only_with_another_side_in_percent(
                 for growth_id, (_, input_op, change) in growths.items()
                 if growth_id in used
             ),
-            (
-                divide("again", left, right)
-                if verb == "share_of"
-                else CompareOperation(
-                    id="again",
-                    requirement_id="again",
-                    left=Side(input=left),
-                    right=Side(input=right),
-                )
+            CompareOperation(
+                id="again",
+                requirement_id="again",
+                left=Side(input=left),
+                right=Side(input=right),
             ),
             terminal=["again", "other_share", "of_gdp"],
         ),
@@ -9853,95 +10325,6 @@ def test_a_share_checks_only_the_entities_each_operand_keeps(
     )
 
     assert [(issue.code, issue.operation_id) for issue in result.issues] == issues, result.issues
-
-
-def test_a_share_reads_no_filter_behind_a_share_it_divides_by(
-    build: Callable[..., CompileResult],
-    decision: DecisionFactory,
-    requirement: RequirementFactory,
-    derived_requirement: DerivedRequirementFactory,
-    source: SourceFactory,
-) -> None:
-    """The United States' share of G7 aid to Kenya and the United States, over Kenya's
-    share of the same from two other sources. The denominator rests on a filter to
-    Kenya on its own numerator; that filter says nothing of the denominator's
-    denominator, which binds the United States, so the outer share is not refused."""
-    g7 = Entity(name="G7", role="donor")
-    kenya, united_states = (
-        Entity(name="Kenya", role="recipient"),
-        Entity(name="United States", role="recipient"),
-    )
-    aid = "official development assistance"
-
-    def share(share_id: str, numerator: str, denominator: str) -> ShareOfRequirement:
-        return ShareOfRequirement(
-            id=share_id,
-            decision_ids=["measure"],
-            numerator=RequirementSide(input_id=numerator),
-            denominator=RequirementSide(input_id=denominator),
-        )
-
-    def divide(share_id: str, numerator: str, denominator: str) -> ShareOfOperation:
-        return ShareOfOperation(
-            id=share_id,
-            requirement_id=share_id,
-            numerator=Side(input=numerator),
-            denominator=Side(input=denominator),
-        )
-
-    result = build(
-        _draft(
-            [decision()],
-            [
-                requirement(id="a", measure=aid, entities=[g7, united_states]),
-                requirement(id="b", measure=aid, entities=[g7, kenya, united_states]),
-                requirement(id="c", measure=aid, entities=[g7, kenya, united_states]),
-                requirement(id="d", measure=aid, entities=[g7, kenya, united_states]),
-                derived_requirement(id="sb", input_id="b"),
-                derived_requirement(id="sd", input_id="d"),
-                FilterRequirement(
-                    id="fc",
-                    decision_ids=["measure"],
-                    input_id="c",
-                    predicates=(EntityIn(names=("Kenya",)),),
-                ),
-                share("n", "a", "sb"),
-                share("dn", "fc", "sd"),
-                share("share", "n", "dn"),
-            ],
-        ),
-        _translation(
-            RetrieveOperation(id="fetch_a", requirement_id="a", spec_id=SPEC_KENYA),
-            RetrieveOperation(id="fetch_b", requirement_id="b", spec_id=SPEC_OTHER),
-            RetrieveOperation(id="fetch_c", requirement_id="c", spec_id=_SPEC_THIRD),
-            RetrieveOperation(id="fetch_d", requirement_id="d", spec_id=_SPEC_FOURTH),
-            _aggregate(id="sb", requirement_id="sb", input="fetch_b"),
-            _aggregate(id="sd", requirement_id="sd", input="fetch_d"),
-            FilterOperation(
-                id="fc",
-                requirement_id="fc",
-                input="fetch_c",
-                predicates=(EntityIn(names=("Kenya",)),),
-            ),
-            divide("n", "fetch_a", "sb"),
-            divide("dn", "fc", "sd"),
-            divide("share", "n", "dn"),
-            terminal=["share"],
-        ),
-        discovered={
-            "a": _flow_source(source, SPEC_KENYA, recipients=[_UNITED_STATES]),
-            **{
-                requirement_id: _flow_source(source, spec_id, recipients=[_KENYA, _UNITED_STATES])
-                for requirement_id, spec_id in (
-                    ("b", SPEC_OTHER),
-                    ("c", _SPEC_THIRD),
-                    ("d", _SPEC_FOURTH),
-                )
-            },
-        },
-    )
-
-    assert _codes(result) == [], result.issues
 
 
 @pytest.mark.parametrize(

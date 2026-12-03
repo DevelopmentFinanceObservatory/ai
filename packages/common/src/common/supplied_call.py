@@ -5,16 +5,19 @@ its progress through the request's progress token, and is marked as the harness'
 own by the loopback mark on its HTTP request (`common.mcp_telemetry.LOOPBACK_SCOPE_KEY`).
 A call the harness makes on a child server directly has no MCP request, so
 `supplying_call` states all three for the duration of the call. Its one producer is
-`harness.public_mcp.ops.ChildExecutor.raw_call`, which
-`compiler.parent_surface.ParentSurface` calls under the vouched profile.
+`harness.public_mcp.ops.ChildExecutor.raw_call`, which `compiler.parent_surface.
+call_child` calls under the vouched profile for `compiler.parent_surface.ParentSurface`
+and for `harness.mcp_client`'s `McpResolver` and `McpExecutor` in process.
 
 - `in_process_call`: the call is the harness's own. Only code in this process can
   set it, so it is trusted as the loopback mark is, and
   `common.mcp_telemetry.from_harness` reads it as that mark.
 - `supplied_call_meta`: the `_meta` the call would have sent over loopback.
-  `ParentSurface` sends the turn's Langfuse session, user and tags, as
-  `compiler.surface.McpSurface` sends them over loopback, and
-  `common.mcp_telemetry.LangfuseSessionMiddleware` reads them.
+  Every in-process call sends the turn's Langfuse session, user and tags, as
+  `compiler.surface.McpSurface` and `harness.mcp_client` send them over loopback,
+  and `common.mcp_telemetry.LangfuseSessionMiddleware` reads them. `McpResolver`
+  adds the search context and `McpExecutor` an early mint's admission, which
+  data-mcp reads through `common.mcp_telemetry.call_meta`.
 - `supplied_progress`: where the call's progress goes. `get_data` reports to it in
   place of `Context.report_progress`, which has no progress token to send on.
 
