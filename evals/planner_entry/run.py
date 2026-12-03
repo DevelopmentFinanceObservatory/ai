@@ -64,7 +64,7 @@ from typing import Any
 
 import langfuse_store
 from arms import ARMS, REPLICA
-from attribution import ENTRY_RAISED, STAGE_ATTEMPTS, observed_fault
+from attribution import ENTRY_RAISED, STAGE_ATTEMPTS, observed_fault, stage_faults
 from cells import UNSCORED, latest, scored_cells, unscored_record
 from compiler.surface import ToolId
 from entry import (
@@ -575,13 +575,15 @@ async def _run_all(
                 await live.watchdog.check_now()
                 run = dataclasses.replace(
                     run,
-                    faults={"draft": draft.faults, "translate": translation.faults},
+                    faults=stage_faults(
+                        run.faults, draft=draft.faults, translate=translation.faults
+                    ),
                     definitions=merged(draft.definitions, translation.definitions),
                 )
             proposals = run.fields.get("proposals") or ()
             if observed_fault(
-                faults=draft.faults if draft is not None else (),
-                outcomes=[p.get("outcome") for p in proposals],
+                faults=run.faults.get("draft", []) if draft is not None else (),
+                outcomes=[p.get("outcome") for p in proposals if p is not None],
                 error=run.exception,
             ):
                 # A fault in the draft changed what the model saw: the attempt is void,

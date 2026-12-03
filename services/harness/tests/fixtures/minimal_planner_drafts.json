@@ -1,0 +1,409 @@
+[
+  {
+    "task": "aggregate-average-gdp-ghana",
+    "covers": "a reduction in plain words: how=average",
+    "draft": {
+      "steps": [
+        {
+          "to": "2022",
+          "id": "s1",
+          "op": "read",
+          "from": "2015",
+          "spec": "spec_6fb69c1183cb8a1903e771811a2a36e1"
+        },
+        {
+          "how": "average",
+          "op": "aggregate",
+          "id": "s2",
+          "of": "s1",
+          "ask": [
+            0
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "task": "rank-sectors-kenya",
+    "covers": "a step with no id; sector read member by member is the read breakdown",
+    "draft": {
+      "steps": [
+        {
+          "id": "s1",
+          "across": [
+            "sector"
+          ],
+          "op": "read",
+          "to": "2022",
+          "measure": "ODA",
+          "who": [
+            {
+              "role": "recipient",
+              "name": "Kenya"
+            }
+          ],
+          "from": "2015"
+        },
+        {
+          "by": "sector",
+          "op": "top_n",
+          "how": "largest",
+          "n": 3,
+          "ask": [
+            0
+          ],
+          "of": "s1"
+        }
+      ]
+    }
+  },
+  {
+    "task": "rank-us-top-recipients-2023",
+    "covers": "a step with no id; a place level in lower case",
+    "draft": {
+      "steps": [
+        {
+          "spec": "spec_37a5407f7d8434be976859753597979c",
+          "id": "oda_read",
+          "op": "read",
+          "from": "2023",
+          "to": "2023"
+        },
+        {
+          "keep": [
+            "country"
+          ],
+          "id": "oda_countries",
+          "of": "oda_read",
+          "op": "filter"
+        },
+        {
+          "n": 10,
+          "op": "top_n",
+          "by": "recipient",
+          "of": "oda_countries",
+          "ask": [
+            0
+          ],
+          "how": "largest"
+        }
+      ]
+    }
+  },
+  {
+    "task": "rank-us-top-recipients-2023",
+    "covers": "a place level in lower case",
+    "draft": {
+      "steps": [
+        {
+          "to": "2023",
+          "spec": "spec_37a5407f7d8434be976859753597979c",
+          "id": "s1",
+          "op": "read",
+          "from": "2023"
+        },
+        {
+          "id": "s2",
+          "keep": [
+            "country"
+          ],
+          "of": "s1",
+          "op": "filter"
+        },
+        {
+          "n": 10,
+          "how": "largest",
+          "op": "top_n",
+          "ask": [
+            0
+          ],
+          "of": "s2",
+          "id": "s3",
+          "by": "recipient"
+        }
+      ]
+    }
+  },
+  {
+    "task": "rank-france-oda-by-sector-2024",
+    "covers": "each sector share of a by-sector total",
+    "draft": {
+      "steps": [
+        {
+          "id": "r1",
+          "from": "2024",
+          "op": "read",
+          "spec": "spec_6a1cf7b6572b9482e13b90957d3cd867",
+          "to": "2024"
+        },
+        {
+          "id": "agg",
+          "op": "aggregate",
+          "of": "r1",
+          "how": "sum",
+          "by": "sector"
+        },
+        {
+          "id": "ranked",
+          "n": 0,
+          "op": "top_n",
+          "by": "sector",
+          "of": "agg",
+          "how": "largest",
+          "ask": [
+            0
+          ]
+        },
+        {
+          "ask": [
+            1
+          ],
+          "op": "share_of_total",
+          "id": "shares",
+          "of": "agg",
+          "over": "sector"
+        }
+      ]
+    }
+  },
+  {
+    "task": "rank-france-oda-by-sector-2024",
+    "covers": "each sector share of a read total",
+    "draft": {
+      "steps": [
+        {
+          "id": "r1",
+          "from": "2024",
+          "spec": "spec_6a1cf7b6572b9482e13b90957d3cd867",
+          "op": "read",
+          "to": "2024"
+        },
+        {
+          "how": "sum",
+          "op": "aggregate",
+          "by": "sector",
+          "id": "agg",
+          "of": "r1"
+        },
+        {
+          "ask": [
+            0
+          ],
+          "of": "agg",
+          "n": 0,
+          "id": "ranked",
+          "by": "sector",
+          "op": "top_n",
+          "how": "largest"
+        },
+        {
+          "id": "shares",
+          "of": "r1",
+          "over": "sector",
+          "op": "share_of_total",
+          "ask": [
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "task": "rank-external-debt-african-countries",
+    "covers": "a ranking on the one side its reads carry",
+    "draft": {
+      "steps": [
+        {
+          "spec": "spec_c028a8f36889c5d8d693a0a43c37c9be",
+          "ask": [
+            0
+          ],
+          "to": "2024",
+          "id": "s1",
+          "from": "2020",
+          "op": "read"
+        },
+        {
+          "op": "top_n",
+          "ask": [
+            1
+          ],
+          "to": "2024",
+          "id": "s2",
+          "n": 0,
+          "by": "country",
+          "from": "2024",
+          "of": "s1"
+        }
+      ]
+    }
+  },
+  {
+    "task": "rank-top-gdp-2022",
+    "covers": "a ranking on the one side its reads carry",
+    "draft": {
+      "steps": [
+        {
+          "who": [
+            {
+              "name": "countries",
+              "members": true
+            }
+          ],
+          "op": "read",
+          "from": "2022",
+          "to": "2022",
+          "measure": "GDP",
+          "id": "gdp"
+        },
+        {
+          "op": "top_n",
+          "n": 10,
+          "ask": [
+            0
+          ],
+          "how": "largest",
+          "by": "who",
+          "of": "gdp",
+          "id": "top10"
+        }
+      ]
+    }
+  },
+  {
+    "task": "series-oda-by-sector-kenya",
+    "covers": "sector read member by member is the read breakdown",
+    "draft": {
+      "steps": [
+        {
+          "from": "2022",
+          "id": "oda_kenya_sector",
+          "measure": "ODA",
+          "across": [
+            "sector"
+          ],
+          "op": "read",
+          "ask": [
+            0
+          ],
+          "who": [
+            {
+              "name": "Kenya",
+              "role": "recipient"
+            }
+          ],
+          "to": "2022"
+        }
+      ]
+    }
+  },
+  {
+    "task": "aggregate-health-population-oda-kenya-by-sector",
+    "covers": "a decline with its reason in words",
+    "draft": {
+      "declined": [
+        {
+          "why": "The available reading combines health and population policy, programme, and reproductive health without a sector breakdown.",
+          "ask": 2
+        }
+      ],
+      "steps": [
+        {
+          "id": "s1",
+          "spec": "spec_f0dd68bae2abc685668382b756b7d7c6",
+          "op": "read",
+          "to": "2024",
+          "from": "2020"
+        },
+        {
+          "of": "s1",
+          "ask": [
+            0
+          ],
+          "op": "aggregate",
+          "how": "sum",
+          "id": "s2"
+        },
+        {
+          "of": "s2",
+          "ask": [
+            1
+          ],
+          "how": "sum",
+          "id": "s3",
+          "op": "aggregate"
+        }
+      ]
+    }
+  },
+  {
+    "task": "aggregate-health-population-oda-germany-by-sector",
+    "covers": "a decline with its reason in words",
+    "draft": {
+      "declined": [
+        {
+          "ask": 0,
+          "why": "No reading separates health from population policy, programme, and reproductive health."
+        },
+        {
+          "ask": 1,
+          "why": "No reading separates population policy, programme, and reproductive health from health."
+        },
+        {
+          "why": "No operation aggregates across years; aggregate computes per period.",
+          "ask": 3
+        }
+      ],
+      "steps": [
+        {
+          "from": "2018",
+          "op": "read",
+          "to": "2023",
+          "spec": "spec_b1c621f1c99339fe9301f668844bc7ad",
+          "id": "s1"
+        },
+        {
+          "op": "aggregate",
+          "id": "s2",
+          "ask": [
+            2
+          ],
+          "how": "sum",
+          "of": "s1"
+        }
+      ]
+    }
+  },
+  {
+    "task": "rank-top-five-donors-ethiopia",
+    "covers": "a decline with its reason in words",
+    "draft": {
+      "steps": [
+        {
+          "op": "read",
+          "to": "2023",
+          "from": "2014",
+          "id": "r1",
+          "spec": "spec_bffad92a5a891f080d65023aa313335c"
+        },
+        {
+          "of": "r1",
+          "op": "top_n",
+          "how": "largest",
+          "ask": [
+            0
+          ],
+          "n": 5,
+          "id": "top5",
+          "by": "donor"
+        }
+      ],
+      "declined": [
+        {
+          "ask": 1,
+          "why": "Cannot filter annual data by the top five donors computed across the full 2014-2023 period, because join requires matching periods and filter only accepts named members, a place level, or a threshold."
+        }
+      ]
+    }
+  }
+]

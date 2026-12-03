@@ -511,6 +511,46 @@ async def test_an_exception_no_watch_saw_dev_cause_is_the_arms_loss_and_one_it_d
     assert [r["status"] for r in voided] == ["error", "error"]
 
 
+def _reporting(draft_faults: int) -> Any:
+    """An arm whose entry reports a fault of dev it counts as its draft's, such as a
+    translation before its last (`minimal_entry`), on its first `draft_faults` runs.
+    Its first plan call was cut off before it answered, so its proposal is `None`."""
+    left = [draft_faults]
+
+    async def entry_(task: Any, recording: Any, surface: Any, *, settings: Any) -> Any:
+        faulted = left[0] > 0
+        left[0] -= 1
+        fault = {"kind": "transient_answer", "detail": "translation 1: transient"}
+        return entry.EntryRun(
+            inputs="",
+            stop_reason="no_plan",
+            error=None,
+            accepted=False,
+            output=None,
+            calls=[],
+            wall_s=0.1,
+            plan_calls=2,
+            first_refusal=None,
+            first_outcome=None,
+            faults={"draft": [fault] if faulted else [], "translate": []},
+            fields={"proposals": [None, {"outcome": "ok", "code": None}]},
+        )
+
+    return SimpleNamespace(name="reporting", edits=(), entry=entry_)
+
+
+async def test_a_draft_fault_the_entry_reports_voids_the_attempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    records, _ = await _cells(
+        tmp_path, monkeypatch, degrade={}, passes=2, arms={"reporting": _reporting(1)}
+    )
+
+    assert [r["status"] for r in records] == ["error", "ok"]
+    assert records[0]["error"].startswith("draft fault")
+    assert records[0]["faults"]["draft"] and not records[1]["faults"]["draft"]
+
+
 async def test_an_unscored_run_stage_is_run_again_with_no_translation_and_keeps_no_snapshot(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
