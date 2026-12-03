@@ -694,7 +694,7 @@ def _outcome(recorded: Mapping[str, Any] | None) -> resolution.ResolutionOutcome
     )
 
 
-async def _no_anchor_read(workflow: Any, plan: Plan, *, surface: Any, held: Any) -> None:
+async def no_anchor_read(workflow: Any, plan: Plan, *, surface: Any, held: Any) -> None:
     """The newest-year read a replayed translation makes: none. That read reads the
     data, which no recording holds, so it is skipped, as production skips it when the
     entry has no time left for it."""
@@ -1337,7 +1337,7 @@ async def run_entry(
         probe.translator = build_translate(
             surface=translation,
             resolve_entities=translation.resolve_entities,
-            anchor_read=_no_anchor_read,
+            anchor_read=no_anchor_read,
             describe_nodes=translation.describe_nodes,
         )
     if surface is None:
@@ -1533,7 +1533,7 @@ async def translate_snapshot(
     translate = build_translate(
         surface=surface,
         resolve_entities=surface.resolve_entities,
-        anchor_read=_no_anchor_read,
+        anchor_read=no_anchor_read,
         describe_nodes=surface.describe_nodes,
     )
     conversation = ConversationState(conversation_id=f"eval-{task.id}")
@@ -1768,60 +1768,191 @@ class Entry(Protocol):
 type ResultScorer = Callable[[Task, EntryRun], Awaitable[ResultMatch]]
 
 
-def _compiled(run: AdapterRun) -> bool | None:
-    """Whether the plan `run` recorded compiled (`EntryRun.compiled`)."""
-    probe = run.probe
-    if probe.plan is None or probe.translator is None:
-        return None
-    if run.translation_misses or probe.translation_error is not None:
-        return None
-    outcome = (probe.translation or {}).get("outcome")
-    return (
-        outcome == "ok" and probe.translated is not None and probe.translated.workflow is not None
+@dataclass(frozen=True)
+class Attempt:
+    """One entry of any arm, in the terms its record is read from (`attempt_run`), so
+    every arm's record fields come of one reading.
+
+    `recorded` is the plan on record as the entry's final translation read it, `None`
+    when the entry ended with no plan standing, and `translated` the plan as that
+    translation left it, `None` when it raised or did not run. `translates` says
+    whether the arm translates its plan at all. `translation`, `translation_s`,
+    `translation_error`, `translation_misses` and `snapshot` are the final
+    translation's answer, seconds, fault, unanswered calls and the session state it
+    read. `draft_s` is the seconds to the plan's recording, `None` where none was
+    recorded. `proposals` holds one entry per call of the arm's plan tool: what
+    admission was sent and answered (`proposals`); for a call refused before
+    admission, the outcome and code admission gives arguments it refuses; `None` for
+    a call cut off before it answered. `ending` is how an entry that recorded no plan, raised nothing
+    and did not time out ended. `fields` are the arm's own record fields
+    (`EntryRun.fields`), beside those `attempt_run` reads.
+    """
+
+    inputs: str
+    state: Mapping[str, Any]
+    calls: list[dict[str, Any]]
+    wall_s: float
+    error: str | None
+    exception: BaseException | None
+    timed_out: bool
+    ending: str
+    budget_closed: str | None
+    surface_misses: list[str]
+    output: object
+    proposals: Sequence[Mapping[str, Any] | None]
+    recorded: Plan | None
+    translates: bool
+    translated: Plan | None = None
+    translation: Mapping[str, object] | None = None
+    translation_s: float | None = None
+    translation_error: str | None = None
+    translation_misses: list[str] = field(default_factory=list)
+    snapshot: dict[str, Any] | None = None
+    draft_s: float | None = None
+    faults: dict[str, list[dict[str, str]]] = field(default_factory=dict)
+    fields: Mapping[str, Any] = field(default_factory=dict)
+
+
+# The record fields `attempt_run` reads, in the order a record holds them; an arm's own
+# field named here (the served planner's `tool_calls`) keeps its place among them.
+_ATTEMPT_FIELDS = (
+    "plan_kinds",
+    "period_reductions",
+    "period_reduction",
+    "tool_calls",
+    "proposals",
+    "first_proposal",
+)
+
+
+def attempt_run(attempt: Attempt) -> EntryRun:
+    """`attempt` in the terms every arm shares (`EntryRun`). `plan` is the plan as
+    the final translation left it, else as it was recorded; `accepted` says a plan
+    was recorded. `compiled` is `None` where no plan was recorded, the arm translates
+    none, or the translation missed an answer or raised. `plan_calls` counts the plan
+    tool's calls, and `first_outcome` and `first_refusal` read the first one's
+    proposal, `None` where it was cut off before it answered. `plan_kinds` and the period
+    reductions read the recorded plan.
+
+    Raises:
+        ValueError: If `attempt.fields` holds a field this reads.
+    """
+    recorded, translated = attempt.recorded, attempt.translated
+    plan = translated or recorded
+    first = attempt.proposals[0] if attempt.proposals else None
+    first_proposal = None if first is None else {key: first[key] for key in ("outcome", "code")}
+    reductions = period_reductions(recorded) if recorded else None
+    read: dict[str, Any] = {
+        "plan_kinds": sorted({r.kind for r in recorded.evidence_requirements})
+        if recorded
+        else None,
+        "period_reductions": reductions,
+        "period_reduction": (
+            None if reductions is None else plan_period_reduction(reductions).value
+        ),
+        "proposals": list(attempt.proposals),
+        "first_proposal": first_proposal,
+    }
+    if clash := sorted(set(read) & set(attempt.fields)):
+        raise ValueError(f"the arm's own fields reuse {clash}")
+    own = dict(attempt.fields)
+    fields = {
+        **{
+            name: own.pop(name) if name in own else read[name]
+            for name in _ATTEMPT_FIELDS
+            if name in own or name in read
+        },
+        **own,
+    }
+    compiled: bool | None = None
+    if (
+        recorded is not None
+        and attempt.translates
+        and not attempt.translation_misses
+        and attempt.translation_error is None
+    ):
+        compiled = (
+            (attempt.translation or {}).get("outcome") == "ok"
+            and translated is not None
+            and translated.workflow is not None
+        )
+    dumped = None if plan is None else plan.model_dump(mode="json")
+    return EntryRun(
+        inputs=attempt.inputs,
+        stop_reason=_stop_reason(
+            error=attempt.error,
+            recorded=recorded is not None,
+            timed_out=attempt.timed_out,
+            ending=attempt.ending,
+        ),
+        error=attempt.error,
+        exception=attempt.exception,
+        accepted=recorded is not None,
+        output=attempt.output,
+        calls=attempt.calls,
+        wall_s=attempt.wall_s,
+        plan_calls=len(attempt.proposals),
+        first_outcome=None if first_proposal is None else first_proposal["outcome"],
+        first_refusal=(
+            first_proposal["code"] if first_proposal and first_proposal["outcome"] != "ok" else None
+        ),
+        draft_s=attempt.draft_s if attempt.draft_s is not None else attempt.wall_s,
+        snapshot=attempt.snapshot,
+        compiled=compiled,
+        plan=dumped,
+        budget_closed=attempt.budget_closed,
+        surface_misses=attempt.surface_misses,
+        translation=attempt.translation,
+        translation_s=attempt.translation_s,
+        translation_misses=attempt.translation_misses,
+        translation_error=attempt.translation_error,
+        faults=attempt.faults,
+        fields=fields,
+        sources=plan_sources(dict(attempt.state), workflow_spec_ids(dumped))
+        if dumped is not None
+        else {},
     )
 
 
-def _first_refusal(fields: Mapping[str, Any]) -> str | None:
-    """The code that refused the first proposal in `fields`, `None` when it was not
-    refused or none was made."""
-    first = fields["first_proposal"]
-    return first["code"] if first and first["outcome"] != "ok" else None
+def adapter_attempt(run: AdapterRun) -> Attempt:
+    """`run`, a served planner's entry, as an `Attempt`. The served planner's output
+    is its plan, which `plan` holds whole, so `output` holds nothing beside it."""
+    probe = run.probe
+    calls = tool_calls(run.records)
+    return Attempt(
+        inputs=run.inputs,
+        state=run.state,
+        calls=probe.calls,
+        wall_s=run.wall_s,
+        error=run.error,
+        exception=run.exception,
+        timed_out=run.timed_out,
+        ending=_unplanned_ending(run),
+        budget_closed=run.budget_closed,
+        surface_misses=run.surface_misses,
+        output=None,
+        proposals=proposals(calls, recorded=probe.plan_call),
+        recorded=probe.plan,
+        translates=probe.translator is not None,
+        translated=probe.translated,
+        translation=probe.translation,
+        translation_s=probe.translation_s,
+        translation_error=probe.translation_error,
+        translation_misses=run.translation_misses,
+        snapshot=probe.snapshot,
+        draft_s=probe.draft_s,
+        fields={
+            "tool_calls": [call["name"] for call in calls],
+            "new_question_in": named_new_question(calls),
+            "new_question": run.state.get(NEW_QUESTION_KEY),
+            "asked_for_question": run.state.get(ASK_FOR_QUESTION_KEY) is True,
+        },
+    )
 
 
 def adapter_entry_run(run: AdapterRun) -> EntryRun:
-    """`run`, a served planner's entry, in the terms every arm shares. The served
-    planner's output is its plan, which `plan` holds whole, so `output` holds nothing
-    beside it. `plan` is the plan as translation left it, else as `propose_plan`
-    recorded it."""
-    plan = run.probe.translated or run.probe.plan
-    fields = adapter_fields(run)
-    return EntryRun(
-        inputs=run.inputs,
-        stop_reason=stop_reason(run),
-        error=run.error,
-        exception=run.exception,
-        accepted=run.probe.plan is not None,
-        output=None,
-        calls=run.probe.calls,
-        wall_s=run.wall_s,
-        plan_calls=len(fields["proposals"]),
-        first_outcome=fields["first_proposal"]["outcome"] if fields["first_proposal"] else None,
-        first_refusal=_first_refusal(fields),
-        draft_s=run.probe.draft_s if run.probe.draft_s is not None else run.wall_s,
-        snapshot=run.probe.snapshot,
-        compiled=_compiled(run),
-        plan=None if plan is None else plan.model_dump(mode="json"),
-        budget_closed=run.budget_closed,
-        surface_misses=run.surface_misses,
-        translation=run.probe.translation,
-        translation_s=run.probe.translation_s,
-        translation_misses=run.translation_misses,
-        translation_error=run.probe.translation_error,
-        fields=fields,
-        sources=plan_sources(run.state, workflow_spec_ids(plan.model_dump(mode="json")))
-        if plan is not None
-        else {},
-    )
+    """`run`, a served planner's entry, in the terms every arm shares."""
+    return attempt_run(adapter_attempt(run))
 
 
 async def baseline_entry(
@@ -1982,13 +2113,23 @@ def stop_reason(run: AdapterRun) -> str:
     plan: a step that raised, or a state the turn store refused at the node's
     boundary, fails the served turn, so the plan never reaches the user. A refusal
     wins over an ask, since the entry it ends pauses on nothing."""
-    if run.error is not None:
+    return _stop_reason(
+        error=run.error,
+        recorded=run.probe.plan is not None,
+        timed_out=run.timed_out,
+        ending=_unplanned_ending(run),
+    )
+
+
+def _stop_reason(*, error: str | None, recorded: bool, timed_out: bool, ending: str) -> str:
+    """`error`, `accepted`, `timeout` or `ending`, in that order (`stop_reason`)."""
+    if error is not None:
         return "error"
-    if run.probe.plan is not None:
+    if recorded:
         return "accepted"
-    if run.timed_out:
+    if timed_out:
         return "timeout"
-    return _unplanned_ending(run)
+    return ending
 
 
 def _unplanned_ending(run: AdapterRun) -> str:
@@ -2047,27 +2188,8 @@ _SHARED_FIELDS = frozenset(
 def adapter_fields(run: AdapterRun) -> dict[str, Any]:
     """The record fields only a run of the served planner has: what its plan does
     with its years, its tool calls and proposals, and the new question an amendment
-    entry ended on. `period_reductions` and `period_reduction` say what the accepted
-    plan does with its years."""
-    calls = tool_calls(run.records)
-    proposed = proposals(calls, recorded=run.probe.plan_call)
-    plan = run.probe.plan
-    reductions = period_reductions(plan) if plan else None
-    return {
-        "plan_kinds": sorted({r.kind for r in plan.evidence_requirements}) if plan else None,
-        "period_reductions": reductions,
-        "period_reduction": (
-            None if reductions is None else plan_period_reduction(reductions).value
-        ),
-        "tool_calls": [call["name"] for call in calls],
-        "proposals": proposed,
-        "first_proposal": (
-            {key: proposed[0][key] for key in ("outcome", "code")} if proposed else None
-        ),
-        "new_question_in": named_new_question(calls),
-        "new_question": run.state.get(NEW_QUESTION_KEY),
-        "asked_for_question": run.state.get(ASK_FOR_QUESTION_KEY) is True,
-    }
+    entry ended on (`attempt_run`)."""
+    return dict(adapter_entry_run(run).fields)
 
 
 def entry_record(
@@ -2163,6 +2285,7 @@ __all__ = [
     "PERIOD_REFUSAL",
     "TRANSLATION_CANCELLED",
     "AdapterRun",
+    "Attempt",
     "Entry",
     "EntryRun",
     "EntrySettings",
@@ -2179,9 +2302,11 @@ __all__ = [
     "Task",
     "TaskStateError",
     "Translated",
+    "adapter_attempt",
     "adapter_entry_run",
     "adapter_fields",
     "answer_id",
+    "attempt_run",
     "baseline_entry",
     "build_adapter",
     "entry_record",
@@ -2192,6 +2317,7 @@ __all__ = [
     "load_every_task",
     "load_recording",
     "load_tasks",
+    "no_anchor_read",
     "orchestrator_state",
     "period_reductions",
     "plan_period_reduction",

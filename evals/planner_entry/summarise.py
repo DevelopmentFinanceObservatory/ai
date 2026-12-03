@@ -163,16 +163,17 @@ class Run:
 
 
 def _plan_kinds(record: Mapping[str, Any]) -> set[str]:
-    """The kinds scored: the accepted plan's, else the last proposal's."""
+    """The kinds scored: the accepted plan's, else the last proposal's. A plan call
+    cut off before it answered (`None`) proposed no kinds."""
     if record.get("plan_kinds"):
         return set(record["plan_kinds"])
-    proposals = record.get("proposals") or []
+    proposals = [p for p in record.get("proposals") or () if p is not None]
     return set(proposals[-1].get("kinds", ())) if proposals else set()
 
 
 def _first_datasets(record: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     proposals = record.get("proposals") or []
-    if not proposals:
+    if not proposals or proposals[0] is None:
         return []
     requirements = proposals[0]["args"].get("evidence_requirements") or []
     return [r for r in requirements if isinstance(r, dict) and r.get("kind") == "dataset"]
@@ -257,7 +258,7 @@ def reduce_run(record: Mapping[str, Any], task: Task) -> Run:
         replanned=record.get("replanned"),
         kind_pass=task.selects_kinds(kinds),
         first_code=None
-        if not proposals or first.get("outcome") == "ok"
+        if not proposals or proposals[0] is None or first.get("outcome") == "ok"
         else refusal_class(proposals[0]),
         unit_stated=sum(bool(r.get("unit")) for r in datasets),
         datasets=len(datasets),
@@ -270,7 +271,7 @@ def reduce_run(record: Mapping[str, Any], task: Task) -> Run:
         wall_s=record["wall_s"],
         budget_closed=record["budget_closed"],
         proposals=len(proposals),
-        period_refused=any(p["code"] == PERIOD_REFUSAL for p in proposals),
+        period_refused=any(p is not None and p["code"] == PERIOD_REFUSAL for p in proposals),
         period_reduction=reduction,
         asks_across_years=task.asks_across_years,
         plan_shaped="proposals" in record,

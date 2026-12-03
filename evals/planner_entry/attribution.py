@@ -128,6 +128,22 @@ def stop_key(code: str | None, cause: str | None) -> tuple[str, str | None] | No
     return (code, cause)
 
 
+def stage_faults(
+    own: Mapping[str, Sequence[Mapping[str, str]]],
+    *,
+    draft: Sequence[Mapping[str, str]],
+    translate: Sequence[Mapping[str, str]],
+) -> dict[str, list[dict[str, str]]]:
+    """An entry's faults by stage for its record: the draft watch's `draft` and those
+    of the translations the entry counts as the draft's, which its answers shaped
+    (`own["draft"]`, `minimal_entry`); and the translation watch's `translate`, or the
+    entry's own share of them where it splits them (`own["translate"]`)."""
+    return {
+        "draft": [dict(f) for f in (*draft, *own.get("draft", ()))],
+        "translate": [dict(f) for f in own.get("translate", translate)],
+    }
+
+
 def observed_fault(
     *,
     faults: Sequence[Mapping[str, str]] = (),

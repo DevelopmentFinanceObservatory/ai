@@ -2487,7 +2487,7 @@ def test_the_plan_section_shows_the_plan_the_model_wrote(decision: Any) -> None:
 
     message = _scripted_planner(ScriptedGenai([]))._message(
         question="QUESTION_TEXT",
-        prior_plan=planner_adapter._as_authored(stored),
+        prior_plan=planner_adapter.as_authored(stored),
         refusal=None,
         amendment=None,
         canvas_digest=None,

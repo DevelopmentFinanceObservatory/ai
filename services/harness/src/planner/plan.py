@@ -2693,7 +2693,7 @@ def without_stated_coverage(requirement: EvidenceRequirement) -> EvidenceRequire
     plan can still hold them. The stored plan keeps them, since they feed the
     revision its user approved (`plan_revision`), and every reader of the whole's
     coverage derives it from the part (`whole_read`). The planner's view of the
-    plan drops them (`harness.planner_adapter._as_authored`), so an amendment
+    plan drops them (`harness.planner_adapter.as_authored`), so an amendment
     repeating what it was shown is not refused.
     """
     if (
