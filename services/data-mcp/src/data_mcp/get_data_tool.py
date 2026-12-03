@@ -56,6 +56,7 @@ from data_mcp.client import UpstreamClient
 from data_mcp.client_holder import get_client
 from data_mcp.deadline import DEADLINE_RETRY_AFTER_S, current_call_budget
 from data_mcp.definition_store import (
+    SCHEMA_VERSION,
     DefinitionStoreUnavailable,
     IdentityMismatch,
     StoredDefinition,
@@ -141,12 +142,6 @@ from data_mcp.tool_errors import (
     to_tool_result,
 )
 from data_mcp.version_description import fetch_version_description
-
-# Both `CanonicalDefinition.schema_version` and `MintRequest.schema_version`
-# are `Literal[1]` upstream, and a model calling this tool has no meaningful
-# choice to make here -- one constant stands in for the store lookup and
-# every `schema_version` field the mint request body carries.
-_SCHEMA_VERSION = 1
 
 # The mixer behind a mint request supports at most 3 entity-role slots per
 # observation (`SdmxRoleCeilingError`, apis' `datasets_api/doors/mint.py`
@@ -626,7 +621,7 @@ async def _load_identity_or_refuse(
     reserve_s = current_call_budget().pre_mint_reserve_s
     try:
         async with asyncio.timeout(deadline.reserving(reserve_s).remaining()):
-            stored = await get_store().get(spec_id, schema_version=_SCHEMA_VERSION)
+            stored = await get_store().get(spec_id, schema_version=SCHEMA_VERSION)
     except TimeoutError:
         return _pre_mint_deadline_refusal(
             service=_DEFINITION_STORE_SERVICE_NAME, step="reading the stored definition"
@@ -1648,7 +1643,7 @@ async def _attempt_mint(
         # Sent whenever the definition is held; omitted on the registry-fallback path so
         # `mint_spec_id` is free to serve straight from its own registry on a hit.
         mint_input["definition"] = {
-            "schema_version": _SCHEMA_VERSION,
+            "schema_version": SCHEMA_VERSION,
             "spec_id": spec_id,
             "identity": identity,
         }
@@ -1666,7 +1661,7 @@ async def _attempt_mint(
     if without_party_totals:
         options[WITHOUT_PARTY_TOTALS] = True
     request_body = {
-        "schema_version": _SCHEMA_VERSION,
+        "schema_version": SCHEMA_VERSION,
         "input": mint_input,
         "options": options,
     }
@@ -1868,12 +1863,12 @@ async def _mint_recorded_response(
     mint_input: dict[str, Any] = {"kind": "spec_id", "spec_id": spec_id, "scope": record.scope}
     if identity is not None:
         mint_input["definition"] = {
-            "schema_version": _SCHEMA_VERSION,
+            "schema_version": SCHEMA_VERSION,
             "spec_id": spec_id,
             "identity": identity,
         }
     request_body = {
-        "schema_version": _SCHEMA_VERSION,
+        "schema_version": SCHEMA_VERSION,
         "input": mint_input,
         "options": options,
     }

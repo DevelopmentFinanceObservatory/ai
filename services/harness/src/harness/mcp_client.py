@@ -148,7 +148,6 @@ from data_mcp.mint_admission import (
 )
 from data_mcp.search_result import SEARCH_CONTEXT_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.search_tool import SearchContext
-from dfo_frame_grammar.grammar import parse_time_period
 from executor.classify import MAX_ATTEMPTS_PER_STEP, Jitter, delay_before_retry
 from executor.completion import FramePublished, PublishFault
 from fastmcp import Client, FastMCP
@@ -185,9 +184,12 @@ from harness.rolling_cards import (
     AdmittedWrite,
     CardReplay,
     CardWithheld,
+    DrawnPeriods,
     RollingCards,
+    axis_window,
+    drawn_period_window,
+    identity_window,
     resolved_basis,
-    written_title_refusal,
 )
 from harness.scope_choices import served_facts
 from harness.settings import Settings
@@ -576,37 +578,20 @@ class McpResolver:
         return resolver_digest(envelope)
 
 
-def _held_to_its_resolved_periods(
-    intent: Mapping[str, Any], outcome: dict[str, Any]
-) -> dict[str, Any]:
-    """`outcome`, a stored card whose intent states a relative period, or the
-    refusal of its title when it names a period the platform resolved for it
-    (`harness.rolling_cards.written_title_refusal`). `intent` is the card as
-    stored (`AdmittedWrite.stored_card`): for a revise, the stored intent with
-    the patch merged in, or the patch alone when the stored intent could not be
-    read, judged against the title the new revision drew when it names none.
-
-    The periods exist only once the platform has stored the card, so a refused
-    card stays stored there as a revision no canvas shows, as a card withheld
-    for its provenance does.
-    """
+def _drawn_periods(outcome: dict[str, Any]) -> DrawnPeriods | None:
+    """The periods the platform drew of the card `outcome` stored, which its title is
+    held to once it is stored (`harness.rolling_cards.RollingCards.written`); `None`
+    for an outcome that stored no card."""
+    if outcome.get("outcome") != "ok":
+        return None
     component = outcome["component"]
     drawn = (component.get("payload") or {}).get("component") or {}
-    refusal = written_title_refusal(
-        intent,
-        title=intent.get("title") or (drawn.get("title") or {}).get("text"),
-        window=(component.get("fact_summary") or {}).get("window"),
+    return DrawnPeriods(
+        component_id=component.get("component_id"),
+        title=(drawn.get("title") or {}).get("text"),
+        window=drawn_period_window(drawn, (component.get("fact_summary") or {}).get("window")),
         basis=resolved_basis(component.get("payload")),
     )
-    if refusal is None:
-        return outcome
-    logger.warning(
-        "write_component withheld for component_id=%r: its title names %s, a period "
-        "resolved from the latest data",
-        component.get("component_id"),
-        refusal["fix"]["period"],
-    )
-    return {"outcome": "refusal", "refusal": refusal}
 
 
 # The codes of a derived frame dfo-apis does not hold, or holds no rows of any more.
@@ -706,8 +691,8 @@ class McpExecutor:
     store.
 
     Every `write_component` passes `harness.rolling_cards.RollingCards.admit`
-    before it is sent (`_admitted_write`), whoever asked for it. A card whose
-    period follows the latest data is written on the frame of the series it
+    before it is sent (`harness.rolling_cards.RollingCards.written`), whoever asked for
+    it. A card whose period follows the latest data is written on the frame of the series it
     draws, replayed through `card_replay` when that is another frame than the
     one the intent names, and is refused with a harness refusal when its title
     names a year or no such frame can be had. A `describe_frame` view of a
@@ -826,26 +811,38 @@ class McpExecutor:
             args = {key: value for key, value in args.items() if key != CARD_FRAME_KEY}
             restored = await self._restore_card_lineage(args, hint=hint)
             named = restored.named
+
+            async def send(admitted: AdmittedWrite) -> dict[str, Any]:
+                self._share_provenance(admitted)
+                sent = await self._retried(
+                    tool, admitted.args, on_progress=on_progress, call=self._write
+                )
+                outcome = (
+                    await self._drawn(sent, read=restored.read)
+                    if isinstance(sent, _Written)
+                    else sent
+                )
+                card = outcome.pop(CARD_LINEAGE_KEY, None)
+                if card is not None and restored.carry:
+                    outcome[CARD_LINEAGE_KEY] = (
+                        dataclasses.replace(card, requested=named)
+                        if named is not None and named != card.frame
+                        else card
+                    )
+                return outcome
+
             try:
-                admitted = await self._admitted_write(args)
+                return await self._rolling_cards.written(
+                    args,
+                    read_view=self._frame_view,
+                    read_stored=self._stored_component,
+                    read_window=self._requested_window,
+                    send=send,
+                    drawn=_drawn_periods,
+                    log=logger,
+                )
             except CardWithheld as withheld:
                 return {"outcome": "refusal", "refusal": withheld.refusal}
-            sent = await self._retried(
-                tool, admitted.args, on_progress=on_progress, call=self._write
-            )
-            outcome = (
-                await self._drawn(sent, read=restored.read) if isinstance(sent, _Written) else sent
-            )
-            card = outcome.pop(CARD_LINEAGE_KEY, None)
-            if card is not None and restored.carry:
-                outcome[CARD_LINEAGE_KEY] = (
-                    dataclasses.replace(card, requested=named)
-                    if named is not None and named != card.frame
-                    else card
-                )
-            if admitted.stored_card is not None and outcome.get("outcome") == "ok":
-                return _held_to_its_resolved_periods(admitted.stored_card, outcome)
-            return outcome
         return await self._retried(tool, args, on_progress=on_progress, call=self._attempt)
 
     async def _retried[T: Mapping[str, Any] | _Written](
@@ -948,8 +945,8 @@ class McpExecutor:
     ) -> _Restore:
         """Put back the stored lineage a `write_component` reads when the store
         does not hold it, before the write is sent, so the rolling-card rules
-        (`_admitted_write`) and the card's assembly (`_assemble_component`)
-        read it from the store. Returns the frame the write named, when it
+        (`harness.rolling_cards.RollingCards.written`) and the card's assembly
+        (`_assemble_component`) read it from the store. Returns the frame the write named, when it
         names a complete `(spec_id, content_version)` pair, whether the write
         is to commit its card's lineage, and the frame a read ran for.
 
@@ -1074,47 +1071,33 @@ class McpExecutor:
         )
         return outcome
 
-    async def _admitted_write(self, args: dict[str, Any]) -> AdmittedWrite:
-        """The arguments to send for a `write_component` call, under the rules
-        for a card whose period follows the latest data
-        (`harness.rolling_cards.RollingCards.admit`).
-
-        A write moved to a frame replayed for the card's own series gives that
-        frame the lineage of the frame the intent named, because the replay
-        computes the same recipe and so rests on the same retrievals and carries
-        the same StatVars.
-
-        Raises:
-            CardWithheld: A rule refuses the write.
-        """
-        admitted = await self._rolling_cards.admit(
-            args,
-            read_view=self._frame_view,
-            read_stored=self._stored_component,
-            read_window=self._requested_window,
+    def _share_provenance(self, admitted: AdmittedWrite) -> None:
+        """Give the frame a write was moved to, a replay of the frame the intent named
+        for the card's own series, the lineage of that frame, because the replay
+        computes the same recipe and so rests on the same retrievals and carries the
+        same StatVars."""
+        if admitted.replayed_from is None:
+            return
+        conversation = current_conversation_id.get()
+        source = (
+            admitted.replayed_from.get("spec_id"),
+            admitted.replayed_from.get("content_version"),
         )
-        if admitted.replayed_from is not None:
-            conversation = current_conversation_id.get()
-            source = (
-                admitted.replayed_from.get("spec_id"),
-                admitted.replayed_from.get("content_version"),
-            )
-            target = admitted.args["intent"]["frame_ref"]
-            self._provenance.alias(
-                conversation=conversation,
-                spec_id=target["spec_id"],
-                content_version=target["content_version"],
-                sources=[source],
-                stat_var_count=self._provenance.stat_var_count(
-                    conversation=conversation, spec_id=source[0], content_version=source[1]
-                ),
-                warnings=self._provenance.warnings(
-                    conversation=conversation, spec_id=source[0], content_version=source[1]
-                ),
-            )
-        return admitted
+        target = admitted.args["intent"]["frame_ref"]
+        self._provenance.alias(
+            conversation=conversation,
+            spec_id=target["spec_id"],
+            content_version=target["content_version"],
+            sources=[source],
+            stat_var_count=self._provenance.stat_var_count(
+                conversation=conversation, spec_id=source[0], content_version=source[1]
+            ),
+            warnings=self._provenance.warnings(
+                conversation=conversation, spec_id=source[0], content_version=source[1]
+            ),
+        )
 
-    def _requested_window(self, frame_ref: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    async def _requested_window(self, frame_ref: Mapping[str, Any]) -> Mapping[str, Any] | None:
         """The `requested_window` of the definition `frame_ref` was retrieved
         for, from the retrieval's manifest in the provenance store. `None` for
         a frame with no manifest there, a frame resting on several retrievals,
@@ -1127,8 +1110,7 @@ class McpExecutor:
         if lineage is None or len(lineage) != 1:
             return None
         definition = lineage[0].manifest.get("definition") or {}
-        window = (definition.get("identity") or {}).get("requested_window")
-        return window if isinstance(window, Mapping) else None
+        return identity_window(definition.get("identity"))
 
     async def _frame_view(self, frame_ref: Mapping[str, Any]) -> dict[str, Any] | None:
         """The view of `frame_ref`, or `None` when presentation-mcp refuses it."""
@@ -1493,7 +1475,7 @@ class McpExecutor:
                 manifest=manifest,
                 platform_facts=platform_facts,
                 partial_period=_envelope_partial_period(envelope),
-                drawn=platform_facts.get("window") or _drawn_window(envelope["component"]),
+                drawn=platform_facts.get("window") or axis_window(envelope["component"]),
                 frame_warnings=frame_warnings,
             ),
         }
@@ -1776,7 +1758,7 @@ def _wire_fact_summary(
     }
     if cut := int(platform_facts.get("series_cut") or 0):
         summary["series_truncated"] = {"showing": len(series), "total": len(series) + cut}
-    window = platform_facts.get("window") or _drawn_window(component)
+    window = platform_facts.get("window") or axis_window(component)
     if window.get("start") and window.get("end"):
         summary["window"] = {"start": str(window["start"]), "end": str(window["end"])}
     if (unit := platform_facts.get("unit")) is not None:
@@ -1821,22 +1803,6 @@ def _manifest_stat_vars(manifest: dict[str, Any] | None) -> list[str]:
     """The distinct StatVar refs the manifest resolved (manifests may repeat one)."""
     entries = ((manifest or {}).get("trace") or {}).get("resolved_stat_vars") or []
     return list(dict.fromkeys(str(entry["ref"]) for entry in entries if entry.get("ref")))
-
-
-def _drawn_window(component: dict[str, Any]) -> dict[str, Any]:
-    """The periods a chart draws, read from its axis. The platform states no
-    window for a bar chart of entities at one period, and that chart draws
-    its `period` alone. A point is a one-period window, and an interval
-    such as `2018/2022` draws from its start to its end. A table has no
-    axis and no window."""
-    axis = component.get("x_axis") or component.get("category_axis") or {}
-    if window := axis.get("window"):
-        return window
-    period = axis.get("period")
-    if not period:
-        return {}
-    parsed = parse_time_period(str(period))
-    return {"start": parsed.start, "end": parsed.end}
 
 
 def _platform_source(platform_facts: dict[str, Any]) -> str | None:

@@ -31,6 +31,7 @@ from analysis_mcp.runner_client import DerivedUnread
 from common import telemetry
 from common.call_limit import CallDeadline
 from common.caller import (
+    MCP_SURFACE,
     conversation_caller,
     current_caller,
     current_turn,
@@ -79,7 +80,7 @@ from harness.rolling_cards import (
     title_refusal,
     written_title_refusal,
 )
-from harness.tool_contracts import HarnessCode
+from harness.tool_contracts import HarnessCode, harness_refusal
 from opentelemetry import trace as otel_trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -95,7 +96,7 @@ from .replay_support import (
     reporter_rows,
     yearly,
 )
-from .test_recipe_replay import _BESIDE, SHARED_WIRE, Scene, Wire, wire_identity
+from .test_recipe_replay import _BESIDE, SHARED_WIRE, Scene, Wire, shared_wire, wire_identity
 
 FRANCE, BRITAIN, AMERICA = REPORTERS
 # The growth frame's view: one row for each reporter.
@@ -205,7 +206,7 @@ class Platform:
         self.stored_reads: list[str] = []
         self.requested_window: Mapping[str, Any] | None = None
 
-    def window(self, frame_ref: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    async def window(self, frame_ref: Mapping[str, Any]) -> Mapping[str, Any] | None:
         del frame_ref
         return self.requested_window
 
@@ -2029,3 +2030,315 @@ async def test_only_the_most_recently_used_replays_are_remembered(
 
     assert await card_of(FRANCE) == france
     assert len(replays.populations) == 3
+
+
+@pytest.mark.parametrize(
+    ("surface", "expected"),
+    [(None, "studio"), (MCP_SURFACE, "mcp")],
+    ids=["default-is-studios", "mcp"],
+)
+async def test_the_work_a_card_joins_serves_the_surface_the_cards_are_for(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, surface: str | None, expected: str
+) -> None:
+    """A root mint and a replay of shared work name the surface of the process's cards on
+    the wire, and no caller or turn: `/mcp`'s cards do not count as Studio's."""
+    ref, _, _ = await _runner_named(scene, monkeypatch, _SUMMED)
+    wires: list[Wire] = []
+
+    async def mint(record: MintRecord, *, deadline: CallDeadline) -> Any:
+        wires.append(wire_identity())
+        return await scene.dataset(record, deadline=deadline)
+
+    surfaces: list[str] = []
+
+    async def replay(recipe: Mapping[str, Any], *, surface: str, **kwargs: Any) -> Any:
+        del recipe, kwargs
+        surfaces.append(surface)
+        wires.append(wire_identity())
+        return Replayed(frame=_REPLAYED, recipe={})
+
+    cards = RollingCards(
+        replay=replay, mint_root=mint, **({} if surface is None else {"surface": surface})
+    )
+
+    await _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
+
+    assert surfaces == [expected]
+    assert len(wires) == 2
+    assert set(wires) == {shared_wire(expected)}
+
+
+async def test_replays_past_the_bound_are_withheld_as_pending_and_hold_nothing(
+    scene: Scene,
+) -> None:
+    """With `max_replays` replays running, a card of other series is told to wait
+    `REPLAYS_BUSY_RETRY_S` and starts none, and cards of series already replaying join
+    that replay."""
+    ref, _ = await scene.rolling()
+    release = asyncio.Event()
+    started = asyncio.Event()
+    replays = Replays(scene)
+
+    async def gated(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
+        started.set()
+        await release.wait()
+        return await replays(recipe, **kwargs)
+
+    cards = RollingCards(replay=gated, max_replays=1)
+    first = asyncio.create_task(
+        _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
+    )
+    await started.wait()
+
+    with pytest.raises(CardWithheld) as withheld:
+        await _admit(cards, _card(ref.model_dump(), select={"reporter": [BRITAIN]}))
+
+    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
+    assert withheld.value.held_for_s == rolling_cards.REPLAYS_BUSY_RETRY_S
+    joined = asyncio.create_task(
+        _admit(cards, _card(ref.model_dump(), type="table", select={"reporter": [FRANCE]}))
+    )
+    release.set()
+    moved, together = await asyncio.gather(first, joined)
+    assert moved["frame_ref"] == together["frame_ref"] != ref.model_dump()
+    assert len(replays.populations) == 1
+
+
+async def test_a_busy_card_of_a_frame_with_no_replay_running_reads_no_columns(
+    scene: Scene,
+) -> None:
+    """With `max_replays` replays running, none of them of this card's frame, the card is
+    told to wait before its column read starts."""
+    ref, _ = await scene.rolling()
+    read: list[object] = []
+
+    async def column_read(frame: Any, **kwargs: Any) -> Any:
+        read.append(frame)
+        raise AssertionError("the column read started")
+
+    cards = RollingCards(replay=Replays(scene), max_replays=1)
+    cards._read_columns = column_read  # type: ignore[method-assign]
+    busy = asyncio.create_task(asyncio.Event().wait())
+    cards._running[("spec_other", "ocv_other", b"")] = busy  # type: ignore[assignment]
+    try:
+        with pytest.raises(CardWithheld) as withheld:
+            await _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
+    finally:
+        cards._running.clear()
+        busy.cancel()
+
+    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
+    assert withheld.value.held_for_s == rolling_cards.REPLAYS_BUSY_RETRY_S
+    assert read == []
+
+
+async def test_a_card_written_after_its_write_is_refused_logs_on_the_callers_logger(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """`written` logs a title refused after its write on the logger it is given, so
+    Studio's refusals stay under `harness.mcp_client`."""
+    platform = Platform()
+    intent = {
+        "type": "line_chart",
+        "frame_ref": None,
+        "window": {"start": {"anchor": "latest", "offset": -3}, "end": {"anchor": "latest"}},
+        "title": "Exports in 2024",
+    }
+
+    async def send(_: Any) -> dict[str, Any]:
+        return {}
+
+    def drawn(_: Any) -> rolling_cards.DrawnPeriods:
+        return rolling_cards.DrawnPeriods(
+            component_id="cmp_x",
+            title="Exports in 2024",
+            window={"start": "2021", "end": "2024"},
+            basis=None,
+        )
+
+    callers = logging.getLogger("caller.test")
+    with caplog.at_level(logging.WARNING), pytest.raises(CardWithheld):
+        await RollingCards(replay=None).written(
+            {"intent": intent},
+            read_view=platform.view,
+            read_stored=platform.stored,
+            read_window=platform.window,
+            send=send,
+            drawn=drawn,
+            log=callers,
+        )
+
+    assert [r.name for r in caplog.records if "withheld for component_id" in r.getMessage()] == [
+        "caller.test"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("window", "reads"),
+    [
+        pytest.param({"start": {"anchor": "latest", "offset": -3}}, 1, id="relative-period"),
+        pytest.param({"start": "2019", "end": "2022"}, 0, id="fixed-period"),
+        pytest.param(None, 0, id="no-window"),
+    ],
+)
+async def test_the_window_is_read_only_for_a_card_the_closed_window_rule_judges(
+    window: dict[str, Any] | None, reads: int
+) -> None:
+    """`read_window` is asked for a card stating a relative period on a frame that does not
+    roll, and for no other write."""
+    asked: list[Mapping[str, Any]] = []
+
+    async def read_window(frame_ref: Mapping[str, Any]) -> None:
+        asked.append(frame_ref)
+
+    frame = {"spec_id": "spec_" + "a" * 32, "content_version": "ocv_" + "a" * 32}
+    platform = Platform()
+    intent = _card(frame) if window is None else _card(frame, window=window)
+
+    await RollingCards(replay=None).admit(
+        {"intent": intent},
+        read_view=platform.view,
+        read_stored=platform.stored,
+        read_window=read_window,
+    )
+
+    assert len(asked) == reads
+
+
+async def test_a_busy_card_whose_kept_column_names_have_lapsed_reads_no_columns(
+    scene: Scene,
+) -> None:
+    """Kept names serve cards only while they last (`KEPT_FOR_S`); once they lapse the
+    card's read is new work, which `max_replays` replays already running refuse."""
+    ref, _ = await scene.rolling()
+    clock = Clock()
+    cards = RollingCards(replay=Replays(scene), max_replays=1, clock=clock)
+    read: list[object] = []
+
+    async def column_read(frame: Any, **kwargs: Any) -> Any:
+        read.append(frame)
+        raise AssertionError("the column read started")
+
+    cards._read_columns = column_read  # type: ignore[method-assign]
+    cards._root_columns[(ref.spec_id, ref.content_version)] = (-1.0, [])
+    busy = asyncio.create_task(asyncio.Event().wait())
+    cards._running[("spec_other", "ocv_other", b"")] = busy  # type: ignore[assignment]
+    try:
+        with pytest.raises(CardWithheld) as withheld:
+            await _admit(cards, _card(ref.model_dump(), select={"reporter": [FRANCE]}))
+    finally:
+        cards._running.clear()
+        busy.cancel()
+
+    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_PENDING
+    assert read == []
+
+
+async def test_an_instance_with_no_window_reader_keeps_no_recipe(scene: Scene) -> None:
+    """Studio reads a frame's window from its own lineage, so its cards keep no recipe of a
+    frame that does not roll; a window reader asks for them (`keep_recipes`)."""
+    ref, _ = await scene.fixed()
+    studio = RollingCards(replay=None)
+    reader = RollingCards(replay=None, keep_recipes=True)
+
+    for cards in (studio, reader):
+        assert await cards.frame(ref.model_dump()) is None
+
+    assert studio.fixed_recipe(ref.model_dump()) is None
+    assert studio._frames == {} or all(held is None for held in studio._frames.values())
+    assert not studio._fixed
+    assert reader.fixed_recipe(ref.model_dump()) is not None
+
+
+async def test_a_refusal_held_for_a_frames_column_read_answers_before_the_callers_time_is_checked(
+    scene: Scene,
+) -> None:
+    """The hold on a frame whose column read was refused is checked first, so the card hears
+    the refusal it is held under, not a pending for the replays running or its own time."""
+    ref, _ = await scene.rolling()
+    cards = RollingCards(replay=Replays(scene), max_replays=1)
+    refusal = harness_refusal(code=HarnessCode.ROLLING_REPLAY_REFUSED, message="held")
+    cards._unread[(ref.spec_id, ref.content_version)] = (1e12, refusal)
+    busy = asyncio.create_task(asyncio.Event().wait())
+    cards._running[("spec_other", "ocv_other", b"")] = busy  # type: ignore[assignment]
+    try:
+        with pytest.raises(CardWithheld) as withheld:
+            await cards.admit(
+                {"intent": _card(ref.model_dump(), select={"reporter": [FRANCE]})},
+                read_view=Platform().view,
+                read_stored=Platform().stored,
+                read_window=Platform().window,
+                deadline=CallDeadline.after(0.0),
+            )
+    finally:
+        cards._running.clear()
+        busy.cancel()
+
+    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+
+
+async def test_a_hold_on_a_frames_column_read_does_not_bind_a_card_that_finds_the_names_kept(
+    scene: Scene,
+) -> None:
+    """A hold left by an earlier refused read lapses on its own clock, but the names a later
+    read kept serve every card that needs no read, as before the hold was checked first: the
+    card is written, and only a card that must read the names meets the hold."""
+    ref, _ = await scene.rolling()
+    cards = RollingCards(replay=Replays(scene))
+    card = _card(ref.model_dump(), select={"reporter": [FRANCE]})
+    first = await _admit(cards, card)
+    pair = (ref.spec_id, ref.content_version)
+    assert cards._columns_kept(pair)
+    refusal = harness_refusal(code=HarnessCode.ROLLING_REPLAY_REFUSED, message="held")
+    cards._unread[pair] = (1e12, refusal)
+
+    again = await _admit(cards, card)
+
+    assert again == first
+    del cards._root_columns[pair]
+    with pytest.raises(CardWithheld) as withheld:
+        await _admit(cards, card)
+    assert withheld.value.refusal["code"] == HarnessCode.ROLLING_REPLAY_REFUSED
+
+
+@pytest.mark.parametrize(
+    ("surface", "expected"), [(None, "studio"), (MCP_SURFACE, MCP_SURFACE)], ids=["studio", "mcp"]
+)
+async def test_a_window_read_runs_as_shared_work_for_the_surface_of_the_cards(
+    surface: str | None, expected: str
+) -> None:
+    """The read no caller owns names no conversation or turn, as the work a card joins
+    does, and serves the surface the cards are for."""
+    wires: list[Wire] = []
+
+    async def read() -> Any:
+        wires.append(wire_identity())
+        return {"kind": "range", "start_year": 2010}
+
+    cards = RollingCards(replay=None, **({} if surface is None else {"surface": surface}))
+
+    window = await cards.kept_window({"spec_id": "spec_a", "content_version": "ocv_a"}, read)
+
+    assert window == {"kind": "range", "start_year": 2010}
+    assert wires == [shared_wire(expected)]
+
+
+async def test_a_window_read_has_its_own_limit_whoever_waits_on_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A read that never ends is stopped at `WINDOW_READ_LIMIT_S`, even with a caller that
+    waits on it; it keeps no answer and leaves no read in flight."""
+    monkeypatch.setattr(rolling_cards, "WINDOW_READ_LIMIT_S", 0.05)
+
+    async def hung() -> Any:
+        await asyncio.Event().wait()
+
+    cards = RollingCards(replay=None)
+
+    async with asyncio.timeout(5):
+        with pytest.raises(TimeoutError):
+            await cards.kept_window({"spec_id": "spec_a", "content_version": "ocv_a"}, hung)
+    await asyncio.sleep(0)
+
+    assert not cards._windows
+    assert not cards._window_flights

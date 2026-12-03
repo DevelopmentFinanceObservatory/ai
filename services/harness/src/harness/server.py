@@ -556,7 +556,12 @@ def create_app(
     # only has to act when the override says the gate should come off. This
     # must run before `.http_app()`, which bakes `auth`'s presence into the
     # route table it builds.
-    combined_mcp = build_combined_mcp(settings=resolved_settings)
+    #
+    # The refresh is built first, since the combined server replays a rolling frame
+    # through it when a chart draws other series than the frame's latest period was
+    # taken over, as the studio stack does below.
+    live_refresh = build_live_refresh(settings=resolved_settings)
+    combined_mcp = build_combined_mcp(settings=resolved_settings, card_replay=live_refresh.replay)
     for mounted in (data_mcp, analysis_mcp, presentation_mcp, combined_mcp):
         apply_gate(
             mounted,
@@ -593,8 +598,7 @@ def create_app(
     app.state.database_engine = engine
     app.state.database_aclose = database.aclose
 
-    # Built before the studio stack, which replays a card's frame through it.
-    live_refresh = build_live_refresh(settings=resolved_settings)
+    # Built above, before the combined server.
     app.state.live_refresh = live_refresh
 
     # The studio stack: the turn graph, its orchestrator agent and planner,

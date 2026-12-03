@@ -168,23 +168,23 @@ def current_caller_turn() -> CallerTurn:
     return CallerTurn(caller, current_turn_id.get())
 
 
-def shared_work_context() -> Context:
+def shared_work_context(*, surface: str = common_caller.STUDIO_SURFACE) -> Context:
     """A copy of the current context that names no conversation and no turn,
-    and serves the Studio surface.
+    and serves `surface`, Studio's by default.
 
     For a task several requests join, such as a card's replay two conversations
     both wait on (`harness.rolling_cards`). The task's MCP clients name no
     caller and no turn, only the Studio surface (`current_caller_turn`), and its
     in-process dfo-apis calls none either (`common.caller.shared_work_context`),
     so no conversation's identity is attached to the shared work, and its
-    dfo-apis calls still count as Studio's. The copy holds an
+    dfo-apis calls still count as `surface`'s. The copy holds an
     empty OpenTelemetry context too, so the task records on no turn's trace
     and its MCP calls carry no turn's Langfuse session, user or tags
     (`common.telemetry.turn_call_meta`), as work outside any turn does. It
     reports its fetches to no turn's spec-use sink (`current_spec_uses`) and its
     model calls to no turn's usage sink (`current_model_usage`).
     """
-    context = common_caller.shared_work_context(surface=common_caller.STUDIO_SURFACE)
+    context = common_caller.shared_work_context(surface=surface)
     context.run(current_conversation_id.set, NO_CONVERSATION)
     context.run(current_conversation_key.set, None)
     context.run(current_turn_id.set, None)
