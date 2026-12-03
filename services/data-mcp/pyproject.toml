@@ -47,6 +47,6 @@ precision = 2
 
 [tool.uv.sources]
 common = { workspace = true }
-dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "60ad7d4be5d108f335c443a58b94a287face913a", subdirectory = "packages/dfo-analysis-engine" }
+dfo-analysis-engine = { git = "https://github.com/DevelopmentFinanceObservatory/apis.git", rev = "14c6ec7889632003c3105ee0dda2ba1ee870300d", subdirectory = "packages/dfo-analysis-engine" }
 dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "7955fef0eff77934146f35ced98ced8a2202e277", subdirectory = "python/spec-kit" }
 dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "7955fef0eff77934146f35ced98ced8a2202e277", subdirectory = "python/frame-grammar" }
