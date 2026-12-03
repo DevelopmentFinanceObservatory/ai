@@ -29,9 +29,11 @@ argument over what the step sent, and `register_bare_specs` registers a `spec_` 
 passed alone. The op runs under the `run_steps` call's own deadline
 (`common.call_limit.current_call_deadline`), which the context it runs in carries.
 
-Studio calls the same children through a vouched executor's `raw_call`
-(`compiler.parent_surface.ParentSurface`), which sends its arguments as the child's
-own mount takes them and answers with the child's whole result.
+Studio calls the same children in process through a vouched executor's `raw_call`
+(`compiler.parent_surface.call_child`, for `compiler.parent_surface.ParentSurface`
+and for `harness.mcp_client`'s `McpResolver` and `McpExecutor`), which sends its
+arguments as the child's own mount takes them and answers with the child's whole
+result.
 """
 
 from __future__ import annotations
@@ -517,5 +519,6 @@ def _frame_of(op: str, result: ToolResult) -> Mapping[str, str] | None:
 
 def vouched_executor(server: FastMCP) -> ChildExecutor:
     """A `ChildExecutor` over `server` alone under `Profile.VOUCHED`: the harness's
-    own calls (`compiler.parent_surface.ParentSurface`)."""
+    own calls in process (`compiler.parent_surface.ParentSurface` and
+    `harness.mcp_client`'s `McpResolver` and `McpExecutor`)."""
     return ChildExecutor(servers=[server], profile=Profile.VOUCHED)
