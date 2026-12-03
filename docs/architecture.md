@@ -158,7 +158,8 @@ early mint, card writes) call the child servers this process mounts directly,
 under the vouched argument profile, with the same per-tool deadlines, caller,
 turn and `_meta` (`compiler.parent_surface.call_child`). Settings refuses it
 when `DATA_MCP_URL`, `ANALYSIS_MCP_URL` or `PRESENTATION_MCP_URL` names a
-server other than this process's own mount. Live refresh stays on loopback.
+server other than this process's own mount. Live refresh's analysis verbs follow the setting too, through the
+same surface as Studio's.
 The per-server mounts refuse any client off loopback with 403, apart from
 their `/healthz` routes and presentation-mcp's theme stylesheet, so outside
 MCP clients reach data-mcp, analysis-mcp and presentation-mcp only through the

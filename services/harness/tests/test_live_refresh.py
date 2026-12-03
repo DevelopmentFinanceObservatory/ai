@@ -38,6 +38,7 @@ from harness.live_refresh import (
     build_live_refresh,
     create_live_refresh_router,
 )
+from harness.public_mcp.ops import ChildExecutor
 from harness.recipe_replay import Pending, Refused, Replayed
 from harness.server import create_app
 from harness.settings import (
@@ -53,6 +54,7 @@ from .live_refresh_support import (
     RECORDED_RENDER,
     RecordedApis,
     problem,
+    refuse_mcp_http,
 )
 from .replay_support import (
     FIRST,
@@ -1272,3 +1274,30 @@ async def test_on_cloud_run_both_dfo_apis_clients_share_one_id_token_provider(
         assert auth.audience == "https://dfo-dev-apis-abc123.a.run.app"
     finally:
         await service.aclose()
+
+
+async def test_in_process_the_refresh_reaches_a_verb_through_the_vouched_executor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Under `studio_tool_transport="in_process"` a verb call reaches the child
+    through `ChildExecutor.raw_call` and opens no MCP HTTP transport."""
+    refuse_mcp_http(monkeypatch)
+    reached: list[str] = []
+    real = ChildExecutor.raw_call
+
+    async def spying(self: ChildExecutor, tool: str, *args: Any, **kwargs: Any) -> Any:
+        reached.append(tool)
+        return await real(self, tool, *args, **kwargs)
+
+    monkeypatch.setattr(ChildExecutor, "raw_call", spying)
+    service = build_live_refresh(
+        settings=Settings(live_refresh_principal=LIVE_PRINCIPAL, studio_tool_transport="in_process")
+    )
+    try:
+        # The schema refuses these arguments, which is an answer, not a failure.
+        answer = await service.call_tool(name="growth", arguments={})
+    finally:
+        await service.aclose()
+
+    assert reached == ["growth"]
+    assert answer.is_error
