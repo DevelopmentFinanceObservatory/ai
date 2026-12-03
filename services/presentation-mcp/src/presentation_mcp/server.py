@@ -47,7 +47,7 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import asdict
 from enum import StrEnum
 from typing import Any, Literal
@@ -56,7 +56,11 @@ from common.apis_auth import apis_auth_provider
 from common.auth import BearerTokenVerifier, apply_gate
 from common.declaration import declared_schema
 from common.logging import configure_logging
-from common.materialisation import install_store_if_unset
+from common.materialisation import (
+    aclose_record_lookup,
+    install_record_lookup,
+    install_store_if_unset,
+)
 from common.mcp_telemetry import (
     WRITE_TOKEN_KEY,
     LangfuseSessionMiddleware,
@@ -943,7 +947,12 @@ async def _platform_lifespan() -> AsyncIterator[None]:
     the in-memory fallback itself and never closes what it did not
     install -- reading through the holder's own lazy default (`get_store()`)
     is enough for the mint record a bare read writes, and whichever of the other two
-    services' lifespans installed a real store also owns closing it.
+    services' lifespans installed a real store also owns closing it. The dfo-apis client
+    that resolves a frame the store holds no mint record for
+    (`common.materialisation.install_record_lookup`) is held with the same bucket, under
+    its own startup failure, and released on shutdown after the platform client closes,
+    even when building or closing that client raises; the services of one process share
+    it, and the last to exit closes it.
 
     That install can raise `ContentVersionDeriverUnregistered` -- a
     standalone deployment with `frame_store_verify_content_version` set has
@@ -952,48 +961,62 @@ async def _platform_lifespan() -> AsyncIterator[None]:
     startup under `settings.presentation_release_required`, and otherwise
     degrades `/healthz` with no tools.
     """
-    if settings.frame_store_bucket is not None:
-        try:
-            install_store_if_unset(
-                bucket_name=settings.frame_store_bucket,
-                verify_content_version_on_read=settings.frame_store_verify_content_version,
-            )
-        except Exception as exc:
-            logger.exception("could not install the shared frame materialisation store at startup")
-            if settings.presentation_release_required:
-                raise
-            _set_health("degraded", f"could not install the frame store: {exc}")
-            yield
-            return
+    async with AsyncExitStack() as releases:
+        if settings.frame_store_bucket is not None:
+            try:
+                install_store_if_unset(
+                    bucket_name=settings.frame_store_bucket,
+                    verify_content_version_on_read=settings.frame_store_verify_content_version,
+                )
+            except Exception as exc:
+                logger.exception(
+                    "could not install the shared frame materialisation store at startup"
+                )
+                if settings.presentation_release_required:
+                    raise
+                _set_health("degraded", f"could not install the frame store: {exc}")
+                yield
+                return
+            try:
+                install_record_lookup(base_url=settings.dfo_apis_url)
+            except Exception as exc:
+                logger.exception("could not install the dfo-apis record lookup at startup")
+                if settings.presentation_release_required:
+                    raise
+                _set_health("degraded", f"could not install the record lookup: {exc}")
+                yield
+                return
+            # Released last, after the assembler, even when building or closing it raises.
+            releases.push_async_callback(aclose_record_lookup)
 
-    running = PlatformAssembler(
-        settings=settings, auth=apis_auth_provider(base_url=settings.dfo_apis_url)
-    )
-    mounted: tuple[str, ...] = ()
-    try:
+        running = PlatformAssembler(
+            settings=settings, auth=apis_auth_provider(base_url=settings.dfo_apis_url)
+        )
+        releases.push_async_callback(running.aclose)
+        mounted: tuple[str, ...] = ()
         try:
-            if settings.presentation_release_required:
-                mounted = await _mount_within_deadline(running)
+            try:
+                if settings.presentation_release_required:
+                    mounted = await _mount_within_deadline(running)
+                else:
+                    mounted = await _mount(running)
+            except _ReleaseNotAdmittedError as exc:
+                logger.exception("the platform's release could not be mounted at startup")
+                if settings.presentation_release_required:
+                    raise RuntimeError(str(exc)) from exc
+                _set_health("degraded", str(exc))
+            except Exception as exc:
+                logger.exception("could not fetch the platform's release at startup")
+                if settings.presentation_release_required:
+                    raise
+                _set_health("degraded", f"could not reach the platform: {exc}")
             else:
-                mounted = await _mount(running)
-        except _ReleaseNotAdmittedError as exc:
-            logger.exception("the platform's release could not be mounted at startup")
-            if settings.presentation_release_required:
-                raise RuntimeError(str(exc)) from exc
-            _set_health("degraded", str(exc))
-        except Exception as exc:
-            logger.exception("could not fetch the platform's release at startup")
-            if settings.presentation_release_required:
-                raise
-            _set_health("degraded", f"could not reach the platform: {exc}")
-        else:
-            _set_health("ok")
-        yield
-    finally:
-        for name in mounted:
-            mcp.local_provider.remove_tool(name)
-        set_assembler(None)
-        await running.aclose()
+                _set_health("ok")
+            yield
+        finally:
+            for name in mounted:
+                mcp.local_provider.remove_tool(name)
+            set_assembler(None)
 
 
 mcp = FastMCP(name="presentation-mcp", lifespan=_lifespan, auth=BearerTokenVerifier())

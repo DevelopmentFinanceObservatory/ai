@@ -20,18 +20,19 @@ from common.materialisation import (
     FrameExpired,
     FrameIntegrityError,
     FrameListing,
+    FrameNotNamed,
     FrameRef,
-    FrameRendering,
     FrameTooLarge,
     HeldFrame,
     InMemoryMaterialisationStore,
     MintRecord,
-    RecordUnread,
-    RenderingUnknown,
-    dataset_pair,
+    RecordVerdict,
+    StoreUnread,
+    Verdict,
     decode_mint_record,
     encode_mint_record,
-    frame_rendering,
+    frame_mint_record,
+    frame_verdict,
     record_bare_read,
     root_rendering,
     set_store,
@@ -542,18 +543,18 @@ _DATASET = FrameRef(spec_id="spec_" + "b" * 32, content_version="cv_" + "d" * 32
 
 
 @pytest.mark.parametrize(
-    ("record", "pair", "expected"),
+    ("record", "pair"),
     [
-        (MintRecord(frame=_FRAME, dataset=_DATASET, options={}), _FRAME, _DATASET),
-        (MintRecord(frame=_FRAME, dataset=_FRAME, options={}), _FRAME, _FRAME),
-        (None, _FRAME, _FRAME),
-        (None, FrameRef(spec_id="ops_" + "a" * 32, content_version="ocv_" + "f" * 32), None),
-        (None, FrameRef.model_construct(spec_id="spec_1", content_version="cv_1"), None),
+        (MintRecord(frame=_FRAME, dataset=_DATASET, options={}), _FRAME),
+        (MintRecord(frame=_FRAME, dataset=_FRAME, options={}), _FRAME),
+        (None, _FRAME),
+        (None, FrameRef(spec_id="ops_" + "a" * 32, content_version="ocv_" + "f" * 32)),
+        (None, FrameRef.model_construct(spec_id="spec_1", content_version="cv_1")),
     ],
     ids=["record-names-another-pair", "record-names-its-own", "no-record", "ops", "not-a-pair"],
 )
-async def test_dataset_pair_maps_a_frame_to_the_dataset_its_record_names(
-    record: MintRecord | None, pair: FrameRef, expected: FrameRef | None
+async def test_frame_mint_record_reads_the_record_the_store_holds(
+    record: MintRecord | None, pair: FrameRef
 ) -> None:
     store = InMemoryMaterialisationStore()
     if record is not None:
@@ -561,13 +562,13 @@ async def test_dataset_pair_maps_a_frame_to_the_dataset_its_record_names(
     set_store(store)
 
     try:
-        mapped = await dataset_pair(
+        read = await frame_mint_record(
             pair.spec_id, pair.content_version, logger=logging.getLogger("caller")
         )
     finally:
         set_store(None)
 
-    assert mapped == ((expected or pair).spec_id, (expected or pair).content_version)
+    assert read == (record or FrameNotNamed())
 
 
 _READ_AS: dict[str, Any] = {"format": "parquet", "bundle": False, "layout": "frame"}
@@ -609,7 +610,7 @@ _READ_AS: dict[str, Any] = {"format": "parquet", "bundle": False, "layout": "fra
     ],
     ids=["default", "columns", "party-total-cut", "groupby", "legacy-groupby-order"],
 )
-async def test_frame_rendering_answers_what_the_record_states(
+async def test_a_read_verdict_states_the_rendering_the_record_states(
     options: dict[str, Any], rendering: dict[str, Any], summed: bool, default_rows: bool
 ) -> None:
     store = InMemoryMaterialisationStore()
@@ -617,16 +618,22 @@ async def test_frame_rendering_answers_what_the_record_states(
     set_store(store)
 
     try:
-        answer = await frame_rendering(_FRAME, logger=logging.getLogger("caller"))
+        answer = (await _verdict()).stated
     finally:
         set_store(None)
 
-    assert isinstance(answer, FrameRendering)
+    assert answer is not None
     assert answer.record.dataset == _DATASET
     assert (answer.rendering, answer.summed, answer.default_rows) == (
         rendering,
         summed,
         default_rows,
+    )
+
+
+async def _verdict() -> RecordVerdict:
+    return await frame_verdict(
+        _FRAME.spec_id, _FRAME.content_version, logger=logging.getLogger("caller")
     )
 
 
@@ -642,38 +649,44 @@ class _FailingMintRecords(InMemoryMaterialisationStore):
 @pytest.mark.parametrize(
     ("store", "answer"),
     [
-        (InMemoryMaterialisationStore(), RenderingUnknown()),
+        (InMemoryMaterialisationStore(), RecordVerdict(verdict=Verdict.SEND_AS_GIVEN)),
         (
             _FailingMintRecords(FrameIntegrityError(_FRAME, reason="does not decode")),
-            RenderingUnknown(),
+            RecordVerdict(verdict=Verdict.UNDECODABLE, reason="does not decode"),
         ),
-        (_FailingMintRecords(OSError("store unreachable")), RecordUnread()),
+        (
+            _FailingMintRecords(OSError("store unreachable")),
+            RecordVerdict(verdict=Verdict.RETRY, service="frame-store"),
+        ),
     ],
     ids=["absent", "undecodable", "read-failed"],
 )
-async def test_frame_rendering_tells_a_failed_read_from_an_unknown_rendering(
-    store: InMemoryMaterialisationStore, answer: RenderingUnknown | RecordUnread
+async def test_a_verdict_tells_a_failed_read_from_an_unknown_rendering(
+    store: InMemoryMaterialisationStore, answer: RecordVerdict
 ) -> None:
     set_store(store)
 
     try:
-        assert await frame_rendering(_FRAME, logger=logging.getLogger("caller")) == answer
+        assert await _verdict() == answer
     finally:
         set_store(None)
 
 
-async def test_frame_rendering_names_the_options_no_root_reads() -> None:
+async def test_a_verdict_names_the_options_no_root_reads() -> None:
     store = InMemoryMaterialisationStore()
     options = {**_READ_AS, "pivot": "x", "currency": "EUR"}
-    await store.put_mint_record(MintRecord(frame=_FRAME, dataset=_DATASET, options=options))
+    record = MintRecord(frame=_FRAME, dataset=_DATASET, options=options)
+    await store.put_mint_record(record)
     set_store(store)
 
     try:
-        answer = await frame_rendering(_FRAME, logger=logging.getLogger("caller"))
+        answer = await _verdict()
     finally:
         set_store(None)
 
-    assert answer == RenderingUnknown(options=("currency", "pivot"))
+    assert answer == RecordVerdict(
+        verdict=Verdict.UNKNOWN_RENDERING, record=record, options=("currency", "pivot")
+    )
 
 
 @pytest.mark.parametrize(
@@ -706,11 +719,11 @@ async def test_a_bare_read_records_the_default_rendering_and_keeps_a_record_alre
         await record_bare_read(_FRAME.spec_id, _FRAME.content_version, logger=logger)
         await record_bare_read(_DATASET.spec_id, _DATASET.content_version, logger=logger)
         await record_bare_read(_FRAME.spec_id, "cv_1", logger=logger)
-        answer = await frame_rendering(_FRAME, logger=logger)
+        answer = (await _verdict()).stated
     finally:
         set_store(None)
 
-    assert isinstance(answer, FrameRendering)
+    assert answer is not None
     assert answer.record.dataset == _FRAME
     assert answer.record.options == DEFAULT_MINT_OPTIONS
     assert answer.rendering == {"without_party_totals": False, "columns": []}
@@ -739,15 +752,17 @@ async def test_a_failed_bare_read_record_is_logged_and_raises_nothing(
     assert any(_FRAME.content_version in record.getMessage() for record in caplog.records)
 
 
-async def test_dataset_pair_builds_no_store_for_a_pair_that_is_not_a_spec_pair() -> None:
+async def test_frame_mint_record_builds_no_store_for_a_pair_that_is_not_a_spec_pair() -> None:
     set_store(None)
 
-    await dataset_pair("ops_" + "a" * 32, "ocv_" + "f" * 32, logger=logging.getLogger("caller"))
+    await frame_mint_record(
+        "ops_" + "a" * 32, "ocv_" + "f" * 32, logger=logging.getLogger("caller")
+    )
 
     assert not store_is_set()
 
 
-async def test_dataset_pair_logs_a_failed_lookup_on_the_callers_logger(
+async def test_frame_mint_record_logs_a_failed_store_read_on_the_callers_logger(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store = InMemoryMaterialisationStore()
@@ -761,13 +776,13 @@ async def test_dataset_pair_logs_a_failed_lookup_on_the_callers_logger(
     set_store(store)
 
     try:
-        mapped = await dataset_pair(
+        read = await frame_mint_record(
             _FRAME.spec_id, _FRAME.content_version, logger=logging.getLogger("caller")
         )
     finally:
         set_store(None)
 
-    assert mapped == (_FRAME.spec_id, _FRAME.content_version)
+    assert read == StoreUnread()
     [logged] = [r for r in caplog.records if r.name == "caller"]
     assert logged.levelno == logging.WARNING
     assert isinstance(logged.exc_info and logged.exc_info[1], OSError)
