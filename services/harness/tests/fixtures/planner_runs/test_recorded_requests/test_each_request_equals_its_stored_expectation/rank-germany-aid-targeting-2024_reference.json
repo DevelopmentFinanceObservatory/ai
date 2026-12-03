@@ -1,0 +1,295 @@
+{
+  "requests": [
+    {
+      "model": "gemini-3.8-flash",
+      "config": {
+        "shared": "request_config_recorded_entry"
+      },
+      "contents": [
+        {
+          "parts": [
+            {
+              "text": "analyse the targetting of german aid"
+            }
+          ],
+          "role": "user"
+        },
+        {
+          "parts": [
+            {
+              "text": "<brief>"
+            }
+          ],
+          "role": "user"
+        }
+      ]
+    }
+  ],
+  "plan": {
+    "question": "Analyse the targeting of German aid in 2024 using Germany's bilateral ODA net disbursements to recipients (spec_18c19eb4a08b419a2047effcc13fbd17, OECD DAC2a, current US dollars). Rank the top 10 recipients by value and compute each recipient's share of Germany's total bilateral ODA.",
+    "answer_mode": "computed",
+    "decisions": [
+      {
+        "slot": "share_denominator_scope",
+        "description": "Whether each recipient's share is computed against Germany's total bilateral ODA across all recipients (pooled) or per-recipient.",
+        "options": [
+          "pooled",
+          "per_axis"
+        ],
+        "chosen": "pooled",
+        "resolved_by": "planner_default",
+        "rationale": "The question asks for each recipient's share of Germany's total bilateral ODA, which is the pooled total across all recipients.",
+        "fixes": {
+          "period": null,
+          "unit": null,
+          "entities": null,
+          "across": null,
+          "measure": null,
+          "source_spec_id": null,
+          "stat_vars": null,
+          "reduction": null,
+          "group_by": null,
+          "window_start": null,
+          "window_end": null,
+          "direction": null,
+          "predicates": null,
+          "among": null,
+          "axis": null,
+          "denominator_scope": "pooled",
+          "change": null,
+          "per_period": null,
+          "limit": null
+        }
+      },
+      {
+        "slot": "scope_measure_basis_spec_18c19eb4a08b419a2047effcc13fbd17",
+        "description": "Which basis the figures are measured on.",
+        "options": [
+          "gross disbursements, current USD",
+          "net disbursements, current USD",
+          "grant equivalents, current USD",
+          "commitments, current USD"
+        ],
+        "chosen": "net disbursements, current USD",
+        "resolved_by": "planner_default",
+        "rationale": "Search's default for this question.",
+        "fixes": {
+          "period": null,
+          "unit": null,
+          "entities": null,
+          "across": null,
+          "measure": null,
+          "source_spec_id": "spec_18c19eb4a08b419a2047effcc13fbd17",
+          "stat_vars": null,
+          "reduction": null,
+          "group_by": null,
+          "window_start": null,
+          "window_end": null,
+          "direction": null,
+          "predicates": null,
+          "among": null,
+          "axis": null,
+          "denominator_scope": null,
+          "change": null,
+          "per_period": null,
+          "limit": null
+        },
+        "scope": {
+          "choice_id": "spec_aea36f25291856bb66468be8abe537d3:measure_basis",
+          "axis": "measure_basis",
+          "options": [
+            {
+              "option_id": "measure_basis:gross",
+              "status": "available",
+              "years": null,
+              "code": null
+            },
+            {
+              "option_id": "measure_basis:net",
+              "status": "available",
+              "years": null,
+              "code": null
+            },
+            {
+              "option_id": "measure_basis:grant_equivalent",
+              "status": "unavailable",
+              "years": null,
+              "code": "basis_not_published"
+            },
+            {
+              "option_id": "measure_basis:commitments",
+              "status": "unavailable",
+              "years": null,
+              "code": "basis_not_published"
+            }
+          ],
+          "provenance": "default"
+        }
+      },
+      {
+        "slot": "scope_provider_spec_18c19eb4a08b419a2047effcc13fbd17",
+        "description": "Whose spending the figures count.",
+        "options": [
+          "bilateral flows to countries and regions, without core contributions to multilateral agencies",
+          "net bilateral plus imputed multilateral as published, by convention, 2024",
+          "total ODA, including core contributions to multilateral agencies"
+        ],
+        "chosen": "bilateral flows to countries and regions, without core contributions to multilateral agencies",
+        "resolved_by": "planner_default",
+        "rationale": "Search's default for this question.",
+        "fixes": {
+          "period": null,
+          "unit": null,
+          "entities": null,
+          "across": null,
+          "measure": null,
+          "source_spec_id": "spec_18c19eb4a08b419a2047effcc13fbd17",
+          "stat_vars": null,
+          "reduction": null,
+          "group_by": null,
+          "window_start": null,
+          "window_end": null,
+          "direction": null,
+          "predicates": null,
+          "among": null,
+          "axis": null,
+          "denominator_scope": null,
+          "change": null,
+          "per_period": null,
+          "limit": null
+        },
+        "scope": {
+          "choice_id": "spec_aea36f25291856bb66468be8abe537d3:provider",
+          "axis": "provider",
+          "options": [
+            {
+              "option_id": "provider:bilateral",
+              "status": "available",
+              "years": null,
+              "code": null
+            },
+            {
+              "option_id": "provider:inclusive",
+              "status": "available",
+              "years": null,
+              "code": null
+            },
+            {
+              "option_id": "provider:contributions",
+              "status": "available",
+              "years": null,
+              "code": null
+            }
+          ],
+          "provenance": "default"
+        }
+      }
+    ],
+    "evidence_requirements": [
+      {
+        "kind": "dataset",
+        "id": "german_aid_recipients",
+        "decision_ids": [
+          "scope_measure_basis_spec_18c19eb4a08b419a2047effcc13fbd17",
+          "scope_provider_spec_18c19eb4a08b419a2047effcc13fbd17"
+        ],
+        "measure": "bilateral ODA net disbursements",
+        "entities": [
+          {
+            "name": "Germany",
+            "role": "donor"
+          }
+        ],
+        "across": [
+          "recipient"
+        ],
+        "period": {
+          "start": 2024,
+          "end": 2024
+        },
+        "period_end_open": false,
+        "frequency": "annual",
+        "unit": {
+          "currency": "USD",
+          "prices": "current",
+          "base_year": null
+        },
+        "source": null,
+        "source_ref": null,
+        "source_exclude": false,
+        "source_code": null,
+        "source_spec_id": "spec_18c19eb4a08b419a2047effcc13fbd17",
+        "coverage": {
+          "on_missing": "report_gaps"
+        },
+        "stat_vars": null,
+        "breakdown": null
+      },
+      {
+        "kind": "rank",
+        "id": "top_10_recipients",
+        "decision_ids": [],
+        "input_id": "german_aid_recipients",
+        "direction": "highest_first",
+        "among": "population",
+        "axis": "recipient",
+        "reduction": null,
+        "window_start": 2024,
+        "window_end": 2024,
+        "per_period": false,
+        "limit": 10,
+        "rolling": null
+      },
+      {
+        "kind": "share_of",
+        "id": "recipient_share",
+        "decision_ids": [
+          "share_denominator_scope"
+        ],
+        "numerator": {
+          "input_id": "german_aid_recipients",
+          "entity": null
+        },
+        "denominator": {
+          "input_id": "german_aid_recipients",
+          "entity": null
+        },
+        "axis": "recipient",
+        "denominator_scope": "pooled"
+      }
+    ],
+    "declined": [],
+    "asks": [
+      "Top 10 recipients of Germany's bilateral ODA net disbursements in 2024 and their share of Germany's total bilateral ODA"
+    ],
+    "answered": [
+      {
+        "ask": 0,
+        "outputs": [
+          "top_10_recipients",
+          "recipient_share"
+        ]
+      }
+    ],
+    "ask_breakdowns": [
+      {
+        "ask": 0,
+        "by": [
+          "recipient"
+        ],
+        "over": []
+      }
+    ],
+    "asks_across_years": [],
+    "period_licences": [],
+    "rolling_copies": [],
+    "first_years": [],
+    "translation": null,
+    "workflow": null,
+    "version": 1,
+    "previous_version": null,
+    "status": "draft",
+    "approved_revision": null,
+    "approved_at": null
+  }
+}
