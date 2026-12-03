@@ -201,7 +201,7 @@ def resolved_options(options: Mapping[str, Any], *, manifest: Manifest) -> Mappi
             {key: value for key, value in rendering.items() if key != "columns"} == base
             and isinstance(columns := rendering.get("columns", []), list)
             and requested <= set(columns)
-            and _sorted_columns(rendering) not in map(_sorted_columns, served)
+            and canonical_columns(rendering) not in map(canonical_columns, served)
         ):
             served.append(rendering)
     if len(served) != 1:
@@ -964,7 +964,7 @@ def select_requested_artifact(
     manifest: Manifest, *, options: Mapping[str, Any]
 ) -> ArtifactEntry | None:
     """The artifact whose `rendering` equals the mint request's `options` with their
-    `columns` sorted (`_sorted_columns`), else the one whose `rendering` equals `options`
+    `columns` sorted (`canonical_columns`), else the one whose `rendering` equals `options`
     as sent, else the first whose `rendering` equals them under their normal form
     (`_normal_rendering`), else its incomplete twin (`is_incomplete_rendering`) whose
     `complete_rendering` does, or `None`.
@@ -988,7 +988,7 @@ def select_requested_artifact(
     read under its own digest (`frame_ref_for`), so its frame stays apart from a
     complete one, and `get_data` warns that its labels or types are incomplete.
     """
-    sorted_columns = _sorted_columns(options)
+    sorted_columns = canonical_columns(options)
     wanted = _normal_rendering(options)
     return (
         next((a for a in manifest.artifacts if a.rendering == sorted_columns), None)
@@ -1009,7 +1009,7 @@ def select_requested_artifact(
     )
 
 
-def _sorted_columns(rendering: Mapping[str, Any]) -> dict[str, Any]:
+def canonical_columns(rendering: Mapping[str, Any]) -> dict[str, Any]:
     """`rendering` with a frame layout's `columns` sorted and each listed once, as dfo-apis
     reads a root's file (`root_options.mint_options`) and `root_rendering` states it.
     A pivot, which apis refuses beside the frame layout, writes its columns in the order
@@ -1026,10 +1026,10 @@ def _sorted_columns(rendering: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _normal_rendering(rendering: Mapping[str, Any]) -> dict[str, Any]:
-    """`rendering` with its `columns` sorted (`_sorted_columns`) and `groupby.by` sorted
+    """`rendering` with its `columns` sorted (`canonical_columns`) and `groupby.by` sorted
     (`normal_groupby`), so two orders of one `columns` or one `by` compare equal. A
     `groupby` whose `by` is no list of names is kept as written."""
-    normal = _sorted_columns(rendering)
+    normal = canonical_columns(rendering)
     groupby = normal.get("groupby")
     if isinstance(groupby, Mapping):
         with contextlib.suppress(ValueError):

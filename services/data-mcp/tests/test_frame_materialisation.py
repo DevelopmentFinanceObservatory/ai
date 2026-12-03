@@ -2872,7 +2872,7 @@ _UNSORTED_KINDS = ["party_kind", "party_class", "party_whole"]
 
 
 @pytest.mark.parametrize("sent", [_UNSORTED_KINDS, _SORTED_KINDS], ids=["unsorted", "sorted"])
-async def test_a_mint_pins_the_sorted_columns_file_whatever_order_it_sent(
+async def test_a_mint_pins_thecanonical_columns_file_whatever_order_it_sent(
     monkeypatch: pytest.MonkeyPatch, sent: list[str]
 ) -> None:
     """A version can link a file for each order of one column set, and apis reads a

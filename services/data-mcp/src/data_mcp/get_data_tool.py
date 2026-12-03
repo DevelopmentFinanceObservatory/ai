@@ -70,7 +70,7 @@ from data_mcp.frame_materialisation import (
     ENRICHMENT,
     KIND_COLUMNS,
     WITHOUT_PARTY_TOTALS,
-    _sorted_columns,
+    canonical_columns,
     is_incomplete_rendering,
     materialise_and_register,
     resolved_options,
@@ -1856,13 +1856,13 @@ async def _mint_recorded_response(
     """Mint `record` with its recorded options and resolve one already-terminal queued
     response without waiting. The mint carries the stored definition beside the
     `spec_id` when the definition store holds one. A frame layout's recorded `columns`
-    are sent sorted and listed once (`_sorted_columns`), the order dfo-apis reads a
+    are sent sorted and listed once (`canonical_columns`), the order dfo-apis reads a
     root's file under, so a record minted in another order pins the file its root reads."""
     spec_id = record.dataset.spec_id
     identity = await _load_identity_or_refuse(spec_id, deadline=deadline)
     if isinstance(identity, ToolResult):
         return identity
-    options = _sorted_columns(record.options)
+    options = canonical_columns(record.options)
     mint_input: dict[str, Any] = {"kind": "spec_id", "spec_id": spec_id, "scope": record.scope}
     if identity is not None:
         mint_input["definition"] = {
