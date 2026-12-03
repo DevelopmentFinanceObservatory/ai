@@ -25,9 +25,11 @@ from presentation_mcp.projection import (
     PROJECTION_CUT_NOTICE,
     ROWLESS_NOTICE,
     card_facts,
+    change_text,
     delta_projection,
     describe,
     number_text,
+    rounded_text,
     shared_unit,
     text_projection,
     unit_text,
@@ -196,7 +198,11 @@ def test_a_relative_growth_projects_in_per_cent_on_every_value_path(member: str)
     envelope = resolved_revision(member)
     component = envelope["component"]
     if member == "stat_card":
-        component |= {"value": 0.3158, "unit": "RelativeChange"}
+        component |= {
+            "value": 0.3158,
+            "unit": "RelativeChange",
+            "change": {"derivation": "difference", "basis": ["2020", "2022"], "value": 0.004},
+        }
     elif member == "bar_chart":
         for one in component["series"]:
             one["unit"] = "RelativeChange"
@@ -211,6 +217,8 @@ def test_a_relative_growth_projects_in_per_cent_on_every_value_path(member: str)
     assert "+31.58%" in projection
     assert "Relative change" in projection
     assert "0.32" not in projection
+    if member == "stat_card":
+        assert "Change: +0.4 percentage points (difference, 2020 to 2022)." in projection
 
 
 def _step(step_id: str, op: str, unit: str, **fields: Any) -> dict[str, Any]:
@@ -338,9 +346,32 @@ def test_unit_text_words_every_unit_form_whole_on_one_line(unit: object, text: s
         (17_200_000_000.0, "17,200,000,000"),
         (1234.5678, "1,234.57"),
         (-123456789.123456, "-123,456,789.12"),
+        (0.0034, "0.0034"),
+        (0.0345, "0.035"),
+        (-0.00012345, "-0.00012"),
+        (0.0, "0"),
+        (-0.001, "-0.001"),
     ],
 )
-def test_number_text_rounds_to_two_decimals_as_the_view_does(value: float, text: str) -> None:
+def test_rounded_text_rounds_to_two_decimals_and_keeps_two_significant_digits(
+    value: float, text: str
+) -> None:
+    assert rounded_text(value) == text
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [
+        (0.0034, "0.0034"),
+        (0.0345, "0.0345"),
+        (31.57894736842105, "31.57894736842105"),
+        (2.0, "2"),
+        (1234.5678, "1,234.5678"),
+    ],
+)
+def test_number_text_keeps_every_digit_of_a_plain_value(value: float, text: str) -> None:
+    """A value in a unit that is not read as a per cent keeps the digits the payload
+    holds, so a small quotient or rate never reads as 0."""
     assert number_text(value) == text
 
 
@@ -351,8 +382,11 @@ def test_number_text_rounds_to_two_decimals_as_the_view_does(value: float, text:
         (0.31580000000000003, "RelativeChange", "+31.58%"),
         (-0.0005, "RelativeChange", "-0.05%"),
         (0.0, "RelativeChange", "0%"),
-        (0.3158, "Percent", "0.32"),
-        (0.3158, None, "0.32"),
+        (25.0, "RelativeChange", "+2,500%"),
+        (0.00003, "RelativeChange", "+0.003%"),
+        (0.3158, "Percent", "0.3158"),
+        (0.3158, None, "0.3158"),
+        (0.0034, "US Dollar", "0.0034"),
     ],
 )
 def test_value_text_reads_a_relative_growth_in_per_cent_scaled_before_rounding(
@@ -361,6 +395,28 @@ def test_value_text_reads_a_relative_growth_in_per_cent_scaled_before_rounding(
     """A relative growth is a fraction: moved two places before the two-decimal rounding,
     0.3158 reads "+31.58%", where a value in any other unit keeps its digits."""
     assert value_text(value, unit) == text
+
+
+@pytest.mark.parametrize(
+    ("derivation", "value", "unit", "text"),
+    [
+        ("difference", 0.004, "RelativeChange", "+0.4 percentage points"),
+        ("difference", -0.25, "RelativeChange", "-25 percentage points"),
+        ("difference", 1.5, "Percent", "+1.5 percentage points"),
+        ("difference", -45_678.0, "US Dollar", "-45,678"),
+        ("difference", 0.0034, None, "+0.0034"),
+        ("percent_change", 1.89, "US Dollar", "+1.89%"),
+        ("percent_change", 12.345678, "RelativeChange", "+12.35%"),
+    ],
+)
+def test_change_text_reads_the_change_in_the_headlines_terms(
+    derivation: str, value: float, unit: object, text: str
+) -> None:
+    """A difference of two values of a per-cent kind is in percentage points, a fraction's
+    moved two places; a percent change is in per cent already."""
+    change = {"derivation": derivation, "value": value, "basis": ["2020", "2022"]}
+
+    assert change_text(change, unit) == f"{text} ({derivation.replace('_', ' ')}, 2020 to 2022)"
 
 
 @pytest.mark.parametrize(

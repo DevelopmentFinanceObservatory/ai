@@ -365,7 +365,7 @@ def test_a_chart_mixing_relative_change_with_another_unit_keeps_compact_ticks() 
     ]
 
     assert _only(_shell(envelope), "LineChart")["valueFormat"] == "compact"
-    assert chart_model(envelope).percent is False  # ty: ignore[unresolved-attribute]
+    assert chart_model(envelope).reading.kind == "plain"  # ty: ignore[unresolved-attribute]
 
 
 @pytest.mark.parametrize(
@@ -389,6 +389,77 @@ def test_table_formats_its_value_column_as_per_cent_only_where_every_row_is_rela
 
     # Mixed units add a trailing Unit column.
     assert [column.get("format") for column in table["columns"]][:3] == [None, None, value_format]
+
+
+def _difference_card(member: str, unit: str, value: float) -> dict[str, Any]:
+    """`member` whose every value is `value`, a `compare` of two values in `unit`."""
+    envelope = resolved_revision(member)
+    envelope["description"] = resolved_revision("line_chart_description")["description"]
+    envelope["description"]["steps"] = [
+        {"id": "s1", "op": "compare", "unit": {"ref": unit, "label": unit}}
+    ]
+    component = envelope["component"]
+    if member == "stat_card":
+        component |= {"value": value, "unit": unit}
+    elif member == "table":
+        component["rows"] = [row | {"value": value, "unit": unit} for row in component["rows"]]
+    else:
+        for one in component["series"]:
+            one["unit"] = unit
+            for point in one["points"]:
+                point["value"] = value
+    return envelope
+
+
+@pytest.mark.parametrize(
+    ("unit", "value", "bound", "figure"),
+    [(RELATIVE_CHANGE_UNIT, 0.4, 40.0, "40"), ("Percent", 5.0, 5.0, "5")],
+    ids=["gap-between-growth-rates", "gap-between-shares"],
+)
+def test_a_difference_of_per_cent_values_reads_in_percentage_points_on_every_surface(
+    unit: str, value: float, bound: float, figure: str
+) -> None:
+    """The chart, table and stat card bind the numbers the projection states, a fraction's
+    points moved two places, under "percentage points" and never as per cents."""
+    chart = _difference_card("line_chart", unit, value)
+    chart["component"]["y_axis"]["range"] = {"min": 0, "max": value}
+    model = chart_model(chart)
+    assert model is not None
+    assert model.caption == "Disbursements, percentage points"
+    assert {row[key] for row in model.rows for key in row if key != "period"} == {bound}
+    assert (model.axis_min, model.axis_max) == (0, bound)
+    assert _only(_shell(chart), "LineChart")["valueFormat"] == "compact"
+
+    table = _difference_card("table", unit, value)
+    view = _shell(table)
+    assert {row["c2"] for row in app_data(table)["rows"]} == {bound}
+    assert [column.get("format") for column in _only(view, "DataTable")["columns"]] == [
+        None,
+        None,
+        "number",
+    ]
+    assert "Unit: percentage points." in _details(view)
+
+    stat = _difference_card("stat_card", unit, value)
+    data = app_data(stat)
+    assert (data["value"], data["unit"]) == (figure, "percentage points")
+
+
+def test_a_relative_change_stat_reads_its_value_and_change_in_its_own_terms() -> None:
+    """A per-cent headline is never compacted, and a difference change under it reads in
+    percentage points."""
+    envelope = resolved_revision("stat_card")
+    envelope["component"] |= {
+        "value": 25.0,
+        "unit": RELATIVE_CHANGE_UNIT,
+        "change": {"derivation": "difference", "basis": ["2023", "2024"], "value": 0.004},
+    }
+
+    assert app_data(envelope) == {
+        "value": "+2,500%",
+        "unit": "Relative change",
+        "change": "Change: +0.4 percentage points (difference, 2023 to 2024).",
+    }
 
 
 def test_a_log_scale_relative_change_chart_table_formats_its_values_as_per_cents() -> None:

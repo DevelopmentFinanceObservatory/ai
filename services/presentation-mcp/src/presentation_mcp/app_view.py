@@ -39,14 +39,18 @@ Each catalogue member maps to one Prefab component: line_chart to
 `LineChart` without Prefab dots (a value with no value on either side shows
 as a round-capped dot from the theme CSS), bar_chart to `BarChart`, table to
 `DataTable`, stat_card to a headline amount with its unit in a lighter weight,
-note_narration and source_card to text. Chart ticks use Prefab's `compact`
-format. A period-axis chart draws its own legend above the plot, a swatch
+note_narration and source_card to text. Values read as the card's
+`projection.card_reading` says, the rule the text projection and the chart
+image share. Chart ticks use Prefab's `compact` format and a table's value
+column its `number` format, or `percent:1` for both where the values are
+relative growths. Points bind scaled, under the unit "percentage points".
+A period-axis chart draws its own legend above the plot, a swatch
 and label per series, as the website does. An entity-axis bar chart has
-one series standing for its categories, so it has none. A table's value
-column uses Prefab's `number` format. Prefab has no logarithmic axis, so a
-line or bar chart whose value axis is log draws as a `DataTable` of the same
-rows, under a line saying so. Prefab draws a stat value as given, so
-`app_data` formats it and its change with website's `compact()` rule.
+one series standing for its categories, so it has none. Prefab has no
+logarithmic axis, so a line or bar chart whose value axis is log draws as a
+`DataTable` of the same rows, under a line saying so. Prefab draws a stat
+value as given, so `app_data` formats a plain value and its change with
+website's `compact()` rule, and a per cent or points value with its reading.
 
 A result with nothing to draw still opens the renderer, so it gets
 `notice_view`, a line of text saying why.
@@ -97,22 +101,22 @@ from prefab_ui.components.control_flow import If
 
 from presentation_mcp.projection import (
     MAX_SOURCES,
-    RELATIVE_CHANGE_UNIT,
+    PLAIN,
     CardFacts,
+    Reading,
     Source,
     card_facts,
+    card_reading,
     change_text,
     citation_text,
     describe,
     freshness_text,
     half_up,
-    number_text,
     shared_unit,
     source_url,
     sources_for,
     title_text,
     unit_text,
-    value_text,
     warning_texts,
 )
 from presentation_mcp.theme import SERIES_COLOURS, SERIES_COLOURS_LIGHT, themed_app
@@ -173,9 +177,10 @@ class ChartModel:
         legend: Whether the chart draws a legend above the plot. An
             entity-axis bar chart has none.
         horizontal: Whether the bars lay out horizontally.
-        percent: Whether every series' unit is exactly `RELATIVE_CHANGE_UNIT`,
-            a growth held as a fraction. The view and the chart image then
-            write its values and value ticks as per cents.
+        reading: How the series' values read (`projection.card_reading`).
+            Per cents bind as fractions, which the view and the chart image
+            write as per cents. Points bind scaled, as do the axis bounds,
+            and the caption names "percentage points".
         log: Whether the value axis is logarithmic. The view then draws a
             table of the rows, and there is no chart image.
         axis_min: The value axis's authored lower bound, or None where the
@@ -194,7 +199,7 @@ class ChartModel:
     series: tuple[PlottedSeries, ...]
     legend: bool
     horizontal: bool
-    percent: bool
+    reading: Reading
     log: bool
     axis_min: float | None
     axis_max: float | None
@@ -214,34 +219,36 @@ def chart_model(envelope: Mapping[str, Any]) -> ChartModel | None:
     series = component["series"]
     entity = kind == "bar_chart" and component["category_axis"]["mode"] == "entity"
     bounds = axis.get("range") or {}
+    facts = card_facts(envelope)
+    reading = card_reading([one["unit"] for one in series], facts.points_of)
     if entity:
         x_key, x_label = "category", component["category_axis"]["category_dimension"]
         plotted = (_plotted("value", axis["label"], 0),)
         rows = tuple(
-            _datum({"category": one["label"]}, "value", one["points"][0]) for one in series
+            _datum({"category": one["label"]}, "value", one["points"][0], reading) for one in series
         )
     else:
         x_key, x_label = "period", "Period"
         plotted = tuple(
             _plotted(f"s{i}", label, i) for i, label in enumerate(_series_labels(series))
         )
-        rows = _period_rows(series)
+        rows = _period_rows(series, reading)
     return ChartModel(
         kind=kind,
         title=title_text(component) or describe(component),
-        caption=_caption(component, axis),
+        caption=_caption(component, axis, reading),
         x_key=x_key,
         x_label=x_label,
         series=plotted,
         legend=not entity,
         horizontal=entity
         and (len(series) > _MANY_BARS or any(len(one["label"]) > _LONG_LABEL for one in series)),
-        percent=all(one["unit"] == RELATIVE_CHANGE_UNIT for one in series),
+        reading=reading,
         log=axis["scale"] == "log",
-        axis_min=bounds.get("min"),
-        axis_max=bounds.get("max"),
+        axis_min=_bound_value(bounds.get("min"), reading),
+        axis_max=_bound_value(bounds.get("max"), reading),
         rows=rows,
-        source_line=_source_label(card_facts(envelope)),
+        source_line=_source_label(facts),
     )
 
 
@@ -281,7 +288,7 @@ def app_shell(envelope: Mapping[str, Any], *, base_url: str) -> dict[str, Any]:
         body = _BODIES.get(component["type"])
         if body is not None:
             children.extend(body(component, facts))
-    data = _data(component, chart)
+    data = _data(component, facts, chart)
     if data is not None:
         children.append(If("!loaded", children=[Muted(_NO_DATA)]))
     children.append(_footer(component, facts, described=title is None))
@@ -315,7 +322,7 @@ def app_data(envelope: Mapping[str, Any]) -> dict[str, Any]:
         member without data values.
     """
     envelope = _inert(envelope)
-    return _data(envelope["component"], chart_model(envelope)) or {}
+    return _data(envelope["component"], card_facts(envelope), chart_model(envelope)) or {}
 
 
 def notice_view(text: str, *, base_url: str) -> dict[str, Any]:
@@ -334,7 +341,7 @@ def _chart_body(chart: ChartModel) -> _Body:
     if chart.log:
         headers = {chart.x_key: chart.x_label, **{one.key: one.label for one in chart.series}}
         numeric = {one.key for one in chart.series}
-        table = _data_table(headers, len(chart.rows), numeric=numeric, percent=chart.percent)
+        table = _data_table(headers, len(chart.rows), numeric=numeric, reading=chart.reading)
         return [Small(_LOG_AXIS_NOTE), table]
     series = [
         ChartSeries(dataKey=one.key, label=one.label, color=one.colour) for one in chart.series
@@ -344,7 +351,7 @@ def _chart_body(chart: ChartModel) -> _Body:
         "series": series,
         "x_axis": chart.x_key,
         "show_legend": False,
-        "value_format": "percent:1" if chart.percent else "compact",
+        "value_format": _value_format(chart.reading, plain="compact"),
     }
     plot: Component
     if chart.kind == "line_chart":
@@ -355,7 +362,6 @@ def _chart_body(chart: ChartModel) -> _Body:
 
 
 def _table_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
-    del facts
     rows = component["rows"]
     columns = component["columns"]
     headers = [column["label"] for column in columns]
@@ -366,7 +372,7 @@ def _table_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
         {f"c{i}": header for i, header in enumerate(headers)},
         len(rows),
         numeric=numeric,
-        percent=all(row["unit"] == RELATIVE_CHANGE_UNIT for row in rows),
+        reading=card_reading([row["unit"] for row in rows], facts.points_of),
     )
     return [table]
 
@@ -402,42 +408,48 @@ _BODIES: dict[str, Callable[[Mapping[str, Any], CardFacts], _Body]] = {
 # --- data ---------------------------------------------------------------------
 
 
-def _data(component: Mapping[str, Any], chart: ChartModel | None) -> _Data | None:
+def _data(component: Mapping[str, Any], facts: CardFacts, chart: ChartModel | None) -> _Data | None:
     """The values the view binds, or None for a member without data values."""
     if chart is not None:
         return {"rows": list(chart.rows)}
     data = _DATA.get(component["type"])
-    return None if data is None else data(component)
+    return None if data is None else data(component, facts)
 
 
-def _table_data(component: Mapping[str, Any]) -> _Data:
+def _table_data(component: Mapping[str, Any], facts: CardFacts) -> _Data:
     columns = component["columns"]
     rows = component["rows"]
     unit = shared_unit([row["unit"] for row in rows])
+    reading = card_reading([row["unit"] for row in rows], facts.points_of)
     table_rows = []
     for row in rows:
-        cells = [_table_cell(row, column["key"]) for column in columns]
+        cells = [_table_cell(row, column["key"], reading) for column in columns]
         if unit is None:
             cells.append(unit_text(row["unit"]))
         table_rows.append({f"c{i}": cell for i, cell in enumerate(cells)})
     return {"rows": table_rows}
 
 
-def _stat_data(component: Mapping[str, Any]) -> _Data:
-    """The compact amount, and its magnitude and unit, split as the website's
-    stat card splits them; and the change where the card has one."""
-    amount, _, magnitude = value_text(
-        component["value"], component["unit"], number=_compact
-    ).partition(" ")
-    unit = " ".join(part for part in (magnitude, unit_text(component["unit"])) if part)
-    data: _Data = {"value": amount, "unit": unit}
+def _stat_data(component: Mapping[str, Any], facts: CardFacts) -> _Data:
+    """The amount and its unit, and the change where the card has one. A plain
+    amount is compact, its magnitude split onto the unit as the website's stat
+    card splits them; a per cent or points amount (`projection.card_reading`) is
+    its rounded figure, never compacted, beside its unit's words."""
+    value, unit = component["value"], component["unit"]
+    reading = card_reading([unit], facts.points_of)
+    if reading.kind == "plain":
+        amount, _, magnitude = _compact(value).partition(" ")
+        words = " ".join(part for part in (magnitude, unit_text(unit)) if part)
+    else:
+        amount, words = reading.figure(value), reading.unit_label(unit)
+    data: _Data = {"value": amount, "unit": words}
     change = component.get("change")
     if change is not None:
-        data["change"] = f"Change: {change_text(change, number=_compact)}."
+        data["change"] = f"Change: {change_text(change, unit, number=_compact)}."
     return data
 
 
-_DATA: dict[str, Callable[[Mapping[str, Any]], _Data]] = {
+_DATA: dict[str, Callable[[Mapping[str, Any], CardFacts], _Data]] = {
     "table": _table_data,
     "stat_card": _stat_data,
 }
@@ -472,23 +484,34 @@ def _plotted(key: str, label: str, index: int) -> PlottedSeries:
     )
 
 
-def _caption(component: Mapping[str, Any], axis: Mapping[str, Any]) -> str | None:
-    """A chart's metric and the series' shared unit, the line under its
-    title, or None where the value axis names no metric."""
+def _caption(component: Mapping[str, Any], axis: Mapping[str, Any], reading: Reading) -> str | None:
+    """A chart's metric and the series' shared unit, "percentage points" for
+    points, the line under its title, or None where the value axis names no
+    metric."""
     if not axis["label"]:
         return None
-    unit = shared_unit([one["unit"] for one in component["series"]])
+    unit = _unit_words([one["unit"] for one in component["series"]], reading)
     return ", ".join(part for part in (axis["label"], unit) if part)
 
 
-def _period_rows(series: Sequence[Mapping[str, Any]]) -> tuple[dict[str, Any], ...]:
+def _unit_words(units: Sequence[Any], reading: Reading) -> str | None:
+    """The words for the one unit `units` share (`shared_unit`), "percentage
+    points" where they read in points, or None where they differ."""
+    if reading.kind == "points":
+        return reading.unit_label(units[0])
+    return shared_unit(units)
+
+
+def _period_rows(
+    series: Sequence[Mapping[str, Any]], reading: Reading
+) -> tuple[dict[str, Any], ...]:
     """One row per period, one key per series, a missing or withheld point
     left out."""
     by_period: dict[str, dict[str, Any]] = {}
     for i, one in enumerate(series):
         for point in one["points"]:
             row = by_period.setdefault(point["period"], {"period": point["period"]})
-            _datum(row, f"s{i}", point)
+            _datum(row, f"s{i}", point, reading)
     return tuple(by_period[period] for period in sorted(by_period))
 
 
@@ -529,12 +552,11 @@ def _series_labels(series: Sequence[Mapping[str, Any]]) -> list[str]:
 
 
 def _data_table(
-    headers: Mapping[str, str], row_count: int, *, numeric: Collection[str], percent: bool
+    headers: Mapping[str, str], row_count: int, *, numeric: Collection[str], reading: Reading
 ) -> DataTable:
     """A sortable table of the bound rows, one column per `headers` key,
-    the `numeric` keys' values grouped as en-US numbers, or as per cents to
-    one decimal where `percent` says every value is a relative change."""
-    number = "percent:1" if percent else "number"
+    the `numeric` keys' values in `reading`'s format (`_value_format`)."""
+    number = _value_format(reading, plain="number")
     return DataTable(
         columns=[
             DataTableColumn(
@@ -548,18 +570,33 @@ def _data_table(
     )
 
 
-def _datum(row: dict[str, Any], key: str, point: Mapping[str, Any]) -> dict[str, Any]:
-    """`row` with `point`'s value under `key`, where the point has one."""
+def _value_format(reading: Reading, *, plain: str) -> str:
+    """The Prefab format of values in `reading`: `percent:1` for per cents,
+    which multiplies the bound fraction by 100, else `plain`, which reads
+    points as they are bound, already scaled (`Reading.bound`)."""
+    return "percent:1" if reading.kind == "per_cent" else plain
+
+
+def _bound_value(value: float | None, reading: Reading) -> float | None:
+    """An axis bound as `reading` binds it, None where the side is open."""
+    return None if value is None else reading.bound(value)
+
+
+def _datum(
+    row: dict[str, Any], key: str, point: Mapping[str, Any], reading: Reading = PLAIN
+) -> dict[str, Any]:
+    """`row` with `point`'s value under `key` as `reading` binds it, where
+    the point has one."""
     if "value" in point:
-        row[key] = point["value"]
+        row[key] = reading.bound(point["value"])
     return row
 
 
-def _table_cell(row: Mapping[str, Any], key: str) -> Any:
+def _table_cell(row: Mapping[str, Any], key: str, reading: Reading) -> Any:
     if key == "period":
         return row["period"]
     if key == "value":
-        return row.get("value", row.get("status"))
+        return reading.bound(row["value"]) if "value" in row else row.get("status")
     return row["dimensions"].get(key, "")
 
 
@@ -576,7 +613,7 @@ def _compact(value: float) -> str:
     for step, letter in _COMPACT_STEPS:
         if abs(value) >= step:
             return f"{half_up(Decimal(value / step), 1)} {letter}"
-    return number_text(value)
+    return f"{half_up(Decimal(repr(value)), 2):,f}".rstrip("0").rstrip(".")
 
 
 def _source_label(facts: CardFacts) -> str:
@@ -624,7 +661,8 @@ def _footer(component: Mapping[str, Any], facts: CardFacts, *, described: bool) 
     carries lineage alone, gets the mark without the source line."""
     details: list[Component] = [] if described else [Muted(f"{describe(component)}.")]
     rows = component.get("rows") if component["type"] == "table" else None
-    unit = shared_unit([row["unit"] for row in rows]) if rows else None
+    units = [row["unit"] for row in rows] if rows else []
+    unit = _unit_words(units, card_reading(units, facts.points_of)) if units else None
     if unit:
         details.append(Muted(f"Unit: {unit}."))
     if component["type"] != "source_card":

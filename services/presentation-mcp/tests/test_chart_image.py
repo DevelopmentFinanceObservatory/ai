@@ -732,8 +732,26 @@ def test_percent_ticks_read_as_per_cents(value: float, text: str) -> None:
     assert _tick_text(value, percent=True) == text
 
 
-def test_a_relative_change_chart_draws_per_cent_ticks_at_the_same_positions() -> None:
+@pytest.mark.parametrize(
+    ("steps", "labels"),
+    [
+        (None, ["0%", "10%", "20%", "30%", "40%"]),
+        (
+            [{"id": "s1", "op": "compare", "unit": {"ref": RELATIVE_CHANGE_UNIT}}],
+            ["0", "10", "20", "30", "40"],
+        ),
+    ],
+    ids=["relative-growth", "gap-between-growth-rates"],
+)
+def test_a_relative_change_chart_draws_its_reading_at_the_same_positions(
+    steps: list[dict[str, Any]] | None, labels: list[str]
+) -> None:
+    """A relative growth ticks in per cent; a difference of two growth rates ticks in
+    percentage points, the numbers the view binds, without "%"."""
     envelope = resolved_revision("line_chart")
+    if steps is not None:
+        envelope["description"] = resolved_revision("line_chart_description")["description"]
+        envelope["description"]["steps"] = steps
     envelope["component"]["y_axis"]["range"] = {"min": 0, "max": 0.4}
     (one,) = envelope["component"]["series"]
     one["points"] = [{"period": "2015", "value": 0.1}, {"period": "2016", "value": 0.3158}]
@@ -742,7 +760,7 @@ def test_a_relative_change_chart_draws_per_cent_ticks_at_the_same_positions() ->
 
     drawn = _value_ticks_drawn(_svg(envelope))
 
-    assert [label for label, _ in drawn] == ["0%", "10%", "20%", "30%", "40%"]
+    assert [label for label, _ in drawn] == labels
     assert [at for _, at in drawn] == [at for _, at in plain]
 
 

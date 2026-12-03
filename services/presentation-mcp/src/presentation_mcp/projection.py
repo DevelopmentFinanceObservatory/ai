@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Context, Decimal
 from typing import Any, Literal
@@ -244,14 +244,23 @@ def _unit_part_text(part: Any) -> str:
 
 
 def number_text(value: float) -> str:
-    """A value as digits with thousands separators, to at most two decimals and integral
-    values without one. It rounds half away from zero from the value's shortest decimal
-    form, as website's `compact()` rounds a value under 1,000, so 1.005 gives "1.01"."""
+    """A value as digits with thousands separators, integral values without a decimal."""
     if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:
         value = int(value)
-    if isinstance(value, int):
-        return f"{value:,}"
-    text = f"{half_up(Decimal(repr(value)), 2):,f}".rstrip("0").rstrip(".")
+    return f"{value:,}"
+
+
+def rounded_text(value: float) -> str:
+    """A value as digits with thousands separators, rounded as website's `compact()`
+    rounds a value under 1,000: to at most two decimals, half away from zero from the
+    value's shortest decimal form, so 1.005 gives "1.01". A value whose two decimals
+    would drop its leading digits keeps two significant digits, so 0.0034 gives
+    "0.0034" where `compact()` writes "0"."""
+    exact = Decimal(repr(float(value)))
+    places = 2 if exact.is_zero() else max(2, 1 - exact.adjusted())
+    text = f"{half_up(exact, places):,f}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
     return "0" if text == "-0" else text
 
 
@@ -265,31 +274,91 @@ def signed_text(value: float, *, number: Callable[[float], str] = number_text) -
     return f"{'+' if value > 0 else ''}{number(value)}"
 
 
-def value_text(
-    value: float,
-    unit: Any,
-    *,
-    points_of: str | None = None,
-    number: Callable[[float], str] = number_text,
-) -> str:
-    """`value`, in `unit`, written by `number`.
+@dataclass(frozen=True)
+class Reading:
+    """How a card's values read, the one rule the text projection, the app view and the
+    chart image share.
 
-    A difference of two values of a per-cent kind (`points_of`, the card's
-    `CardFacts.points_of`) reads in percentage points: a gap of 0.40 between two
-    relative growths gives "40 percentage points", and one of 5 between two values in
-    `Percent` "5 percentage points". Any other relative growth (`RELATIVE_CHANGE_UNIT`)
-    is a fraction, so it is moved two decimal places before `number` rounds it and
-    reads as a signed per cent: 0.3158 gives "+31.58%"."""
+    `plain` values read as stored, in their unit. `per_cent` values are relative growths
+    (`RELATIVE_CHANGE_UNIT`), fractions of the start value read as signed per cents:
+    0.3158 is "+31.58%". `points` values are differences of two values of a per-cent
+    kind (`CardFacts.points_of`) and read in percentage points: 0.40 between two
+    relative growths is "40 percentage points", 5 between two values in `Percent` is
+    "5 percentage points". `places` is how far a stored value's decimal point moves to
+    read so: two for a fraction, none for a value already in per cent. Per cents and
+    points round with `rounded_text`."""
+
+    kind: Literal["plain", "per_cent", "points"]
+    places: int = 0
+
+    def scaled(self, value: float) -> float:
+        """`value` with its decimal point moved `places` places, exactly in its shortest
+        decimal form, so 0.0115 gives 1.15."""
+        if not self.places:
+            return value
+        return float(Decimal(repr(float(value))).scaleb(self.places))
+
+    def figure(self, value: float, *, signed: bool = False) -> str:
+        """`value`'s number in this reading: `number_text` for a plain value; for a per
+        cent, the scaled value rounded, signed, with "%"; for points, the scaled value
+        rounded, signed where `signed` asks."""
+        if self.kind == "plain":
+            return signed_text(value) if signed else number_text(value)
+        number = rounded_text
+        if self.kind == "per_cent":
+            return f"{signed_text(self.scaled(value), number=number)}%"
+        scaled = self.scaled(value)
+        return signed_text(scaled, number=number) if signed else number(scaled)
+
+    def text(self, value: float, *, signed: bool = False) -> str:
+        """`figure`, followed by "percentage points" for points."""
+        figure = self.figure(value, signed=signed)
+        return f"{figure} percentage points" if self.kind == "points" else figure
+
+    def unit_label(self, unit: Any) -> str:
+        """The words a view writes for the unit of values in this reading:
+        "percentage points" for points, else `unit_text`."""
+        return "percentage points" if self.kind == "points" else unit_text(unit)
+
+    def bound(self, value: float) -> float:
+        """The number the app view binds and the chart image plots for `value`. Points
+        are scaled, so both read the numbers the text states. A per cent stays a
+        fraction, since the view's `percent:1` format multiplies by 100 itself."""
+        return self.scaled(value) if self.kind == "points" else value
+
+
+PLAIN = Reading("plain")
+
+
+def value_reading(unit: Any, points_of: str | None) -> Reading:
+    """How one value in `unit` reads on a card whose `CardFacts.points_of` is
+    `points_of`: in percentage points where its unit is the card's per-cent kind, as a
+    per cent where it is `RELATIVE_CHANGE_UNIT`, else plain."""
     if points_of is not None and unit == points_of:
-        return f"{number(_moved(value, _PER_CENT_KINDS[points_of]))} percentage points"
-    if unit != RELATIVE_CHANGE_UNIT:
-        return number(value)
-    return f"{signed_text(_moved(value, 2), number=number)}%"
+        return Reading("points", _PER_CENT_KINDS[points_of])
+    if unit == RELATIVE_CHANGE_UNIT:
+        return Reading("per_cent", 2)
+    return PLAIN
 
 
-def _moved(value: float, places: int) -> float:
-    """`value` with its shortest decimal form moved `places` places to the left."""
-    return float(Decimal(repr(float(value))).scaleb(places))
+def card_reading(units: Iterable[Any], points_of: str | None) -> Reading:
+    """How every value of a card with `units` reads: their one `value_reading`, or
+    plain where they read differently, since a view formats a column or an axis one
+    way."""
+    readings = {value_reading(unit, points_of) for unit in units}
+    return readings.pop() if len(readings) == 1 else PLAIN
+
+
+def difference_reading(unit: Any) -> Reading:
+    """How a difference of two values in `unit` reads: in percentage points for a
+    per-cent kind (`_PER_CENT_KINDS`), else plain."""
+    places = _PER_CENT_KINDS.get(unit) if isinstance(unit, str) else None
+    return PLAIN if places is None else Reading("points", places)
+
+
+def value_text(value: float, unit: Any, *, points_of: str | None = None) -> str:
+    """`value`, in `unit`, as its `value_reading` writes it."""
+    return value_reading(unit, points_of).text(value)
 
 
 def cell_text(entry: Mapping[str, Any], unit: Any, *, points_of: str | None = None) -> str:
@@ -300,13 +369,25 @@ def cell_text(entry: Mapping[str, Any], unit: Any, *, points_of: str | None = No
     return entry.get("status", "")
 
 
-def change_text(change: Mapping[str, Any], *, number: Callable[[float], str] = number_text) -> str:
-    """A stat card's change: its signed value, written by `number`, its
-    derivation, and its basis periods."""
-    value = signed_text(change["value"], number=number)
+def change_text(
+    change: Mapping[str, Any], unit: Any, *, number: Callable[[float], str] = number_text
+) -> str:
+    """A stat card's change under a headline in `unit`: its signed value, its
+    derivation, and its basis periods.
+
+    A `percent_change` is in per cent already, so it is rounded (`rounded_text`) and
+    takes "%". A `difference` of two values of a per-cent kind reads in percentage
+    points (`difference_reading`), so 0.004 under a relative growth gives "+0.4
+    percentage points"; any other difference is written by `number`."""
     start, end = change["basis"]
     if change["derivation"] == "percent_change":
+        value = signed_text(change["value"], number=rounded_text)
         return f"{value}% (percent change, {start} to {end})"
+    reading = difference_reading(unit)
+    if reading.kind == "plain":
+        value = signed_text(change["value"], number=number)
+    else:
+        value = reading.text(change["value"], signed=True)
     return f"{value} (difference, {start} to {end})"
 
 
@@ -634,7 +715,7 @@ def _stat_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
     lines = [f"Value: **{value}**{f' {_md(unit)}' if unit else ''}, {component['period']}."]
     change = component.get("change")
     if change is not None:
-        lines.append(f"Change: {change_text(change)}.")
+        lines.append(f"Change: {change_text(change, component['unit'])}.")
     return lines, []
 
 

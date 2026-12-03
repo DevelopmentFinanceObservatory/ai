@@ -8,8 +8,9 @@ checkered swatches, the plot, and the footer's source line beside the
 `theme.SERIES_COLOURS` in order, lines are 2 px wide, bars have
 4 px corners, horizontal grid lines sit at each value tick, and there are no
 axis lines. Value ticks read in `Intl.NumberFormat`'s en-US compact form
-("150", "1.5K"), or as per cents to one decimal ("10%", "1.5%") where every
-series is a relative change (`ChartModel.percent`). Where the component
+("150", "1.5K"), or as per cents to one decimal ("10%", "1.5%") where the
+series read as per cents (`ChartModel.reading`). Points arrive scaled in the
+model's rows and bounds, so they tick in the compact form. Where the component
 authors no bound on its value axis they follow Recharts' tick rule, from
 zero to a rounded step past the largest
 value. An authored bound (`ChartModel.axis_min`, `axis_max`) is the axis's end
@@ -264,11 +265,14 @@ def _vertical_chart(parts: list[str], chart: ChartModel, top: float, inner: floa
     their labels read the same, or the labels are wider than `_MAX_GUTTER`
     of `inner`."""
     ticks = _value_ticks(
-        _values(chart), lower=chart.axis_min, upper=chart.axis_max, percent=chart.percent
+        _values(chart),
+        lower=chart.axis_min,
+        upper=chart.axis_max,
+        percent=chart.reading.kind == "per_cent",
     )
     if not _drawable(ticks):
         return None
-    labels = [_tick_text(tick, percent=chart.percent) for tick in ticks]
+    labels = [_tick_text(tick, percent=chart.reading.kind == "per_cent") for tick in ticks]
     if len(set(labels)) < len(labels):
         return None
     gutter = max(_width(label, _TICK) for label in labels)
@@ -376,7 +380,10 @@ def _horizontal_bars(parts: list[str], chart: ChartModel, top: float, inner: flo
     since the view's horizontal chart hides its value axis. Returns its
     bottom, or None where the value span leaves the float range or is empty."""
     ticks = _value_ticks(
-        _values(chart), lower=chart.axis_min, upper=chart.axis_max, percent=chart.percent
+        _values(chart),
+        lower=chart.axis_min,
+        upper=chart.axis_max,
+        percent=chart.reading.kind == "per_cent",
     )
     if not _drawable(ticks):
         return None
