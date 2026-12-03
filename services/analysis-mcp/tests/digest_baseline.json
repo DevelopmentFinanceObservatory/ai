@@ -62,11 +62,11 @@
     },
     {
       "id": "growth_capped_25_entities",
-      "digest_chars": 1625
+      "digest_chars": 1585
     },
     {
       "id": "growth_single_entity",
-      "digest_chars": 372
+      "digest_chars": 370
     },
     {
       "id": "join_capped_25_keys",
@@ -186,11 +186,11 @@
     },
     {
       "id": "vector_growth",
-      "digest_chars": 1897
+      "digest_chars": 1857
     },
     {
       "id": "vector_growth_annual",
-      "digest_chars": 686
+      "digest_chars": 682
     },
     {
       "id": "vector_join",

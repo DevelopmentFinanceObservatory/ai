@@ -39,7 +39,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextvars import ContextVar
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Context, Decimal
 from typing import Any, Literal
 
 from common.breakdown_labels import NO_LABELS, Cell, CellLabels, cell_text, widest_cell_text
@@ -724,15 +724,34 @@ def _points_places(unit: UnitCell | None, derived: Mapping[str, object] | None) 
     return 0 if unit == PERCENT_UNIT else None
 
 
+# Wide enough to round any finite float's exact expansion without a signal.
+_EXACT = Context(prec=400)
+
+
+def _per_cent_figure(value: float, *, places: int) -> str:
+    """`value` moved `places` places on its shortest decimal form and read to one
+    decimal, or to two significant digits where one decimal would drop every digit:
+    the figure a per cent or a percentage-point difference reads as. 0.3158 moved two
+    places reads `31.6`, 0.00003 moved two places `0.003`, and 12.3456 unmoved `12.3`."""
+    moved = Decimal(repr(value + 0.0)).scaleb(places)
+    figure = moved.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP, context=_EXACT)
+    if figure.is_zero() and not moved.is_zero():
+        figure = moved.quantize(
+            Decimal(1).scaleb(moved.adjusted() - 1), rounding=ROUND_HALF_UP, context=_EXACT
+        )
+    return _format_number(float(figure))
+
+
 def _points_text(difference: float, *, places: int) -> str:
-    """A difference of two per-cent-kind values in percentage points, moved `places`
-    places (`_points_places`) on its shortest decimal form and kept to two decimals. A
-    gap of 0.4 between two relative growths reads `40 percentage points (value 0.4)`,
-    with the stored number a filter compares against beside it, and a gap of 5 between
-    two shares `5 percentage points`."""
-    points = _format_number(round(float(Decimal(repr(difference + 0.0)).scaleb(places)), 2))
-    stored = f" (value {_format_number(difference)})" if places else ""
-    return f"{points} percentage points{stored}"
+    """A difference of two per-cent-kind values in percentage points, its figure read
+    by `_per_cent_figure` after moving `places` places (`_points_places`). The stored
+    number follows in `(value ...)` where it differs from that figure: 0.4 between two
+    relative growths reads `40 percentage points (value 0.4)`, 12.3456 between two
+    shares `12.3 percentage points (value 12.3456)`, and 5 `5 percentage points`."""
+    points = _per_cent_figure(difference, places=places)
+    stored = _format_number(difference)
+    suffix = "" if stored == points else f" (value {stored})"
+    return f"{points} percentage points{suffix}"
 
 
 def _growth_line(
@@ -750,7 +769,9 @@ def _growth_line(
     if ordinal:
         value_text = _places_text(growth.growth_rate)
     elif change == "relative":
-        value_text = f"{growth.growth_rate:+.1%} (value {_format_number(growth.growth_rate)})"
+        figure = _per_cent_figure(growth.growth_rate, places=2)
+        sign = "" if figure.startswith("-") else "+"
+        value_text = f"{sign}{figure}% (value {_format_number(growth.growth_rate)})"
     elif points_places is not None:
         # A difference of two values of a per-cent kind, such as two years of a
         # share or of a growth rate, in percentage points.
