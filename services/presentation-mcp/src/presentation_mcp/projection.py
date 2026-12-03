@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Context, Decimal
 from typing import Any, Literal
@@ -250,15 +250,17 @@ def number_text(value: float) -> str:
     return f"{value:,}"
 
 
-def rounded_text(value: float) -> str:
-    """A value as digits with thousands separators, rounded as website's `compact()`
-    rounds a value under 1,000: to at most two decimals, half away from zero from the
-    value's shortest decimal form, so 1.005 gives "1.01". A value whose two decimals
-    would drop its leading digits keeps two significant digits, so 0.0034 gives
-    "0.0034" where `compact()` writes "0"."""
+def rounded_text(value: float, places: int = 2) -> str:
+    """A value as digits with thousands separators, rounded to at most `places` decimals,
+    half away from zero from the value's shortest decimal form, so 1.005 gives "1.01".
+    With two places it rounds as website's `compact()` rounds a value under 1,000, with
+    one exception: a non-zero value that would round to zero keeps two significant
+    digits, so 0.0034 gives "0.0034" where `compact()` writes "0"."""
     exact = Decimal(repr(float(value)))
-    places = 2 if exact.is_zero() else max(2, 1 - exact.adjusted())
-    text = f"{half_up(exact, places):,f}"
+    rounded = half_up(exact, places)
+    if rounded.is_zero() and not exact.is_zero():
+        rounded = half_up(exact, 1 - exact.adjusted())
+    text = f"{rounded:,f}"
     if "." in text:
         text = text.rstrip("0").rstrip(".")
     return "0" if text == "-0" else text
@@ -279,14 +281,19 @@ class Reading:
     """How a card's values read, the one rule the text projection, the app view and the
     chart image share.
 
+    Each value reads by its own unit (`value_reading`), so a card mixing units reads
+    each row or series in its own terms.
+
     `plain` values read as stored, in their unit. `per_cent` values are relative growths
     (`RELATIVE_CHANGE_UNIT`), fractions of the start value read as signed per cents:
-    0.3158 is "+31.58%". `points` values are differences of two values of a per-cent
+    0.3158 is "+31.6%". `points` values are differences of two values of a per-cent
     kind (`CardFacts.points_of`) and read in percentage points: 0.40 between two
     relative growths is "40 percentage points", 5 between two values in `Percent` is
     "5 percentage points". `places` is how far a stored value's decimal point moves to
     read so: two for a fraction, none for a value already in per cent. Per cents and
-    points round with `rounded_text`."""
+    points round to `PER_CENT_PLACES` decimals with `rounded_text`, as the analysis
+    digest, the app view's `percent:1` format and the chart image's ticks do, so
+    0.00004 is "+0.004%"."""
 
     kind: Literal["plain", "per_cent", "points"]
     places: int = 0
@@ -304,11 +311,10 @@ class Reading:
         rounded, signed where `signed` asks."""
         if self.kind == "plain":
             return signed_text(value) if signed else number_text(value)
-        number = rounded_text
-        if self.kind == "per_cent":
-            return f"{signed_text(self.scaled(value), number=number)}%"
         scaled = self.scaled(value)
-        return signed_text(scaled, number=number) if signed else number(scaled)
+        if self.kind == "per_cent":
+            return f"{signed_text(scaled, number=_per_cent_text)}%"
+        return signed_text(scaled, number=_per_cent_text) if signed else _per_cent_text(scaled)
 
     def text(self, value: float, *, signed: bool = False) -> str:
         """`figure`, followed by "percentage points" for points."""
@@ -320,14 +326,15 @@ class Reading:
         "percentage points" for points, else `unit_text`."""
         return "percentage points" if self.kind == "points" else unit_text(unit)
 
-    def bound(self, value: float) -> float:
-        """The number the app view binds and the chart image plots for `value`. Points
-        are scaled, so both read the numbers the text states. A per cent stays a
-        fraction, since the view's `percent:1` format multiplies by 100 itself."""
-        return self.scaled(value) if self.kind == "points" else value
-
 
 PLAIN = Reading("plain")
+
+# The decimals a per cent or a count of percentage points reads to.
+PER_CENT_PLACES = 1
+
+
+def _per_cent_text(value: float) -> str:
+    return rounded_text(value, PER_CENT_PLACES)
 
 
 def value_reading(unit: Any, points_of: str | None) -> Reading:
@@ -339,14 +346,6 @@ def value_reading(unit: Any, points_of: str | None) -> Reading:
     if unit == RELATIVE_CHANGE_UNIT:
         return Reading("per_cent", 2)
     return PLAIN
-
-
-def card_reading(units: Iterable[Any], points_of: str | None) -> Reading:
-    """How every value of a card with `units` reads: their one `value_reading`, or
-    plain where they read differently, since a view formats a column or an axis one
-    way."""
-    readings = {value_reading(unit, points_of) for unit in units}
-    return readings.pop() if len(readings) == 1 else PLAIN
 
 
 def difference_reading(unit: Any) -> Reading:
@@ -362,10 +361,10 @@ def value_text(value: float, unit: Any, *, points_of: str | None = None) -> str:
 
 
 def cell_text(entry: Mapping[str, Any], unit: Any, *, points_of: str | None = None) -> str:
-    """A point or row's value in `unit` (`value_text`), or its status where it carries
-    no value."""
+    """A point or row's value in `unit` as its `value_reading`'s `figure`, whose unit
+    words the table names beside it, or its status where it carries no value."""
     if "value" in entry:
-        return value_text(entry["value"], unit, points_of=points_of)
+        return value_reading(unit, points_of).figure(entry["value"])
     return entry.get("status", "")
 
 
@@ -391,11 +390,17 @@ def change_text(
     return f"{value} (difference, {start} to {end})"
 
 
-def shared_unit(units: Sequence[Any]) -> str | None:
-    """The one unit every entry shares, as words, or `None` when they differ
-    or there is no entry. Units are compared by their words, so two the
-    payload spells differently that read alike are one unit."""
-    texts = {unit_text(unit) for unit in units}
+def unit_words(unit: Any, *, points_of: str | None = None) -> str:
+    """The words a view writes beside a value in `unit` on a card whose
+    `CardFacts.points_of` is `points_of`: its `value_reading`'s `unit_label`."""
+    return value_reading(unit, points_of).unit_label(unit)
+
+
+def shared_unit(units: Sequence[Any], *, points_of: str | None = None) -> str | None:
+    """The one unit every entry shares, as words (`unit_words`), or `None` when
+    they differ or there is no entry. Units are compared by their words, so two
+    the payload spells differently that read alike are one unit."""
+    texts = {unit_words(unit, points_of=points_of) for unit in units}
     return texts.pop() if len(texts) == 1 else None
 
 
@@ -649,7 +654,7 @@ def _series_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
     rows = [[period, *(by_period.get(period, "") for by_period in cells)] for period in periods]
     table, kept = _table(header, rows, keep="last")
 
-    unit_lines, unit_cuts = _unit_lines(shown, noun="series")
+    unit_lines, unit_cuts = _unit_lines(shown, noun="series", points_of=facts.points_of)
     cuts = []
     if kept < len(periods):
         cuts.append(f"the latest {kept} of {len(periods):,} periods")
@@ -672,7 +677,7 @@ def _bar_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
     ]
     table, kept = _table(header, rows, keep="first")
     cuts = [f"{kept} of {len(series)} bars"] if kept < len(series) else []
-    unit_lines, unit_cuts = _unit_lines(series[:kept], noun="bars")
+    unit_lines, unit_cuts = _unit_lines(series[:kept], noun="bars", points_of=facts.points_of)
     return [*table, *unit_lines], [*cuts, *unit_cuts]
 
 
@@ -685,7 +690,7 @@ def _table_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
         *(column for column in columns if column["key"] in ("period", "value")),
     ]
     rows = component["rows"]
-    unit = shared_unit([row["unit"] for row in rows])
+    unit = shared_unit([row["unit"] for row in rows], points_of=facts.points_of)
     header = [column["label"] for column in shown]
     if unit is None:
         header.append("Unit")
@@ -693,7 +698,7 @@ def _table_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
     for row in rows:
         cells = [_table_cell(row, column["key"], points_of=facts.points_of) for column in shown]
         if unit is None:
-            cells.append(unit_text(row["unit"]))
+            cells.append(unit_words(row["unit"], points_of=facts.points_of))
         body.append(cells)
     table, kept = _table(
         header, body, keep="first", whole=() if unit is not None else (len(shown),)
@@ -709,9 +714,12 @@ def _table_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
 
 
 def _stat_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
-    """The headline value with its unit and period, then its change."""
-    unit = unit_text(component["unit"])
-    value = value_text(component["value"], component["unit"], points_of=facts.points_of)
+    """The headline value with its unit and period, then its change. The value and its
+    unit's words both come from the value's reading, so a points value reads "**40**
+    percentage points"."""
+    reading = value_reading(component["unit"], facts.points_of)
+    unit = reading.unit_label(component["unit"])
+    value = reading.figure(component["value"])
     lines = [f"Value: **{value}**{f' {_md(unit)}' if unit else ''}, {component['period']}."]
     change = component.get("change")
     if change is not None:
@@ -809,21 +817,23 @@ def _table_cell(row: Mapping[str, Any], key: str, *, points_of: str | None = Non
     return row["dimensions"].get(key, "")
 
 
-def _unit_lines(series: Sequence[Mapping[str, Any]], *, noun: str) -> _Body:
+def _unit_lines(series: Sequence[Mapping[str, Any]], *, noun: str, points_of: str | None) -> _Body:
     """A `Unit:` paragraph when the series share a unit, else one naming each
     series' unit, for as many series as fit `MAX_UNITS_BYTES`; nothing when
-    they share no unit at all.
+    they share no unit at all. Units read as `unit_words` writes them on a card
+    whose `CardFacts.points_of` is `points_of`.
 
     Returns:
         The paragraph's lines and what it cut, counted in `noun`.
     """
-    unit = shared_unit([one["unit"] for one in series])
+    unit = shared_unit([one["unit"] for one in series], points_of=points_of)
     if unit is not None:
         return (["", f"Unit: {_md(unit)}."] if unit else []), []
     kept: list[str] = []
     size = len("Units: .")
     for one in series:
-        entry = f"{_md(_clip(one['label']))}: {_md(unit_text(one['unit']) or 'none')}"
+        words = unit_words(one["unit"], points_of=points_of)
+        entry = f"{_md(_clip(one['label']))}: {_md(words or 'none')}"
         size += len(f"; {entry}".encode())
         if size > MAX_UNITS_BYTES:
             break

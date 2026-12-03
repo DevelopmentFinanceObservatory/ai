@@ -39,18 +39,22 @@ Each catalogue member maps to one Prefab component: line_chart to
 `LineChart` without Prefab dots (a value with no value on either side shows
 as a round-capped dot from the theme CSS), bar_chart to `BarChart`, table to
 `DataTable`, stat_card to a headline amount with its unit in a lighter weight,
-note_narration and source_card to text. Values read as the card's
-`projection.card_reading` says, the rule the text projection and the chart
-image share. Chart ticks use Prefab's `compact` format and a table's value
-column its `number` format, or `percent:1` for both where the values are
-relative growths. Points bind scaled, under the unit "percentage points".
-A period-axis chart draws its own legend above the plot, a swatch
+note_narration and source_card to text. Each value reads by its own unit's
+`projection.value_reading`, the rule the text projection and the chart image
+share. Chart ticks use Prefab's `compact` format and a table's value column
+its `number` format, or `percent:1` for both where every value is a relative
+growth, bound as a fraction. Otherwise a per cent or points value binds
+scaled (`Reading.scaled`), so +31.6% plots as 31.6; points read under the
+unit "percentage points", and a chart mixing units names each series' unit
+words in its label ("GDP growth (per cent)"). A table whose rows read in
+different ways binds each value cell as its reading's text, since one column
+format cannot fit them all. A period-axis chart draws its own legend above the plot, a swatch
 and label per series, as the website does. An entity-axis bar chart has
 one series standing for its categories, so it has none. Prefab has no
 logarithmic axis, so a line or bar chart whose value axis is log draws as a
 `DataTable` of the same rows, under a line saying so. Prefab draws a stat
 value as given, so `app_data` formats a plain value and its change with
-website's `compact()` rule, and a per cent or points value with its reading.
+`_compact`, and a per cent or points value with its reading.
 
 A result with nothing to draw still opens the renderer, so it gets
 `notice_view`, a line of text saying why.
@@ -101,22 +105,21 @@ from prefab_ui.components.control_flow import If
 
 from presentation_mcp.projection import (
     MAX_SOURCES,
-    PLAIN,
     CardFacts,
     Reading,
     Source,
     card_facts,
-    card_reading,
     change_text,
     citation_text,
     describe,
     freshness_text,
     half_up,
+    rounded_text,
     shared_unit,
     source_url,
     sources_for,
     title_text,
-    unit_text,
+    value_reading,
     warning_texts,
 )
 from presentation_mcp.theme import SERIES_COLOURS, SERIES_COLOURS_LIGHT, themed_app
@@ -177,10 +180,12 @@ class ChartModel:
         legend: Whether the chart draws a legend above the plot. An
             entity-axis bar chart has none.
         horizontal: Whether the bars lay out horizontally.
-        reading: How the series' values read (`projection.card_reading`).
-            Per cents bind as fractions, which the view and the chart image
-            write as per cents. Points bind scaled, as do the axis bounds,
-            and the caption names "percentage points".
+        percent: Whether every series reads as a per cent
+            (`projection.value_reading`). Its values and axis bounds then bind
+            as fractions, which the view and the chart image write as per
+            cents. Otherwise each series binds scaled by its own reading, and
+            the axis bounds by the one scale the series share, or not at all
+            where their scales differ.
         log: Whether the value axis is logarithmic. The view then draws a
             table of the rows, and there is no chart image.
         axis_min: The value axis's authored lower bound, or None where the
@@ -199,7 +204,7 @@ class ChartModel:
     series: tuple[PlottedSeries, ...]
     legend: bool
     horizontal: bool
-    reading: Reading
+    percent: bool
     log: bool
     axis_min: float | None
     axis_max: float | None
@@ -220,33 +225,36 @@ def chart_model(envelope: Mapping[str, Any]) -> ChartModel | None:
     entity = kind == "bar_chart" and component["category_axis"]["mode"] == "entity"
     bounds = axis.get("range") or {}
     facts = card_facts(envelope)
-    reading = card_reading([one["unit"] for one in series], facts.points_of)
+    readings = [value_reading(one["unit"], facts.points_of) for one in series]
+    percent = all(reading.kind == "per_cent" for reading in readings)
+    labels = _series_labels(series, readings, facts.points_of)
     if entity:
         x_key, x_label = "category", component["category_axis"]["category_dimension"]
         plotted = (_plotted("value", axis["label"], 0),)
         rows = tuple(
-            _datum({"category": one["label"]}, "value", one["points"][0], reading) for one in series
+            _datum({"category": label}, "value", one["points"][0], reading, percent=percent)
+            for one, label, reading in zip(series, labels, readings, strict=True)
         )
     else:
         x_key, x_label = "period", "Period"
-        plotted = tuple(
-            _plotted(f"s{i}", label, i) for i, label in enumerate(_series_labels(series))
-        )
-        rows = _period_rows(series, reading)
+        plotted = tuple(_plotted(f"s{i}", label, i) for i, label in enumerate(labels))
+        rows = _period_rows(series, readings, percent=percent)
+    scales = {reading.places for reading in readings}
+    scale = readings[0] if len(scales) == 1 else None
     return ChartModel(
         kind=kind,
         title=title_text(component) or describe(component),
-        caption=_caption(component, axis, reading),
+        caption=_caption(component, axis, facts.points_of),
         x_key=x_key,
         x_label=x_label,
         series=plotted,
         legend=not entity,
         horizontal=entity
         and (len(series) > _MANY_BARS or any(len(one["label"]) > _LONG_LABEL for one in series)),
-        reading=reading,
+        percent=percent,
         log=axis["scale"] == "log",
-        axis_min=_bound_value(bounds.get("min"), reading),
-        axis_max=_bound_value(bounds.get("max"), reading),
+        axis_min=_bound_value(bounds.get("min"), percent=percent, scale=scale),
+        axis_max=_bound_value(bounds.get("max"), percent=percent, scale=scale),
         rows=rows,
         source_line=_source_label(facts),
     )
@@ -341,7 +349,8 @@ def _chart_body(chart: ChartModel) -> _Body:
     if chart.log:
         headers = {chart.x_key: chart.x_label, **{one.key: one.label for one in chart.series}}
         numeric = {one.key for one in chart.series}
-        table = _data_table(headers, len(chart.rows), numeric=numeric, reading=chart.reading)
+        number = "percent:1" if chart.percent else "number"
+        table = _data_table(headers, len(chart.rows), numeric=numeric, number=number)
         return [Small(_LOG_AXIS_NOTE), table]
     series = [
         ChartSeries(dataKey=one.key, label=one.label, color=one.colour) for one in chart.series
@@ -351,7 +360,7 @@ def _chart_body(chart: ChartModel) -> _Body:
         "series": series,
         "x_axis": chart.x_key,
         "show_legend": False,
-        "value_format": _value_format(chart.reading, plain="compact"),
+        "value_format": "percent:1" if chart.percent else "compact",
     }
     plot: Component
     if chart.kind == "line_chart":
@@ -362,17 +371,21 @@ def _chart_body(chart: ChartModel) -> _Body:
 
 
 def _table_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
+    """A sortable table of the rows. The value column is numeric where every row
+    reads one way (`_one_reading`), in `percent:1` for per cents; where they read
+    differently its cells are text, and sort as text."""
     rows = component["rows"]
     columns = component["columns"]
     headers = [column["label"] for column in columns]
-    if shared_unit([row["unit"] for row in rows]) is None:
+    if shared_unit([row["unit"] for row in rows], points_of=facts.points_of) is None:
         headers.append("Unit")
-    numeric = {f"c{i}" for i, column in enumerate(columns) if column["key"] == "value"}
+    reading = _one_reading(rows, facts)
+    value_keys = {f"c{i}" for i, column in enumerate(columns) if column["key"] == "value"}
     table = _data_table(
         {f"c{i}": header for i, header in enumerate(headers)},
         len(rows),
-        numeric=numeric,
-        reading=card_reading([row["unit"] for row in rows], facts.points_of),
+        numeric=set() if reading is None else value_keys,
+        number="percent:1" if reading is not None and reading.kind == "per_cent" else "number",
     )
     return [table]
 
@@ -417,29 +430,39 @@ def _data(component: Mapping[str, Any], facts: CardFacts, chart: ChartModel | No
 
 
 def _table_data(component: Mapping[str, Any], facts: CardFacts) -> _Data:
+    """The table's rows, each value read by its own row's unit: bound as a number
+    where every row reads one way (`_one_reading`), else as its reading's text."""
     columns = component["columns"]
     rows = component["rows"]
-    unit = shared_unit([row["unit"] for row in rows])
-    reading = card_reading([row["unit"] for row in rows], facts.points_of)
+    unit = shared_unit([row["unit"] for row in rows], points_of=facts.points_of)
+    numeric = _one_reading(rows, facts) is not None
     table_rows = []
     for row in rows:
-        cells = [_table_cell(row, column["key"], reading) for column in columns]
+        reading = value_reading(row["unit"], facts.points_of)
+        cells = [_table_cell(row, column["key"], reading, numeric=numeric) for column in columns]
         if unit is None:
-            cells.append(unit_text(row["unit"]))
+            cells.append(reading.unit_label(row["unit"]))
         table_rows.append({f"c{i}": cell for i, cell in enumerate(cells)})
     return {"rows": table_rows}
+
+
+def _one_reading(rows: Sequence[Mapping[str, Any]], facts: CardFacts) -> Reading | None:
+    """The one reading every row's value takes, or None where they read differently
+    or there is no row."""
+    readings = {value_reading(row["unit"], facts.points_of) for row in rows}
+    return readings.pop() if len(readings) == 1 else None
 
 
 def _stat_data(component: Mapping[str, Any], facts: CardFacts) -> _Data:
     """The amount and its unit, and the change where the card has one. A plain
     amount is compact, its magnitude split onto the unit as the website's stat
-    card splits them; a per cent or points amount (`projection.card_reading`) is
+    card splits them; a per cent or points amount (`projection.value_reading`) is
     its rounded figure, never compacted, beside its unit's words."""
     value, unit = component["value"], component["unit"]
-    reading = card_reading([unit], facts.points_of)
+    reading = value_reading(unit, facts.points_of)
     if reading.kind == "plain":
         amount, _, magnitude = _compact(value).partition(" ")
-        words = " ".join(part for part in (magnitude, unit_text(unit)) if part)
+        words = " ".join(part for part in (magnitude, reading.unit_label(unit)) if part)
     else:
         amount, words = reading.figure(value), reading.unit_label(unit)
     data: _Data = {"value": amount, "unit": words}
@@ -484,34 +507,28 @@ def _plotted(key: str, label: str, index: int) -> PlottedSeries:
     )
 
 
-def _caption(component: Mapping[str, Any], axis: Mapping[str, Any], reading: Reading) -> str | None:
-    """A chart's metric and the series' shared unit, "percentage points" for
-    points, the line under its title, or None where the value axis names no
-    metric."""
+def _caption(
+    component: Mapping[str, Any], axis: Mapping[str, Any], points_of: str | None
+) -> str | None:
+    """A chart's metric and the series' shared unit (`shared_unit`),
+    "percentage points" for points, the line under its title, or None where
+    the value axis names no metric."""
     if not axis["label"]:
         return None
-    unit = _unit_words([one["unit"] for one in component["series"]], reading)
+    unit = shared_unit([one["unit"] for one in component["series"]], points_of=points_of)
     return ", ".join(part for part in (axis["label"], unit) if part)
 
 
-def _unit_words(units: Sequence[Any], reading: Reading) -> str | None:
-    """The words for the one unit `units` share (`shared_unit`), "percentage
-    points" where they read in points, or None where they differ."""
-    if reading.kind == "points":
-        return reading.unit_label(units[0])
-    return shared_unit(units)
-
-
 def _period_rows(
-    series: Sequence[Mapping[str, Any]], reading: Reading
+    series: Sequence[Mapping[str, Any]], readings: Sequence[Reading], *, percent: bool
 ) -> tuple[dict[str, Any], ...]:
-    """One row per period, one key per series, a missing or withheld point
-    left out."""
+    """One row per period, one key per series, each value bound by its series'
+    reading (`_datum`), a missing or withheld point left out."""
     by_period: dict[str, dict[str, Any]] = {}
-    for i, one in enumerate(series):
+    for i, (one, reading) in enumerate(zip(series, readings, strict=True)):
         for point in one["points"]:
             row = by_period.setdefault(point["period"], {"period": point["period"]})
-            _datum(row, f"s{i}", point, reading)
+            _datum(row, f"s{i}", point, reading, percent=percent)
     return tuple(by_period[period] for period in sorted(by_period))
 
 
@@ -540,23 +557,25 @@ def _legend(series: Sequence[PlottedSeries]) -> Div:
     )
 
 
-def _series_labels(series: Sequence[Mapping[str, Any]]) -> list[str]:
-    """Each series' label, with its unit where the series' units differ."""
-    unit = shared_unit([one["unit"] for one in series])
-    return [
-        one["label"]
-        if unit is not None
-        else f"{one['label']} ({unit_text(one['unit']) or 'no unit'})"
-        for one in series
-    ]
+def _series_labels(
+    series: Sequence[Mapping[str, Any]], readings: Sequence[Reading], points_of: str | None
+) -> list[str]:
+    """Each series' label, with its unit's words where the series' units differ:
+    "per cent" for a per cent, which then plots scaled, else `unit_words`."""
+    if shared_unit([one["unit"] for one in series], points_of=points_of) is not None:
+        return [one["label"] for one in series]
+    labels = []
+    for one, reading in zip(series, readings, strict=True):
+        words = "per cent" if reading.kind == "per_cent" else reading.unit_label(one["unit"])
+        labels.append(f"{one['label']} ({words or 'no unit'})")
+    return labels
 
 
 def _data_table(
-    headers: Mapping[str, str], row_count: int, *, numeric: Collection[str], reading: Reading
+    headers: Mapping[str, str], row_count: int, *, numeric: Collection[str], number: str
 ) -> DataTable:
     """A sortable table of the bound rows, one column per `headers` key,
-    the `numeric` keys' values in `reading`'s format (`_value_format`)."""
-    number = _value_format(reading, plain="number")
+    the `numeric` keys' values in the Prefab format `number`."""
     return DataTable(
         columns=[
             DataTableColumn(
@@ -570,50 +589,66 @@ def _data_table(
     )
 
 
-def _value_format(reading: Reading, *, plain: str) -> str:
-    """The Prefab format of values in `reading`: `percent:1` for per cents,
-    which multiplies the bound fraction by 100, else `plain`, which reads
-    points as they are bound, already scaled (`Reading.bound`)."""
-    return "percent:1" if reading.kind == "per_cent" else plain
-
-
-def _bound_value(value: float | None, reading: Reading) -> float | None:
-    """An axis bound as `reading` binds it, None where the side is open."""
-    return None if value is None else reading.bound(value)
+def _bound_value(value: float | None, *, percent: bool, scale: Reading | None) -> float | None:
+    """An authored axis bound as the chart binds it: a fraction on a `percent`
+    chart, else scaled by `scale`, the reading whose scale every series shares.
+    None where the side is open, or where the series scale differently, since a
+    bound in stored units then fits no one series."""
+    if value is None:
+        return None
+    if percent:
+        return value
+    return None if scale is None else scale.scaled(value)
 
 
 def _datum(
-    row: dict[str, Any], key: str, point: Mapping[str, Any], reading: Reading = PLAIN
+    row: dict[str, Any],
+    key: str,
+    point: Mapping[str, Any],
+    reading: Reading,
+    *,
+    percent: bool,
 ) -> dict[str, Any]:
-    """`row` with `point`'s value under `key` as `reading` binds it, where
-    the point has one."""
+    """`row` with `point`'s value under `key`, where the point has one: as
+    stored on a `percent` chart, whose `percent:1` format multiplies the
+    fraction by 100, else scaled by `reading`, so points and per cents bind
+    the numbers the text states."""
     if "value" in point:
-        row[key] = reading.bound(point["value"])
+        row[key] = point["value"] if percent else reading.scaled(point["value"])
     return row
 
 
-def _table_cell(row: Mapping[str, Any], key: str, reading: Reading) -> Any:
+def _table_cell(row: Mapping[str, Any], key: str, reading: Reading, *, numeric: bool) -> Any:
+    """One cell of a bound table row. A `numeric` value cell binds as `_datum`
+    binds it; any other value cell is `reading`'s figure."""
     if key == "period":
         return row["period"]
     if key == "value":
-        return reading.bound(row["value"]) if "value" in row else row.get("status")
+        if "value" not in row:
+            return row.get("status")
+        value = row["value"]
+        if not numeric:
+            return reading.figure(value)
+        return value if reading.kind == "per_cent" else reading.scaled(value)
     return row["dimensions"].get(key, "")
 
 
 def _compact(value: float) -> str:
-    """`value` as website's `compact()` writes it: billions, millions, or
+    """`value` in website's `compact()` steps: billions, millions, or
     thousands to one decimal with a spaced letter ("1.2 B"), anything smaller
-    to at most two decimals with en-US grouping.
+    to at most two decimals with en-US grouping (`projection.rounded_text`).
 
     The website rounds the first with `toFixed`, which rounds the float's
     exact binary value, and the second with `Intl.NumberFormat`, which
     rounds its shortest decimal form, so 1.005 gives "1.01". Both round
-    halves away from zero.
+    halves away from zero. Below 0.01 this departs from the website, which
+    writes 0.0034 as "0": a value that two decimals would round to zero keeps
+    two significant digits, "0.0034", as the text projection keeps its digits.
     """
     for step, letter in _COMPACT_STEPS:
         if abs(value) >= step:
             return f"{half_up(Decimal(value / step), 1)} {letter}"
-    return f"{half_up(Decimal(repr(value)), 2):,f}".rstrip("0").rstrip(".")
+    return rounded_text(value)
 
 
 def _source_label(facts: CardFacts) -> str:
@@ -662,7 +697,7 @@ def _footer(component: Mapping[str, Any], facts: CardFacts, *, described: bool) 
     details: list[Component] = [] if described else [Muted(f"{describe(component)}.")]
     rows = component.get("rows") if component["type"] == "table" else None
     units = [row["unit"] for row in rows] if rows else []
-    unit = _unit_words(units, card_reading(units, facts.points_of)) if units else None
+    unit = shared_unit(units, points_of=facts.points_of)
     if unit:
         details.append(Muted(f"Unit: {unit}."))
     if component["type"] != "source_card":

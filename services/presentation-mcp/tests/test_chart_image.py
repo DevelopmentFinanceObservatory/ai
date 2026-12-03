@@ -764,6 +764,36 @@ def test_a_relative_change_chart_draws_its_reading_at_the_same_positions(
     assert [at for _, at in drawn] == [at for _, at in plain]
 
 
+def test_a_chart_mixing_relative_change_with_another_unit_draws_the_scaled_series() -> None:
+    """The image draws the rows and labels the view binds: a per-cent series beside a
+    plain one plots 0.3158 as 31.58, ticks in the compact form, and its legend names
+    "per cent"."""
+    envelope = resolved_revision("line_chart")
+    (one,) = envelope["component"]["series"]
+    envelope["component"]["y_axis"].pop("range", None)
+    envelope["component"]["series"] = [
+        {
+            **one,
+            "label": "GDP growth",
+            "unit": RELATIVE_CHANGE_UNIT,
+            "points": [{"period": "2015", "value": 0.1}, {"period": "2016", "value": 0.3158}],
+        },
+        {
+            **one,
+            "id": "other",
+            "label": "Rate",
+            "unit": "US Dollar",
+            "points": [{"period": "2015", "value": 10.0}, {"period": "2016", "value": 20.0}],
+        },
+    ]
+
+    svg = _svg(envelope)
+
+    assert "GDP growth (per cent)" in _texts(svg)
+    # 31.58 sets the top tick; plotted as 0.3158 the axis would stop at 20.
+    assert [label for label, _ in _value_ticks_drawn(svg)] == ["0", "8", "16", "24", "32"]
+
+
 @pytest.mark.parametrize(
     ("values", "ticks"),
     [

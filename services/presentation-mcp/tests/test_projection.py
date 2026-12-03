@@ -194,7 +194,8 @@ def test_units_that_differ_are_named_per_series() -> None:
 @pytest.mark.parametrize("member", ["stat_card", "bar_chart", "table"])
 def test_a_relative_growth_projects_in_per_cent_on_every_value_path(member: str) -> None:
     """A stat card's headline, a series point and a table row each read a value in
-    `RelativeChange` through `value_text`, so 0.3158 projects as "+31.58%"."""
+    `RelativeChange` through its reading, so 0.3158 projects as "+31.6%", the one
+    decimal the analysis digest and the app view write."""
     envelope = resolved_revision(member)
     component = envelope["component"]
     if member == "stat_card":
@@ -214,7 +215,8 @@ def test_a_relative_growth_projects_in_per_cent_on_every_value_path(member: str)
 
     projection = text_projection(envelope)
 
-    assert "+31.58%" in projection
+    assert "+31.6%" in projection
+    assert "+31.58%" not in projection
     assert "Relative change" in projection
     assert "0.32" not in projection
     if member == "stat_card":
@@ -226,20 +228,30 @@ def _step(step_id: str, op: str, unit: str, **fields: Any) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("unit", "value", "computed", "text"),
+    ("unit", "value", "computed", "text", "words"),
     [
         pytest.param(
             "RelativeChange",
             0.4,
             _step("s2", "compare", "RelativeChange"),
-            "40 percentage points",
+            "40",
+            "percentage points",
             id="gap-between-two-growth-rates",
+        ),
+        pytest.param(
+            "RelativeChange",
+            0.004,
+            _step("s2", "compare", "RelativeChange"),
+            "0.4",
+            "percentage points",
+            id="small-gap-between-two-growth-rates",
         ),
         pytest.param(
             "Percent",
             5.0,
             _step("s2", "growth", "Percent", input="s1", params={"change": "absolute"}),
-            "5 percentage points",
+            "5",
+            "percentage points",
             id="change-in-a-share",
         ),
         pytest.param(
@@ -247,6 +259,7 @@ def _step(step_id: str, op: str, unit: str, **fields: Any) -> dict[str, Any]:
             0.4,
             _step("s2", "growth", "RelativeChange", input="s1", params={"change": "relative"}),
             "+40%",
+            "Relative change",
             id="relative-growth",
         ),
         pytest.param(
@@ -254,16 +267,18 @@ def _step(step_id: str, op: str, unit: str, **fields: Any) -> dict[str, Any]:
             5.0,
             _step("s2", "compare", "US Dollar"),
             "5",
+            "US Dollar",
             id="gap-in-dollars",
         ),
     ],
 )
 def test_a_difference_of_per_cent_kind_values_projects_in_percentage_points(
-    unit: str, value: float, computed: dict[str, Any], text: str
+    unit: str, value: float, computed: dict[str, Any], text: str, words: str
 ) -> None:
     """A described card's steps name the step that computed its values. A `compare` or
     an absolute `growth` of values in `RelativeChange` or `Percent` is a difference,
-    which reads in percentage points; a relative growth reads in per cent."""
+    which reads in percentage points, named once in the unit line; a relative growth
+    reads in per cent."""
     envelope = resolved_revision("line_chart_description")
     component = envelope["component"]
     for one in component["series"]:
@@ -280,6 +295,43 @@ def test_a_difference_of_per_cent_kind_values_projects_in_percentage_points(
     projection = text_projection(envelope)
 
     assert f"| {text} |" in projection
+    assert f"Unit: {words}." in projection
+    assert "percentage points Relative change" not in projection
+
+
+def _points_card(member: str) -> dict[str, Any]:
+    """`member`, described as a `compare` of two relative growths, its values 0.4."""
+    envelope = resolved_revision(member)
+    envelope["description"] = resolved_revision("line_chart_description")["description"]
+    envelope["description"]["steps"] = [_step("s1", "compare", "RelativeChange")]
+    component = envelope["component"]
+    if member == "stat_card":
+        component |= {"value": 0.4, "unit": "RelativeChange"}
+        component.pop("change", None)
+    else:
+        component["rows"] = [
+            row | {"value": 0.4, "unit": "RelativeChange"} for row in component["rows"]
+        ]
+    return envelope
+
+
+def test_a_points_stat_and_table_name_percentage_points_as_their_unit() -> None:
+    """The unit words beside a points value come from its reading, so a stat reads
+    "**40** percentage points" and a table's unit line "percentage points", and in a
+    table mixing units each row's unit cell names its own reading's words."""
+    stat = text_projection(_points_card("stat_card"))
+    assert "Value: **40** percentage points, " in stat
+    assert "Relative change" not in stat
+
+    table = _points_card("table")
+    assert "Unit: percentage points." in text_projection(table)
+
+    rows = table["component"]["rows"]
+    table["component"]["rows"] = [rows[0], {**rows[0], "value": 441.9, "unit": "US Dollar"}]
+    mixed = text_projection(table)
+    assert "| 40 | percentage points |" in mixed
+    assert "| 441.9 | US Dollar |" in mixed
+    assert "Relative change" not in mixed
 
 
 _PER_HEAD = {
@@ -347,7 +399,8 @@ def test_unit_text_words_every_unit_form_whole_on_one_line(unit: object, text: s
         (1234.5678, "1,234.57"),
         (-123456789.123456, "-123,456,789.12"),
         (0.0034, "0.0034"),
-        (0.0345, "0.035"),
+        (0.0345, "0.03"),
+        (0.005, "0.01"),
         (-0.00012345, "-0.00012"),
         (0.0, "0"),
         (-0.001, "-0.001"),
@@ -376,25 +429,34 @@ def test_number_text_keeps_every_digit_of_a_plain_value(value: float, text: str)
 
 
 @pytest.mark.parametrize(
-    ("value", "unit", "text"),
+    ("value", "unit", "points_of", "text"),
     [
-        (0.3158, "RelativeChange", "+31.58%"),
-        (0.31580000000000003, "RelativeChange", "+31.58%"),
-        (-0.0005, "RelativeChange", "-0.05%"),
-        (0.0, "RelativeChange", "0%"),
-        (25.0, "RelativeChange", "+2,500%"),
-        (0.00003, "RelativeChange", "+0.003%"),
-        (0.3158, "Percent", "0.3158"),
-        (0.3158, None, "0.3158"),
-        (0.0034, "US Dollar", "0.0034"),
+        (0.3158, "RelativeChange", None, "+31.6%"),
+        (0.31580000000000003, "RelativeChange", None, "+31.6%"),
+        (0.3155, "RelativeChange", None, "+31.6%"),
+        (-0.0005, "RelativeChange", None, "-0.1%"),
+        (-0.0004, "RelativeChange", None, "-0.04%"),
+        (0.0, "RelativeChange", None, "0%"),
+        (25.0, "RelativeChange", None, "+2,500%"),
+        (0.00003, "RelativeChange", None, "+0.003%"),
+        (0.00004, "RelativeChange", None, "+0.004%"),
+        (0.4, "RelativeChange", "RelativeChange", "40 percentage points"),
+        (0.004, "RelativeChange", "RelativeChange", "0.4 percentage points"),
+        (0.12345, "RelativeChange", "RelativeChange", "12.3 percentage points"),
+        (0.0004, "RelativeChange", "RelativeChange", "0.04 percentage points"),
+        (5.25, "Percent", "Percent", "5.3 percentage points"),
+        (0.3158, "Percent", None, "0.3158"),
+        (0.3158, None, None, "0.3158"),
+        (0.0034, "US Dollar", None, "0.0034"),
     ],
 )
-def test_value_text_reads_a_relative_growth_in_per_cent_scaled_before_rounding(
-    value: float, unit: object, text: str
+def test_value_text_reads_per_cents_and_points_to_one_decimal(
+    value: float, unit: object, points_of: str | None, text: str
 ) -> None:
-    """A relative growth is a fraction: moved two places before the two-decimal rounding,
-    0.3158 reads "+31.58%", where a value in any other unit keeps its digits."""
-    assert value_text(value, unit) == text
+    """A relative growth is a fraction, moved two places before rounding to one decimal,
+    so 0.3158 reads "+31.6%"; points round alike; a value that one decimal would round
+    to zero keeps two significant digits; a value in any other unit keeps its digits."""
+    assert value_text(value, unit, points_of=points_of) == text
 
 
 @pytest.mark.parametrize(

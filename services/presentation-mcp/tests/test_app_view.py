@@ -356,23 +356,64 @@ def test_line_chart_draws_website_lines_with_compact_ticks(
     assert chart["showLegend"] is False
 
 
-def test_a_chart_mixing_relative_change_with_another_unit_keeps_compact_ticks() -> None:
+def test_a_chart_mixing_relative_change_with_another_unit_plots_each_series_in_its_terms() -> None:
+    """A per-cent series in a chart of mixed units plots scaled, 0.3158 as 31.58, under a
+    label naming "per cent", beside a plain series as stored; ticks and tooltips share
+    the compact format, and an authored bound fits neither scale, so it is dropped."""
     envelope = resolved_revision("line_chart")
     (one,) = envelope["component"]["series"]
     envelope["component"]["series"] = [
-        {**one, "unit": RELATIVE_CHANGE_UNIT},
-        {**one, "id": "other", "label": "Other"},
+        {
+            **one,
+            "label": "GDP growth",
+            "unit": RELATIVE_CHANGE_UNIT,
+            "points": [{"period": "2024", "value": 0.3158}],
+        },
+        {**one, "id": "other", "label": "Other", "points": [{"period": "2024", "value": 441.9}]},
+    ]
+    envelope["component"]["y_axis"]["range"] = {"min": 0, "max": 0.4}
+
+    model = chart_model(envelope)
+
+    assert model is not None
+    assert model.percent is False
+    assert model.rows == ({"period": "2024", "s0": 31.58, "s1": 441.9},)
+    assert model.series[0].label == "GDP growth (per cent)"
+    assert (model.axis_min, model.axis_max) == (None, None)
+    assert _only(_shell(envelope), "LineChart")["valueFormat"] == "compact"
+
+
+def test_an_entity_bar_chart_mixing_units_plots_each_bar_in_its_terms() -> None:
+    envelope = resolved_revision("bar_chart")
+    one = envelope["component"]["series"][0]
+    envelope["component"]["series"] = [
+        {
+            **one,
+            "label": "Kenya",
+            "unit": RELATIVE_CHANGE_UNIT,
+            "points": [{"period": "2024", "value": 0.3158}],
+        },
+        {
+            **one,
+            "id": "other",
+            "label": "Ghana",
+            "unit": "US Dollar",
+            "points": [{"period": "2024", "value": 12.0}],
+        },
     ]
 
-    assert _only(_shell(envelope), "LineChart")["valueFormat"] == "compact"
-    assert chart_model(envelope).reading.kind == "plain"  # ty: ignore[unresolved-attribute]
+    model = chart_model(envelope)
+
+    assert model is not None
+    assert [row["value"] for row in model.rows] == [31.58, 12.0]
+    assert [row["category"] for row in model.rows] == ["Kenya (per cent)", "Ghana (US Dollar)"]
 
 
 @pytest.mark.parametrize(
     ("units", "value_format"),
     [
         ([RELATIVE_CHANGE_UNIT] * 3, "percent:1"),
-        ([RELATIVE_CHANGE_UNIT, RELATIVE_CHANGE_UNIT, None], "number"),
+        ([RELATIVE_CHANGE_UNIT, RELATIVE_CHANGE_UNIT, None], None),
     ],
     ids=["all relative change", "mixed units"],
 )
@@ -387,8 +428,24 @@ def test_table_formats_its_value_column_as_per_cent_only_where_every_row_is_rela
 
     table = _only(_shell(envelope), "DataTable")
 
-    # Mixed units add a trailing Unit column.
+    # Mixed units add a trailing Unit column, and bind their values as text.
     assert [column.get("format") for column in table["columns"]][:3] == [None, None, value_format]
+
+
+def test_a_table_mixing_units_reads_each_value_cell_by_its_own_rows_unit() -> None:
+    envelope = resolved_revision("table")
+    row = envelope["component"]["rows"][0]
+    envelope["component"]["rows"] = [
+        {**row, "value": 0.3158, "unit": RELATIVE_CHANGE_UNIT},
+        {**row, "value": 1234.5678, "unit": "US Dollar"},
+    ]
+
+    rows = app_data(envelope)["rows"]
+
+    assert [(one["c2"], one["c3"]) for one in rows] == [
+        ("+31.6%", "Relative change"),
+        ("1,234.5678", "US Dollar"),
+    ]
 
 
 def _difference_card(member: str, unit: str, value: float) -> dict[str, Any]:
@@ -460,6 +517,35 @@ def test_a_relative_change_stat_reads_its_value_and_change_in_its_own_terms() ->
         "unit": "Relative change",
         "change": "Change: +0.4 percentage points (difference, 2023 to 2024).",
     }
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [(0.3158, "+31.6%"), (0.00004, "+0.004%"), (-0.0004, "-0.04%")],
+)
+def test_a_relative_change_stat_reads_to_one_decimal_keeping_small_values(
+    value: float, text: str
+) -> None:
+    envelope = resolved_revision("stat_card")
+    envelope["component"] |= {"value": value, "unit": RELATIVE_CHANGE_UNIT}
+
+    assert app_data(envelope)["value"] == text
+
+
+def test_a_small_plain_stat_keeps_its_significant_digits() -> None:
+    """A plain amount or change below 0.01 keeps two significant digits, as the text
+    projection keeps its digits, where website's `compact()` writes "0"."""
+    envelope = resolved_revision("stat_card")
+    component = envelope["component"]
+    component |= {
+        "value": 0.0034,
+        "change": {**component["change"], "derivation": "difference", "value": -0.0012},
+    }
+
+    data = app_data(envelope)
+
+    assert data["value"] == "0.0034"
+    assert data["change"] == "Change: -0.0012 (difference, 2023 to 2024)."
 
 
 def test_a_log_scale_relative_change_chart_table_formats_its_values_as_per_cents() -> None:
@@ -708,9 +794,14 @@ def test_a_large_stat_carries_its_magnitude_with_its_unit() -> None:
         (1_000_000, "1.0 M"),
         (1_450_000, "1.4 M"),
         (1_234_567_890, "1.2 B"),
+        (0.0034, "0.0034"),
+        (-0.001, "-0.001"),
+        (-0.0, "0"),
     ],
 )
-def test_compact_follows_the_website_rule(value: float, text: str) -> None:
+def test_compact_rounds_as_the_website_but_keeps_small_values(value: float, text: str) -> None:
+    """Website's `compact()` steps and two-decimal rounding, but a value two decimals
+    would round to zero keeps two significant digits, where the website writes "0"."""
     assert _compact(value) == text
 
 
