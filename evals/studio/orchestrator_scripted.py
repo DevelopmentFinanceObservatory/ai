@@ -41,7 +41,8 @@ from typing import Any
 import httpx2
 from analysis_mcp.server import mcp as analysis_mcp
 from common.live_apis import StatedScopeEntry, StatedScopeReading
-from compiler.surface import McpSurface, ToolCallResult, ToolSchema, ToolSurfaceUnavailableError
+from compiler.parent_surface import list_tool_schemas
+from compiler.surface import ToolCallResult, ToolSchema, ToolSurfaceUnavailableError
 from data_mcp.digest import render_answer
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
@@ -494,11 +495,7 @@ _REAL_SCHEMAS: list[ToolSchema] = []
 async def _real_schemas() -> list[ToolSchema]:
     """The real servers' tool schemas, read once from the in-process servers."""
     if not _REAL_SCHEMAS:
-        _REAL_SCHEMAS.extend(
-            await McpSurface(
-                sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
-            ).list_tools()
-        )
+        _REAL_SCHEMAS.extend(await list_tool_schemas((data_mcp, analysis_mcp)))
     return _REAL_SCHEMAS
 
 

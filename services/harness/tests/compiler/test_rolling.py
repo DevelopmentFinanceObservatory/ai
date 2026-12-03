@@ -31,6 +31,7 @@ from compiler.frame_columns import (
     bound_populations,
     frame_columns,
 )
+from compiler.parent_surface import ParentSurface
 from compiler.rolling import (
     ANCHOR_KEY_PARAMETER,
     AnchorGroup,
@@ -45,11 +46,12 @@ from compiler.rolling import (
 )
 from compiler.shapes import shapes_for
 from compiler.sources import member_digest, source_from_spec_block
-from compiler.surface import McpSurface, ToolSchema
+from compiler.surface import ToolSchema
 from data_mcp.server import mcp as data_mcp
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.rolling import PairingKeysUnstatedError, anchor_populations
+from harness.public_mcp.ops import vouched_executor
 from planner.operations import (
     AggregateOperation,
     CompareOperation,
@@ -134,7 +136,7 @@ Compile = Callable[..., CompileResult]
 
 @pytest.fixture
 async def live() -> dict[str, ToolSchema]:
-    surface = McpSurface(sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp})
+    surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
     return {schema.name: schema for schema in await surface.list_tools()}
 
 

@@ -1,8 +1,8 @@
 # Deploy
 
 GitHub Actions in this repo builds the `ai` image (the harness plus the
-data-mcp, analysis-mcp, and presentation-mcp FastMCP apps it mounts
-in-process) and swaps it
+data-mcp, analysis-mcp, and presentation-mcp FastMCP servers it runs
+in process) and swaps it
 onto an existing Cloud Run service. It never creates or reconfigures a
 service. Dev deploys automatically on every push to `dev` that touches the
 image's inputs. Production deploys on every push to `main`, and on manual
@@ -62,7 +62,7 @@ generates it in the apis stack and mounts one value on apis, this service,
 and the website). It is the bearer of `POST /api/studio/refresh`, which the
 website calls to redraw a live share's derived card, and the principal this
 service presents to apis' frame refresh and render routes. presentation-mcp,
-mounted in the same process, reads the same variable to rebuild a lost summed
+running in the same process, reads the same variable to rebuild a lost summed
 or cut frame for a public `/mcp` client. A service
 without it refuses every refresh with 401 and logs `LIVE REFRESH IS CLOSED` at
 startup, and a lost summed or cut frame refuses `rendering_not_recorded`. Startup fails when it equals `STUDIO_API_TOKEN`. The route also reads
@@ -72,7 +72,7 @@ holds.
 `DATASETS_FIRST_PARTY_PRINCIPAL` is the principal apis grants publish to, and
 must equal apis' own value. presentation-mcp sends it when it publishes a
 derived frame, and on the card creates and revises of Studio conversations,
-which reach it over the harness's loopback mount. apis exempts a principal
+which the harness makes in process. apis exempts a principal
 holding the publish grant from the per-caller card allowance, so Studio's
 cards spend none. A card an external MCP client writes through `/mcp` never
 carries it.
@@ -87,15 +87,10 @@ refresh settings (`LIVE_REFRESH_REQUESTS_PER_S`, `LIVE_REFRESH_BURST`,
 `LIVE_REFRESH_MAX_IN_FLIGHT`) have defaults
 sized for one instance and are described in `services/harness/README.md`.
 
-`MCP_API_TOKEN` needs no secret on this one-Cloud-Run-service deployment.
-Left unset, the harness mints a token at startup and hands it to its own
-`data-mcp` / `analysis-mcp` / `presentation-mcp` MCP clients (`common.auth`),
-so the three mounts require a credential nothing outside the process ever
-holds. Set it as a secret only once one of those services is split out to
-its own Cloud Run service (see "Splitting a service out later" below).
-`DATA_MCP_URL` / `ANALYSIS_MCP_URL` / `PRESENTATION_MCP_URL` then point off
-loopback, and startup refuses that combination without a shared
-`MCP_API_TOKEN` the split-out service also has.
+`MCP_API_TOKEN` is the bearer the combined server at `/mcp/` requires
+(`common.auth`). Left unset, the harness mints a token at startup that
+nothing outside the process holds. Studio calls data-mcp, analysis-mcp and
+presentation-mcp in process and needs no token.
 
 The workspace's git dependencies are the `dfo-spec-kit` packages from the public
 `DevelopmentFinanceObservatory/spec-kit` repo and `dfo-analysis-engine`
@@ -171,7 +166,7 @@ Before the first real deploy, infra needs to set up, per environment:
     job, so the recipe gate can execute it, with no override, and wait for
     the execution. Without them the gate refuses on a denied permission.
 - ONE Cloud Run service for the `ai` image (the harness process that
-  mounts data-mcp, analysis-mcp, and presentation-mcp in-process, per
+  runs data-mcp, analysis-mcp, and presentation-mcp in process, per
   docs/architecture.md),
   including its runtime service account, scaling config, env vars, and
   secrets. This repo's workflows only ever update the `--image` on the
@@ -185,7 +180,7 @@ Before the first real deploy, infra needs to set up, per environment:
   otherwise from the deprecated `GOOGLE_GENAI_USE_VERTEXAI`, read the same way.
 - `DFO_APIS_URL` on that service, pointing at apis, the FastAPI app that
   serves both the Search and Datasets surfaces. The data-mcp component
-  mounted in the harness reads it to reach that API and falls back to a
+  running in the harness reads it to reach that API and falls back to a
   `http://localhost:8083` default without it, so the deployed service can't
   search until it's set. The value depends on the apis dev deployment
   existing. The Datasets surface additionally needs the apis service's
@@ -237,18 +232,14 @@ out into its own Cloud Run service is additive, not a rewrite:
    runtime stage that copies only `/app/.venv` from the builder.
 1. Add a build and deploy step for it in `build-deploy.yml` pointing at its
    own `vars.SERVICE_<NAME>`.
-1. Point the harness's `DATA_MCP_URL` / `ANALYSIS_MCP_URL` /
-   `PRESENTATION_MCP_URL` env var at the new service's `https` URL instead
-   of the in-container loopback path (a Cloud Run service URL already is
-   one). `harness.settings.Settings` reads that env override in place of its
-   loopback default, so no code change is needed on the harness side.
+1. Give the harness a client for the split-out service's `https` URL. The
+   harness calls data-mcp, analysis-mcp and presentation-mcp in process
+   (`compiler.parent_surface.ParentSurface`, `harness.mcp_client`), so this
+   is a code change: a surface for `harness.agents.build_studio_surface` and
+   a caller for `harness.mcp_client._InProcessCalls` that reach the service
+   over streamable HTTP.
 1. Provision `MCP_API_TOKEN` as a shared secret on both the harness and the
-   split-out service. The harness's own minted-token default only works
-   while every mount shares its process. Once one is reachable over a real
-   URL, `harness.settings.Settings` refuses to start without an explicit
-   `MCP_API_TOKEN` (the split-out service needs the identical value), and
-   refuses a non-`https` URL even with one set -- that shared bearer goes
-   out on every request, so cleartext HTTP would leak it.
+   split-out service, and send it only over `https`.
 
 The triggers for actually doing this: external MCP traffic (through the
 website proxy) interfering with chat-session latency on the shared

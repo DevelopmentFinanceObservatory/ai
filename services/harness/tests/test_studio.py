@@ -52,10 +52,9 @@ from common import telemetry
 from common.caller import CALLER_HEADER, CALLER_PRINCIPAL_HEADER, TURN_HEADER, conversation_caller
 from common.logging import JSON_FIELDS
 from common.telemetry import record_event
-from compiler.caller_clients import CallerTurn
+from compiler.parent_surface import CallerTurn, ParentSurface
 from compiler.surface import (
     FixtureSurface,
-    McpSurface,
     ProgressCallback,
     ProgressReport,
     ToolCallResult,
@@ -90,7 +89,6 @@ from harness.graph.state import (
     frame_id_for,
 )
 from harness.mcp_client import McpExecutor
-from harness.mcp_deadlines import McpTimeoutPolicy
 from harness.plan_display import decision_option_id
 from harness.planner_adapter import PlannerAdapter, _reading_pin_sources
 from harness.provenance import (
@@ -100,6 +98,7 @@ from harness.provenance import (
     ProvenanceInput,
     ProvenanceStore,
 )
+from harness.public_mcp.ops import vouched_executor
 from harness.scripted import SCRIPTED_SPEC, ScriptedPlannerModel, ScriptedSurface
 from harness.sentences import FAILURE_CLASS, StopCode, refusal_sentence
 from harness.settings import Settings
@@ -196,6 +195,7 @@ from .scripted_tools import (
     plan_call,
     search_call,
 )
+from .stand_in_child import serve_children
 from .store_clock import StoreClock
 from .studio_routes import (
     AUTH,
@@ -300,8 +300,8 @@ def _analysis_result(*, spec_id: str = "ops_" + "2" * 32) -> dict[str, Any]:
 async def real_schemas() -> list[ToolSchema]:
     """The real servers' tool schemas. A `WorkflowStep` hashed against one of
     these passes `execute_approved_plan`'s own surface check."""
-    return await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    return await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
 
 
@@ -850,7 +850,7 @@ async def test_a_crash_mid_execute_reports_the_finished_steps_on_the_failing_tur
                 return ToolCallResult(
                     is_error=False, structured_content=_get_data_manifest(), text="fetched"
                 )
-            raise RuntimeError("analysis mount went away")
+            raise RuntimeError("analysis-mcp went away")
 
     app = _app(
         *_plan(),
@@ -2241,7 +2241,7 @@ class _BrokenSurface(ScriptedSurface):
     """A plan step's tool call fails, so the node running it fails."""
 
     async def call_tool(self, **kwargs: Any) -> ToolCallResult:
-        raise RuntimeError("analysis mount went away")
+        raise RuntimeError("analysis-mcp went away")
 
 
 async def _paused_plan(client: httpx2.AsyncClient) -> dict[str, Any]:
@@ -5964,7 +5964,7 @@ async def test_an_unknown_conversation_is_a_404_on_composition() -> None:
 
 
 def _timeout_error(tool: str, arguments: dict[str, Any] | None = None) -> MCPError:
-    """What `mcp_client._call_tool` raises when a per-tool deadline elapses:
+    """What `mcp_client._raise_call_tool_error` raises when a per-tool deadline elapses:
     the same `MCPError` the transport raises, tagged with which tool hit it
     and a key of the call itself (tool + its own arguments) -- the same
     shape `mcp_client._McpTimeoutError`/`_canonical_arguments` build, so
@@ -6391,12 +6391,6 @@ class _TokenIssuingPlatform:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.results: list[SimpleNamespace] = []
 
-    async def __aenter__(self) -> _TokenIssuingPlatform:
-        return self
-
-    async def __aexit__(self, *exc_info: object) -> None:
-        return None
-
     def _result(
         self,
         body: dict[str, Any],
@@ -6484,9 +6478,7 @@ async def test_a_write_token_reaches_the_revise_and_nothing_the_client_sees(
     turn record, executor record or state repr carries it. The ledger
     holds it apart from the component digest entries."""
     platform = _TokenIssuingPlatform()
-    monkeypatch.setattr(
-        McpTimeoutPolicy, "client", lambda self, url, *, auth, caller, tool=None: platform
-    )
+    serve_children(monkeypatch, lambda: platform)
     records: list[Any] = []
     drain = _RecordingExecutor.drain
 
@@ -6608,9 +6600,7 @@ async def test_an_edit_on_another_instance_states_the_sources_and_count_of_the_f
     card's write stored with it, so the edited card states the same sources
     and indicator count as the first draw."""
     platform = _TokenIssuingPlatform()
-    monkeypatch.setattr(
-        McpTimeoutPolicy, "client", lambda self, url, *, auth, caller, tool=None: platform
-    )
+    serve_children(monkeypatch, lambda: platform)
     conversation = f"{PRINCIPAL}/{CONVERSATION}"
     drawn = ProvenanceStore()
     retrievals = [
@@ -6850,9 +6840,7 @@ async def test_frames_a_turn_named_before_a_pause_draw_on_another_instance(
     draw on the first instance states. When the second instance cannot read
     the rows, the turn goes on and both cards are withheld."""
     platform = _FrameNamingPlatform()
-    monkeypatch.setattr(
-        McpTimeoutPolicy, "client", lambda self, url, *, auth, caller, tool=None: platform
-    )
+    serve_children(monkeypatch, lambda: platform)
     same = ProvenanceStore()
     alone = _drawing_app(*_FETCH_PLAN_ASK, *_CHARTS_BOTH, provenance=same)
     async with _client(alone) as client:
@@ -9136,7 +9124,7 @@ async def _stop_whose_release_cannot_close_the_running_turn(row: _Row):
 
     class BrokenSurface(ScriptedSurface):
         async def call_tool(self, **kwargs: Any) -> ToolCallResult:
-            raise RuntimeError("analysis mount went away")
+            raise RuntimeError("analysis-mcp went away")
 
     app = await row.build(*_plan(), _text("Hello."), tool_surface=BrokenSurface(), clock=True)
     studio = app.state.studio
@@ -10707,7 +10695,7 @@ async def test_a_plain_answer_is_kept_in_history() -> None:
 async def test_a_failed_turn_is_recorded_with_its_error() -> None:
     class BrokenSurface(ScriptedSurface):
         async def call_tool(self, **kwargs: Any) -> ToolCallResult:
-            raise RuntimeError("analysis mount went away")
+            raise RuntimeError("analysis-mcp went away")
 
     store = StudioStore(
         _engine(),
@@ -10740,7 +10728,7 @@ async def test_a_failed_turn_whose_close_was_not_written_is_closed_by_its_closin
 
     class BrokenSurface(ScriptedSurface):
         async def call_tool(self, **kwargs: Any) -> ToolCallResult:
-            raise RuntimeError("analysis mount went away")
+            raise RuntimeError("analysis-mcp went away")
 
     store = StudioStore(_engine())
     app = _app(*_plan(), _text("Hello."), tool_surface=BrokenSurface(), store=store)
@@ -13007,16 +12995,10 @@ async def test_a_client_gone_before_the_first_chunk_leaves_the_conversation_free
 
 
 class _HangingDataClient:
-    """A `Client` stand-in whose every `call_tool` hangs until cancelled."""
+    """A data-mcp stand-in whose every `call_tool` hangs until cancelled."""
 
     def __init__(self) -> None:
         self.entered = asyncio.Event()
-
-    async def __aenter__(self) -> _HangingDataClient:
-        return self
-
-    async def __aexit__(self, *exc_info: object) -> None:
-        return None
 
     async def call_tool(self, tool: str, arguments: dict[str, Any], **_: Any) -> Any:
         self.entered.set()
@@ -13037,9 +13019,7 @@ async def test_an_early_retrieval_in_flight_when_its_plan_is_rejected_records_ca
         lambda name, *, level, metadata: events.append({"name": name, **metadata}),
     )
     data = _HangingDataClient()
-    monkeypatch.setattr(
-        McpTimeoutPolicy, "client", lambda self, url, *, auth, caller, tool=None: data
-    )
+    serve_children(monkeypatch, lambda: data)
     executor = McpExecutor(settings=Settings())
     early = EarlyMints(send=executor.get_data_in_background, max_concurrent=4, settle_s=0.05)
     app = _app(*_plan("q with forks"), tool_surface=ScriptedSurface(), early_mints=early)
@@ -13054,7 +13034,6 @@ async def test_an_early_retrieval_in_flight_when_its_plan_is_rejected_records_ca
             assert [event for event in events if event["tool"] == "get_data"] == []
     finally:
         await early.aclose()
-        await executor.aclose()
 
     assert [event for event in events if event["tool"] == "get_data"] == [
         {

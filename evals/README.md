@@ -22,7 +22,7 @@ runs a share of it. See `evals/rolling_anchor/README.md`.
 
 For a live turn rather than an eval run, start `just studio-live` in one
 terminal and send a question with `just ask "<question>"` from another.
-The mounts forward every search, describe and presentation call to the
+The MCP servers send every search, describe and presentation call to the
 apis platform at `DFO_APIS_URL`, `http://localhost:8083` by default. Run
 `just apis-proxy` in a third terminal to serve the dev deployment there, or
 start a local apis on that port. `just studio-live` refuses to start when

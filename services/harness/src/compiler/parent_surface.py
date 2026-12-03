@@ -1,41 +1,40 @@
-"""The tool surface Studio reaches the child servers on in process.
+"""The tool surface Studio reaches the child servers on, in process.
 
 `ParentSurface` serves `compiler.surface.ToolSurface` over data-mcp and
 analysis-mcp, the child servers the public parent mounts, with no MCP transport
-between: `list_tools` reads each child's tools as its mount lists them, and
+between: `list_tools` reads each child's tools as the child lists them, and
 `call_tool` runs one through the `ChildCaller` `harness.agents` passes in, a
 vouched `harness.public_mcp.ops.ChildExecutor` (`vouched_executor`), which sends
-Studio's arguments as the child's own mount takes them and answers with the
-child's whole result. The schemas it lists are the ones
-`compiler.capabilities` pins, since a mount lists the child's schema unchanged.
+Studio's arguments as the child takes them and answers with the child's whole
+result. The schemas it lists are the ones `compiler.capabilities` pins, since
+they are the child's own, unchanged.
 
-A loopback call carried four things in its request that a direct call carries in
-its context instead:
+A call carries four things in its context and arguments that an MCP request
+carries in its headers and body:
 
 - The caller and turn. Each call runs on a task whose context names the caller
   and turn `caller` returns (`common.caller.set_supplied_caller`,
-  `common.caller.set_supplied_turn`), as the `x-dfo-caller` and `x-dfo-turn`
-  headers name them over loopback. Shared work names no caller, so its call runs
-  in `common.caller.shared_work_context` for its surface, as the `x-dfo-surface`
-  header names it, beside its turn.
+  `common.caller.set_supplied_turn`), where an MCP client names them in the
+  `x-dfo-caller` and `x-dfo-turn` headers. Shared work names no caller, so its
+  call runs in `common.caller.shared_work_context` for its surface, beside its
+  turn.
 - The request `_meta` and progress token: `common.supplied_call`.
 - The turn's Langfuse session, user and tags: sent as the supplied `_meta`
-  (`common.telemetry.turn_call_meta`), as `McpSurface` sends them over loopback.
-  The task also copies the caller's OpenTelemetry context, so the child's spans
-  nest in the turn's trace.
-- The deadline. Each call is bounded by its tool's `call_timeouts` entry, or
-  `default_call_timeout_s`, and a call past it, or one its caller cancels, is
-  cancelled in the child. A loopback call ends the same way: the client abandons
-  the request at its timeout and the server cancels the tool
-  (`tests/test_parent_surface.py` measures both on a `get_data` that outlives its
-  deadline). A mint already posted to dfo-apis runs on there either way. A call
-  the child cancels itself, its caller not cancelled, raises a retryable
-  `ToolSurfaceUnavailableError` from the server's error response, as the same
-  fault does over loopback.
+  (`common.telemetry.turn_call_meta`). The task also copies the caller's
+  OpenTelemetry context, so the child's spans nest in the turn's trace.
+- The deadline. Each call is bounded by its tool's deadline (`CallDeadlines`),
+  and a call past it, or one its caller cancels, is cancelled in the child. A
+  mint already posted to dfo-apis runs on there. A call the child cancels
+  itself, its caller not cancelled, raises a retryable
+  `ToolSurfaceUnavailableError`.
 
 `call_child` runs one such call, and is the one place the caller, `_meta`,
 progress, deadline and cancel are applied: `ParentSurface.call_tool` calls it, and
-so do `harness.mcp_client`'s `McpResolver` and `McpExecutor` in process.
+so do `harness.mcp_client`'s `McpResolver` and `McpExecutor`. A call that ends
+with no result raises what an MCP client raises for the same end
+(`ChildCallError.client_error`), so the readers of a failure
+(`compiler.surface.retryable_failure`, `compiler.surface.failure_outcome`) read
+one exception shape.
 """
 
 from __future__ import annotations
@@ -44,7 +43,7 @@ import asyncio
 import contextvars
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 from common.caller import set_supplied_caller, set_supplied_turn, shared_work_context
 from common.supplied_call import ProgressSink
@@ -57,7 +56,7 @@ from mcp.server.runner import modern_error_data
 from mcp.types import INTERNAL_ERROR, REQUEST_TIMEOUT, TextContent
 from planner.workflow import ToolId
 
-from compiler.caller_clients import CallerTurn
+from compiler.capabilities import call_timeouts
 from compiler.surface import (
     DEFAULT_CALL_TIMEOUT_S,
     DEFAULT_LIST_TIMEOUT_S,
@@ -75,6 +74,55 @@ from compiler.surface import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class CallerTurn(NamedTuple):
+    """Whom a child call is made for: the caller, the Studio turn it serves, and
+    for shared work, the surface the work serves.
+
+    `caller=None` is a call outside any conversation. `turn=None` is a call
+    outside any Studio turn. `surface=None` is a call outside shared work; a
+    surface counts only beside `caller=None`.
+    """
+
+    caller: str | None
+    turn: str | None = None
+    surface: str | None = None
+
+
+class CallDeadlines:
+    """The deadlines of the harness's child calls: each tool's row in
+    `compiler.capabilities.call_timeouts()`, else `default_call_timeout_s`, and
+    `list_timeout_s` for reading a server's tools.
+
+    `compiler.capabilities.call_timeouts()` pins `data-mcp.search`,
+    `data-mcp.describe` and `data-mcp.get_data` (180 s, against its mint's own
+    125 s budget). Every analysis-mcp verb and the three presentation-mcp tools
+    (`describe_frame`, `write_component`, `describe_component`) take the
+    default: none declares a budget of its own, and presentation-mcp's calls are
+    synchronous CRUD against the ONE platform, the same shape as an analysis
+    verb. `harness.agents.studio_deadlines` builds the harness's from its
+    settings, for `ParentSurface` and `harness.mcp_client` alike.
+    """
+
+    def __init__(
+        self,
+        *,
+        default_call_timeout_s: float = DEFAULT_CALL_TIMEOUT_S,
+        list_timeout_s: float = DEFAULT_LIST_TIMEOUT_S,
+    ) -> None:
+        self.call_timeouts: dict[ToolId, float] = call_timeouts()
+        self.default_call_timeout_s = default_call_timeout_s
+        self.list_timeout_s = list_timeout_s
+        # A call site that already knows its server names a tool by its bare
+        # name. Two servers serving one tool name would collide here, but
+        # `ParentSurface.list_tools` refuses that (`DuplicateToolNameError`)
+        # before a plan is compiled against them.
+        self._by_name = {tool.name: seconds for tool, seconds in self.call_timeouts.items()}
+
+    def call_timeout_s(self, tool: str) -> float:
+        """The deadline `tool` gets: its pinned row, or the general default."""
+        return self._by_name.get(tool, self.default_call_timeout_s)
 
 
 class ChildCaller(Protocol):
@@ -101,6 +149,62 @@ def _no_caller() -> CallerTurn:
     return CallerTurn(None)
 
 
+async def list_tool_schemas(
+    servers: Sequence[FastMCP], *, list_timeout_s: float = DEFAULT_LIST_TIMEOUT_S
+) -> list[ToolSchema]:
+    """Every tool `servers` serve, read from every server at once, each within
+    `list_timeout_s`. Reading needs no call executor, so a caller that only lists
+    imports none.
+
+    Raises:
+        ToolSurfaceUnavailableError: If a server's tools cannot be read; the
+            first such server in `servers` order names the error, once every
+            read has ended.
+        DuplicateToolNameError: If two servers serve the same tool name.
+    """
+    listings = await asyncio.gather(
+        *(_listed(server, list_timeout_s) for server in servers), return_exceptions=True
+    )
+    schemas: dict[str, ToolSchema] = {}
+    for server, listed in zip(servers, listings, strict=True):
+        if isinstance(listed, BaseException):
+            raise listed
+        for tool in dedupe_with_versions(list(listed), lambda t: t.name):
+            if tool.name in schemas:
+                raise DuplicateToolNameError(
+                    f"tool {tool.name!r} is served by more than one covered server"
+                )
+            schemas[tool.name] = tool_schema(server.name, tool.to_mcp_tool(name=tool.name))
+    return list(schemas.values())
+
+
+async def _listed(server: FastMCP, list_timeout_s: float) -> Sequence[Any]:
+    """The tools `server` lists, within `list_timeout_s`.
+
+    Raises:
+        ToolSurfaceUnavailableError: If they cannot be read in time.
+    """
+    name = server.name
+    try:
+        async with asyncio.timeout(list_timeout_s) as limit:
+            return await server.list_tools()
+    except TimeoutError as exc:
+        if not limit.expired():
+            raise ToolSurfaceUnavailableError(
+                f"could not read the tools of {name!r}: {exc}",
+                retryable=retryable_failure(exc),
+            ) from exc
+        raise ToolSurfaceUnavailableError(
+            f"reading the tools of {name!r} did not finish within {list_timeout_s:g}s",
+            retryable=True,
+        ) from exc
+    except Exception as exc:
+        raise ToolSurfaceUnavailableError(
+            f"could not read the tools of {name!r}: {exc}",
+            retryable=retryable_failure(exc),
+        ) from exc
+
+
 class ParentSurface:
     """A `ToolSurface` over child servers called in process under the vouched profile.
 
@@ -113,9 +217,6 @@ class ParentSurface:
         default_call_timeout_s: The deadline of a tool `call_timeouts` leaves out.
         list_timeout_s: The deadline of reading one server's tools.
         caller: The caller and turn each call is made for.
-        labels: How a failed call names each server, by name: its mount's URL,
-            as `compiler.surface.McpSurface` names the source it calls over
-            loopback. A server absent from it is named by its own name.
     """
 
     def __init__(
@@ -127,10 +228,8 @@ class ParentSurface:
         default_call_timeout_s: float = DEFAULT_CALL_TIMEOUT_S,
         list_timeout_s: float = DEFAULT_LIST_TIMEOUT_S,
         caller: Callable[[], CallerTurn] = _no_caller,
-        labels: Mapping[str, str] | None = None,
     ) -> None:
         self._servers = {server.name: server for server in servers}
-        self._labels = dict(labels or {})
         self._executors = {server.name: executor(server) for server in servers}
         self._call_timeouts = dict(call_timeouts or {})
         self._default_call_timeout_s = default_call_timeout_s
@@ -139,43 +238,18 @@ class ParentSurface:
 
     async def aclose(self) -> None:
         """Release nothing: a call holds no connection past its own end. Kept so a
-        caller closes either surface `harness.agents.build_studio_surface` builds."""
+        holder of a `ToolSurface` can close it (`harness.live_refresh.LiveRefresh`)."""
 
     async def list_tools(self) -> list[ToolSchema]:
-        """Return every tool the covered servers serve, as their mounts list them.
+        """Return every tool the covered servers serve (`list_tool_schemas`).
 
         Raises:
             ToolSurfaceUnavailableError: If a server's tools cannot be read.
             DuplicateToolNameError: If two servers serve the same tool name.
         """
-        schemas: dict[str, ToolSchema] = {}
-        for name, server in self._servers.items():
-            try:
-                async with asyncio.timeout(self._list_timeout_s) as limit:
-                    listed = await server.list_tools()
-            except TimeoutError as exc:
-                if not limit.expired():
-                    raise ToolSurfaceUnavailableError(
-                        f"could not read the tools of {name!r}: {exc}",
-                        retryable=retryable_failure(exc),
-                    ) from exc
-                raise ToolSurfaceUnavailableError(
-                    f"reading the tools of {name!r} did not finish within "
-                    f"{self._list_timeout_s:g}s",
-                    retryable=True,
-                ) from exc
-            except Exception as exc:
-                raise ToolSurfaceUnavailableError(
-                    f"could not read the tools of {name!r}: {exc}",
-                    retryable=retryable_failure(exc),
-                ) from exc
-            for tool in dedupe_with_versions(list(listed), lambda t: t.name):
-                if tool.name in schemas:
-                    raise DuplicateToolNameError(
-                        f"tool {tool.name!r} is served by more than one covered server"
-                    )
-                schemas[tool.name] = tool_schema(name, tool.to_mcp_tool(name=tool.name))
-        return list(schemas.values())
+        return await list_tool_schemas(
+            tuple(self._servers.values()), list_timeout_s=self._list_timeout_s
+        )
 
     async def call_tool(
         self,
@@ -219,15 +293,14 @@ class ParentSurface:
         else:
             failed = None
         if failed is not None:
-            # Recorded and raised as `McpSurface.call_tool` records and raises
-            # the client's exception over loopback, from it, so
-            # `compiler.surface.transient` walks the same chain on both. Raised
-            # outside the handler, so no `ChildCallError` rides along.
+            # Recorded and raised from the MCP client's exception for the same
+            # end, so `compiler.surface.transient` walks the chain an MCP client
+            # failure carries. Raised outside the handler, so no
+            # `ChildCallError` rides along.
             error = failed.client_error
             record_call_failure(tool.name, error)
             raise ToolSurfaceUnavailableError(
-                f"could not call {tool.name!r} at "
-                f"{self._labels.get(tool.server, tool.server)!r}: {error}",
+                f"could not call {tool.name!r} at {tool.server!r}: {error}",
                 retryable=retryable_failure(error),
             ) from error
         structured = result.structured_content
@@ -243,26 +316,24 @@ class ParentSurface:
         )
 
 
-# What the MCP client raises for a loopback call past its deadline
+# What the MCP client raises for a call past its deadline
 # (`mcp.shared.jsonrpc_dispatcher.JSONRPCDispatcher.send_raw_request`).
-LOOPBACK_TIMEOUT_MESSAGE = "Request 'tools/call' timed out"
+_TIMEOUT_MESSAGE = "Request 'tools/call' timed out"
 
 # What the MCP client raises when the server answers a request with an HTTP error
-# (`mcp.client.streamable_http`), as a mount does for a handler that ended with
-# no answer.
+# (`mcp.client.streamable_http`), as an MCP server does for a handler that ended
+# with no answer.
 _ERROR_RESPONSE_MESSAGE = "Server returned an error response"
 
 
 class ChildCallError(Exception):
     """An in-process call (`call_child`) that ended with no result.
 
-    `client_error` is what the MCP client raises for the same end of a loopback
-    call to the child's mount, which each surface wraps as it wraps the client's
-    exception over loopback, and records as it records it
+    `client_error` is what an MCP client raises for the same end of a call to the
+    child over HTTP, which each surface wraps and records
     (`compiler.surface.failure_outcome`). `reached_child` is `False` for a caller
-    that could not be named: a loopback call fails on that looking up its held
-    client (`compiler.caller_clients.CallerClients.get`), before any request, so
-    `client_error` is what naming the caller raised."""
+    that could not be named, before the child was called, and `client_error` is
+    then what naming the caller raised."""
 
     def __init__(self, client_error: BaseException, *, reached_child: bool = True) -> None:
         super().__init__(str(client_error))
@@ -271,7 +342,7 @@ class ChildCallError(Exception):
 
 
 def _server_error(exc: Exception) -> MCPError:
-    """The error a mount answers with for `exc`, escaped from its child
+    """The error an MCP server answers with for `exc`, escaped from its tool
     (`mcp.server.runner.modern_error_data`, which logs `exc`), as the MCP client
     raises it."""
     error = modern_error_data(exc)
@@ -289,13 +360,12 @@ async def call_child(
     meta: Mapping[str, Any] | None,
     on_progress: ProgressCallback | None,
 ) -> ToolResult:
-    """Run `tool` on `executor`, the child server `server`, in process, as a
-    loopback call to its mount runs: named for `caller()` (`_call_context`), its
-    `_meta` `meta`, its progress to `on_progress`, and bounded by `timeout_s`.
+    """Run `tool` on `executor`, the child server `server`, in process: named for
+    `caller()` (`_call_context`), its `_meta` `meta`, its progress to
+    `on_progress`, and bounded by `timeout_s`.
 
-    `ParentSurface.call_tool` and `harness.mcp_client`'s in-process calls both run
-    through here, and each records the outcome its loopback counterpart records.
-    A refusal is an answer: the child's whole result, with `is_error` set.
+    `ParentSurface.call_tool` and `harness.mcp_client`'s calls both run through
+    here. A refusal is an answer: the child's whole result, with `is_error` set.
 
     Raises:
         ChildCallError: The call ended with no result: the caller could not be
@@ -320,9 +390,9 @@ async def call_child(
         context=context,
     )
     limit = asyncio.timeout(timeout_s)
-    # Past the deadline a loopback client has given up on the request, whatever
-    # the child then raises or returns.
-    timed_out = MCPError(code=REQUEST_TIMEOUT, message=LOOPBACK_TIMEOUT_MESSAGE)
+    # Past the deadline the call has timed out, whatever the child then raises or
+    # returns.
+    timed_out = MCPError(code=REQUEST_TIMEOUT, message=_TIMEOUT_MESSAGE)
     try:
         async with limit:
             # A cancel of this task, or the limit's, cancels `call` too.
@@ -333,8 +403,8 @@ async def call_child(
         if limit.expired():
             raise ChildCallError(timed_out) from exc
         # The child cancelled itself, such as shared work it joined that was
-        # cancelled at shutdown: its mount's handler ends with no answer, and
-        # the server answers the request with an HTTP error.
+        # cancelled at shutdown: over HTTP its handler would end with no
+        # answer, and the server would answer the request with an HTTP error.
         raise ChildCallError(
             MCPError(code=INTERNAL_ERROR, message=_ERROR_RESPONSE_MESSAGE)
         ) from exc
@@ -348,9 +418,9 @@ async def call_child(
 
 
 def _call_context(caller: CallerTurn) -> contextvars.Context:
-    """A copy of the current context that names `caller` to the child servers as
-    the loopback headers name it: its caller and turn, or for shared work, which
-    names no caller, its surface (`common.caller.shared_work_context`) and turn."""
+    """A copy of the current context that names `caller` to the child servers: its
+    caller and turn, or for shared work, which names no caller, its surface
+    (`common.caller.shared_work_context`) and turn."""
     if caller.caller is None and caller.surface is not None:
         context = shared_work_context(surface=caller.surface)
     else:

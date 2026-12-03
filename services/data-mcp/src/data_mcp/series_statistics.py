@@ -39,8 +39,8 @@ that table into one `SeriesStatisticsModel` per row. A row costs about
 a caller that reads every series (`harness.compiler.evidence`, the harness
 process) takes the table, and `get_data_digest.py`, which renders at most
 `_STATISTICS_SERIES_CAP` series in full, takes the models. Both processes
-have data-mcp's `client_holder` live, since the deployed topology mounts
-data-mcp in-process in both today, per `client_holder.py`'s own docstring,
+have data-mcp's `client_holder` live, since the deployed topology runs
+data-mcp in process in both today, per `client_holder.py`'s own docstring,
 so neither parses the Parquet bytes on its own.
 
 The verified table is kept per process under `artifact.artifact_digest`, the

@@ -37,7 +37,7 @@ self-isolating regardless of how it is invoked.
 compiler, translator and executor suites alike.
 
 `running_lifespan` and `mounted_mcp_transport` drive the composed FastAPI
-app's lifespan by hand and reach a mounted MCP server through it, for tests
+app's lifespan by hand and reach the combined MCP server through it, for tests
 that cross the boundary between services. Both are fixtures rather than
 importable helpers because a test module importing its own conftest by name is
 ambiguous when the workspace root has one too.
@@ -525,13 +525,11 @@ def running_lifespan() -> Callable[[FastAPI], Any]:
 
 @pytest.fixture
 def mounted_mcp_transport() -> Callable[..., StreamableHttpTransport]:
-    """Return a factory for a fastmcp transport that talks MCP to a path mounted on `app`.
+    """Return a factory for a fastmcp transport that talks MCP to a path mounted on `app`,
+    such as the combined server at `/mcp/`.
 
-    `token`, when given, is carried as the transport's own bearer auth (the
-    same form `test_server.py`'s callers pass to `Client(transport,
-    auth=...)` directly) -- so a `ToolSurface` built over this transport,
-    which never sees a per-call `auth=` of its own, still reaches a mount
-    `common.auth.apply_gate` has gated. `statuses`, when given, collects the
+    `token`, when given, is carried as the transport's own bearer auth, so the
+    client reaches a mount `common.auth.apply_gate` has gated. `statuses`, when given, collects the
     HTTP status of every response: mcp's client raises a non-2xx answer as
     `MCPError(INTERNAL_ERROR)` without its status, so a test reads a 401 off
     this list.

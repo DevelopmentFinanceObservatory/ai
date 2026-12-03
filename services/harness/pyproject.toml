@@ -24,8 +24,8 @@ dependencies = [
     "pydantic-ai-slim[google]==2.66.0",
     # harness.langfuse_export loads observation rows into BigQuery.
     "google-cloud-bigquery>=3.46",
-    # harness.server builds its loopback self-check client on httpx2, and
-    # executor.run classifies httpx2 transport errors.
+    # executor.run, orchestrator_tools and compiler.surface classify httpx2
+    # transport errors, and harness.langfuse_export calls Langfuse on it.
     "httpx2>=2.13.0",
     # Validates a compiled step's arguments against the tool's own JSON
     # Schema, in compiler.arguments.

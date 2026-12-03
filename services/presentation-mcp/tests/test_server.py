@@ -51,8 +51,8 @@ from common.materialisation import (
     set_store,
 )
 from common.materialisation import content_version as content_version_module
-from common.mcp_telemetry import LOOPBACK_SCOPE_KEY
 from common.refusal import REFUSAL_META_KEY, internal_error_message, refusal_text
+from common.supplied_call import supplying_call
 from fastmcp import Client
 from fastmcp.apps import UI_EXTENSION_ID, UI_MIME_TYPE, ResourceCSP
 from fastmcp.client.client import CallToolResult
@@ -2657,18 +2657,19 @@ async def test_a_component_id_alone_revises_and_describes_on_the_sessionless_rev
 
 
 @pytest.mark.parametrize(
-    ("loopback_mark", "expected"),
+    ("harness", "scope", "expected"),
     [
-        pytest.param(True, Caller.FIRST_PARTY, id="harness-loopback-mount"),
-        pytest.param(None, Caller.EXTERNAL, id="combined-or-standalone"),
-        pytest.param("yes", Caller.EXTERNAL, id="mark-not-true"),
+        pytest.param(True, {}, Caller.FIRST_PARTY, id="harness-in-process"),
+        pytest.param(False, {}, Caller.EXTERNAL, id="combined-or-standalone"),
+        pytest.param(False, {"dfo.loopback_peer": True}, Caller.EXTERNAL, id="retired-scope-mark"),
     ],
 )
-async def test_a_write_reads_its_caller_from_the_loopback_mark(
-    monkeypatch: pytest.MonkeyPatch, loopback_mark: object, expected: Caller
+async def test_a_write_reads_its_caller_from_the_in_process_mark(
+    monkeypatch: pytest.MonkeyPatch, harness: bool, scope: dict[str, Any], expected: Caller
 ) -> None:
-    """Only a request the harness's loopback guard marked writes as first
-    party, so only Studio's cards go out under the publish principal."""
+    """Only the harness's in-process call (`common.supplied_call`) writes as first
+    party, so only Studio's cards go out under the publish principal. A request
+    over HTTP is external whatever its ASGI scope carries."""
     seen: list[Caller] = []
 
     class _SpyAssembler(StubAssembler):
@@ -2684,10 +2685,13 @@ async def test_a_write_reads_its_caller_from_the_loopback_mark(
     monkeypatch.setattr(mcp, "auth", None)
     inner = mcp.http_app(path="/mcp")
 
-    async def marked(scope: Any, receive: Any, send: Any) -> None:
-        if loopback_mark is not None:
-            scope = {**scope, LOOPBACK_SCOPE_KEY: loopback_mark}
-        await inner(scope, receive, send)
+    async def marked(request_scope: Any, receive: Any, send: Any) -> None:
+        request_scope = {**request_scope, **scope}
+        if not harness:
+            await inner(request_scope, receive, send)
+            return
+        with supplying_call(meta=None, on_progress=None):
+            await inner(request_scope, receive, send)
 
     intent = RELEASE["minimal_intents"]["line_chart"]
     async with inner.router.lifespan_context(inner), _http_client(marked, caller=None) as client:

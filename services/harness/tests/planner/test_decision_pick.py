@@ -24,11 +24,12 @@ from typing import Any, cast
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from compiler.compile import compile_plan
+from compiler.parent_surface import ParentSurface
 from compiler.sources import source_from_spec_block
-from compiler.surface import McpSurface
 from data_mcp.server import mcp as data_mcp
 from harness.decision_pick import decision_pick
 from harness.plan_display import decision_option_id, switchable_decision
+from harness.public_mcp.ops import vouched_executor
 from harness.studio_state import _turn_identities
 from harness.turn.store import AgentRecord
 from planner.plan import (
@@ -1437,8 +1438,8 @@ async def test_a_pick_over_a_windowed_pin_cites_the_users_year_and_still_compile
     assert requirements["total"].decision_ids == ("shape", "year")
     assert requirements["aid"].source_spec_id == copy.spec_id  # type: ignore[union-attr]
     source = source_from_spec_block(cast(Any, {**_FRANCE_KENYA, "spec_id": copy.spec_id}))
-    tools = await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    tools = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
     compiled = compile_plan(
         plan=plan,

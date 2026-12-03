@@ -72,7 +72,7 @@ COMBINED = "/mcp/"
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for var in ("DATA_MCP_URL", "ANALYSIS_MCP_URL", "PRESENTATION_MCP_URL", "DATABASE_URL", "PORT"):
+    for var in ("DATABASE_URL", "PORT"):
         monkeypatch.delenv(var, raising=False)
 
 

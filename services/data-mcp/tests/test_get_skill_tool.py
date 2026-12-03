@@ -8,7 +8,6 @@ from typing import Any
 
 import httpx2
 import pytest
-from common import mcp_telemetry
 from common.apis_auth import ApisAuthError
 from common.supplied_call import HARNESS_MCP_CLIENT, supplying_call
 from data_mcp import skill_read_log, skills_client
@@ -497,11 +496,10 @@ async def test_the_healthz_route_name_refuses_skill_not_found_without_a_call() -
 # The skill.read log line
 
 
-async def test_a_load_logs_one_skill_read_line_off_loopback(
+async def test_a_load_logs_one_skill_read_line_from_an_outside_client(
     read_lines: Callable[[], list[dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(mcp_telemetry, "is_loopback_request", lambda: False)
-    monkeypatch.setattr(skill_read_log, "current_turn", lambda: "ignored-off-loopback")
+    monkeypatch.setattr(skill_read_log, "current_turn", lambda: "ignored-outside-the-harness")
     monkeypatch.setattr(skill_read_log, "current_mcp_client", lambda: "test-client")
 
     await _get_skill(serving_skill())
@@ -522,20 +520,15 @@ async def test_a_load_logs_one_skill_read_line_off_loopback(
     ]
 
 
-@pytest.mark.parametrize("route", ["loopback", "in_process"])
 async def test_a_harness_read_logs_studio_and_its_turn(
-    read_lines: Callable[[], list[dict[str, Any]]], monkeypatch: pytest.MonkeyPatch, route: str
+    read_lines: Callable[[], list[dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A read the harness makes over loopback, or in process with no HTTP request
+    """A read the harness makes in process, with no HTTP request
     (`common.supplied_call`), is Studio's, and names the harness's client."""
     monkeypatch.setattr(skill_read_log, "current_turn", lambda: "turn-1")
 
-    if route == "loopback":
-        monkeypatch.setattr(mcp_telemetry, "is_loopback_request", lambda: True)
+    with supplying_call(meta=None, on_progress=None):
         await _read(serving_skill(), path=_CORE)
-    else:
-        with supplying_call(meta=None, on_progress=None):
-            await _read(serving_skill(), path=_CORE)
 
     [line] = read_lines()
     assert (line["surface"], line["turn"], line["client"], line["kind"], line["path"]) == (

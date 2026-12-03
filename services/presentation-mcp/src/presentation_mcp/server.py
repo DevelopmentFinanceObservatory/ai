@@ -136,13 +136,11 @@ settings = Settings()
 def _transport_caller() -> Caller:
     """Who is writing, read from the transport the request arrived on.
 
-    `FIRST_PARTY` for the harness's own call (`common.mcp_telemetry.from_harness`):
-    a request carrying the `LOOPBACK_SCOPE_KEY` mark, which the harness's loopback
-    guard sets on its per-server mount, where only the harness's own Studio
-    clients reach this server, or a call Studio makes in process
-    (`common.supplied_call`). `EXTERNAL` for every other call: one through the
-    harness's combined server, a standalone deployment of this server, or one
-    with no HTTP request behind it that the harness did not mark as its own.
+    `FIRST_PARTY` for the harness's own call (`common.mcp_telemetry.from_harness`),
+    one Studio makes in process (`common.supplied_call`). `EXTERNAL` for every
+    other call: one through the harness's combined server, a standalone
+    deployment of this server, or one with no HTTP request behind it that the
+    harness did not mark as its own.
     """
     return Caller.FIRST_PARTY if from_harness() else Caller.EXTERNAL
 
@@ -193,7 +191,7 @@ _PRESENTATION_ONLY_FIELDS: dict[str, frozenset[str]] = {
 type IncludeProjection = Literal["auto", "full", "none"]
 
 # The public form of each tool `/mcp`'s `chart` calls, where it differs from this
-# mount (`common.public_shape`). A public describe_frame or create builds a frame
+# server's own (`common.public_shape`). A public describe_frame or create builds a frame
 # the platform no longer holds again. The harness keeps `frame_unavailable` and
 # replays the frame itself.
 _PUBLIC_FRAME_TOOL = PublicShape(
@@ -203,7 +201,7 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = dict.fromkeys(
     ("write_component", "describe_frame"), _PUBLIC_FRAME_TOOL
 )
 # The call a view read through `/mcp` re-reads its component with: `/mcp`'s
-# `describe`, since `/mcp` lists none of this mount's tools.
+# `describe`, since `/mcp` lists none of this server's tools.
 PUBLIC_REREAD = theme.PUBLIC_REREAD
 
 # Draws the chart images, in a worker process the lifespan starts and stops.
@@ -901,7 +899,7 @@ async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
     Shutdown stops the worker last.
 
     This lifespan, not `main()`, is what actually runs in production: the
-    harness mounts this app's ASGI sub-app via `combine_lifespans` and never
+    harness runs this app's lifespan via `combine_lifespans` and never
     calls `main()`. The harness's combined server at `/mcp/` mounts the same
     `mcp` object, and FastMCP counts a server's lifespan entries per object,
     so the worker starts once for both. The worker starts first so it boots
@@ -938,10 +936,10 @@ async def _platform_lifespan() -> AsyncIterator[None]:
     `settings.frame_store_bucket` set installs the shared frame
     materialisation store here too, mirroring `data_mcp.server`'s own
     guarded `install_store_if_unset` call: in this service's own deployment
-    (mounted in-process alongside data-mcp and analysis-mcp,
+    (run in the harness's process alongside data-mcp and analysis-mcp,
     `harness.server.create_app`), one of those two services' lifespans has
     already installed it before this one runs (`combine_lifespans` enters
-    every mounted lifespan in mount order), so this call is normally a
+    every service's lifespan in order), so this call is normally a
     no-op; it only does real work for a hypothetical standalone deployment
     of this service against a durable bucket. This service never installs
     the in-memory fallback itself and never closes what it did not

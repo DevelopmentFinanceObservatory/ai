@@ -912,7 +912,7 @@ def test_every_turn_the_store_can_hold_has_one_standing(
 
 
 class _BrokenSurface(ScriptedSurface):
-    """A tool surface whose every call fails, as a lost analysis mount does."""
+    """A tool surface whose every call fails, as a lost analysis-mcp does."""
 
     async def call_tool(
         self,
@@ -921,7 +921,7 @@ class _BrokenSurface(ScriptedSurface):
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        raise RuntimeError("analysis mount went away")
+        raise RuntimeError("analysis-mcp went away")
 
 
 def _approve(interrupt_id: str) -> dict[str, Any]:

@@ -1,10 +1,9 @@
 # syntax=docker/dockerfile:1
 #
 # Cloud Run image for the `ai` service (dfo-ai workspace): the harness plus
-# the data-mcp, analysis-mcp, and presentation-mcp FastMCP apps it mounts
-# in-process (see harness.server.create_app) -- one warm Cloud Run
-# instance, no cold starts on agent tool calls, loopback instead of network
-# hops. The packages stay separate (see deploy/README.md).
+# the data-mcp, analysis-mcp, and presentation-mcp FastMCP servers it runs
+# in process (see harness.server.create_app) -- one warm Cloud Run
+# instance, no cold starts on agent tool calls, no network hops. The packages stay separate (see deploy/README.md).
 #
 # Build from the REPO ROOT, not from deploy/, so uv can see the workspace
 # manifest and the workspace-source dependencies (common, data_mcp,
@@ -32,7 +31,7 @@ RUN apt-get update \
 
 # Workspace metadata first: the root manifest/lockfile plus every member
 # pyproject.toml the harness image needs -- itself, packages/common, and
-# the MCP packages it mounts (data_mcp, analysis_mcp, presentation_mcp).
+# the MCP packages it runs (data_mcp, analysis_mcp, presentation_mcp).
 COPY pyproject.toml uv.lock ./
 COPY packages/common/pyproject.toml packages/common/pyproject.toml
 COPY services/harness/pyproject.toml services/harness/pyproject.toml
@@ -41,7 +40,7 @@ COPY services/analysis-mcp/pyproject.toml services/analysis-mcp/pyproject.toml
 COPY services/presentation-mcp/pyproject.toml services/presentation-mcp/pyproject.toml
 
 # Dependency-only layer: resolves from uv.lock and installs third-party deps
-# for the harness closure, since harness depends on the mounted MCP
+# for the harness closure, since harness depends on the in-process MCP
 # packages as workspace packages. --no-install-workspace skips building the
 # workspace packages themselves, since their source isn't copied in yet --
 # this keeps the slow dependency layer cacheable across source-only
@@ -55,11 +54,11 @@ COPY services/data-mcp/src services/data-mcp/src
 COPY services/analysis-mcp/src services/analysis-mcp/src
 COPY services/presentation-mcp/src services/presentation-mcp/src
 
-# Full sync: builds and installs common, harness, and the mounted MCP
+# Full sync: builds and installs common, harness, and the in-process MCP
 # packages into the same venv. --no-editable is required here -- the
 # runtime stage below copies only /app/.venv, not the source tree, so a
 # default editable install (a .pth file pointing back at builder-stage
-# source) would leave `import harness` (and the mounted MCP packages)
+# source) would leave `import harness` (and the in-process MCP packages)
 # broken at runtime.
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable --package harness
@@ -80,7 +79,7 @@ USER app
 EXPOSE 8080
 
 # Cloud Run sets $PORT at runtime; harness-server (FastAPI/uvicorn) reads it
-# via Settings and mounts data-mcp/analysis-mcp/presentation-mcp at
-# /mcp/data, /mcp/analysis, and /mcp/presentation on that same port -- see
+# via Settings, runs data-mcp/analysis-mcp/presentation-mcp in process and
+# serves them through the combined server at /mcp/ on that same port -- see
 # harness.server.create_app.
 CMD ["harness-server"]

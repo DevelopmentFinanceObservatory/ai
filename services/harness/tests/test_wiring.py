@@ -4,7 +4,7 @@
 is what it does with `surface` -- pass it straight to `PlannerAdapter` so the
 planner's translator compiles against the one set of schemas
 `harness.server.create_app` already built for the `execute` node, rather
-than fetching its own copy through a separate `McpSurface`.
+than fetching its own copy through a surface of its own.
 """
 
 from __future__ import annotations

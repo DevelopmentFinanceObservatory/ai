@@ -1146,16 +1146,6 @@ class StudioRunner:
         )
         self.graph = create_graph(self.recorder, self.surface_recorder)
 
-    async def aclose(self) -> None:
-        """Release the injected executor's resources, through the recorder
-        wrapping it. Called once, from `harness.server._lifespan`'s
-        shutdown. The server's executor is `McpExecutor`, which opens one
-        long-lived presentation-mcp client per conversation
-        (`harness.mcp_client.McpExecutor._presentation_client`) and needs
-        exactly this call to give them back; nothing else on the served path
-        closes it."""
-        await self.recorder.aclose()
-
     async def _heartbeat(
         self,
         principal: str,

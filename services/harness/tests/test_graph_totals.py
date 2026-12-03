@@ -28,8 +28,9 @@ from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation import FrameRef
 from common.period_note import period_note
 from compiler.compile import compile_plan
+from compiler.parent_surface import ParentSurface
 from compiler.sources import source_from_spec_block
-from compiler.surface import McpSurface, ToolSchema, ToolSurface
+from compiler.surface import ToolSchema, ToolSurface
 from data_mcp.server import mcp as data_mcp
 from executor.outcomes import Accepted, AnchorResult, EvidenceRecord, StepRecord, SummedRead
 from harness.conversation import current_conversation_id
@@ -44,6 +45,7 @@ from harness.graph.answer import (
     link_evidence_to_terminal_frames,
 )
 from harness.provenance import ProvenanceStore
+from harness.public_mcp.ops import vouched_executor
 from harness.studio_translate import _RecordingSurface
 from planner.operations import (
     AggregateOperation,
@@ -132,8 +134,8 @@ _WHAT = Decision(
 @pytest.fixture
 async def schemas() -> dict[str, ToolSchema]:
     """The real servers' tool schemas, which the capability table is pinned to."""
-    tools = await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    tools = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
     return {tool.name: tool for tool in tools}
 

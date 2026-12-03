@@ -639,39 +639,36 @@ _HARNESS_CALLER = conversation_caller("principal/conversation")
 
 
 @contextmanager
-def _over_loopback(*, loopback: bool = True) -> Iterator[None]:
-    """Make the in-memory client's calls read as arriving over the harness's
-    loopback mount (`common.mcp_telemetry.is_loopback_request`), or as
-    arriving off it. The in-memory transport has no HTTP request to mark."""
-
-    def marked() -> bool:
-        return loopback
+def _as_the_harness(*, harness: bool = True) -> Iterator[None]:
+    """Make the in-memory client's calls read as the harness's in-process calls
+    (`common.supplied_call.in_process_call`) when `harness`, their `_meta` the
+    request's, or as an outside client's otherwise."""
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(mint_admission, "is_loopback_request", marked)
+        patch.setattr(mint_admission, "in_process_call", lambda: harness)
         yield
 
 
 @pytest.mark.parametrize(
-    ("meta", "loopback", "admissions", "background"),
+    ("meta", "harness", "admissions", "background"),
     [
         (_BACKGROUND_META, True, ["background"], "queued"),
         ({MINT_ADMISSION_META_KEY: "foreground"}, True, [None, None], None),
         (None, True, [None, None], None),
         (_BACKGROUND_META, False, [None, None], None),
     ],
-    ids=["background", "other_value", "unmarked", "off_loopback"],
+    ids=["background", "other_value", "unmarked", "not_the_harness"],
 )
 async def test_a_background_call_marks_its_mint_post_and_ends_once_it_is_answered(
     meta: dict[str, Any] | None,
-    loopback: bool,
+    harness: bool,
     admissions: list[str | None],
     background: str | None,
     exported_spans: InMemorySpanExporter,
 ) -> None:
-    """A harness call over loopback whose `_meta` asks for a background mint sends apis
-    the admission header on its mint POST and ends on apis' 202 without polling, its span
-    marked. Any other call, the marked call off loopback included, sends the header
+    """A harness call whose `_meta` asks for a background mint sends apis the admission
+    header on its mint POST and ends on apis' 202 without polling, its span marked. Any
+    other call, an outside client's asking the same included, sends the header
     nowhere and polls the operation to its frame."""
     stored = _stored_definition()
     manifest = _manifest_response(spec_id=stored.spec_id)
@@ -697,7 +694,7 @@ async def test_a_background_call_marks_its_mint_post_and_ends_once_it_is_answere
             )
         raise AssertionError(f"unexpected call to {request.url.path}")
 
-    with _over_loopback(loopback=loopback):
+    with _as_the_harness(harness=harness):
         result = await _call_get_data(
             handler, _StubStore(stored), {"spec_id": stored.spec_id}, meta=meta
         )
@@ -750,7 +747,7 @@ async def _background_call(apis: _ApisStillMinting, store: Any, *, answer: bool)
     otherwise."""
     async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
         client_holder.set_client(upstream)
-        with supplied_caller(_HARNESS_CALLER), _over_loopback():
+        with supplied_caller(_HARNESS_CALLER), _as_the_harness():
             async with Client(mcp) as client:
                 set_store(store)
                 result = await asyncio.wait_for(
@@ -855,7 +852,7 @@ async def test_a_foreground_mint_of_an_open_background_post_takes_its_answer() -
 
     async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
         client_holder.set_client(upstream)
-        with supplied_caller(_HARNESS_CALLER), _over_loopback():
+        with supplied_caller(_HARNESS_CALLER), _as_the_harness():
             async with Client(mcp) as client:
                 set_store(_StubStore(stored))
                 arguments = {"spec_id": stored.spec_id}
@@ -886,7 +883,7 @@ async def test_a_background_call_for_a_request_already_being_posted_answers_join
 
     async with UpstreamClient(settings=_settings(), transport=apis) as upstream:
         client_holder.set_client(upstream)
-        with _over_loopback():
+        with _as_the_harness():
             async with Client(mcp) as client:
                 set_store(_StubStore(stored))
                 arguments = {"spec_id": stored.spec_id}

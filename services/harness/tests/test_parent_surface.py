@@ -1,24 +1,21 @@
-"""Studio's tool surface answers the same on both transports.
+"""Studio's tool surface, `compiler.parent_surface.ParentSurface`, on the child
+servers in process.
 
-`harness.agents.build_studio_surface` builds `compiler.surface.McpSurface` over the
-loopback mounts, or `compiler.parent_surface.ParentSurface` on the child servers in
-process, by `Settings.studio_tool_transport`. One scripted turn's calls run on each,
-against the composed app's real mounts and the fixture frames, and each child is
-sent the same arguments for the same caller and turn and answers the same.
+`harness.agents.build_studio_surface` builds it over data-mcp and analysis-mcp. One
+scripted turn's calls run on it against the composed app's real child servers and
+the fixture frames, and the rest of the tests drive one probe child each: a call's
+deadline, its faults, its cancel, the caller and turn it names, and its span.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import contextvars
 import ssl
 from collections.abc import Callable
-from contextlib import AsyncExitStack
 from typing import Any, cast, override
 
 import compiler.surface as surface_module
-import httpx2
 import mcp.types as mt
 import pytest
 from analysis_mcp import server as analysis_server
@@ -34,34 +31,28 @@ from common.materialisation import get_store as get_frame_store
 from common.mcp_telemetry import OBSERVATION_INPUT, OBSERVATION_OUTPUT, LangfuseToolIoMiddleware
 from common.refusal import REFUSAL_META_KEY
 from common.supplied_call import HARNESS_MCP_CLIENT
-from compiler.caller_clients import CallerTurn
-from compiler.parent_surface import ParentSurface
-from compiler.surface import McpSurface, ToolCallResult, ToolSurfaceUnavailableError, transient
+from compiler.parent_surface import CallerTurn, ParentSurface
+from compiler.surface import ToolCallResult, ToolSurfaceUnavailableError, transient
 from data_mcp import server as data_server
 from fastmcp import FastMCP
-from fastmcp.client.transports import http as fastmcp_http
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import ToolResult
 from harness.agents import build_studio_surface
 from harness.conversation import current_conversation_id, current_turn_id
 from harness.public_mcp.ops import ChildExecutor, vouched_executor
 from harness.server import create_app
-from harness.settings import ANALYSIS_MCP_MOUNT_PATH, DATA_MCP_MOUNT_PATH, Settings
+from harness.settings import Settings
 from mcp import MCPError
 from mcp.types import INTERNAL_ERROR
 from opentelemetry import trace
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import SpanKind
 from planner.workflow import ToolId
-from starlette.applications import Starlette
-from starlette.routing import Mount
-from starlette.types import ASGIApp, Receive, Scope, Send
 
 _TOKEN = "test-token"
 _TURN = "tr_" + "3" * 16
 _CONVERSATION = "user-1/conv-parity"
 _ROLLING_ANCHOR = "rak_" + "a" * 32
-_SERVER_INFO = "io.modelcontextprotocol/serverInfo"
 
 
 class _Sent(Middleware):
@@ -88,49 +79,6 @@ class _Sent(Middleware):
             )
         )
         return await call_next(context)
-
-
-def _isolated(app: ASGIApp) -> ASGIApp:
-    """`app`, each request run on a task with an empty context, as a server in its own
-    process sees it, so a loopback call carries only what its request carries."""
-
-    async def isolated(scope: Scope, receive: Receive, send: Send) -> None:
-        async def serve() -> None:
-            await app(scope, receive, send)
-
-        await asyncio.create_task(serve(), context=contextvars.Context())
-
-    return isolated
-
-
-def _routed_into(
-    app: ASGIApp, *, raise_app_exceptions: bool = True
-) -> Callable[..., httpx2.AsyncClient]:
-    """fastmcp's default httpx factory, routed into `app` in process. Without
-    `raise_app_exceptions`, an exception that escapes `app` is answered as a server
-    answers it, a 500, where `httpx2.ASGITransport` would raise it in the client."""
-
-    def factory(
-        headers: dict[str, str] | None = None,
-        timeout: httpx2.Timeout | None = None,
-        auth: httpx2.Auth | None = None,
-    ) -> httpx2.AsyncClient:
-        kwargs: dict[str, Any] = {"headers": headers, "auth": auth}
-        if timeout is not None:
-            kwargs["timeout"] = timeout
-        transport = httpx2.ASGITransport(
-            app=_isolated(app), raise_app_exceptions=raise_app_exceptions
-        )
-        return httpx2.AsyncClient(transport=transport, **kwargs)
-
-    return factory
-
-
-def _as_tool_answers(result: ToolCallResult) -> ToolCallResult:
-    """`result` without the `serverInfo` entry the MCP transport adds to every
-    result's `_meta`, which no reader in the harness reads: what the tool answered."""
-    meta = {key: value for key, value in (result.meta or {}).items() if key != _SERVER_INFO}
-    return result.model_copy(update={"meta": meta or None})
 
 
 def _script(frames: Any) -> list[tuple[ToolId, dict[str, Any]]]:
@@ -165,43 +113,31 @@ def _script(frames: Any) -> list[tuple[ToolId, dict[str, Any]]]:
     ]
 
 
-async def test_one_turn_sends_and_answers_the_same_on_both_transports(
-    monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
+async def test_one_turn_sends_each_child_its_call_for_its_caller_and_turn(
+    running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> None:
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=_TOKEN))
-    monkeypatch.setattr(fastmcp_http, "create_mcp_http_client", _routed_into(app))
-    settings = Settings(
-        mcp_api_token=_TOKEN,
-        data_mcp_url=f"http://127.0.0.1{DATA_MCP_MOUNT_PATH}/mcp",
-        analysis_mcp_url=f"http://127.0.0.1{ANALYSIS_MCP_MOUNT_PATH}/mcp",
-    )
-    sent = {"loopback": _Sent(), "in_process": _Sent()}
-    answered: dict[str, list[ToolCallResult]] = {}
+    sent = _Sent()
 
     async with running_lifespan(app):
         frames = await seed_fixture_store(get_frame_store())
         current_conversation_id.set(_CONVERSATION)
         current_turn_id.set(_TURN)
-        for transport, recorder in sent.items():
-            surface = build_studio_surface(
-                settings=settings.model_copy(update={"studio_tool_transport": transport})
-            )
-            assert isinstance(surface, McpSurface if transport == "loopback" else ParentSurface)
-            servers = (data_server.mcp, analysis_server.mcp)
+        surface = build_studio_surface(settings=Settings(mcp_api_token=_TOKEN))
+        servers = (data_server.mcp, analysis_server.mcp)
+        for server in servers:
+            server.middleware.insert(0, sent)
+        try:
+            answered = [
+                await surface.call_tool(tool=tool, arguments=arguments)
+                for tool, arguments in _script(frames)
+            ]
+        finally:
             for server in servers:
-                server.middleware.insert(0, recorder)
-            try:
-                answered[transport] = [
-                    await surface.call_tool(tool=tool, arguments=arguments)
-                    for tool, arguments in _script(frames)
-                ]
-            finally:
-                for server in servers:
-                    server.middleware.remove(recorder)
-                await surface.aclose()
+                server.middleware.remove(sent)
 
     caller = conversation_caller(_CONVERSATION)
-    assert [call[0] for call in sent["loopback"].calls] == [
+    assert [call[0] for call in sent.calls] == [
         "aggregate",
         "growth",
         "growth",
@@ -209,14 +145,12 @@ async def test_one_turn_sends_and_answers_the_same_on_both_transports(
         "get_data",
         "forecast",
     ]
-    assert {call[2:] for call in sent["loopback"].calls} == {(caller, _TURN, HARNESS_MCP_CLIENT)}
-    assert sent["in_process"].calls == sent["loopback"].calls
-    assert answered["in_process"] == [_as_tool_answers(result) for result in answered["loopback"]]
+    assert {call[2:] for call in sent.calls} == {(caller, _TURN, HARNESS_MCP_CLIENT)}
     # The script reaches a computed frame; the rolling call passes the child's schema
     # and refuses on its anchor, which no record holds; and the schema's own refusal
     # is fastmcp's error result, which carries no envelope. analysis-mcp answers the
     # verb it does not register with the verbs it does.
-    aggregated, _, rolling, _, unsent, unknown = answered["loopback"]
+    aggregated, _, rolling, _, unsent, unknown = answered
     assert not aggregated.is_error
     assert rolling.is_error
     assert (rolling.meta or {})[REFUSAL_META_KEY] == {
@@ -230,12 +164,8 @@ async def test_one_turn_sends_and_answers_the_same_on_both_transports(
     assert all(verb in unknown.text for verb in verbs)
 
 
-@pytest.mark.parametrize("transport", ["loopback", "in_process"])
-async def test_a_get_data_past_its_deadline_is_cancelled_on_both_transports(
-    transport: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Over loopback the client abandons the request at its deadline and the server
-    cancels the tool; in process the surface cancels the call. Neither runs on."""
+async def test_a_get_data_past_its_deadline_is_cancelled() -> None:
+    """The surface cancels the call at its deadline, and the tool does not run on."""
     started, released = asyncio.Event(), asyncio.Event()
     ended: list[str] = []
     data = FastMCP(name="data-mcp")
@@ -253,33 +183,14 @@ async def test_a_get_data_past_its_deadline_is_cancelled_on_both_transports(
 
     tool = ToolId(server="data-mcp", name="get_data")
     deadlines = {tool: 0.2}
-    async with AsyncExitStack() as stack:
-        surface: McpSurface | ParentSurface
-        if transport == "loopback":
-            mounted = data.http_app(path="/mcp")
-            monkeypatch.setattr(
-                fastmcp_http,
-                "create_mcp_http_client",
-                _routed_into(Starlette(routes=[Mount("/data", app=mounted)])),
-            )
-            await stack.enter_async_context(mounted.lifespan(mounted))
-            surface = McpSurface(
-                sources={"data-mcp": "http://127.0.0.1/data/mcp"}, call_timeouts=deadlines
-            )
-            # `httpx2.ASGITransport` asserts, as the held client closes, on the
-            # response the cancelled tool never finished; a socket has no such check.
-            stack.push_async_callback(_closed_past_the_abandoned_response, surface)
-        else:
-            surface = ParentSurface(
-                servers=(data,), executor=vouched_executor, call_timeouts=deadlines
-            )
+    surface = ParentSurface(servers=(data,), executor=vouched_executor, call_timeouts=deadlines)
 
-        with pytest.raises(ToolSurfaceUnavailableError) as raised:
-            await surface.call_tool(tool=tool, arguments={})
-        assert raised.value.retryable
-        await _until(lambda: bool(ended))
-        released.set()
-        await asyncio.sleep(0.05)
+    with pytest.raises(ToolSurfaceUnavailableError) as raised:
+        await surface.call_tool(tool=tool, arguments={})
+    assert raised.value.retryable
+    await _until(lambda: bool(ended))
+    released.set()
+    await asyncio.sleep(0.05)
 
     assert started.is_set()
     assert ended == ["cancelled"]
@@ -292,8 +203,8 @@ async def test_a_fault_the_call_raises_is_a_failed_call(
 ) -> None:
     """A `TimeoutError` raised inside the call before its deadline, or a cancel the
     child raises with its caller not cancelled, records the call as failed and
-    raises a retryable `ToolSurfaceUnavailableError`, as the same fault fails a
-    loopback call. Only the surface's own deadline records a timeout. A cancel the
+    raises a retryable `ToolSurfaceUnavailableError`. Only the surface's own
+    deadline records a timeout. A cancel the
     caller's task handled before the call, still counted by `Task.cancelling`, does
     not make the child's cancel the caller's."""
 
@@ -335,8 +246,8 @@ async def test_a_fault_the_call_raises_is_a_failed_call(
     with pytest.raises(ToolSurfaceUnavailableError) as raised:
         await asyncio.create_task(step())
 
-    # What the MCP client raises over loopback for the same fault, the server's
-    # answer, with no cause (`test_a_child_fault_fails_the_same_on_both_surfaces`).
+    # What the MCP client raises for the same fault, the server's answer, with no
+    # cause (`test_a_child_fault_fails_the_call_from_the_servers_answer`).
     assert type(raised.value.__cause__) is MCPError
     assert raised.value.__cause__.error.code == INTERNAL_ERROR
     assert raised.value.retryable
@@ -354,13 +265,12 @@ async def test_a_fault_the_call_raises_is_a_failed_call(
     ],
     ids=["runtime-error", "timeout-error", "permanent-fault", "mcp-error", "cancels-itself"],
 )
-async def test_a_child_fault_fails_the_same_on_both_surfaces(
+async def test_a_child_fault_fails_the_call_from_the_servers_answer(
     fault: BaseException, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A fault raised in a child's middleware fails a call the same on `McpSurface`
-    over loopback and on `ParentSurface` in process: the class raised and its text,
-    which names the server by its mount's URL, whether it is retryable and
-    transient, the error it was raised from, and the outcome recorded. A permanent fault in the child stays in the child: the call is
+    """A fault raised in a child's middleware fails the call retryable and
+    transient, raised from the error an MCP server answers with, and recorded as a
+    failed call. A permanent fault in the child stays in the child: the call is
     raised from the server's answer, which carries none."""
 
     class _Raises(Middleware):
@@ -386,50 +296,17 @@ async def test_a_child_fault_fails_the_same_on_both_surfaces(
         "record_event",
         lambda name, *, level, metadata: outcomes.append(metadata["outcome"]),
     )
-    mounted = analysis.http_app(path="/mcp")
-    monkeypatch.setattr(
-        fastmcp_http,
-        "create_mcp_http_client",
-        _routed_into(
-            Starlette(routes=[Mount("/analysis", app=mounted)]), raise_app_exceptions=False
-        ),
-    )
-    classified: dict[str, tuple[object, ...]] = {}
-    async with AsyncExitStack() as stack:
-        await stack.enter_async_context(mounted.lifespan(mounted))
-        sources = {"analysis-mcp": "http://127.0.0.1/analysis/mcp"}
-        loopback = McpSurface(sources=sources)
-        stack.push_async_callback(loopback.aclose)
-        surfaces: dict[str, McpSurface | ParentSurface] = {
-            "loopback": loopback,
-            "in_process": ParentSurface(
-                servers=(analysis,), executor=vouched_executor, labels=sources
-            ),
-        }
-        for transport, surface in surfaces.items():
-            outcomes.clear()
-            with pytest.raises(ToolSurfaceUnavailableError) as raised:
-                await surface.call_tool(tool=tool, arguments={})
-            cause = raised.value.__cause__
-            classified[transport] = (
-                type(raised.value),
-                str(raised.value),
-                raised.value.retryable,
-                transient(raised.value),
-                type(cause),
-                str(cause),
-                getattr(getattr(cause, "error", None), "code", None),
-                tuple(outcomes),
-            )
+    surface = ParentSurface(servers=(analysis,), executor=vouched_executor)
 
-    assert classified["in_process"] == classified["loopback"]
-    kind, _text, retryable, is_transient, cause = classified["loopback"][:5]
-    assert (kind, retryable, is_transient, cause) == (
-        ToolSurfaceUnavailableError,
-        True,
-        True,
-        MCPError,
-    )
+    with pytest.raises(ToolSurfaceUnavailableError) as raised:
+        await surface.call_tool(tool=tool, arguments={})
+
+    cause = raised.value.__cause__
+    assert raised.value.retryable
+    assert transient(raised.value)
+    assert type(cause) is MCPError
+    assert cause.__cause__ is None
+    assert outcomes == ["transport_failed"]
 
 
 async def test_a_caller_that_cannot_be_named_fails_before_the_child_runs(
@@ -515,9 +392,9 @@ async def test_a_cancelled_caller_cancels_its_call(monkeypatch: pytest.MonkeyPat
 async def test_a_call_names_its_caller_turn_and_shared_surface(
     caller: CallerTurn, named: tuple[str | None, str | None, str | None]
 ) -> None:
-    """The child sees the caller, turn and shared surface the loopback headers would
-    name: shared work, which names no caller, serves its surface, and a surface
-    beside a caller counts for nothing (`compiler.caller_clients.caller_transport`)."""
+    """The child sees the call's caller, turn and shared surface: shared work, which
+    names no caller, serves its surface, and a surface beside a caller counts for
+    nothing (`compiler.parent_surface._call_context`)."""
     analysis = FastMCP(name="analysis-mcp")
 
     @analysis.tool(name="aggregate")
@@ -542,11 +419,6 @@ async def test_a_public_executor_makes_no_harness_call() -> None:
         await ChildExecutor(servers=(data_server.mcp,)).raw_call("get_data", {})
 
 
-async def _closed_past_the_abandoned_response(surface: McpSurface) -> None:
-    with contextlib.suppress(AssertionError):
-        await surface.aclose()
-
-
 async def _until(condition: Callable[[], bool]) -> None:
     """Wait, a tick at a time for at most a second, until `condition` holds."""
     async with asyncio.timeout(1.0):
@@ -558,7 +430,7 @@ async def test_an_in_process_call_records_its_io_on_its_own_span(
     exported_spans: InMemorySpanExporter,
 ) -> None:
     """The child's Langfuse middleware writes the call's arguments and result on a
-    SERVER span the call opens, as fastmcp's HTTP seam opens one over loopback, and
+    SERVER span the call opens, as fastmcp's HTTP seam opens one for a request, and
     leaves the harness span the call runs under as the harness wrote it."""
     analysis = FastMCP(name="analysis-mcp")
     analysis.add_middleware(LangfuseToolIoMiddleware())

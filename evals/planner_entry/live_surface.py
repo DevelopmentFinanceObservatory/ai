@@ -2,8 +2,8 @@
 
 `open_live_surface` serves data-mcp and analysis-mcp in process
 (`data_mcp.server.mcp`, `analysis_mcp.server.mcp`) through the harness's own
-`compiler.surface.McpSurface`, with the call deadlines the served harness uses
-(`harness.mcp_deadlines.McpTimeoutPolicy`). Both services reach dfo-apis at
+`compiler.parent_surface.ParentSurface`, with the call deadlines the served harness
+uses (`harness.agents.studio_deadlines`). Both services reach dfo-apis at
 `DFO_APIS_URL`, which has to be a loopback address: dev's Cloud Run service answers
 a laptop only through `just apis-proxy` (`gcloud run services proxy dfo-dev-apis`).
 The process listening there has to be that proxy to a `dfo-dev-` host, so a run
@@ -18,11 +18,11 @@ read failed, so a run stops loudly instead of recording void results.
 
 Each in-process server runs its lifespan once for every session open on it, and
 ends it when the last one closes, closing the upstream client, the definition store
-and the frame store every call shares. `McpSurface` drops a session after a failed
-call and opens another, which would end the lifespan between the two and empty the
-stores mid-run, so `open_live_surface` holds a session on each server for its whole
-block. `LiveSurface.data_client` is that data-mcp session, for calls that send
-request `_meta`, such as a search with its context.
+and the frame store every call shares. `ParentSurface` calls the servers' tools
+directly and opens no session, so `open_live_surface` holds a session on each
+server for its whole block, which keeps their lifespans and stores up.
+`LiveSurface.data_client` is that data-mcp session, for calls that send request
+`_meta`, such as a search with its context.
 
 `LiveSurface` answers as `entry.TranslationCalls` does (`list_tools`, `call_tool`,
 `resolve_entities`, `describe_nodes`, `misses`), so production's translation runs on
@@ -57,15 +57,16 @@ from attribution import (
 )
 from common.materialisation import FrameRef
 from common.materialisation import get_store as get_frame_store
-from compiler.surface import McpSurface, ToolCallResult, ToolId, ToolSchema
+from compiler.parent_surface import ParentSurface
+from compiler.surface import ToolCallResult, ToolId, ToolSchema
 from data_mcp import resolution
 from data_mcp.get_data_digest import DEGRADED_FRAME_NOTE
 from data_mcp.node_lookup import NodeOutcome
 from data_mcp.server import mcp as data_mcp
 from dfo_frame_grammar import Frame
 from fastmcp import Client
+from harness.agents import studio_deadlines
 from harness.derived_frames import derived_file
-from harness.mcp_deadlines import McpTimeoutPolicy
 from harness.settings import Settings
 from translator.discovery import graph_describe, graph_resolve
 
@@ -237,7 +238,7 @@ class LiveSurface:
     """
 
     def __init__(
-        self, *, tools: McpSurface, watchdog: ApisWatchdog, data_client: Any = None
+        self, *, tools: ParentSurface, watchdog: ApisWatchdog, data_client: Any = None
     ) -> None:
         self.tools = tools
         self.watchdog = watchdog
@@ -295,7 +296,7 @@ class LiveSurface:
 class FaultWatch:
     """A `LiveSurface` for one stage of one entry that passes every call to it and keeps
     in `faults` each way dev let the stage down (`attribution.observed_fault`): a call
-    that raised (a transport failure or a timeout, as `McpSurface` raises one), an
+    that raised (a failed call or a timeout, as `ParentSurface` raises one), an
     answer carrying the note that a frame was not fetched (`DEGRADED_FRAME_NOTE`), and
     a refusal that says to retry after a delay. Each stage gets a watch of its own,
     so the record says which stage a fault hit."""
@@ -392,13 +393,18 @@ async def open_live_surface(
     check_dev_target(url, trust_listener=trust_listener)
     await probe_apis(url)
     os.environ["DFO_APIS_URL"] = url
-    policy = McpTimeoutPolicy(settings=Settings())
-    tools = McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp},
-        call_timeouts=policy.call_timeouts,
-        default_call_timeout_s=policy.default_call_timeout_s,
-        list_timeout_s=policy.list_timeout_s,
-        init_timeout_s=policy.init_timeout_s,
+    # Imported here: `harness.public_mcp.ops` loads presentation-mcp's server, whose
+    # settings need `PRESENTATION_PUBLIC_URL`, which only a call through this
+    # surface may require.
+    from harness.public_mcp.ops import vouched_executor  # noqa: PLC0415
+
+    deadlines = studio_deadlines(settings=Settings())
+    tools = ParentSurface(
+        servers=(data_mcp, analysis_mcp),
+        executor=vouched_executor,
+        call_timeouts=deadlines.call_timeouts,
+        default_call_timeout_s=deadlines.default_call_timeout_s,
+        list_timeout_s=deadlines.list_timeout_s,
     )
     watchdog = ApisWatchdog(url, interval_s=interval_s)
     watchdog.start()

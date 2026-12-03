@@ -23,8 +23,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from compiler.parent_surface import ParentSurface
 from compiler.sources import DiscoveryStatus
-from compiler.surface import FixtureSurface, McpSurface, ToolSurface
+from compiler.surface import FixtureSurface, ToolSurface
 from planner.plan import PLAN_STATE_KEY, DatasetRequirement, Plan, plan_revision
 from planner.tool_results import Outcome, ProblemCode, ToolProblem, ok, problem, referred
 from planner.workflow import SelectedSource
@@ -116,7 +117,7 @@ def _log_with_known_source(revision: str, ref: str) -> DiscoveryLog:
 
 
 async def test_a_search_envelope_reaches_the_model_only_as_the_typed_shape(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     context_holding: ContextHolding,
 ) -> None:
@@ -135,7 +136,7 @@ async def test_a_search_envelope_reaches_the_model_only_as_the_typed_shape(
 
 
 async def test_a_refused_search_reaches_the_model_as_a_typed_problem(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     context_holding: ContextHolding,
     requirement: RequirementFactory,
@@ -157,7 +158,7 @@ async def test_a_refused_search_reaches_the_model_as_a_typed_problem(
 
 
 async def test_a_describe_envelope_becomes_one_definition_string_and_nothing_else(
-    surface: McpSurface,
+    surface: ParentSurface,
     draft: DraftFactory,
     context_holding: ContextHolding,
 ) -> None:

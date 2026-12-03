@@ -32,8 +32,7 @@ passed alone. The op runs under the `run_steps` call's own deadline
 Studio calls the same children in process through a vouched executor's `raw_call`
 (`compiler.parent_surface.call_child`, for `compiler.parent_surface.ParentSurface`
 and for `harness.mcp_client`'s `McpResolver` and `McpExecutor`), which sends its
-arguments as the child's own mount takes them and answers with the child's whole
-result.
+arguments as the child takes them and answers with the child's whole result.
 """
 
 from __future__ import annotations
@@ -202,11 +201,10 @@ class Profile(StrEnum):
     `PUBLIC` is an outside caller's: `public_arguments` refuses an argument the
     public form hides and writes each forced one over what was sent, and a bare
     `spec_` id is registered before the call (`register_bare_specs`). `VOUCHED` is
-    Studio's: arguments pass as sent, as the child's own mount takes them, so
+    Studio's: arguments pass as sent, as the child takes them, so
     `rolling` and `anchor_key` reach `growth`, `rank` and `filter`,
     `rebuild_lost_frames` and `rolling_follows_tree` stay as Studio set them, and
-    `place_types` is Studio's. A vouched call registers nothing, as a call to the
-    mount does not. `/mcp` builds a public executor only (`harness.combined_mcp`).
+    `place_types` is Studio's. A vouched call registers nothing. `/mcp` builds a public executor only (`harness.combined_mcp`).
     """
 
     PUBLIC = "public"
@@ -256,7 +254,7 @@ class ChildExecutor:
         on_progress: ProgressSink | None = None,
     ) -> ToolResult:
         """Run the child tool `tool` with `arguments` as the harness's own call, and
-        answer as the child's own mount answers an MCP client.
+        answer as the child answers an MCP client.
 
         The call is marked as the harness's (`common.supplied_call`), so it runs
         under the vouched profile alone. `meta` is the call's `_meta` and

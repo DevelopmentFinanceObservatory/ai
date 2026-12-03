@@ -3729,7 +3729,7 @@ async def test_an_ask_after_a_refused_ask_pauses_on_its_question() -> None:
 
 
 def _timed_out(tool: str) -> Exception:
-    """The exception `mcp_client._call_tool` raises for a call past its timeout."""
+    """The exception `mcp_client._raise_call_tool_error` raises for a call past its timeout."""
     exc = TimeoutError(f"{tool} timed out")
     exc.timeout_tool = tool  # type: ignore[attr-defined]
     exc.timeout_key = f"{tool}:{{}}"  # type: ignore[attr-defined]

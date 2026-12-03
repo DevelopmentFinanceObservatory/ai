@@ -129,9 +129,8 @@ def test_the_watchdog_keeps_the_first_failed_read(monkeypatch: pytest.MonkeyPatc
 
 def test_a_dropped_session_leaves_the_stores_intact(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each in-process server ends its lifespan, closing its stores, when its last
-    session closes. `McpSurface` drops its sessions after a failed call and reads
-    `list_tools` through a fresh session each time, so the surface keeps one session
-    per server open for the whole block. Without them the stores a run reads its
+    session closes. `ParentSurface` opens no session of its own, so the surface keeps
+    one session per server open for the whole block. Without them the stores a run reads its
     frames from would be rebuilt empty mid-run."""
     from common.materialisation import get_store as frame_store  # noqa: PLC0415
     from compiler.surface import ToolId  # noqa: PLC0415

@@ -1284,9 +1284,9 @@ async def _post_mint(
 
     Every POST is held open per process, in `_open_mint_posts`, from before it is
     sent until it ends, answered, failed or cancelled, and only that POST removes
-    its entry. The dedupe therefore holds where the harness reaches data-mcp
-    in-process, as it does over its loopback mount, and two processes can still mint
-    the same request twice.
+    its entry. The dedupe therefore holds across every call this process serves,
+    the harness's in-process calls and the combined server's alike, and two
+    processes can still mint the same request twice.
 
     Raises:
         UpstreamError: from this call's POST, or from the open POST it joined.

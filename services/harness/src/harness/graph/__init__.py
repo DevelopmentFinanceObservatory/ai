@@ -16,9 +16,9 @@ next turn.
 
 Everything external is injected (`executor`, `tool_surface`,
 `definition_surface`, `run_ledger`, `publisher`). The injected dependencies
-are async: the real implementations (`harness.mcp_client`) call the loopback
-MCP mounts over HTTP on the turn's own event loop, where a sync dependency
-would block the loop and deadlock the loopback request.
+are async: the real implementations (`harness.mcp_client`) call the child MCP
+servers in process on the turn's own event loop, which a sync dependency would
+block.
 
 Behavioral guarantees the topology encodes:
 

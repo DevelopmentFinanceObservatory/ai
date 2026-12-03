@@ -379,8 +379,7 @@ so one the harness cannot use fails its own `seed-<n>` step
 an earlier usable seed names) and the others go on.
 
 The node then resolves every usable seed's identity again, all at once:
-one `resolve_definition` call per seed to the data-mcp at
-`DATA_MCP_URL`, which posts the identity alone to the Search API's
+one `resolve_definition` call per seed to data-mcp, in process, which posts the identity alone to the Search API's
 `dataset_resubmit` door and stores the definition Search answers with,
 so the `get_data` that retrieves the seed reads it wherever data-mcp
 runs. The turn waits for the slowest answer. A seed data-mcp or Search

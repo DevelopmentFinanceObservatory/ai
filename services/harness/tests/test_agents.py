@@ -13,9 +13,10 @@ from typing import Any
 
 import pytest
 import translator.tool as translator_tool
-from compiler.surface import FixtureSurface, McpSurface, ToolCallResult, ToolSurface
+from compiler.parent_surface import ParentSurface
+from compiler.surface import FixtureSurface, ToolCallResult, ToolSurface
 from data_mcp import resolution
-from harness.agents import build_tool_surface
+from harness.agents import build_studio_surface, studio_deadlines
 from harness.planner_adapter import PlannerAdapter
 from harness.settings import Settings
 from planner.settings import AgentSettings
@@ -28,8 +29,9 @@ from .scripted_genai import Request, ScriptedGenai, reply, text_part
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Isolate these tests from agent models set in the ambient environment."""
-    monkeypatch.delenv("PLANNER_MODEL_NAME", raising=False)
+    """Isolate these tests from agent models and deadlines set in the ambient environment."""
+    for var in ("PLANNER_MODEL_NAME", "MCP_CALL_TIMEOUT_S", "MCP_LIST_TIMEOUT_S"):
+        monkeypatch.delenv(var, raising=False)
 
 
 def _adapter(
@@ -137,21 +139,37 @@ async def test_defaults_to_the_pinned_model() -> None:
     assert (await _first_request(_adapter(scripted), scripted)).model == "gemini-4-hydrogen"
 
 
-def test_build_tool_surface_covers_data_and_analysis_mcp_by_name() -> None:
+def test_the_studio_surface_covers_data_and_analysis_mcp_by_name() -> None:
     """Both, because a plan retrieves before it computes. Building it opens no connection."""
-    settings = Settings(
-        data_mcp_url="https://data-mcp.internal",
-        analysis_mcp_url="https://analysis-mcp.internal",
-        mcp_api_token="test-token",
+    surface = build_studio_surface(settings=Settings())
+
+    assert isinstance(surface, ParentSurface)
+    # Reads the private mapping because `list_tools()` is the only public
+    # alternative and it calls each server.
+    assert list(surface._servers) == ["data-mcp", "analysis-mcp"]
+
+
+def test_a_studio_call_carries_its_capability_row_else_the_configured_default() -> None:
+    """`get_data`, `search` and `describe` carry their pinned rows. An analysis-mcp
+    verb and a presentation-mcp tool have no row, so the configured default covers
+    them; a listing carries the configured listing deadline."""
+    deadlines = studio_deadlines(settings=Settings(mcp_call_timeout_s=42.0, mcp_list_timeout_s=7.0))
+    surface = build_studio_surface(
+        settings=Settings(mcp_call_timeout_s=42.0, mcp_list_timeout_s=7.0)
     )
 
-    surface = build_tool_surface(settings=settings)
-
-    assert isinstance(surface, McpSurface)
-    # Reads the private mapping because `list_tools()` is the only public
-    # alternative and it connects to each server, which is the opposite of
-    # what this asserts.
-    assert surface._sources == {
-        "data-mcp": "https://data-mcp.internal",
-        "analysis-mcp": "https://analysis-mcp.internal",
+    assert {
+        tool: deadlines.call_timeout_s(tool)
+        for tool in ("get_data", "search", "describe", "aggregate", "write_component")
+    } == {
+        "get_data": 180.0,
+        "search": 60.0,
+        "describe": 30.0,
+        "aggregate": 42.0,
+        "write_component": 42.0,
     }
+    assert deadlines.list_timeout_s == 7.0
+    # The surface carries the same deadlines the served request path reads.
+    assert surface._call_timeouts == deadlines.call_timeouts
+    assert surface._default_call_timeout_s == 42.0
+    assert surface._list_timeout_s == 7.0

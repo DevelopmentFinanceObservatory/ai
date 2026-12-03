@@ -1,19 +1,15 @@
 """FastMCP middleware that puts a harness turn's Langfuse session on an MCP
 server's spans.
 
-The harness calls its own MCP servers over loopback HTTP, and each call's spans
-start in the server's own context, so they carry none of the turn's attributes.
-`common.telemetry.turn_call_meta` sends the session, user and tags in `_meta`. The harness
-marks every request that arrived over loopback with `LOOPBACK_SCOPE_KEY`, and
-`LangfuseSessionMiddleware` honours the session in `_meta` only on a marked
-request. A call through the public combined `/mcp/` server never has the mark,
-so an outside client cannot stamp a session on spans. The client sends the
-session only to a URL `is_loopback_url` accepts. A call the harness makes in
-process carries no HTTP request; `from_harness` reads its in-process mark
-(`common.supplied_call`) as the loopback mark, and its supplied `_meta` as the
-request's.
+The harness calls its own MCP servers in process, and each call's spans start in
+the server's own context, so they carry none of the turn's attributes.
+`common.telemetry.turn_call_meta` sends the session, user and tags in the call's
+supplied `_meta` (`common.supplied_call`), and `LangfuseSessionMiddleware`
+honours them only on the harness's own call (`from_harness`, the in-process
+mark). A call through the public combined `/mcp/` server never has the mark, so
+an outside client cannot stamp a session on spans.
 
-`LangfuseToolIoMiddleware` puts a loopback call's arguments and result on its
+`LangfuseToolIoMiddleware` puts the harness's call's arguments and result on its
 SERVER span as the Langfuse observation's input and output, on the same trust
 boundary: a public caller's arguments are not exported. The exported values
 carry no component write token: `WRITE_TOKEN_KEY` is dropped at any depth of
@@ -32,10 +28,9 @@ import logging
 import re
 from collections.abc import Callable, Mapping
 from typing import Any
-from urllib.parse import urlsplit
 
 import mcp.types as mt
-from fastmcp.server.dependencies import fastmcp_request_ctx, get_http_request
+from fastmcp.server.dependencies import fastmcp_request_ctx
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import ToolResult
 from opentelemetry import trace
@@ -45,12 +40,6 @@ from common.telemetry import SESSION_META_KEY, TAGS_META_KEY, USER_META_KEY, use
 from common.uri_redaction import redact_uris
 
 logger = logging.getLogger(__name__)
-
-# The ASGI scope key the harness's loopback guard sets to `True` on a request
-# whose peer is the loopback interface.
-LOOPBACK_SCOPE_KEY = "dfo.loopback_peer"
-
-LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 # The span attributes Langfuse reads as an observation's input and output, each
 # a JSON string: https://langfuse.com/integrations/native/opentelemetry
@@ -71,28 +60,11 @@ WRITE_TOKEN_KEY = "write_token"
 _WRITE_TOKEN_LINE = re.compile(rf"\n?^{WRITE_TOKEN_KEY}: \S+[ \t]*$", re.MULTILINE)
 
 
-def is_loopback_url(url: str) -> bool:
-    """Whether `url`'s host is a loopback host: `127.0.0.1`, `localhost` or `::1`."""
-    return urlsplit(url).hostname in LOOPBACK_HOSTS
-
-
-def is_loopback_request() -> bool:
-    """Whether the current HTTP request carries the `LOOPBACK_SCOPE_KEY` mark the
-    harness sets. Raises `RuntimeError` when no HTTP request is in flight."""
-    return get_http_request().scope.get(LOOPBACK_SCOPE_KEY) is True
-
-
 def from_harness() -> bool:
-    """Whether the call running now is the harness's own: one it makes in process
-    (`common.supplied_call.in_process_call`), or a request carrying the loopback mark
-    (`is_loopback_request`). `False` for any other call, and with no HTTP request in
-    flight outside an in-process call."""
-    if in_process_call():
-        return True
-    try:
-        return is_loopback_request()
-    except RuntimeError:  # no HTTP request in flight
-        return False
+    """Whether the call running now is the harness's own, one it makes in process
+    (`common.supplied_call.in_process_call`). `False` for any call that arrived
+    over HTTP."""
+    return in_process_call()
 
 
 def call_meta() -> Mapping[str, Any] | None:
@@ -105,18 +77,17 @@ def call_meta() -> Mapping[str, Any] | None:
     return request_context.meta if request_context is not None else None
 
 
-def _call_attributes_from_loopback_request() -> dict[str, Any]:
-    """The `use_call_session` arguments the harness's call carries in `_meta`:
-    `session_id` (a string under `SESSION_META_KEY`), `user_id` (a string under
-    `USER_META_KEY`) and `tags` (a list of strings under `TAGS_META_KEY`), each
-    present only when well formed. An in-process call's `_meta` is the one it
-    supplies (`common.supplied_call`), none when it supplies none, whatever request
-    is in flight; any other call's is the request's. `{}` for a call
-    not the harness's own (`from_harness`). Never raises."""
+def _harness_call_attributes() -> dict[str, Any]:
+    """The `use_call_session` arguments the harness's call carries in its supplied
+    `_meta` (`common.supplied_call`): `session_id` (a string under
+    `SESSION_META_KEY`), `user_id` (a string under `USER_META_KEY`) and `tags` (a
+    list of strings under `TAGS_META_KEY`), each present only when well formed.
+    `{}` for a call not the harness's own (`from_harness`), whatever `_meta` its
+    request carries. Never raises."""
     try:
         if not from_harness():
             return {}
-        meta = call_meta()
+        meta = supplied_call_meta()
         if not meta:
             return {}
         session, user, tags = (
@@ -124,8 +95,6 @@ def _call_attributes_from_loopback_request() -> dict[str, Any]:
             meta.get(USER_META_KEY),
             meta.get(TAGS_META_KEY),
         )
-    except RuntimeError:  # no HTTP request in flight
-        return {}
     except Exception:
         logger.debug("failed to read the call session -- continuing", exc_info=True)
         return {}
@@ -144,9 +113,7 @@ class LangfuseSessionMiddleware(Middleware):
     tags the harness sent in `_meta` (`from_harness`), so the call's SERVER span and
     everything it opens carry `session.id`, `user.id` and the trace tags.
 
-    The session is read from an in-process call's supplied `_meta`
-    (`common.supplied_call`) first, else from `fastmcp_request_ctx`, whose `meta` is
-    the wire `_meta`. `context.message.meta` is rebuilt by fastmcp without the wire keys.
+    The session is read from the call's supplied `_meta` (`common.supplied_call`).
     Add it before any middleware that can refuse a call, so a refused call's
     span carries the session too. A call with no session proceeds untouched.
     """
@@ -156,7 +123,7 @@ class LangfuseSessionMiddleware(Middleware):
         context: MiddlewareContext[mt.CallToolRequestParams],
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
-        attributes = _call_attributes_from_loopback_request()
+        attributes = _harness_call_attributes()
         with use_call_session(attributes.pop("session_id", None), **attributes):
             return await call_next(context)
 
@@ -222,7 +189,7 @@ def _set_bounded[T](span: trace.Span, key: str, render: Callable[[T], str], valu
         logger.debug("failed to record %s -- continuing", key, exc_info=True)
 
 
-def _recording_loopback_span() -> trace.Span | None:
+def _recording_harness_span() -> trace.Span | None:
     """The current span when it records and the call is the harness's own
     (`from_harness`), else `None`. Never raises."""
     span = trace.get_current_span()
@@ -231,17 +198,16 @@ def _recording_loopback_span() -> trace.Span | None:
     try:
         return span if from_harness() else None
     except Exception:
-        logger.debug("failed to read the loopback mark -- continuing", exc_info=True)
+        logger.debug("failed to read the in-process mark -- continuing", exc_info=True)
         return None
 
 
 class LangfuseToolIoMiddleware(Middleware):
     """Sets `OBSERVATION_INPUT` (the call's arguments as JSON) and
     `OBSERVATION_OUTPUT` (the result's structured content as JSON, else its
-    text) on the harness's tool call's SERVER span (`from_harness`): the span
-    fastmcp's HTTP seam has made current by the time the middleware chain runs
-    over loopback, and the one `harness.public_mcp.ops.ChildExecutor.raw_call`
-    opens the same way in process. Neither carries the write token.
+    text) on the harness's tool call's SERVER span (`from_harness`), the one
+    `harness.public_mcp.ops.ChildExecutor.raw_call` opens in process. Neither
+    carries the write token.
 
     A refusal result records its refusal, and a call that raises records the
     exception's type and message before the exception propagates. Each value
@@ -255,7 +221,7 @@ class LangfuseToolIoMiddleware(Middleware):
         context: MiddlewareContext[mt.CallToolRequestParams],
         call_next: CallNext[mt.CallToolRequestParams, ToolResult],
     ) -> ToolResult:
-        span = _recording_loopback_span()
+        span = _recording_harness_span()
         if span is None:
             return await call_next(context)
         _set_bounded(span, OBSERVATION_INPUT, _arguments_text, context.message.arguments)

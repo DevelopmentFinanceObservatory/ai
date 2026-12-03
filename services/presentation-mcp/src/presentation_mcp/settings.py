@@ -86,8 +86,8 @@ class Settings(BaseServiceSettings):
     (`common.materialisation.record_bare_read`) and the record of the pair a
     frame refresh moved a frame to (`presentation_mcp.client._record_moved_pair`).
     `None` (the default)
-    leaves this service relying on being mounted alongside analysis-mcp
-    (`harness.server`'s in-process mount, the only deployment topology this
+    leaves this service relying on running alongside analysis-mcp in the
+    harness's process (`harness.server`, the only deployment topology this
     service ships with), or on the frame-store holder's own lazy in-memory
     default when it is not.
 
@@ -128,14 +128,14 @@ class Settings(BaseServiceSettings):
 
     `live_refresh_principal` (`LIVE_REFRESH_PRINCIPAL`) is the principal apis grants
     `refresh`, the value `harness.settings.Settings` reads from the same env var, since
-    the harness co-mounts this service in its process. `rebuild_lost_frames` sends it to
+    the harness runs this service in its process. `rebuild_lost_frames` sends it to
     `POST /api/datasets/frames/refresh` for a lost `spec_` frame whose rows a newest read
     would not hold (`client.PlatformAssembler._refreshed`). Unset or blank, such a frame
     refuses `rendering_not_recorded`.
 
     `presentation_public_url` is the URL at which this service's routes are
-    reachable from a browser, mount path included: the co-mounted harness
-    serves them under `/mcp/presentation`, so a deployment sets it to its
+    reachable from a browser, mount path included: the harness serves them
+    under `/mcp/presentation`, so a deployment sets it to its
     public `https` URL plus `/mcp/presentation` (the Cloud Run service must set
     it, in infra; `just dev` and its siblings pass
     `http://localhost:$PORT/mcp/presentation`).

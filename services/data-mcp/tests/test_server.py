@@ -246,7 +246,7 @@ async def test_lifespan_closes_the_jev_client() -> None:
 
 
 async def test_lifespan_does_not_touch_the_frame_store_when_no_bucket_is_configured() -> None:
-    """The common case: standalone with no `FRAME_STORE_BUCKET`, or mounted alongside
+    """The common case: standalone with no `FRAME_STORE_BUCKET`, or running alongside
     analysis-mcp, which configures its own. Either way this service's own lifespan
     leaves the shared holder alone rather than installing an unseeded default that
     could beat a later, better-configured install to the holder."""
@@ -372,7 +372,7 @@ async def test_standalone_lifespan_refuses_to_start_when_verify_is_on_with_no_de
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A deployment that sets `FRAME_STORE_VERIFY_CONTENT_VERSION` without also
-    mounting analysis-mcp in the same process (the only thing that ever registers a
+    running analysis-mcp in the same process (the only thing that ever registers a
     content_version deriver) has nothing for the check to run against. Forces that
     state directly, regardless of whether some other test in this one-process suite
     has already imported `analysis_mcp` and registered the real deriver."""
