@@ -213,6 +213,67 @@ def test_a_relative_growth_projects_in_per_cent_on_every_value_path(member: str)
     assert "0.32" not in projection
 
 
+def _step(step_id: str, op: str, unit: str, **fields: Any) -> dict[str, Any]:
+    return {"id": step_id, "op": op, "unit": {"ref": unit, "label": unit}, **fields}
+
+
+@pytest.mark.parametrize(
+    ("unit", "value", "computed", "text"),
+    [
+        pytest.param(
+            "RelativeChange",
+            0.4,
+            _step("s2", "compare", "RelativeChange"),
+            "40 percentage points",
+            id="gap-between-two-growth-rates",
+        ),
+        pytest.param(
+            "Percent",
+            5.0,
+            _step("s2", "growth", "Percent", input="s1", params={"change": "absolute"}),
+            "5 percentage points",
+            id="change-in-a-share",
+        ),
+        pytest.param(
+            "RelativeChange",
+            0.4,
+            _step("s2", "growth", "RelativeChange", input="s1", params={"change": "relative"}),
+            "+40%",
+            id="relative-growth",
+        ),
+        pytest.param(
+            "US Dollar",
+            5.0,
+            _step("s2", "compare", "US Dollar"),
+            "5",
+            id="gap-in-dollars",
+        ),
+    ],
+)
+def test_a_difference_of_per_cent_kind_values_projects_in_percentage_points(
+    unit: str, value: float, computed: dict[str, Any], text: str
+) -> None:
+    """A described card's steps name the step that computed its values. A `compare` or
+    an absolute `growth` of values in `RelativeChange` or `Percent` is a difference,
+    which reads in percentage points; a relative growth reads in per cent."""
+    envelope = resolved_revision("line_chart_description")
+    component = envelope["component"]
+    for one in component["series"]:
+        one["unit"] = unit
+        for point in one["points"]:
+            point["value"] = value
+    envelope["description"]["steps"] = [
+        _step("s1", "retrieve", unit),
+        computed,
+        _step("s3", "filter", unit, input="s2"),
+        _step("s4", "select", unit, input="s3"),
+    ]
+
+    projection = text_projection(envelope)
+
+    assert f"| {text} |" in projection
+
+
 _PER_HEAD = {
     "numerator": "US Dollar",
     "denominator": {"stat_var": "dcid:Count_Person", "label": "Total population"},

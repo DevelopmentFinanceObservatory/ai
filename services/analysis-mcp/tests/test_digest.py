@@ -430,7 +430,7 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
             "Percent",
             {"dimensionless": True},
             105.0,
-            "  reporter=dcid:USA: +5 (100 -> 105)",
+            "  reporter=dcid:USA: +5 percentage points (100 -> 105)",
             "unit: absolute change (percentage points)",
             id="share",
         ),
@@ -440,7 +440,7 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
             "Percent",
             None,
             105.0,
-            "  reporter=dcid:USA: +5 (100 -> 105)",
+            "  reporter=dcid:USA: +5 percentage points (100 -> 105)",
             "unit: absolute change (percentage points)",
             id="published",
         ),
@@ -450,7 +450,7 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
             "RelativeChange",
             {"dimensionless": True},
             105.0,
-            "  reporter=dcid:USA: +5 (100 -> 105)",
+            "  reporter=dcid:USA: +500 percentage points (value 5) (100 -> 105)",
             "unit: absolute change (a difference of rates stated as fractions: "
             "0.02 is 2 percentage points)",
             id="relative-growth",
@@ -461,7 +461,7 @@ def test_absolute_growth_digest_states_the_signed_difference_and_the_unit() -> N
             None,
             {"dimensionless": True},
             105.0,
-            "  reporter=dcid:USA: +5 (100 -> 105)",
+            "  reporter=dcid:USA: +500 percentage points (value 5) (100 -> 105)",
             "unit: absolute change (a difference of rates stated as fractions: "
             "0.02 is 2 percentage points)",
             id="relative-growth-with-no-unit",
@@ -700,6 +700,103 @@ def test_compare_digest_names_its_difference_and_carries_the_identity_block(
     assert "frame reference: spec_id=ops_" + "a" * 32 in digest
     assert "content_version=ocv_" + "b" * 32 in digest
     assert "execution_identity: 0.1.0|1.0.0|0.1.0" in digest
+
+
+def _per_cent_compare(unit: str, left: float, right: float) -> CompareFacts:
+    return facts(
+        CompareFacts,
+        frame=None,
+        stat_var="dcid:ops_" + "a" * 32,
+        left_stat_vars=("dcid:A",),
+        right_stat_vars=("dcid:A",),
+        left_entities={"reporter": "dcid:USA"},
+        right_entities={"reporter": "dcid:FRA"},
+        same_stat_var_cell_count=1,
+        left_resolved_unit=unit,
+        right_resolved_unit=unit,
+        left_facet_selections=(),
+        right_facet_selections=(),
+        warnings=(),
+        left_periods=("2021",),
+        right_periods=("2021",),
+        intersected_periods=("2021",),
+        left_coverage_fraction=1.0,
+        right_coverage_fraction=1.0,
+        period_comparisons=(
+            PeriodComparison(
+                time_period="2021", left_value=left, right_value=right, delta=right - left
+            ),
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("unit", "left", "right", "line"),
+    [
+        pytest.param(
+            "RelativeChange",
+            0.3,
+            0.7,
+            "  2021: 0.3 -> 0.7 (delta 40 percentage points (value 0.4))",
+            id="two-growth-rates",
+        ),
+        pytest.param(
+            "Percent", 10.0, 15.0, "  2021: 10 -> 15 (delta 5 percentage points)", id="two-shares"
+        ),
+        pytest.param("dcid:USDollar", 10.0, 15.0, "  2021: 10 -> 15 (delta 5)", id="two-amounts"),
+    ],
+)
+def test_a_compare_of_per_cent_kind_values_reads_its_delta_in_percentage_points(
+    unit: str, left: float, right: float, line: str
+) -> None:
+    """A gap between two growth rates, fractions in RelativeChange, or two shares in
+    Percent is a difference of per cents: it reads in percentage points, beside the
+    stored fraction a filter compares against. A gap in any other unit reads as is."""
+    digest = render_compare_digest(
+        result=_per_cent_compare(unit, left, right),
+        op_spec_hash="ops_" + "a" * 32,
+        content_version="ocv_" + "b" * 32,
+        execution_identity=_EI,
+    )
+
+    assert line in digest.splitlines()
+
+
+def test_an_absolute_growth_of_a_growth_rate_reads_in_percentage_points() -> None:
+    """A growth rate moving from 0.3 to 0.7 is a change of 40 percentage points; the
+    stored 0.4 stands beside it."""
+    digest = render_growth_digest(
+        window_start="2020",
+        window_end="2023",
+        entity_by=("reporter",),
+        result=facts(
+            GrowthFacts,
+            frame=None,
+            resolved_unit="RelativeChange",
+            facet_selections=(),
+            warnings=(),
+            window_start="2020",
+            window_end="2023",
+            change="absolute",
+            entity_growths=(
+                EntityGrowth(
+                    entity_key=(("reporter", "dcid:USA"),),
+                    value_start=0.3,
+                    value_end=0.7,
+                    growth_rate=0.4,
+                    realised_coverage_fraction=1.0,
+                ),
+            ),
+        ),
+        op_spec_hash="ops_" + "a" * 32,
+        content_version="ocv_" + "b" * 32,
+        execution_identity=_EI,
+        derived={"dimensionless": True},
+    )
+
+    assert "  reporter=dcid:USA: +40 percentage points (value 0.4) (0.3 -> 0.7)" in (
+        digest.splitlines()
+    )
 
 
 def test_rank_digest_carries_the_identity_block() -> None:

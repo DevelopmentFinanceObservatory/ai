@@ -197,6 +197,14 @@ RELATIVE_CHANGE_UNIT = "RelativeChange"
 # The words a unit ref the analysis engine writes reads as, as dfo-apis labels it.
 _UNIT_LABELS: Mapping[str, str] = {RELATIVE_CHANGE_UNIT: "Relative change"}
 
+# The units whose values a difference reads in percentage points, each with the
+# places a value moves to read as per cent: a fraction two, a value in per cent none.
+_PER_CENT_KINDS: Mapping[str, int] = {RELATIVE_CHANGE_UNIT: 2, "Percent": 0}
+# Description step ops that keep their input's values (`same_as_input`), and those
+# that compute a difference of two values in one unit.
+_VALUE_KEEPING_OPS = frozenset({"select", "filter", "aggregate", "rank"})
+_DIFFERENCE_OPS = frozenset({"compare", "growth"})
+
 
 def unit_text(unit: Any) -> str:
     """A unit slot as words on one line, whole: `""` for null, a string as
@@ -257,20 +265,38 @@ def signed_text(value: float, *, number: Callable[[float], str] = number_text) -
     return f"{'+' if value > 0 else ''}{number(value)}"
 
 
-def value_text(value: float, unit: Any, *, number: Callable[[float], str] = number_text) -> str:
-    """`value`, in `unit`, written by `number`. A relative growth
-    (`RELATIVE_CHANGE_UNIT`) is a fraction, so it is moved two decimal places before
-    `number` rounds it and reads as a signed per cent: 0.3158 gives "+31.58%"."""
+def value_text(
+    value: float,
+    unit: Any,
+    *,
+    points_of: str | None = None,
+    number: Callable[[float], str] = number_text,
+) -> str:
+    """`value`, in `unit`, written by `number`.
+
+    A difference of two values of a per-cent kind (`points_of`, the card's
+    `CardFacts.points_of`) reads in percentage points: a gap of 0.40 between two
+    relative growths gives "40 percentage points", and one of 5 between two values in
+    `Percent` "5 percentage points". Any other relative growth (`RELATIVE_CHANGE_UNIT`)
+    is a fraction, so it is moved two decimal places before `number` rounds it and
+    reads as a signed per cent: 0.3158 gives "+31.58%"."""
+    if points_of is not None and unit == points_of:
+        return f"{number(_moved(value, _PER_CENT_KINDS[points_of]))} percentage points"
     if unit != RELATIVE_CHANGE_UNIT:
         return number(value)
-    return f"{signed_text(float(Decimal(repr(float(value))).scaleb(2)), number=number)}%"
+    return f"{signed_text(_moved(value, 2), number=number)}%"
 
 
-def cell_text(entry: Mapping[str, Any], unit: Any) -> str:
+def _moved(value: float, places: int) -> float:
+    """`value` with its shortest decimal form moved `places` places to the left."""
+    return float(Decimal(repr(float(value))).scaleb(places))
+
+
+def cell_text(entry: Mapping[str, Any], unit: Any, *, points_of: str | None = None) -> str:
     """A point or row's value in `unit` (`value_text`), or its status where it carries
     no value."""
     if "value" in entry:
-        return value_text(entry["value"], unit)
+        return value_text(entry["value"], unit, points_of=points_of)
     return entry.get("status", "")
 
 
@@ -334,12 +360,17 @@ class Caveat:
 @dataclass(frozen=True)
 class CardFacts:
     """What a card says about its data: its sources, freshness, caveats, and
-    citation. A narration note, which draws no data, states none of them."""
+    citation. A narration note, which draws no data, states none of them.
+
+    `points_of` is the per-cent-kind unit, `RelativeChange` or `Percent`, of a card
+    whose values are a difference of two values in it (`_points_of`), so they read in
+    percentage points; `None` for any other card, and for one with no description."""
 
     sources: tuple[Source, ...]
     freshness: Freshness | None
     caveats: tuple[Caveat, ...]
     citation: str | None
+    points_of: str | None = None
 
 
 def card_facts(envelope: Mapping[str, Any]) -> CardFacts:
@@ -419,7 +450,33 @@ def _described_facts(description: Mapping[str, Any]) -> CardFacts:
             Caveat(kind=caveat["kind"], detail=caveat["text"]) for caveat in description["caveats"]
         ),
         citation=cite["text"],
+        points_of=_points_of(description.get("steps") or ()),
     )
+
+
+def _points_of(steps: Sequence[Mapping[str, Any]]) -> str | None:
+    """The per-cent-kind unit of the difference a card's values are, or `None`.
+
+    The card's values are those of its last step. Walking back through steps that keep
+    their input's values and unit, the first step that computes them is a difference
+    when it is a `compare` or an absolute `growth`. Its unit, which every step after
+    it keeps, is the unit of the two values it subtracts, and a `RelativeChange` or
+    `Percent` difference reads in percentage points."""
+    if not steps:
+        return None
+    by_id = {step["id"]: step for step in steps}
+    step = steps[-1]
+    unit = (step.get("unit") or {}).get("ref")
+    while step["op"] in _VALUE_KEEPING_OPS and isinstance(step.get("input"), str):
+        held = by_id.get(step["input"])
+        if held is None or (held.get("unit") or {}).get("ref") != unit:
+            return None
+        step = held
+    if step["op"] not in _DIFFERENCE_OPS or unit not in _PER_CENT_KINDS:
+        return None
+    if step["op"] == "growth" and (step.get("params") or {}).get("change") != "absolute":
+        return None
+    return unit
 
 
 def sources_for(facts: CardFacts, refs: Sequence[str] | None = None) -> list[Source]:
@@ -497,11 +554,14 @@ type _Body = tuple[list[str], list[str]]
 
 def _series_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
     """A period-by-series table, latest periods first to be kept."""
-    del facts
     series = component["series"]
     shown = series[:MAX_VALUE_COLUMNS]
     cells = [
-        {point["period"]: cell_text(point, one["unit"]) for point in one["points"]} for one in shown
+        {
+            point["period"]: cell_text(point, one["unit"], points_of=facts.points_of)
+            for point in one["points"]
+        }
+        for one in shown
     ]
     periods = sorted({period for by_period in cells for period in by_period})
     header = ["Period", *(one["label"] for one in shown)]
@@ -525,7 +585,10 @@ def _bar_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
         return _series_body(component, facts)
     series = component["series"]
     header = [axis["category_dimension"], component["value_axis"]["label"]]
-    rows = [[one["label"], cell_text(one["points"][0], one["unit"])] for one in series]
+    rows = [
+        [one["label"], cell_text(one["points"][0], one["unit"], points_of=facts.points_of)]
+        for one in series
+    ]
     table, kept = _table(header, rows, keep="first")
     cuts = [f"{kept} of {len(series)} bars"] if kept < len(series) else []
     unit_lines, unit_cuts = _unit_lines(series[:kept], noun="bars")
@@ -534,7 +597,6 @@ def _bar_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
 
 def _table_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
     """The table's own columns and rows, dimension columns capped first."""
-    del facts
     columns = component["columns"]
     dimensions = [column for column in columns if column["key"] not in ("period", "value")]
     shown = [
@@ -548,7 +610,7 @@ def _table_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
         header.append("Unit")
     body = []
     for row in rows:
-        cells = [_table_cell(row, column["key"]) for column in shown]
+        cells = [_table_cell(row, column["key"], points_of=facts.points_of) for column in shown]
         if unit is None:
             cells.append(unit_text(row["unit"]))
         body.append(cells)
@@ -567,9 +629,8 @@ def _table_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
 
 def _stat_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
     """The headline value with its unit and period, then its change."""
-    del facts
     unit = unit_text(component["unit"])
-    value = value_text(component["value"], component["unit"])
+    value = value_text(component["value"], component["unit"], points_of=facts.points_of)
     lines = [f"Value: **{value}**{f' {_md(unit)}' if unit else ''}, {component['period']}."]
     change = component.get("change")
     if change is not None:
@@ -659,11 +720,11 @@ def _table_row(cells: Sequence[str], *, whole: Collection[int] = ()) -> str:
     )
 
 
-def _table_cell(row: Mapping[str, Any], key: str) -> str:
+def _table_cell(row: Mapping[str, Any], key: str, *, points_of: str | None = None) -> str:
     if key == "period":
         return row["period"]
     if key == "value":
-        return cell_text(row, row["unit"])
+        return cell_text(row, row["unit"], points_of=points_of)
     return row["dimensions"].get(key, "")
 
 
