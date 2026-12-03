@@ -2867,6 +2867,55 @@ def test_a_groupby_artifact_is_matched_whatever_order_its_by_was_rendered_in(
     assert selected.artifact_digest == digest
 
 
+_SORTED_KINDS = ["party_class", "party_kind", "party_whole"]
+_UNSORTED_KINDS = ["party_kind", "party_class", "party_whole"]
+
+
+@pytest.mark.parametrize("sent", [_UNSORTED_KINDS, _SORTED_KINDS], ids=["unsorted", "sorted"])
+async def test_a_mint_pins_the_sorted_columns_file_whatever_order_it_sent(
+    monkeypatch: pytest.MonkeyPatch, sent: list[str]
+) -> None:
+    """A version can link a file for each order of one column set, and apis reads a
+    root's file under its columns sorted. The frame is read from, and its record pins,
+    that file for either order sent, the caller-order file listed first."""
+    blobs = _bytes_by_digest(2)
+    unsorted, sorted_ = blobs
+    fetched: list[str] = []
+
+    async def fake_fetch(*, artifact_digest: str, **_: Any) -> bytes:
+        fetched.append(artifact_digest)
+        return blobs[artifact_digest]
+
+    monkeypatch.setattr(frame_materialisation, "_fetch_artifact_bytes", fake_fetch)
+    store = InMemoryMaterialisationStore()
+    set_frame_store(store)
+    manifest = _manifest(
+        renderings={
+            unsorted: _OPTIONS | {"columns": _UNSORTED_KINDS},
+            sorted_: _OPTIONS | {"columns": _SORTED_KINDS},
+        }
+    )
+
+    outcome = await materialise_and_register(
+        options=_OPTIONS | {"columns": sent},
+        manifest=manifest,
+        settings=_settings(),
+        writer="tester",
+    )
+
+    assert outcome.status == "registered"
+    assert fetched == [sorted_]
+    assert outcome.frame_ref == frame_ref_for(
+        spec_id=_SPEC_ID,
+        content_version=_CONTENT_VERSION,
+        columns=tuple(sent),
+        artifact_digest=sorted_,
+    )
+    record = await store.get_mint_record(outcome.frame_ref)
+    assert record is not None
+    assert record.artifact_digest == sorted_
+
+
 async def test_a_groupby_mint_records_its_options_as_sent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

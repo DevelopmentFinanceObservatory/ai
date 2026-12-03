@@ -6321,6 +6321,9 @@ async def test_without_party_totals_sends_the_option_with_the_kinds_whatever_the
 
     assert result.is_error is False, result.structured_content
     assert [sent_options.get("columns") for sent_options in sent] == [columns]
+    # Sorted, the order apis reads a root's file under, so the file the mint links is
+    # the one a root of its frame reads.
+    assert columns is None or columns == sorted(columns)
     assert [sent_options.get("enrichment") for sent_options in sent] == [
         "default" if enriched else None
     ]
@@ -6898,8 +6901,15 @@ _EVERY_PARTY_KINDS_ARTIFACT = (
 
 
 def _recorded_every_party_mint(options: Mapping[str, Any]) -> dict[str, Any]:
-    """The recorded manifest of the mint whose options equal `options`, as dev answered it."""
-    served = next(mint for mint in _EVERY_PARTY_MINTS.values() if mint["options"] == options)
+    """The recorded manifest of the mint whose options equal `options`, as dev answered it,
+    `columns` compared as a set: the recording sent the kinds in another order."""
+
+    def keyed(sent: Mapping[str, Any]) -> dict[str, Any]:
+        return {**sent, "columns": sorted(sent.get("columns") or ())}
+
+    served = next(
+        mint for mint in _EVERY_PARTY_MINTS.values() if keyed(mint["options"]) == keyed(options)
+    )
     return copy.deepcopy(served["manifest"])
 
 
