@@ -12806,10 +12806,13 @@ async def test_a_turn_session_is_seeded_with_earlier_readings_and_no_block(
 
     ((inputs, state),) = opened.turns
     assert "stored block" not in json.dumps([inputs, state], default=str)
+    # The stored turn was recorded before turn records kept
+    # `price_decisions`, which the ledger marks.
     assert state.get(ORCHESTRATOR_PRIOR_LEDGER_KEY) == {
         "readings": [reading],
         "warnings": {spec_id: []},
         "spec_ids": [spec_id],
+        "prices_before_decisions": True,
     }
 
 
@@ -13329,7 +13332,13 @@ async def test_a_turn_whose_record_cannot_be_built_does_not_block_the_next(
     conversation = store.current(PRINCIPAL, CONVERSATION)
     assert conversation is not None
     assert _bare(conversation.turns) == [
-        {"turn": 1, "user": "q with forks", "assistant": "", "error": "abandoned"}
+        {
+            "turn": 1,
+            "user": "q with forks",
+            "assistant": "",
+            "error": "abandoned",
+            "price_decisions": {},
+        }
     ]
 
 

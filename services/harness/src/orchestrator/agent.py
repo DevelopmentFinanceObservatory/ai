@@ -485,9 +485,10 @@ group_read_as_members: its members; say whether you list or add them up.
 flow is counted into `variable` only when the user said it, and let search
 elect the rest. The harness adds a "Counted as" line with buttons for other
 choices, so leave those out.
-- `open_prices` (over several years only): fetch the reading search gave, or
-the constant-price spec_id under `other_prices` when a skill or the user
-prefers constant prices, and say which basis you show. Ask the unit only
+- `open_prices` (over several years only): fetch the reading search gave;
+the result's `unit_served` names the unit the harness served, which you
+state. A scope whose facets name `unit` fetches that unit as asked.
+Ask the unit only
 when the question turns on it and nothing settles it: one question per
 measure, `unit_of` its spec_id, `prices` set when a skill prefers one, one
 question for parts measuring one thing over other years. The answer names

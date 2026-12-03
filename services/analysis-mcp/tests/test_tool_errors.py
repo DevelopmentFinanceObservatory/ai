@@ -209,6 +209,7 @@ _FIX_SAMPLES: dict[str, tuple[str, dict[str, Any]]] = {
     "frame_file_gone": ("aggregate", {"spec_id": _SPEC, "content_version": _CV}),
     "frame_revoked": ("aggregate", {"spec_id": _SPEC, "content_version": _CV}),
     "frames_lost": ("compare", {"frame_refs": [_PAIR, _PAIR], "expired": False}),
+    "frames_revoked": ("compare", {"frame_refs": [_PAIR, _PAIR]}),
     "bare_frames_lost": ("compare", {"spec_ids": ["spec_" + "1" * 32], "expired": False}),
     "frame_ref_incomplete": (
         "compare",
