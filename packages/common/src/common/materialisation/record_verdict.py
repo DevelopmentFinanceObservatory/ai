@@ -31,11 +31,11 @@ import asyncio
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal, get_args
 
+from common.caller import call_verdicts
 from common.materialisation.holder import (
     RecordUndecodable,
     StoreUnread,
@@ -132,13 +132,6 @@ def verdict_of(outcome: RecordOutcome) -> RecordVerdict:
     return _VERDICTS[type(outcome)]
 
 
-# The verdict of each pair read in the call running now (`lookups_for_call`), `None`
-# outside one. A pair's read is a task, so readers running at once share it.
-_CALL_VERDICTS: ContextVar[dict[tuple[str, str], asyncio.Task[RecordVerdict]] | None] = ContextVar(
-    "record_verdicts_for_call", default=None
-)
-
-
 @contextmanager
 def lookups_for_call() -> Iterator[None]:
     """Keep each pair's verdict, the store read and the dfo-apis lookup together, for
@@ -147,15 +140,15 @@ def lookups_for_call() -> Iterator[None]:
     whatever a record write does meanwhile. Inside an enclosing call it keeps that
     call's verdicts. On leaving the outermost, a read still running, which only a reader
     that stopped waiting leaves, is cancelled."""
-    if _CALL_VERDICTS.get() is not None:
+    if call_verdicts.get() is not None:
         yield
         return
     held: dict[tuple[str, str], asyncio.Task[RecordVerdict]] = {}
-    token = _CALL_VERDICTS.set(held)
+    token = call_verdicts.set(held)
     try:
         yield
     finally:
-        _CALL_VERDICTS.reset(token)
+        call_verdicts.reset(token)
         for read in held.values():
             read.cancel()
 
@@ -166,7 +159,7 @@ async def frame_verdict(
     """The verdict of reading the record of the frame `{spec_id, content_version}`
     (`holder.frame_mint_record`), or the one read earlier in the call
     (`lookups_for_call`). A failed read is logged on `logger`, the first reader's own."""
-    held = _CALL_VERDICTS.get()
+    held = call_verdicts.get()
     if held is None:
         return verdict_of(await frame_mint_record(spec_id, content_version, logger=logger))
     pair = (spec_id, content_version)

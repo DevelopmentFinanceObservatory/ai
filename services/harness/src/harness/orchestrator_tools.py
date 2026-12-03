@@ -133,6 +133,7 @@ from harness.chart_binding import (
     member_cells,
     over_cap_dimension,
     over_series_limit,
+    pick_is_unfollowed,
     select_binding_ok,
     top_members,
     unsplit_facets,
@@ -1129,7 +1130,9 @@ def _cut_dimension(
     distinct members it lists, or leaves unbound where the view counts them.
     None when the chart's period moves with the data, since a list picked
     today would not follow it, or when no one dimension multiplies."""
-    if view.get("rolling") or chart.latest_periods is not None:
+    if pick_is_unfollowed(
+        rolling=bool(view.get("rolling")), latest_periods=chart.latest_periods is not None
+    ):
         return None
     return over_cap_dimension(select=select, view=view)
 

@@ -1277,15 +1277,16 @@ async def run_steps(
     handlers: Mapping[str, OpHandler],
     executor: OpExecutor,
     line: StepLine | None = None,
+    deadline_s: float = DEFAULT_DEADLINE_S,
 ) -> ToolResult:
     """Check the plan `arguments` hold, and run it when it has no problem, under the
-    call's deadline or, for a call with none, a `DEFAULT_DEADLINE_S` one. With `line`,
+    call's deadline or, for a call with none, one of `deadline_s`. With `line`,
     each returned frame's digest ends with its `Next:` line, ordered for the plan's
     `goal`."""
     plan, problems = validate_plan(arguments, catalogue=catalogue, ops=handlers.keys())
     if problems:
         return steps_invalid(problems, catalogue)
-    deadline = current_call_deadline() or CallDeadline.after(DEFAULT_DEADLINE_S)
+    deadline = current_call_deadline() or CallDeadline.after(deadline_s)
     with use_call_deadline(deadline):
         results = await run_plan(plan, handlers=handlers, executor=executor, deadline=deadline)
         lines = (
@@ -1305,6 +1306,7 @@ class RunStepsTool(Tool):
     _handlers: Mapping[str, OpHandler] = PrivateAttr()
     _executor: OpExecutor = PrivateAttr()
     _line: StepLine | None = PrivateAttr(default=None)
+    _deadline_s: float = PrivateAttr(default=DEFAULT_DEADLINE_S)
 
     @classmethod
     def build(
@@ -1314,10 +1316,12 @@ class RunStepsTool(Tool):
         handlers: Mapping[str, OpHandler],
         executor: OpExecutor,
         line: StepLine | None = None,
+        deadline_s: float = DEFAULT_DEADLINE_S,
     ) -> RunStepsTool:
         """The tool, running `handlers`' ops through `executor`, reading the
         catalogue from `catalogue`, and ending each returned frame's digest with the
-        `Next:` line `line` renders."""
+        `Next:` line `line` renders. A call with no deadline of its own gets one of
+        `deadline_s`."""
         tool = cls(
             name=RUN_STEPS,
             title="Run analysis steps",
@@ -1334,6 +1338,7 @@ class RunStepsTool(Tool):
         tool._handlers = handlers
         tool._executor = executor
         tool._line = line
+        tool._deadline_s = deadline_s
         return tool
 
     @override
@@ -1344,6 +1349,7 @@ class RunStepsTool(Tool):
             handlers=self._handlers,
             executor=self._executor,
             line=self._line,
+            deadline_s=self._deadline_s,
         )
 
 

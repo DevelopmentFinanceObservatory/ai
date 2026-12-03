@@ -18,9 +18,10 @@ from data_mcp.definition_store.identity import (
     verify_write,
 )
 from data_mcp.definition_store.memory import InMemoryDefinitionStore
-from data_mcp.definition_store.protocol import DefinitionStore, StoredDefinition
+from data_mcp.definition_store.protocol import SCHEMA_VERSION, DefinitionStore, StoredDefinition
 
 __all__ = [
+    "SCHEMA_VERSION",
     "CachingDefinitionStore",
     "DefinitionStore",
     "DefinitionStoreUnavailable",
