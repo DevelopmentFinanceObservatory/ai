@@ -41,14 +41,17 @@ as a round-capped dot from the theme CSS), bar_chart to `BarChart`, table to
 `DataTable`, stat_card to a headline amount with its unit in a lighter weight,
 note_narration and source_card to text. Each value reads by its own unit's
 `projection.value_reading`, the rule the text projection and the chart image
-share. Chart ticks use Prefab's `compact` format and a table's value column
-its `number` format, or `percent:1` for both where every value is a relative
-growth, bound as a fraction. Otherwise a per cent or points value binds
-scaled (`Reading.scaled`), so a stored 0.3158 plots as 31.58; points read under the
-unit "percentage points", and a chart mixing units names each series' unit
-words in its label ("GDP growth (per cent)"). A table whose rows read in
-different ways binds each value cell as its reading's text, since one column
-format cannot fit them all. A period-axis chart draws its own legend above the plot, a swatch
+share. Chart ticks use Prefab's `compact` format, or `percent:1` where every
+value is a relative growth, bound as a fraction; otherwise a per cent or
+points value plots scaled (`Reading.scaled`), so a stored 0.3158 plots as
+31.58. Points read under the unit "percentage points", and a chart mixing
+units names each series' unit words in its label ("GDP growth (per cent)").
+A table whose rows read one way binds each value as its figure rounds it
+(`Reading.rounded`) under `_TABLE_FORMATS`; one whose rows read in different
+ways binds each value cell as its reading's text, since one column format
+cannot fit them all. Prefab writes `percent:1` as `(n * 100).toFixed(1)`, so
+a view's per cent keeps a trailing ".0" and no "+" ("31.0%" beside the text's
+"+31%"), and a chart tooltip of a tiny fall reads "-0.0%". A period-axis chart draws its own legend above the plot, a swatch
 and label per series, as the website does. An entity-axis bar chart has
 one series standing for its categories, so it has none. Prefab has no
 logarithmic axis, so a line or bar chart whose value axis is log draws as a
@@ -369,15 +372,15 @@ def _chart_body(chart: ChartModel) -> _Body:
     return [_legend(chart.series), plot] if chart.legend else [plot]
 
 
-# The Prefab format of a table's value column by its one reading: a per cent binds
-# its rounded fraction, which `percent:1` writes as the figure, and points their
-# rounded count, which `number:1` writes to one decimal.
-_TABLE_FORMATS = {"plain": "number", "per_cent": "percent:1", "points": "number:1"}
+# The Prefab format of a table's value column by its one reading. A per cent binds
+# its rounded fraction, which `percent:1` writes to the figure's one decimal, and
+# points their rounded count, which `number` writes as the figure.
+_TABLE_FORMATS = {"plain": "number", "per_cent": "percent:1", "points": "number"}
 
 
 def _table_body(component: Mapping[str, Any], facts: CardFacts) -> _Body:
     """A sortable table of the rows. The value column is numeric where every row
-    reads one way (`_one_reading`), in `percent:1` for per cents; where they read
+    reads one way (`_one_reading`), in its `_TABLE_FORMATS` format; where they read
     differently its cells are text, and sort as text."""
     rows = component["rows"]
     columns = component["columns"]

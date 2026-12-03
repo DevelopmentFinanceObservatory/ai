@@ -450,14 +450,12 @@ def test_a_per_cent_table_binds_each_value_as_its_figure_reads(value: float, bou
     ("unit", "value", "bound"),
     [("Percent", 12.3456, 12.3), ("Percent", -0.04, 0.0), ("RelativeChange", 0.123456, 12.3)],
 )
-def test_a_points_table_binds_its_rounded_points_in_one_decimal(
-    unit: str, value: float, bound: float
-) -> None:
+def test_a_points_table_binds_its_rounded_points(unit: str, value: float, bound: float) -> None:
     envelope = _difference_card("table", unit, value)
 
     table = _only(_shell(envelope), "DataTable")
 
-    assert table["columns"][2]["format"] == "number:1"
+    assert table["columns"][2]["format"] == "number"
     assert {row["c2"] for row in app_data(envelope)["rows"]} == {bound}
 
 
@@ -522,7 +520,7 @@ def test_a_difference_of_per_cent_values_reads_in_percentage_points_on_every_sur
     assert [column.get("format") for column in _only(view, "DataTable")["columns"]] == [
         None,
         None,
-        "number:1",
+        "number",
     ]
     assert "Unit: percentage points." in _details(view)
 

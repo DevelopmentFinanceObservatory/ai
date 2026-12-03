@@ -610,8 +610,9 @@ def _tick_text(value: float, *, percent: bool = False) -> str:
     """`value` as `toLocaleString("en-US", {notation: "compact"})` writes it,
     the view's tick format. It scales to K, M, B, or T, then rounds to a whole
     number from ten up and to two significant digits below. With `percent` it
-    is the fraction read as a per cent, to one decimal and ungrouped as Prefab's
-    `percent:1` writes it (`projection.per_cent_text`), then "%"."""
+    is the fraction read as a per cent (`projection.per_cent_text`), ungrouped as
+    Prefab's `percent:1` writes it, then "%"; Prefab also keeps a trailing ".0"
+    ("20.0%" where the image writes "20%")."""
     if percent:
         return f"{per_cent_text(value, places=2, grouped=False)}%"
     if value == 0:
