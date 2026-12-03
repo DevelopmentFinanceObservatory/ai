@@ -43,8 +43,8 @@ resumed by a second request, on any instance) stays one trace and no span
 outlives the request that opened it. `turn_call_meta` gives the `_meta` entries
 that carry the turn's session, user and tags to an MCP server, and
 `use_call_session` makes the server's spans under a call carry all three.
-`record_event` attaches a named event, and `record_span` a zero-duration marker
-span, to the current trace. `flush_telemetry` exports what is queued before a
+`record_event` attaches a named event, `record_span` a zero-duration marker
+span, and `work_span` a span timing a block, to the current trace. `flush_telemetry` exports what is queued before a
 response ends, and `start_telemetry_flush` starts that export without waiting.
 `use_request_span` gives a request that has no span of the service's own
 one the backend records and marks it with the request's outcome, and
@@ -1186,6 +1186,72 @@ def record_span(name: str, attributes: dict[str, Any]) -> None:
             pass
     except Exception:
         logger.debug("failed to record span %s -- continuing", name, exc_info=True)
+
+
+@contextmanager
+def work_span(
+    name: str, attributes: Mapping[str, Any]
+) -> Iterator[Callable[[Mapping[str, Any]], None]]:
+    """A child span named `name` around the block, so that its duration is the
+    block's, carrying `attributes` and what the block adds through the callable
+    it is given. It nests under the current span, and under the Langfuse
+    backend it is opened through the Langfuse client, as `record_span`'s is and
+    for the same reason. An error opening, adding to or closing the span is
+    logged and swallowed, as `record_span` swallows one, so the block's own
+    cleanup runs whatever telemetry does; an exception the block raises
+    propagates."""
+    manager: AbstractContextManager[Any] | None = None
+    add: Callable[[Mapping[str, Any]], None] | None = None
+    try:
+        if _backend == "langfuse":
+            from langfuse import get_client
+
+            manager = get_client().start_as_current_observation(
+                name=name, as_type="span", metadata=dict(attributes)
+            )
+            observation = manager.__enter__()
+
+            def add_metadata(added: Mapping[str, Any]) -> None:
+                observation.update(metadata=dict(added))
+
+            add = add_metadata
+        else:
+            from opentelemetry import trace
+
+            manager = trace.get_tracer(__name__).start_as_current_span(
+                name, attributes=dict(attributes)
+            )
+            add = manager.__enter__().set_attributes
+    except Exception:
+        manager, add = None, None
+        logger.debug("failed to open span %s -- continuing", name, exc_info=True)
+
+    def note(added: Mapping[str, Any]) -> None:
+        if add is None:
+            return
+        try:
+            add(added)
+        except Exception:
+            logger.debug("failed to add to span %s -- continuing", name, exc_info=True)
+
+    def close(error: BaseException | None) -> None:
+        if manager is None:
+            return
+        try:
+            if error is None:
+                manager.__exit__(None, None, None)
+            else:
+                manager.__exit__(type(error), error, error.__traceback__)
+        except Exception as closing:
+            if closing is not error:
+                logger.debug("failed to close span %s -- continuing", name, exc_info=True)
+
+    try:
+        yield note
+    except BaseException as error:
+        close(error)
+        raise
+    close(None)
 
 
 async def flush_telemetry(*, timeout_seconds: float = FLUSH_TIMEOUT_SECONDS) -> None:

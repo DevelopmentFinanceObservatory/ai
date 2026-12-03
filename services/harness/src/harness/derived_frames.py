@@ -10,7 +10,7 @@ harness reader of a verb's result reads it from dfo-apis
   `harness.mcp_client.McpExecutor.publish_result` takes its replay key.
 - `derived_file` is the frame's rows as its Parquet file, with whether its
   values are rank positions (`holds_rank_positions`). `make_charts` ranks it
-  and checks a select against it (`harness.orchestrator_tools`).
+  and checks a select against it (`harness.frame_rows`).
 - `derived_warnings` is the warnings dfo-apis serves with the frame's manifest,
   which `harness.mcp_client.McpExecutor` adds to a card drawn from the frame.
 
