@@ -7,7 +7,7 @@ interrupt `StudioStore.save` stores, the `run_plans` row, run, submission and ke
 `approve` and the planner store it by (escaped JSON strings), the `plan_done`
 hand-back naming the plan by its 12-character prefix, and the user's opening
 message. `_MOVED` is a target form that changes one step's argument, so the
-plan's revision moves; `_BACK`, registered as its inverse, moves it back.
+plan's revision moves; `_RECORD` reshapes a run record and moves no revision.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import pytest
 import rfc8785
@@ -39,21 +39,40 @@ from harness.approval import ApprovalDecision, ApprovalRecord
 from harness.conversation import ledger_conversation_id
 from harness.db import plan_rewrite
 from harness.db.jsonb import to_json_param
-from harness.db.plan_rewrite import BACKUP_TABLE, MAP_TABLE, TABLES, Mode, Targets
-from harness.graph.orchestrate import AgentHandBack
-from harness.graph.state import ORCHESTRATOR_PLAN_RAN_STATUS
+from harness.db.plan_rewrite import (
+    BACKUP_TABLE,
+    CONVERSATIONS_TABLE,
+    MAP_TABLE,
+    TABLES,
+    Mode,
+    Targets,
+)
+from harness.graph.orchestrate import AgentHandBack, carried_record
+from harness.graph.state import ORCHESTRATOR_PLAN_RAN_STATUS, CarriedRef, TurnInput
 from harness.run_ledger import admit_on, store_plan_on
-from harness.studio_state import _next_manifest, _PendingInterrupt
+from harness.studio_state import _PendingInterrupt
 from harness.studio_store import SEGMENT_TTL_S, ConversationStale, SegmentLost, StudioStore
 from harness.turn import transcript
+from harness.turn.store import SPECS_KEY, TurnStore
 from harness.turn_records import PlanRecord
-from harness.wire import CompositionActor, PlanApproved
+from harness.wire import PlanApproved
+from orchestrator.run import StoredHistory
 from planner.legacy_request_runs import legacy_graph_digest
 from planner.legacy_steps import UnreadableCode, UnreadablePlanError, legacy_revision
 from planner.plan import PLAN_STATE_KEY, Plan, plan_revision
 from planner.workflow import Workflow
+from pydantic_ai import Conversation
+from pydantic_ai.messages import (
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
+from pydantic_ai.usage import RequestUsage
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ..store_clock import StoreClock
 
@@ -99,40 +118,20 @@ def _reading(spec_from: str | None, spec_to: str) -> Callable[[_Json], _Json]:
     return rewrite
 
 
-# The spec the first `get_data` step of the plan `_seed` stores reads by default.
-_ORIGINAL = _first_spec(_entry_naming("sum_of")["plan"])
-_MOVED = Targets(
-    name="test-moved",
-    inverse="test-back",
-    plan=_reading(None, _SPEC),
-    submission=_reading(None, _SPEC),
-)
-_BACK = Targets(
-    name="test-back",
-    inverse="test-moved",
-    plan=_reading(_SPEC, _ORIGINAL),
-    submission=_reading(_SPEC, _ORIGINAL),
-)
-# `_MOVED` registered with the identity as its inverse, which moves nothing back.
-_MISPAIRED = Targets(
-    name="test-mispaired",
-    inverse="identity",
-    plan=_MOVED.plan,
-    submission=_MOVED.submission,
-)
-# `_MOVED` registered with no inverse, and `_MOVED` under a name never registered.
-_UNPAIRED = Targets(
-    name="test-unpaired", inverse=None, plan=_MOVED.plan, submission=_MOVED.submission
-)
-_UNREGISTERED = Targets(
-    name="test-unregistered", inverse="test-back", plan=_MOVED.plan, submission=_MOVED.submission
-)
+_MOVED = Targets(name="test-moved", plan=_reading(None, _SPEC), submission=_reading(None, _SPEC))
 
 
-@pytest.fixture(autouse=True)
-def registered(monkeypatch: pytest.MonkeyPatch) -> None:
-    for targets in (_MOVED, _BACK, _MISPAIRED, _UNPAIRED):
-        monkeypatch.setitem(plan_rewrite.REGISTERED, targets.name, targets)
+def _resumes(was: int, becomes: int) -> Callable[[_Json], _Json]:
+    """A target setting a run record's `resumes` to `becomes` where it is `was`,
+    which moves no revision, digest or key."""
+
+    def rewrite(record: _Json) -> _Json:
+        return {**record, "resumes": becomes} if record.get("resumes") == was else record
+
+    return rewrite
+
+
+_RECORD = Targets(name="test-record", record=_resumes(0, 7))
 
 
 @dataclass(frozen=True)
@@ -196,6 +195,65 @@ def _run_of(plan: Plan, approved: Plan, *, ledger_id: str, request: bool) -> tup
     return run, submission_content(submission), digest
 
 
+def _carried_history(plan_record: str) -> StoredHistory:
+    """An orchestrator conversation that called `plan` and read `plan_record`."""
+    return StoredHistory(
+        conversation=Conversation(
+            messages=[
+                ModelRequest(parts=[UserPromptPart("Total aid to Ethiopia?")]),
+                ModelResponse(parts=[ToolCallPart("plan", {}, tool_call_id="call_1")]),
+                ModelRequest(parts=[ToolReturnPart("plan", plan_record, tool_call_id="call_1")]),
+                ModelResponse(
+                    parts=[TextPart("Here it is.")],
+                    usage=RequestUsage(input_tokens=900, output_tokens=40),
+                ),
+            ]
+        )
+    )
+
+
+# A search result block as the turn's state holds it under `SPECS_KEY`.
+_SPEC_BLOCK: Final = {"spec_id": "spec_1", "label": "ODA, total", "unit": "USD"}
+
+
+async def _import_run(conn: AsyncConnection, pk: int, run: Any, approved: Plan) -> None:
+    """Store `run` and `approved` as the removed ADK importer stored a ledger's
+    runs (`adk_import._write` before 0a1aec553): the record and the plan as JSON
+    objects, and no submission when the ledger held none."""
+    await conn.execute(
+        text(
+            "INSERT INTO runs (conversation, run_id, record, submission, retrievals) "
+            "VALUES (:pk, :run_id, CAST(:record AS jsonb), CAST(:submission AS jsonb), "
+            "CAST(:retrievals AS jsonb))"
+        ),
+        {
+            "pk": pk,
+            "run_id": run.run_id,
+            "record": json.dumps(run.model_dump(mode="json")),
+            "submission": None,
+            "retrievals": None,
+        },
+    )
+    await conn.execute(
+        text(
+            "INSERT INTO run_keys (conversation, idempotency_key, run_id) "
+            "VALUES (:pk, :key, :run_id)"
+        ),
+        {"pk": pk, "key": run.idempotency_key, "run_id": run.run_id},
+    )
+    await conn.execute(
+        text(
+            "INSERT INTO run_plans (conversation, revision, plan) "
+            "VALUES (:pk, :revision, CAST(:plan AS jsonb))"
+        ),
+        {
+            "pk": pk,
+            "revision": plan_revision(approved),
+            "plan": json.dumps(approved.model_dump(mode="json")),
+        },
+    )
+
+
 async def _seed(
     engine: AsyncEngine,
     clock: StoreClock,
@@ -203,10 +261,15 @@ async def _seed(
     *,
     tool: str = "sum_of",
     request: bool = False,
+    imported: bool = False,
+    carried: bool = False,
     user_text: str = "Total aid to Ethiopia?",
 ) -> Seeded:
     """A conversation holding one approved corpus plan, its run and its turn, with
-    its lease lapsed. `user_text` is the turn's opening message."""
+    its lease lapsed. `imported` stores the run as the removed ADK importer did,
+    with no submission. `carried` keeps the orchestrator's conversation, which
+    read the plan's record, as the previous turn's carried conversation, and opens
+    the turn on it. `user_text` is the turn's opening message."""
     plan = Plan.model_validate(_entry_naming(tool)["plan"])
     approved = plan.approve(at=_APPROVED_AT)
     revision = plan_revision(approved)
@@ -246,51 +309,63 @@ async def _seed(
     state.pending["int_1"] = _PendingInterrupt(
         adk_id="int_1", kind="plan", plan_version=1, plan_revision=revision
     )
+    inputs: _Json = {}
+    if carried:
+        # As `close_turn` keeps the `orchestrate` node's `carried_record`, and
+        # the next turn's `TurnInput` names it (studio.py).
+        history = _carried_history(record_of_plan.render(budget=_PLAN_RECORD_CHARS))
+        state.carried_history = {
+            "turn": len(state.turns),
+            **carried_record(history, model_name="gemini-test"),
+        }
+        inputs = TurnInput(
+            message=user_text,
+            history="full",
+            carried_from=CarriedRef.of(
+                turn=len(state.turns), history=state.carried_history["history"]
+            ),
+        ).model_dump(mode="json")
     await store.save(_PRINCIPAL, conversation_id)
 
     run, submission, stored_under = _run_of(plan, approved, ledger_id=ledger_id, request=request)
     async with store.fenced(_PRINCIPAL, conversation_id, segment_id) as (conn, pk):
-        # The direct-recipe route stored the plan it compiled, before approval.
-        stored = plan if request else approved
-        await store_plan_on(conn, pk, stored_under, stored.model_dump_json())
-        await admit_on(conn, pk, run, submission=submission, now=_ADMITTED_AT)
-        turn_state = {
-            "plan": approved.model_dump_json(),
-            PLAN_STATE_KEY: approved.model_dump_json(),
-        }
-        hand_back = AgentHandBack(
-            answers="plan",
-            status=ORCHESTRATOR_PLAN_RAN_STATUS,
-            text="The approved plan ran. Chart its frames and answer.",
-            body={"plan_record": record_of_plan.render(budget=_PLAN_RECORD_CHARS)},
-        ).model_dump(mode="json")
-        turn = (
-            await conn.execute(
-                text(
-                    "INSERT INTO turn_cursors (conversation, turn_index, node, node_input, "
-                    "status, inputs, state) VALUES (:pk, 0, 'next', CAST(:node_input AS json), "
-                    "'done', CAST('{}' AS json), CAST(:state AS json)) RETURNING id"
-                ),
-                {
-                    "pk": pk,
-                    "node_input": to_json_param(hand_back),
-                    "state": to_json_param(turn_state),
-                },
-            )
-        ).scalar_one()
-        message = transcript.user_message(user_text)
-        await conn.execute(
-            text(
-                "INSERT INTO agent_records (turn, seq, agent, kind, body) "
-                "VALUES (:turn, 0, :agent, :kind, CAST(:body AS json))"
-            ),
-            {
-                "turn": turn,
-                "agent": message.agent,
-                "kind": message.kind,
-                "body": to_json_param(message.body),
-            },
-        )
+        if imported:
+            await _import_run(conn, pk, run, approved)
+        else:
+            # The direct-recipe route stored the plan it compiled, before approval.
+            stored = plan if request else approved
+            await store_plan_on(conn, pk, stored_under, stored.model_dump_json())
+            await admit_on(conn, pk, run, submission=submission, now=_ADMITTED_AT)
+
+    turn_state: _Json = {
+        "plan": approved.model_dump_json(),
+        PLAN_STATE_KEY: approved.model_dump_json(),
+    }
+    turns = TurnStore(engine, clock=clock)
+    cursor = await turns.open_turn(
+        _PRINCIPAL,
+        conversation_id,
+        segment_id=segment_id,
+        turn_index=0,
+        node="plan_done",
+        inputs=inputs,
+        state=turn_state,
+        records=[transcript.user_message(user_text)],
+    )
+    hand_back = AgentHandBack(
+        answers="plan",
+        status=ORCHESTRATOR_PLAN_RAN_STATUS,
+        text="The approved plan ran. Chart its frames and answer.",
+        body={"plan_record": record_of_plan.render(budget=_PLAN_RECORD_CHARS)},
+    ).model_dump(mode="json")
+    await turns.advance(
+        cursor,
+        segment_id=segment_id,
+        node="next",
+        node_input=hand_back,
+        state={**turn_state, SPECS_KEY: {"spec_1": _SPEC_BLOCK}},
+        lineage=None,
+    )
     await clock.advance(SEGMENT_TTL_S + 1)
     return Seeded(
         pk=pk,
@@ -323,7 +398,7 @@ async def _snapshot(engine: AsyncEngine) -> dict[str, list[str]]:
 
 
 async def _run(
-    engine: AsyncEngine, mode: Mode, *, targets: Targets | None = None, **kw: Any
+    engine: AsyncEngine, mode: Mode, *, targets: Targets = plan_rewrite.CURRENT_TARGETS, **kw: Any
 ) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
     """Run `mode`; returns its status, its summary line and its conversation lines."""
     out = io.StringIO()
@@ -359,6 +434,7 @@ async def test_a_moved_revision_is_rewritten_everywhere_and_its_run_rekeyed(
 ) -> None:
     seeded = await _seed(pg_engine, clock, "conversation-1")
     before = await _snapshot(pg_engine)
+    (seeded_version,) = await _one(pg_engine, "SELECT version FROM turn_cursors")
 
     status, summary, lines = await _run(pg_engine, Mode.COUNT, targets=_MOVED)
     assert (status, summary["revisions_moving"], summary["rewrite_id"]) == (0, 1, None)
@@ -378,8 +454,11 @@ async def test_a_moved_revision_is_rewritten_everywhere_and_its_run_rekeyed(
         pg_engine, "SELECT state::text, node_input::text, version FROM turn_cursors"
     )
     (lease,) = await _one(pg_engine, "SELECT lease_segment_id FROM conversations")
+    # `run_plans.plan` is the jsonb column whose writers store a plan as a JSON
+    # string; its `approved_revision` sits inside that string.
     stored = json.loads(plan)
     assert revision == legacy_revision(stored) == plan_revision(Plan.model_validate(stored))
+    assert stored["approved_revision"] == revision
     assert (revision != seeded.revision, _first_spec(stored)) == (True, _SPEC)
     for key in ("plan", PLAN_STATE_KEY):
         assert Plan.model_validate_json(json.loads(state)[key]).approved_revision == revision
@@ -392,7 +471,9 @@ async def test_a_moved_revision_is_rewritten_everywhere_and_its_run_rekeyed(
     ledger_id = ledger_conversation_id(_PRINCIPAL, seeded.conversation_id)
     key = idempotency_key(caller=_PRINCIPAL, conversation_id=ledger_id, task=f"plan:{revision}")
     assert (run.idempotency_key, keys) == (key, [(key, seeded.run_id)])
-    assert (lease, cursor_version) == (None, 1)
+    assert (lease, cursor_version) == (None, seeded_version + 1)
+    block, digest = await _one(pg_engine, "SELECT block::text, digest FROM turn_specs")
+    assert (json.loads(block), digest) == (_SPEC_BLOCK, hashlib.sha256(block.encode()).hexdigest())
 
     loaded = await StudioStore(pg_engine, **clock.store_kwargs).load(
         _PRINCIPAL, seeded.conversation_id
@@ -414,13 +495,15 @@ async def test_at_this_release_nothing_moves_and_every_byte_stays(
     for index, tool in enumerate(("sum_of", "quotient_of", "share_of", "growth", "rank")):
         await _seed(pg_engine, clock, f"conversation-{index}", tool=tool)
     await _seed(pg_engine, clock, "conversation-request", request=True)
+    await _seed(pg_engine, clock, "conversation-imported", imported=True)
     before = await _snapshot(pg_engine)
 
     for mode in (Mode.COUNT, Mode.DRY_RUN, Mode.APPLY):
         status, summary, lines = await _run(pg_engine, mode)
         assert (status, summary["revisions_moving"], summary["model_drift"]) == (0, 0, 0)
-        assert (summary["conversations"], summary["idle"], lines) == (6, 6, [])
+        assert (summary["conversations"], summary["idle"], lines) == (7, 7, [])
         assert (summary["request_runs"], summary["run_plans_mismatch"]) == (1, 0)
+        assert summary["runs_without_submission"] == 1
         assert summary["legacy_shapes"]["run_plans.plan"] > 0
     assert await _snapshot(pg_engine) == before
 
@@ -458,13 +541,7 @@ async def _perturb_run_digest(engine: AsyncEngine) -> None:
 
 async def _perturb_spec_digest(engine: AsyncEngine) -> None:
     async with engine.begin() as conn:
-        await conn.execute(
-            text(
-                "INSERT INTO turn_specs (turn, spec_id, seq, block, digest) "
-                "SELECT id, 'spec_1', 0, CAST('{\"a\": 1}' AS json), repeat('0', 64) "
-                "FROM turn_cursors"
-            )
-        )
+        await conn.execute(text("UPDATE turn_specs SET digest = repeat('0', 64)"))
 
 
 async def _perturb_approval(engine: AsyncEngine) -> None:
@@ -512,9 +589,7 @@ async def test_two_plans_landing_on_one_revision_are_a_collision(
     status, summary, _ = await _run(
         pg_engine,
         Mode.APPLY,
-        targets=Targets(
-            name="test-collide", inverse=None, plan=lambda plan: copy.deepcopy(one_form)
-        ),
+        targets=Targets(name="test-collide", plan=lambda plan: copy.deepcopy(one_form)),
     )
 
     assert (status, summary["remainder"]) == (1, {"collision": [seeded.pk]})
@@ -534,7 +609,7 @@ async def test_an_unreadable_target_skips_its_conversation_and_the_run_goes_on(
     status, summary, _ = await _run(
         pg_engine,
         Mode.APPLY,
-        targets=Targets(name="test-unreadable", inverse=None, plan=_MOVED.plan, record=unreadable),
+        targets=Targets(name="test-unreadable", plan=_MOVED.plan, record=unreadable),
     )
 
     assert (status, summary["conversations"]) == (1, 2)
@@ -627,6 +702,26 @@ async def test_a_request_run_keyed_by_its_workflow_moves_with_its_workflow(
     assert (record["idempotency_key"], keys) == (key, [(key,)])
 
 
+async def test_an_imported_run_with_no_submission_keeps_its_digest_and_moves_its_key(
+    pg_engine: AsyncEngine, clock: StoreClock
+) -> None:
+    seeded = await _seed(pg_engine, clock, "conversation-1", imported=True)
+    (stored_digest,) = await _one(pg_engine, "SELECT record->>'submission_digest' FROM runs")
+
+    status, summary, _ = await _run(pg_engine, Mode.APPLY, targets=_MOVED)
+
+    assert (status, summary["runs_without_submission"], summary["runs_rekeyed"]) == (0, 1, 1)
+    (revision,) = await _one(pg_engine, "SELECT revision FROM run_plans")
+    record, submission = await _one(pg_engine, "SELECT record, submission FROM runs")
+    keys = await _all(pg_engine, "SELECT idempotency_key FROM run_keys")
+    ledger_id = ledger_conversation_id(_PRINCIPAL, seeded.conversation_id)
+    key = idempotency_key(caller=_PRINCIPAL, conversation_id=ledger_id, task=f"plan:{revision}")
+    assert revision != seeded.revision
+    assert (submission, record["submission_digest"]) == (None, stored_digest)
+    assert record["authorisation"]["approved_revision"] == revision
+    assert (record["idempotency_key"], keys) == (key, [(key,)])
+
+
 async def test_a_prefix_beside_an_escaped_character_is_rewritten_byte_for_byte(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
@@ -655,129 +750,105 @@ async def test_a_cursor_whose_child_rows_alone_change_is_bumped(
         await conn.execute(
             text("UPDATE turn_cursors SET state = CAST('{}' AS json), node_input = NULL")
         )
+    (version,) = await _one(pg_engine, "SELECT version FROM turn_cursors")
 
     assert (await _run(pg_engine, Mode.APPLY, targets=_MOVED))[0] == 0
 
-    assert (await _one(pg_engine, "SELECT version FROM turn_cursors"))[0] == 1
+    assert (await _one(pg_engine, "SELECT version FROM turn_cursors"))[0] == version + 1
 
 
-# --- restore --------------------------------------------------------------------
-
-
-async def test_a_restore_undoes_the_rewrite_and_keeps_what_was_written_since(
+async def test_an_exception_from_a_target_is_an_error_and_the_sweep_goes_on(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    seeded = await _seed(pg_engine, clock, "conversation-1")
-    seeded_rows = await _snapshot(pg_engine)
-    status, applied, _ = await _run(pg_engine, Mode.APPLY, targets=_MOVED)
-    assert status == 0
-
-    # After the apply: a canvas edit, and a turn that admits a run of another plan.
-    turn = StudioStore(pg_engine, **clock.store_kwargs)
-    await turn.load(_PRINCIPAL, seeded.conversation_id)
-    edited = await turn.mutate_composition(
-        _PRINCIPAL,
-        seeded.conversation_id,
-        lambda manifest, _: _next_manifest(manifest, [], actor=CompositionActor.USER),
-    )
-    segment = turn.claim_segment(_PRINCIPAL, seeded.conversation_id)
-    await turn.save(_PRINCIPAL, seeded.conversation_id)
-    other = Plan.model_validate(_entry_naming("rank")["plan"]).approve(at=_APPROVED_AT)
-    ledger_id = ledger_conversation_id(_PRINCIPAL, seeded.conversation_id)
-    later, later_submission, _ = _run_of(other, other, ledger_id=ledger_id, request=False)
-    async with turn.fenced(_PRINCIPAL, seeded.conversation_id, segment) as (conn, pk):
-        await store_plan_on(conn, pk, plan_revision(other), other.model_dump_json())
-        await admit_on(conn, pk, later, submission=later_submission, now=_ADMITTED_AT)
-    await clock.advance(SEGMENT_TTL_S + 1)
-
-    (moved,) = await _one(
-        pg_engine, "SELECT plan FROM run_plans WHERE revision <> :r", r=plan_revision(other)
-    )
-    assert _first_spec(json.loads(moved)) == _SPEC
-    status, summary, lines = await _run(pg_engine, Mode.RESTORE, restore_id=applied["rewrite_id"])
-    assert (status, summary["rewritten"], lines[0]["outcome"]) == (0, 1, "restored")
-
-    restored = await _snapshot(pg_engine)
-    for table in ("conversation_turns", "conversation_approvals", "turn_cursors", "agent_records"):
-        assert restored[table] == seeded_rows[table]
-    plans = dict(await _all(pg_engine, "SELECT revision, plan FROM run_plans"))
-    assert set(plans) == {seeded.revision, plan_revision(other)}
-    keys = dict(await _all(pg_engine, "SELECT run_id, idempotency_key FROM run_keys"))
-    assert keys == {seeded.run_id: seeded.idempotency_key, later.run_id: later.idempotency_key}
-    (composition,) = await _one(pg_engine, "SELECT composition FROM conversations")
-    assert isinstance(edited, type(_next_manifest(None, [], actor=CompositionActor.USER)))
-    assert composition["revision"] == edited.revision
-    loaded = await StudioStore(pg_engine, **clock.store_kwargs).load(
-        _PRINCIPAL, seeded.conversation_id
-    )
-    assert loaded is not None
-    assert loaded.pending["int_1"].plan_revision == seeded.revision
-
-    again = await _run(pg_engine, Mode.RESTORE, restore_id=applied["rewrite_id"])
-    assert (again[0], again[1]["already_restored"], again[1]["rewritten"]) == (0, 1, 0)
-
-
-async def test_a_restore_that_restores_nothing_fails_and_drop_backup_removes_the_tables(
-    pg_engine: AsyncEngine, clock: StoreClock
-) -> None:
-    seeded = await _seed(pg_engine, clock, "conversation-1")
-    _, applied, _ = await _run(pg_engine, Mode.APPLY, targets=_MISPAIRED)
-
-    status, summary, _ = await _run(pg_engine, Mode.RESTORE, restore_id="no-such-apply")
-    assert (status, summary["nothing_to_restore"]) == (1, True)
-    elsewhere = seeded.pk + 1
-    status, summary, _ = await _run(
-        pg_engine, Mode.RESTORE, restore_id=applied["rewrite_id"], conversations=[elsewhere]
-    )
-    assert (status, summary["remainder"]) == (1, {"not_in_rewrite": [elsewhere]})
-    # Under an inverse that moves nothing back, the plan does not come back to
-    # the revision the apply moved it from.
-    status, summary, _ = await _run(pg_engine, Mode.RESTORE, restore_id=applied["rewrite_id"])
-    assert (status, summary["remainder"]) == (1, {"map_mismatch": [seeded.pk]})
-    assert await plan_rewrite.run(pg_engine, mode=Mode.DROP_BACKUP, conversations=[1]) == 2
-    assert await plan_rewrite.run(pg_engine, mode=Mode.RESTORE, restore_id="") == 2
-    with pytest.raises(ValueError):
-        await plan_rewrite.run(
-            pg_engine, mode=Mode.RESTORE, restore_id=applied["rewrite_id"], targets=_BACK
-        )
-
-    assert (await _run(pg_engine, Mode.DROP_BACKUP))[0] == 0
-    for name in (BACKUP_TABLE, MAP_TABLE):
-        assert (await _one(pg_engine, "SELECT to_regclass(:n)", n=name))[0] is None
-    status, summary, _ = await _run(pg_engine, Mode.RESTORE, restore_id=applied["rewrite_id"])
-    assert (status, summary["nothing_to_restore"]) == (1, True)
-
-
-@pytest.mark.parametrize(
-    "applied_under", [_UNPAIRED, _UNREGISTERED], ids=["unpaired", "unregistered"]
-)
-async def test_a_restore_with_no_registered_inverse_is_refused(
-    pg_engine: AsyncEngine, clock: StoreClock, applied_under: Targets
-) -> None:
-    seeded = await _seed(pg_engine, clock, "conversation-1")
-    _, applied, _ = await _run(pg_engine, Mode.APPLY, targets=applied_under)
-    (recorded,) = await _one(
-        pg_engine,
-        f"SELECT DISTINCT targets FROM {MAP_TABLE} WHERE rewrite_id = :id",
-        id=applied["rewrite_id"],
-    )
-    assert recorded == applied_under.name
+    first = await _seed(pg_engine, clock, "conversation-1")
+    second = await _seed(pg_engine, clock, "conversation-2")
     before = await _snapshot(pg_engine)
 
-    status, summary, lines = await _run(pg_engine, Mode.RESTORE, restore_id=applied["rewrite_id"])
+    def broken(record: _Json) -> _Json:
+        return {**record, "missing": record["no such field"]}
 
-    assert (status, summary["remainder"]) == (1, {"no_inverse": [seeded.pk]})
-    assert lines[0]["reason"] == "no_inverse"
+    status, summary, lines = await _run(
+        pg_engine, Mode.APPLY, targets=Targets(name="test-broken", record=broken)
+    )
+
+    assert (status, summary["conversations"]) == (1, 2)
+    assert summary["remainder"] == {"error": [first.pk, second.pk]}
+    assert [(line["reason"], line["error"]) for line in lines] == [("error", "KeyError")] * 2
     assert await _snapshot(pg_engine) == before
 
 
+async def test_a_carried_conversation_keeps_the_hash_its_turn_opens_on(
+    pg_engine: AsyncEngine, clock: StoreClock
+) -> None:
+    seeded = await _seed(pg_engine, clock, "conversation-1", carried=True)
+
+    status, summary, _ = await _run(pg_engine, Mode.APPLY, targets=_MOVED)
+
+    assert (status, summary["carried_rehashed"]) == (0, 1)
+    (turn_state,) = await _one(pg_engine, "SELECT turn_state FROM conversations")
+    (inputs,) = await _one(pg_engine, "SELECT inputs FROM turn_cursors")
+    (revision,) = await _one(pg_engine, "SELECT revision FROM run_plans")
+    carried = turn_state["carried_history"]
+    assert revision[:12] in carried["history"] and seeded.revision[:12] not in carried["history"]
+    reference = TurnInput.model_validate(inputs).carried_from
+    assert reference is not None
+    assert reference.history_in(carried) == carried["history"]
+
+
+# --- what an apply records -------------------------------------------------------
+
+
 @pytest.mark.parametrize(
-    "argv",
-    [["--restore", ""], ["--drop-backup", "--conversation", "1"]],
-    ids=["empty id", "drop one conversation"],
+    ("targets", "moving"), [(_MOVED, 1), (_RECORD, 0)], ids=["moved revision", "record only"]
 )
-def test_the_command_line_refuses_a_mode_it_cannot_honour(argv: list[str]) -> None:
-    assert plan_rewrite.main(argv) == 2
+async def test_an_apply_records_every_conversation_it_writes(
+    pg_engine: AsyncEngine, clock: StoreClock, targets: Targets, moving: int
+) -> None:
+    seeded = await _seed(pg_engine, clock, "conversation-1")
+
+    status, summary, _ = await _run(pg_engine, Mode.APPLY, targets=targets)
+
+    assert (status, summary["rewritten"], summary["revisions_moving"]) == (0, 1, moving)
+    rewrite_id = summary["rewrite_id"]
+    written = await _all(
+        pg_engine,
+        f"SELECT conversation, targets FROM {CONVERSATIONS_TABLE} WHERE rewrite_id = '{rewrite_id}'",
+    )
+    assert written == [(seeded.pk, targets.name)]
+    pairs = await _all(
+        pg_engine, f"SELECT old_revision FROM {MAP_TABLE} WHERE rewrite_id = '{rewrite_id}'"
+    )
+    assert [old for (old,) in pairs] == ([seeded.revision] if moving else [])
+    images = await _all(
+        pg_engine,
+        f"SELECT DISTINCT table_name FROM {BACKUP_TABLE} WHERE rewrite_id = '{rewrite_id}'",
+    )
+    assert ("runs",) in images
+
+
+async def test_drop_backup_removes_the_tables_and_refuses_one_conversation(
+    pg_engine: AsyncEngine, clock: StoreClock
+) -> None:
+    await _seed(pg_engine, clock, "conversation-1")
+    assert (await _run(pg_engine, Mode.APPLY, targets=_MOVED))[0] == 0
+    assert await plan_rewrite.run(pg_engine, mode=Mode.DROP_BACKUP, conversations=[1]) == 2
+    assert plan_rewrite.main(["--drop-backup", "--conversation", "1"]) == 2
+
+    assert (await _run(pg_engine, Mode.DROP_BACKUP))[0] == 0
+
+    for name in (BACKUP_TABLE, MAP_TABLE, CONVERSATIONS_TABLE):
+        assert (await _one(pg_engine, "SELECT to_regclass(:n)", n=name))[0] is None
+
+
+def test_a_moving_prefix_shared_with_another_stored_revision_is_a_collision() -> None:
+    moving, shared_prefix = "a" * 64, "a" * 12 + "b" * 52
+    for revisions, seen in (
+        ({moving: "c" * 64, shared_prefix: "d" * 64}, {moving, shared_prefix}),
+        ({moving: "c" * 64}, {moving, shared_prefix}),
+    ):
+        found = plan_rewrite.Analysis(revisions=dict(revisions))
+        plan_rewrite._check_injective(found, seen)
+        assert found.problems == {"collision": 1}
 
 
 async def test_a_conversation_that_is_gone_is_reported(
@@ -835,10 +906,13 @@ def test_a_token_written_with_escapes_is_refused() -> None:
         plan_rewrite.substitute(escaped, _LOOKUP)
 
 
-def test_the_frozen_workflow_digest_is_the_removed_writers_over_the_corpus() -> None:
+def test_the_frozen_workflow_digest_equals_the_live_models_over_the_corpus() -> None:
+    # No digest the removed direct-recipe writer stored survives in history
+    # (c11a2fb3e^ holds none in a fixture or test), so this pins the frozen walk
+    # to the writer's formula over today's `Workflow`.
     for entry in _CORPUS:
         workflow = entry["plan"]["workflow"]
         written = hashlib.sha256(
             rfc8785.dumps(revision_content(Workflow.model_validate(workflow)))
         ).hexdigest()
-        assert legacy_graph_digest(workflow) == written == plan_rewrite.live_graph_digest(workflow)
+        assert legacy_graph_digest(workflow) == written

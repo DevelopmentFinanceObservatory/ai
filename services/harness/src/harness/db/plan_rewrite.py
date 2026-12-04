@@ -1,7 +1,7 @@
 """Rewrites the plan revisions a conversation stores when the stored plans' form changes.
 
-`python -m harness.db.plan_rewrite [--count | --apply | --restore REWRITE_ID |
---drop-backup] [--conversation PK ...]` walks the harness's conversations one
+`python -m harness.db.plan_rewrite [--count | --apply | --drop-backup]
+[--conversation PK ...]` walks the harness's conversations one
 transaction each.
 
 A plan's revision is the hash of the plan as stored (`planner.plan.plan_revision`).
@@ -11,7 +11,9 @@ hashes it: the revision tokens in every json and jsonb column of the
 conversation's rows, their 12-character prefixes in model-facing text
 (`harness.turn_records.PlanRecord`), each run's `submission_digest` and
 `idempotency_key`, its `run_keys` row, the `run_plans` row and the
-`turn_specs.digest` of a changed block. A request run the removed direct-recipe
+`turn_specs.digest` of a changed block, and the hash a turn's inputs keep of
+the carried conversation they open on (`harness.graph.state.CarriedRef`). A
+request run the removed direct-recipe
 route admitted is keyed by its workflow's digest
 (`planner.legacy_request_runs.legacy_graph_digest`) instead, which moves the same
 way. `Targets` is the identity in this release, so nothing moves and a run
@@ -32,13 +34,15 @@ For each conversation:
 4. Verify before writing: each `run_plans` row is stored under its plan's
    revision (or its workflow's digest), each approved plan under its approval,
    each run's digest and key recompute from its stored rows, and each
-   `turn_specs.digest` from its block.
+   `turn_specs.digest` from its block. A run the removed ADK importer stored
+   with no submission has its key verified alone and keeps its digest.
 5. Substitute the tokens inside the decoded string values, writing back only the
    token's own characters, so every other byte stays; a token that is itself
    written with escapes is refused (`token_mismatch`). Rewrite shapes where the
-   column's text round-trips, recompute the derived values, write whole-row
-   before-images to `plan_rewrite_backup` (for inspection only) and the map to
-   `plan_rewrite_maps`, bump the conversation's `version` and that of each cursor
+   column's text round-trips, recompute the derived values, record the
+   conversation and the targets' name in `plan_rewrite_conversations`, its map in
+   `plan_rewrite_maps` and whole-row before-images in `plan_rewrite_backup` (for
+   inspection only), bump the conversation's `version` and that of each cursor
    whose row or child rows changed, and clear a lapsed lease, so a stalled
    holder's renewal and fenced writes fail.
 
@@ -47,22 +51,24 @@ remainder by reason. Transcripts (`agent_records.body`) take token substitution
 only.
 
 Modes: `--count` reads every conversation in a read-only transaction and locks
-nothing. The default dry run does every write, checks the deferred constraints,
-and rolls back. `--apply` commits. `--restore REWRITE_ID` runs the same rewrite
-with that apply's recorded map inverted, under the same lock, idle rule and
-checks, so it changes only the tokens and derived values the apply changed and
-keeps everything written since. It runs under the registered inverse
-(`Targets.inverse`, `REGISTERED`) of the targets whose name the apply recorded,
-and refuses a conversation as `no_inverse` when none is registered.
-`--drop-backup` drops the tool's tables.
+no row; like every mode it takes this tool's session advisory lock and, per
+conversation, the migrations' advisory lock (`bound_and_lock`), so it waits out
+a migration. The default dry run does every write, checks the deferred constraints,
+and rolls back. `--apply` commits. `--drop-backup` drops the tool's tables.
+
+There is no restore in this release. A rollback reads the old and the new model
+both, so the release that ships a real target builds it with that target; it
+reads `plan_rewrite_conversations` and `plan_rewrite_maps` for what each apply
+wrote. Until then the before-images serve inspection, and a fault is fixed
+forward.
 
 Output: a start line naming the mode and the `rewrite_id`, one JSON line per
 conversation with a change or a problem, then one summary line. None holds a
 user's text.
 
-Exit status: 0 when nothing is left over; 1 when the database refused, when a
-conversation lands in the remainder for a reason other than `busy`, or when a
-restore found nothing to restore; 3 when only `busy` conversations remain, so the
+Exit status: 0 when nothing is left over; 1 when the database refused or when a
+conversation lands in the remainder for a reason other than `busy`, among them
+`error`, an exception a target or the analysis raised; 3 when only `busy` conversations remain, so the
 runbook runs it again; 2 on a usage error or with no or an invalid database
 configuration.
 
@@ -115,6 +121,7 @@ type Rewrite = Callable[[Json], Json]
 
 BACKUP_TABLE: Final = "plan_rewrite_backup"
 MAP_TABLE: Final = "plan_rewrite_maps"
+CONVERSATIONS_TABLE: Final = "plan_rewrite_conversations"
 # A fixed 64-bit number that names this tool's session lock in `pg_locks`.
 _RUN_LOCK_KEY: Final = 0x706C616E5F7277  # "plan_rw"
 # A revision is a SHA-256 hex digest, named in model-facing text by its first 12.
@@ -146,23 +153,17 @@ class Targets:
     """The form a rewrite moves a stored plan, run submission and run record to,
     each as a rewrite of a stored one.
 
-    `name` is what an apply records in `plan_rewrite_maps`, and `inverse` names
-    the registered `Targets` (`REGISTERED`) that moves the form back, which
-    `--restore` runs under; `None` when no form moves it back."""
+    `name` is what an apply records for each conversation it writes
+    (`plan_rewrite_conversations`)."""
 
     name: str
-    inverse: str | None
     plan: Rewrite = _same
     submission: Rewrite = _same
     record: Rewrite = _same
 
 
-IDENTITY: Final = Targets(name="identity", inverse="identity")
 # The form this release moves stored plans to: the identity.
-CURRENT_TARGETS: Final = IDENTITY
-# Every form an apply can have run under, by name, so a restore finds the
-# inverse of the one an apply recorded.
-REGISTERED: Final[dict[str, Targets]] = {IDENTITY.name: IDENTITY}
+CURRENT_TARGETS: Final = Targets(name="identity")
 
 
 class Reason(StrEnum):
@@ -170,23 +171,20 @@ class Reason(StrEnum):
 
     BUSY = "busy"
     GONE = "gone"
-    NOT_IN_REWRITE = "not_in_rewrite"
-    NO_INVERSE = "no_inverse"
     UNREADABLE = "unreadable"
     RUN_PLANS_MISMATCH = "run_plans_mismatch"
     VERIFY_FAILED = "verify_failed"
     MODEL_DRIFT = "model_drift"
-    MAP_MISMATCH = "map_mismatch"
     COLLISION = "collision"
     TOKEN_MISMATCH = "token_mismatch"
     NOT_ROUND_TRIP = "not_round_trip"
+    ERROR = "error"
 
 
 class Mode(StrEnum):
     COUNT = "count"
     DRY_RUN = "dry_run"
     APPLY = "apply"
-    RESTORE = "restore"
     DROP_BACKUP = "drop_backup"
 
 
@@ -512,6 +510,8 @@ class Analysis:
     revisions: dict[str, str] = field(default_factory=dict)
     runs: int = 0
     request_runs: int = 0
+    runs_without_submission: int = 0
+    carried_rehashed: int = 0
     unmapped_references: int = 0
     references: Counter[str] = field(default_factory=Counter)
     legacy_shapes: Counter[str] = field(default_factory=Counter)
@@ -536,10 +536,10 @@ _REASON_ORDER: Final = (
     Reason.RUN_PLANS_MISMATCH,
     Reason.VERIFY_FAILED,
     Reason.MODEL_DRIFT,
-    Reason.MAP_MISMATCH,
     Reason.COLLISION,
     Reason.TOKEN_MISMATCH,
     Reason.NOT_ROUND_TRIP,
+    Reason.ERROR,
 )
 _READ_ERRORS: Final = (UnreadablePlanError, pydantic.ValidationError)
 
@@ -563,16 +563,12 @@ def analyse(
     principal: str,
     conversation_id: str,
     targets: Targets = CURRENT_TARGETS,
-    expected: Mapping[str, str] | None = None,
 ) -> Analysis:
     """What a rewrite of the conversation `rows` hold would write, and why it would
     leave the conversation as it is. Pure: it reads only `rows`.
 
     `principal` and `conversation_id` are the `conversations` row's columns, which
-    a run's key hashes (`harness.conversation.ledger_conversation_id`). `expected`,
-    for a restore, is the map the rewrite must find: every stored revision it names
-    must move to the value it gives, and every revision it names moves, found in a
-    plan or not.
+    a run's key hashes (`harness.conversation.ledger_conversation_id`).
     """
     found = Analysis()
     values = {
@@ -585,9 +581,7 @@ def analyse(
             found.legacy_shapes[f"{table}.{column}"] += shapes
 
     seen = _map_plans(found, rows, values, targets)
-    if expected is not None:
-        _match_expected(found, seen, expected)
-    _check_injective(found)
+    _check_injective(found, seen)
     runs = _check_runs(found, rows, values, principal=principal, conversation_id=conversation_id)
     _check_specs(found, rows)
     if not found.problems:
@@ -661,22 +655,19 @@ def _map_plans(found: Analysis, rows: Sequence[Row], values: _Values, targets: T
     return seen
 
 
-def _match_expected(found: Analysis, seen: set[str], expected: Mapping[str, str]) -> None:
-    """For a restore: refuse unless every stored revision `expected` names moves to
-    the value it gives, then move every revision it names."""
-    if any(found.revisions.get(old) != expected.get(old) for old in seen):
-        found.refuse(Reason.MAP_MISMATCH)
-    found.revisions = dict(expected)
-
-
-def _check_injective(found: Analysis) -> None:
+def _check_injective(found: Analysis, seen: set[str]) -> None:
     """Refuse a map that sends two revisions, or two prefixes, to one value, or a
-    revision onto one that itself moves."""
+    revision onto one that itself moves, or whose moving revisions share a prefix
+    with each other or with a stored revision that stays."""
     news = list(found.revisions.values())
     prefixes = {new[:_PREFIX] for new in news}
     if len(set(news)) != len(news) or len(prefixes) != len(news):
         found.refuse(Reason.COLLISION)
     if set(news) & found.revisions.keys():
+        found.refuse(Reason.COLLISION)
+    old_prefixes = [old[:_PREFIX] for old in found.revisions]
+    staying = {kept[:_PREFIX] for kept in seen - found.revisions.keys()}
+    if len(set(old_prefixes)) != len(old_prefixes) or staying & set(old_prefixes):
         found.refuse(Reason.COLLISION)
 
 
@@ -685,6 +676,9 @@ class _Run:
     key: tuple[Any, ...]
     record: Json
     request: bool
+    # False for a run the removed ADK importer stored with no submission, whose
+    # digest covers a submission the conversation does not hold.
+    submitted: bool = True
 
 
 def _check_runs(
@@ -696,7 +690,9 @@ def _check_runs(
     conversation_id: str,
 ) -> list[_Run]:
     """Verify each run's stored digest and key against its stored rows, the live
-    model's digest against the frozen one, and a request run's workflow digest."""
+    model's digest against the frozen one, and a request run's workflow digest.
+    A run with no submission, which the removed ADK importer stored
+    (`adk_import.py` before 0a1aec553), has its key verified alone."""
     ledger_id = ledger_conversation_id(principal, conversation_id)
     keys = {row.key[1] for row in rows if row.table == "run_keys"}
     plan_revisions = {row.key[1] for row in rows if row.table == "run_plans"}
@@ -707,7 +703,7 @@ def _check_runs(
         found.runs += 1
         record = values[("runs", row.key, "record")]
         submission = values[("runs", row.key, "submission")]
-        if not isinstance(record, dict) or not isinstance(submission, dict):
+        if not isinstance(record, dict) or not isinstance(submission, dict | None):
             found.refuse(Reason.VERIFY_FAILED)
             continue
         held = record.get("authorisation")
@@ -717,6 +713,19 @@ def _check_runs(
             found.request_runs += 1
         elif authorisation.get("approved_revision") not in plan_revisions:
             found.unmapped_references += 1
+        if submission is None:
+            found.runs_without_submission += 1
+            try:
+                key = legacy_key(record, principal=principal, conversation_id=ledger_id)
+                stored_run(record)
+            except _READ_ERRORS:
+                found.refuse(Reason.UNREADABLE)
+                continue
+            if key != record.get("idempotency_key") or key not in keys:
+                found.refuse(Reason.VERIFY_FAILED)
+            else:
+                runs.append(_Run(row.key, record, request, submitted=False))
+            continue
         try:
             digest = legacy_digest(record, submission)
             key = legacy_key(record, principal=principal, conversation_id=ledger_id)
@@ -804,6 +813,7 @@ def _rewrite(
             texts[where] = written
     if found.problems:
         return
+    _rehash_carried(found, rows, values, texts)
 
     key_moves = _rekey_runs(
         found, runs, texts, principal=principal, conversation_id=conversation_id
@@ -822,6 +832,43 @@ def _rewrite(
             found.updates[(row.table, row.key)] = changed
     _replace_run_plans(found, rows, texts)
     _replace_run_keys(found, rows, key_moves)
+
+
+def _rehash_carried(
+    found: Analysis,
+    rows: Sequence[Row],
+    values: _Values,
+    texts: dict[tuple[str, tuple[Any, ...], str], str | None],
+) -> None:
+    """Move the hash each turn's inputs keep of the carried conversation
+    (`TurnInput.carried_from`, `harness.graph.state.CarriedRef`) when the
+    rewrite changed that conversation's text in `turn_state.carried_history`,
+    so a turn that opens on it again reads it."""
+    for row in rows:
+        if row.table != "conversations":
+            continue
+        where = ("conversations", row.key, "turn_state")
+        carried = _object(values[where])
+        carried = _object(carried.get("carried_history")) if carried is not None else None
+        rewritten = texts[where]
+        if carried is None or not isinstance(carried.get("history"), str) or rewritten is None:
+            return
+        after = _object(json.loads(rewritten).get("carried_history"))
+        assert after is not None
+        old, new = (
+            hashlib.sha256(str(held["history"]).encode()).hexdigest() for held in (carried, after)
+        )
+        if old == new:
+            return
+        named = {"turn": carried.get("turn"), "sha256": old}
+        for cursor in rows:
+            inputs = ("turn_cursors", cursor.key, "inputs")
+            if cursor.table != "turn_cursors" or texts[inputs] is None:
+                continue
+            held = _object(json.loads(str(texts[inputs])))
+            if held is not None and held.get("carried_from") == named:
+                texts[inputs], _ = substitute(str(texts[inputs]), {old: new})
+                found.carried_rehashed += 1
 
 
 def _shaped(table: _Table, column: str, value: JsonValue, text: str, targets: Targets) -> str:
@@ -851,37 +898,16 @@ def _rekey_runs(
     conversation_id: str,
 ) -> dict[str, str]:
     """Recompute each run's digest and key from its rewritten rows, in `texts`,
-    and return each moved key's new key."""
+    and return each moved key's new key. A run with no submission keeps its
+    digest."""
     ledger_id = ledger_conversation_id(principal, conversation_id)
     moves: dict[str, str] = {}
     for run in runs:
         record_text = texts[("runs", run.key, "record")]
-        submission_text = texts[("runs", run.key, "submission")]
         assert record_text is not None
-        assert submission_text is not None
         record = json.loads(record_text)
-        submission = json.loads(submission_text)
-        try:
-            digest = legacy_digest(record, submission)
-            live = submission_digest(
-                submission=Submission.model_validate(submission),
-                source_policy=stored_run(record).authorisation.source_policy,
-            )
-            graph = legacy_graph_digest(submission["workflow"]) if run.request else None
-        except _READ_ERRORS:
-            found.refuse(Reason.UNREADABLE)
+        if run.submitted and not _redigested(found, run, record, texts):
             continue
-        if live != digest:
-            found.refuse(Reason.MODEL_DRIFT)
-            continue
-        if run.request and not (
-            graph == submission["revision"] == record["authorisation"]["graph_digest"]
-        ):
-            found.refuse(Reason.VERIFY_FAILED)
-            continue
-        if digest != record["submission_digest"]:
-            found.digests_recomputed += 1
-            record["submission_digest"] = digest
         old_key = str(run.record["idempotency_key"])
         try:
             key = legacy_key(record, principal=principal, conversation_id=ledger_id)
@@ -899,6 +925,42 @@ def _rekey_runs(
     if len(set(moves.values())) != len(moves):
         found.refuse(Reason.COLLISION)
     return moves
+
+
+def _redigested(
+    found: Analysis,
+    run: _Run,
+    record: dict[str, Any],
+    texts: Mapping[tuple[str, tuple[Any, ...], str], str | None],
+) -> bool:
+    """Set `record`'s digest to its rewritten submission's, after checking the
+    live model and a request run's workflow digest agree; `False`, counted,
+    when they do not."""
+    submission_text = texts[("runs", run.key, "submission")]
+    assert submission_text is not None
+    submission = json.loads(submission_text)
+    try:
+        digest = legacy_digest(record, submission)
+        live = submission_digest(
+            submission=Submission.model_validate(submission),
+            source_policy=stored_run(record).authorisation.source_policy,
+        )
+        graph = legacy_graph_digest(submission["workflow"]) if run.request else None
+    except _READ_ERRORS:
+        found.refuse(Reason.UNREADABLE)
+        return False
+    if live != digest:
+        found.refuse(Reason.MODEL_DRIFT)
+        return False
+    if run.request and not (
+        graph == submission["revision"] == record["authorisation"]["graph_digest"]
+    ):
+        found.refuse(Reason.VERIFY_FAILED)
+        return False
+    if digest != record["submission_digest"]:
+        found.digests_recomputed += 1
+        record["submission_digest"] = digest
+    return True
 
 
 def _replace_run_plans(
@@ -981,11 +1043,38 @@ async def _ensure_tables(conn: Any) -> None:
         f"CREATE TABLE IF NOT EXISTS {BACKUP_TABLE} ("
         "rewrite_id text NOT NULL, conversation bigint NOT NULL, table_name text NOT NULL, "
         "row json NOT NULL, taken_at timestamptz NOT NULL DEFAULT now()); "
+        f"CREATE TABLE IF NOT EXISTS {CONVERSATIONS_TABLE} ("
+        "rewrite_id text NOT NULL, conversation bigint NOT NULL, targets text NOT NULL, "
+        "PRIMARY KEY (rewrite_id, conversation)); "
         f"CREATE TABLE IF NOT EXISTS {MAP_TABLE} ("
         "rewrite_id text NOT NULL, conversation bigint NOT NULL, old_revision text NOT NULL, "
-        "new_revision text NOT NULL, targets text NOT NULL, restored_at timestamptz, "
-        "PRIMARY KEY (rewrite_id, conversation, old_revision))",
+        "new_revision text NOT NULL, PRIMARY KEY (rewrite_id, conversation, old_revision))",
         timeout=MIGRATION_CALL_TIMEOUT_S,
+    )
+
+
+async def _record(
+    conn: Any,
+    *,
+    pk: int,
+    revisions: Mapping[str, str],
+    rewrite_id: str,
+    targets: str,
+) -> None:
+    """Record that run `rewrite_id` wrote conversation `pk` under the targets
+    named `targets`, moving `revisions` (none when only shapes moved)."""
+    await _ensure_tables(conn)
+    await conn.execute(
+        f"INSERT INTO {CONVERSATIONS_TABLE} (rewrite_id, conversation, targets) "
+        "VALUES ($1, $2, $3)",
+        rewrite_id,
+        pk,
+        targets,
+    )
+    await conn.executemany(
+        f"INSERT INTO {MAP_TABLE} (rewrite_id, conversation, old_revision, new_revision) "
+        "VALUES ($1, $2, $3, $4)",
+        [(rewrite_id, pk, old, new) for old, new in sorted(revisions.items())],
     )
 
 
@@ -1002,11 +1091,10 @@ async def _write(
     found: Analysis,
     rewrite_id: str,
     targets: str,
-    restoring: bool,
 ) -> None:
     """Write `found`'s rewrite of conversation `pk` under the targets named
-    `targets`: its before-images and its map (or, `restoring`, the mark that the
-    map is undone), then its rows."""
+    `targets`: its record (`_record`) and its before-images, then its rows."""
+    await _record(conn, pk=pk, revisions=found.revisions, rewrite_id=rewrite_id, targets=targets)
     images = [
         row
         for row in rows
@@ -1014,27 +1102,12 @@ async def _write(
         or (row.table == "run_plans" and found.run_plans is not None)
         or (row.table == "run_keys" and found.run_keys is not None)
     ]
-    image_id = f"restore:{rewrite_id}" if restoring else rewrite_id
     await conn.executemany(
         f"INSERT INTO {BACKUP_TABLE} (rewrite_id, conversation, table_name, row) "
         "VALUES ($1, $2, $3, $4::text::json)",
-        [(image_id, pk, row.table, row.whole) for row in images],
+        [(rewrite_id, pk, row.table, row.whole) for row in images],
         timeout=MIGRATION_CALL_TIMEOUT_S,
     )
-    if restoring:
-        await conn.execute(
-            f"UPDATE {MAP_TABLE} SET restored_at = now() "
-            "WHERE rewrite_id = $1 AND conversation = $2",
-            rewrite_id,
-            pk,
-        )
-    else:
-        await conn.executemany(
-            f"INSERT INTO {MAP_TABLE} "
-            "(rewrite_id, conversation, old_revision, new_revision, targets) "
-            "VALUES ($1, $2, $3, $4, $5)",
-            [(rewrite_id, pk, old, new, targets) for old, new in sorted(found.revisions.items())],
-        )
     for (name, key), changed in found.updates.items():
         table = _BY_NAME[name]
         sets = ", ".join(
@@ -1102,12 +1175,12 @@ class Summary:
     revisions_moving: int = 0
     runs: int = 0
     request_runs: int = 0
+    runs_without_submission: int = 0
+    carried_rehashed: int = 0
     runs_rekeyed: int = 0
     digests_recomputed: int = 0
     unmapped_references: int = 0
     rewritten: int = 0
-    already_restored: int = 0
-    nothing_to_restore: bool = False
     references: Counter[str] = field(default_factory=Counter)
     legacy_shapes: Counter[str] = field(default_factory=Counter)
     token_refused: Counter[str] = field(default_factory=Counter)
@@ -1119,6 +1192,8 @@ class Summary:
         self.revisions_moving += len(found.revisions)
         self.runs += found.runs
         self.request_runs += found.request_runs
+        self.runs_without_submission += found.runs_without_submission
+        self.carried_rehashed += found.carried_rehashed
         self.runs_rekeyed += found.runs_rekeyed
         self.digests_recomputed += found.digests_recomputed
         self.unmapped_references += found.unmapped_references
@@ -1139,12 +1214,12 @@ class Summary:
             "revisions_moving": self.revisions_moving,
             "runs": self.runs,
             "request_runs": self.request_runs,
+            "runs_without_submission": self.runs_without_submission,
+            "carried_rehashed": self.carried_rehashed,
             "runs_rekeyed": self.runs_rekeyed,
             "digests_recomputed": self.digests_recomputed,
             "unmapped_references": self.unmapped_references,
             "rewritten": self.rewritten,
-            "already_restored": self.already_restored,
-            "nothing_to_restore": self.nothing_to_restore,
             **{reason.value: self.problems[reason] for reason in _REASON_ORDER},
             "references": dict(sorted(self.references.items())),
             "legacy_shapes": dict(sorted(self.legacy_shapes.items())),
@@ -1153,7 +1228,7 @@ class Summary:
         }
 
     def status(self) -> int:
-        if self.nothing_to_restore or any(reason != Reason.BUSY for reason in self.remainder):
+        if any(reason != Reason.BUSY for reason in self.remainder):
             return 1
         return 3 if self.remainder else 0
 
@@ -1205,66 +1280,59 @@ async def run(
     *,
     mode: Mode,
     conversations: Sequence[int] = (),
-    restore_id: str | None = None,
-    targets: Targets | None = None,
+    targets: Targets = CURRENT_TARGETS,
     time_sql: str = DATABASE_NOW,
     out: TextIO = sys.stdout,
 ) -> int:
     """Run `mode` over `conversations` (every conversation when empty) on `engine`,
     print its report to `out`, and return the exit status.
 
-    `restore_id` names the apply `Mode.RESTORE` undoes. `targets` is the form a
-    rewrite moves stored plans to, `CURRENT_TARGETS` by default. A restore takes
-    none: it runs under the registered inverse of the targets the apply recorded.
-    `time_sql` is the SQL expression a lease's
-    expiry is compared with, the store's clock
-    (`harness.studio_store.DATABASE_NOW`).
+    `targets` is the form a rewrite moves stored plans to. `time_sql` is the SQL
+    expression a lease's expiry is compared with, the store's clock
+    (`harness.studio_store.DATABASE_NOW`). The summary line prints however the
+    run ends.
     """
-    if mode is Mode.RESTORE and not restore_id:
-        print("plan_rewrite: --restore needs the REWRITE_ID of an apply", file=sys.stderr)
-        return 2
     if mode is Mode.DROP_BACKUP and conversations:
         print("plan_rewrite: --drop-backup drops every conversation's rows", file=sys.stderr)
         return 2
-    if mode is Mode.RESTORE and targets is not None:
-        raise ValueError("a restore runs under the inverse the apply recorded")
-    rewrite_id = restore_id if mode is Mode.RESTORE else uuid.uuid4().hex
-    chosen = targets or CURRENT_TARGETS
+    rewrite_id = uuid.uuid4().hex
     summary = Summary(mode=mode, rewrite_id=None if mode is Mode.COUNT else rewrite_id)
     shared = _Pass(mode, rewrite_id, time_sql, out, summary)
     _report(
         out, {"event": "plan_rewrite_start", "mode": mode.value, "rewrite_id": summary.rewrite_id}
     )
-    async with engine.connect() as sa_conn:
-        raw = await sa_conn.get_raw_connection()
-        conn = raw.driver_connection
-        assert conn is not None
-        if not await conn.fetchval("SELECT pg_try_advisory_lock($1)", _RUN_LOCK_KEY):
-            print("plan_rewrite: another run holds the lock", file=sys.stderr)
-            return 1
-        try:
-            if mode is Mode.DROP_BACKUP:
-                await conn.execute(f"DROP TABLE IF EXISTS {BACKUP_TABLE}, {MAP_TABLE}")
-            elif mode is Mode.RESTORE:
-                await _restore_all(conn, shared, conversations)
-            else:
-                pks = list(conversations) or [
-                    record["id"]
-                    for record in await conn.fetch("SELECT id FROM conversations ORDER BY id")
-                ]
-                for pk in pks:
-                    await _one(conn, shared, pk, targets=chosen, expected=None)
-        except asyncpg.PostgresError as exc:
-            print(
-                f"plan_rewrite: refused, SQLSTATE {getattr(exc, 'sqlstate', None)}: {exc}",
-                file=sys.stderr,
-            )
-            _report(out, summary.line())
-            return 1
-        finally:
-            await conn.execute("SELECT pg_advisory_unlock($1)", _RUN_LOCK_KEY)
-    _report(out, summary.line())
-    return summary.status()
+    status: int | None = None
+    try:
+        async with engine.connect() as sa_conn:
+            raw = await sa_conn.get_raw_connection()
+            conn = raw.driver_connection
+            assert conn is not None
+            if not await conn.fetchval("SELECT pg_try_advisory_lock($1)", _RUN_LOCK_KEY):
+                print("plan_rewrite: another run holds the lock", file=sys.stderr)
+                return 1
+            try:
+                if mode is Mode.DROP_BACKUP:
+                    await conn.execute(
+                        f"DROP TABLE IF EXISTS {BACKUP_TABLE}, {MAP_TABLE}, {CONVERSATIONS_TABLE}"
+                    )
+                else:
+                    pks = list(conversations) or [
+                        record["id"]
+                        for record in await conn.fetch("SELECT id FROM conversations ORDER BY id")
+                    ]
+                    for pk in pks:
+                        await _one(conn, shared, pk, targets=targets)
+            finally:
+                await conn.execute("SELECT pg_advisory_unlock($1)", _RUN_LOCK_KEY)
+    except asyncpg.PostgresError as exc:
+        print(
+            f"plan_rewrite: refused, SQLSTATE {getattr(exc, 'sqlstate', None)}: {exc}",
+            file=sys.stderr,
+        )
+        status = 1
+    finally:
+        _report(out, summary.line())
+    return summary.status() if status is None else status
 
 
 async def _locked(conn: Any, pk: int, *, lock: bool, time_sql: str) -> asyncpg.Record | None:
@@ -1282,11 +1350,10 @@ async def _locked(conn: Any, pk: int, *, lock: bool, time_sql: str) -> asyncpg.R
     return row
 
 
-async def _one(
-    conn: Any, shared: _Pass, pk: int, *, targets: Targets, expected: Mapping[str, str] | None
-) -> None:
+async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
     """Rewrite conversation `pk` to `targets` in one transaction, committed only
-    under `Mode.APPLY` and `Mode.RESTORE`. `expected` is a restore's inverted map."""
+    under `Mode.APPLY`. An exception the analysis or a target raises leaves the
+    conversation as it is, as `error`."""
     summary, mode = shared.summary, shared.mode
     summary.conversations += 1
     transaction = (
@@ -1306,13 +1373,18 @@ async def _one(
             return
         summary.idle += 1
         rows = await _read_rows(conn, pk)
-        found = analyse(
-            rows,
-            principal=row["principal"],
-            conversation_id=row["conversation_id"],
-            targets=targets,
-            expected=expected,
-        )
+        try:
+            found = analyse(
+                rows,
+                principal=row["principal"],
+                conversation_id=row["conversation_id"],
+                targets=targets,
+            )
+        except Exception as exc:
+            summary.problems[Reason.ERROR] += 1
+            summary.remainder[Reason.ERROR].append(pk)
+            line = {**_bare_line(pk, "skipped", Reason.ERROR), "error": type(exc).__name__}
+            return
         summary.add(found)
         if found.reason is not None:
             summary.remainder[found.reason].append(pk)
@@ -1321,7 +1393,6 @@ async def _one(
         if not found.changes:
             return
         if mode is not Mode.COUNT:
-            await _ensure_tables(conn)
             assert shared.rewrite_id is not None
             await _write(
                 conn,
@@ -1331,11 +1402,9 @@ async def _one(
                 found=found,
                 rewrite_id=shared.rewrite_id,
                 targets=targets.name,
-                restoring=mode is Mode.RESTORE,
             )
-        committing = mode in (Mode.APPLY, Mode.RESTORE)
-        outcome = "restored" if mode is Mode.RESTORE else "rewritten"
-        line = _conversation_line(pk, outcome if committing else "would_rewrite", found)
+        committing = mode is Mode.APPLY
+        line = _conversation_line(pk, "rewritten" if committing else "would_rewrite", found)
     except (_BusyError, asyncpg.LockNotAvailableError):
         summary.remainder[Reason.BUSY].append(pk)
         line = _bare_line(pk, "skipped", Reason.BUSY)
@@ -1347,61 +1416,6 @@ async def _one(
             await transaction.rollback()
         if line is not None:
             _report(shared.out, line)
-
-
-async def _restore_all(conn: Any, shared: _Pass, conversations: Sequence[int]) -> None:
-    """Undo apply `shared.rewrite_id` in each conversation it rewrote, or in those of
-    them `conversations` names."""
-    summary = shared.summary
-    if not await conn.fetchval("SELECT to_regclass($1) IS NOT NULL", MAP_TABLE):
-        print(f"plan_rewrite: no {MAP_TABLE}; no apply is recorded here", file=sys.stderr)
-        summary.nothing_to_restore = True
-        return
-    entries = await conn.fetch(
-        f"SELECT conversation, old_revision, new_revision, targets, restored_at FROM {MAP_TABLE} "
-        "WHERE rewrite_id = $1 ORDER BY conversation",
-        shared.rewrite_id,
-    )
-    if not entries:
-        print(f"plan_rewrite: no apply {shared.rewrite_id!r} is recorded", file=sys.stderr)
-        summary.nothing_to_restore = True
-        return
-    maps: dict[int, dict[str, str]] = defaultdict(dict)
-    restored: dict[int, bool] = {}
-    recorded: dict[int, str] = {}
-    for entry in entries:
-        maps[entry["conversation"]][entry["new_revision"]] = entry["old_revision"]
-        restored[entry["conversation"]] = entry["restored_at"] is not None
-        recorded[entry["conversation"]] = entry["targets"]
-    for pk in conversations:
-        if pk not in maps:
-            summary.remainder[Reason.NOT_IN_REWRITE].append(pk)
-            _report(shared.out, _bare_line(pk, "skipped", Reason.NOT_IN_REWRITE))
-    for pk, inverse in sorted(maps.items()):
-        if conversations and pk not in conversations:
-            continue
-        if restored[pk]:
-            summary.already_restored += 1
-            continue
-        targets = _inverse_of(recorded[pk])
-        if targets is None:
-            print(
-                f"plan_rewrite: no inverse is registered for targets {recorded[pk]!r}",
-                file=sys.stderr,
-            )
-            summary.conversations += 1
-            summary.remainder[Reason.NO_INVERSE].append(pk)
-            _report(shared.out, _bare_line(pk, "skipped", Reason.NO_INVERSE))
-            continue
-        await _one(conn, shared, pk, targets=targets, expected=inverse)
-
-
-def _inverse_of(name: str) -> Targets | None:
-    """The registered targets that undo those registered as `name`, if any."""
-    applied = REGISTERED.get(name)
-    if applied is None or applied.inverse is None:
-        return None
-    return REGISTERED.get(applied.inverse)
 
 
 # --- the command line ------------------------------------------------------------
@@ -1416,11 +1430,10 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--count", action="store_true", help="read only; report what would move")
     modes.add_argument("--apply", action="store_true", help="commit each conversation's rewrite")
-    modes.add_argument("--restore", metavar="REWRITE_ID", help="undo one apply's rewrite")
     modes.add_argument(
         "--drop-backup",
         action="store_true",
-        help=f"drop {BACKUP_TABLE} and {MAP_TABLE}, which a restore reads",
+        help=f"drop {BACKUP_TABLE}, {MAP_TABLE} and {CONVERSATIONS_TABLE}",
     )
     parser.add_argument(
         "--conversation",
@@ -1438,8 +1451,6 @@ def _mode(arguments: argparse.Namespace) -> Mode:
         return Mode.COUNT
     if arguments.apply:
         return Mode.APPLY
-    if arguments.restore is not None:
-        return Mode.RESTORE
     if arguments.drop_backup:
         return Mode.DROP_BACKUP
     return Mode.DRY_RUN
@@ -1449,9 +1460,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the chosen mode and print its report. Returns the exit status."""
     arguments = _arguments(argv)
     mode = _mode(arguments)
-    if mode is Mode.RESTORE and not arguments.restore:
-        print("plan_rewrite: --restore needs the REWRITE_ID of an apply", file=sys.stderr)
-        return 2
     if mode is Mode.DROP_BACKUP and arguments.conversation:
         print("plan_rewrite: --drop-backup drops every conversation's rows", file=sys.stderr)
         return 2
@@ -1477,7 +1485,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 database.engine,
                 mode=mode,
                 conversations=arguments.conversation,
-                restore_id=arguments.restore,
             )
         finally:
             await database.aclose()
