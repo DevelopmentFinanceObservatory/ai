@@ -847,13 +847,12 @@ async def _drop_before_commit(conn: Any, engine: AsyncEngine) -> None:
         pytest.param(
             _drop_in_write,
             1,
-            [("error", "InterfaceError"), ("not_reached", None)],
+            [("error", ANY), ("not_reached", None)],
             id="lost in the write",
         ),
         pytest.param(
             _drop_before_commit,
             1,
-            # The class asyncpg raises depends on when it sees the socket close.
             [("commit_unknown", ANY), ("not_reached", None)],
             id="lost at the commit",
         ),
@@ -867,6 +866,8 @@ async def test_a_database_fault_is_named_and_only_a_lost_connection_ends_the_swe
     status: int,
     outcomes: list[tuple[str, Any]],
 ) -> None:
+    # On a lost connection, the class asyncpg raises depends on when it sees the
+    # socket close, so those rows match any class.
     seeded = [await _seed(pg_engine, clock, f"conversation-{n}") for n in (1, 2)]
     before = await _snapshot(pg_engine)
     write = plan_rewrite._write

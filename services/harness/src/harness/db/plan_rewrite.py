@@ -1480,6 +1480,12 @@ def _lost(conn: Any, exc: BaseException) -> bool:
     return isinstance(exc, lost) or conn.is_closed()
 
 
+class _RollbackFailedError(Exception):
+    """A conversation's rollback failed, so the connection is not trusted again.
+    Nothing it wrote committed. On a dead connection asyncpg raises
+    `InternalClientError` here as readily as `InterfaceError`."""
+
+
 class _CommitUnknownError(Exception):
     """A conversation's commit failed with no answer from the server, so whether
     it landed is unknown and the connection is not trusted again."""
@@ -1489,16 +1495,17 @@ async def _sweep(conn: Any, shared: _Pass, pks: Sequence[int], *, targets: Targe
     """Rewrite each of `pks` in turn, and return whether `conn` is still usable.
 
     A database error records its conversation as `error` and the sweep goes on.
-    A lost connection records it as `error`, or as `commit_unknown` when the
-    commit failed, ends the sweep, and lists the conversations never reached as
+    A lost connection or a failed rollback records it as `error`, or as
+    `commit_unknown` when the commit failed, ends the sweep, and lists the conversations never reached as
     `not_reached`."""
     summary = shared.summary
     for index, pk in enumerate(pks):
         try:
             await _one(conn, shared, pk, targets=targets)
-        except (*_DATABASE_ERRORS, _CommitUnknownError) as exc:
+        except (*_DATABASE_ERRORS, _CommitUnknownError, _RollbackFailedError) as exc:
             unknown = isinstance(exc, _CommitUnknownError)
-            cause = exc.__cause__ if unknown and exc.__cause__ is not None else exc
+            ended = unknown or isinstance(exc, _RollbackFailedError) or _lost(conn, exc)
+            cause = exc.__cause__ or exc
             reason = Reason.COMMIT_UNKNOWN if unknown else Reason.ERROR
             summary.problems[reason] += 1
             summary.remainder[reason].append(pk)
@@ -1512,7 +1519,7 @@ async def _sweep(conn: Any, shared: _Pass, pks: Sequence[int], *, targets: Targe
                     f"means the commit landed. Then rerun the dry run with --conversation {pk}"
                 )
             _report(shared.out, line)
-            if not unknown and not _lost(conn, exc):
+            if not ended:
                 continue
             print(f"plan_rewrite: conversation {pk} ended the sweep: {cause!r}", file=sys.stderr)
             rest = list(pks[index + 1 :])
@@ -1611,7 +1618,10 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
                 raise _CommitUnknownError from exc
             summary.rewritten += 1
         else:
-            await transaction.rollback()
+            try:
+                await transaction.rollback()
+            except Exception as exc:
+                raise _RollbackFailedError from exc
         if left is not None:
             summary.remainder[left].append(pk)
         if left is Reason.ERROR:
