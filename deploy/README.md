@@ -463,12 +463,12 @@ The harness admits the chart limits that dfo-apis' `/api/presentation/release` s
 
 - `--count` reads every conversation read-only and locks nothing.
 - With no mode it runs a dry run: every write, then `SET CONSTRAINTS ALL IMMEDIATE`, then a rollback.
-- `--apply` commits, writes each changed row's before-image to `plan_rewrite_backup` in the same transaction, and prints its `rewrite_id`.
-- `--restore REWRITE_ID` writes one apply's before-images back to each conversation whose `version` has not moved since. Restored rows hold the old form, so restore only with the image rolled back.
-- `--drop-backup` drops `plan_rewrite_backup`, one release after the apply on prod.
-- `--conversation PK`, repeatable, limits any mode.
+- `--apply` commits. In each conversation's transaction it records the conversation's old-to-new revision map in `plan_rewrite_maps` and each changed row's before-image in `plan_rewrite_backup`, which is kept for inspection and never written back.
+- `--restore REWRITE_ID` runs the same rewrite with that apply's recorded map inverted, under the same lock, idle rule and checks. It changes only the tokens and derived values the apply changed, so rows written since the apply stay. It runs under the registered inverse (`Targets.inverse` in `REGISTERED`) of the targets whose name the apply recorded, so run it on an image that still registers both; a conversation whose recorded targets have no registered inverse is left as `no_inverse`. It exits 1 when it restores nothing: no map table, an unknown id, or a `--conversation` the apply did not rewrite. A conversation already restored counts as done.
+- `--drop-backup` drops `plan_rewrite_backup` and `plan_rewrite_maps`, one release after the apply on prod. It takes no `--conversation`.
+- `--conversation PK`, repeatable, limits every other mode.
 
-It prints one JSON line per conversation with a change or a problem and one summary line (`event` `plan_rewrite_summary`), which Cloud Run logs as `jsonPayload`. It exits 0 when nothing is left over, 1 when the database refused or a conversation was left for a reason other than `busy`, 3 when only `busy` conversations remain, and 2 on a usage error or with no or an invalid database configuration. Read the job's own status with the `executions tasks list` command under "The archive job".
+It prints a start line (`event` `plan_rewrite_start`) naming the mode and the `rewrite_id` before it touches a conversation, one JSON line per conversation with a change or a problem, and one summary line (`event` `plan_rewrite_summary`), which Cloud Run logs as `jsonPayload`. It exits 0 when nothing is left over, 1 when the database refused, a conversation was left for a reason other than `busy`, or a restore found nothing to restore, 3 when only `busy` conversations remain, and 2 on a usage error or with no or an invalid database configuration. Read the job's own status with the `executions tasks list` command under "The archive job".
 
 Create the job on the serving image, with `IMAGE`, `SA` and `ENV` read as the archive job's creation step reads them:
 
