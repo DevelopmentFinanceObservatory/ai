@@ -8,7 +8,8 @@ several, and a chart's sends presentation-mcp's. Every handler reaches a child o
 through the `OpExecutor` it is handed, which runs one child tool in process and
 answers with an `OpResult`. An executor never raises for a refusal: a child's refusal,
 and arguments the child rejects, come back as an `OpResult` whose `child` is the
-refusal narrowed to a `harness.public_mcp.refusals.ChildRefusal`, which holds no text.
+refusal narrowed to a `harness.public_mcp.refusals.ChildRefusal`, which holds no text
+a caller is shown.
 
 A public tool or op answers a child's refusal with one it builds from that value
 (`public_refusal`), in `/mcp`'s terms (`harness.public_mcp.refusals`). The tool's
@@ -366,7 +367,11 @@ def op_result(op: str, result: ToolResult) -> OpResult:
         envelope = _child_envelope(result)
         upstream_code = stated.get("upstream_code", envelope.get("upstream_code"))
         child = narrowed(
-            op, envelope, upstream_code=upstream_code, limit_name=stated.get("limit_name")
+            op,
+            envelope,
+            upstream_code=upstream_code,
+            limit_name=stated.get("limit_name"),
+            detail=stated.get("detail"),
         )
         return OpResult(op=op, content=[], child=child, expansion=(op,))
     return OpResult(
@@ -435,13 +440,20 @@ def public_refusal(result: OpResult, *, name: str, argument: str | None = None) 
     already converted, unchanged, and a child's refusal as `name`'s own
     (`harness.public_mcp.refusals.public_envelope`), with `argument`, the caller's
     argument it concerns, when given. A code whose row the public tool's validation was
-    meant to refuse first (`Row.prevalidated`) is logged as a public seam gap."""
+    meant to refuse first (`Row.prevalidated`) is logged as a public seam gap, with the
+    argument and the diagnostics (`ChildRefusal.diagnostics`) the child states."""
     child = result.child
     if child is None:
         return result
     row = PUBLIC_REFUSALS.get((child.tool, child.code))
     if row is not None and row.prevalidated:
-        logger.warning("public seam gap tool=%s code=%s caller=%s", child.tool, child.code, name)
+        logger.warning(
+            "public seam gap tool=%s code=%s caller=%s%s",
+            child.tool,
+            child.code,
+            name,
+            _gap_details(child),
+        )
     return dataclasses.replace(
         result,
         op=name,
@@ -452,6 +464,13 @@ def public_refusal(result: OpResult, *, name: str, argument: str | None = None) 
         meta=None,
         structured_content=None,
     )
+
+
+def _gap_details(child: ChildRefusal) -> str:
+    """The argument and diagnostics `child` states, as the tail of a seam gap's log line;
+    empty when it states none."""
+    stated = {"argument": child.argument, **child.diagnostics}
+    return "".join(f" {key}={value!r}" for key, value in stated.items() if value is not None)
 
 
 def refused_op(

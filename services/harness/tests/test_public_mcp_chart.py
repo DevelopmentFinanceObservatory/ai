@@ -119,8 +119,8 @@ from harness.rolling_cards import RollingCards, WindowUnread, holds_relative_per
 from harness.settings import Settings
 from harness.tool_contracts import HarnessCode, harness_refusal
 from mcp.types import TextContent
-from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY
-from presentation_mcp.server import _write_result, app_meta
+from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY, Refusal
+from presentation_mcp.server import _refusal_result, _write_result, app_meta
 
 from . import drawn_cards
 from .chart_limits import LIMITS, admit
@@ -938,6 +938,45 @@ async def test_a_frame_presentation_mcp_does_not_hold_keeps_its_own_words_on_a_f
         "A frame chart reads is not held. Call get_data again for the same data, repeat the "
         "steps that made the frame, and pass the frame that returns."
     )
+
+
+async def test_a_write_the_platform_finds_schema_invalid_refuses_for_good_and_logs_its_pointer(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """dfo-apis answered a joined frame's chart with `schema_invalid` at `/description/gaps`,
+    a payload it minted, with `correct_and_retry`. The arguments passed the chart's own
+    checks, so the caller is told not to repeat the call and sees no pointer into the
+    payload; the seam gap's log line carries the platform's pointer and detail."""
+    pointer = "/description/gaps"
+    detail = "resolved payload failed structural validation: [...] is too long"
+    refused = _refusal_result(
+        Refusal(
+            error="schema_invalid",
+            retry=RetryMode.CORRECT_AND_RETRY,
+            detail=detail,
+            pointer=pointer,
+        ),
+        tool="write_component",
+    )
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])], write_component=[refused]
+    )
+
+    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops"):
+        result = await run_chart({"frame_ref": DEU, "recipe": "trend"}, executor)
+
+    refusal = result.refusal or {}
+    assert (refusal["code"], refusal["retry_mode"]) == ("schema_invalid", "do_not_retry")
+    assert "pointer" not in refusal["fix"]
+    [gap] = [r for r in caplog.records if "public seam gap" in r.getMessage()]
+    assert gap.levelno == logging.WARNING
+    for key, value in (
+        ("tool", "write_component"),
+        ("code", "schema_invalid"),
+        ("pointer", repr(pointer)),
+        ("detail", repr(detail)),
+    ):
+        assert f" {key}={value}" in f" {gap.getMessage()}", key
 
 
 # ----------------------------------------------------------------------------
