@@ -37,7 +37,6 @@
   ],
   "required_kinds": [
     "dataset",
-    "aggregate",
     "sum_of"
   ],
   "acceptable_kinds": [
@@ -50,56 +49,43 @@
     "distinction": "sum_of, not join: the two flows are added into one total each year, not set side by side"
   },
   "unit_asked": false,
-  "first_proposal_refusal": "combination_unasked",
   "period_reduction": "none",
   "reference_payload": {
     "question": "Add up the ODA Ethiopia received and the other official flows it received in each year from 2015 to 2022.",
     "answer_mode": "computed",
     "decisions": [
       {
-        "slot": "combine",
-        "description": "Whether the two flows are added into one total.",
+        "slot": "total_combine",
+        "description": "Whether the two series are added into one total.",
         "options": [
           "add them",
           "show them separately"
         ],
         "chosen": "add them",
-        "resolved_by": "user",
-        "rationale": "The user chose to add them."
+        "resolved_by": "planner_default",
+        "rationale": "The question adds them."
       }
     ],
     "evidence_requirements": [
       {
         "kind": "dataset",
         "id": "oda",
-        "measure": "ODA",
+        "measure": "official development assistance",
         "entities": [
           {
             "name": "Ethiopia",
             "role": "recipient"
+          },
+          {
+            "name": "official donors (DAC)",
+            "role": "donor"
           }
         ],
         "period": {
           "start": 2015,
           "end": 2022
         },
-        "across": [
-          "donor"
-        ],
-        "unit": {
-          "currency": "USD",
-          "prices": "current"
-        }
-      },
-      {
-        "kind": "aggregate",
-        "id": "oda_total",
-        "input_id": "oda",
-        "reduction": "sum",
-        "group_by": [
-          "entity",
-          "period"
-        ]
+        "source_spec_id": "spec_8dc3f3185c6b30b0e957c63c46dc0623"
       },
       {
         "kind": "dataset",
@@ -109,41 +95,29 @@
           {
             "name": "Ethiopia",
             "role": "recipient"
+          },
+          {
+            "name": "official donors (DAC)",
+            "role": "donor"
           }
         ],
         "period": {
           "start": 2015,
           "end": 2022
         },
-        "unit": {
-          "currency": "USD",
-          "prices": "current"
-        },
-        "across": [
-          "donor"
-        ]
-      },
-      {
-        "kind": "aggregate",
-        "id": "oof_total",
-        "input_id": "oof",
-        "reduction": "sum",
-        "group_by": [
-          "entity",
-          "period"
-        ]
+        "source_spec_id": "spec_777360501c3644608f2bea108c761b02"
       },
       {
         "kind": "sum_of",
         "id": "total",
         "left": {
-          "input_id": "oda_total"
+          "input_id": "oda"
         },
         "right": {
-          "input_id": "oof_total"
+          "input_id": "oof"
         },
         "decision_ids": [
-          "combine"
+          "total_combine"
         ]
       }
     ],
@@ -155,5 +129,115 @@
         ]
       }
     ]
-  }
+  },
+  "alternative_payloads": [
+    {
+      "description": "Read each flow as a measure over its donors and total them: a sum of two datasets no pin states, so admission asks the user whether to add them before it accepts the plan.",
+      "payload": {
+        "question": "Add up the ODA Ethiopia received and the other official flows it received in each year from 2015 to 2022.",
+        "answer_mode": "computed",
+        "decisions": [
+          {
+            "slot": "combine",
+            "description": "Whether the two flows are added into one total.",
+            "options": [
+              "add them",
+              "show them separately"
+            ],
+            "chosen": "add them",
+            "resolved_by": "user",
+            "rationale": "The user chose to add them."
+          }
+        ],
+        "evidence_requirements": [
+          {
+            "kind": "dataset",
+            "id": "oda",
+            "measure": "ODA",
+            "entities": [
+              {
+                "name": "Ethiopia",
+                "role": "recipient"
+              }
+            ],
+            "period": {
+              "start": 2015,
+              "end": 2022
+            },
+            "across": [
+              "donor"
+            ],
+            "unit": {
+              "currency": "USD",
+              "prices": "current"
+            }
+          },
+          {
+            "kind": "aggregate",
+            "id": "oda_total",
+            "input_id": "oda",
+            "reduction": "sum",
+            "group_by": [
+              "entity",
+              "period"
+            ]
+          },
+          {
+            "kind": "dataset",
+            "id": "oof",
+            "measure": "other official flows",
+            "entities": [
+              {
+                "name": "Ethiopia",
+                "role": "recipient"
+              }
+            ],
+            "period": {
+              "start": 2015,
+              "end": 2022
+            },
+            "unit": {
+              "currency": "USD",
+              "prices": "current"
+            },
+            "across": [
+              "donor"
+            ]
+          },
+          {
+            "kind": "aggregate",
+            "id": "oof_total",
+            "input_id": "oof",
+            "reduction": "sum",
+            "group_by": [
+              "entity",
+              "period"
+            ]
+          },
+          {
+            "kind": "sum_of",
+            "id": "total",
+            "left": {
+              "input_id": "oda_total"
+            },
+            "right": {
+              "input_id": "oof_total"
+            },
+            "decision_ids": [
+              "combine"
+            ]
+          }
+        ],
+        "answered": [
+          {
+            "ask": 0,
+            "outputs": [
+              "total"
+            ]
+          }
+        ]
+      },
+      "first_proposal_refusal": "combination_unasked"
+    }
+  ]
 }
