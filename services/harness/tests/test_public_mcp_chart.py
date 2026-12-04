@@ -681,6 +681,65 @@ async def test_a_headline_with_no_period_before_it_in_the_frame_is_drawn_alone(
     assert "with no change" not in result.text
 
 
+_SPAN = "2015/2022"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "argument"),
+    [
+        pytest.param({"recipe": "trend"}, "recipe", id="trend"),
+        pytest.param(
+            {"recipe": "ranked_bar", "window": {"start": "2021", "end": "2022"}},
+            "window",
+            id="window-inside-the-span",
+        ),
+    ],
+)
+async def test_a_chart_a_frame_of_one_span_cannot_draw_is_refused_before_the_write(
+    arguments: dict[str, Any], argument: str
+) -> None:
+    """Every row of the frame covers 2015/2022, its one period. A trend has no run of
+    periods to draw, and a window holding part of the span none of it, so each is
+    refused `frame_holds_one_span` naming the argument to change, before any write."""
+    executor = _Answers(describe_frame=[_view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])])
+
+    result = await run_chart(
+        {"frame_ref": DEU, "compare": "financingProvider", **arguments}, executor
+    )
+
+    assert result.code == HarnessCode.FRAME_HOLDS_ONE_SPAN
+    assert (result.refusal or {})["fix"]["argument"] == argument
+    assert executor.tools() == ["describe_frame"]
+
+
+async def test_a_window_a_frame_of_one_span_holds_whole_is_left_out_and_said(
+    held: Hold,
+) -> None:
+    """A ranked bar of the latest four periods of a frame whose rows all cover 2015/2022
+    draws that span: the window is left out, and the answer states the period drawn and
+    that the window was left out for it."""
+    await held(DEU, _growing(_MEMBERS[:3], [_SPAN]))
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:3], coverage=[_SPAN, _SPAN])],
+        write_component=[_WROTE],
+    )
+
+    result = await run_chart(
+        {
+            "frame_ref": DEU,
+            "recipe": "ranked_bar",
+            "compare": "financingProvider",
+            "window": {"start": {**LATEST, "offset": -3}, "end": LATEST},
+        },
+        executor,
+    )
+
+    assert result.ok, result.text
+    assert "window" not in _write_of(executor)["intent"]
+    assert "at 2015 to 2022." in result.text
+    assert f"one period {_SPAN}" in result.text
+
+
 async def test_a_headline_on_a_daily_frame_states_no_period_and_no_change(held: Hold) -> None:
     """`previous_period` steps back a year, quarter or month only, and a daily coverage
     counts no periods, so a headline on a daily frame is written as Studio writes its stat

@@ -4700,6 +4700,58 @@ async def test_make_charts_cuts_a_frame_of_one_span_at_that_span(
     assert intent.get("window") == window
 
 
+_SPAN_VIEW = {**WIDE_VIEW, "coverage": ["2020/2024", "2020/2024"]}
+_SPAN_VALUES = {f"donor/{number:02d}": {"2020/2024": float(number)} for number in range(3)}
+
+
+async def test_make_charts_refuses_a_bar_of_one_series_on_a_frame_of_one_span(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bar chart binding one provider draws its one series one bar a period, and
+    every row covers the one period 2020/2024, so dfo-apis would refuse it: it is
+    refused `frame_holds_one_span` naming the type, before any write."""
+    select = {"financingRecipient": "country/KEN", "financingProvider": "donor/01"}
+
+    executor, result = await _draw_wide(
+        monkeypatch,
+        RowFrames(_SPAN_VALUES),
+        providers=3,
+        view=_SPAN_VIEW,
+        type="bar_chart",
+        select_json=json.dumps(select),
+    )
+
+    (chart,) = result["charts"]
+    assert chart["code"] == HarnessCode.FRAME_HOLDS_ONE_SPAN
+    assert _writes(executor) == 0
+
+
+async def test_make_charts_leaves_latest_periods_out_on_a_frame_of_one_span(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The latest four periods of a frame whose rows all cover 2020/2024 reach that
+    span, so the card is written with no window, which dfo-apis would refuse, and
+    titled with the span; its entry tells the model the latest_periods were left
+    out."""
+    select = {"financingRecipient": "country/KEN", "financingProvider": ["donor/00", "donor/01"]}
+
+    executor, result = await _draw_wide(
+        monkeypatch,
+        RowFrames(_SPAN_VALUES),
+        providers=3,
+        view=_SPAN_VIEW,
+        type="bar_chart",
+        select_json=json.dumps(select),
+        latest_periods=4,
+    )
+
+    (intent,) = _intents(executor)
+    assert "window" not in intent
+    assert intent["title"] == "Aid to Kenya, 2020 to 2024"
+    (chart,) = result["charts"]
+    assert "latest_periods" in chart["note"]
+
+
 async def test_make_charts_holds_a_frames_rows_until_its_ranking_thread_returns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -80,6 +80,26 @@ def dimension_count(dim: Mapping[str, Any]) -> int:
     return len(values) if isinstance(values, list) and values else 1
 
 
+def frame_span(view: Mapping[str, Any]) -> str | None:
+    """The one span every row of a frame with `view` covers, such as `2019/2022`, read
+    from its coverage, which states that span as its first and last period; None for a
+    frame of points. dfo-apis refuses a frame holding a span beside any other period
+    (`assembler/frame_view._period_grain_and_span` in dfo-data-tools), so a span frame
+    holds one period: no window counts from it, no line is drawn along it, and no
+    period comes before it."""
+    coverage = view.get("coverage") or []
+    if len(coverage) == 2 and coverage[0] == coverage[1] and "/" in str(coverage[0]):
+        return str(coverage[0])
+    return None
+
+
+def compares_members(view: dict[str, Any]) -> bool:
+    """Whether a frame with `view` holds a dimension of several members a bar chart
+    compares (`_plural_dimension_names`): one marked plural that is no facet and no
+    enrichment column."""
+    return bool(_plural_dimension_names(view))
+
+
 def _plural_dimension_names(view: dict[str, Any]) -> set[str]:
     """The view's non-facet dimension names marked `plural: true` -- the ones
     a `stat_card` select must pin to a single value or the platform resolves
@@ -211,12 +231,7 @@ def window_periods(
     `count_periods` refuses, such as one with a label at another grain,
     `2020-Q1`, or ends out of order. A view stating no grain is read at the
     grain of the window's first label."""
-    coverage = view.get("coverage") or []
-    span = (
-        str(coverage[0])
-        if len(coverage) == 2 and coverage[0] == coverage[1] and "/" in str(coverage[0])
-        else None
-    )
+    span = frame_span(view)
     resolved = _resolved_window(window, view, anchor=anchor)
     if not isinstance(resolved, tuple):
         return resolved

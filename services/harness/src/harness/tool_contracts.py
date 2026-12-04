@@ -83,6 +83,10 @@ class HarnessCode(StrEnum):
     # several dimensions, or on a facet, or whose window spans more periods
     # than one series draws.
     CHART_OVER_LIMIT = "chart_over_limit"
+    # `harness.chart_intent.decide`: a chart a frame of one span period cannot
+    # draw: a line chart, a bar chart of one series, or a window holding none of
+    # the span.
+    FRAME_HOLDS_ONE_SPAN = "frame_holds_one_span"
     # `harness.rolling_cards`: what a card whose period moves can meet before
     # it is written.
     TITLE_QUOTES_ROLLING_PERIOD = "title_quotes_rolling_period"
@@ -160,6 +164,7 @@ _RETRY_MODES: Mapping[HarnessCode, RetryMode] = {
     HarnessCode.SELECT_INVALID: RetryMode.CORRECT_AND_RETRY,
     HarnessCode.SHOW_OVER_CAP: RetryMode.CORRECT_AND_RETRY,
     HarnessCode.CHART_OVER_LIMIT: RetryMode.CORRECT_AND_RETRY,
+    HarnessCode.FRAME_HOLDS_ONE_SPAN: RetryMode.CORRECT_AND_RETRY,
     HarnessCode.TITLE_NAMES_PERIOD: RetryMode.CORRECT_AND_RETRY,
     HarnessCode.FIELD_CREATE_ONLY: RetryMode.CORRECT_AND_RETRY,
     HarnessCode.STATE_NOT_SAVED: RetryMode.RETRY_AFTER_DELAY,
