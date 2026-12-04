@@ -179,6 +179,7 @@ from harness.frame_rows import (
     PlacementFacts,
     PlacementQuery,
     frame_reads_once,
+    kinds_known,
     member_kinds,
     placement_facts,
     reads_kinds,
@@ -201,12 +202,7 @@ from harness.public_mcp.ops import (
     record_refusal,
     refused_op,
 )
-from harness.public_mcp.refusals import (
-    CHART_WINDOW,
-    FETCH_AGAIN,
-    WINDOW_UNREAD_CODES,
-    narrowed,
-)
+from harness.public_mcp.refusals import CHART_WINDOW, WINDOW_UNREAD_CODES, narrowed
 from harness.public_mcp.stated import PickRefusal, resolve
 from harness.public_mcp.steps import DEFAULT_DEADLINE_S, CatalogueSource, argument_problems
 from harness.rolling_cards import (
@@ -996,7 +992,8 @@ async def _drawn(
     )
     facts = ChartFacts(
         rolls=True if view.rolling else (False if run.rolling is None else None),
-        reads_kinds=await _in_time(reads_kinds(view.frame, view.raw)),
+        # Else asked for only when a rule needs it (`_McpReader.reads_kinds`).
+        reads_kinds=kinds_known(view.frame, view.raw),
     )
     decided = await _placed_or_fault(_decided(request, view, facts, run), view=view)
     if isinstance(decided, ChartRefusal):
@@ -1238,18 +1235,6 @@ def _unread_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartR
     )
 
 
-def _stale_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
-    fix = decided.refusal.get("fix") or {}
-    dimension, cap = str(fix.get("dimension")), int(fix.get("cap") or 0)
-    return ChartRefusalError(
-        "show_over_cap",
-        f"A {recipe} draws at most {cap} values of {dimension}, and the data this frame was "
-        f"read from has changed since, so its largest values cannot be found. {FETCH_AGAIN} "
-        f"Or pass show with at most {cap} values.",
-        {"argument": "show", "cap": cap},
-    )
-
-
 def _transient_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
     return ChartRefusalError(
         "service_unavailable",
@@ -1278,10 +1263,8 @@ def _exhausted_words(decided: ChartRefusal, recipe: str, view: FrameView) -> Cha
 # names every series of as `chart_dimension_unbound`, with `fix.dimensions` mapping each
 # plural dimension to its first values as `bind` gives it; an empty select whose rows
 # could not be read as `service_unavailable`, to repeat after `_READS_RETRY_S`; a decision
-# past its reads as `chart_not_drawn`, not to repeat; a compare past the cap whose kinds
-# read left out members, since the frame's data changed, as `show_over_cap`, saying to get
-# the frame again (`FETCH_AGAIN`). A shape the platform refuses (`select_shape`) keeps
-# decide's own words.
+# past its reads as `chart_not_drawn`, not to repeat. A shape the platform refuses
+# (`select_shape`) keeps decide's own words.
 _REFUSAL_WORDS: dict[str, Callable[[ChartRefusal, str, FrameView], ChartRefusalError]] = {
     "headline_unshown": _unshown_words,
     "compare_unbindable": _unbindable_words,
@@ -1292,7 +1275,6 @@ _REFUSAL_WORDS: dict[str, Callable[[ChartRefusal, str, FrameView], ChartRefusalE
     "moving_over_cap": _moving_words,
     "no_covering_select": _uncovered_words,
     "rows_unread": _unread_words,
-    "stale_over_cap": _stale_words,
 }
 
 
@@ -1322,8 +1304,9 @@ class _McpReader:
     """The chart's reads of its frame for `decide_with_reads`: its stored rows
     (`harness.frame_rows.placement_facts`), run no later than the call's deadline less
     `_WRITE_RESERVE_S`, so the write keeps its time, a read that runs out, fails or is
-    cut short giving None; its members' kinds (`kinds`); and whether it rolls
-    (`rolls`), which `decide` asks for when a rule needs it."""
+    cut short giving None; its members' kinds (`kinds`); and whether they can be read
+    (`reads_kinds`) and whether it rolls (`rolls`), which `decide` asks for when a rule
+    needs it."""
 
     view: FrameView
     run: _Run
@@ -1331,6 +1314,17 @@ class _McpReader:
     @property
     def frame(self) -> Mapping[str, str]:
         return self.view.frame
+
+    async def reads_kinds(self) -> bool:
+        """Whether a cut of the frame's typed roles can read its members' kinds
+        (`harness.frame_rows.reads_kinds`), read no later than the call's deadline less
+        `_WRITE_RESERVE_S` (`_in_time`).
+
+        Raises:
+            ChartRefusalError: `service_unavailable`, to repeat, for a read still
+                running then.
+        """
+        return await _in_time(reads_kinds(self.view.frame, self.view.raw))
 
     async def rolls(self) -> bool:
         """Whether the frame rolls: its view says so, or `RollingCards.frame` finds

@@ -4780,9 +4780,10 @@ _WIDE_KIND_READ = {"spec_id": SPEC_AID, "scope": _WIDE_SCOPE, "place_types": Tru
             {"store_ref": {"spec_id": SPEC_AID, "content_version": None}},
             {"spec_id": SPEC_AID, "place_types": True},
         ),
+        (SPEC_AID, {"fetch_args": {"spec_id": SPEC_AID, "scope": _WIDE_SCOPE}}, _WIDE_KIND_READ),
         ("ops_" + "e" * 32, {}, None),
     ],
-    ids=["plan_step_frame", "store_pair_unstated", "analysis_result"],
+    ids=["plan_step_frame", "store_pair_unstated", "fetched_frame", "analysis_result"],
 )
 async def test_make_charts_asks_a_frame_with_no_fetch_for_its_kinds_by_its_spec(
     monkeypatch: pytest.MonkeyPatch,
@@ -4790,8 +4791,9 @@ async def test_make_charts_asks_a_frame_with_no_fetch_for_its_kinds_by_its_spec(
     stored: dict[str, Any],
     asked: dict[str, Any] | None,
 ) -> None:
-    """A frame a plan step registered carries no fetch arguments: its kinds are
-    read from its spec alone. An analysis result, which no retrieval serves, is
+    """A frame with no complete store pair names no mint record, so its kinds are read
+    by asking its fetch again, scope included. A frame a plan step registered carries
+    no fetch arguments: its kinds are read from its spec alone. An analysis result, which no retrieval serves, is
     not narrowed. An entry that states no store pair, or one with a member
     missing, is read from the store by its own pair."""
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: HeldFrames(wide=WIDE_REF))
@@ -4816,13 +4818,30 @@ async def test_make_charts_asks_a_frame_with_no_fetch_for_its_kinds_by_its_spec(
         assert result["charts"][0]["title"] == "t, 2023 to 2024 (24 largest of 30 in 2024)"
 
 
-class _MovedOn(HeldFrames):
-    """`HeldFrames`, whose kinds read of the wide retrieval serves its dataset's
-    current version, which no longer holds `donor/29`."""
+class _KindsServedAs(HeldFrames):
+    """`HeldFrames`, whose frame of the kinds read of the wide retrieval (under
+    `KINDS_STORE_REF`) is served as `fault` says: from a dataset version that no longer
+    holds `donor/29` (`moved-on`), with no kind column (`no-kind-column`), with more rows
+    than the row budget holds (`no-budget`), or failing with a store error that may
+    pass (`store-failed`) or that the same pair meets again (`store-failed-for-good`)."""
+
+    def __init__(self, fault: str) -> None:
+        super().__init__()
+        self.fault = fault
 
     async def open(self, ref: Any) -> SimpleNamespace | None:
-        if ref.content_version == KINDS_STORE_REF["content_version"]:
+        if ref.content_version != KINDS_STORE_REF["content_version"]:
+            return await super().open(ref)
+        if self.fault == "moved-on":
             return await HeldFrames(providers=29).open(ref)
+        if self.fault == "no-kind-column":
+            return await super().open(SimpleNamespace(content_version=self.wide_cv))
+        if self.fault == "no-budget":
+            return SimpleNamespace(num_rows=10**12, read=None)
+        if self.fault == "store-failed":
+            raise OSError("connection reset")
+        if self.fault == "store-failed-for-good":
+            raise FrameIntegrityError(FrameRef(**KINDS_STORE_REF), reason="sha256 mismatch")
         return await super().open(ref)
 
 
@@ -4840,20 +4859,38 @@ class _KindsRefusedForNow(WideFrameExecutor):
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
 
 
+# The refusals of a chart whose kinds read failed: to call again after a wait, as one
+# the turn has no time left for, and as a chart no ranking cuts.
+_RETRY = (HarnessCode.TRANSIENT_UNAVAILABLE, RetryMode.RETRY_AFTER_DELAY)
+_TURN_SPENT = (HarnessCode.DEADLINE_EXCEEDED, RetryMode.DO_NOT_RETRY)
+_UNCUT = (HarnessCode.SHOW_OVER_CAP, RetryMode.CORRECT_AND_RETRY)
+
+
 @pytest.mark.parametrize(
-    "fault",
-    ["record-unread", "refused-for-now", "out-of-time", "no-budget", "store-failed", "moved-on"],
+    ("fault", "refused"),
+    [
+        ("record-unread", _RETRY),
+        ("refused-for-now", _RETRY),
+        ("no-budget", _RETRY),
+        ("store-failed", _RETRY),
+        ("out-of-time", _TURN_SPENT),
+        ("store-failed-for-good", _UNCUT),
+        ("moved-on", _UNCUT),
+        ("no-kind-column", _UNCUT),
+    ],
 )
-async def test_a_kinds_read_that_fails_for_now_refuses_the_chart_as_one_to_repeat(
-    monkeypatch: pytest.MonkeyPatch, fault: str
+async def test_a_kinds_read_that_fails_refuses_the_chart_by_whether_a_repeat_can_cut(
+    monkeypatch: pytest.MonkeyPatch, fault: str, refused: tuple[str, str]
 ) -> None:
     """A table of thirty providers on a dataset frame whose rows carry no kinds needs
     them read for its cut. A read that fails for now refuses the chart as one to call
     again, as `/mcp` refuses it: its mint record unread just now, its `get_data`
-    refused for now, past the turn's time, or its served frame unread for the row
-    budget or a store failure. A read of a dataset that has moved on, which leaves
-    a member out, refuses it with words saying to fetch the frame again."""
-    store = _MovedOn() if fault == "moved-on" else HeldFrames()
+    refused for now, or its served frame unread for the row budget or a store error
+    that may pass. With no time left in the turn it is refused as the turn's spent
+    time is stated. A store error the same pair meets again, a read of a dataset that
+    has moved on, which leaves a member out, and a read that gives the role no kinds
+    refuse it as a chart no ranking cuts."""
+    store = _KindsServedAs(fault)
     if fault == "record-unread":
 
         async def unread(*_: Any, **__: Any) -> Any:
@@ -4862,16 +4899,6 @@ async def test_a_kinds_read_that_fails_for_now_refuses_the_chart_as_one_to_repea
         monkeypatch.setattr(frame_rows, "frame_verdict", unread)
     if fault == "out-of-time":
         monkeypatch.setattr(orchestrator_tools, "turn_time_left", lambda: 0.0)
-    if fault in ("no-budget", "store-failed"):
-        read_frame = frame_rows.read_frame
-        reason = fault.replace("-", "_").replace("store_", "")
-
-        async def unread_kinds(ref: Mapping[str, Any], work: Any) -> Any:
-            if ref["content_version"] == KINDS_STORE_REF["content_version"]:
-                return frame_rows.FrameUnread(reason=reason)
-            return await read_frame(ref, work)
-
-        monkeypatch.setattr(frame_rows, "read_frame", unread_kinds)
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: store)
     executor = _KindsRefusedForNow(view=copy.deepcopy(WIDE_VIEW))
     tools, ctx = _tools(executor=executor)
@@ -4881,14 +4908,59 @@ async def test_a_kinds_read_that_fails_for_now_refuses_the_chart_as_one_to_repea
 
     (chart,) = result["charts"]
     assert _intents(executor) == []
-    if fault == "moved-on":
-        assert chart["code"] == _OVER_CAP.code
-        assert "fetched from has changed since" in chart["error"]
+    assert (chart["code"], chart["retry_mode"]) == refused
+    if refused == _UNCUT:
+        assert "give no ranking" in chart["error"]
+
+
+@pytest.mark.parametrize(
+    ("providers", "listed", "left_s", "outcome"),
+    [
+        (10, False, None, "drawn"),
+        (30, True, None, "offered"),
+        (30, True, 0.0, "turn_spent"),
+    ],
+    ids=["under-cap", "listed-over-cap", "listed-over-cap-no-time"],
+)
+async def test_a_chart_reads_its_frames_record_only_when_a_cut_may_need_it(
+    monkeypatch: pytest.MonkeyPatch,
+    providers: int,
+    listed: bool,
+    left_s: float | None,
+    outcome: str,
+) -> None:
+    """Whether a dataset frame's members' kinds can be read is read from its mint
+    record only when a chart lists more members of a typed role than it draws, whose
+    offer to leave the list out depends on it, and within the turn's time: a table under
+    its cap reads no record, and one over it with no time left in the turn is refused
+    as the turn's spent time is stated."""
+    held = HeldFrames(providers=providers)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: held)
+    monkeypatch.setattr(orchestrator_tools, "turn_time_left", lambda: left_s)
+    executor = WideFrameExecutor(providers=providers, view=copy.deepcopy(WIDE_VIEW))
+    frame = {"ref": WIDE_REF, "view": executor.view, "store_ref": WIDE_STORE_REF}
+    state = {ORCHESTRATOR_FRAMES_KEY: {frame_id_for(WIDE_REF): frame}}
+    chart = orchestrator_tools.Chart.model_validate(_wide_chart())
+    select: dict[str, Any] = {"financingRecipient": "country/KEN"}
+    if listed:
+        select["financingProvider"] = [f"donor/{number:02d}" for number in range(providers)]
+
+    with frame_rows.frame_reads_once():
+        decided = await orchestrator_tools._decided(
+            chart, orchestrator_tools._chart_request(chart, select), frame, state, executor
+        )
+
+    if outcome == "drawn":
+        assert isinstance(decided, ChartIntent), decided
+        assert executor.retrieved == []
         return
-    assert (chart["code"], chart["retry_mode"]) == (
-        HarnessCode.TRANSIENT_UNAVAILABLE,
-        RetryMode.RETRY_AFTER_DELAY,
-    )
+    assert isinstance(decided, ChartRefusal), decided
+    if outcome == "offered":
+        assert executor.retrieved == [WIDE_STORE_REF]
+        assert decided.cuts_without_show is True
+        return
+    assert executor.retrieved == []
+    assert decided.refusal["code"] == HarnessCode.DEADLINE_EXCEEDED
 
 
 async def test_make_charts_cut_title_carries_one_suffix(

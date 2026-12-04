@@ -1234,8 +1234,9 @@ def register_frames(
     entry's `store_ref`. It is None for a frame whose executor states no
     store pair. The entry then carries no `store_ref` and is read by its
     frame ref (`frame_store_ref`). `fetch_args` are the arguments of the
-    `fetch` that retrieved the frames, kept on each entry because
-    `make_charts` asks the same retrieval again for the frame's members' kinds.
+    `fetch` that retrieved the frames, kept on each entry: `make_charts` asks
+    them again for the members' kinds of a frame whose entry states no complete
+    store pair (`stated_store_ref`), which names no mint record to read them from.
     `wholes` maps the id of a frame holding shares to the whole they divide
     by (`harness.plan_display.share_wholes`), kept as the entry's `whole`,
     which `make_charts` states in the card's title. `plan_steps` maps the id
@@ -1306,10 +1307,9 @@ def forget_plan_steps(state: SessionState, frame_ids: Iterable[str]) -> None:
     }
 
 
-def frame_store_ref(entry: Mapping[str, Any]) -> dict[str, Any]:
-    """The pair to open the materialisation store with for `entry`, an entry
-    of `ORCHESTRATOR_FRAMES_KEY`: its `store_ref`, or its `ref` when the
-    entry states no store pair or one with a member missing."""
+def stated_store_ref(entry: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The store pair `entry`, an entry of `ORCHESTRATOR_FRAMES_KEY`, states, None
+    when it states none or one with a member missing."""
     store_ref = entry.get("store_ref")
     if (
         isinstance(store_ref, Mapping)
@@ -1317,7 +1317,14 @@ def frame_store_ref(entry: Mapping[str, Any]) -> dict[str, Any]:
         and store_ref.get("content_version") is not None
     ):
         return dict(store_ref)
-    return entry["ref"]
+    return None
+
+
+def frame_store_ref(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """The pair to open the materialisation store with for `entry`, an entry
+    of `ORCHESTRATOR_FRAMES_KEY`: its `store_ref`, or its `ref` when the
+    entry states no store pair or one with a member missing (`stated_store_ref`)."""
+    return stated_store_ref(entry) or entry["ref"]
 
 
 def frame_store_keys(state: Mapping[str, Any]) -> FrameKeys:

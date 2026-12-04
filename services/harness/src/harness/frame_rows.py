@@ -109,9 +109,12 @@ type UnreadReason = Literal["skipped", "not_held", "uncounted", "no_budget", "un
 
 @dataclass(frozen=True, kw_only=True)
 class FrameUnread:
-    """A frame whose rows were not read, and why."""
+    """A frame whose rows were not read, why, and whether reading it again may pass
+    (`passes`): a row budget with no room, or a failure that would not fail again
+    (`_fails_again`)."""
 
     reason: UnreadReason
+    passes: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -278,7 +281,7 @@ async def _claimed_read(
         claim = row_budget().claim(readable.num_rows)
     except RowBudgetExhausted:
         logger.warning("make_charts: no row budget left for %s", ref, exc_info=True)
-        return FrameUnread(reason="no_budget")
+        return FrameUnread(reason="no_budget", passes=True)
     try:
         frame, rank_positions = await claim.hold_through(readable.load())
     except BaseException as error:
@@ -292,7 +295,9 @@ async def _claimed_read(
         else:
             logger.warning("make_charts: could not read %s", ref, exc_info=True)
         _keep_failed(ref, error)
-        return FrameUnread(reason="undecoded" if isinstance(error, _Undecoded) else "failed")
+        if isinstance(error, _Undecoded):
+            return FrameUnread(reason="undecoded")
+        return FrameUnread(reason="failed", passes=not _fails_again(error))
     return claim, FrameRows(frame=frame, rank_positions=rank_positions)
 
 
@@ -305,7 +310,7 @@ async def _open_stored(ref: Mapping[str, Any]) -> _Readable | FrameUnread:
     except Exception as error:
         logger.warning("make_charts: could not read %s", ref, exc_info=True)
         _keep_failed(ref, error)
-        return FrameUnread(reason="failed")
+        return FrameUnread(reason="failed", passes=not _fails_again(error))
     if held is None:
         logger.warning("make_charts: the store holds no frame under %s", ref)
         return FrameUnread(reason="not_held")
@@ -346,6 +351,7 @@ async def _open_derived(ref: Mapping[str, Any]) -> _Readable | FrameUnread:
             # a retryable refusal is asked again once, on the next pass.
             unread, retried = _unread.get(), _derived_retried.get()
             reason: UnreadReason = "failed"
+            passes = False
             if isinstance(error, pa.ArrowException) and not isinstance(error, pa.ArrowMemoryError):
                 # `derived_file` reads the file's footer: a file that does not
                 # parse fails the same way again.
@@ -357,11 +363,12 @@ async def _open_derived(ref: Mapping[str, Any]) -> _Readable | FrameUnread:
                     recurs = True
                 else:
                     recurs = retried is not None and pair in retried
+                    passes = True
                     if retried is not None:
                         retried.add(pair)
             if unread is not None and recurs:
                 unread.add(pair)
-            return FrameUnread(reason=reason)
+            return FrameUnread(reason=reason, passes=passes)
         if files is not None:
             files[pair] = derived
 
@@ -424,12 +431,10 @@ def series_values(held: FrameRows, *, select: dict[str, Any]) -> dict[str, float
 @dataclass(frozen=True)
 class Unranked:
     """Why a select's largest members were not picked: a cut of a typed role
-    whose rows carry no kind or type cell for a member they rank, which the frame's
-    kind read settles (`kinds_needed`); one whose kind read left out a member, since
-    the dataset no longer holds it (`kinds_stale`); or anything else
-    (`not_ranked`)."""
+    whose cells hold no kind or type for a member they rank, which the frame's
+    kind read may settle (`kinds_needed`), or anything else (`not_ranked`)."""
 
-    reason: Literal["kinds_needed", "kinds_stale", "not_ranked"]
+    reason: Literal["kinds_needed", "not_ranked"]
 
 
 @dataclass(frozen=True)
@@ -479,14 +484,12 @@ def plan_cut(
     draws under `limits` over the `periods` its window draws (`chart_draws`)
     among a stored frame's rows, or why its rows give no cut: `not_ranked` for a
     plan's rank positions, rows that give no ranking and members with no anchor
-    period; for a place or flow party dimension, `kinds_needed` when its rows carry
-    no kind or type cell and `kinds` gives none, or the rows' own cells leave out a
-    member the cut ranks, and `kinds_stale` when `kinds` leaves one out (the kinds are
-    read from the dataset's current version, which no longer holds it). Such a
-    dimension compares only the members one ranking compares, by the cells its rows
-    carry or by `kinds`, an `untyped` member counting as another kind. Any other
-    dimension compares every member, and the members checked are those of the rows
-    ranked, after the select and `within`.
+    period; and for a place or flow party dimension, `kinds_needed` when neither its
+    rows' own kind or type cells nor `kinds`, which fills the members the rows hold
+    no cell for, give a cell for each member of the rows ranked, after the select and
+    `within`. Such a dimension compares only the members one ranking compares, an
+    `untyped` member counting as another kind. Any other dimension compares every
+    member.
 
     Rows are ranked by their series key with `dimension` first (`series_key`),
     so a column the members determine, such as their region, and a column the
@@ -504,13 +507,10 @@ def plan_cut(
     if held.rank_positions:
         return Unranked("not_ranked")
     cells: Mapping[str, str] | None = None
-    missing: Literal["kinds_needed", "kinds_stale"] = "kinds_needed"
     if dimension in TYPED_ROLES:
-        cells = member_cells(held.frame, dimension)
+        cells = {**(kinds or {}), **member_cells(held.frame, dimension)}
         if not cells:
-            if kinds is None:
-                return Unranked("kinds_needed")
-            cells, missing = kinds, "kinds_stale"
+            return Unranked("kinds_needed")
     frame = held.frame
     unsplit = unsplit_facets(view)
     key = series_key(frame, select=select, view=view, first=dimension)
@@ -539,7 +539,7 @@ def plan_cut(
     except RollingError:
         return Unranked("not_ranked")
     except MembersUnkinded:
-        return Unranked(missing)
+        return Unranked("kinds_needed")
     if top is None or not top.members:
         return Unranked("not_ranked")
     top = _fitting(
@@ -809,7 +809,7 @@ def _placement(held: FrameRows, *, query: PlacementQuery) -> PlacementFacts:
         if query.cuts and query.compare is None:
             dimension = _counted_dimension(count, select=select)
         if dimension is not None and over_limits(query.type, count, query.limits) is not None:
-            kinds = None if query.kinds is None else query.kinds.get(dimension[0], {})
+            kinds = None if query.kinds is None else query.kinds.get(dimension[0])
             cut = plan_cut(
                 held,
                 type_=query.type,
@@ -865,9 +865,6 @@ class KindsUnread(Exception):  # noqa: N818 -- named for the state, as `FrameUnr
 # `KindsUnread` for a refusal to repeat.
 type KindRead = Callable[[dict[str, Any]], Awaitable[Sequence[Mapping[str, Any]] | None]]
 
-# The frame reads that may succeed when repeated (`FrameUnread.reason`).
-_UNREAD_FOR_NOW = frozenset({"no_budget", "failed"})
-
 
 def role_cells(held: FrameRows) -> dict[str, dict[str, str]]:
     """Each typed role's members' kind or type cells among a frame's rows
@@ -884,7 +881,7 @@ def _kind_read_arguments(record: MintRecord) -> dict[str, Any] | None:
 
     `get_data` takes no content version, so the read is served the dataset's current
     one; a member the frame holds that the current version lacks then has no kind, and
-    its cut is refused `kinds_stale` (`plan_cut`)."""
+    its cut is refused `kinds_needed` (`plan_cut`)."""
     shaping = frame_arguments(record.options)
     if shaping is None:
         return None
@@ -924,6 +921,18 @@ def _views_kinds(view: Mapping[str, Any]) -> bool:
     )
 
 
+def kinds_known(ref: Mapping[str, Any], view: Mapping[str, Any]) -> bool | None:
+    """`reads_kinds` of the frame stored under the pair `ref`, which `view` describes,
+    where it reads no mint record: True when the view lists each typed role's kind or
+    type column, False for a derived (`ops_`) frame whose view does not, which reads
+    none, and None for a dataset frame, whose answer its record gives."""
+    if _views_kinds(view):
+        return True
+    if str(ref.get("spec_id", "")).startswith(OP_SPEC_HASH_PREFIX):
+        return False
+    return None
+
+
 async def reads_kinds(ref: Mapping[str, Any], view: Mapping[str, Any]) -> bool:
     """Whether a cut of a typed role of the frame stored under the pair `ref`, which
     `view` describes, can rank by kinds: its view lists the role's kind or type
@@ -931,8 +940,8 @@ async def reads_kinds(ref: Mapping[str, Any], view: Mapping[str, Any]) -> bool:
     not be read just now and a repeat may send one. A derived frame whose view lists
     none reads none. `harness.chart_intent` offers a cut only where this holds
     (`ChartFacts.reads_kinds`)."""
-    if _views_kinds(view):
-        return True
+    if (known := kinds_known(ref, view)) is not None:
+        return known
     try:
         return await kind_read_arguments(ref) is not None
     except KindsUnread:
@@ -954,8 +963,8 @@ async def member_kinds(
 
     Raises:
         KindsUnread: The read failed for now: its record read (`kind_read_arguments`),
-            its `get_data` call (`read`), or a served frame's read for the row budget
-            or a store failure.
+            its `get_data` call (`read`), or a served frame's read that may pass when
+            repeated (`FrameUnread.passes`).
     """
     if arguments is None:
         arguments = await kind_read_arguments(ref)
@@ -968,7 +977,7 @@ async def member_kinds(
     for pair in served:
         cells = await read_frame(pair, role_cells)
         if isinstance(cells, FrameUnread):
-            if cells.reason in _UNREAD_FOR_NOW:
+            if cells.passes:
                 raise KindsUnread(f"the served frame {pair} could not be read: {cells.reason}")
             return None
         for role, members in cells.items():

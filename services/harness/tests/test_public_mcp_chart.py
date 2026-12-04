@@ -84,7 +84,7 @@ from harness.chart_intent import (
 )
 from harness.combined_mcp import CHILDREN, build_combined_mcp
 from harness.derived_frames import DerivedFile
-from harness.frame_rows import KindsUnread, PlacementQuery
+from harness.frame_rows import PlacementQuery
 from harness.mcp_client import McpExecutor
 from harness.public_mcp import chart
 from harness.public_mcp.catalogue import (
@@ -106,7 +106,7 @@ from harness.public_mcp.ops import (
     public_refusal,
     refused_op,
 )
-from harness.public_mcp.refusals import FETCH_AGAIN, UNMAPPED, ChildRefusal
+from harness.public_mcp.refusals import UNMAPPED, ChildRefusal
 from harness.public_mcp.steps import STEPS_META_KEY, RunStepsTool, run_steps
 from harness.public_parent import (
     _ExternalCallBudget,
@@ -4641,8 +4641,8 @@ async def test_studio_reads_kinds_within_the_turns_time(
     monkeypatch: pytest.MonkeyPatch, left_s: float | None, sent: int
 ) -> None:
     """Studio reads a frame's kinds within the time left of the turn, as its fetches
-    call `get_data`: with no time left it sends no call, and the read is one to repeat
-    (`KindsUnread`), as `/mcp`'s is."""
+    call `get_data`: with no time left it sends no call and ends as one the turn has no
+    time left for (`_TurnTimeSpent`)."""
     frame = _kind_surfaces(monkeypatch, "dataset")
     studio = _StudioKindReads()
     monkeypatch.setattr(orchestrator_tools, "turn_time_left", lambda: left_s)
@@ -4651,7 +4651,7 @@ async def test_studio_reads_kinds_within_the_turns_time(
     if sent:
         assert await orchestrator_tools._read_kinds(studio_frame, studio) is not None
     else:
-        with pytest.raises(KindsUnread):
+        with pytest.raises(orchestrator_tools._TurnTimeSpent):
             await orchestrator_tools._read_kinds(studio_frame, studio)
 
     assert len(studio.sent) == sent
@@ -4936,24 +4936,62 @@ class _KindsRefused(_Answers):
         return OpResult(op=tool, content=[], refusal={**refusal, "retry_after_s": 7.0})
 
 
+class _KindsServedAs:
+    """The store `held`, whose frame under `_KINDS_SERVED` opens as `fault` says: with
+    more rows than the row budget holds (`no-budget`), or failing with a store error
+    that may pass (`store-failed`) or that the same pair meets again
+    (`store-failed-for-good`)."""
+
+    def __init__(self, held: InMemoryMaterialisationStore, fault: str) -> None:
+        self.held = held
+        self.fault = fault
+
+    async def open(self, ref: FrameRef) -> Any:
+        if ref.content_version != _KINDS_SERVED["content_version"]:
+            return await self.held.open(ref)
+        if self.fault == "no-budget":
+            return SimpleNamespace(num_rows=10**12, read=None)
+        if self.fault == "store-failed":
+            raise OSError("connection reset")
+        if self.fault == "store-failed-for-good":
+            raise FrameIntegrityError(ref, reason="sha256 mismatch")
+        return await self.held.open(ref)
+
+
+_RETRY = ("service_unavailable", RetryMode.RETRY_AFTER_DELAY)
+_UNCUT = ("show_over_cap", RetryMode.CORRECT_AND_RETRY)
+
+
 @pytest.mark.parametrize(
-    "fault", ["record-unread", "refused-for-now", "no-budget", "store-failed", "moved-on"]
+    ("fault", "refused"),
+    [
+        ("record-unread", _RETRY),
+        ("refused-for-now", _RETRY),
+        ("no-budget", _RETRY),
+        ("store-failed", _RETRY),
+        ("store-failed-for-good", _UNCUT),
+        ("moved-on", _UNCUT),
+        ("no-kind-column", _UNCUT),
+    ],
 )
-async def test_a_kinds_read_that_fails_for_now_refuses_the_call_as_one_to_repeat(
-    monkeypatch: pytest.MonkeyPatch, fault: str
+async def test_a_kinds_read_that_fails_refuses_the_call_by_whether_a_repeat_can_cut(
+    monkeypatch: pytest.MonkeyPatch, fault: str, refused: tuple[str, str]
 ) -> None:
     """A trend of twelve providers on a dataset frame whose rows carry no kinds needs them
     read for its cut. A read that fails for now refuses `service_unavailable` to repeat,
     as Studio refuses it: its mint record unread just now, its `get_data` refused for now,
-    or its served frame unread for the row budget or a store failure. A read of a
-    dataset that has moved on, which leaves a member out, refuses `show_over_cap` saying
-    to fetch the frame again."""
+    or its served frame unread for the row budget or a store error that may pass. A store
+    error the same pair meets again, a read of a dataset that has moved on, which leaves
+    a member out, and a read that gives the role no kinds refuse `show_over_cap`, as a
+    chart no ranking cuts."""
     store = InMemoryMaterialisationStore()
     trace = MaterialisationTrace(upstream_trace={"graph_revision": "rev_test", "facets": []}, **DEU)
     await hold_root(store, FrameRef(**DEU), frame=_twelve(None), trace=trace)
-    served = dict(_PARTY_KINDS)
+    served: dict[str, str] | None = dict(_PARTY_KINDS)
     if fault == "moved-on":
         del served[_MEMBERS[0]]
+    if fault == "no-kind-column":
+        served = None
     await store.put(FrameRef(**_KINDS_SERVED), frame=_twelve(served), trace=trace, writer="tests")
     if fault == "record-unread":
 
@@ -4961,16 +4999,8 @@ async def test_a_kinds_read_that_fails_for_now_refuses_the_call_as_one_to_repeat
             return verdict_of(StoreUnread())
 
         monkeypatch.setattr(frame_rows, "frame_verdict", unread)
-    if fault in ("no-budget", "store-failed"):
-        read_frame = frame_rows.read_frame
-        reason = "no_budget" if fault == "no-budget" else "failed"
-
-        async def unread_kinds(ref: Mapping[str, Any], work: Any) -> Any:
-            if ref["content_version"] == _KINDS_SERVED["content_version"]:
-                return frame_rows.FrameUnread(reason=reason)
-            return await read_frame(ref, work)
-
-        monkeypatch.setattr(frame_rows, "read_frame", unread_kinds)
+    opened = _KindsServedAs(store, fault)
+    monkeypatch.setattr(frame_rows, "get_frame_store", lambda: opened)
     answers = _KindsRefused if fault == "refused-for-now" else _KindsServed
     executor = answers(describe_frame=[_view(_MEMBERS[:12], coverage=["2015", "2022"])])
 
@@ -4984,14 +5014,9 @@ async def test_a_kinds_read_that_fails_for_now_refuses_the_call_as_one_to_repeat
 
     assert "write_component" not in executor.tools()
     refusal = result.refusal or {}
-    if fault == "moved-on":
-        assert result.code == "show_over_cap"
-        assert FETCH_AGAIN in refusal["message"]
-        return
-    assert (result.code, refusal["retry_mode"]) == (
-        "service_unavailable",
-        RetryMode.RETRY_AFTER_DELAY,
-    )
+    assert (result.code, refusal["retry_mode"]) == refused
+    if refused == _UNCUT:
+        assert "give no ranking" in refusal["message"]
 
 
 async def test_a_chart_reads_its_dataset_frames_record_once(

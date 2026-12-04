@@ -220,13 +220,10 @@ def plan_cut(
     if held.rank_positions:
         return Unranked("not_ranked")
     cells = None
-    missing = "kinds_needed"
     if dimension in TYPED_ROLES:
-        cells = held_cells(dimension, frame_rows(held))
+        cells = {**(kinds or {}), **held_cells(dimension, frame_rows(held))}
         if not cells:
-            if kinds is None:
-                return Unranked("kinds_needed")
-            cells, missing = dict(kinds), "kinds_stale"
+            return Unranked("kinds_needed")
     unsplit = unsplit_facets(view)
     held_rows = frame_rows(held)
     key = series_key(held_rows, select=select, view=view, first=dimension)
@@ -261,7 +258,7 @@ def plan_cut(
     except RollingError:
         return Unranked("not_ranked")
     except MembersUnkinded:
-        return Unranked(missing)
+        return Unranked("kinds_needed")
     if top is None or not top.members:
         return Unranked("not_ranked")
     draws = chart_draws(type_=type_, periods=periods, limits=limits)

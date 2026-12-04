@@ -148,6 +148,7 @@ from harness.frame_rows import (
     PlacementQuery,
     frame_reads_once,
     frame_work,
+    kinds_known,
     member_kinds,
     placement_facts,
     reads_kinds,
@@ -178,6 +179,7 @@ from harness.graph.state import (
     prices_forms,
     prices_question,
     register_frames,
+    stated_store_ref,
     store_search,
     stored_mapping,
     stored_sequence,
@@ -197,6 +199,7 @@ from harness.reply_figures import (
 )
 from harness.rolling_cards import named_year
 from harness.scope_choices import PartScope, carried_entries
+from harness.sentences import STOP_REASONS, StopCode
 from harness.shared_tools import AskQuestion
 from harness.studio_state import CardRemoval, RecallPart, RecallRefusedError
 from harness.surface import studio_surface
@@ -670,52 +673,66 @@ async def _served_pairs(
     ]
 
 
+class _TurnTimeSpent(Exception):  # noqa: N818 -- named for the state, as `KindsUnread` is
+    """A read a chart's cut needed ran out of the turn's time (`turn_time_left`)."""
+
+
 async def _read_kinds(
     frame: Mapping[str, Any], executor: Executor
 ) -> dict[str, dict[str, str]] | None:
     """Each typed role's members' kind or type cells of the registered `frame`, its
     own retrieval minted again with `place_types` (`harness.frame_rows.member_kinds`),
     as `/mcp` reads them, within the time left of the turn, as a fetch's `get_data`
-    call is (`turn_time_left`). A frame registered with no complete store pair names
-    no mint record, so its fetch is asked again with `place_types` (`_fetched_again`).
-    None when the read gives none.
+    call is (`turn_time_left`). A dataset frame registered with no complete store pair
+    names no mint record, so its fetch is asked again with `place_types`
+    (`_fetched_again`). None when the read gives none.
 
     Raises:
-        KindsUnread: The read failed for now or ran out of the turn's time.
+        KindsUnread: The read failed for now.
+        _TurnTimeSpent: The read ran out of the turn's time.
     """
     read = functools.partial(_served_pairs, executor)
-    pair = frame_store_ref(frame)
-    arguments = _fetched_again(frame) if _names_no_record(frame, pair) else None
+    arguments = _fetched_again(frame) if _names_no_record(frame) else None
     try:
-        return await _within(member_kinds(pair, read, arguments=arguments), turn_time_left())
+        return await _within(
+            member_kinds(frame_store_ref(frame), read, arguments=arguments), turn_time_left()
+        )
     except TimeoutError:
-        raise KindsUnread(f"the kind read of {frame['ref']} ran out of the turn's time") from None
+        raise _TurnTimeSpent from None
 
 
 def _fetched_again(frame: Mapping[str, Any]) -> dict[str, Any]:
     """The `get_data` arguments of a kinds read of the registered `frame` that names no
-    mint record: the arguments of the fetch that retrieved it, or for a plan step's
-    frame its spec alone, since a member's kind does not change with the period or
-    scope asked, with `place_types`."""
+    mint record, with `place_types`: the arguments of the fetch that retrieved it,
+    scope included, or for a frame a plan step registered, which carries none, its
+    spec alone."""
     args = frame.get("fetch_args") or {"spec_id": str(frame["ref"]["spec_id"])}
     return {**args, "place_types": True}
 
 
 async def _reads_kinds(frame: Mapping[str, Any]) -> bool:
     """Whether a cut of the registered `frame` can read its members' kinds
-    (`harness.frame_rows.reads_kinds`): a frame with no complete store pair always
-    can, through its fetch asked again (`_fetched_again`)."""
-    pair = frame_store_ref(frame)
-    if _names_no_record(frame, pair):
+    (`harness.frame_rows.reads_kinds`), within the time left of the turn: a dataset
+    frame with no complete store pair always can, through its fetch asked again
+    (`_fetched_again`).
+
+    Raises:
+        _TurnTimeSpent: The frame's mint record read ran out of the turn's time.
+    """
+    if _names_no_record(frame):
         return True
-    return await reads_kinds(pair, frame["view"])
+    try:
+        return await _within(reads_kinds(frame_store_ref(frame), frame["view"]), turn_time_left())
+    except TimeoutError:
+        raise _TurnTimeSpent from None
 
 
-def _names_no_record(frame: Mapping[str, Any], pair: Mapping[str, Any]) -> bool:
-    """Whether the registered dataset `frame` is read by its frame ref `pair`, as one
-    whose executor stated no complete store pair is (`frame_store_ref`), which names
-    no mint record."""
-    return pair is frame["ref"] and not str(pair["spec_id"]).startswith(OP_SPEC_HASH_PREFIX)
+def _names_no_record(frame: Mapping[str, Any]) -> bool:
+    """Whether the registered `frame` is a dataset frame whose entry states no
+    complete store pair (`stated_store_ref`), so it is read by its frame ref, which
+    names no mint record."""
+    spec_id = str(frame["ref"]["spec_id"])
+    return stated_store_ref(frame) is None and not spec_id.startswith(OP_SPEC_HASH_PREFIX)
 
 
 # The key of a registered frame's entry holding its kind read, each typed
@@ -823,12 +840,13 @@ def _chart_request(chart: Chart, select: dict[str, Any]) -> ChartRequest:
     )
 
 
-async def _chart_facts(frame: Mapping[str, Any]) -> ChartFacts:
+def _chart_facts(frame: Mapping[str, Any]) -> ChartFacts:
     """What the registered `frame` states of itself: whether its view says it
-    rolls, and whether its members' kinds can be read (`_reads_kinds`)."""
-    return ChartFacts(
-        rolls=bool(frame["view"].get("rolling")), reads_kinds=await _reads_kinds(frame)
-    )
+    rolls, and whether its members' kinds can be read where no mint record says
+    (`harness.frame_rows.kinds_known`); else `decide` asks for that when a rule needs
+    it (`_FrameReader.reads_kinds`)."""
+    reads = True if _names_no_record(frame) else kinds_known(frame["ref"], frame["view"])
+    return ChartFacts(rolls=bool(frame["view"].get("rolling")), reads_kinds=reads)
 
 
 async def _decided(
@@ -841,13 +859,15 @@ async def _decided(
     """`decide` of `request` on `frame`, its reads run by the shared driver
     (`harness.chart_intent.decide_with_reads`) through `_FrameReader`, the frame's
     mint record read once (`common.materialisation.lookups_for_call`). A kinds read
-    that failed for now refuses the chart as one to call again (`_kinds_unread`)."""
+    that failed for now refuses the chart as one to call again (`_kinds_unread`), and
+    one that ran out of the turn's time as one the turn has no time left for
+    (`_turn_time_spent`)."""
     try:
         with lookups_for_call():
             decided, _ = await decide_with_reads(
                 request,
                 frame["view"],
-                await _chart_facts(frame),
+                _chart_facts(frame),
                 Placement(),
                 reader=_FrameReader(chart=chart, frame=frame, state=state, executor=executor),
                 frame_ref=frame["ref"],
@@ -856,6 +876,9 @@ async def _decided(
     except KindsUnread as unread:
         logger.warning("make_charts: the kinds of %s were not read: %s", frame["ref"], unread)
         return _kinds_unread()
+    except _TurnTimeSpent:
+        logger.warning("make_charts: the kinds of %s ran out of the turn's time", frame["ref"])
+        return _turn_time_spent()
     return decided
 
 
@@ -872,12 +895,25 @@ def _kinds_unread() -> ChartRefusal:
     return ChartRefusal(refusal=refusal, rule="placement_transient")
 
 
+def _turn_time_spent() -> ChartRefusal:
+    """The refusal of a chart whose cut needed a read the turn had no time left for,
+    in the words a turn's spent time is stated in (`harness.sentences.STOP_REASONS`):
+    a repeat in this turn meets the same bound."""
+    reason = STOP_REASONS[StopCode.TURN_WALL_TIME_SPENT]
+    refusal = harness_refusal(
+        code=HarnessCode.DEADLINE_EXCEEDED,
+        message=f"make_charts could not read this frame's members to draw the largest of "
+        f"them, because {reason}. {_ANSWER_NOW}",
+    )
+    return ChartRefusal(refusal=refusal, rule="placement_transient")
+
+
 @dataclass(frozen=True, kw_only=True)
 class _FrameReader:
     """Studio's reads of a chart's frame for `decide_with_reads`: its stored rows
-    (`harness.frame_rows.placement_facts`), its members' kinds (`_member_cells`), and
-    whether it rolls, which Studio reads from the view alone, as `_chart_facts` states
-    it up front, so `decide` never asks."""
+    (`harness.frame_rows.placement_facts`), its members' kinds (`_member_cells`) and
+    whether they can be read (`_reads_kinds`), and whether it rolls, which Studio reads
+    from the view alone, as `_chart_facts` states it up front, so `decide` never asks."""
 
     chart: Chart
     frame: Mapping[str, Any]
@@ -893,6 +929,9 @@ class _FrameReader:
 
     async def rolls(self) -> bool:
         return bool(self.frame["view"].get("rolling"))
+
+    async def reads_kinds(self) -> bool:
+        return await _reads_kinds(self.frame)
 
     @property
     def refusals(self) -> tuple[type[Exception], ...]:

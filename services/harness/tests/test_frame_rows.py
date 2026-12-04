@@ -495,8 +495,9 @@ _LARGEST_UNTYPED = {**_PARTIES, "donor/29": "untyped"}
         (None, _PARTIES, False, ("cut", 0)),
         (None, _LARGEST_UNTYPED, False, ("cut", 1)),
         (_LARGEST_UNTYPED, None, False, ("cut", 1)),
-        (None, {member: _PARTIES[member] for member in _THIRTY[1:]}, False, "kinds_stale"),
+        (None, {member: _PARTIES[member] for member in _THIRTY[1:]}, False, "kinds_needed"),
         ({**_PARTIES, "donor/29": None}, None, False, "kinds_needed"),
+        ({**_PARTIES, "donor/29": None}, {"donor/29": "untyped"}, False, ("cut", 1)),
         (None, None, False, "kinds_needed"),
         (_PARTIES, None, True, ("cut", 0)),
         (None, _PARTIES, True, ("cut", 0)),
@@ -507,6 +508,7 @@ _LARGEST_UNTYPED = {**_PARTIES, "donor/29": "untyped"}
         "own-untyped",
         "read-left-out",
         "own-cell-missing",
+        "own-cell-missing-read",
         "none-read",
         "own-unkinded-outside-window",
         "read-unkinded-outside-window",
@@ -519,12 +521,11 @@ def test_a_typed_role_is_cut_only_when_every_member_it_ranks_has_a_kind(
     outcome: tuple[str, int] | str,
 ) -> None:
     """A cut of thirty providers to a bar chart's 24 in 2024 ranks by their kinds: the
-    rows' own cells, else the kinds read for them. An `untyped` member, the largest
-    here, is of another kind: it is left out and counted. A member the cells hold no
-    cell for is refused `kinds_needed`, or `kinds_stale` when the read left it out,
-    since the dataset's current version no longer holds it. Only the members of the
-    rows ranked count: one holding a value only in 2015, outside the window, needs no
-    kind."""
+    rows' own cells, and the kinds read for the members those hold no cell for. An
+    `untyped` member, the largest here, is of another kind: it is left out and counted.
+    A member neither gives a cell for is refused `kinds_needed`. Only the members of
+    the rows ranked count: one holding a value only in 2015, outside the window, needs
+    no kind."""
     held = [(number, member, "2024") for number, member in enumerate(_THIRTY)]
     if early:
         held.append((99, "donor/99", "2015"))
