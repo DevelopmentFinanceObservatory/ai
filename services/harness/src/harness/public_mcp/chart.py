@@ -123,8 +123,8 @@ so the revise names another frame than the card's and creates a new component, s
 (`test_a_revise_naming_the_frame_a_card_was_replayed_from_creates_a_new_component`).
 The second and third are in placement: a headline a create draws asks for its change,
 which a stat card Studio's `make_charts` draws does not, and `/mcp` reads a frame's recipe
-to judge whether it rolls, where Studio reads the view alone (`_McpReader.rolls`). `run_chart` starts the call's deadline
-before any read. Every read before the write, the frame's view and record, a stored
+to judge whether it rolls, where Studio reads the view alone (`_McpReader.rolls`).
+`run_chart` starts the call's deadline before any read. Every read before the write, the frame's view and record, a stored
 chart, the frame's recipe and its rows, ends no later than it less `_WRITE_RESERVE_S`,
 and the rules wait on a replay no later than that. A read before the write still running
 then refuses `service_unavailable`, to repeat after `_READS_RETRY_S` (`_in_time`), except
@@ -185,7 +185,6 @@ from harness import model_facing_limits
 from harness.chart_intent import (
     CLEARED,
     DERIVED_SUFFIXES,
-    HEADLINE_CHANGE,
     NON_SERIES,
     PLACEMENT_FAULT,
     ChangeDropped,
@@ -1004,7 +1003,9 @@ async def _drawn(
         window=None if window is None else dict(window),
         order=Order("descending") if recipe == "ranked_bar" and bound is not None else None,
     )
-    return await _drawn_of(request, view, recipe=recipe, title=title, run=run)
+    return await _drawn_of(
+        request, view, recipe=recipe, title=title, run=run, change=new_headline_change(None)
+    )
 
 
 async def _drawn_of(
@@ -1014,14 +1015,15 @@ async def _drawn_of(
     recipe: str,
     title: str | None,
     run: _Run,
+    change: Mapping[str, Any] | None,
     kept: bool | None = None,
-    change: Mapping[str, Any] | None = HEADLINE_CHANGE,
 ) -> _Drawn:
     """The intent `request` draws of the frame `view` describes, decided from the
-    frame's rows (`_decided`), a headline asking for `change`: on a create, a new frame
-    or a new recipe the default (`harness.chart_intent.new_headline_change`), and on a
-    revise in place the stored one (`harness.chart_intent.revised_change`), as Studio's
-    Edit Card asks, so a headline stored with no change gains none.
+    frame's rows (`_decided`), a headline asking for `change`: on a create or a revise
+    to the headline recipe the default (`harness.chart_intent.new_headline_change`), and
+    on any other revise, to another frame included, the stored one
+    (`harness.chart_intent.revised_change`), as Studio's Edit Card asks, so a headline
+    stored with no change gains none.
     `kept` marks an in-place revise, True when its list is the stored one, which its
     refusal of a list over the cap words as a revise (`_decide_refused`); None for a
     create."""
@@ -1611,7 +1613,7 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
                 run=run,
                 kept=kept,
                 change=new_headline_change(None)
-                if creates
+                if edit.type is not None
                 else revised_change(stored.get("change"), stored=stored, window=request.window),
             )
     if creates and drawn is not None:

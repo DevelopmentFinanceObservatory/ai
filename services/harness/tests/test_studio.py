@@ -169,7 +169,7 @@ from harness.wire import (
     TurnRequest,
 )
 from mcp import MCPError
-from mcp.types import REQUEST_TIMEOUT
+from mcp.types import INTERNAL_ERROR, REQUEST_TIMEOUT
 from opentelemetry import trace as otel_trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -7998,6 +7998,12 @@ _TYPE_RECREATE = {
             classed_sentence("transient_unavailable", "retry_after_delay"),
             id="describe-frame-failed-wrapped",
         ),
+        pytest.param(
+            STORED_INTENT,
+            MCPError(code=INTERNAL_ERROR, message="describe_frame failed on the server"),
+            classed_sentence("internal_error", "do_not_retry"),
+            id="describe-frame-internal-error",
+        ),
         pytest.param(STORED_INTENT, {"outcome": "ok", "frame_refs": []}, None, id="empty-view"),
     ],
 )
@@ -8011,8 +8017,9 @@ async def test_an_edit_whose_frame_cannot_be_described_applies_a_title_alone(
 ) -> None:
     """An edit decides what its card draws from its frame's view. With no view (no
     frame named, a refused description, one that failed in transport, which may pass
-    when repeated, or an empty one) an edit drawing anything is refused, logged with
-    its card, and nothing is written, while a new title, which draws nothing, applies."""
+    when repeated, one the server failed for good, which reads its internal-error
+    sentence, or an empty one) an edit drawing anything is refused, logged with its
+    card, and nothing is written, while a new title, which draws nothing, applies."""
     title_only = drafted is _TITLE_PATCH
     with caplog.at_level(logging.WARNING, logger="harness.studio_edit"):
         frames, executor = await _edited(
@@ -8143,6 +8150,58 @@ async def test_an_edit_needing_its_members_kinds_it_cannot_read_is_refused_to_re
         del held
         gc.collect()
         assert not [r for r in caplog.records if "never retrieved" in r.getMessage()]
+
+
+@pytest.mark.parametrize(
+    ("ends", "outcome"),
+    [
+        pytest.param("with-kinds", "kinds", id="with-kinds"),
+        pytest.param("refused", KindsUnread, id="refused"),
+        pytest.param("own-timeout", KindsUnread, id="own-timeout"),
+    ],
+)
+async def test_a_kinds_read_ending_as_the_edit_s_time_runs_out_ends_as_it_did(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, ends: str, outcome: Any
+) -> None:
+    """A kinds read can end in the loop step the edit's time runs out in. The edit
+    takes it as it ended: the kinds it read, or its refusal, retrieved there, so no
+    read is held past the edit and none ends unretrieved."""
+    kinds = {"financingProvider": {"country/A": "party"}}
+
+    async def read() -> Any:
+        if ends == "refused":
+            raise KindsUnread("get_data refused the kinds read for now")
+        if ends == "own-timeout":
+            raise TimeoutError
+        return kinds
+
+    async def ended_then_timed_out(task: asyncio.Future[Any]) -> Any:
+        # The read ends, then the edit's wait for it runs out in the same step.
+        await asyncio.wait({task})
+        raise TimeoutError
+
+    reader = studio_edit._EditReader(
+        component_id="cmp_1",
+        frame_ref=REF_A,
+        pair=REF_A,
+        view={},
+        recorder=None,  # ty: ignore[invalid-argument-type] -- the read makes no call
+        write_deadline_s=60.0,
+    )
+
+    # `asyncio.shield` is the module's own, so the patch holds for this call alone.
+    with caplog.at_level(logging.INFO, logger="harness.studio_edit"), monkeypatch.context() as m:
+        m.setattr(asyncio, "shield", ended_then_timed_out)
+        if outcome == "kinds":
+            assert await reader._shielded(read(), "kinds") == kinds
+        else:
+            with pytest.raises(outcome):
+                await reader._shielded(read(), "kinds")
+    await asyncio.sleep(0)
+    gc.collect()
+
+    assert not studio_edit._ABANDONED_READS
+    assert not [r for r in caplog.records if r.levelno >= logging.INFO]
 
 
 class _KindsHeldBack(ScriptedExecutor):
@@ -8756,7 +8815,7 @@ async def test_a_rolling_card_with_no_lineage_edited_to_other_members_is_written
     """A card on a rolling frame whose lineage the edit cannot read (none stored, or
     the read failed or ran out) cannot name the rolling frame to decide other members
     over, and its replay frame holds only the card's own series. The edit is written as
-    drafted, as before edits were decided: the platform refuses the revise in place,
+    drafted, with no rule of `decide` applied: the platform refuses the revise in place,
     the card is rebuilt with the patch merged in for the executor to move, and a
     WARNING names the card."""
     stored = {
@@ -8784,6 +8843,52 @@ async def test_a_rolling_card_with_no_lineage_edited_to_other_members_is_written
         "lineage was not read" in record.getMessage() and "cmp_01test0001" in record.getMessage()
         for record in caplog.records
     )
+
+
+@pytest.mark.parametrize(
+    ("drafted_change", "written_change"),
+    [
+        pytest.param({}, {"change": {"derivation": "percent_change"}}, id="unnamed-the-default"),
+        pytest.param({"change": None}, {"change": None}, id="null-the-value-alone"),
+        pytest.param(
+            {"change": {"derivation": "difference"}},
+            {"change": {"derivation": "difference"}},
+            id="named-kept",
+        ),
+    ],
+)
+async def test_a_card_rebuilt_as_a_stat_card_as_drafted_states_the_change_a_create_does(
+    drafted_change: dict[str, Any], written_change: dict[str, Any]
+) -> None:
+    """A line chart on a rolling frame whose lineage the edit cannot read is rebuilt as
+    a stat card of another donor, written as drafted. It states the change a stat card
+    built new states, as a decided rebuild and `/mcp`'s headline recipe do: the
+    default when the draft names none, none when the draft names `change` null, and
+    the draft's own otherwise."""
+    stored = {
+        "type": "line_chart",
+        "title": "Aid by donor",
+        "select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[:3]},
+        "frame_ref": _REPLAY,
+    }
+    replay = _donor_view(_DONORS[:3])
+    rolling = {**replay, "view": {**replay["view"], "rolling": True}}
+    recreate = {
+        "type": "stat_card",
+        "title": "Aid from one donor",
+        "select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[3]},
+        **drafted_change,
+    }
+
+    _, executor = await _edited(
+        stored,
+        {"text": "Done.", "patch": None, "recreate": recreate},
+        view=rolling,
+        writes=[_REBUILT_CARD],
+    )
+
+    (create,) = _edit_writes(executor)
+    assert create["intent"] == {**recreate, **written_change, "frame_ref": _REPLAY}
 
 
 # --- the canvas digest -----------------------------------------------------------

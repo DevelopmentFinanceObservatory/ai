@@ -1561,12 +1561,14 @@ async def test_studio_and_mcp_revise_a_card_alike(
     assert studio.patch == mcp_patch
 
 
-async def test_studio_and_mcp_retype_a_card_to_a_headline_alike(held: Hold) -> None:
+@pytest.mark.parametrize("change", ["unnamed", "null"])
+async def test_studio_and_mcp_retype_a_card_to_a_headline_alike(held: Hold, change: str) -> None:
     """A trend `/mcp` drew is made a headline of one of its donors, by `/mcp`'s `chart`
     with the headline recipe and by Studio's Edit Card with a stat card recreate naming
     no change. Each builds the headline new, so each states the default change over
     the same window (`harness.chart_intent.new_headline_change`), and both write the
-    same intent."""
+    same intent. A Studio recreate naming `change` null asks for the value alone, which
+    `/mcp` cannot ask, and states none."""
     await held(DEU, _pinned_late())
     view = _view(sorted(_pinned_late()), coverage=["2015", "2022"])
     stored = await _created(
@@ -1589,10 +1591,15 @@ async def test_studio_and_mcp_retype_a_card_to_a_headline_alike(held: Hold) -> N
     assert result.ok, result.text
     mcp_intent = _write_of(executor)["intent"]
 
-    recreate = {
-        "type": "stat_card",
-        "select": {**stored["select"], "financingProvider": _MEMBERS[2]},
-    }
+    # Studio's route gives a rebuild its change before deciding it (`_retyped`).
+    recreate = studio_edit._retyped(
+        {
+            "type": "stat_card",
+            "select": {**stored["select"], "financingProvider": _MEMBERS[2]},
+            **({"change": None} if change == "null" else {}),
+        },
+        stored,
+    )
     studio = await studio_edit._decided_edit(
         _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
         component_id="cmp_1",
@@ -1606,7 +1613,10 @@ async def test_studio_and_mcp_retype_a_card_to_a_headline_alike(held: Hold) -> N
 
     assert isinstance(studio, studio_edit._EditDecided), studio
     assert mcp_intent["change"]["derivation"] == "percent_change"
-    assert studio.written == mcp_intent
+    if change == "null":
+        assert studio.written.get("change") is None
+    else:
+        assert studio.written == mcp_intent
 
 
 _HEADLINE_WINDOW = {"start": "2018", "end": "2021"}
@@ -1666,6 +1676,43 @@ async def test_a_headline_revise_adds_no_change_the_card_was_stored_without(
     patch = _write_of(executor)["intent"]
     assert patch["window"] == (window or None)
     assert {**stored, **patch}.get("change") == change
+
+
+@pytest.mark.parametrize("stored_change", [False, True], ids=["without-a-change", "with-one"])
+async def test_a_headline_revised_to_another_frame_keeps_its_change(
+    held: Hold, stored_change: bool
+) -> None:
+    """A headline revised to another frame is a new component, but a revise all the
+    same: it keeps the change stored, and gains none it was stored without, as the
+    recipe's description says (`harness.chart_intent.revised_change`)."""
+    await held(DEU, _pinned_late())
+    await held(GBR, _pinned_late())
+    view = _view(sorted(_pinned_late()), coverage=["2015", "2022"])
+    stored = await _created(
+        view, {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]}
+    )
+    if not stored_change:
+        stored = {key: value for key, value in stored.items() if key != "change"}
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        describe_frame=[view],
+        write_component=[_written("cmp_2", "cmw_2")],
+    )
+
+    result = await run_chart(
+        {
+            "component_id": "cmp_1",
+            "write_token": "cmw_1",
+            "frame_ref": GBR,
+            "show": [_MEMBERS[2]],
+        },
+        executor,
+    )
+
+    assert result.ok, result.text
+    written = _write_of(executor)["intent"]
+    assert written["frame_ref"] == GBR
+    assert written.get("change") == stored.get("change")
 
 
 _LOWERED = ChartLimits(

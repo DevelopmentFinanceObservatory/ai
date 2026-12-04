@@ -45,7 +45,9 @@ from typing import Any, get_args
 
 from common.materialisation import lookups_for_call
 from common.mcp_telemetry import WRITE_TOKEN_KEY
+from common.refusal import internal_error_message
 from compiler.surface import ToolId, ToolSurface, ToolSurfaceUnavailableError, transient
+from mcp import MCPError
 from pydantic import BaseModel
 from translator.discovery import (
     DefinitionNotResolvedError,
@@ -161,7 +163,12 @@ from harness.studio_translate import (
     closed_on_reply,
     failure_detail,
 )
-from harness.tool_contracts import HarnessCode, harness_refusal, resolver_digest
+from harness.tool_contracts import (
+    REFUSAL_ORIGIN_HARNESS,
+    HarnessCode,
+    harness_refusal,
+    resolver_digest,
+)
 from harness.turn_records import (
     TURN_CARD_RUNS,
     RecordedIdentity,
@@ -1749,6 +1756,8 @@ async def _edit_flow(  # noqa: PLR0911 -- one ending per refusal of the edit
         for frame in _close(text or "That edit isn't possible for this card's data."):
             yield frame
         return
+    if recreate and not patch:
+        recreate = _retyped(recreate, stored)
     edit = _drafted_edit(stored, patch=patch, recreate=None if patch else recreate)
     if patch:
         patch = _named_patch(patch, edit)
@@ -2235,9 +2244,9 @@ _DECIDED_KEYS = ("select", "window", "order", "change")
 # frame's rows; a kinds read runs under `_time_before_writes` instead. The edit
 # request's outer limit is its turn budget's wall bound (`Settings.turn_wall_s`, 600 s,
 # started for the request by `harness.studio._set_turn_context`), inside Cloud Run's
-# 900 s request timeout; the website's Studio proxy sets none. A read is cut shorter so that the edit's writes
-# still fit inside the wall bound: the revise, then the rebuild that follows a revise
-# refused for another frame (`_EDIT_WRITES`), each bounded by
+# 900 s request timeout; the website's Studio proxy sets none. A read is cut shorter so
+# that the edit's writes still fit inside the wall bound: the revise, then the rebuild
+# that follows a revise refused for another frame (`_EDIT_WRITES`), each bounded by
 # `Settings.mcp_call_timeout_s` (`write_component` names no deadline of its own).
 _EDIT_READ_S = 20.0
 _EDIT_WRITES = 2
@@ -2302,6 +2311,19 @@ def _patched[T](patch: Mapping[str, Any], key: str, value: T | None) -> Named[T]
     if patch[key] is None:
         return CLEARED
     return value
+
+
+def _retyped(recreate: Mapping[str, Any], stored: Mapping[str, Any]) -> Mapping[str, Any]:
+    """`recreate`, a draft rebuilding the `stored` card, with the change a stat card built
+    from another type states (`harness.chart_intent.new_headline_change`), as `/mcp`'s
+    headline recipe does: the one the draft names, none for a draft naming `change`
+    null, which asks for the value alone, or else the default. Every write of the
+    rebuild, decided or drafted, carries it. Any other draft is `recreate` as it is."""
+    if recreate.get("type") != "stat_card" or stored.get("type") == "stat_card":
+        return recreate
+    asked = recreate.get("change")
+    named = CLEARED if "change" in recreate and asked is None else asked
+    return {**recreate, "change": new_headline_change(named)}
 
 
 def _drafted_edit(
@@ -2514,15 +2536,20 @@ class _EditReader:
         try:
             async with asyncio.timeout(left):
                 return await asyncio.shield(task)
-        except TimeoutError as exc:
-            if task.done():
-                # The read's own timeout, raised from within it: it has ended.
-                raise KindsUnread(f"{what} of {dict(self.pair)}: {exc!r}") from exc
-            _run_on(task)
-            raise KindsUnread(f"{what} of {dict(self.pair)}: past {left:g}s") from None
+        except TimeoutError:
+            if not task.done() or task.cancelled():
+                _run_on(task)
+                raise KindsUnread(f"{what} of {dict(self.pair)}: past {left:g}s") from None
         except asyncio.CancelledError:
             _run_on(task)
             raise
+        # The read has ended, by its own timeout or in the step the edit's time ran out
+        # in, so it ends as it would have had the edit waited, its error retrieved here.
+        if (raised := task.exception()) is None:
+            return task.result()
+        if isinstance(raised, TimeoutError):
+            raise KindsUnread(f"{what} of {dict(self.pair)}: {raised!r}") from raised
+        raise raised
 
     @property
     def refusals(self) -> tuple[type[Exception], ...]:
@@ -2643,7 +2670,10 @@ def _refusal_sentence(refused: ChartRefusal, *, type_: str) -> str | None:  # no
                 f"{fix.get('listed')}, {fewer}."
             )
         case "moving_over_cap":
-            return f"This {kind} follows the latest data, which may change its largest members, {fewer}."
+            return (
+                f"This {kind} follows the latest data, which may change its largest "
+                f"members, {fewer}."
+            )
         case "uncut_over_cap":
             return (
                 f"This {kind} shows at most {_members(cap)}, and its data gives no ranking "
@@ -2719,9 +2749,8 @@ async def _decided_edit(  # noqa: PLR0911 -- one ending per read or rule that st
     the card and its frame. The change the card keeps is the `drafted` one on a
     recreate and the stored one on a patch, its stored basis dropped when the edit moves
     the window (`harness.chart_intent.revised_change`); a stat card built from another
-    type states the default one unless the draft names one
-    (`harness.chart_intent.new_headline_change`). It goes through `decide`, which can
-    drop it.
+    type carries the change `_retyped` gave its draft. It goes through `decide`, which
+    can drop it.
 
     Two edits are written as drafted, each with a WARNING, with no rule of `decide`
     applied; the platform enforces the size caps on the write, so a draft over a cap is
@@ -2780,10 +2809,6 @@ async def _decided_edit(  # noqa: PLR0911 -- one ending per read or rule that st
     )
     if restated:
         kept = revised_change(kept, stored=stored, window=request.window)
-    if request.type == "stat_card" and stored.get("type") != "stat_card":
-        # A stat card built new from another chart states its change, as `/mcp`'s
-        # headline recipe does.
-        kept = new_headline_change(kept if isinstance(kept, Mapping) else None)
     request = replace(request, change=dict(kept) if isinstance(kept, Mapping) else None)
     reader = _EditReader(
         component_id=component_id,
@@ -2875,22 +2900,34 @@ async def _decided_edit(  # noqa: PLR0911 -- one ending per read or rule that st
 
 
 async def _described(recorder: _RecordingExecutor, frame_ref: Mapping[str, Any]) -> dict[str, Any]:
-    """`describe_frame`'s reply for `frame_ref`, a call that fails in transport answered
-    as a refusal to repeat after a wait, as `/mcp`'s `chart` refuses one. A failure is
-    transient when `compiler.surface.transient` reads it so, a wrapped one included,
-    such as fastmcp's `RuntimeError` over a refused connection; any other exception is
-    a fault and raises."""
+    """`describe_frame`'s reply for `frame_ref`. A call that fails is answered as a
+    refusal: one `compiler.surface.transient` reads as transient, a wrapped one
+    included, such as fastmcp's `RuntimeError` over a refused connection, refuses to
+    repeat after a wait, as `/mcp`'s `chart` refuses one; an error the server or the
+    surface answered for good (`MCPError`, `ToolSurfaceUnavailableError`), such as an
+    internal error, refuses `internal_error`, not to repeat. Any other exception is a
+    fault of the harness and raises."""
     try:
         return await recorder(tool="describe_frame", args={"frame_ref": dict(frame_ref)})
     except Exception as exc:
-        if not transient(exc):
+        if transient(exc):
+            logger.warning("card edit: describing %s failed: %r", dict(frame_ref), exc)
+            refusal = harness_refusal(
+                code=HarnessCode.TRANSIENT_UNAVAILABLE,
+                message="The card's frame could not be described just now.",
+                retry_mode=RetryMode.RETRY_AFTER_DELAY,
+            )
+            return {"outcome": "refusal", "refusal": refusal}
+        if not isinstance(exc, (MCPError, ToolSurfaceUnavailableError)):
             raise
-        logger.warning("card edit: describing %s failed: %r", dict(frame_ref), exc)
-        refusal = harness_refusal(
-            code=HarnessCode.TRANSIENT_UNAVAILABLE,
-            message="The card's frame could not be described just now.",
-            retry_mode=RetryMode.RETRY_AFTER_DELAY,
-        )
+        logger.warning("card edit: describing %s failed for good", dict(frame_ref), exc_info=True)
+        refusal = {
+            "code": "internal_error",
+            "retry_mode": RetryMode.DO_NOT_RETRY.value,
+            "fix": None,
+            "origin": REFUSAL_ORIGIN_HARNESS,
+            "message": internal_error_message(subject="describe_frame"),
+        }
         return {"outcome": "refusal", "refusal": refusal}
 
 

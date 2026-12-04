@@ -533,7 +533,11 @@ class _ExecutorRecord:
 
 # The token of the segment the running task's calls belong to (`_Records.open`).
 current_segment: ContextVar[object | None] = ContextVar("studio_segment", default=None)
-# `_Records.append`'s mark for a record that needs no segment check.
+# `_Records.append`'s mark for a record written with no segment check. Its one caller
+# is `_RecordingSurface.mark_step_failed`, which closes a step that recorded no
+# result. `harness.graph.execute._mark_masked_step_failed` calls it synchronously
+# inside the execute node, which runs in its turn's segment: a cancelled node ends
+# before the stream's owner closes the segment.
 _IN_SEGMENT = object()
 
 
@@ -574,8 +578,8 @@ class _Records:
 
     def append(self, record: _ExecutorRecord, *, segment: object = _IN_SEGMENT) -> None:
         """Append `record`, made under the token `segment`, unless that is not the
-        conversation's running segment. `_IN_SEGMENT` marks a record written for
-        one already recorded, which is not checked again."""
+        conversation's running segment. A record appended with `_IN_SEGMENT` is not
+        checked."""
         conversation = record.conversation
         if segment is not _IN_SEGMENT and (
             segment is None or self.running(conversation) is not segment
@@ -587,7 +591,6 @@ class _Records:
             )
             return
         self.items.append(record)
-        conversation = record.conversation
         self._appended[conversation] = self._appended.get(conversation, 0) + 1
 
     def count(self, conversation: str) -> int:

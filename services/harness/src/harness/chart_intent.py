@@ -1782,11 +1782,16 @@ def stored_order(stored: Mapping[str, Any]) -> Order | None:
 HEADLINE_CHANGE: Mapping[str, Any] = {"derivation": "percent_change"}
 
 
-def new_headline_change(asked: Mapping[str, Any] | None) -> dict[str, Any]:
+def new_headline_change(asked: Named[Mapping[str, Any]]) -> dict[str, Any] | None:
     """The change a headline built new asks `decide` for, by a create or by a revise
-    that changes a chart's type to a headline: `asked`, the change its request names,
-    else `HEADLINE_CHANGE`. A revise of a headline asks `revised_change` instead, which
-    keeps what is stored. Studio's Edit Card and `/mcp`'s `chart` both ask it."""
+    that changes a chart's type to a headline: `asked`, the change its request names;
+    none when it clears the change (`CLEARED`), asking for the value alone; else, when
+    it names none, `HEADLINE_CHANGE`. A revise of a headline, to another frame
+    included, asks `revised_change` instead, which keeps what is stored. Studio's Edit
+    Card, both its decided and its drafted writes, and `/mcp`'s `chart`, its creates
+    and revises, all ask it."""
+    if asked is CLEARED:
+        return None
     return dict(asked) if isinstance(asked, Mapping) else dict(HEADLINE_CHANGE)
 
 
