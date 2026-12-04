@@ -12,8 +12,8 @@ order and a headline's change. Its reads run through the driver Studio shares
 the frame's one StatVar (`_one_series`). The chart writes one `write_component` intent.
 
 Each recipe draws at most `CAPS[recipe]` series or bars, and a table no more series
-than fit `harness.model_facing_limits.MAX_TABLE_ROWS` rows over the periods its window
-draws (`chart_binding.chart_draws`). A `show` naming more values than that refuses
+than fit the release's `MAX_TABLE_ROWS` rows (`harness.model_facing_limits.limits`)
+over the periods its window draws (`chart_binding.chart_draws`). A `show` naming more values than that refuses
 `show_over_cap`, except on a headline, which draws one value and refuses a `show` of
 several, or of none, `headline_needs_one_series`. Before the write, when the view's bound
 could pass a limit, the series a select resolves to, and a table's rows, are counted
@@ -1525,7 +1525,7 @@ async def _decided(
         Placement(),
         reader=_McpReader(view=view, run=run),
         frame_ref=view.frame,
-        limits=model_facing_limits.LIMITS,
+        limits=model_facing_limits.limits(),
     )
     return decided
 

@@ -26,6 +26,7 @@ import pytest
 from dfo_frame_grammar import Frame
 from harness import chart_intent, frame_rows, orchestrator_tools
 from harness.chart_binding import (
+    ChartLimits,
     FrameColumns,
     SeriesCount,
     chart_draws,
@@ -48,9 +49,9 @@ from harness.chart_intent import (
 )
 from harness.frame_rows import PlacementFacts, PlacementQuery
 from harness.graph.state import ORCHESTRATOR_FRAMES_KEY, stored_mapping
-from harness.model_facing_limits import LIMITS
 from harness.tool_contracts import HarnessCode
 
+from .chart_limits import LIMITS
 from .chart_parity import surfaces
 from .chart_parity_platform import Platform, platform
 from .test_chart_intent_parity import ROWS, _frame, _requests
@@ -1840,6 +1841,8 @@ async def test_a_chart_is_cut_or_refused_by_the_limit_dfo_apis_names(
 # and answered for each, copied from dfo-apis (`copied_from` in the file).
 _VECTORS = json.loads((Path(__file__).parent / "fixtures" / "chart_count_vectors.json").read_text())
 _VECTOR_FRAMES = {one["name"]: one for one in _VECTORS["frames"]}
+# The chart limits dfo-apis counted the vectors against.
+_VECTOR_LIMITS = ChartLimits.from_mapping(_VECTORS["limits"])
 
 # The cell a null role cell is built with, then set to null: `Frame.build` refuses
 # a null role cell, which a stored frame can hold.
@@ -1892,14 +1895,14 @@ async def test_the_harness_counts_every_dfo_apis_vector(vector: dict[str, Any]) 
         type=request.type,
         select=request.select,
         view=view,
-        limits=LIMITS,
+        limits=_VECTOR_LIMITS,
         table_periods=chart_intent._table_periods(request, view),
         kept_window=chart_intent._kept_window(request, view),
         recount=chart_intent._recount_window(request, view),
     )
     count = frame_rows._placement(held, query=query).count_at(request.select)
     assert count is not None
-    decided, _ = await _decided_over(request, view, held)
+    decided, _ = await _decided_over(request, view, held, limits=_VECTOR_LIMITS)
 
     outcome = vector["outcome"]
     if outcome.get("error") != "binding_invalid":
@@ -1930,7 +1933,7 @@ async def test_the_harness_counts_every_dfo_apis_vector(vector: dict[str, Any]) 
             assert decided.refusal["code"] == HarnessCode.SHOW_OVER_CAP
             if outcome["limit"] == "MAX_TABLE_ROWS":
                 assert fix["cap"] == chart_draws(
-                    type_=request.type, periods=vector["periods"], limits=LIMITS
+                    type_=request.type, periods=vector["periods"], limits=_VECTOR_LIMITS
                 )
             else:
                 assert outcome["limit"] in {"MAX_LINE_CHART_SERIES", "MAX_SERIES_PER_COMPONENT"}

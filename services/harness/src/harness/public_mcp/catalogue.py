@@ -24,11 +24,12 @@ from fastmcp import FastMCP
 from fastmcp.tools import Tool
 from pydantic import BaseModel, ConfigDict, Field
 
-from harness.model_facing_limits import (
-    MAX_LINE_CHART_SERIES,
-    MAX_SERIES_PER_COMPONENT,
-    MAX_TABLE_ROWS,
-)
+# slice-4: `RECIPE_CAPS` and `ChartArgs.recipe`'s description state the chart limits
+# at these values; `recipe_caps` and `chart_schema`, built from the admitted release's
+# table at startup, take them over.
+_STATED_LINE_CHART_SERIES = 8
+_STATED_SERIES_PER_COMPONENT = 24
+_STATED_TABLE_ROWS = 2000
 
 VERBS = ("filter", "aggregate", "rank", "share_of", "growth", "compare", "join")
 MACROS = ("top_n", "share_of_total", "change_over", "total_by")
@@ -341,9 +342,9 @@ type Recipe = Literal["trend", "ranked_bar", "headline", "table"]
 # series over the periods its window draws pass `MAX_TABLE_ROWS` rows
 # (`harness.chart_binding.chart_draws`).
 RECIPE_CAPS = {
-    "trend": MAX_LINE_CHART_SERIES,
-    "ranked_bar": MAX_SERIES_PER_COMPONENT,
-    "table": MAX_SERIES_PER_COMPONENT,
+    "trend": _STATED_LINE_CHART_SERIES,
+    "ranked_bar": _STATED_SERIES_PER_COMPONENT,
+    "table": _STATED_SERIES_PER_COMPONENT,
     "headline": 1,
 }
 
@@ -369,7 +370,7 @@ class ChartArgs(BaseModel):
             f"trend: over time, up to {RECIPE_CAPS['trend']} series; ranked_bar: entities at "
             f"one period, up to {RECIPE_CAPS['ranked_bar']}; headline: one value and its "
             f"change; table: detail, up to {RECIPE_CAPS['table']} series and "
-            f"{MAX_TABLE_ROWS} rows."
+            f"{_STATED_TABLE_ROWS} rows."
         ),
     )
     compare: str | None = Field(

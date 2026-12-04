@@ -810,7 +810,7 @@ def encoded(
             else chart_draws(
                 type_=type_,
                 periods=window_period_bound(None, view or {}),
-                limits=model_facing_limits.LIMITS,
+                limits=model_facing_limits.limits(),
             )
         )
         most = {

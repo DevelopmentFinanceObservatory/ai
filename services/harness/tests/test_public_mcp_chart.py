@@ -58,8 +58,9 @@ from data_mcp.definition_store.identity import IdentityMismatch
 from dfo_frame_grammar import Frame
 from fastmcp import Client
 from fastmcp.tools.base import ToolResult
-from harness import chart_intent, combined_mcp, frame_rows, model_facing_limits, rolling_cards
+from harness import chart_intent, combined_mcp, frame_rows, rolling_cards
 from harness.chart_binding import (
+    ChartLimits,
     FrameColumns,
     chart_draws,
     frame_latest_shared_period,
@@ -79,7 +80,6 @@ from harness.combined_mcp import CHILDREN, build_combined_mcp
 from harness.derived_frames import DerivedFile
 from harness.frame_rows import PlacementQuery
 from harness.mcp_client import McpExecutor
-from harness.model_facing_limits import LIMITS, MAX_SERIES_PER_COMPONENT
 from harness.public_mcp import chart
 from harness.public_mcp.catalogue import CHART, DESCRIBE_SCHEMA, Catalogue, read_catalogue
 from harness.public_mcp.chart import (
@@ -111,6 +111,7 @@ from presentation_mcp.platform_contract import RESOLVED_PAYLOAD_META_KEY
 from presentation_mcp.server import APP_META, _write_result
 
 from . import drawn_cards
+from .chart_limits import LIMITS, admit
 from .replay_support import REPORTERS, STAT_VAR
 from .runner_frames import hold_root
 from .test_chart_binding import COVERAGES
@@ -3106,9 +3107,7 @@ async def test_a_chart_over_the_cap_on_a_rolling_frame_is_refused_before_any_wri
     """Studio cuts no select over the cap on a rolling frame, since a list of the largest
     values picked today would not follow a period that moves. `/mcp` refuses it
     `show_over_cap` with no write, and draws it once `show` names the values."""
-    monkeypatch.setattr(
-        model_facing_limits, "LIMITS", dataclasses.replace(LIMITS, line_chart_series=2)
-    )
+    admit(monkeypatch, dataclasses.replace(LIMITS, line_chart_series=2))
     _serve_derived(monkeypatch, "reporter", list(REPORTERS), STAT_VAR)
     ref, _ = await rolling_scene.rolling()
     cards = RollingCards(replay=Replays(rolling_scene), surface=MCP_SURFACE)
@@ -3461,7 +3460,7 @@ async def test_studio_and_mcp_cut_a_default_placed_compare_at_a_pinned_period(
     """A compare over the cap with no window is cut by Studio and by `/mcp` at a concrete
     period, 2023, the one most of its donors hold, for every recipe, and a ranked bar is
     drawn there, so no cut is taken at a latest period that would move."""
-    count = max(CAPS[recipe], MAX_SERIES_PER_COMPONENT) + 1
+    count = max(CAPS[recipe], LIMITS.series_per_component) + 1
     await held(DEU, _growing(_MEMBERS[:count], _years(2021, 2023)))
     executor = _Answers(
         describe_frame=[_view(_MEMBERS[:count], coverage=["2021", "2023"])],
@@ -3561,9 +3560,7 @@ async def test_studio_and_mcp_cut_an_over_cap_compare_on_the_same_frames(
     `latest_periods`, `/mcp`'s relative window): both refuse it `show_over_cap` before
     any write, once its rows count more members than it draws. A window counted from
     the latest on a rolling frame is left uncounted, so both write it as asked."""
-    monkeypatch.setattr(
-        model_facing_limits, "LIMITS", dataclasses.replace(LIMITS, line_chart_series=2)
-    )
+    admit(monkeypatch, dataclasses.replace(LIMITS, line_chart_series=2))
     _serve_derived(monkeypatch, "reporter", list(REPORTERS), STAT_VAR)
     ref, _ = await rolling_scene.rolling() if rolling else await rolling_scene.fixed()
     frame = ref.model_dump()
@@ -3628,13 +3625,38 @@ async def test_a_headline_window_of_years_reads_its_change_at_the_frames_grain(
     assert intent["window"] == {"start": "2023", "end": "2024"}
 
 
+@pytest.mark.parametrize(
+    ("limits", "members", "kept"),
+    [
+        (LIMITS, 12, 8),
+        (LIMITS, 9, 8),
+        (dataclasses.replace(LIMITS, line_chart_series=10), 9, 9),
+        (
+            ChartLimits(
+                line_chart_series=3, series_per_component=5, table_rows=40, points_per_series=7
+            ),
+            12,
+            3,
+        ),
+    ],
+    ids=["today", "nine-today", "nine-raised", "lowered"],
+)
 @pytest.mark.parametrize("revise", [False, True], ids=["create", "revise"])
-async def test_a_trend_over_its_lines_is_cut_before_its_one_write(held: Hold, revise: bool) -> None:
-    """Twelve providers are counted past the eight lines a trend draws, so a create and
-    a revise both cut it to the 8 largest before its one write, through the one write
-    path."""
-    await held(DEU, _growing(_MEMBERS[:12], _years(2015, 2022)))
-    view = _view(_MEMBERS[:12], coverage=["2015", "2022"])
+async def test_a_trend_over_its_lines_is_cut_before_its_one_write(
+    held: Hold,
+    monkeypatch: pytest.MonkeyPatch,
+    revise: bool,
+    limits: ChartLimits,
+    members: int,
+    kept: int,
+) -> None:
+    """Providers counted past the lines a trend draws under the admitted release are
+    cut, on a create and a revise alike, to the largest before its one write, through
+    the one write path: twelve or nine to 8 under today's table, twelve to 3 under a
+    lowered one. Nine are drawn whole when the release raises the cap to 10."""
+    admit(monkeypatch, limits)
+    await held(DEU, _growing(_MEMBERS[:members], _years(2016, 2022)))
+    view = _view(_MEMBERS[:members], coverage=["2016", "2022"])
     if revise:
         stored = {**_TREND, "select": {"financingProvider": _MEMBERS[:2]}}
         executor = _Answers(
@@ -3656,8 +3678,12 @@ async def test_a_trend_over_its_lines_is_cut_before_its_one_write(held: Hold, re
 
     assert result.ok, result.text
     (cut,) = [args for tool, args in executor.calls if tool == "write_component"]
-    assert sorted(cut["intent"]["select"]["financingProvider"]) == _MEMBERS[4:12]
-    assert "Drew the 8 largest of the 12 financingProvider" in result.text
+    drawn = cut["intent"]["select"]["financingProvider"]
+    assert sorted(drawn) == _MEMBERS[members - kept : members]
+    if kept == members:
+        assert "largest" not in result.text
+    else:
+        assert f"Drew the {kept} largest of the {members} financingProvider" in result.text
     assert result.expansion == ("write_component",)
 
 

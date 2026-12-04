@@ -174,11 +174,6 @@ from harness.graph.state import (
     turn_budgets,
     unit_asks,
 )
-from harness.model_facing_limits import (
-    MAX_LINE_CHART_SERIES,
-    MAX_SERIES_PER_COMPONENT,
-    MAX_TABLE_ROWS,
-)
 from harness.price_gate import serve_part
 from harness.reply_figures import (
     DrawnSeries,
@@ -289,6 +284,13 @@ SOURCES = ToolId(server="data-mcp", name="sources")
 MAX_LATEST_PERIODS = 200
 
 
+# slice-3: the Studio tool text and `Chart.state_values_for` state the chart limits at these
+# values; `model_facing_limits.state`, run over each built declaration, takes
+# them over from the admitted release's table.
+_STATED_LINE_CHART_SERIES = 8
+_STATED_SERIES_PER_COMPONENT = 24
+_STATED_TABLE_ROWS = 2_000
+
 # `Chart.select_json`'s description on the `hydrogen` surface (`harness.surface`,
 # `HYDROGEN_PARAM_DESCRIPTIONS`).
 HYDROGEN_SELECT_JSON_DESCRIPTION = (
@@ -301,9 +303,9 @@ HYDROGEN_SELECT_JSON_DESCRIPTION = (
     "{} is accepted only when the view lists a single dimension with more than one "
     "value. A refusal names the dimensions still to bind: send the select again "
     "with each bound to a value the view lists. A line_chart "
-    f"draws at most {MAX_LINE_CHART_SERIES} series, and a bar_chart or a table at "
-    f"most {MAX_SERIES_PER_COMPONENT}, a table fewer when its rows over the periods "
-    f"it covers would pass {MAX_TABLE_ROWS:,}. When the compared dimension holds "
+    f"draws at most {_STATED_LINE_CHART_SERIES} series, and a bar_chart or a table at "
+    f"most {_STATED_SERIES_PER_COMPONENT}, a table fewer when its rows over the periods "
+    f"it covers would pass {_STATED_TABLE_ROWS:,}. When the compared dimension holds "
     "more than that, leave it unbound: the chart is cut for display to the largest "
     "at one period, and its title says how many and when. A cut chart shows; it "
     "does not answer which are largest, which needs a ranking calculated. Do not "
@@ -326,7 +328,7 @@ class Chart(BaseModel):
     type: Literal["line_chart", "bar_chart", "stat_card", "table"] = Field(
         description=(
             "line_chart: a series over time, or up to "
-            f"{MAX_LINE_CHART_SERIES} places over time as one chart with the place "
+            f"{_STATED_LINE_CHART_SERIES} places over time as one chart with the place "
             "dimension listing them; bar_chart: places or categories "
             "compared at one period; stat_card: one headline value; table: the detail. "
             "A chart shows every period its frame covers. A frame whose rows all cover "
@@ -365,9 +367,9 @@ class Chart(BaseModel):
             'observationAbout, {"observationAbout": ["country/KEN", "country/UGA"]}; '
             'where it lists financingRecipient, {"financingRecipient": "country/MWI"}. A '
             "dimension the select leaves unbound becomes one series per value. A line_chart "
-            f"draws at most {MAX_LINE_CHART_SERIES} series, and a bar_chart or a table at "
-            f"most {MAX_SERIES_PER_COMPONENT}, a table fewer when its rows over the periods "
-            f"it covers would pass {MAX_TABLE_ROWS:,}. When a chart the user asked "
+            f"draws at most {_STATED_LINE_CHART_SERIES} series, and a bar_chart or a table at "
+            f"most {_STATED_SERIES_PER_COMPONENT}, a table fewer when its rows over the periods "
+            f"it covers would pass {_STATED_TABLE_ROWS:,}. When a chart the user asked "
             "to see compares more places, donors or categories than that, leave their "
             "dimension unbound: the chart is cut for display to the largest of them at one "
             "period, and its title says how many and when. The cut is for showing them: "
@@ -389,7 +391,7 @@ class Chart(BaseModel):
     )
     state_values_for: list[str] = Field(
         default_factory=list,
-        max_length=MAX_SERIES_PER_COMPONENT,
+        max_length=_STATED_SERIES_PER_COMPONENT,
         description=(
             "the series the user asked to be told a value of in words, each named by a "
             "value the frame's view lists for the compared dimension (country/KEN where "
@@ -776,7 +778,7 @@ async def _decided(
         Placement(),
         reader=_FrameReader(chart=chart, frame=frame, state=state, executor=executor),
         frame_ref=frame["ref"],
-        limits=model_facing_limits.LIMITS,
+        limits=model_facing_limits.limits(),
     )
     return decided
 

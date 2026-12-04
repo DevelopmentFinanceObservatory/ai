@@ -75,7 +75,7 @@ _RELATIVE = {
     "end": {"anchor": "latest", "offset": 0},
 }
 _LISTED = ("country/FRA", "country/GBR", "country/USA")
-# Ten donors to Kenya, more than a line draws (`model_facing_limits.MAX_LINE_CHART_SERIES`, 8).
+# Ten donors to Kenya, more than a line draws (the release's `MAX_LINE_CHART_SERIES`, 8).
 _OVER_LINE_CAP = (
     *_LISTED,
     "country/CAN",

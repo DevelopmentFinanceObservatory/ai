@@ -16,7 +16,8 @@ from harness.chart_binding import (
     top_members,
     window_periods,
 )
-from harness.model_facing_limits import LIMITS, MAX_SERIES_PER_COMPONENT, MAX_TABLE_ROWS
+
+from .chart_limits import LIMITS
 
 KENYA = {"financingRecipient": "country/KEN"}
 
@@ -266,8 +267,8 @@ def test_window_periods_counts_what_it_can_read_and_states_none_for_the_rest(
 
     assert window_periods(None, view) == periods
     draws = chart_draws(type_="table", periods=window_periods(None, view), limits=LIMITS)
-    most = MAX_SERIES_PER_COMPONENT
-    assert draws == (most if periods is None else min(most, MAX_TABLE_ROWS // periods))
+    most = LIMITS.series_per_component
+    assert draws == (most if periods is None else min(most, LIMITS.table_rows // periods))
 
 
 @pytest.mark.parametrize(

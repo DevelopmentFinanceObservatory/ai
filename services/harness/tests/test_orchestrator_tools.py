@@ -63,7 +63,7 @@ from harness import (
     orchestrator_tools,
     planner_adapter,
 )
-from harness.chart_binding import empty_select_refusal
+from harness.chart_binding import ChartLimits, empty_select_refusal
 from harness.chart_intent import ChartIntent, ChartRefusal, Reads
 from harness.conversation import current_user_message
 from harness.derived_frames import DerivedFile
@@ -99,12 +99,6 @@ from harness.graph.state import (
     user_prices,
 )
 from harness.mcp_client import _presentation_refusal_outcome
-from harness.model_facing_limits import (
-    LIMITS,
-    MAX_LINE_CHART_SERIES,
-    MAX_SERIES_PER_COMPONENT,
-    MAX_TABLE_ROWS,
-)
 from harness.orchestrator_tools import (
     HANDED_OFF,
     Chart,
@@ -186,6 +180,7 @@ from translator.discovery import NoTimeLeftError
 
 from . import drawn_cards, row_binding
 from . import test_rolling_cards as rolling_scene
+from .chart_limits import LIMITS, admit
 from .resolved_revision import resolved_revision
 from .runner_frames import hold_root
 from .search_results import search_result_parts
@@ -446,11 +441,11 @@ def test_every_chart_field_is_described_and_select_json_shows_a_list_of_values()
 def test_the_chart_descriptions_state_both_series_caps():
     properties = Chart.model_json_schema()["properties"]
 
-    assert f"up to {MAX_LINE_CHART_SERIES} places" in properties["type"]["description"]
+    assert f"up to {LIMITS.line_chart_series} places" in properties["type"]["description"]
     select = properties["select_json"]["description"]
-    assert f"line_chart draws at most {MAX_LINE_CHART_SERIES} series" in select
-    assert f"a bar_chart or a table at most {MAX_SERIES_PER_COMPONENT}" in select
-    assert f"{MAX_TABLE_ROWS:,}" in select
+    assert f"line_chart draws at most {LIMITS.line_chart_series} series" in select
+    assert f"a bar_chart or a table at most {LIMITS.series_per_component}" in select
+    assert f"{LIMITS.table_rows:,}" in select
 
 
 def test_the_figure_fields_name_what_a_card_returns_for_them():
@@ -3742,18 +3737,19 @@ def _platform_refusal(
 
 def _shape_refusal(intent: dict[str, Any], *, view: dict[str, Any]) -> Refusal | None:
     """dfo-apis' refusal of `intent` for its select's shape: a line chart's list
-    of more than 8 distinct values, or an empty select."""
+    of more distinct values than the admitted release's lines, or an empty select."""
+    limits = model_facing_limits.limits()
     select, line = intent.get("select") or {}, intent["type"] == "line_chart"
     for name, value in select.items():
         distinct = _distinct_members(value) if isinstance(value, list) else []
-        if line and len(distinct) > MAX_LINE_CHART_SERIES:
+        if line and len(distinct) > limits.line_chart_series:
             return Refusal(
                 error="resource_exhausted",
                 retry=RetryMode.CORRECT_AND_RETRY,
                 detail=(
                     f"select lists {len(distinct)} values on {name!r}, one series each, "
-                    f"over the maximum of {MAX_LINE_CHART_SERIES}; bind it to at most "
-                    f"{MAX_LINE_CHART_SERIES} values"
+                    f"over the maximum of {limits.line_chart_series}; bind it to at most "
+                    f"{limits.line_chart_series} values"
                 ),
                 pointer=f"/select/{name}",
                 limit_name="MAX_LINE_CHART_SERIES",
@@ -3774,17 +3770,19 @@ def _shape_refusal(intent: dict[str, Any], *, view: dict[str, Any]) -> Refusal |
 
 
 def _series_refusal(intent: dict[str, Any], *, series: int, view: dict[str, Any]) -> Refusal | None:
-    """dfo-apis' refusal of `intent`, resolving to `series`, for a chart limit."""
+    """dfo-apis' refusal of `intent`, resolving to `series`, for a limit of the
+    admitted release."""
     found = f"the selection resolves to {series} series"
-    if series > MAX_SERIES_PER_COMPONENT:
-        return _limit_refusal("MAX_SERIES_PER_COMPONENT", found, MAX_SERIES_PER_COMPONENT)
-    if intent["type"] == "line_chart" and series > MAX_LINE_CHART_SERIES:
-        return _limit_refusal("MAX_LINE_CHART_SERIES", found, MAX_LINE_CHART_SERIES)
+    limits = model_facing_limits.limits()
+    if series > limits.series_per_component:
+        return _limit_refusal("MAX_SERIES_PER_COMPONENT", found, limits.series_per_component)
+    if intent["type"] == "line_chart" and series > limits.line_chart_series:
+        return _limit_refusal("MAX_LINE_CHART_SERIES", found, limits.line_chart_series)
     if intent["type"] == "table":
         periods = _platform_periods(intent, view)
-        if series * periods > MAX_TABLE_ROWS:
+        if series * periods > limits.table_rows:
             found = f"the selection resolves to {series} series x {periods} periods"
-            return _limit_refusal("MAX_TABLE_ROWS", found, MAX_TABLE_ROWS)
+            return _limit_refusal("MAX_TABLE_ROWS", found, limits.table_rows)
     return None
 
 
@@ -3999,7 +3997,7 @@ _CUT_TITLE = re.compile(r"^Aid to Kenya(, [^(]+)? \((\d+) largest of (\d+) in (\
 
 @pytest.mark.parametrize(
     ("type_", "kept"),
-    [("bar_chart", 20), ("line_chart", MAX_LINE_CHART_SERIES), ("table", 16)],
+    [("bar_chart", 20), ("line_chart", LIMITS.line_chart_series), ("table", 16)],
 )
 async def test_make_charts_cuts_a_select_over_the_cap_at_one_period(
     monkeypatch: pytest.MonkeyPatch, type_: str, kept: int
@@ -4039,6 +4037,46 @@ async def test_make_charts_cuts_a_select_over_the_cap_at_one_period(
     assert intent.get("window") == (
         {"start": "2024", "end": "2024"} if type_ == "bar_chart" else None
     )
+
+
+@pytest.mark.parametrize(
+    ("limits", "providers", "kept"),
+    [
+        (LIMITS, 9, 8),
+        (dataclasses.replace(LIMITS, line_chart_series=10), 9, None),
+        (
+            ChartLimits(
+                line_chart_series=3, series_per_component=5, table_rows=40, points_per_series=7
+            ),
+            9,
+            3,
+        ),
+    ],
+    ids=["today", "raised", "lowered"],
+)
+async def test_make_charts_cuts_a_line_chart_to_the_released_lines(
+    monkeypatch: pytest.MonkeyPatch, limits: ChartLimits, providers: int, kept: int | None
+) -> None:
+    """Nine providers on a line chart are cut to the lines the admitted release
+    draws: to 8 under today's table, to 3 under a lowered one, and drawn whole
+    when the release raises the cap to 10."""
+    admit(monkeypatch, limits)
+    values = {
+        f"donor/{number:02d}": {"2023": float(number), "2024": float(number)}
+        for number in range(providers)
+    }
+
+    executor, _ = await _draw_wide(
+        monkeypatch, RowFrames(values), providers=providers, type="line_chart"
+    )
+
+    (intent,) = _intents(executor)
+    drawn = intent["select"].get("financingProvider")
+    if kept is None:
+        assert drawn is None
+        assert _CUT_TITLE.match(intent["title"]) is None
+    else:
+        assert sorted(drawn) == sorted(values)[providers - kept :]
 
 
 # Ten providers. A and B are the largest in 2023, the one year at least half
@@ -4109,9 +4147,7 @@ class BarPlatform(WideFrameExecutor):
 
 async def _draw_ten(monkeypatch: pytest.MonkeyPatch) -> BarPlatform:
     """Draw `TEN_PROVIDERS` as one bar chart under a series cap of two."""
-    monkeypatch.setattr(
-        model_facing_limits, "LIMITS", dataclasses.replace(LIMITS, series_per_component=2)
-    )
+    admit(monkeypatch, dataclasses.replace(LIMITS, series_per_component=2))
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
     executor = BarPlatform(TEN_PROVIDERS)
     tools, ctx = _tools(executor=executor)
@@ -4126,9 +4162,7 @@ async def test_the_state_names_the_cards_make_charts_cut(
 ) -> None:
     """A card cut to its largest members is named as cut, so its years are
     not offered. A card drawn whole is not named."""
-    monkeypatch.setattr(
-        model_facing_limits, "LIMITS", dataclasses.replace(LIMITS, series_per_component=cap)
-    )
+    admit(monkeypatch, dataclasses.replace(LIMITS, series_per_component=cap))
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
     executor = BarPlatform(TEN_PROVIDERS)
     tools, ctx = _tools(executor=executor)
@@ -4341,9 +4375,7 @@ async def test_make_charts_refuses_a_title_naming_a_year_of_its_frame(
     half of them hold. A title naming any year of the frame, 2025 the latest
     included, is refused before a write, so no card states two periods; the
     subject alone is drawn with the cut's period once."""
-    monkeypatch.setattr(
-        model_facing_limits, "LIMITS", dataclasses.replace(LIMITS, series_per_component=2)
-    )
+    admit(monkeypatch, dataclasses.replace(LIMITS, series_per_component=2))
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: RowFrames(TEN_PROVIDERS))
     executor = BarPlatform(TEN_PROVIDERS)
     executor.view = copy.deepcopy(TEN_VIEW)
@@ -4508,7 +4540,7 @@ async def test_make_charts_cuts_a_frame_of_one_span_at_that_span(
     )
 
     (intent,) = _intents(executor)
-    if providers > MAX_SERIES_PER_COMPONENT:
+    if providers > LIMITS.series_per_component:
         assert intent["title"] == "Aid to Kenya (24 largest of 30 in 2020/2024)"
         assert intent["select"]["financingProvider"] == [f"donor/{n:02d}" for n in range(29, 5, -1)]
         largest_first = {"by": "value", "direction": "descending"}
@@ -4958,7 +4990,7 @@ async def test_make_charts_counts_only_the_members_the_chart_lists(
     assert entry["code"] == "show_over_cap"
     assert entry["fix"] == {
         "dimension": "financingProvider",
-        "cap": MAX_LINE_CHART_SERIES,
+        "cap": LIMITS.line_chart_series,
         "listed": 10,
     }
 
@@ -8244,7 +8276,7 @@ async def test_a_cut_write_the_platform_refuses_again_ends_with_that_refusal(
     )
 
     (cut,) = _intents(executor)
-    assert len(cut["select"]["financingProvider"]) == MAX_LINE_CHART_SERIES
+    assert len(cut["select"]["financingProvider"]) == LIMITS.line_chart_series
     (entry,) = result["charts"]
     # The platform's body as it gave it, beside the cut it judged.
     assert entry == _relayed(_LINE_SERIES_REFUSAL) | {"written_select": cut["select"]}
@@ -8377,7 +8409,7 @@ async def test_a_cut_written_first_and_refused_carries_the_select_written(
     )
 
     (cut,) = _intents(executor)
-    assert len(cut["select"]["financingProvider"]) == MAX_LINE_CHART_SERIES
+    assert len(cut["select"]["financingProvider"]) == LIMITS.line_chart_series
     (entry,) = result["charts"]
     assert entry == _relayed(_BINDING_REFUSAL) | {"written_select": cut["select"]}
 
