@@ -1283,7 +1283,9 @@ async def run_steps(
     call's deadline or, for a call with none, one of `deadline_s`. With `line`,
     each returned frame's digest ends with its `Next:` line, ordered for the plan's
     `goal`."""
-    plan, problems = validate_plan(arguments, catalogue=catalogue, ops=handlers.keys())
+    # An op the catalogue lacks, such as `chart` with no release admitted, is unknown.
+    ops = [op for op in handlers if op in catalogue.ops]
+    plan, problems = validate_plan(arguments, catalogue=catalogue, ops=ops)
     if problems:
         return steps_invalid(problems, catalogue)
     deadline = current_call_deadline() or CallDeadline.after(deadline_s)

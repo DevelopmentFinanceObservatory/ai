@@ -33,7 +33,7 @@ from planner.plan import (
     windowed_pins,
 )
 
-from harness import plan_display
+from harness import model_facing_limits, plan_display
 from harness.graph.delivery import Delivery, deliver, frame_read
 from harness.graph.events import GraphEvent
 from harness.graph.interfaces import (
@@ -65,7 +65,6 @@ from harness.graph.state import (
     stored_mapping,
     stored_sequence,
 )
-from harness.model_facing_limits import MAX_SERIES_PER_COMPONENT
 from harness.sentences import DECLINE_REASONS, failure_cause, failure_sentence
 from harness.surface import studio_surface
 from harness.turn.node import Next, Node, NodeCtx
@@ -199,8 +198,11 @@ def _lists_kept_rows(summary: StepSummary, blocks: list[tuple[int, int, int]]) -
         return False
     if summary.rows is None or len(blocks) != 1:
         return False
+    # With no release admitted no card can be drawn, so no ranking is handed back whole.
+    if (limits := model_facing_limits.held_limits()) is None:
+        return False
     _, start, end = blocks[0]
-    return summary.rows <= MAX_SERIES_PER_COMPONENT and end - start >= summary.rows
+    return summary.rows <= limits.series_per_component and end - start >= summary.rows
 
 
 def _without_entity_lines(summary: StepSummary, *, whole_ranking: bool = True) -> str:

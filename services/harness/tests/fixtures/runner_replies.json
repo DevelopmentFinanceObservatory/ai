@@ -1,7 +1,7 @@
 {
   "recorded_with": {
-    "dfo_apis": "67040b20ecd54c7d110c4a3268115b84c2e05447",
-    "dfo_spec_kit": "47958e74772e07f202b1f82fd87ad352d5fbe6c3"
+    "dfo_apis": "54f8e6c20d91a80f1325b77a950f1cae491a022d",
+    "dfo_spec_kit": "8cb1969dcce21161611fc53654a42dc96e0f9bd1"
   },
   "/api/datasets/analysis {\"anchor_roots\":[{\"content_version\":\"cv_0eef7253a9193ce42eccdbffc5b450f7\",\"rendering\":{\"columns\":[],\"without_party_totals\":false},\"spec_id\":\"spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}],\"latest\":false,\"tree\":{\"arguments\":{\"change\":\"relative\",\"entity_by\":[\"reporter\"],\"rolling\":{\"population\":[{\"bindings\":{},\"spec_id\":\"spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}],\"window_end\":{\"anchor\":\"latest\",\"offset\":0,\"rule\":\"half1\"},\"window_start\":{\"anchor\":\"latest\",\"offset\":-3,\"rule\":\"half1\"}},\"window_end\":\"2022\",\"window_start\":\"2019\"},\"inputs\":{\"data\":{\"content_version\":\"cv_0eef7253a9193ce42eccdbffc5b450f7\",\"rendering\":{\"columns\":[],\"without_party_totals\":false},\"spec_id\":\"spec_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"verb\":\"growth\"}}": {
     "status": 200,

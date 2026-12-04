@@ -13,8 +13,9 @@ from typing import Any
 import pytest
 from common.live_apis import LiveApisError
 from data_mcp.get_data_tool import _SUM_STAT_VARS_GROUPBY, Breakdown
-from harness import card_unit, chart_binding, derived_frames, model_facing_limits, place_options
+from harness import card_unit, chart_binding, derived_frames, place_options
 from harness.card_unit import frame_arguments, retitled, unit_card
+from harness.chart_binding import ChartLimits
 from harness.provenance import CardLineage, ProvenanceInput, lineage_from_json, lineage_json
 from harness.studio import _read_card_change
 from harness.studio_state import ConversationState
@@ -33,6 +34,7 @@ from harness.wire import (
 )
 from pydantic import ValidationError
 
+from .chart_limits import LIMITS, admit
 from .turn_driver import unconnected_store
 
 _DEFAULT = {"format": "parquet", "bundle": False, "layout": "frame"}
@@ -747,11 +749,36 @@ def test_a_tables_place_limit_counts_the_periods_it_draws(
         assert most is None
         return
     assert most is not None
-    assert most <= model_facing_limits.MAX_SERIES_PER_COMPONENT
-    assert most * periods <= model_facing_limits.MAX_TABLE_ROWS
-    assert most == model_facing_limits.MAX_SERIES_PER_COMPONENT or (
-        (most + 1) * periods > model_facing_limits.MAX_TABLE_ROWS
-    )
+    assert most <= LIMITS.series_per_component
+    assert most * periods <= LIMITS.table_rows
+    assert most == LIMITS.series_per_component or ((most + 1) * periods > LIMITS.table_rows)
+
+
+@pytest.mark.parametrize(
+    ("limits", "most"),
+    [
+        (LIMITS, 24),
+        (
+            ChartLimits(
+                line_chart_series=3, series_per_component=5, table_rows=40, points_per_series=7
+            ),
+            5,
+        ),
+    ],
+    ids=["today", "lowered"],
+)
+def test_a_one_period_tables_place_limit_is_the_released_series_per_component(
+    monkeypatch: pytest.MonkeyPatch, limits: ChartLimits, most: int
+) -> None:
+    """A table of one period draws as many places as one component draws under
+    the admitted release, its one row per place within the row cap."""
+    admit(monkeypatch, limits)
+    card = card_unit.UnitCard(spec_id="spec_x", args={}, roles={"destination": True})
+    component = {"fact_summary": {"window": {"start": "2024", "end": "2024"}}}
+
+    drawn = card_unit.encoded(card, None, intent={"type": "table"}, component=component)
+
+    assert drawn.most == {"destination": most}
 
 
 async def test_a_read_arriving_as_a_lookup_fails_starts_a_lookup_of_its_own() -> None:

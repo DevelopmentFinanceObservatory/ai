@@ -115,9 +115,9 @@ def test_write_component_schema_refs_resolve_from_the_document_root() -> None:
 def test_write_component_schema_size_is_bounded() -> None:
     schema = write_component_schema(release=RELEASE)
 
-    # 9,682 characters at catalogue release 2026.10.0, which added the relative
-    # period, the stat card's change, and their descriptions.
-    assert len(json.dumps(schema)) < 10_000
+    # 12,266 characters at catalogue release 2026.12.1, which added each member's
+    # `order` and the composed-unit defs.
+    assert len(json.dumps(schema)) < 13_000
 
 
 def test_write_component_schema_top_level_shape() -> None:

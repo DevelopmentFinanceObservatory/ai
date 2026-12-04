@@ -6,11 +6,12 @@ model (`orchestrator.model.orchestrator_model`) and is driven by
 `harness.orchestrator_tools.build_orchestrator_tools`, declared as
 `orchestrator.declarations.tool_declaration` states it, and run over the
 call's `orchestrator.call.OrchestratorCall` with the model's arguments as sent
-(`_tool_function`). A tool that raises is answered with `raised` and the run
-goes on. A `plan` or `ask_user` call that records its hand-off
-(`orchestrator.call.HANDED_OFF`) is deferred. The run ends on it, and the
-planner's result or the user's answer is the call's result when the run
-resumes.
+(`_tool_function`). The chart limits in a declaration are stated per model
+request, so the agent builds before a release is admitted (`_tool`). A tool
+that raises is answered with `raised` and the run goes on. A `plan` or
+`ask_user` call that records its hand-off (`orchestrator.call.HANDED_OFF`) is
+deferred. The run ends on it, and the planner's result or the user's answer
+is the call's result when the run resumes.
 
 Every request replays the run's messages less unsigned thought summaries, with
 a call to a tool the agent lacks answered as
@@ -22,15 +23,17 @@ turn to turn opens the contents (`orchestrator.run.Opening`).
 
 from __future__ import annotations
 
+import functools
 import inspect
 import logging
 from collections.abc import Awaitable, Callable, MutableMapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import FunctionType
 from typing import TYPE_CHECKING, Any
 
 from common.telemetry import current_trace_id
 from google.genai import types
+from harness import model_facing_limits
 from harness.gemini_agent import (
     UNLIMITED_RETRIES,
     RecordingState,
@@ -51,14 +54,16 @@ from pydantic_ai import (
 )
 from pydantic_ai.capabilities import Instrumentation, ProcessHistory
 from pydantic_ai.models.google import GoogleModelSettings
+from pydantic_ai.tools import ToolDefinition
 
 from orchestrator import AGENT_NAME
 from orchestrator.call import HANDED_OFF, OrchestratorCall
-from orchestrator.declarations import CALL_PARAMETER, tool_declaration
+from orchestrator.declarations import CALL_PARAMETER, unstated_declaration
 
 if TYPE_CHECKING:
     from harness.settings import ThinkingLevelName
     from harness.surface import ToolDescriptions
+    from presentation_mcp.platform_contract import ChartLimits
 
 logger = logging.getLogger(__name__)
 
@@ -739,11 +744,61 @@ def orchestrator_agent(
 def _tool(
     function: FunctionType, *, variant: PromptVariant, descriptions: ToolDescriptions
 ) -> Tool[OrchestratorDeps]:
-    return declared_tool(
-        _tool_function(function),
-        name=function.__name__,
-        declaration=tool_declaration(function, variant=variant, descriptions=descriptions),
+    """`function` served under its declaration with the chart limits left as
+    tokens, so the agent builds before presentation-mcp admits a release. A
+    declaration holding a token gets a `prepare` hook stating the admitted
+    limits on each model request (`_stated_definition`); any other is served
+    as declared."""
+    declaration = unstated_declaration(function, variant=variant, descriptions=descriptions)
+    tool: Tool[OrchestratorDeps] = declared_tool(
+        _tool_function(function), name=function.__name__, declaration=declaration
     )
+    if model_facing_limits.holds_token(
+        [declaration.description, declaration.parameters_json_schema]
+    ):
+        tool.prepare = _stated_definition()
+    return tool
+
+
+@functools.cache
+def _log_unadmitted() -> None:
+    """Log, once per process, that Studio's requests leave out the tools that
+    state the chart limits."""
+    logger.error(
+        "no release is admitted, so presentation-mcp did not mount and the chart "
+        "limits are unknown; Studio's requests leave out the tools that state them"
+    )
+
+
+def _stated_definition() -> Callable[
+    [RunContext[OrchestratorDeps], ToolDefinition], Awaitable[ToolDefinition | None]
+]:
+    """A `prepare` hook stating the admitted release's chart limits in a
+    tool's definition, as `tool_declaration` states them, once per table.
+
+    With no release admitted (presentation-mcp did not mount), the hook
+    returns `None`, so the request leaves the tool out, as `/mcp` leaves out
+    `chart`. The first such request in the process logs at ERROR."""
+    stated: dict[ChartLimits, ToolDefinition] = {}
+
+    async def prepare(
+        ctx: RunContext[OrchestratorDeps], definition: ToolDefinition
+    ) -> ToolDefinition | None:
+        limits = model_facing_limits.held_limits()
+        if limits is None:
+            _log_unadmitted()
+            return None
+        if limits not in stated:
+            stated[limits] = replace(
+                definition,
+                description=model_facing_limits.stated(definition.description, limits),
+                parameters_json_schema=model_facing_limits.stated(
+                    definition.parameters_json_schema, limits
+                ),
+            )
+        return stated[limits]
+
+    return prepare
 
 
 def _tool_function(function: FunctionType) -> Callable[..., Awaitable[dict[str, Any]]]:
