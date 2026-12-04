@@ -113,6 +113,7 @@ from data_mcp.mint_admission import (
 )
 from data_mcp.search_result import SEARCH_CONTEXT_META_KEY, SEARCH_ENVELOPE_META_KEY
 from data_mcp.search_tool import SearchContext
+from data_mcp.server import mcp as data_mcp
 from executor.classify import MAX_ATTEMPTS_PER_STEP, Jitter, delay_before_retry
 from executor.completion import FramePublished, PublishFault
 from fastmcp import FastMCP
@@ -123,6 +124,7 @@ from presentation_mcp.platform_contract import (
     RESOLVED_PAYLOAD_META_KEY,
     period_members,
 )
+from presentation_mcp.server import mcp as presentation_mcp
 
 from harness.agents import studio_deadlines
 from harness.conversation import (
@@ -145,6 +147,7 @@ from harness.provenance import (
     retrieval_frame_ref,
     summed_stat_var_count,
 )
+from harness.public_mcp.ops import vouched_executor
 from harness.rolling_cards import (
     AdmittedWrite,
     CardReplay,
@@ -287,16 +290,8 @@ type _ChildName = Literal["data-mcp", "presentation-mcp"]
 
 
 def _child_server(name: _ChildName) -> FastMCP:
-    """The child server `harness.server.create_app` runs as `name`. Imported
-    here, as `harness.agents.build_studio_surface` imports its own: importing a
-    child server reads its settings."""
-    if name == "data-mcp":
-        from data_mcp.server import mcp as data_mcp  # noqa: PLC0415
-
-        return data_mcp
-    from presentation_mcp.server import mcp as presentation_mcp  # noqa: PLC0415
-
-    return presentation_mcp
+    """The child server `harness.server.create_app` runs as `name`."""
+    return data_mcp if name == "data-mcp" else presentation_mcp
 
 
 class _InProcessCalls:
@@ -308,9 +303,6 @@ class _InProcessCalls:
     refusal is the child's whole result."""
 
     def __init__(self, name: _ChildName, *, deadlines: CallDeadlines) -> None:
-        # Imported here, beside the child server `_child_server` imports.
-        from harness.public_mcp.ops import vouched_executor  # noqa: PLC0415
-
         server = _child_server(name)
         self._server = server.name
         self._executor: ChildCaller = vouched_executor(server)

@@ -10,9 +10,12 @@ and compile against, and neither imports `harness`.
 
 from __future__ import annotations
 
+from analysis_mcp.server import mcp as analysis_mcp
 from compiler.parent_surface import CallDeadlines, ParentSurface
+from data_mcp.server import mcp as data_mcp
 
 from harness.conversation import current_caller_turn
+from harness.public_mcp.ops import vouched_executor
 from harness.settings import Settings
 
 
@@ -36,13 +39,6 @@ def build_studio_surface(*, settings: Settings) -> ParentSurface:
     profile (`ParentSurface`), with the deadlines of `studio_deadlines` and the
     current conversation's caller and turn. Constructing it opens no connection.
     """
-    # Imported here: importing a child server reads its settings, which a caller
-    # of this module that builds no surface does not need.
-    from analysis_mcp.server import mcp as analysis_mcp  # noqa: PLC0415
-    from data_mcp.server import mcp as data_mcp  # noqa: PLC0415
-
-    from harness.public_mcp.ops import vouched_executor  # noqa: PLC0415
-
     deadlines = studio_deadlines(settings=settings)
     return ParentSurface(
         servers=(data_mcp, analysis_mcp),

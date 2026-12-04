@@ -6,6 +6,9 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -153,6 +156,61 @@ def test_a_dropped_session_leaves_the_stores_intact(monkeypatch: pytest.MonkeyPa
             return frame_store() is frames, definition_store() is definitions
 
     assert asyncio.run(run()) == (True, True)
+
+
+# Lists the live surface's tools, with dev's dfo-apis probe answering, and prints each
+# as `[server, name]`.
+_LIST_TOOLS = """
+import asyncio, json
+import live_surface as live
+
+async def reachable(url, **_):
+    return None
+
+async def listed():
+    async with live.open_live_surface(trust_listener=True, interval_s=3600) as surface:
+        return [[tool.server, tool.name] for tool in await surface.list_tools()]
+
+live.probe_apis = reachable
+print(json.dumps(asyncio.run(listed())))
+"""
+
+
+def test_the_surface_lists_its_tools_without_the_presentation_url(tmp_path: Path) -> None:
+    """The surface serves data-mcp and analysis-mcp alone, so a process without
+    presentation-mcp's `PRESENTATION_PUBLIC_URL` lists the same tools as one with it.
+    A fresh interpreter, since this one has long since read presentation-mcp's settings;
+    it takes a few seconds of imports."""
+    env = {key: value for key, value in os.environ.items() if key != "PRESENTATION_PUBLIC_URL"}
+    env |= {"PYTHONPATH": str(EVAL_DIR), "DFO_APIS_URL": "http://localhost:8083"}
+    done = subprocess.run(
+        [sys.executable, "-c", _LIST_TOOLS],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    without = [tuple(tool) for tool in json.loads(done.stdout.splitlines()[-1])]
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("DFO_APIS_URL", "http://localhost:8083")
+        patch.setattr(live, "probe_apis", _reachable)
+        listed = asyncio.run(_listed())
+
+    assert {server for server, _ in without} == {"data-mcp", "analysis-mcp"}
+    assert without == [(tool.server, tool.name) for tool in listed]
+
+
+async def _reachable(url: str, **_: Any) -> None:
+    return None
+
+
+async def _listed() -> list[Any]:
+    async with live.open_live_surface(trust_listener=True, interval_s=3600) as surface:
+        return await surface.list_tools()
 
 
 class _Surface:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import ipaddress
 import re
 from urllib.parse import urlsplit
@@ -146,7 +147,7 @@ class Settings(BaseServiceSettings):
     browser, and a view whose stylesheet cannot load renders unstyled without
     an error. `PRESENTATION_PUBLIC_URL` unset, blank, or not an absolute
     `http(s)` URL with a host, and with no query, fragment, or credentials,
-    fails Settings construction, and so startup.
+    fails Settings construction, and so startup (`settings`).
 
     `chart_render_timeout_s` is how long a write_component or
     describe_component result waits for its chart image from the worker
@@ -215,3 +216,17 @@ class Settings(BaseServiceSettings):
             f"https://<host>/mcp/presentation ({problem}). The Cloud Run "
             "service must set it (infra owns that config); `just dev` sets it for a local run."
         )
+
+
+@functools.cache
+def settings() -> Settings:
+    """This process's presentation-mcp `Settings`, read from the environment on the
+    first call.
+
+    Importing presentation-mcp reads no settings, so a process that never calls its
+    tools (the planner eval, which serves only data-mcp and analysis-mcp) runs without
+    `PRESENTATION_PUBLIC_URL`. The server's lifespan and `harness.combined_mcp`'s
+    `chart` tool call this at startup, so a deployment missing a required value still
+    fails to start.
+    """
+    return Settings()

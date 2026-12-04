@@ -754,7 +754,7 @@ async def test_the_renderer_page_reads_through_the_combined_server(
 ) -> None:
     """The listed URI and any other version's, each through the request log."""
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=TOKEN))
-    uris = (presentation_server._RENDERER_URI, "ui://presentation-mcp/renderer-0.html")
+    uris = (presentation_server.renderer_page_uri(), "ui://presentation-mcp/renderer-0.html")
 
     async with running_lifespan(app):
         async with Client(DIRECT[2], mode=mode) as client:
@@ -925,7 +925,7 @@ async def test_the_rate_limit_counts_tool_calls_alone(
         for _ in range(3):
             await client.list_tools()
             await client.list_resources()
-            await client.read_resource(presentation_server._RENDERER_URI)
+            await client.read_resource(presentation_server.renderer_page_uri())
             if mode == "legacy":  # the 2026-07-28 revision has no ping
                 await client.ping()
         admitted = [
@@ -3117,7 +3117,7 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
                     },
                     raise_on_error=False,
                 )
-                await client.read_resource(presentation_server._RENDERER_URI)
+                await client.read_resource(presentation_server.renderer_page_uri())
                 with pytest.raises(MCPError):
                     await client.read_resource(artifact)
 
@@ -3139,7 +3139,7 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
         f"combined mcp call tool=write_component outcome=not_found revision={revision} "
         f"caller=ip:test {call_host} {user_agent}",
         f"combined mcp call resource outcome=ok revision={revision} caller=ip:test {call_host} "
-        f"uri={json.dumps(presentation_server._RENDERER_URI)} {user_agent}",
+        f"uri={json.dumps(presentation_server.renderer_page_uri())} {user_agent}",
         f"combined mcp call resource outcome=ArtifactRefusalError revision={revision} caller=ip:test "
         f'{call_host} uri="dfo://artifact" {user_agent}',
     ]
@@ -3160,7 +3160,7 @@ async def test_the_request_log_names_the_host_and_what_it_declared_about_views(
     common = {"revision": revision, "caller": "ip:test", "user_agent": "Host/2.5", **host}
     assert [{k: v for k, v in fields.items() if k != "trace_id"} for fields in call_fields] == [
         {"tool": "write_component", "outcome": "not_found", **common},
-        {"outcome": "ok", "uri": presentation_server._RENDERER_URI, **common},
+        {"outcome": "ok", "uri": presentation_server.renderer_page_uri(), **common},
         {"outcome": "ArtifactRefusalError", "uri": "dfo://artifact", **common},
     ]
     assert all(re.fullmatch(r"[0-9a-f]{32}", fields["trace_id"]) for fields in call_fields)

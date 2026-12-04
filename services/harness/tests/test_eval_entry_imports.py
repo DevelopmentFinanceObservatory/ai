@@ -1,9 +1,8 @@
 """The eval scripts load on a checkout that sets no `PRESENTATION_PUBLIC_URL`.
 
-presentation-mcp's server refuses to import without it, and `harness.public_mcp.ops`
-imports that server, so an eval module that imports `vouched_executor` at module
-level fails before it can print its own `--help`. Each check runs a fresh
-interpreter, since this process has long since imported presentation-mcp; each
+`harness.public_mcp.ops` imports presentation-mcp's server, which reads its settings,
+and so that variable, only once it starts or serves a call. Each check runs a fresh
+interpreter, since this process has long since read presentation-mcp's settings; each
 takes a few seconds of imports.
 """
 

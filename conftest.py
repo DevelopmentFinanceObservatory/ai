@@ -20,10 +20,10 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-# presentation-mcp's `Settings` has no default for `PRESENTATION_PUBLIC_URL` and
-# `presentation_mcp.server` builds its settings at import, so any suite that
-# imports the server (the harness runs it in process) collects only with a value set.
-# Set at import time because collection runs before any fixture.
+# presentation-mcp's `Settings` has no default for `PRESENTATION_PUBLIC_URL`, and
+# any suite that starts presentation-mcp (the harness runs it in process) or calls its
+# tools reads them (`presentation_mcp.settings.settings`). Set at import time, before
+# any test reads them.
 os.environ.setdefault("PRESENTATION_PUBLIC_URL", "http://localhost:8080/mcp/presentation")
 
 # presentation-mcp's `PRESENTATION_RELEASE_REQUIRED` defaults to true, which

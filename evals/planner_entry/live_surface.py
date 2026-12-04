@@ -67,6 +67,7 @@ from dfo_frame_grammar import Frame
 from fastmcp import Client
 from harness.agents import studio_deadlines
 from harness.derived_frames import derived_file
+from harness.public_mcp.ops import vouched_executor
 from harness.settings import Settings
 from translator.discovery import graph_describe, graph_resolve
 
@@ -393,10 +394,6 @@ async def open_live_surface(
     check_dev_target(url, trust_listener=trust_listener)
     await probe_apis(url)
     os.environ["DFO_APIS_URL"] = url
-    # Imported here: `harness.public_mcp.ops` loads presentation-mcp's server, whose
-    # settings need `PRESENTATION_PUBLIC_URL`, which only a call through this
-    # surface may require.
-    from harness.public_mcp.ops import vouched_executor  # noqa: PLC0415
 
     deadlines = studio_deadlines(settings=Settings())
     tools = ParentSurface(
