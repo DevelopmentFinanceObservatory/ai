@@ -5,15 +5,16 @@ of one dimension's members that cuts a select over the series cap.
 
 from __future__ import annotations
 
+import calendar
 import json
 import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import pyarrow as pa
-from analysis_mcp.coordinates import coordinate_text
+from analysis_mcp.coordinates import canonicalize, coordinate_text
 from dfo_analysis_engine.place_type import (
     PARTY_ROLES,
     PLACE_LEVELS,
@@ -27,39 +28,72 @@ from dfo_frame_grammar import (
     Frame,
     FrameError,
     array_kernel,
+    count_periods,
     scalar_kernel,
     unit_cells,
     unit_codes,
 )
 from dfo_frame_grammar.grammar import (
+    DEFLATION_BASES,
     FACET_IDENTITY_COLUMNS,
     STATUS_COLUMN,
     TIME_PERIOD_COLUMN,
     UNIT_COLUMN,
     VALUE_COLUMN,
-    parse_time_period,
 )
-from dfo_frame_grammar.rolling import latest_anchor
+from dfo_frame_grammar.rolling import RollingError, latest_anchor, shift_period
 
 from harness.tool_contracts import HarnessCode, harness_refusal
 
-# The apis service's `MAX_SERIES_PER_COMPONENT`: the assembler refuses a component
-# whose selection's estimated series count (`_series_estimate`) exceeds this.
-MAX_SERIES_PER_COMPONENT = 24
-# The most rows the apis service's assembler draws in one table (`MAX_TABLE_ROWS` in
-# dfo-data-tools' `assembler/limits.py`): series times periods.
-MAX_TABLE_ROWS = 2_000
-# The most distinct values a `line_chart` select's one array may list (the
-# catalogue schema's `maxItems`). The platform refuses a list of more, and a
-# select resolving to more than this many series, as `resource_exhausted`
-# (limit `MAX_LINE_CHART_SERIES`).
-LINE_CHART_MAX_VALUES = 8
+
+@dataclass(frozen=True, kw_only=True)
+class ChartLimits:
+    """dfo-apis' four chart limits, which every chart the harness counts is
+    held within (`over_limits`): the series a `line_chart` draws
+    (`MAX_LINE_CHART_SERIES`), the series one component draws
+    (`MAX_SERIES_PER_COMPONENT`), the rows a `table` draws, series times
+    periods (`MAX_TABLE_ROWS`), and the periods one series draws
+    (`MAX_POINTS_PER_SERIES`)."""
+
+    line_chart_series: int
+    series_per_component: int
+    table_rows: int
+    points_per_series: int
+
+    @classmethod
+    def from_mapping(cls, limits: Mapping[str, int]) -> ChartLimits:
+        """The table `limits` states, keyed by limit name. A name missing
+        raises `KeyError`."""
+        return cls(
+            line_chart_series=int(limits["MAX_LINE_CHART_SERIES"]),
+            series_per_component=int(limits["MAX_SERIES_PER_COMPONENT"]),
+            table_rows=int(limits["MAX_TABLE_ROWS"]),
+            points_per_series=int(limits["MAX_POINTS_PER_SERIES"]),
+        )
+
+
 # Charts one make_charts call may draw.
 MAX_CHARTS_PER_CALL = 8
 # The apis service's `facet_dimension_names` (dfo-data-tools' `assembler/frame_view.py`):
 # the facet columns a select may leave unbound. The platform refuses one only
-# when it splits a series, and its estimate counts an unbound facet as 1.
+# when it splits a series, and keys a series by one only when the select binds it.
 _FACET_DIMENSIONS = frozenset({UNIT_COLUMN, *FACET_IDENTITY_COLUMNS})
+_MEASUREMENT_METHOD = "measurementMethod"
+
+
+def is_facet(name: str) -> bool:
+    """Whether `name` is a facet column (`_FACET_DIMENSIONS`): a unit, a
+    measurement method or a provenance, whose members a cut would rank across
+    units, methods or sources."""
+    return name in _FACET_DIMENSIONS
+
+
+def enriched_member(name: str) -> str | None:
+    """The member dimension whose members enrichment column `name` describes
+    (`_party_class`, `_type` and the like, `enrichment_role`), None for any
+    other column. Each member holds one such cell, so the column keys no more
+    series than its member dimension does."""
+    return enrichment_role(name, roles=TYPED_ROLES)
 
 
 def dimension_count(dim: Mapping[str, Any]) -> int:
@@ -91,7 +125,7 @@ def _plural_dimension_names(view: dict[str, Any]) -> set[str]:
         and dim.get("plural")
         and dim.get("name")
         and dim["name"] not in _FACET_DIMENSIONS
-        and enrichment_role(str(dim["name"]), roles=TYPED_ROLES) is None
+        and enriched_member(str(dim["name"])) is None
     }
 
 
@@ -162,42 +196,6 @@ def held_period(label: str, held: Iterable[str]) -> str | None:
     return max(inside, key=lambda period: period_days(period) or ("", ""), default=None)
 
 
-def periods_covered(view: Mapping[str, Any]) -> int | None:
-    """The periods a table of a frame with `view` draws rows at: every period
-    from the first to the last the frame covers, gaps included, as apis
-    binds a table's window. A day counts as up to 31 a month, so the count
-    errs high, never low. A span frame (`2020/2024`) has one period, and so
-    does a view stating no coverage. `None` for a coverage it cannot count:
-    a bound no `time_period` spells (`dfo_frame_grammar.parse_time_period`),
-    such as `2020-Q1`, a span beside a point, or two points of different
-    grains."""
-    coverage = view.get("coverage") or []
-    if len(coverage) != 2:
-        return 1
-    try:
-        first, last = (parse_time_period(str(bound)) for bound in coverage)
-    except FrameError:
-        return None
-    spans = [period.start != period.end for period in (first, last)]
-    if all(spans):
-        return 1
-    if any(spans) or len(first.start) != len(last.start):
-        return None
-    return _periods_between(first.start, last.start)
-
-
-def _periods_between(first: str, last: str) -> int:
-    """The periods from `first` to `last`, two points of one grain, both counted."""
-    start, end = ([int(part) for part in bound.split("-")] for bound in (first, last))
-    years = end[0] - start[0]
-    if len(start) == 1:
-        return years + 1
-    months = years * 12 + end[1] - start[1]
-    if len(start) == 2:
-        return months + 1
-    return months * 31 + end[-1] - start[-1] + 1
-
-
 def unsplit_facets(view: Mapping[str, Any]) -> frozenset[str]:
     """The facet columns (`_FACET_DIMENSIONS`) `view` marks `plural: false`.
     apis computes `plural` over the series keys under the frame's
@@ -213,18 +211,336 @@ def unsplit_facets(view: Mapping[str, Any]) -> frozenset[str]:
     )
 
 
-def chart_draws(*, type_: str, view: Mapping[str, Any]) -> int:
-    """The most members of one dimension a `type_` chart of a frame with
-    `view` draws: `LINE_CHART_MAX_VALUES` lines, `MAX_SERIES_PER_COMPONENT`
-    bars or table series, and for a table no more than fit `MAX_TABLE_ROWS`
-    over the periods it covers (`periods_covered`). A table over periods it
-    cannot count draws `MAX_SERIES_PER_COMPONENT`, and the platform judges its
-    rows."""
+def window_periods(
+    window: Mapping[str, Any] | None,
+    view: Mapping[str, Any],
+    *,
+    observed: Collection[str] = (),
+    anchor: str | None = None,
+) -> int | None:
+    """The periods a chart written with `window` draws for each series of a
+    frame with `view`, as dfo-apis counts them (`candidate._window_periods` in
+    dfo-data-tools, through `count_periods`): the window with each end it
+    leaves out filled from the frame's coverage, every period from its first
+    to its last at the view's grain, gaps included. At day grain a day the
+    calendar lacks counts when the frame holds it, so `observed` gives the
+    frame's periods; without them such days go uncounted. A span frame, whose
+    coverage is one span, draws one period over a window covering it.
+
+    An end counted from the latest is resolved as dfo-apis' `resolve_rolling`
+    resolves it, `anchor` moved by its offset (`shift_period`), which moves a
+    day by offset 0 only. A window with both ends counted from the latest
+    spans the periods between their offsets, whatever the anchor; one with a
+    single such end needs `anchor`. None for a window it cannot count: an end
+    missing from both the window and the coverage, a single end counted from
+    the latest with no `anchor`, a day moved by any offset but 0, and a window
+    `count_periods` refuses, such as one with a label at another grain,
+    `2020-Q1`, or ends out of order. A view stating no grain is read at the
+    grain of the window's first label."""
+    coverage = view.get("coverage") or []
+    span = (
+        str(coverage[0])
+        if len(coverage) == 2 and coverage[0] == coverage[1] and "/" in str(coverage[0])
+        else None
+    )
+    resolved = _resolved_window(window, view, anchor=anchor)
+    if not isinstance(resolved, tuple):
+        return resolved
+    start, end, grain = resolved
+    try:
+        return count_periods(
+            start=start,
+            end=end,
+            grain=grain,
+            observed=frozenset(observed) if grain == "day" else frozenset(),
+            span=span,
+        )
+    except ValueError:
+        return None
+
+
+def _resolved_window(
+    window: Mapping[str, Any] | None, view: Mapping[str, Any], *, anchor: str | None
+) -> tuple[str, str, str] | int | None:
+    """`window`'s first and last labels and grain for `count_periods`
+    (`window_periods`), or the periods of a window with both ends counted
+    from the latest, or None when it cannot be read."""
+    coverage = view.get("coverage") or []
+    edges = dict(zip(("start", "end"), coverage, strict=True)) if len(coverage) == 2 else {}
+    ends = {**edges, **{side: end for side, end in (window or {}).items() if end is not None}}
+    start, end = ends.get("start"), ends.get("end")
+    if start is None or end is None:
+        return None
+    labels = [str(one) for one in (start, end) if not isinstance(one, Mapping)]
+    grain = view.get("period_grain") or (
+        _LABEL_GRAINS.get(len(labels[0].split("/")[0])) if labels else None
+    )
+    if isinstance(start, Mapping) and isinstance(end, Mapping):
+        if grain == "day" and (_offset(start), _offset(end)) != (0, 0):
+            return None
+        return _offset_span(start, end)
+    if anchor is not None:
+        start, end = (_moved(one, anchor) for one in (start, end))
+    if grain is None or not isinstance(start, str) or not isinstance(end, str):
+        return None
+    return start, end, str(grain)
+
+
+def window_period_bound(window: Mapping[str, Any] | None, view: Mapping[str, Any]) -> int | None:
+    """The most periods `window` can draw on a frame with `view` before its
+    rows are read (`window_periods`). At day grain the frame may hold any day
+    the calendar lacks inside the window, three in a February and one in a
+    30-day month, each counted as held. A single end counted from the latest
+    moves from at most the coverage's last period, so its window spans at most
+    the periods it spans from there. A view stating no grain is read at the
+    grain of the window's first label. None when it cannot be bounded."""
+    coverage = view.get("coverage") or []
+    edges = dict(zip(("start", "end"), coverage, strict=True)) if len(coverage) == 2 else {}
+    ends = {**edges, **{side: end for side, end in (window or {}).items() if end is not None}}
+    start, end = ends.get("start"), ends.get("end")
+    if isinstance(start, Mapping) != isinstance(end, Mapping):
+        if "start" not in edges:
+            return None
+        # The anchor is a held period, so it lies inside the coverage: a moved
+        # end reaches at most the coverage's last moved, a moved start at
+        # least its first moved.
+        if isinstance(end, Mapping):
+            end = _moved(end, str(edges["end"]))
+        else:
+            start = _moved(start, str(edges["start"]))
+        if start is None or end is None:
+            return None
+    bounded = {"start": start, "end": end}
+    grain = view.get("period_grain") or _LABEL_GRAINS.get(len(str(start)))
+    if grain != "day" or isinstance(start, Mapping) or isinstance(end, Mapping):
+        return window_periods(bounded, view)
+    return window_periods(bounded, view, observed=_days_the_calendar_lacks(str(start), str(end)))
+
+
+def _days_the_calendar_lacks(start: str, end: str) -> list[str]:
+    """Every day label from `start`'s month to `end`'s that the calendar
+    lacks, from the 29th to the 31st: what a frame may hold that no calendar
+    count includes."""
+    try:
+        first, last = ((int(label[:4]), int(label[5:7])) for label in (start, end))
+    except ValueError:
+        return []
+    days = []
+    year, month = first
+    while (year, month) <= last:
+        length = calendar.monthrange(year, month)[1]
+        days += [f"{year:04d}-{month:02d}-{day}" for day in range(length + 1, 32)]
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return days
+
+
+def _offset(end: Mapping[str, Any]) -> Any:
+    return end.get("offset", 0)
+
+
+def _moved(end: Any, anchor: str) -> str | None:
+    """`end` as a label: a label as it is, and an end counted from the latest
+    moved from `anchor` by its offset (`shift_period`); None when it cannot
+    move."""
+    if not isinstance(end, Mapping):
+        return str(end)
+    offset = _offset(end)
+    if end.get("anchor") != "latest" or not isinstance(offset, int):
+        return None
+    try:
+        return shift_period(anchor, offset)
+    except (FrameError, RollingError):
+        return None
+
+
+# The grain of a period label by its length, for a view that states none.
+_LABEL_GRAINS = {len("YYYY"): "year", len("YYYY-MM"): "month", len("YYYY-MM-DD"): "day"}
+
+
+def _offset_span(start: Any, end: Any) -> int | None:
+    """The periods between two ends counted from the latest, both counted; None
+    unless both are counted from the latest, in order."""
+    if not (isinstance(start, Mapping) and isinstance(end, Mapping)):
+        return None
+    first, last = start.get("offset", 0), end.get("offset", 0)
+    if not (isinstance(first, int) and isinstance(last, int)) or first > last:
+        return None
+    return last - first + 1
+
+
+def window_ends(
+    window: Mapping[str, Any] | None, view: Mapping[str, Any], *, anchor: str | None
+) -> tuple[str, str] | None:
+    """The first and last period `window` draws on a frame with `view`, as
+    labels: each end it leaves out filled from the frame's coverage, and an
+    end counted from the latest (`{"anchor": "latest", "offset": n}`) moved
+    `n` periods from `anchor` (`shift_period`). On a frame that does not roll,
+    dfo-apis' `resolve_rolling` takes the anchor from the selected series
+    (`rolling._anchor_of_selection` in dfo-data-tools), which
+    `selection_anchor` gives for a frame keeping a selection in each period.
+    None for ends it cannot read, and for an end counted from the latest with
+    no `anchor`."""
+    coverage = view.get("coverage") or []
+    edges = dict(zip(("start", "end"), coverage, strict=True)) if len(coverage) == 2 else {}
+    ends = {**edges, **{side: end for side, end in (window or {}).items() if end is not None}}
+    labels = []
+    for side in ("start", "end"):
+        end = ends.get(side)
+        if isinstance(end, Mapping):
+            offset = end.get("offset", 0)
+            if end.get("anchor") != "latest" or not isinstance(offset, int) or anchor is None:
+                return None
+            try:
+                end = shift_period(anchor, offset)
+            except (FrameError, RollingError):
+                return None
+        if end is None:
+            return None
+        labels.append(str(end))
+    return labels[0], labels[1]
+
+
+def selection_anchor(
+    frame: FrameColumns,
+    *,
+    select: Mapping[str, Any],
+    view: Mapping[str, Any],
+    rows: pa.Array | None = None,
+) -> str | None:
+    """The period a window counted from the latest is anchored at among the
+    rows `select` matches (`rows` when given) of a frame that does not roll,
+    as dfo-apis anchors it (`rolling._anchor_of_selection` in dfo-data-tools):
+    over the periods each selected series (`series_key`) holds in a row with
+    no status, the frame grammar's anchor (`latest_anchor`). On a frame whose
+    view states it keeps a selection in each period the selected series are
+    pooled as one, so the anchor is the newest period any of them holds. None
+    when no period resolves."""
+    if rows is None:
+        rows = _positions(frame.matching(select))
+    if STATUS_COLUMN in frame.columns:
+        unflagged = array_kernel("is_null", array_kernel("take", frame.column(STATUS_COLUMN), rows))
+        rows = array_kernel("filter", rows, unflagged)
+    if not len(rows):
+        return None
+    periods = frame.periods()
+    cells = array_kernel("take", periods.codes, rows).to_pylist()
+    if view.get("selects_per_period"):
+        codes = [0] * len(cells)
+    else:
+        codes = series_codes(frame, series_key(frame, select=select, view=view, rows=rows), rows)
+        codes = codes.to_pylist()
+    population: dict[int, set[str]] = {}
+    for code, cell in zip(codes, cells, strict=True):
+        population.setdefault(code, set()).add(str(periods.cells[cell]))
+    try:
+        return latest_anchor([population]).period
+    except (RollingError, FrameError):
+        return None
+
+
+def kept_points(
+    frame: FrameColumns,
+    *,
+    select: Mapping[str, Any],
+    view: Mapping[str, Any],
+    window: Mapping[str, Any],
+    by: str | None = None,
+) -> dict[str | None, int] | None:
+    """The points a table of `select` drawn over `window` keeps on a frame
+    keeping a selection in each period, as dfo-apis counts its rows
+    (`bind.count_selected_points` in dfo-data-tools): for each series
+    (`series_key`), the window's periods it holds a row in, plus the window's
+    periods no row of the frame holds. The window's ends are read by
+    `window_ends`, an end counted from the latest anchored at the selected
+    rows (`selection_anchor`). The total is keyed by None, or with `by`, each
+    series' points are summed under its `by` cell. A period is in the window
+    when it falls between the ends as text, as dfo-apis bounds a point frame's
+    periods; a day the calendar lacks that the frame holds is one of them, as
+    `count_periods` counts it. None when the ends cannot be read."""
+    rows = _positions(frame.matching(select))
+    if not len(rows):
+        return {}
+    relative = any(isinstance(end, Mapping) for end in window.values())
+    anchor = (
+        selection_anchor(frame, select=select, view={**view, "selects_per_period": True}, rows=rows)
+        if relative
+        else None
+    )
+    ends = window_ends(window, view, anchor=anchor)
+    if ends is None:
+        return None
+    start, end = ends
+    periods = frame.periods()
+    observed = [str(cell) for cell in periods.cells if cell is not None]
+    span = window_periods({"start": start, "end": end}, view, observed=observed) or 0
+    inside = pa.array([start <= str(cell) <= end for cell in periods.cells], pa.bool_())
+    gaps = max(0, span - sum(inside.to_pylist()))
+    series, owner = _series_of(frame, select=select, view=view, rows=rows, by=by)
+    in_window = array_kernel("take", inside, array_kernel("take", periods.codes, rows)).to_pylist()
+    period_codes = array_kernel("take", periods.codes, rows).to_pylist()
+    pairs: set[tuple[int, int]] = set()
+    members: dict[int, str | None] = {}
+    for code, period, hit, member in zip(series, period_codes, in_window, owner, strict=True):
+        members.setdefault(code, member)
+        if hit:
+            pairs.add((code, period))
+    points: dict[str | None, int] = {}
+    for member in members.values():
+        points[member] = points.get(member, 0) + gaps
+    for code, _ in pairs:
+        points[members[code]] += 1
+    return points
+
+
+def member_series(
+    frame: FrameColumns, *, select: Mapping[str, Any], view: Mapping[str, Any], by: str
+) -> dict[str | None, int]:
+    """The series `select` resolves to among the rows of `frame`
+    (`series_key`), counted under the `by` cell of each. A member whose rows
+    differ on a column the key keeps, such as a place typed `Country` in one
+    year and `Country,Place` in the next, holds a series for each."""
+    rows = _positions(frame.matching(select))
+    if not len(rows):
+        return {}
+    series, owner = _series_of(frame, select=select, view=view, rows=rows, by=by)
+    first: dict[int, str | None] = {}
+    for code, member in zip(series, owner, strict=True):
+        first.setdefault(code, member)
+    return dict(Counter(first.values()))
+
+
+def _series_of(
+    frame: FrameColumns,
+    *,
+    select: Mapping[str, Any],
+    view: Mapping[str, Any],
+    rows: pa.Array,
+    by: str | None,
+) -> tuple[list[int], list[str | None]]:
+    """The series code of each of `rows` (`series_key`, `by` first), and its
+    `by` cell, None for each without `by`."""
+    key = series_key(frame, select=select, view=view, first=by, rows=rows)
+    series = series_codes(frame, key, rows).to_pylist()
+    if by is None:
+        return series, [None] * len(rows)
+    texts = frame.texts(by)
+    return series, [
+        texts.cells[code] for code in array_kernel("take", texts.codes, rows).to_pylist()
+    ]
+
+
+def chart_draws(*, type_: str, periods: int | None, limits: ChartLimits) -> int:
+    """The most series a `type_` chart draws under `limits`: a line chart's
+    series, a component's for bars or a table, and for a table no more than
+    fit its rows over the `periods` its window draws (`window_periods`). A
+    table over periods that cannot be counted draws a component's series, and
+    the platform judges its rows. Every cut and every cap the harness states
+    is sized by it."""
     if type_ == "line_chart":
-        return LINE_CHART_MAX_VALUES
-    if type_ == "table" and (periods := periods_covered(view)) is not None:
-        return max(1, min(MAX_SERIES_PER_COMPONENT, MAX_TABLE_ROWS // periods))
-    return MAX_SERIES_PER_COMPONENT
+        return min(limits.line_chart_series, limits.series_per_component)
+    if type_ == "table" and periods:
+        return max(1, min(limits.series_per_component, limits.table_rows // periods))
+    return limits.series_per_component
 
 
 def select_binding_ok(
@@ -247,8 +563,8 @@ def select_binding_ok(
     `message`. The rejection is caught here, before a `write_component`
     round trip. The refusal of a select binding an undeclared dimension lists
     every dimension name the view declares, in the view's order, as
-    `fix.dimensions`. A select over the series a chart draws is the
-    platform's to judge (`over_series_limit`)."""
+    `fix.dimensions`. A select over the series a chart draws is counted
+    against the chart limits from the frame's rows (`over_limits`)."""
     if not isinstance(select, dict):
         return _select_invalid(f"{type_} select is not a JSON object: {select!r}")
     declared = _declared_dimensions(view)
@@ -276,18 +592,102 @@ def distinct_count(values: list[Any]) -> int:
     return len({json.dumps(member, sort_keys=True) for member in values})
 
 
-def over_series_limit(*, type_: str, select: dict[str, Any], view: dict[str, Any]) -> bool:
-    """Whether dfo-apis certainly refuses a `type_` select for the series it
-    lists or is estimated at, which `make_charts` cuts before a write: a
-    `line_chart` array of more than `LINE_CHART_MAX_VALUES` distinct values
-    (refused `resource_exhausted`, limit `MAX_LINE_CHART_SERIES`), or a
-    `_series_estimate` past `MAX_SERIES_PER_COMPONENT` (`_check_series_estimate`
-    in dfo-data-tools' `assembler/resolve.py`)."""
-    lists = [distinct_count(value) for value in select.values() if isinstance(value, list)]
-    if type_ == "line_chart" and any(length > LINE_CHART_MAX_VALUES for length in lists):
-        return True
-    declared = _declared_dimensions(view)
-    return _series_estimate(select=select, declared=declared) > MAX_SERIES_PER_COMPONENT
+def series_bound(*, select: dict[str, Any], view: Mapping[str, Any]) -> int:
+    """A bound, never below the count, on the series `select` resolves to on a
+    frame with `view` (`count_series`): the lesser of the view's
+    `series_count` and the product, over every dimension, of the distinct
+    values a listed array names, 1 for a single bound value, an unbound facet
+    column or a dimension of one value the view marks `plural: false`, whose
+    series then share it, a null included, and for any other
+    dimension `select` leaves unbound its `total_count` plus one, since
+    `total_count` leaves out the null a row can hold there, unless the view
+    states it holds none (`holds_null: false`). A bare dimension name (older
+    scripted fixtures) states no count and counts 1. A select listing more
+    than one measurement method is bounded by the product alone
+    (`_lists_methods`)."""
+    product = 1
+    for dim in view.get("dimensions") or []:
+        if isinstance(dim, str):
+            continue
+        if not isinstance(dim, Mapping) or not dim.get("name"):
+            continue
+        name = str(dim["name"])
+        if name in select:
+            continue
+        count = dimension_count(dim)
+        if name in _FACET_DIMENSIONS or (dim.get("plural") is False and count <= 1):
+            continue
+        product *= count + (0 if dim.get("holds_null") is False else 1)
+    for value in select.values():
+        if isinstance(value, list):
+            product *= distinct_count(value)
+    stated = view.get("series_count")
+    if not isinstance(stated, int) or _lists_methods(select):
+        return product
+    return min(product, stated)
+
+
+def _lists_methods(select: Mapping[str, Any]) -> bool:
+    """Whether `select` lists more than one measurement method. dfo-apis then
+    keys each row by its own method, so a series an estimate continues counts
+    once for each method, more than the view's `series_count`, which counts
+    the continued series once."""
+    value = select.get(_MEASUREMENT_METHOD)
+    return isinstance(value, list) and distinct_count(value) > 1
+
+
+@dataclass(frozen=True, kw_only=True)
+class SeriesCount:
+    """What a select resolves to on a frame's rows (`count_series`): its
+    `series`, the rows a table of them draws over its window, None when they
+    were not counted, and each dimension of the series key with how many
+    values its series hold, a null included. `periods`, when the rows were
+    read to count them, are the periods its window draws for each series
+    (`window_periods`), None when they were not counted there."""
+
+    series: int
+    rows: int | None = None
+    dimensions: Mapping[str, int] = field(default_factory=dict)
+    periods: int | None = None
+
+    @property
+    def multiplying(self) -> dict[str, int]:
+        """The dimensions whose series hold more than one value, fewest values
+        first, then by name."""
+        return dict(
+            sorted(
+                ((name, count) for name, count in self.dimensions.items() if count > 1),
+                key=lambda factor: (factor[1], factor[0]),
+            )
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class Over:
+    """The chart limit a count passes (`over_limits`): the limit's name, the
+    count it holds the chart to, series or rows, and its cap."""
+
+    limit: str
+    count: int
+    cap: int
+
+
+def over_limits(type_: str, count: SeriesCount | None, limits: ChartLimits) -> Over | None:
+    """The limit a `type_` chart of `count` passes, as dfo-apis checks it: a
+    line chart's series past `MAX_LINE_CHART_SERIES`, any chart's past
+    `MAX_SERIES_PER_COMPONENT`, then a table's rows past `MAX_TABLE_ROWS`.
+    None when the count is within them, or there is no count."""
+    if count is None:
+        return None
+    if type_ == "line_chart" and count.series > limits.line_chart_series:
+        return Over(limit="MAX_LINE_CHART_SERIES", count=count.series, cap=limits.line_chart_series)
+    if count.series > limits.series_per_component:
+        return Over(
+            limit="MAX_SERIES_PER_COMPONENT", count=count.series, cap=limits.series_per_component
+        )
+    if type_ == "table" and count.rows is not None and count.rows > limits.table_rows:
+        return Over(limit="MAX_TABLE_ROWS", count=count.rows, cap=limits.table_rows)
+    return None
 
 
 def every_series_selects(*, type_: str, view: dict[str, Any]) -> list[dict[str, Any]]:
@@ -347,13 +747,12 @@ def empty_select_refusal(
     )
 
 
-def pick_is_unfollowed(*, rolling: bool, latest_periods: bool = False) -> bool:
+def pick_is_unfollowed(*, rolling: bool) -> bool:
     """Whether a list of the largest members of a dimension, picked from today's data,
-    would not follow the chart: its period moves with the data (`rolling`, a card on a
-    rolling frame, or `latest_periods`, a chart that states periods back from the latest).
-    Such a chart is not cut to a pick, and an over-cap one is refused instead; both the
-    Studio card path and `/mcp`'s `chart` ask this."""
-    return rolling or latest_periods
+    would not follow a card on a `rolling` frame, whose period moves with the data. Such
+    a chart is not cut to a pick, and an over-cap one is refused instead, as is a chart
+    whose window counts from the latest (`harness.chart_intent._moves`)."""
+    return rolling
 
 
 def cut_dimension_of(
@@ -385,23 +784,8 @@ def cut_dimension_of(
     return (compare, total) if total > 1 else None
 
 
-def over_draws(
-    *,
-    type_: str,
-    select: dict[str, Any],
-    view: dict[str, Any],
-    dimension: tuple[str, int] | None,
-) -> bool:
-    """Whether a `type_` chart of `select` is over what it draws: dfo-apis certainly
-    refuses its series (`over_series_limit`), or its cut `dimension` counts more
-    members than it draws (`chart_draws`)."""
-    return over_series_limit(type_=type_, select=select, view=view) or (
-        dimension is not None and dimension[1] > chart_draws(type_=type_, view=view)
-    )
-
-
 def over_cap_dimension(*, select: dict[str, Any], view: dict[str, Any]) -> tuple[str, int] | None:
-    """The one dimension whose values multiply `_series_estimate` past one,
+    """The one dimension whose values multiply `series_bound` past one,
     unbound or listed, with the factor it contributes, when exactly one does;
     None when none or several do, or when the one is a facet column
     (`_FACET_DIMENSIONS`), whose members a cut would rank across units,
@@ -414,15 +798,21 @@ def over_cap_dimension(*, select: dict[str, Any], view: dict[str, Any]) -> tuple
 
 
 def _multiplying_dimensions(*, select: dict[str, Any], declared: dict[str, int]) -> dict[str, int]:
-    """Each dimension whose values multiply `_series_estimate` past one, with
+    """Each dimension whose values multiply the series past one by the view, with
     the factor it contributes: the distinct values of a listed array, or the
-    `total_count` of a non-facet dimension `select` leaves unbound. Fewest
-    values first, then by name."""
+    `total_count` of a non-facet dimension `select` leaves unbound. An
+    enrichment column of a member dimension the view lists (`enriched_member`)
+    is determined by its member, as `count_series` finds over the rows, so
+    left unbound it multiplies nothing. Fewest values first, then by name."""
     factors = {
         name: distinct_count(select[name]) if isinstance(select.get(name), list) else declared[name]
         for name in declared.keys() | select.keys()
         if isinstance(select.get(name), list)
-        or (name not in select and name not in _FACET_DIMENSIONS)
+        or (
+            name not in select
+            and name not in _FACET_DIMENSIONS
+            and enriched_member(name) not in declared
+        )
     }
     return dict(
         sorted(
@@ -616,11 +1006,14 @@ class FrameColumns:
     def matching(self, select: Mapping[str, Any], *, skip: Collection[str] = ()) -> pa.Array:
         """Whether each row's cells, spelled as `texts`, match every value
         `select` binds outside `skip`, either one of a listed array or the
-        one value. A name the frame has no column for holds None on every row."""
+        one value. A unit key binds the frame's cell it names
+        (`bind_unit_key`). A name the frame has no column for holds None on
+        every row."""
         mask = array_kernel("is_null", pa.nulls(self.num_rows))
-        for name, value in select.items():
+        for name, asked in select.items():
             if name in skip:
                 continue
+            value = self._bound_unit(asked) if name == UNIT_COLUMN else asked
             if name in self.columns:
                 mask = array_kernel(
                     "and", mask, self.where(name, lambda cell, value=value: _bound(cell, value))
@@ -629,12 +1022,70 @@ class FrameColumns:
                 return array_kernel("is_valid", pa.nulls(self.num_rows))
         return mask
 
+    def bound(self, select: Mapping[str, Any]) -> dict[str, Any]:
+        """`select` with its `unit` value read as the frame's unit cell it
+        binds (`bind_unit_key`), as `matching` matches it, for a reader that
+        matches rows spelled as `texts` against the select itself."""
+        if UNIT_COLUMN not in select:
+            return dict(select)
+        return {**select, UNIT_COLUMN: self._bound_unit(select[UNIT_COLUMN])}
+
+    def _bound_unit(self, value: Any) -> Any:
+        """A select's `unit` value, one key or a list, each key read as the
+        frame's unit cell it binds (`bind_unit_key`)."""
+        if UNIT_COLUMN not in self.columns:
+            return value
+        held = [cell for cell in self.texts(UNIT_COLUMN).cells if isinstance(cell, str)]
+        if isinstance(value, list):
+            return [bind_unit_key(key, held=held) if isinstance(key, str) else key for key in value]
+        return bind_unit_key(value, held=held) if isinstance(value, str) else value
+
     def where(self, name: str, test: Callable[[Any], bool]) -> pa.Array:
         """`test` of each row's `texts` cell in column `name`, run once per
         distinct cell."""
         coded = self.texts(name)
         hits = pa.array([test(cell) for cell in coded.cells], pa.bool_())
         return array_kernel("take", hits, coded.codes)
+
+
+def bind_unit_key(key: str, *, held: Collection[str]) -> str:
+    """The key text of the frame's `unit` cell that a select's unit `key`
+    binds among `held`, the frame's unit cells as `coordinate_text` spells
+    them, as dfo-apis binds it (`materialise.unit_cells.bind_unit_key` in
+    dfo-data-tools): a key `held` holds binds itself, and a key naming no
+    deflation basis binds the one cell that differs from it only by its basis,
+    as `USD/constant/2024` binds `USD/constant/2024/donor`. A key that binds
+    no cell, or more than one, is returned as it is: it matches no row, and
+    dfo-apis refuses it."""
+    if key in held:
+        return key
+    cells = [cell for cell in held if _without_basis(cell) == key]
+    return cells[0] if len(cells) == 1 else key
+
+
+def _without_basis(cell: str) -> str | None:
+    """A unit cell's key text with every deflation basis dropped, None for a
+    cell that names none: a constant-price converted unit's last part, or
+    each side's `deflation_basis` of a composed unit, whose key is its RFC
+    8785 text."""
+    if cell.startswith("{"):
+        unit = json.loads(cell)
+        sides = [unit.get("numerator"), unit.get("denominator")]
+        if not isinstance(unit, dict) or not all(isinstance(side, (str, dict)) for side in sides):
+            return None
+        bare = [
+            {name: part for name, part in side.items() if name != "deflation_basis"}
+            if isinstance(side, dict)
+            else side
+            for side in sides
+        ]
+        if bare == sides:
+            return None
+        return canonicalize({**unit, "numerator": bare[0], "denominator": bare[1]}).decode()
+    parts = cell.split("/")
+    if len(parts) > 2 and parts[1] == "constant" and parts[-1] in DEFLATION_BASES:
+        return "/".join(parts[:-1])
+    return None
 
 
 def _recoded(coded: CodedColumn, spell: Callable[[Any], Any]) -> CodedColumn:
@@ -677,6 +1128,104 @@ def series_codes(frame: FrameColumns, names: Iterable[str], rows: pa.Array) -> p
     return codes
 
 
+def _view_dimension_names(view: Mapping[str, Any]) -> list[str]:
+    """The dimension names `view` lists, in its order, a bare name included."""
+    names = []
+    for dim in view.get("dimensions") or []:
+        name = (
+            dim if isinstance(dim, str) else dim.get("name") if isinstance(dim, Mapping) else None
+        )
+        if name:
+            names.append(str(name))
+    return names
+
+
+def series_key(
+    frame: FrameColumns,
+    *,
+    select: Mapping[str, Any],
+    view: Mapping[str, Any],
+    first: str | None = None,
+    rows: pa.Array | None = None,
+) -> list[str]:
+    """The columns whose cells key a series `select` resolves to among the
+    rows of `frame` (`rows`, the positions `select` matches unless given), as
+    dfo-apis keys them (`resolve.resolve_selectors` in dfo-data-tools): the
+    dimensions the view lists that the frame holds (`frame_view.dimension_columns`),
+    an enrichment column included and a facet (`_FACET_DIMENSIONS`) only when
+    `select` binds it. A column the view lists no dimension for, such as
+    `reporting_organisation`, keys nothing. With the method unbound, apis keys
+    a row an estimate continues with the series it continues, the same key
+    once the method is left out.
+
+    A column another key column determines over those rows, each value of the
+    other pairing with one value of it, as a member's region pairs with the
+    member, keys no further series and is left out (`_determined`). Of two
+    that determine each other the first is kept, `first` (a cut's dimension)
+    ahead of the view's order, so a cut keeps its own dimension. Every series
+    count and every cut's ranking reads its key here."""
+    if rows is None:
+        rows = _positions(frame.matching(select))
+    names = [
+        name
+        for name in _view_dimension_names(view)
+        if name in frame.columns and (name not in _FACET_DIMENSIONS or name in select)
+    ]
+    if first in names:
+        names = [first, *(name for name in names if name != first)]
+    determined = _determined(_distinct_counts(frame, names, rows), frame, rows)
+    return [name for name in names if name not in determined]
+
+
+def count_series(
+    frame: FrameColumns, *, select: Mapping[str, Any], view: Mapping[str, Any]
+) -> SeriesCount:
+    """The series `select` resolves to among the rows of `frame`, as dfo-apis
+    resolves them: one for each distinct key (`series_key`) among
+    every row matching the select's coordinates, with a value or not, in any
+    period, a null cell a value of its own. `rows` is left uncounted."""
+    rows = _positions(frame.matching(select))
+    if not len(rows):
+        return SeriesCount(series=0)
+    names = series_key(frame, select=select, view=view, rows=rows)
+    codes = series_codes(frame, names, rows)
+    return SeriesCount(
+        series=scalar_kernel("max", codes).as_py() + 1,
+        dimensions=_distinct_counts(frame, names, rows),
+    )
+
+
+def _distinct_counts(frame: FrameColumns, names: list[str], rows: pa.Array) -> dict[str, int]:
+    """How many values each column among `names` holds over `rows`."""
+    return {
+        name: scalar_kernel(
+            "count_distinct", array_kernel("take", frame.texts(name).codes, rows)
+        ).as_py()
+        for name in names
+    }
+
+
+def _determined(counts: Mapping[str, int], frame: FrameColumns, rows: pa.Array) -> frozenset[str]:
+    """The columns of `counts` holding more than one value over `rows` that
+    another column determines: one whose every value pairs with one value of
+    it, as a member's enrichment cell or region pairs with the member. Of two
+    that determine each other, the first is kept."""
+    order = {name: position for position, name in enumerate(counts)}
+    plural = [name for name, count in counts.items() if count > 1]
+    determined = set()
+    for name in plural:
+        for other in plural:
+            if other == name or counts[other] < counts[name]:
+                continue
+            if counts[other] == counts[name] and order[other] > order[name]:
+                continue
+            pair = series_codes(frame, [other, name], rows)
+            if scalar_kernel("max", pair).as_py() + 1 == counts[other]:
+                determined.add(name)
+                break
+    return frozenset(determined)
+
+
 def frame_covers_every_row(select: Mapping[str, Any], frame: FrameColumns) -> bool:
     """Whether every row of `frame` holds a value on each dimension `select`
     binds, so that a select listing every value of those dimensions names
@@ -701,7 +1250,10 @@ def frame_latest_shared_period(
     the window's grain (`period_inside`), so a series with no value inside it
     leaves none shared. A series is the rows sharing every coordinate among
     `columns`, and cells are compared as apis spells them in a select
-    (`coordinate_text`)."""
+    (`coordinate_text`). dfo-apis refuses a frame holding a span beside another
+    period, or points of two grains (`assembler/frame_view._period_grain_and_span`),
+    so no frame placed here mixes grains, and on one grain text order is period
+    order."""
     valued = array_kernel("is_valid", frame.column(VALUE_COLUMN))
     rows = _positions(array_kernel("and", valued, frame.matching(select)))
     if not len(rows):
@@ -725,7 +1277,6 @@ def frame_latest_shared_period(
         for label in (str(periods.cells[code]) for code in shared)
         if period_inside(label, within)
     ]
-    # The latest label as apis orders labels, which one grain orders as its periods.
     return max(inside, default=None)
 
 
@@ -857,21 +1408,3 @@ def _declared_dimensions(view: dict[str, Any]) -> dict[str, int]:
         elif isinstance(dim, dict) and dim.get("name"):
             declared[str(dim["name"])] = dimension_count(dim)
     return declared
-
-
-def _series_estimate(*, select: dict[str, Any], declared: dict[str, int]) -> int:
-    """The apis service's own upper bound on the series `select` resolves to
-    (`_check_series_estimate` in dfo-data-tools' `assembler/resolve.py`):
-    the product, over every declared dimension, of the bound array's
-    distinct values, 1 for a single bound value or an unbound facet column, and
-    `max(total_count, 1)` for any other dimension `select` leaves unbound.
-    `select_binding_ok` has already refused a select binding an undeclared
-    dimension, so the dimensions `select` binds count only when the view
-    declares none."""
-    estimate = 1
-    for name in declared.keys() | select.keys():
-        if name in select:
-            estimate *= distinct_count(select[name]) if isinstance(select[name], list) else 1
-        elif name not in _FACET_DIMENSIONS:
-            estimate *= max(declared[name], 1)
-    return estimate

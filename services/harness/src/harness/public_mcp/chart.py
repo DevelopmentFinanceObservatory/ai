@@ -12,20 +12,25 @@ order and a headline's change. Its reads run through the driver Studio shares
 the frame's one StatVar (`_one_series`). The chart writes one `write_component` intent.
 
 Each recipe draws at most `CAPS[recipe]` series or bars, and a table no more series
-than fit `chart_binding.MAX_TABLE_ROWS` rows over the periods the frame covers
-(`chart_binding.chart_draws`). A `show` naming more values than that refuses
+than fit `harness.model_facing_limits.MAX_TABLE_ROWS` rows over the periods its window
+draws (`chart_binding.chart_draws`). A `show` naming more values than that refuses
 `show_over_cap`, except on a headline, which draws one value and refuses a `show` of
-several, or of none, `headline_needs_one_series`. With no `show`, a compare holding more values is cut to the largest at
-the period most of them hold (`harness.chart_binding.top_members`), inside a stated
-window, and its answer says so; with no column of one value to bind beside it, the chart
-refuses `show_over_cap`, since its select would ask for every series. A chart whose
-period moves with the data is not cut: one
-whose window counts back from the latest, or on a frame that rolls (its `describe_frame`
-view says so, or its recipe does), refuses `show_over_cap` before any write, and draws
-once `show` names the values. A cut of a typed role whose rows carry no kinds reads them
-through `get_data`, as Studio does (`_member_cells`). A create's write and a revise's
-patch go through one path (`_write_drawn`): one the platform refuses for its series or
-rows is cut again once (`_cut_after`) and written again. A cut bar chart is drawn at the
+several, or of none, `headline_needs_one_series`. Before the write, when the view's bound
+could pass a limit, the series a select resolves to, and a table's rows, are counted
+from the frame's rows as dfo-apis counts them (`harness.chart_binding.count_series`,
+`harness.chart_binding.kept_points` on a frame keeping a selection in each period), and
+a chart over a limit is cut or refused `chart_over_limit`. A chart whose rows could not
+be read, and one whose window counts back from the latest on a frame that rolls, is
+written as asked, and the platform's refusal of it reaches the caller. With no `show`, a
+compare holding more values is cut to the largest at the period most of them hold
+(`harness.chart_binding.top_members`), inside a stated window, and its answer says so;
+with no column of one value to bind beside it, the chart refuses `show_over_cap`, since
+its select would ask for every series. A chart whose period moves with the data is not
+cut: one whose window counts back from the latest, or on a frame that rolls (its
+`describe_frame` view says so, or its recipe does), and whose count passes a limit,
+refuses `show_over_cap` before any write, and draws once `show` names the values. A cut of a typed role whose rows carry no kinds reads them
+through `get_data`, as Studio does (`_member_cells`). A create and a revise each write
+once. A cut bar chart is drawn at the
 period it was cut at, inside a stated window too. A window is read at each end's own
 grain, so a year holds each month or day of it (`harness.chart_binding.period_inside`). A
 headline states the percent change from the period before the one it draws, between a
@@ -61,7 +66,7 @@ as a new title alone, reads no frame and keeps the stored select and window.
 An answer's first line names what was drawn and, after a write, the component_id and
 the write_token, so a `run_steps` step line carries both. The `write_component` reply
 follows it. `OpResult.expansion` names the writes a chart sent, in order:
-`("write_component",)`, or the write twice after a cut the platform refused. The
+`("write_component",)`. The
 `describe_frame`, `describe_component` and `get_data` reads that bind and place it are
 left out, and a `run_steps` step lists the analysis verbs alone
 (`harness.public_mcp.steps.account`).
@@ -173,6 +178,7 @@ from presentation_mcp.projection import ROWLESS_NOTICE, UNKNOWN_HOST_ROWLESS_NOT
 from presentation_mcp.server import APP_META
 from pydantic import PrivateAttr
 
+from harness import model_facing_limits
 from harness.chart_binding import member_cells
 from harness.chart_intent import (
     PLACEMENT_FAULT,
@@ -1182,7 +1188,7 @@ async def _create(
         title=arguments.get("title"),
         run=run,
     )
-    drawn, written = await _write_drawn(drawn, run, lambda chart: {"intent": chart.intent})
+    written = await run.write({"intent": drawn.intent})
     bound = f"compare={drawn.compare}" if drawn.compare else "one series"
     lead = f"chart: {recipe} as {MEMBER[recipe]}, {bound}; {_handles(written)}."
     return run.answer(f"{lead} {drawn.note}".strip(), written, component=_component_of(written))
@@ -1220,38 +1226,25 @@ async def _drawn(
         rolls=True if view.rolling else (False if run.rolling is None else None),
         derived=view.frame["spec_id"].startswith(OP_SPEC_HASH_PREFIX),
     )
-    decided, placement = await _placed_or_fault(
-        _decided(request, view, facts, run, placement=Placement()), view=view
-    )
+    decided = await _placed_or_fault(_decided(request, view, facts, run), view=view)
     if isinstance(decided, ChartRefusal):
         raise _decide_refused(decided, recipe=recipe, view=view)
-    assert decided is not None  # only a decision after a refusal keeps the refusal
+    assert decided is not None  # decide gives every request a card or a refusal
     return _Drawn(
         intent=_intent_of(request, view, decided, title=title),
         compare=bound,
         note=_note(request, decided, compare=bound),
-        request=request,
-        view=view,
-        facts=facts,
-        placement=placement,
-        title=title,
     )
 
 
 @dataclass(frozen=True, kw_only=True)
 class _Drawn:
     """What a chart draws: the `write_component` `intent`, the `compare` it binds and
-    the `note` on how its values were chosen, with what `decide` decided it from, for
-    a decision after the platform refuses the write (`_cut_after`)."""
+    the `note` on how its values were chosen."""
 
     intent: dict[str, Any]
     compare: str | None
     note: str
-    request: ChartRequest
-    view: FrameView
-    facts: ChartFacts
-    placement: Placement
-    title: str | None
 
 
 def _intent_of(
@@ -1271,27 +1264,14 @@ def _intent_of(
     return intent
 
 
-async def _write_drawn(
-    drawn: _Drawn, run: _Run, arguments: Callable[[_Drawn], Mapping[str, Any]]
-) -> tuple[_Drawn, OpResult]:
-    """Write `drawn` with the `write_component` `arguments` it gives, a create's
-    intent or a revise's patch, and once more cut to its largest values when the
-    platform refuses it for a limit a cut meets (`_cut_after`): the chart drawn last
-    and the reply to its write."""
-    written = await run.write(arguments(drawn))
-    if (again := await _cut_after(drawn, written, run)) is not None:
-        drawn, written = again, await run.write(arguments(again))
-    return drawn, written
-
-
 # The faults placing a chart meets that a later attempt may not: memory running short
 # for a frame's rows, and a connection or a read that failed or ran out.
 _TRANSIENT = (pa.ArrowMemoryError, MemoryError, ConnectionError, TimeoutError)
 
 
 async def _placed_or_fault(
-    deciding: Awaitable[tuple[ChartIntent | ChartRefusal | None, Placement]], *, view: FrameView
-) -> tuple[ChartIntent | ChartRefusal | None, Placement]:
+    deciding: Awaitable[ChartIntent | ChartRefusal | None], *, view: FrameView
+) -> ChartIntent | ChartRefusal | None:
     """What `deciding` gives, or for a fault raised placing the chart, logged with its
     trace, the refusal `placement_fault`, which the table words `chart_not_drawn`, not
     to repeat, as Studio's `make_charts` refuses that chart alone. A fault a later
@@ -1306,34 +1286,11 @@ async def _placed_or_fault(
     except _TRANSIENT as fault:
         logger.warning("chart: placing a chart on %s met %r", view.frame, fault)
         refusal = harness_refusal(code=HarnessCode.CHART_NOT_DRAWN, message=PLACEMENT_FAULT)
-        return ChartRefusal(refusal=refusal, rule="placement_transient"), Placement()
+        return ChartRefusal(refusal=refusal, rule="placement_transient")
     except Exception:
         logger.exception("chart: placing a chart on %s failed", view.frame)
         refusal = harness_refusal(code=HarnessCode.CHART_NOT_DRAWN, message=PLACEMENT_FAULT)
-        return ChartRefusal(refusal=refusal, rule="placement_fault"), Placement()
-
-
-async def _cut_after(drawn: _Drawn, written: OpResult, run: _Run) -> _Drawn | None:
-    """The chart to write in place of `drawn` after the platform refused its write for a
-    limit a cut to the largest values meets, as Studio cuts it
-    (`harness.chart_intent.decide` given the refusal); `None` to keep the refusal."""
-    child = written.child
-    if child is None or child.tool != _WRITE or child.code != "resource_exhausted":
-        return None
-    refused = {"code": child.code, "limit_name": child.limit_name}
-    decided, _ = await _placed_or_fault(
-        _decided(
-            drawn.request, drawn.view, drawn.facts, run, placement=drawn.placement, refused=refused
-        ),
-        view=drawn.view,
-    )
-    if not isinstance(decided, ChartIntent):
-        return None
-    return dataclasses.replace(
-        drawn,
-        intent=_intent_of(drawn.request, drawn.view, decided, title=drawn.title),
-        note=_note(drawn.request, decided, compare=drawn.compare),
-    )
+        return ChartRefusal(refusal=refusal, rule="placement_fault")
 
 
 # The change a headline asks for beside its value: the percent change between the
@@ -1557,22 +1514,20 @@ async def _decided(
     view: FrameView,
     facts: ChartFacts,
     run: _Run,
-    *,
-    placement: Placement,
-    refused: Mapping[str, Any] | None = None,
-) -> tuple[ChartIntent | ChartRefusal | None, Placement]:
+) -> ChartIntent | ChartRefusal | None:
     """`decide` of `request` on the frame `view` describes, its reads run by the
     driver Studio's `make_charts` shares (`harness.chart_intent.decide_with_reads`)
     through `_McpReader`."""
-    return await decide_with_reads(
+    decided, _ = await decide_with_reads(
         request,
         dict(view.raw),
         facts,
-        placement,
+        Placement(),
         reader=_McpReader(view=view, run=run),
         frame_ref=view.frame,
-        refused=refused,
+        limits=model_facing_limits.LIMITS,
     )
+    return decided
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1813,10 +1768,8 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     if drawn is None:
         written = await run.write({"intent": patch, **handle})
     else:
-        drawn, written = await _write_drawn(
-            drawn, run, lambda chart: {"intent": _patch(chart, stored), **handle}
-        )
         patch, note = _patch(drawn, stored), drawn.note
+        written = await run.write({"intent": patch, **handle})
     lead = f"chart: patched {', '.join(sorted(patch))} of {component_id}."
     return run.answer(f"{lead} {note}".strip(), written, component=handle)
 

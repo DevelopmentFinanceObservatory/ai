@@ -70,7 +70,8 @@ from data_mcp.frame_materialisation import complete_rendering
 from dfo_analysis_engine.place_type import FLOW_ROLE_COLUMNS, PLACE_ROLE
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 
-from harness.chart_binding import chart_draws
+from harness import model_facing_limits
+from harness.chart_binding import chart_draws, window_period_bound
 from harness.derived_frames import derived_recipe
 from harness.place_options import (
     PlaceOptionsReader,
@@ -799,9 +800,18 @@ def encoded(
         type_ = str(intent.get("type") or "")
         view = _drawn_view(component)
         # A table draws rows at each period, so one whose periods cannot be
-        # counted states no limit for a role that takes several places.
+        # counted states no limit for a role that takes several places. The
+        # card's frame is not read, so a day table's periods are the most its
+        # window can draw, any day the calendar lacks held, as `decide` sizes
+        # a cap before a read (`window_period_bound`).
         draws = (
-            None if view is None and type_ == "table" else chart_draws(type_=type_, view=view or {})
+            None
+            if view is None and type_ == "table"
+            else chart_draws(
+                type_=type_,
+                periods=window_period_bound(None, view or {}),
+                limits=model_facing_limits.LIMITS,
+            )
         )
         most = {
             role: draws if several else 1
@@ -821,16 +831,16 @@ def encoded(
     )
 
 
-# A period `harness.chart_binding.periods_covered` counts: a year, a month or a day.
+# A period `harness.chart_binding.window_period_bound` counts: a year, a month or a day.
 _COUNTED_PERIOD = re.compile(r"\d{4}(?:-\d{2}(?:-\d{2})?)?")
 
 
 def _drawn_view(component: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """The part of a frame view `chart_draws` reads, for the card `component`
+    """The part of a frame view `window_period_bound` reads, for the card `component`
     draws: the first and last period its fact summary states, whole, which a
     table draws rows at, months and days counted as such. It is empty when
     the summary states none, and `None` when it states periods
-    `periods_covered` cannot count, such as quarters, or two of different
+    `window_period_bound` cannot count, such as quarters, or two of different
     grains."""
     window = ((component or {}).get("fact_summary") or {}).get("window") or {}
     start, end = window.get("start"), window.get("end")
