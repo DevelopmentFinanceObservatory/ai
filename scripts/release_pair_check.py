@@ -35,6 +35,15 @@ The check:
    the check does not know fails the run. join, chart, export_data and every
    tool that writes are never called.
 
+The run writes to dev apis through the calls the harness makes, as Studio and
+public /mcp clients do: get_data's `POST /api/datasets` mints a dataset version
+(a spec whose version is already stored reuses it), and each verb's
+`POST /api/datasets/analysis` stores its derived frame and recipe, which
+`GET /api/datasets/derived/{ops}/{ocv}` then reads. `POST /api/search/resolve`
+and `POST /api/graph/nodes` only read. The control makes the same writes through
+deployed dev ai. The scratch database isolates only the harness's own tables.
+The forwarder prints every route the harness called.
+
 Exit 0 when every call returns a value. Exit 1 when the pairing breaks: a call
 answers isError or raises, a verb's digest states no figure in that verb's own
 result shape, a required verb is missing, an unknown tool or op is listed, or
@@ -76,6 +85,7 @@ import tempfile
 import threading
 import time
 import traceback
+from collections import Counter
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -145,7 +155,7 @@ class PairBrokenError(Exception):
 
 
 class ToolRefusedError(RuntimeError):
-    """The check tried to call a tool off its read-only allowlist: a bug in the check."""
+    """The check tried to call a tool off its allowlist: a bug in the check."""
 
 
 def _say(message: str) -> None:
@@ -285,7 +295,7 @@ def ensure_worktree(sha: str, root: Path) -> Path:
     # back every key `harness_env` drops.
     if (path / ".env").exists():
         raise SetupError(f"{path / '.env'} exists; remove it so the harness reads no .env")
-    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    env = {k: v for k, v in os.environ.items() if k not in _UV_CHILD_DROPPED}
     _say("uv sync --frozen --all-packages ...")
     _run(["uv", "sync", "--frozen", "--all-packages", "--quiet"], cwd=path, env=env)
     return path
@@ -486,6 +496,8 @@ _HOP_HEADERS = frozenset(
     }
 )
 COMMIT_HEADER = "x-dfo-commit"
+# An id in a route, printed as its kind: spec_<hex> as {spec}, sha256:<hex> as {sha256}.
+_ID_SEGMENT = re.compile(r"\b(spec|cv|ops|ocv|sha256)[_:][0-9a-f]+")
 
 
 class ApisForwarder:
@@ -503,6 +515,7 @@ class ApisForwarder:
         self.expected = expected
         self.verified = 0
         self.faults: list[str] = []
+        self.routes: Counter[str] = Counter()
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"
         self._client: httpx2.AsyncClient | None = None
@@ -525,6 +538,7 @@ class ApisForwarder:
     async def _forward(self, request: Request) -> Response:
         assert self._client is not None
         route = f"{request.method} {request.url.path}"
+        self.routes[_ID_SEGMENT.sub(r"{\1}", route)] += 1
         url = f"{self.upstream}{request.url.path}"
         if request.url.query:
             url = f"{url}?{request.url.query}"
@@ -547,7 +561,7 @@ class ApisForwarder:
         else:
             self.faults.append(f"{route}: {COMMIT_HEADER} {commit or 'missing'}")
         response = StreamingResponse(
-            upstream.aiter_raw(),
+            self._body(upstream, route),
             status_code=upstream.status_code,
             background=BackgroundTask(upstream.aclose),
         )
@@ -557,6 +571,15 @@ class ApisForwarder:
             if k.lower() not in _HOP_HEADERS
         ]
         return response
+
+    async def _body(self, upstream: httpx2.Response, route: str) -> AsyncIterator[bytes]:
+        """The upstream body as it arrives; a read that fails is a fault, then re-raised."""
+        try:
+            async for chunk in upstream.aiter_raw():
+                yield chunk
+        except Exception as exc:
+            self.faults.append(f"{route}: body read failed ({type(exc).__name__}: {exc})")
+            raise
 
     def start(self, stack: contextlib.ExitStack) -> None:
         with _signals_deferred():
@@ -576,12 +599,12 @@ class ApisForwarder:
         _say(f"{state}: apis forwarder")
 
     def check_faults(self) -> None:
-        """Raises SetupError when a response came from another build or none."""
+        """Raises SetupError when a response named another build or none, or broke off."""
         if self.faults:
             shown = "\n".join(self.faults[:10])
             raise SetupError(
-                f"{len(self.faults)} apis responses did not come from build "
-                f"{self.expected[:9]}:\n{shown}"
+                f"{len(self.faults)} apis responses named no build {self.expected[:9]}, "
+                f"or broke off:\n{shown}"
             )
 
     def verdict(self) -> None:
@@ -615,6 +638,11 @@ def scratch_database(name: str) -> Iterator[str]:
                 _say(f"could not drop database {name}: {exc}")
 
 
+# VIRTUAL_ENV would point uv at this checkout's venv; UV_ENV_FILE would make uv
+# load a dotenv into the child after harness_env filtered it.
+_UV_CHILD_DROPPED = frozenset({"VIRTUAL_ENV", "UV_ENV_FILE"})
+
+
 def _dropped(key: str) -> bool:
     return key.endswith("_BUCKET") or key.startswith(DROPPED_PREFIXES)
 
@@ -630,8 +658,9 @@ def harness_env(env_file: Path) -> dict[str, str]:
     `is not None`, so an empty value would name a bucket called "".
     """
     from_file = {k.upper(): v for k, v in dotenv_values(env_file).items() if v is not None}
-    from_shell = {k.upper(): v for k, v in os.environ.items() if k.upper() != "VIRTUAL_ENV"}
-    return {k: v for k, v in (from_file | from_shell).items() if not _dropped(k)}
+    from_shell = {k.upper(): v for k, v in os.environ.items() if k.upper() not in _UV_CHILD_DROPPED}
+    merged = from_file | from_shell
+    return {k: v for k, v in merged.items() if not _dropped(k) and k not in _UV_CHILD_DROPPED}
 
 
 def start_harness(
@@ -662,7 +691,7 @@ def start_harness(
     env |= {k.upper(): v for k, v in example.items() if k.upper().endswith("MODEL_NAME") and v}
     server = start_server(
         "harness",
-        ["uv", "run", "--frozen", "harness-server"],
+        ["uv", "run", "--frozen", "--no-env-file", "harness-server"],
         cwd=worktree,
         stack=stack,
         log=log_dir / "harness.log",
@@ -783,7 +812,7 @@ def _figure_lines(verb: str, text: str) -> list[str]:
 
 
 class Flow:
-    """One MCP session over a harness's public /mcp, calling only read-only tools."""
+    """One MCP session over a harness's public /mcp, calling only allowlisted tools."""
 
     def __init__(self, client: Client) -> None:
         self.client = client
@@ -791,7 +820,7 @@ class Flow:
 
     async def call(self, tool: str, args: dict[str, Any]) -> Any:
         if tool not in READ_ONLY_TOOLS:
-            raise ToolRefusedError(f"refusing MCP tool {tool!r}: not on the read-only list")
+            raise ToolRefusedError(f"refusing MCP tool {tool!r}: not on the allowlist")
         steps = args.get("steps", []) if tool == "run_steps" else []
         if any(step.get("op") in NOT_VERBS for step in steps):
             raise ToolRefusedError("refusing a run_steps plan with a chart or join step")
@@ -986,6 +1015,26 @@ def _pair_fault(
     return PairBrokenError(message)
 
 
+def _recheck_prod(sha: str, ai_ref: str | None, *, strict: bool) -> None:
+    """Reads the commit prod ai serves again and prints it beside the result.
+
+    With `strict` and no `ai_ref`, a commit other than `sha`, or none readable, is a
+    SetupError: the run tested something prod no longer serves.
+    """
+    _say("")
+    if ai_ref is not None or not strict:
+        resolve_ai_under_test(ai_ref or sha)
+        return
+    try:
+        serving = resolve_ai_under_test(None)
+    except SetupError as exc:
+        raise SetupError(
+            f"tested ai {sha[:9]}, but the commit prod ai serves can no longer be read: {exc}"
+        ) from exc
+    if serving != sha:
+        raise SetupError(f"tested ai {sha[:9]}, but {PROD_AI_SERVICE} now serves {serving[:9]}")
+
+
 def check(arguments: argparse.Namespace) -> int:
     main_checkout = _main_checkout()
     env_file = arguments.env_file or main_checkout / ".env"
@@ -1077,6 +1126,7 @@ def check(arguments: argparse.Namespace) -> int:
         if not pair.ok:
             print_table(pair)
             forwarder.check_faults()
+            _recheck_prod(sha, arguments.ai_ref, strict=False)
             _say(f"\ntranscripts and logs: {run_dir}")
             raise _pair_fault(
                 f"ai {sha[:9]} cannot serve every call against dev apis {(build or '')[:9]}.",
@@ -1085,7 +1135,10 @@ def check(arguments: argparse.Namespace) -> int:
                 forwarder=forwarder,
             )
         forwarder.verdict()
+        routes = ", ".join(f"{route} x{n}" for route, n in sorted(forwarder.routes.items()))
+        _say(f"apis routes the harness called: {routes}")
     print_table(pair)
+    _recheck_prod(sha, arguments.ai_ref, strict=True)
     _say(f"\ntranscripts and logs: {run_dir}")
     _say(
         f"\nPASS: every call returned a value, and all {forwarder.verified} apis responses "
