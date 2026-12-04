@@ -8,12 +8,12 @@
       },
       "org.one.dfo/search_envelope": {
         "diagnostics": {
-          "engine_build": "bfc7131534179624c97386d8f5b6a843b46df6c6",
+          "engine_build": "54f8e6c20d91a80f1325b77a950f1cae491a022d",
           "llm_usage": {
             "cached_tokens": 0,
             "input_tokens": 0,
-            "jev_input_tokens": 7662,
-            "jev_output_tokens": 2370,
+            "jev_input_tokens": 6339,
+            "jev_output_tokens": 1731,
             "output_tokens": 0
           },
           "timed_out": false,
@@ -21,16 +21,72 @@
             "by_step": {
               "confirm_pins": 0,
               "coverage": 0,
-              "interpret_parts": 0
+              "interpret_parts": 0,
+              "sources": 9
             },
-            "total": 7563
+            "total": 2192
           },
-          "trace_id": "a543c375f84d4938a00626de622b394c",
+          "trace_id": "bb80ce579cf54bbca4821ea840a75cc5",
           "warnings": []
         },
         "kind": "resolution",
         "parts": [
           {
+            "asked": {
+              "excluded_datasets": [],
+              "exclusions": [],
+              "measure": [
+                {
+                  "axis": "populationType",
+                  "kind": "elected",
+                  "value": "FinancialFlow"
+                },
+                {
+                  "axis": "measuredProperty",
+                  "kind": "elected",
+                  "value": "amount"
+                },
+                {
+                  "axis": "measurementQualifier",
+                  "kind": "elected",
+                  "value": "Nominal"
+                },
+                {
+                  "axis": "financialFlowType",
+                  "kind": "elected",
+                  "value": "Disbursement"
+                },
+                {
+                  "axis": "nettingBasis",
+                  "kind": "elected",
+                  "value": "Gross"
+                }
+              ],
+              "question": {
+                "dataset": "provenance/OECDCreditorReportingSystem",
+                "entity_words": {},
+                "members_in_words": false,
+                "named_sets": [],
+                "named_sides": [
+                  "destination"
+                ],
+                "noted_words": [
+                  "oda"
+                ],
+                "whole_named": [],
+                "whole_sides": []
+              },
+              "warnings": [
+                {
+                  "code": "retrieval_score_weak",
+                  "measure": "measure_ea1628059ea99e1dda8c3cac9f2434fa",
+                  "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                  "on": "part",
+                  "severity": "info"
+                }
+              ],
+              "window": "named"
+            },
             "assumptions": [],
             "dataset_options": [
               {
@@ -41,28 +97,213 @@
                 "input": {
                   "entries": [
                     {
-                      "entry_kind": "parsed",
-                      "part": {
-                        "entities": [
-                          {
-                            "role_text": "recipient",
-                            "text": "Nigeria"
-                          }
-                        ],
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/NGA"
+                          ]
+                        },
+                        "identity_version": "spec1",
                         "open_roles": [
-                          "donor"
+                          "origin"
                         ],
-                        "operations": [],
-                        "sources": [
+                        "requested_window": {
+                          "end_year": 2024,
+                          "kind": "range",
+                          "start_year": 2016
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
                           {
-                            "polarity": "include",
-                            "ref": "dataset/InternationalAidTransparencyInitiative",
-                            "text": "IATI"
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSPurposeCode110",
+                              "state": "value"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "IATITransactionTypeDisbursements",
+                              "state": "value"
+                            },
+                            "property": "iatiTransactionType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
                           }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Gross"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDCreditorReportingSystem",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "destination"
+                            ],
+                            "noted_words": [
+                              "oda"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": []
+                          },
+                          "warnings": [
+                            {
+                              "code": "retrieval_score_weak",
+                              "measure": "measure_ea1628059ea99e1dda8c3cac9f2434fa",
+                              "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                              "on": "part",
+                              "severity": "info"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [],
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/NGA"
+                            ]
+                          },
+                          "identity_version": "spec1",
+                          "open_roles": [
+                            "origin"
+                          ],
+                          "requested_window": {
+                            "end_year": 2024,
+                            "kind": "range",
+                            "start_year": 2016
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "crsCooperationModality"
+                            },
+                            {
+                              "binding": {
+                                "ref": "CRSPurposeCode110",
+                                "state": "value"
+                              },
+                              "property": "crsPurpose"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "crsTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "CRSTypeOfFlow10",
+                                "state": "value"
+                              },
+                              "property": "crsTypeOfFlow"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Gross",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_f4c9480ced47fa2c1b7e17b3ec465976"
                         ],
-                        "time_text": "2016 to 2024",
-                        "variable_text": "Gross ODA disbursements to Nigeria for health"
-                      }
+                        "publishers": [
+                          {
+                            "label": "OECD Creditor Reporting System (CRS)",
+                            "ref": "provenance/OECDCreditorReportingSystem"
+                          }
+                        ]
+                      },
+                      "variable_text": "ODA to Nigeria for education"
                     }
                   ],
                   "kind": "dataset_resubmit"
@@ -86,6 +327,132 @@
                 "text": "Nigeria"
               }
             ],
+            "entry": {
+              "asked": {
+                "excluded_datasets": [],
+                "exclusions": [],
+                "measure": [
+                  {
+                    "axis": "populationType",
+                    "kind": "elected",
+                    "value": "FinancialFlow"
+                  },
+                  {
+                    "axis": "measuredProperty",
+                    "kind": "elected",
+                    "value": "amount"
+                  },
+                  {
+                    "axis": "measurementQualifier",
+                    "kind": "elected",
+                    "value": "Nominal"
+                  },
+                  {
+                    "axis": "financialFlowType",
+                    "kind": "elected",
+                    "value": "Disbursement"
+                  },
+                  {
+                    "axis": "nettingBasis",
+                    "kind": "elected",
+                    "value": "Gross"
+                  }
+                ],
+                "question": {
+                  "dataset": "provenance/OECDCreditorReportingSystem",
+                  "entity_words": {},
+                  "members_in_words": false,
+                  "named_sets": [],
+                  "named_sides": [
+                    "destination"
+                  ],
+                  "noted_words": [
+                    "oda"
+                  ],
+                  "whole_named": [],
+                  "whole_sides": []
+                },
+                "warnings": [
+                  {
+                    "code": "retrieval_score_weak",
+                    "measure": "measure_ea1628059ea99e1dda8c3cac9f2434fa",
+                    "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                    "on": "part",
+                    "severity": "info"
+                  }
+                ],
+                "window": "named"
+              },
+              "assumptions": [],
+              "entry_kind": "identity",
+              "identity": {
+                "entities": {
+                  "destination": [
+                    "country/NGA"
+                  ]
+                },
+                "identity_version": "spec1",
+                "open_roles": [
+                  "origin"
+                ],
+                "requested_window": {
+                  "end_year": 2024,
+                  "kind": "range",
+                  "start_year": 2016
+                },
+                "shape": {
+                  "kind": "statvar_schema",
+                  "measured_property": "amount",
+                  "measurement_qualifier": "Nominal",
+                  "population_type": "FinancialFlow",
+                  "stat_type": "measuredValue"
+                },
+                "slots": [
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "crsCooperationModality"
+                  },
+                  {
+                    "binding": {
+                      "ref": "CRSPurposeCode110",
+                      "state": "value"
+                    },
+                    "property": "crsPurpose"
+                  },
+                  {
+                    "binding": {
+                      "state": "unbound"
+                    },
+                    "property": "crsTypeOfFinance"
+                  },
+                  {
+                    "binding": {
+                      "ref": "CRSTypeOfFlow10",
+                      "state": "value"
+                    },
+                    "property": "crsTypeOfFlow"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Disbursement",
+                      "state": "value"
+                    },
+                    "property": "financialFlowType"
+                  },
+                  {
+                    "binding": {
+                      "ref": "Gross",
+                      "state": "value"
+                    },
+                    "property": "nettingBasis"
+                  }
+                ]
+              },
+              "operations": [],
+              "variable_text": "ODA to Nigeria for education"
+            },
             "operations": [],
             "restatement": {
               "entities": [
@@ -100,8 +467,282 @@
               "operations": [],
               "sources": [],
               "time_text": "2016 to 2024",
-              "variable_text": "Gross ODA disbursements to Nigeria for health"
+              "variable_text": "ODA to Nigeria for education"
             },
+            "sources": [
+              {
+                "current": true,
+                "key": "provenance/OECDCreditorReportingSystem",
+                "kind": "equivalent",
+                "label": "OECD Creditor Reporting System (CRS)",
+                "measure_differs": false,
+                "measure_label": "gross disbursements",
+                "series": 157,
+                "status": "offered",
+                "years": {
+                  "first": 2016,
+                  "last": 2024
+                }
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC1",
+                "kind": "equivalent",
+                "label": "OECD DAC1",
+                "measure_differs": false,
+                "reason": "role_not_published",
+                "status": "greyed"
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2A",
+                "kind": "equivalent",
+                "label": "OECD DAC2a",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "current": false,
+                "key": "provenance/OECDDAC2B",
+                "kind": "equivalent",
+                "label": "OECD DAC2b",
+                "measure_differs": false,
+                "reason": "no_counterpart",
+                "status": "greyed"
+              },
+              {
+                "caveats": [
+                  "overlapping_reporters"
+                ],
+                "current": false,
+                "key": "dataset/InternationalAidTransparencyInitiative",
+                "kind": "equivalent",
+                "label": "IATI",
+                "measure_differs": false,
+                "measure_label": "disbursements",
+                "request": {
+                  "entries": [
+                    {
+                      "entry_kind": "identity",
+                      "identity": {
+                        "entities": {
+                          "destination": [
+                            "country/NGA"
+                          ]
+                        },
+                        "identity_version": "spec1",
+                        "open_roles": [
+                          "origin"
+                        ],
+                        "requested_window": {
+                          "end_year": 2024,
+                          "kind": "range",
+                          "start_year": 2016
+                        },
+                        "shape": {
+                          "kind": "statvar_schema",
+                          "measured_property": "amount",
+                          "measurement_qualifier": "Nominal",
+                          "population_type": "FinancialFlow",
+                          "stat_type": "measuredValue"
+                        },
+                        "slots": [
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsCooperationModality"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSPurposeCode110",
+                              "state": "value"
+                            },
+                            "property": "crsPurpose"
+                          },
+                          {
+                            "binding": {
+                              "state": "unbound"
+                            },
+                            "property": "crsTypeOfFinance"
+                          },
+                          {
+                            "binding": {
+                              "ref": "CRSTypeOfFlow10",
+                              "state": "value"
+                            },
+                            "property": "crsTypeOfFlow"
+                          },
+                          {
+                            "binding": {
+                              "ref": "IATITransactionTypeDisbursements",
+                              "state": "value"
+                            },
+                            "property": "iatiTransactionType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Disbursement",
+                              "state": "value"
+                            },
+                            "property": "financialFlowType"
+                          },
+                          {
+                            "binding": {
+                              "ref": "Gross",
+                              "state": "value"
+                            },
+                            "property": "nettingBasis"
+                          }
+                        ]
+                      },
+                      "operations": [],
+                      "origin": {
+                        "asked": {
+                          "excluded_datasets": [],
+                          "exclusions": [],
+                          "measure": [
+                            {
+                              "axis": "populationType",
+                              "kind": "elected",
+                              "value": "FinancialFlow"
+                            },
+                            {
+                              "axis": "measuredProperty",
+                              "kind": "elected",
+                              "value": "amount"
+                            },
+                            {
+                              "axis": "measurementQualifier",
+                              "kind": "elected",
+                              "value": "Nominal"
+                            },
+                            {
+                              "axis": "financialFlowType",
+                              "kind": "elected",
+                              "value": "Disbursement"
+                            },
+                            {
+                              "axis": "nettingBasis",
+                              "kind": "elected",
+                              "value": "Gross"
+                            }
+                          ],
+                          "question": {
+                            "dataset": "provenance/OECDCreditorReportingSystem",
+                            "entity_words": {},
+                            "members_in_words": false,
+                            "named_sets": [],
+                            "named_sides": [
+                              "destination"
+                            ],
+                            "noted_words": [
+                              "oda"
+                            ],
+                            "whole_named": [],
+                            "whole_sides": []
+                          },
+                          "warnings": [
+                            {
+                              "code": "retrieval_score_weak",
+                              "measure": "measure_ea1628059ea99e1dda8c3cac9f2434fa",
+                              "message": "the chosen reading's match to the query is weak; treat it with less confidence than a strong match.",
+                              "on": "part",
+                              "severity": "info"
+                            }
+                          ],
+                          "window": "named"
+                        },
+                        "assumptions": [],
+                        "identity": {
+                          "entities": {
+                            "destination": [
+                              "country/NGA"
+                            ]
+                          },
+                          "identity_version": "spec1",
+                          "open_roles": [
+                            "origin"
+                          ],
+                          "requested_window": {
+                            "end_year": 2024,
+                            "kind": "range",
+                            "start_year": 2016
+                          },
+                          "shape": {
+                            "kind": "statvar_schema",
+                            "measured_property": "amount",
+                            "measurement_qualifier": "Nominal",
+                            "population_type": "FinancialFlow",
+                            "stat_type": "measuredValue"
+                          },
+                          "slots": [
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "crsCooperationModality"
+                            },
+                            {
+                              "binding": {
+                                "ref": "CRSPurposeCode110",
+                                "state": "value"
+                              },
+                              "property": "crsPurpose"
+                            },
+                            {
+                              "binding": {
+                                "state": "unbound"
+                              },
+                              "property": "crsTypeOfFinance"
+                            },
+                            {
+                              "binding": {
+                                "ref": "CRSTypeOfFlow10",
+                                "state": "value"
+                              },
+                              "property": "crsTypeOfFlow"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Disbursement",
+                                "state": "value"
+                              },
+                              "property": "financialFlowType"
+                            },
+                            {
+                              "binding": {
+                                "ref": "Gross",
+                                "state": "value"
+                              },
+                              "property": "nettingBasis"
+                            }
+                          ]
+                        },
+                        "offers": [
+                          "spec_f4c9480ced47fa2c1b7e17b3ec465976"
+                        ],
+                        "publishers": [
+                          {
+                            "label": "OECD Creditor Reporting System (CRS)",
+                            "ref": "provenance/OECDCreditorReportingSystem"
+                          }
+                        ]
+                      },
+                      "variable_text": "ODA to Nigeria for education"
+                    }
+                  ],
+                  "kind": "dataset_resubmit"
+                },
+                "series": 28,
+                "status": "offered",
+                "years": {
+                  "first": 2021,
+                  "last": 2024
+                }
+              }
+            ],
             "spec": {
               "definition": {
                 "identity": {
@@ -135,11 +776,8 @@
                     },
                     {
                       "binding": {
-                        "refs": [
-                          "CRSPurposeCode120",
-                          "CRSPurposeCode130"
-                        ],
-                        "state": "set"
+                        "ref": "CRSPurposeCode110",
+                        "state": "value"
                       },
                       "property": "crsPurpose"
                     },
@@ -173,13 +811,13 @@
                   ]
                 },
                 "schema_version": 1,
-                "spec_id": "spec_fd5872b1d68a79ea642c1e8f8d0f69bf"
+                "spec_id": "spec_ebbe179ca02a1bfed2e362f2593573c8"
               },
               "resolved": {
                 "alternative_measures": [],
                 "available_at_place": true,
-                "concept_label": "health",
-                "confidence": "medium",
+                "concept_label": "education",
+                "confidence": "high",
                 "coverage": {
                   "dimensions": [
                     {
@@ -191,7 +829,7 @@
                       "label": "observations"
                     },
                     {
-                      "count": 112,
+                      "count": 92,
                       "label": "variables"
                     }
                   ],
@@ -209,20 +847,20 @@
                     }
                   ],
                   "kind": "exact",
-                  "observation_count": 1445,
+                  "observation_count": 1212,
                   "window": {
                     "end_year": 2024,
                     "start_year": 2016
                   }
                 },
-                "coverage_stamp": "50e297fd0a63bb8016903490cfb952cfaf205240f21a471665837ef7cd679d9e",
+                "coverage_stamp": "f11c1f2dee6ecfc2b065184da77b9afd858c338afc975b60aa45e64cccef65ae",
                 "download": {
                   "licence": {
                     "label": "OECD Terms and Conditions"
                   },
-                  "rows": 1445,
+                  "rows": 1212,
                   "rows_exact": true,
-                  "series": 388,
+                  "series": 316,
                   "window": {
                     "end_year": 2024,
                     "start_year": 2016
@@ -314,41 +952,41 @@
                     "end_year": 2024,
                     "start_year": 2016
                   },
-                  "observations": 166,
+                  "observations": 157,
                   "recent_years": [
                     {
-                      "observations": 166,
+                      "observations": 157,
                       "role_counts": {
-                        "financingProvider": 30,
+                        "financingProvider": 34,
                         "financingRecipient": 1
                       },
-                      "series": 166,
+                      "series": 157,
                       "year": 2024
                     },
                     {
-                      "observations": 183,
+                      "observations": 150,
                       "role_counts": {
-                        "financingProvider": 30,
+                        "financingProvider": 36,
                         "financingRecipient": 1
                       },
-                      "series": 183,
+                      "series": 150,
                       "year": 2023
                     },
                     {
-                      "observations": 170,
+                      "observations": 142,
                       "role_counts": {
-                        "financingProvider": 31,
+                        "financingProvider": 38,
                         "financingRecipient": 1
                       },
-                      "series": 170,
+                      "series": 142,
                       "year": 2022
                     }
                   ],
                   "role_counts": {
-                    "financingProvider": 30,
+                    "financingProvider": 34,
                     "financingRecipient": 1
                   },
-                  "series": 166,
+                  "series": 157,
                   "year": 2024,
                   "year_named": true
                 },
@@ -402,82 +1040,68 @@
                 ],
                 "open_axis_facts": [
                   {
-                    "distinct_count": 11,
+                    "distinct_count": 9,
                     "property": "crsCooperationModality",
                     "undeclared_count": 0,
                     "values": [
                       {
-                        "count": 31,
+                        "count": 28,
                         "value": {
                           "label": "project-type intervention",
                           "ref": "CRSCooperationModalityC01"
                         }
                       },
                       {
-                        "count": 19,
-                        "value": {
-                          "label": "contribution to specific-purpose programme and fund managed by an international organisation",
-                          "ref": "CRSCooperationModalityB03"
-                        }
-                      },
-                      {
-                        "count": 18,
-                        "value": {
-                          "label": "other technical assistance",
-                          "ref": "CRSCooperationModalityD02"
-                        }
-                      },
-                      {
-                        "count": 15,
+                        "count": 13,
                         "value": {
                           "label": "core support to non-governmental organisations, other private bodies, public-private partnerships, and research institutes",
                           "ref": "CRSCooperationModalityB01"
                         }
                       },
                       {
-                        "count": 8,
+                        "count": 12,
                         "value": {
-                          "label": "donor country personnel",
-                          "ref": "CRSCooperationModalityD01"
+                          "label": "other technical assistance",
+                          "ref": "CRSCooperationModalityD02"
                         }
                       },
                       {
-                        "count": 7,
+                        "count": 11,
+                        "value": {
+                          "label": "contribution to specific-purpose programme and fund managed by an international organisation",
+                          "ref": "CRSCooperationModalityB03"
+                        }
+                      },
+                      {
+                        "count": 9,
                         "value": {
                           "label": "scholarship and training in donor country",
                           "ref": "CRSCooperationModalityE01"
                         }
                       },
                       {
+                        "count": 7,
+                        "value": {
+                          "label": "donor country personnel",
+                          "ref": "CRSCooperationModalityD01"
+                        }
+                      },
+                      {
                         "count": 5,
+                        "value": {
+                          "label": "sector budget support",
+                          "ref": "CRSCooperationModalityA02"
+                        }
+                      },
+                      {
+                        "count": 4,
                         "value": {
                           "label": "contribution to multi-donor and single-entity funding mechanism",
                           "ref": "CRSCooperationModalityB032"
                         }
                       },
                       {
-                        "count": 4,
-                        "value": {
-                          "label": "basket fund and pooled funding",
-                          "ref": "CRSCooperationModalityB04"
-                        }
-                      },
-                      {
-                        "count": 2,
-                        "value": {
-                          "label": "contribution to single-donor funding mechanism or earmarked contribution to a specific funding window or geographical location",
-                          "ref": "CRSCooperationModalityB033"
-                        }
-                      },
-                      {
-                        "count": 2,
-                        "value": {
-                          "label": "other administrative cost",
-                          "ref": "CRSCooperationModalityG01"
-                        }
-                      },
-                      {
-                        "count": 1,
+                        "count": 3,
                         "value": {
                           "label": "imputed student cost",
                           "ref": "CRSCooperationModalityE02"
@@ -487,22 +1111,36 @@
                     "varies": true
                   },
                   {
-                    "distinct_count": 2,
+                    "distinct_count": 4,
                     "property": "crsTypeOfFinance",
                     "undeclared_count": 0,
                     "values": [
                       {
-                        "count": 103,
+                        "count": 73,
                         "value": {
                           "label": "standard grant",
                           "ref": "CRSTypeOfFinance110"
                         }
                       },
                       {
-                        "count": 9,
+                        "count": 17,
                         "value": {
                           "label": "standard loan",
                           "ref": "CRSTypeOfFinance421"
+                        }
+                      },
+                      {
+                        "count": 1,
+                        "value": {
+                          "label": "common equity",
+                          "ref": "CRSTypeOfFinance510"
+                        }
+                      },
+                      {
+                        "count": 1,
+                        "value": {
+                          "label": "reimbursable grant",
+                          "ref": "CRSTypeOfFinance422"
                         }
                       }
                     ],
@@ -520,7 +1158,7 @@
                   }
                 ],
                 "published_tables": "OECD Creditor Reporting System (CRS)",
-                "rendered_sentence": "Gross ODA disbursements to Nigeria from 45 providers for health and population policy, programme, and reproductive health, 2016 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
+                "rendered_sentence": "Gross ODA disbursements to Nigeria from 45 providers for education, 2016 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
                 "role_axis_facts": [
                   {
                     "holds_multilaterals": true,
@@ -562,11 +1200,8 @@
                         },
                         {
                           "binding": {
-                            "refs": [
-                              "CRSPurposeCode120",
-                              "CRSPurposeCode130"
-                            ],
-                            "state": "set"
+                            "ref": "CRSPurposeCode110",
+                            "state": "value"
                           },
                           "property": "crsPurpose"
                         },
@@ -600,13 +1235,13 @@
                       ]
                     },
                     "schema_version": 1,
-                    "spec_id": "spec_fd5872b1d68a79ea642c1e8f8d0f69bf"
+                    "spec_id": "spec_ebbe179ca02a1bfed2e362f2593573c8"
                   },
                   "choices": [
                     {
-                      "active": "sector:120+130",
+                      "active": "sector:110",
                       "axis": "sector",
-                      "id": "spec_fd5872b1d68a79ea642c1e8f8d0f69bf:sector",
+                      "id": "spec_ebbe179ca02a1bfed2e362f2593573c8:sector",
                       "options": [
                         {
                           "availability": {
@@ -616,55 +1251,22 @@
                           "binding": {
                             "kind": "slot",
                             "refs": [
-                              "CRSPurposeCode120",
-                              "CRSPurposeCode130"
-                            ],
-                            "slot": "crsPurpose",
-                            "state": "set"
-                          },
-                          "label": "health incl. population and reproductive health (CRS 120 + 130)",
-                          "option_id": "sector:120+130"
-                        },
-                        {
-                          "availability": {
-                            "detail": {},
-                            "status": "available"
-                          },
-                          "binding": {
-                            "kind": "slot",
-                            "refs": [
-                              "CRSPurposeCode120"
+                              "CRSPurposeCode110"
                             ],
                             "slot": "crsPurpose",
                             "state": "value"
                           },
-                          "label": "health, CRS 120 alone",
-                          "option_id": "sector:120"
-                        },
-                        {
-                          "availability": {
-                            "detail": {},
-                            "status": "available"
-                          },
-                          "binding": {
-                            "kind": "slot",
-                            "refs": [
-                              "CRSPurposeCode130"
-                            ],
-                            "slot": "crsPurpose",
-                            "state": "value"
-                          },
-                          "label": "population policy, programme, and reproductive health, CRS 130 alone",
-                          "option_id": "sector:130"
+                          "label": "education (CRS 110)",
+                          "option_id": "sector:110"
                         }
                       ],
-                      "provenance": "default",
-                      "rule": "sector_grouping"
+                      "provenance": "explicit",
+                      "rule": "sector_code"
                     },
                     {
                       "active": "measure_basis:gross",
                       "axis": "measure_basis",
-                      "id": "spec_fd5872b1d68a79ea642c1e8f8d0f69bf:measure_basis",
+                      "id": "spec_ebbe179ca02a1bfed2e362f2593573c8:measure_basis",
                       "options": [
                         {
                           "availability": {
@@ -719,13 +1321,13 @@
                           "option_id": "measure_basis:commitments"
                         }
                       ],
-                      "provenance": "explicit",
+                      "provenance": "default",
                       "rule": "measure_basis_convention"
                     },
                     {
                       "active": "provider:bilateral",
                       "axis": "provider",
-                      "id": "spec_fd5872b1d68a79ea642c1e8f8d0f69bf:provider",
+                      "id": "spec_ebbe179ca02a1bfed2e362f2593573c8:provider",
                       "options": [
                         {
                           "availability": {
@@ -793,11 +1395,8 @@
                             },
                             {
                               "binding": {
-                                "refs": [
-                                  "CRSPurposeCode120",
-                                  "CRSPurposeCode130"
-                                ],
-                                "state": "set"
+                                "ref": "CRSPurposeCode110",
+                                "state": "value"
                               },
                               "property": "crsPurpose"
                             },
@@ -864,11 +1463,8 @@
                         },
                         {
                           "binding": {
-                            "refs": [
-                              "CRSPurposeCode120",
-                              "CRSPurposeCode130"
-                            ],
-                            "state": "set"
+                            "ref": "CRSPurposeCode110",
+                            "state": "value"
                           },
                           "property": "crsPurpose"
                         },
@@ -901,23 +1497,23 @@
                         }
                       ]
                     },
-                    "spec_id": "spec_fd5872b1d68a79ea642c1e8f8d0f69bf"
+                    "spec_id": "spec_ebbe179ca02a1bfed2e362f2593573c8"
                   },
                   "dropped_entries": [],
                   "entries": [
                     {
-                      "axis": "measure_basis",
-                      "option_id": "measure_basis:gross",
+                      "axis": "sector",
+                      "option_id": "sector:110",
                       "origin": {
-                        "end": 5,
+                        "end": 28,
                         "kind": "text",
-                        "start": 0,
-                        "text": "Gross"
+                        "start": 19,
+                        "text": "education"
                       },
                       "provenance": "explicit"
                     }
                   ],
-                  "id": "spec_fd5872b1d68a79ea642c1e8f8d0f69bf",
+                  "id": "spec_ebbe179ca02a1bfed2e362f2593573c8",
                   "ledger": [],
                   "rule_version": "scope1:53882235e0394c954e2f07d945a163aa"
                 },
@@ -992,7 +1588,7 @@
                     "states": [
                       "how:crsPurpose"
                     ],
-                    "text": "health and population policy, programme, and reproductive health"
+                    "text": "education"
                   },
                   {
                     "axis": "how",
@@ -1120,7 +1716,7 @@
                       "label": "Development Finance Observatory"
                     }
                   ],
-                  "label": "gross disbursements (health and population policy, programme, and reproductive health, official development assistance)",
+                  "label": "gross disbursements (education, official development assistance)",
                   "measured_property": {
                     "label": "amount",
                     "ref": "amount"
@@ -1130,8 +1726,8 @@
                     "label": "Nominal",
                     "ref": "Nominal"
                   },
-                  "member_count": 377,
-                  "member_digest": "88a41b68398c5303d2cb6976d22846ca6599adcf3cc7c1917c41f26f38beec1b",
+                  "member_count": 257,
+                  "member_digest": "a0ca4074c375020a45dd0a572174b89f53f2282f3e9dfa93d88eb7a793cd3cd3",
                   "population_type": {
                     "label": "financial flow",
                     "ref": "FinancialFlow"
@@ -1222,7 +1818,34 @@
                       {
                         "member_count": 0,
                         "relation": "root",
-                        "served_rows": 306,
+                        "served_rows": 31,
+                        "served_rows_exact": true,
+                        "value": {
+                          "ref": {
+                            "label": "budget support",
+                            "ref": "CRSCooperationModalityA"
+                          },
+                          "value_kind": "enum_value"
+                        }
+                      },
+                      {
+                        "member_count": 1749,
+                        "parent": "CRSCooperationModalityA",
+                        "relation": "child",
+                        "served_rows": 31,
+                        "served_rows_exact": true,
+                        "value": {
+                          "ref": {
+                            "label": "sector budget support",
+                            "ref": "CRSCooperationModalityA02"
+                          },
+                          "value_kind": "enum_value"
+                        }
+                      },
+                      {
+                        "member_count": 0,
+                        "relation": "root",
+                        "served_rows": 148,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -1236,7 +1859,7 @@
                         "member_count": 2319,
                         "parent": "CRSCooperationModalityB",
                         "relation": "child",
-                        "served_rows": 182,
+                        "served_rows": 58,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -1250,7 +1873,7 @@
                         "member_count": 1652,
                         "parent": "CRSCooperationModalityB",
                         "relation": "child",
-                        "served_rows": 120,
+                        "served_rows": 90,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -1261,23 +1884,9 @@
                         }
                       },
                       {
-                        "member_count": 887,
-                        "parent": "CRSCooperationModalityB",
-                        "relation": "child",
-                        "served_rows": 4,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "basket fund and pooled funding",
-                            "ref": "CRSCooperationModalityB04"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
                         "member_count": 0,
                         "relation": "root",
-                        "served_rows": 928,
+                        "served_rows": 608,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -1291,7 +1900,7 @@
                         "member_count": 8552,
                         "parent": "CRSCooperationModalityC",
                         "relation": "child",
-                        "served_rows": 928,
+                        "served_rows": 608,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -1304,7 +1913,7 @@
                       {
                         "member_count": 0,
                         "relation": "root",
-                        "served_rows": 184,
+                        "served_rows": 162,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -1318,7 +1927,7 @@
                         "member_count": 1986,
                         "parent": "CRSCooperationModalityD",
                         "relation": "child",
-                        "served_rows": 154,
+                        "served_rows": 130,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -1332,7 +1941,7 @@
                         "member_count": 1253,
                         "parent": "CRSCooperationModalityD",
                         "relation": "child",
-                        "served_rows": 30,
+                        "served_rows": 32,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -1345,7 +1954,7 @@
                       {
                         "member_count": 0,
                         "relation": "root",
-                        "served_rows": 22,
+                        "served_rows": 263,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -1359,7 +1968,7 @@
                         "member_count": 842,
                         "parent": "CRSCooperationModalityE",
                         "relation": "child",
-                        "served_rows": 20,
+                        "served_rows": 212,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -1373,39 +1982,12 @@
                         "member_count": 316,
                         "parent": "CRSCooperationModalityE",
                         "relation": "child",
-                        "served_rows": 2,
+                        "served_rows": 51,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
                             "label": "imputed student cost",
                             "ref": "CRSCooperationModalityE02"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 0,
-                        "relation": "root",
-                        "served_rows": 5,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "other administrative cost (group)",
-                            "ref": "CRSCooperationModalityG"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 483,
-                        "parent": "CRSCooperationModalityG",
-                        "relation": "child",
-                        "served_rows": 5,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "other administrative cost",
-                            "ref": "CRSCooperationModalityG01"
                           },
                           "value_kind": "enum_value"
                         }
@@ -1425,496 +2007,70 @@
                     },
                     "options": [
                       {
-                        "member_count": 76,
-                        "relation": "root",
-                        "served_rows": 148,
+                        "member_count": 6,
+                        "parent": "CRSPurposeCode110",
+                        "relation": "child",
+                        "served_rows": 380,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
-                            "label": "unallocated and unspecified",
-                            "ref": "CRSPurposeCode998"
+                            "label": "unspecified-level education",
+                            "ref": "CRSPurposeCode111"
                           },
                           "value_kind": "enum_value"
                         }
                       },
                       {
-                        "member_count": 344,
-                        "parent": "CRSPurposeCode998",
+                        "member_count": 6,
+                        "parent": "CRSPurposeCode110",
                         "relation": "child",
-                        "served_rows": 130,
+                        "served_rows": 258,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
-                            "label": "sectors not specified",
-                            "ref": "CRSPurposeCode99810"
+                            "label": "basic education",
+                            "ref": "CRSPurposeCode112"
                           },
                           "value_kind": "enum_value"
                         }
                       },
                       {
-                        "member_count": 95,
-                        "parent": "CRSPurposeCode998",
+                        "member_count": 5,
+                        "parent": "CRSPurposeCode110",
                         "relation": "child",
-                        "served_rows": 18,
+                        "served_rows": 175,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
-                            "label": "non-sector allocable promotion of development awareness",
-                            "ref": "CRSPurposeCode99820"
+                            "label": "upper secondary education",
+                            "ref": "CRSPurposeCode113"
+                          },
+                          "value_kind": "enum_value"
+                        }
+                      },
+                      {
+                        "member_count": 4,
+                        "parent": "CRSPurposeCode110",
+                        "relation": "child",
+                        "served_rows": 399,
+                        "served_rows_exact": true,
+                        "value": {
+                          "ref": {
+                            "label": "post-secondary education",
+                            "ref": "CRSPurposeCode114"
                           },
                           "value_kind": "enum_value"
                         }
                       },
                       {
                         "member_count": 13,
-                        "relation": "root",
+                        "relation": "parent",
                         "served_rows": 4927,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
                             "label": "social infrastructure and services",
                             "ref": "CRSPurposeCode100"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 10,
-                        "parent": "CRSPurposeCode100",
-                        "relation": "child",
-                        "served_rows": 399,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "water supply and sanitation",
-                            "ref": "CRSPurposeCode140"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 9,
-                        "parent": "CRSPurposeCode100",
-                        "relation": "child",
-                        "served_rows": 1212,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "education",
-                            "ref": "CRSPurposeCode110"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 7,
-                        "parent": "CRSPurposeCode100",
-                        "relation": "child",
-                        "served_rows": 376,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "other social infrastructure and services",
-                            "ref": "CRSPurposeCode160"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 6,
-                        "parent": "CRSPurposeCode100",
-                        "relation": "child",
-                        "served_rows": 994,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "health",
-                            "ref": "CRSPurposeCode120"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 5,
-                        "parent": "CRSPurposeCode100",
-                        "relation": "child",
-                        "served_rows": 451,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "population policy, programme, and reproductive health",
-                            "ref": "CRSPurposeCode130"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 4,
-                        "parent": "CRSPurposeCode100",
-                        "relation": "child",
-                        "served_rows": 1495,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "government and civil society",
-                            "ref": "CRSPurposeCode150"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 13,
-                        "relation": "root",
-                        "served_rows": 993,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "economic infrastructure and services",
-                            "ref": "CRSPurposeCode200"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 16,
-                        "parent": "CRSPurposeCode200",
-                        "relation": "child",
-                        "served_rows": 187,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "banking and financial services",
-                            "ref": "CRSPurposeCode240"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 13,
-                        "parent": "CRSPurposeCode200",
-                        "relation": "child",
-                        "served_rows": 113,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "communication system and technology",
-                            "ref": "CRSPurposeCode220"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 13,
-                        "parent": "CRSPurposeCode200",
-                        "relation": "child",
-                        "served_rows": 148,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "business environment and governance",
-                            "ref": "CRSPurposeCode250"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 7,
-                        "parent": "CRSPurposeCode200",
-                        "relation": "child",
-                        "served_rows": 158,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "transport and storage",
-                            "ref": "CRSPurposeCode210"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 7,
-                        "parent": "CRSPurposeCode200",
-                        "relation": "child",
-                        "served_rows": 387,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "energy",
-                            "ref": "CRSPurposeCode230"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 13,
-                        "relation": "root",
-                        "served_rows": 1136,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "productive sector",
-                            "ref": "CRSPurposeCode300"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 12,
-                        "parent": "CRSPurposeCode300",
-                        "relation": "child",
-                        "served_rows": 767,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "agriculture, forestry and fishing",
-                            "ref": "CRSPurposeCode310"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 9,
-                        "parent": "CRSPurposeCode300",
-                        "relation": "child",
-                        "served_rows": 284,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "industry, mining and construction",
-                            "ref": "CRSPurposeCode320"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 9,
-                        "parent": "CRSPurposeCode300",
-                        "relation": "child",
-                        "served_rows": 5,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "tourism",
-                            "ref": "CRSPurposeCode332"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 7,
-                        "parent": "CRSPurposeCode300",
-                        "relation": "child",
-                        "served_rows": 80,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "trade policies and regulations",
-                            "ref": "CRSPurposeCode331"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 7,
-                        "relation": "root",
-                        "served_rows": 699,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "multisector",
-                            "ref": "CRSPurposeCode400"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 10,
-                        "parent": "CRSPurposeCode400",
-                        "relation": "child",
-                        "served_rows": 443,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "other multisector",
-                            "ref": "CRSPurposeCode430"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 7,
-                        "parent": "CRSPurposeCode400",
-                        "relation": "child",
-                        "served_rows": 256,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "general environment protection",
-                            "ref": "CRSPurposeCode410"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 5,
-                        "relation": "root",
-                        "served_rows": 64,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "commodity aid and general programme assistance",
-                            "ref": "CRSPurposeCode500"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 3,
-                        "parent": "CRSPurposeCode500",
-                        "relation": "child",
-                        "served_rows": 2,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "budget support",
-                            "ref": "CRSPurposeCode510"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 3,
-                        "parent": "CRSPurposeCode500",
-                        "relation": "child",
-                        "served_rows": 61,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "food assistance",
-                            "ref": "CRSPurposeCode520"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 3,
-                        "parent": "CRSPurposeCode500",
-                        "relation": "child",
-                        "served_rows": 1,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "other commodity assistance",
-                            "ref": "CRSPurposeCode530"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 5,
-                        "relation": "root",
-                        "served_rows": 757,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "humanitarian aid",
-                            "ref": "CRSPurposeCode700"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 6,
-                        "parent": "CRSPurposeCode700",
-                        "relation": "child",
-                        "served_rows": 637,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "emergency response",
-                            "ref": "CRSPurposeCode720"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 3,
-                        "parent": "CRSPurposeCode700",
-                        "relation": "child",
-                        "served_rows": 64,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "reconstruction and rehabilitation",
-                            "ref": "CRSPurposeCode730"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 0,
-                        "parent": "CRSPurposeCode700",
-                        "relation": "child",
-                        "served_rows": 56,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "disaster preparedness",
-                            "ref": "CRSPurposeCode740"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 4,
-                        "relation": "root",
-                        "served_rows": 60,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "administrative costs of donors",
-                            "ref": "CRSPurposeCode910"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 114,
-                        "parent": "CRSPurposeCode910",
-                        "relation": "child",
-                        "served_rows": 60,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "non-sector allocable administrative costs",
-                            "ref": "CRSPurposeCode91010"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 3,
-                        "relation": "root",
-                        "served_rows": 7,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "support for refugees and asylum seekers in donor countries",
-                            "ref": "CRSPurposeCode930"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      },
-                      {
-                        "member_count": 66,
-                        "parent": "CRSPurposeCode930",
-                        "relation": "child",
-                        "served_rows": 7,
-                        "served_rows_exact": true,
-                        "value": {
-                          "ref": {
-                            "label": "general support for refugees and asylum seekers in donor countries",
-                            "ref": "CRSPurposeCode93010"
                           },
                           "value_kind": "enum_value"
                         }
@@ -1936,7 +2092,7 @@
                       {
                         "member_count": 0,
                         "relation": "root",
-                        "served_rows": 1366,
+                        "served_rows": 1059,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -1950,7 +2106,7 @@
                         "member_count": 16978,
                         "parent": "CRSTypeOfFinance100",
                         "relation": "child",
-                        "served_rows": 1366,
+                        "served_rows": 1059,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -1963,7 +2119,7 @@
                       {
                         "member_count": 0,
                         "relation": "root",
-                        "served_rows": 79,
+                        "served_rows": 151,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -1977,12 +2133,53 @@
                         "member_count": 4760,
                         "parent": "CRSTypeOfFinance420",
                         "relation": "child",
-                        "served_rows": 79,
+                        "served_rows": 150,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
                             "label": "standard loan",
                             "ref": "CRSTypeOfFinance421"
+                          },
+                          "value_kind": "enum_value"
+                        }
+                      },
+                      {
+                        "member_count": 470,
+                        "parent": "CRSTypeOfFinance420",
+                        "relation": "child",
+                        "served_rows": 1,
+                        "served_rows_exact": true,
+                        "value": {
+                          "ref": {
+                            "label": "reimbursable grant",
+                            "ref": "CRSTypeOfFinance422"
+                          },
+                          "value_kind": "enum_value"
+                        }
+                      },
+                      {
+                        "member_count": 0,
+                        "relation": "root",
+                        "served_rows": 2,
+                        "served_rows_exact": true,
+                        "value": {
+                          "ref": {
+                            "label": "equity and share in collective investment vehicle",
+                            "ref": "CRSTypeOfFinance500"
+                          },
+                          "value_kind": "enum_value"
+                        }
+                      },
+                      {
+                        "member_count": 1555,
+                        "parent": "CRSTypeOfFinance500",
+                        "relation": "child",
+                        "served_rows": 2,
+                        "served_rows_exact": true,
+                        "value": {
+                          "ref": {
+                            "label": "common equity",
+                            "ref": "CRSTypeOfFinance510"
                           },
                           "value_kind": "enum_value"
                         }
@@ -2004,7 +2201,7 @@
                       {
                         "member_count": 16879,
                         "relation": "root",
-                        "served_rows": 1445,
+                        "served_rows": 1212,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -2017,7 +2214,7 @@
                       {
                         "member_count": 4003,
                         "relation": "root",
-                        "served_rows": 11,
+                        "served_rows": 12,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -2030,7 +2227,7 @@
                       {
                         "member_count": 2749,
                         "relation": "root",
-                        "served_rows": 300,
+                        "served_rows": 120,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -2043,7 +2240,7 @@
                       {
                         "member_count": 1628,
                         "relation": "root",
-                        "served_rows": 2,
+                        "served_rows": 1,
                         "served_rows_exact": true,
                         "value": {
                           "ref": {
@@ -2075,141 +2272,100 @@
                   },
                   {
                     "binding": {
-                      "kind": "set",
-                      "values": [
-                        {
-                          "ref": {
-                            "label": "health",
-                            "ref": "CRSPurposeCode120"
-                          },
-                          "value_kind": "enum_value"
+                      "kind": "value",
+                      "value": {
+                        "ref": {
+                          "label": "education",
+                          "ref": "CRSPurposeCode110"
                         },
-                        {
-                          "ref": {
-                            "label": "population policy, programme, and reproductive health",
-                            "ref": "CRSPurposeCode130"
-                          },
-                          "value_kind": "enum_value"
-                        }
-                      ]
+                        "value_kind": "enum_value"
+                      }
                     },
                     "expansion": {
                       "added": [
                         {
-                          "label": "general health",
-                          "ref": "CRSPurposeCode121"
+                          "label": "unspecified-level education",
+                          "ref": "CRSPurposeCode111"
                         },
                         {
-                          "label": "basic health",
-                          "ref": "CRSPurposeCode122"
+                          "label": "basic education",
+                          "ref": "CRSPurposeCode112"
                         },
                         {
-                          "label": "noncommunicable disease",
-                          "ref": "CRSPurposeCode123"
+                          "label": "upper secondary education",
+                          "ref": "CRSPurposeCode113"
                         },
                         {
-                          "label": "health policy and administrative management",
-                          "ref": "CRSPurposeCode12110"
+                          "label": "post-secondary education",
+                          "ref": "CRSPurposeCode114"
                         },
                         {
-                          "label": "medical education and training",
-                          "ref": "CRSPurposeCode12181"
+                          "label": "education policy and administrative management",
+                          "ref": "CRSPurposeCode11110"
                         },
                         {
-                          "label": "medical research",
-                          "ref": "CRSPurposeCode12182"
+                          "label": "education facility and training",
+                          "ref": "CRSPurposeCode11120"
                         },
                         {
-                          "label": "medical service",
-                          "ref": "CRSPurposeCode12191"
+                          "label": "teacher training",
+                          "ref": "CRSPurposeCode11130"
                         },
                         {
-                          "label": "health statistics and data",
-                          "ref": "CRSPurposeCode12196"
+                          "label": "educational research",
+                          "ref": "CRSPurposeCode11182"
                         },
                         {
-                          "label": "basic health care",
-                          "ref": "CRSPurposeCode12220"
+                          "label": "primary education",
+                          "ref": "CRSPurposeCode11220"
                         },
                         {
-                          "label": "basic health infrastructure",
-                          "ref": "CRSPurposeCode12230"
+                          "label": "basic life skills for adults",
+                          "ref": "CRSPurposeCode11230"
                         },
                         {
-                          "label": "basic nutrition",
-                          "ref": "CRSPurposeCode12240"
+                          "label": "basic life skills for youth",
+                          "ref": "CRSPurposeCode11231"
                         },
                         {
-                          "label": "infectious disease control",
-                          "ref": "CRSPurposeCode12250"
+                          "label": "primary education equivalent for adults",
+                          "ref": "CRSPurposeCode11232"
                         },
                         {
-                          "label": "health education",
-                          "ref": "CRSPurposeCode12261"
+                          "label": "early childhood education",
+                          "ref": "CRSPurposeCode11240"
                         },
                         {
-                          "label": "malaria control",
-                          "ref": "CRSPurposeCode12262"
+                          "label": "school feeding",
+                          "ref": "CRSPurposeCode11250"
                         },
                         {
-                          "label": "tuberculosis control",
-                          "ref": "CRSPurposeCode12263"
+                          "label": "lower secondary education",
+                          "ref": "CRSPurposeCode11260"
                         },
                         {
-                          "label": "COVID-19 control",
-                          "ref": "CRSPurposeCode12264"
+                          "label": "upper secondary schooling",
+                          "ref": "CRSPurposeCode11320"
                         },
                         {
-                          "label": "health personnel development",
-                          "ref": "CRSPurposeCode12281"
+                          "label": "lower secondary education",
+                          "ref": "CRSPurposeCode11321"
                         },
                         {
-                          "label": "general noncommunicable disease control",
-                          "ref": "CRSPurposeCode12310"
+                          "label": "upper secondary education",
+                          "ref": "CRSPurposeCode11322"
                         },
                         {
-                          "label": "tobacco use control",
-                          "ref": "CRSPurposeCode12320"
+                          "label": "vocational training",
+                          "ref": "CRSPurposeCode11330"
                         },
                         {
-                          "label": "control of harmful use of alcohol and drugs",
-                          "ref": "CRSPurposeCode12330"
+                          "label": "higher education",
+                          "ref": "CRSPurposeCode11420"
                         },
                         {
-                          "label": "mental health and well-being promotion",
-                          "ref": "CRSPurposeCode12340"
-                        },
-                        {
-                          "label": "other noncommunicable disease prevention and treatment",
-                          "ref": "CRSPurposeCode12350"
-                        },
-                        {
-                          "label": "research for noncommunicable disease prevention and control",
-                          "ref": "CRSPurposeCode12382"
-                        },
-                        {
-                          "label": "population policy and administrative management",
-                          "ref": "CRSPurposeCode13010"
-                        },
-                        {
-                          "label": "reproductive health care",
-                          "ref": "CRSPurposeCode13020"
-                        },
-                        {
-                          "label": "family planning",
-                          "ref": "CRSPurposeCode13030"
-                        },
-                        {
-                          "label": "sexually transmitted disease control",
-                          "ref": "CRSPurposeCode13040"
-                        },
-                        {
-                          "label": "personnel development for population and reproductive health",
-                          "ref": "CRSPurposeCode13081"
-                        },
-                        {
-                          "label": "population statistics and data",
-                          "ref": "CRSPurposeCode13096"
+                          "label": "advanced technical and managerial training",
+                          "ref": "CRSPurposeCode11430"
                         }
                       ]
                     },
@@ -2350,12 +2506,12 @@
                     "end": "2024",
                     "start": "2016"
                   },
-                  "member_count": 112,
+                  "member_count": 92,
                   "member_count_exact": true,
-                  "served_count": 377
+                  "served_count": 257
                 },
                 "trace": {
-                  "capability_version": "cap_0646f31e42771e5b",
+                  "capability_version": "cap_1331d31bedfeae92",
                   "default_reading": {
                     "applied": true,
                     "removed_stat_vars": []
@@ -2379,13 +2535,13 @@
                       "held_by": [],
                       "named": [
                         {
-                          "label": "health",
-                          "ref": "CRSPurposeCode120"
+                          "label": "education",
+                          "ref": "CRSPurposeCode110"
                         }
                       ],
                       "selected": [],
                       "slot": "crsPurpose",
-                      "text": "health"
+                      "text": "education"
                     }
                   ],
                   "requested_window": {
@@ -2428,7 +2584,7 @@
                       "refs": []
                     },
                     {
-                      "binding_kind": "set",
+                      "binding_kind": "value",
                       "key": {
                         "axis": "how",
                         "label": "sector",
@@ -2437,15 +2593,11 @@
                           "ref": "crsPurpose"
                         }
                       },
-                      "provenance": "declared_grouping",
+                      "provenance": "text_recognized",
                       "refs": [
                         {
-                          "label": "health",
-                          "ref": "CRSPurposeCode120"
-                        },
-                        {
-                          "label": "population policy, programme, and reproductive health",
-                          "ref": "CRSPurposeCode130"
+                          "label": "education",
+                          "ref": "CRSPurposeCode110"
                         }
                       ]
                     },
@@ -2490,7 +2642,7 @@
                           "ref": "financialFlowType"
                         }
                       },
-                      "provenance": "text_recognized",
+                      "provenance": "binder",
                       "refs": [
                         {
                           "label": "disbursement",
@@ -2508,7 +2660,7 @@
                           "ref": "nettingBasis"
                         }
                       },
-                      "provenance": "text_recognized",
+                      "provenance": "measure_elected",
                       "refs": [
                         {
                           "label": "gross",
@@ -4518,42 +4670,42 @@
                 },
                 "unresolved_slots": []
               },
-              "spec_id": "spec_fd5872b1d68a79ea642c1e8f8d0f69bf"
+              "spec_id": "spec_ebbe179ca02a1bfed2e362f2593573c8"
             },
             "status": "definite",
             "timing_ms": {
               "by_step": {
-                "answer": 1067,
-                "bind": 2323,
-                "dataset_offers": 52,
-                "materialise": 619,
-                "options": 513,
-                "phase_bind": 270,
+                "answer": 106,
+                "bind": 42,
+                "jev_bind": 197,
+                "materialise": 105,
+                "options": 586,
+                "phase_bind": 166,
                 "phase_check_entities": 0,
                 "phase_derive_shapes": 0,
                 "phase_facet_requests": 0,
-                "phase_materialise": 277,
-                "phase_outcome": 1207,
-                "phase_place_bindings": 200,
+                "phase_materialise": 194,
+                "phase_outcome": 168,
+                "phase_place_bindings": 27,
                 "phase_prune_and_rank": 0,
-                "phase_resolve_places": 0,
-                "phase_settle": 71,
+                "phase_resolve_places": 1,
+                "phase_settle": 106,
                 "phase_unit_hold_shape": 0,
-                "recall": 7,
-                "shape": 950,
-                "shape_admission": 8,
+                "recall": 3,
+                "shape": 482,
+                "shape_admission": 2,
                 "shape_arcs": 1,
-                "shape_denominators": 28,
-                "shape_groups": 478,
+                "shape_denominators": 1,
+                "shape_groups": 171,
                 "shape_labels": 1,
-                "shape_probe": 8,
-                "shape_probe_coverage": 8,
-                "shape_quantity": 148,
-                "shape_rank": 200
+                "shape_probe": 4,
+                "shape_probe_coverage": 4,
+                "shape_quantity": 0,
+                "shape_rank": 199
               },
-              "total": 7556
+              "total": 2183
             },
-            "variable_text": "Gross ODA disbursements to Nigeria for health",
+            "variable_text": "ODA to Nigeria for education",
             "warnings": [
               {
                 "code": "retrieval_score_weak",
@@ -4567,11 +4719,6 @@
                   "axis": "origin"
                 },
                 "severity": "warn"
-              },
-              {
-                "code": "entity_label_unresolved",
-                "message": "no ->name label found for entity dcid(s) country/NGA; presented with a dcid-echo label.",
-                "severity": "warn"
               }
             ]
           }
@@ -4580,7 +4727,7 @@
           "entry_path": "parsed",
           "extract_skipped": true
         },
-        "rendered_sentence": "Gross ODA disbursements to Nigeria from 45 providers for health and population policy, programme, and reproductive health, 2016 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
+        "rendered_sentence": "Gross ODA disbursements to Nigeria from 45 providers for education, 2016 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
         "schema_version": 1,
         "sentence_plan": [
           {
@@ -4660,7 +4807,7 @@
             "states": [
               "how:crsPurpose"
             ],
-            "text": "health and population policy, programme, and reproductive health"
+            "text": "education"
           },
           {
             "axis": "how",
@@ -4801,25 +4948,22 @@
       "kind": "resolution",
       "parts": [
         {
-          "label": "Gross ODA disbursements to Nigeria for health",
+          "label": "ODA to Nigeria for education",
           "specs": [
             {
-              "label": "Gross ODA disbursements to Nigeria from 45 providers for health and population policy, programme, and reproductive health, 2016 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
-              "measure": "gross disbursements (health and population policy, programme, and reproductive health, official development assistance)",
-              "member_count": 112,
+              "label": "Gross ODA disbursements to Nigeria from 45 providers for education, 2016 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).",
+              "measure": "gross disbursements (education, official development assistance)",
+              "member_count": 92,
               "member_count_exact": true,
               "scope_choices": [
                 {
                   "active": {
-                    "label": "health incl. population and reproductive health (CRS 120 + 130)",
-                    "option_id": "sector:120+130"
+                    "label": "education (CRS 110)",
+                    "option_id": "sector:110"
                   },
                   "axis": "sector",
-                  "other_options": [
-                    "sector:120",
-                    "sector:130"
-                  ],
-                  "provenance": "default"
+                  "other_options": [],
+                  "provenance": "explicit"
                 },
                 {
                   "active": {
@@ -4832,7 +4976,7 @@
                     "measure_basis:grant_equivalent",
                     "measure_basis:commitments"
                   ],
-                  "provenance": "explicit"
+                  "provenance": "default"
                 },
                 {
                   "active": {
@@ -4844,7 +4988,7 @@
                   "provenance": "default"
                 }
               ],
-              "spec_id": "spec_fd5872b1d68a79ea642c1e8f8d0f69bf",
+              "spec_id": "spec_ebbe179ca02a1bfed2e362f2593573c8",
               "varies_by": [
                 "modality",
                 "sector",
@@ -4861,10 +5005,6 @@
             {
               "code": "role_scope_defaulted",
               "message": "No provider was named, so the answer covers every provider with data."
-            },
-            {
-              "code": "entity_label_unresolved",
-              "message": "no ->name label found for entity dcid(s) country/NGA; presented with a dcid-echo label."
             }
           ]
         }
@@ -4874,7 +5014,7 @@
       ],
       "status": "definite"
     },
-    "text": "\"Gross ODA disbursements to Nigeria from 45 providers for health and population policy, programme, and reproductive health, 2016 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).\"  [spec_fd5872b1d68a79ea642c1e8f8d0f69bf]\nconfidence medium \u00b7 1445 observations, 2016-2024 \u00b7 has data\nMeasure: gross disbursements (health and population policy, programme, and reproductive health, official development assistance) \u00b7 112 StatVars varying by modality, sector, instrument.\nScope choice sector: health incl. population and reproductive health (CRS 120 + 130) (default); 2 other options available [sector:120, sector:130].\nScope choice measure_basis: gross disbursements, current USD (explicit); 3 other options available [measure_basis:net, measure_basis:grant_equivalent, measure_basis:commitments].\nScope choice provider: bilateral flows only (default); no other option available.\ndestination Nigeria (country/NGA)\nsource OECD Creditor Reporting System (CRS) (fallback) \u00b7 unit US Dollar (fallback)\nprovenance options for get_data: provenance/OECDCreditorReportingSystem (OECD Creditor Reporting System (CRS)).\nunit options for get_data: CurrencyUSD (US Dollar).\nheld: 2025 partial, left out\nWhen the user names these years or asks about projections, get_data serves them if its scope.window is a range naming those years and adds \"include\": [\"partial\"].\n\nthe chosen reading's match to the query is weak; treat it with less confidence than a strong match.\n\nNo provider was named, so the answer covers every provider with data.\n\nno ->name label found for entity dcid(s) country/NGA; presented with a dcid-echo label.\n\nSkills for these results; get_skill loads one by id:\n- oda-crs: Context for working with the OECD Creditor Reporting System (CRS), the activity-level dataset of ODA, OOF, private sector instruments and private philanthropy\u2026"
+    "text": "\"Gross ODA disbursements to Nigeria from 45 providers for education, 2016 to 2024. Current US dollars \u00b7 OECD Creditor Reporting System (CRS).\"  [spec_ebbe179ca02a1bfed2e362f2593573c8]\nconfidence high \u00b7 1212 observations, 2016-2024 \u00b7 has data\nMeasure: gross disbursements (education, official development assistance) \u00b7 92 StatVars varying by modality, sector, instrument.\nScope choice sector: education (CRS 110) (explicit); no other option available.\nScope choice measure_basis: gross disbursements, current USD (default); 3 other options available [measure_basis:net, measure_basis:grant_equivalent, measure_basis:commitments].\nScope choice provider: bilateral flows only (default); no other option available.\ndestination Nigeria (country/NGA)\nsource OECD Creditor Reporting System (CRS) (fallback) \u00b7 unit US Dollar (fallback)\nprovenance options for get_data: provenance/OECDCreditorReportingSystem (OECD Creditor Reporting System (CRS)).\nunit options for get_data: CurrencyUSD (US Dollar).\nheld: 2025 partial, left out\nWhen the user names these years or asks about projections, get_data serves them if its scope.window is a range naming those years and adds \"include\": [\"partial\"].\n\nthe chosen reading's match to the query is weak; treat it with less confidence than a strong match.\n\nNo provider was named, so the answer covers every provider with data.\n\nSkills for these results; get_skill loads one by id:\n- oda-crs: Context for working with the OECD Creditor Reporting System (CRS), the activity-level dataset of ODA, OOF, private sector instruments and private philanthropy\u2026"
   },
-  "call": "search {\"parts\":[{\"entities\":[{\"role\":\"recipient\",\"text\":\"Nigeria\"}],\"open_roles\":[\"donor\"],\"time\":\"2016 to 2024\",\"variable\":\"Gross ODA disbursements to Nigeria for health\"}]}"
+  "call": "search {\"parts\":[{\"entities\":[{\"role\":\"recipient\",\"text\":\"Nigeria\"}],\"open_roles\":[\"donor\"],\"time\":\"2016 to 2024\",\"variable\":\"ODA to Nigeria for education\"}]}"
 }

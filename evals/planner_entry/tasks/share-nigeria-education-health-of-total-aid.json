@@ -53,7 +53,7 @@
     {
       "parts": [
         {
-          "variable": "Gross ODA disbursements to Nigeria for education",
+          "variable": "ODA to Nigeria for education",
           "entities": [
             {
               "text": "Nigeria",
@@ -71,7 +71,7 @@
     {
       "parts": [
         {
-          "variable": "Gross ODA disbursements to Nigeria for health",
+          "variable": "ODA to Nigeria for health",
           "entities": [
             {
               "text": "Nigeria",
@@ -89,7 +89,7 @@
     {
       "parts": [
         {
-          "variable": "Gross ODA disbursements to Nigeria across all sectors",
+          "variable": "ODA to Nigeria across all sectors",
           "entities": [
             {
               "text": "Nigeria",
@@ -162,7 +162,7 @@
           "donor"
         ],
         "id": "edu_aid",
-        "measure": "Gross ODA disbursements to Nigeria for education",
+        "measure": "ODA to Nigeria for education",
         "entities": [
           {
             "role": "recipient",
@@ -188,7 +188,7 @@
         "kind": "dataset",
         "id": "health_aid",
         "frequency": "annual",
-        "measure": "Gross ODA disbursements to Nigeria for health"
+        "measure": "ODA to Nigeria for health"
       },
       {
         "id": "total_aid",
@@ -200,7 +200,7 @@
         "across": [
           "donor"
         ],
-        "measure": "Gross ODA disbursements to Nigeria across all sectors",
+        "measure": "ODA to Nigeria across all sectors",
         "entities": [
           {
             "role": "recipient",

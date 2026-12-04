@@ -41,7 +41,6 @@
   ],
   "acceptable_kinds": [
     "dataset",
-    "aggregate",
     "sum_of"
   ],
   "neighbour": {
@@ -85,7 +84,7 @@
           "start": 2015,
           "end": 2022
         },
-        "source_spec_id": "spec_8dc3f3185c6b30b0e957c63c46dc0623"
+        "source_spec_id": "spec_cc30b9a4f336c5a5432d47f011b8b91b"
       },
       {
         "kind": "dataset",
@@ -132,7 +131,7 @@
   },
   "alternative_payloads": [
     {
-      "description": "Read each flow as a measure over its donors and total them: a sum of two datasets no pin states, so admission asks the user whether to add them before it accepts the plan.",
+      "description": "Read each flow as a measure over the donor whole and total them: a sum of two datasets no pin states, so admission asks the user whether to add them before it accepts the plan.",
       "payload": {
         "question": "Add up the ODA Ethiopia received and the other official flows it received in each year from 2015 to 2022.",
         "answer_mode": "computed",
@@ -164,23 +163,10 @@
               "start": 2015,
               "end": 2022
             },
-            "across": [
-              "donor"
-            ],
             "unit": {
               "currency": "USD",
               "prices": "current"
             }
-          },
-          {
-            "kind": "aggregate",
-            "id": "oda_total",
-            "input_id": "oda",
-            "reduction": "sum",
-            "group_by": [
-              "entity",
-              "period"
-            ]
           },
           {
             "kind": "dataset",
@@ -199,29 +185,16 @@
             "unit": {
               "currency": "USD",
               "prices": "current"
-            },
-            "across": [
-              "donor"
-            ]
-          },
-          {
-            "kind": "aggregate",
-            "id": "oof_total",
-            "input_id": "oof",
-            "reduction": "sum",
-            "group_by": [
-              "entity",
-              "period"
-            ]
+            }
           },
           {
             "kind": "sum_of",
             "id": "total",
             "left": {
-              "input_id": "oda_total"
+              "input_id": "oda"
             },
             "right": {
-              "input_id": "oof_total"
+              "input_id": "oof"
             },
             "decision_ids": [
               "combine"

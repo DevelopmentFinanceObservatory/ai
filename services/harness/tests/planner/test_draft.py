@@ -1934,6 +1934,9 @@ LEGACY_INEXPRESSIBLE = {
     "rank-dac-humanitarian-2019-and-2023/reference": "series: .* stat_vars",
     "share-togo-education-health-of-total-aid/reference": "series: .* stat_vars",
     "amend-plan-share-togo-education-health-of-total-aid/reference": "series: .* stat_vars",
+    # The plan pins spec_cab592, which the task's search stated when the plan was
+    # compiled; the search now states spec_de8a in its place, so no reading lists it.
+    "share-us-of-kenya-oda-scoped-pin/reference": "united_states.spec: unknown_spec",
     # A pinned read names fewer parties or opens fewer sides than its reading: the
     # retrieval is the spec's, and the workflow differs in its predicted role keys and
     # the `scope_entities_wider` warning.
