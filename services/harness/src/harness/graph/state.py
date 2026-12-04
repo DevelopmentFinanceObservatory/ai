@@ -233,15 +233,15 @@ ORCHESTRATOR_RETRY_NOTE_KEY = "orchestrator:retry_note"
 # may then ask for other outputs.
 ORCHESTRATOR_GIVEN_BACK_ASKS_KEY = "orchestrator:given_back_asks"
 # The user's words typed on the plan card that the planner read as a new
-# question (`starts_new_plan`), written by the `planner` node as it ends the
+# question (a `plan` call with `new_question`), written by the `planner` node as it ends the
 # turn on its `new_question` edge. The stream's `done` frame hands them to
 # the client to send as the next turn (`harness.studio_translate`).
 NEW_QUESTION_KEY = "orchestrator:new_question"
-# Set by the `planner` node as it ends the turn on its `new_question` edge
-# when the planner read the plan card's amendment as a new question that no
-# message of the user's states (`new_question_in` `none`). The turn closes
-# asking the user to send their question, and hands nothing back
-# (`harness.studio_translate`).
+# True on a turn the `planner` node ended on a new question no message of the
+# user's states, which the planner that named the message as `none` wrote. No
+# node writes it now. It stays because a turn that planner closed `done`, whose
+# closing write never stored its record, still holds it, and
+# `harness.studio_store.record_closed_turn` records such a turn as it ended.
 ASK_FOR_QUESTION_KEY = "orchestrator:ask_for_question"
 # The state a planner entry replanning for a pick on the plan card puts back
 # when the replan does not land (`harness.graph.planning`), written when the

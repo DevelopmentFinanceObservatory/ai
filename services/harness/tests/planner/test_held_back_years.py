@@ -43,7 +43,6 @@ from planner.plan import (
     save_pin_sources,
     windowed_pins,
 )
-from planner.specs import planner_tool_specs
 from planner.stated_scope import (
     LICENCE_STATE_KEY,
     STATED_SCOPE_STATE_KEY,
@@ -55,7 +54,7 @@ from planner.tool_results import Outcome, ProblemCode
 from translator.discovery import _PinRecords, _recorded_source
 
 from ..decision_drafts import drafts
-from ..planner_tools import call_planner_tool
+from ..planner_tools import call_planner_tool, planner_tools
 
 ASK = "how much aid Kenya received"
 WORDS = "How much aid did Kenya receive?"
@@ -170,7 +169,7 @@ def _propose(
     ).model_dump(mode="json")
     save_pin_sources(state, {**_pins(*held_back), **(more_pins or {})})
     ctx = SimpleNamespace(state=state, function_call_id=None, run_ended=False, records=[])
-    tools = {tool.name: tool for tool in planner_tool_specs()}
+    tools = planner_tools()
     series = all(isinstance(r, DatasetRequirement) for r in requirements)
     return call_planner_tool(
         tools["propose_plan"],

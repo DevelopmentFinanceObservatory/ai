@@ -27,7 +27,7 @@ decision lowering does not write.
 The card offers a planner decision's row only where every option the user has not
 chosen comes out `Applied` or `Redraft` (`offered_slots`), and the minimal planner's
 entry applies the outcome for the option picked
-(`harness.minimal_planner.MinimalPlannerAdapter._prepare`).
+(`harness.planner_adapter.PlannerAdapter._prepare`).
 """
 
 from __future__ import annotations
@@ -68,13 +68,19 @@ from planner.plan import (
     is_code_written,
     save_decision_pick,
     windowed_origins,
+    without_stated_coverage,
+    without_whole_sums,
 )
 from pydantic import ValidationError
 from submission.prices_choice import PRICES_BY_LABEL, PRICES_SLOT_PREFIX
 from submission.service import Proposal, statement
 
-from harness.plan_display import DECISION_CHOICE_PREFIX, decision_option_id, offerable_kind
-from harness.planner_adapter import as_authored
+from harness.plan_display import (
+    DECISION_CHOICE_PREFIX,
+    decision_option_id,
+    offerable_kind,
+    shown_plan,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -535,6 +541,33 @@ def _switch_answer(pick: DecisionPick) -> Step:
     )
 
 
+def as_authored(plan: Plan | None) -> dict[str, Any] | None:
+    """`plan` as the model wrote it, for a draft program to be read from.
+
+    A stored plan holds the copies the split of whole-history reads added
+    (`Plan.rolling_copies`) and the sums `propose_plan` added over a whole's
+    open side (`Plan.whole_sums`), which the model did not write and cannot
+    patch by name. The result is the plan without them
+    (`harness.plan_display.shown_plan`, `planner.plan.without_whole_sums`), each
+    reader of a sum reading its whole, and the stored plan is saved as it is.
+    A whole stored with the `entities` and `across` its part settles shows
+    without them (`without_stated_coverage`), since a proposal stating them is
+    refused.
+    """
+    if plan is None:
+        return None
+    shown = shown_plan(plan)
+    return shown.model_copy(
+        update={
+            "evidence_requirements": tuple(
+                without_stated_coverage(requirement)
+                for requirement in without_whole_sums(shown.evidence_requirements, shown.whole_sums)
+            ),
+            "whole_sums": (),
+        }
+    ).model_dump(mode="json")
+
+
 def _program(prior: Plan | None, state: Mapping[str, Any]) -> Draft | None:
     """`prior` as a draft program (`program_of`), `None` where there is no prior plan
     or the draft vocabulary cannot state it, so the run rebuilds it from the card's
@@ -583,6 +616,7 @@ __all__ = [
     "Redraft",
     "Refused",
     "SwitchContext",
+    "as_authored",
     "note_switch",
     "offered_slots",
     "picked_revision",

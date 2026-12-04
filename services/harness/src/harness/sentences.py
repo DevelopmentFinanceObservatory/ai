@@ -25,9 +25,6 @@ sentence fails `tests/test_sentences.py`:
   ceiling it names. `failure_sentence` reads them with the refusal's retry
   mode, and `RETRY_MODE_SENTENCES` words a code no class names.
 
-`referral_sentence` states a referral's reason as a whole sentence, the lead of
-the question a referral the user decides puts to them.
-
 The first three hold reason clauses, lower case and without a full stop, so a
 stop sentence can carry one (`{why}`) and a declined ask reads "not computed
 because <reason>". A `STOP_SENTENCES` entry is a template filled by
@@ -87,19 +84,6 @@ class StopCode(StrEnum):
     # plan compiled.
     PLAN_NOT_READY = "plan_not_ready"
 
-
-# The `propose_plan` refusals that record nothing and end the entry.
-TERMINAL_PROPOSE_CODES = frozenset(
-    {
-        ProblemCode.BUDGET_EXHAUSTED,
-        ProblemCode.QUESTION_FIXED,
-        ProblemCode.NOTHING_TO_PLAN,
-        ProblemCode.PRICES_UNSERVED,
-        ProblemCode.STATED_SCOPE_UNREADABLE,
-        ProblemCode.STATED_SCOPE_UNAVAILABLE,
-        ProblemCode.STATED_COMPILE_UNREACHABLE,
-    }
-)
 
 # Clauses more than one vocabulary gives.
 _CANNOT_ANSWER = "the data found cannot answer this as asked"
@@ -540,15 +524,6 @@ def referral_reason(
         with suppress(ValueError):
             return REFERRAL_REASONS[ReferralKind(kind)]
     return _STOPPED
-
-
-def referral_sentence(
-    kind: object, constraint: object = None, *, source_mismatch: bool = False
-) -> str:
-    """`referral_reason` as a sentence of its own, which leads the question
-    `harness.planner_adapter` puts to the user for a referral they decide."""
-    reason = referral_reason(kind, constraint, source_mismatch=source_mismatch)
-    return f"{reason[0].upper()}{reason[1:]}."
 
 
 @dataclass(frozen=True)

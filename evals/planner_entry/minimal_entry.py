@@ -1,67 +1,63 @@
-"""The `minimal` arm's entry: the minimal planner (`planner.minimal`) on one task.
+"""The served planner's entry, which every arm runs (`arms.Arm.entry`), on one task.
 
-The orchestrator's searches and hand-off replay from the recording as they do for the
-baseline (`entry.orchestrator_state`), and the graph's `plan_start` node writes the
-brief and asks, so the minimal planner opens on the state the Pydantic AI planner opens on.
-The planner runs through Studio's own adapter (`harness.minimal_planner.
-MinimalPlannerAdapter`), with the arm's prefix cache, so each run's brief, model calls
-and endings are Studio's. Its model calls go through the probe's client
-(`entry.Probe.client`), so `calls` holds the same per-generation usage the baseline's
-records hold. `get_skill`, Search and the source reads go to `surface.tools`;
-translation runs on `surface.translation` (`translator.tool.build_translate`), as the
-baseline's does. A tool that raised ends its run refused, as it does in Studio
-(`planner.minimal.agent.TOOL_FAILED`); the entry raises what it raised, so a fault of
-the eval's own is reported as the baseline's is.
+The orchestrator's searches and hand-off replay from the recording
+(`entry.orchestrator_state`), and the graph's `plan_start` node writes the brief and
+asks, so the planner opens on the state a Studio turn hands it. The planner runs
+through Studio's own adapter (`harness.planner_adapter.PlannerAdapter`), with
+the arm's prefix cache, so each run's brief, model calls and endings are Studio's.
+Its model calls go through the probe's client (`entry.Probe.client`), which applies
+the arm's request edits (`entry.RequestEdit`) and keeps each generation's usage in
+`calls`. `get_skill`, Search and the source reads go to `surface.tools`; translation
+runs on `surface.translation` (`translator.tool.build_translate`). A tool that raised
+ends its run refused, as it does in Studio (`planner.minimal.agent.TOOL_FAILED`); the
+entry raises what it raised, so a fault of the eval's own is reported as one.
 
 One builder reads every arm's record (`entry.attempt_run`); this entry builds its
-`entry.Attempt` and nothing more. `proposals` holds one entry per
-`plan` call. A call refused before admission is recorded as the baseline records a
-`propose_plan` call admission refuses on its arguments: `invalid_input` and its first
-problem's code. A call cut off before it answered is `None`
-(`planner.minimal.agent.MinimalRun.proposals`). The final translation is read where it
-left a plan standing (`_ending`): it compiled the plan, or it was interrupted (it
-raised, the entry's time limit cancelled it, or the session state it read could not
-be stored). The plan it read is the plan recorded, and its answer, seconds,
-fault, unanswered calls and the session state it read (which translates the plan
-again, `entry.translate_snapshot`) are the record's translation; `draft_s` runs from
-the entry's start to its start. A translation before it is the draft's, since the
-model read its answer and drafted again: its seconds count in `draft_s`, and the
-faults dev did it are the draft's (`faults`, `draft`), which voids the attempt
-(`run.py`); the final translation's are `translate`'s. An interrupted translation's
-error is in `translation_error`, a cancelled one as `entry.TRANSLATION_CANCELLED`, as
-the baseline's are (`entry.Probe.translate`), so `run.py` translates that plan again
-from the snapshot. A run with no plan standing records no plan and no translation,
-and every translation's faults are the draft's.
+`entry.Attempt` and nothing more. `proposals` holds one entry per `plan` call. A
+call refused before admission is recorded as admission records a `propose_plan`
+call it refuses on its arguments: `invalid_input` and its first problem's code. A
+call cut off before it answered is `None` (`planner.minimal.agent.MinimalRun.proposals`).
+The final translation is read where it left a plan standing (`_ending`): it compiled
+the plan, or it was interrupted (it raised, the entry's time limit cancelled it, or
+the session state it read could not be stored). The plan it read is the plan
+recorded, and its answer, seconds, fault, unanswered calls and the session state it
+read (which translates the plan again, `entry.translate_snapshot`) are the record's
+translation; `draft_s` runs from the entry's start to its start. A translation
+before it is the draft's, since the model read its answer and drafted again: its
+seconds count in `draft_s`, and the faults dev did it are the draft's (`faults`,
+`draft`), which voids the attempt (`run.py`); the final translation's are
+`translate`'s. An interrupted translation's error is in `translation_error`, a
+cancelled one as `entry.TRANSLATION_CANCELLED`, so `run.py` translates that plan
+again from the snapshot. A run with no plan standing records no plan and no
+translation, and every translation's faults are the draft's.
 The entry holds each run's record (`MinimalRun`) from its start, so a run the time
 limit or an exception cuts off keeps its plan calls, outcomes and proposals. Each
 run, the first and one resuming on the user's answer, has a turn budget of its own,
 and `budget_closed` is the code of the last one that closed.
 
 Its record fields beside those every record holds and those `entry.attempt_run`
-reads are `new_question`, which the summary reads of the baseline's, and the minimal
-planner's own (`minimal_fields`):
-the brief's skills, each skill read with the generation that asked for it, that
-generation's seconds and thinking tokens and the page's tokens, the problems every
-answer listed, by code and whole with each `say` and `fix` (`minimal_problems`, one
-list per answer), the plan calls and generations, lowering seconds, the fields the
-server wrote for the model, and the prefix and brief in o200k tokens. Beside them
-the entry keeps each model response's calls with their arguments
-(`minimal_responses`) and each tool call the planner made with its arguments and its
-answer (`minimal_tool_calls`, `ToolLog`), each read of the stated-scope reader among
-them, and whether the run had a reader (`minimal_stated_scope`), which the replay of the
-record serves again verbatim (`replay_drafts`). Every parameter of the adapter that reads
-outside the run is in `DOORS`, and every other one in `NOT_DOORS`.
+reads are `new_question`, the words an amendment run handed back, and the planner's
+own (`minimal_fields`): the brief's skills, each skill read with the generation that
+asked for it, that generation's seconds and thinking tokens and the page's tokens,
+the problems every answer listed, by code and whole with each `say` and `fix`
+(`problems`, one list per answer), the plan calls and generations, lowering
+seconds, the fields the server wrote for the model, and the prefix and brief in
+o200k tokens. Beside them the entry keeps each model response's calls with their
+arguments (`responses`) and each tool call the planner made with its
+arguments and its answer (`tool_calls`, `ToolLog`), each read of the
+stated-scope reader among them, and whether the run had a reader
+(`stated_scope`), which the replay of the record serves again verbatim
+(`replay_drafts`). Every parameter of the adapter that reads outside the run is in
+`DOORS`, and every other one in `NOT_DOORS`.
 
 An amendment task drafts the whole program again: the brief carries the prior plan
-as a draft (`harness.minimal_planner.program_of`), where the draft vocabulary states
-it (`minimal_prior_projected`, as the served run projected it), else as the card's
-steps in words (`replanned`), and the user's change. A run that reads the
-change as a new question ends `new_question`, with the words it hands back under
-`new_question`, as the baseline's records hold them. The run names no message: the
-entry says which one the words are (`planner.minimal.agent`), so the record holds no
-`new_question_in`. A run that ends on an ask resumes once on the answer the task
-scripts, as the baseline's does, in a run whose brief carries the question and the
-answer.
+as a draft (`harness.switch_outcome.program_of`), where the draft vocabulary states
+it (`prior_projected`, as the served run projected it), else as the card's
+steps in words (`replanned`), and the user's change. A run that reads the change as
+a new question ends `new_question`, with the words it hands back under
+`new_question`: the user's answer on a run that resumed on one, else the change
+(`planner.minimal.agent`). A run that ends on an ask resumes once on the answer the
+task scripts, in a run whose brief carries the question and the answer.
 """
 
 from __future__ import annotations
@@ -84,6 +80,7 @@ from compiler.surface import ToolCallResult, ToolId, ToolSchema
 from entry import (
     TRANSLATION_CANCELLED,
     Attempt,
+    EntryEnded,
     EntryRun,
     EntrySettings,
     EntrySurface,
@@ -102,7 +99,7 @@ from entry import (
 from harness.conversation import current_user_message
 from harness.graph.planning import plan_start
 from harness.graph.state import ORCHESTRATOR_PENDING_KEY, ORCHESTRATOR_SPECS_KEY, pending_action
-from harness.minimal_planner import MinimalPlannerAdapter
+from harness.planner_adapter import PlannerAdapter
 from harness.public_mcp.catalogue import compact_json
 from harness.settings import Settings
 from harness.studio_state import ConversationState
@@ -115,6 +112,7 @@ from planner.minimal.agent import MinimalRun
 from planner.minimal.declaration import declarations
 from planner.minimal.instruction import INSTRUCTION
 from planner.plan import (
+    AlignedPin,
     SessionState,
     current_earlier_block,
     current_recorded_identity,
@@ -123,6 +121,7 @@ from planner.plan import (
 from planner.pydantic_agent import PlannerResponse
 from planner.stated_scope import StatedScopeReader
 from planner.tools import load_pending_ask
+from submission.service import save_aligned_pin
 from translator.tool import build_translate
 
 _ENCODING = tiktoken.get_encoding("o200k_base")
@@ -143,10 +142,9 @@ def prefix_tokens() -> int:
     )
 
 
-class TranslationRaised(Exception):  # noqa: N818 -- an event, as `PlanRecorded` is
+class TranslationRaised(EntryEnded):
     """A translation raised, or the session state it read could not be stored; the
-    entry ends on the plan it was given, as the baseline's ends on the plan it records
-    (`entry.Probe.translate`)."""
+    entry ends on the plan it was given."""
 
 
 @dataclass
@@ -201,8 +199,7 @@ class _Translation:
             try:
                 held["snapshot"] = json.loads(json.dumps(call.state, allow_nan=False))
             except (ValueError, TypeError) as exc:
-                # The plan cannot be translated again, so it is not translated, as the
-                # baseline's is not (`entry.Probe.translate`).
+                # The plan cannot be translated again, so it is not translated.
                 held["error"] = f"the session state is not storable: {exc}"[:600]
                 raise TranslationRaised(held["error"]) from None
             held["answer"] = await self._translate(call)
@@ -247,18 +244,15 @@ class _Translation:
         }
 
 
-# The parameters of `MinimalPlannerAdapter`, with those of `PlannerAdapter` it passes
+# The parameters of `PlannerAdapter`, with those of `PlannerAdapter` it passes
 # on, through which a run reads anything outside itself. The entry passes each one so
 # that the record keeps what it read (`ToolLog`) or so that a caller can replace it
 # (`translate`, `EntrySettings.client`), and the replay of the record replaces each
 # (`replay_drafts.replay_record`).
 DOORS = frozenset({"surface", "translate", "client", "stated_scope"})
 # The adapter's other parameters, which read nothing outside the run: its settings,
-# the prefix cache, the list each run's record goes to, the observer of tool answers,
-# and `specs`, the Pydantic AI planner's tools, which the minimal planner never calls.
-NOT_DOORS = frozenset(
-    {"settings", "agent_settings", "prefix_cache", "records", "specs", "on_tool_answered"}
-)
+# the prefix cache and the list each run's record goes to.
+NOT_DOORS = frozenset({"settings", "agent_settings", "prefix_cache", "records"})
 
 # The name a read of the stated-scope reader is kept under in `ToolLog.calls`, beside
 # the tools' own names.
@@ -388,9 +382,35 @@ async def minimal_entry(
     settings: EntrySettings,
     translate: Callable[[PlannerCall], Awaitable[dict[str, object]]] | None = None,
 ) -> EntryRun:
-    """One run of the minimal planner on `task` (the module docstring). `translate`
+    """One run of the served planner on `task` (the module docstring). `translate`
     stands in for production's translation over `surface.translation`, as the replay
     of recorded drafts translates (`replay_drafts.untranslated`)."""
+    served = await served_run(task, recording, surface, settings=settings, translate=translate)
+    return served.run
+
+
+@dataclass(frozen=True)
+class ServedRun:
+    """One entry of the served planner: its record (`run`) and the session state the
+    entry left (`state`)."""
+
+    run: EntryRun
+    state: dict[str, Any]
+
+
+async def served_run(
+    task: Task,
+    recording: Mapping[str, Any],
+    surface: EntrySurface,
+    *,
+    settings: EntrySettings,
+    translate: Callable[[PlannerCall], Awaitable[dict[str, object]]] | None = None,
+    aligned: Sequence[Mapping[str, Any]] = (),
+) -> ServedRun:
+    """`minimal_entry`, with the session state the entry left. The state holds the
+    pins Search compiled on options the user's words state that `aligned` names
+    (`planner.plan.AlignedPin` as JSON, `house_policy.resolve_pin`) from before
+    `plan_start`, as production holds a compiled pin."""
     inputs = inputs_digest(task, recording)
     probe = Probe()
     client = probe.client(
@@ -400,6 +420,8 @@ async def minimal_entry(
     state = await orchestrator_state(task, resolver)
     if resolver.left():
         raise RecordingMismatchError(f"{task.id}: {resolver.left()} recorded searches went unasked")
+    for pin in aligned:
+        save_aligned_pin(state, AlignedPin.model_validate(pin), warnings=())
     action = pending_action(state)
     state.pop(ORCHESTRATOR_PENDING_KEY, None)
     if action is None or action.kind != "plan":
@@ -413,7 +435,7 @@ async def minimal_entry(
         emit=log.responded,
         stop=StopScope(),
     )
-    # The entry's time starts where the baseline's does, before `plan_start` runs.
+    # The entry's time starts before `plan_start` runs, as a served turn's does.
     started = time.perf_counter()
     opened = await plan_start.run(ctx, action.model_dump(mode="json"))
     assert isinstance(opened, Next)
@@ -427,7 +449,7 @@ async def minimal_entry(
         else _Translation(surface.translation, translate=translate)
     )
     runs: list[MinimalRun] = []
-    adapter = MinimalPlannerAdapter(
+    adapter = PlannerAdapter(
         settings=Settings(),
         surface=log,
         prefix_cache=settings.prefix_cache,
@@ -447,8 +469,8 @@ async def minimal_entry(
         async with limit:
             answer: dict[str, Any] | None = None
             while True:
-                # Each request of the entry runs under a budget of its own, as the
-                # baseline's do (`entry.run_entry`).
+                # Each request of the entry runs under a budget of its own, as each
+                # request of a served turn does.
                 budgets.append(TurnBudget.from_settings(Settings()))
                 probe.next_request()
                 budget = current_turn_budget.set(budgets[-1])
@@ -492,60 +514,67 @@ async def minimal_entry(
     ending = _ending(run, last)
     # The final translation's, where it left a plan standing: compiled, or untranslated.
     held = last if ending is not _Ending.REFUSED else None
-    return attempt_run(
-        Attempt(
-            inputs=inputs,
-            state=state,
-            calls=probe.calls,
-            wall_s=wall_s,
-            error=error,
-            exception=raised,
-            timed_out=timed_out,
-            ending=_unplanned_ending(run),
-            budget_closed=next(
-                (str(budget.closed["code"]) for budget in reversed(budgets) if budget.closed),
-                None,
-            ),
-            surface_misses=list(surface.tools.misses),
-            output=_output(run),
-            proposals=[] if run is None else run.proposals,
-            recorded=None if held is None else held["recorded"],
-            translates=True,
-            translated=None if held is None else held["translated"],
-            translation=None if held is None else held["answer"],
-            translation_s=None if held is None else held["seconds"],
-            translation_error=None if held is None else held["error"],
-            translation_misses=[] if held is None else held["misses"],
-            snapshot=None if held is None else held["snapshot"],
-            draft_s=None if held is None else round(held["started"] - started, 3),
-            faults=translation.faults(ending),
-            fields={
-                **minimal_fields(run),
-                "minimal_responses": log.responses,
-                "minimal_tool_calls": log.calls,
-                "minimal_stated_scope": settings.stated_scope is not None,
-                "minimal_runs": len(runs),
-                **(_amendment_fields(runs, run) if task.amendment else {}),
-            },
-        )
+    return ServedRun(
+        run=attempt_run(
+            Attempt(
+                inputs=inputs,
+                state=state,
+                calls=probe.calls,
+                wall_s=wall_s,
+                error=error,
+                exception=raised,
+                timed_out=timed_out,
+                ending=_unplanned_ending(run),
+                budget_closed=next(
+                    (str(budget.closed["code"]) for budget in reversed(budgets) if budget.closed),
+                    None,
+                ),
+                surface_misses=list(surface.tools.misses),
+                output=_output(run),
+                proposals=[] if run is None else run.proposals,
+                recorded=None if held is None else held["recorded"],
+                translates=True,
+                translated=None if held is None else held["translated"],
+                translation=None if held is None else held["answer"],
+                translation_s=None if held is None else held["seconds"],
+                translation_error=None if held is None else held["error"],
+                translation_misses=[] if held is None else held["misses"],
+                snapshot=None if held is None else held["snapshot"],
+                draft_s=None if held is None else round(held["started"] - started, 3),
+                faults=translation.faults(ending),
+                fields={
+                    **minimal_fields(run),
+                    "responses": log.responses,
+                    "tool_calls": log.calls,
+                    "stated_scope": settings.stated_scope is not None,
+                    "runs": len(runs),
+                    **(_amendment_fields(runs, run) if task.amendment else {}),
+                },
+            )
+        ),
+        state=state,
     )
 
 
 def _amendment_fields(runs: Sequence[MinimalRun], run: MinimalRun | None) -> dict[str, Any]:
     """An amendment entry's fields: whether its first run drafted from the prior plan
     as a program, as the served adapter projected it (`MinimalRun.replanned`), whether
-    the last replanned from the card's words, and the new question it handed back."""
+    the last replanned from the card's words, the new question it handed back and,
+    where it handed one back, the message whose words those are (`new_question_in`),
+    which the summary scores against the task (`summarise.reduce_run`)."""
+    named = None if run is None else run.new_question_in
     return {
-        "minimal_prior_projected": bool(runs) and not runs[0].replanned,
+        "prior_projected": bool(runs) and not runs[0].replanned,
         "replanned": run is not None and run.replanned,
         "new_question": None if run is None else run.new_question,
+        **({"new_question_in": named} if named is not None else {}),
     }
 
 
 def _scripted_reply(task: Task, runs: Sequence[MinimalRun]) -> str | None:
     """The answer the task scripts for the question the last run asked, when the run
-    ended on an ask and the scripted answer is still unused. As the baseline resumes
-    (`entry.run_entry`), only an amendment's `answer` is scripted, once."""
+    ended on an ask and the scripted answer is still unused. Only an amendment's
+    `answer` is scripted, once."""
     last = runs[-1]
     answer = task.amendment.answer if task.amendment is not None else None
     if last.ending != "asked" or last.asked is None or answer is None or len(runs) > 1:
@@ -620,7 +649,7 @@ def _merged(runs: Sequence[MinimalRun]) -> MinimalRun | None:
 
 def _unplanned_ending(run: MinimalRun | None) -> str:
     """How a run that left no plan standing, raised nothing and was not cut off
-    ended, as `entry.stop_reason` reads the baseline's."""
+    ended (`entry.Attempt.ending`)."""
     if run is None:
         return "no_plan"
     return _ENDINGS.get(run.ending) or run.code or "no_plan"
@@ -648,12 +677,12 @@ def _output(run: MinimalRun | None) -> dict[str, Any] | None:
 def minimal_fields(run: MinimalRun | None) -> dict[str, Any]:
     """The record fields of the minimal planner's own (the module docstring)."""
     if run is None:
-        return {"minimal_prefix_tokens": prefix_tokens()}
+        return {"prefix_tokens": prefix_tokens()}
     by_number = {generation.number: generation for generation in run.generations}
     return {
-        "minimal_skills_offered": list(run.brief.skills_offered),
-        "minimal_skills_held_back": run.brief.skills_held_back,
-        "minimal_skill_reads": [
+        "skills_offered": list(run.brief.skills_offered),
+        "skills_held_back": run.brief.skills_held_back,
+        "skill_reads": [
             {
                 "skill_id": read.skill_id,
                 "path": read.path,
@@ -665,9 +694,9 @@ def minimal_fields(run: MinimalRun | None) -> dict[str, Any]:
             }
             for read in run.skill_reads
         ],
-        "minimal_problems_by_code": dict(run.problems),
-        "minimal_problems": run.answers,
-        "minimal_generations": [
+        "problems_by_code": dict(run.problems),
+        "problems": run.answers,
+        "generations": [
             {
                 "number": g.number,
                 "seconds": g.seconds,
@@ -679,10 +708,10 @@ def minimal_fields(run: MinimalRun | None) -> dict[str, Any]:
             }
             for g in run.generations
         ],
-        "minimal_lowering_s": round(run.lowering_s, 3),
-        "minimal_server_set": run.server_set,
-        "minimal_prefix_tokens": prefix_tokens(),
-        "minimal_brief_tokens": tokens(run.brief.text),
+        "lowering_s": round(run.lowering_s, 3),
+        "server_set": run.server_set,
+        "prefix_tokens": prefix_tokens(),
+        "brief_tokens": tokens(run.brief.text),
     }
 
 
@@ -690,9 +719,11 @@ __all__ = [
     "DOORS",
     "NOT_DOORS",
     "STATED_SCOPE_READ",
+    "ServedRun",
     "ToolLog",
     "minimal_entry",
     "minimal_fields",
     "prefix_tokens",
+    "served_run",
     "tokens",
 ]

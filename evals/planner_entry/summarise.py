@@ -14,7 +14,7 @@ user. An accepted plan is also read for what it does with the years of its data
 
 Every arm is scored on whether its output compiled (`compiled`) and on whether its
 result matches the task's reference (`result_match`, once a scorer fills it), each over
-the runs where it is known. The outcomes read from `propose_plan` calls (first proposal
+the runs where it is known. The outcomes read from `plan` calls (first proposal
 accepted, kind pass, refusal endings, years) count only the runs of an arm whose
 planner makes them, which a record shows by holding `proposals`.
 
@@ -125,9 +125,9 @@ class Run:
     wall_s: float
     # The code of the turn-budget bound that closed one of the run's requests, if one did.
     budget_closed: str | None
-    # The `propose_plan` calls the run made.
+    # The `plan` calls the run made.
     proposals: int
-    # Whether `propose_plan` refused any of them with `PERIOD_REFUSAL`.
+    # Whether admission refused any of them with `PERIOD_REFUSAL`.
     period_refused: bool
     # What the accepted plan does with its years; `None` when no plan was accepted or
     # the record's plan fails to validate.
@@ -147,7 +147,7 @@ class Run:
     # Whether an amendment run drafted from the prior plan's card words, the draft
     # vocabulary not stating its program; `None` where the arm does not record it.
     replanned: bool | None = None
-    # Whether the run's planner makes `propose_plan` calls, which the plan-field
+    # Whether the run's planner makes `plan` calls, which the plan-field
     # outcomes are read from.
     plan_shaped: bool = True
     # Whether the run's output compiled, and whether its result matches the task's
@@ -429,7 +429,7 @@ def arm_numbers(runs: Sequence[Run]) -> dict[str, Any]:
 
 
 def rule_tasks(runs: Iterable[Run]) -> set[str]:
-    """The tasks the period rule touched: those with a run in which `propose_plan`
+    """The tasks the period rule touched: those with a run in which admission
     refused a proposal with `PERIOD_REFUSAL`, or accepted a period reduction for asks
     marked across years."""
     return {
@@ -547,7 +547,7 @@ def arm_table(
 
 
 # Each outcome paired against the baseline, and the runs it is known on. The first two
-# are read from `propose_plan` calls, on the tasks scored on them (not refusal tasks).
+# are read from `plan` calls, on the tasks scored on them (not refusal tasks).
 OUTCOMES: dict[str, tuple[Callable[[Run], float], Callable[[Run], bool]]] = {
     "First proposal accepted": (
         lambda r: float(r.first_ok),
@@ -669,7 +669,7 @@ def _closures_text(*numbers: Mapping[str, Any]) -> str:
 def task_table(by_arm: Mapping[str, Sequence[Run]], tasks: Sequence[Task]) -> str:
     """Per task: first proposals accepted and kind passes, over its repetitions, and of
     its accepted plans, those that do with their years what the task expects. An arm
-    whose planner makes no `propose_plan` calls shows its runs that compiled and those
+    whose planner makes no `plan` calls shows its runs that compiled and those
     whose result matches."""
     arms = list(by_arm)
     header = ["Task", "Kind", *(f"{arm}: first ok, kind pass, years" for arm in arms)]
@@ -954,10 +954,10 @@ def build_report(
         "when its period reduction is the task's `period_reduction`, read with the asks the task "
         "marks `across_years`; a stored plan that no longer loads counts as a miss, and the "
         "second column counts them. The third column is over the accepted plans read of tasks "
-        "that mark no ask `across_years`; `propose_plan` refuses a "
+        "that mark no ask `across_years`; admission refuses a "
         "period reduction there, so only a run of a revision without the rule counts any. The "
         "rule applied to a task when, in any arm, it refused a proposal or accepted a period "
-        "reduction for asks marked across years; rounds are `propose_plan` calls up to the "
+        "reduction for asks marked across years; rounds are `plan` calls up to the "
         "accepted one.",
         years_table(numbers),
     ]

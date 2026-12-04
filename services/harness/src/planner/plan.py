@@ -32,8 +32,7 @@ and `removed_evidence_requirements` are the deletion channel, since an item
 absent from a patch means unchanged. Whether a given revision amends at all is
 `submission.service`'s call (see `_resolve_intent` there). A call that states the
 version it amends routes through `amend()`, and its own `question` is held to the
-one already recorded. A call stating `starts_new_plan` while a plan is recorded is
-refused before it reaches this module.
+one already recorded.
 """
 
 from __future__ import annotations
@@ -184,14 +183,8 @@ PICKS_WARNED_STATE_KEY = "planner:picks_warned"
 # entry made a share of one total, each named once in a problem on an amendment
 # (`planner.minimal.agent.carried_picks`). An entry that opens clears it, and so does
 # a run resumed on the user's answer, whose model never read those problems
-# (`harness.minimal_planner.MinimalPlannerAdapter._run`).
+# (`harness.planner_adapter.PlannerAdapter._run_planner`).
 PICKS_WARNED_ONE_TOTAL_STATE_KEY = "planner:picks_warned_one_total"
-
-# The session-state slot saying whether the run the planner's current call
-# makes reads the user's own-words answer to a question the planner asked
-# (`harness.planner_adapter.PlannerAdapter` writes it on every call). Unset,
-# the run reads none.
-ANSWERED_IN_WORDS_STATE_KEY = "planner:answered_in_words"
 
 # The session-state slot holding the option the user picked for a planner
 # decision on the plan card, as a `DecisionPick` dump, when the planner's
@@ -375,7 +368,7 @@ MAX_ASK_CHARS = 300
 
 # Length limits on the plan's free text, and count limits on its collections.
 # Each rides on the JSON schema as `maxLength` or `maxItems`, so the model reads
-# it from the declaration and no field description restates one. Each sits
+# it from the declaration. Each sits
 # several times above the longest value in the plans the translator eval set
 # (`services/harness/tests/fixtures/harness-translator-v1.evalset.json`)
 # records, and every one of those plans validates. A plan a limit refuses comes
@@ -455,49 +448,36 @@ MAX_ACROSS_WORDS = len(get_args(Party))
 
 # `role` is one of `PARTY_ROLES` in what a model writes: `propose_plan`
 # refuses any other word. A plan read back from session state is not held to
-# it, so one recorded with an older role word still loads. The docstring is
-# the schema's description, so this note stays out of it.
+# it, so one recorded with an older role word still loads.
 class Entity(StrictModel):
     """Who or where a requirement is about, in the words of the question."""
 
     name: str = Field(
         min_length=1,
         max_length=MAX_ENTITY_NAME_CHARS,
-        description="The entity as the question names it, in its own words.",
     )
+    # Unset for a place a measure is about, and unless the question or measure identifies it.
     role: str | None = Field(
         default=None,
         min_length=1,
         max_length=MAX_ENTITY_ROLE_CHARS,
-        description=(
-            "This entity's side of a flow of aid, lending and debt, or trade. Unset for a "
-            "place a measure is about, and unless the question or measure identifies it."
-        ),
         json_schema_extra={"enum": list(PARTY_ROLES)},
     )
     # Left out of every dump while unset, so a plan naming no set's members
     # keeps its serialised form, rendering and size against
     # `MAX_PLAN_RECORD_CHARS`.
+    # Set when `name` is a set (a region, a group of countries or donors) whose members the question
+    # asks about one by one; unset, a set named alone is one entity.
     members: Annotated[bool, HASHED_WHEN_SET] = Field(
         default=False,
         exclude_if=lambda members: not members,
-        description=(
-            "Set when `name` is a set, such as a region or a group of countries or donors, "
-            "and the question asks about its members one by one: 'African countries' is "
-            "'Africa' with `members` set. Unset, a set named alone is one entity, its own "
-            "figure. A set is named once, never listed member by member."
-        ),
     )
+    # The graph node this entity is, as a referral or repair names it.
     dcid: Annotated[str | None, HASHED_WHEN_SET] = Field(
         default=None,
         min_length=1,
         max_length=200,
         exclude_if=lambda dcid: dcid is None,
-        description=(
-            "The graph node this entity is, as a referral or repair names it, such as an "
-            "entity_name_ambiguous candidate's ref or a dcid a repair or kept scope gives; "
-            "Search reads the node, so copy it exactly."
-        ),
     )
 
 
@@ -515,19 +495,15 @@ class BaseYearUnstatedError(ValueError):
 class Unit(StrictModel):
     """The unit an acceptable result is stated in."""
 
+    # Three-letter currency code the result is denominated in.
     currency: str = Field(
         pattern=r"^[A-Z]{3}$",
-        description="The three-letter currency code an acceptable result is denominated in.",
     )
-    prices: Literal["current", "constant"] = Field(
-        description=(
-            "Whether an acceptable result holds prices at the time observed ('current') or with "
-            "inflation removed to one reference year ('constant')."
-        )
-    )
+    # 'current' prices, or 'constant' prices with inflation removed to `base_year`.
+    prices: Literal["current", "constant"]
+    # Reference year of constant prices; unset for current prices.
     base_year: Year | None = Field(
         default=None,
-        description="The reference year constant prices are expressed in; unset for current prices.",
     )
 
     @model_validator(mode="after")
@@ -542,12 +518,9 @@ class Unit(StrictModel):
 class Coverage(StrictModel):
     """What an acceptable result does when its evidence cannot be confirmed."""
 
+    # 'report_gaps' accepts the result and records the gap; 'fail' refuses it.
     on_missing: Literal["report_gaps", "fail"] = Field(
         default="report_gaps",
-        description=(
-            "What to do when a year or entity's coverage cannot be confirmed: 'report_gaps' "
-            "accepts the result and records the gap, 'fail' refuses it."
-        ),
     )
 
 
@@ -570,149 +543,107 @@ class DecisionFixes(StrictModel):
     states each value it fixes, `source_spec_id` aside (`fix_disagreements`).
     """
 
-    period: Period | None = Field(
-        default=None, description="The period this decision fixes, when it fixes one."
-    )
-    unit: Unit | None = Field(
-        default=None, description="The unit this decision fixes, when it fixes one."
-    )
+    period: Period | None = Field(default=None)
+    unit: Unit | None = Field(default=None)
     entities: tuple[Entity, ...] | None = Field(
         default=None,
         min_length=1,
         max_length=MAX_ENTITIES,
-        description="The entities this decision fixes, when it fixes them.",
     )
     across: Annotated[tuple[AcrossWord, ...] | None, HASHED_WHEN_SET] = Field(
         default=None,
         min_length=1,
         max_length=MAX_ACROSS_WORDS,
-        description="The parties whose every member this decision fixes a requirement to cover, when it fixes them.",
     )
     measure: str | None = Field(
         default=None,
         min_length=1,
         max_length=MAX_MEASURE_CHARS,
-        description="The measure this decision fixes, when it fixes one.",
     )
     source_spec_id: SpecId | None = Field(
         default=None,
-        description="The dataset definition id this decision pins, when it pins a source.",
     )
+    # 'sum' reads a family of StatVars as one series, 'separate' as one series per StatVar.
     stat_vars: StatVarReading | None = Field(
         default=None,
-        description=(
-            "Whether a family of StatVars this decision fixes is read summed ('sum') or as "
-            "separate series ('separate'), when it fixes that."
-        ),
     )
     reduction: Reduction | None = Field(
         default=None,
-        description="The reduction (sum, mean, max or min) this decision fixes, when it fixes one.",
     )
+    # Empty for one figure over every row.
     group_by: tuple[GroupBy, ...] | None = Field(
         default=None,
         max_length=MAX_GROUP_BY,
-        description=(
-            "The group_by columns this decision fixes, when it fixes them; empty for one "
-            "figure over every row."
-        ),
     )
-    window_start: Year | None = Field(
-        default=None, description="The window's start year this decision fixes, when it fixes one."
-    )
-    window_end: Year | None = Field(
-        default=None, description="The window's end year this decision fixes, when it fixes one."
-    )
+    window_start: Year | None = Field(default=None)
+    window_end: Year | None = Field(default=None)
     direction: RankDirection | None = Field(
         default=None,
-        description="The rank direction (highest or lowest first) this decision fixes, when it fixes one.",
     )
     predicates: tuple[Predicate, ...] | None = Field(
         default=None,
         min_length=1,
         max_length=MAX_PREDICATES,
-        description="The predicates this decision fixes, when it fixes them.",
     )
+    # Whether a rank compares named entities or the whole population.
     among: RankAmong | None = Field(
         default=None,
-        description=(
-            "Whether a rank this decision fixes compares named entities or the whole "
-            "population, when it fixes that."
-        ),
     )
     axis: str | None = Field(
         default=None,
         min_length=1,
         max_length=MAX_ENTITY_ROLE_CHARS,
-        description="The role dimension this decision fixes, when it fixes one.",
     )
+    # Whether a share_of divides per axis key or by one pooled total.
     denominator_scope: DenominatorScope | None = Field(
         default=None,
-        description=(
-            "Whether a share_of this decision fixes divides per axis key or by one pooled "
-            "total, when it fixes that."
-        ),
     )
+    # Whether a growth reads a relative ratio or an absolute difference.
     change: GrowthChange | None = Field(
         default=None,
-        description=(
-            "Whether a growth this decision fixes reads a relative ratio or an absolute "
-            "difference, when it fixes that."
-        ),
     )
     per_period: bool | None = Field(
         default=None,
-        description="Whether a rank this decision fixes ranks each period on its own, when it fixes that.",
     )
     limit: Annotated[RankLimit | None, HASHED_WHEN_SET] = Field(
         default=None,
-        description="How many places a rank this decision fixes keeps, when it fixes that.",
     )
     # Set only on the decision `propose_plan` writes for the prices the user
     # chose for a part (`submission.prices_choice`): the unit's price basis
     # alone, so each requirement keeps its own currency and base year. Not a
     # `FixedField`, so a draft cannot name it, and left out of every dump
     # while unset.
+    # Price basis of the fixed unit, when only that is fixed.
     prices: Annotated[Literal["current", "constant"] | None, HASHED_WHEN_SET] = Field(
         default=None,
         exclude_if=lambda prices: prices is None,
-        description="The price basis of the unit this decision fixes, when it fixes that alone.",
     )
 
 
 class _Choice(StrictModel):
     """What a `Decision` and a `DecisionDraft` share: the choice, its alternatives and its reason."""
 
-    slot: Identifier = Field(
-        description="This decision's name; unique within a plan, so a requirement can cite it."
-    )
+    # Unique within a plan, so a requirement can cite it.
+    slot: Identifier
     description: str = Field(
         min_length=1,
         max_length=MAX_DECISION_DESCRIPTION_CHARS,
-        description="What choice this decision states, in plain words.",
     )
+    # At least two options; one option is no choice.
     options: tuple[Annotated[str, Field(max_length=MAX_OPTION_CHARS)], ...] = Field(
         max_length=MAX_DECISION_OPTIONS,
-        description=(
-            "The alternatives considered for this decision; at least two, since one option "
-            "is no choice at all."
-        ),
     )
     chosen: str = Field(
         min_length=1,
         max_length=MAX_OPTION_CHARS,
-        description="Which of `options` this decision settles on.",
     )
-    resolved_by: ResolvedBy = Field(
-        description="Who settled this decision: the user, or the planner's own default."
-    )
+    # The user, or the planner's own default.
+    resolved_by: ResolvedBy
+    # One-line reason `chosen` was picked over the other options; for a user's choice, saying so is
+    # enough.
     rationale: str = Field(
         min_length=1,
         max_length=MAX_DECISION_RATIONALE_CHARS,
-        description=(
-            "The one-line reason `chosen` was picked over the other options; for a "
-            "user's choice, saying so is enough."
-        ),
     )
 
     @model_validator(mode="after")
@@ -820,11 +751,9 @@ MAX_REQUIREMENT_CAVEATS = len(get_args(DifferenceCaveat))
 class Decision(_Choice):
     """One methodological choice the plan makes explicit."""
 
+    # Requirement fields this decision settles; unset for a rationale only.
     fixes: DecisionFixes | None = Field(
         default=None,
-        description=(
-            "The requirement fields this decision settles; unset when it is a rationale only."
-        ),
     )
     # Set only on a decision `propose_plan` writes for a scope choice of a
     # pinned source (`submission.service._scope_decisions`). Left out of
@@ -958,15 +887,11 @@ ENUM_FIXED_FIELDS: Mapping[str, type[StrEnum]] = {
 class DecisionDraft(_Choice):
     """One methodological choice, as a proposal states it: the fields it fixes, by name."""
 
+    # Requirement fields this decision settles, by name; each value is read off the requirements
+    # citing it. Empty for a rationale only.
     fixes: tuple[FixedField, ...] | None = Field(
         default=None,
         max_length=len(get_args(FixedField)),
-        description=(
-            "The requirement fields this decision settles, by name, whenever it settles "
-            "what a requirement carries: the period, the unit, the entities, the measure, "
-            "or a calculation field a derived requirement reads. Each value is read off the "
-            "requirements citing it. Empty when it is a rationale only."
-        ),
     )
 
     @model_validator(mode="after")
@@ -1009,13 +934,9 @@ class WholeOf(StrictModel):
     (`submission.service._declared_wholes`).
     """
 
-    part: Identifier = Field(description="The dataset requirement this one is the whole of.")
-    axis: WholeAxis = Field(
-        description=(
-            "What the whole widens: 'provider' for every provider, as all US aid holds US "
-            "bilateral aid, 'donor' for every donor, 'recipient' for every recipient."
-        )
-    )
+    part: Identifier
+    # What the whole widens: every provider, donor, or recipient.
+    axis: WholeAxis
 
 
 # The compiler writes a pinned requirement's retrieval, and which column a
@@ -1023,137 +944,98 @@ class WholeOf(StrictModel):
 class DatasetRequirement(TaggedModel):
     """The series one part of the plan rests on, in fields a retrieved frame is checked against."""
 
-    kind: Literal["dataset"] = Field(
-        default="dataset", description="Tags this requirement as a dataset requirement."
-    )
-    id: Identifier = Field(
-        description="This requirement's name; unique within a plan, so a calculation can cite it."
-    )
+    kind: Literal["dataset"] = Field(default="dataset")
+    # Unique within a plan, so a calculation can cite it.
+    id: Identifier
+    # Decisions that fixed this requirement's fields; empty when the question states them outright.
     decision_ids: tuple[Identifier, ...] = Field(
         default=(),
         max_length=MAX_PLAN_DECISIONS,
-        description=(
-            "The decisions that fixed this requirement's fields; empty when the question "
-            "states them outright and nothing was weighed."
-        ),
     )
     measure: str = Field(
         min_length=1,
         max_length=MAX_MEASURE_CHARS,
-        description=("What this requirement retrieves, in the words of the question."),
     )
     entities: tuple[Entity, ...] = Field(
         default=(),
         max_length=MAX_ENTITIES,
-        description="Who or where this requirement is about, by name.",
     )
+    # Parties whose every member this requirement covers, as the party word alone ('donor',
+    # 'recipient', 'country'), when the question ranks them or answers with their total and names
+    # none; one word per party. No stand-in entity such as 'World' is named for them; a narrower
+    # population is an entity in `entities` instead (see `members`).
     across: Annotated[tuple[AcrossWord, ...], HASHED_WHEN_SET] = Field(
         default=(),
         max_length=MAX_ACROSS_WORDS,
-        description=(
-            "The parties whose every member this requirement covers, each as the party word "
-            "alone, such as 'donor', 'recipient' or 'country', when the question ranks them or "
-            "its answer is their total, and names none of them: one word per party, so every "
-            "donor by every recipient is ['donor', 'recipient']. No stand-in entity such as "
-            "'World' is named for them, and no entity in a party it covers. A narrower "
-            "population, such as a region, an income group or a donor type, is named itself "
-            "in `entities` instead (see `members`). A world figure set beside a named entity names "
-            "'World' instead."
-        ),
     )
-    period: Period = Field(description="The years an acceptable result has to cover.")
+    period: Period
+    # Set when the period follows the newest data: the dataset is retrieved with no end year.
+    # `period` still states the years; needs a pinned `source_spec_id`.
     period_end_open: Annotated[bool, HASHED_WHEN_SET] = Field(
         default=False,
-        description=(
-            "Set when the period follows the newest data: the dataset is retrieved with no "
-            "end year, so later years reach it. `period` still states the years. Needs a "
-            "pinned `source_spec_id`."
-        ),
     )
+    # Annual is the only frequency a plan states.
     frequency: Literal["annual"] = Field(
         default="annual",
-        description="How often an acceptable result is observed; annual is the only frequency this plan states.",
     )
+    # Unit and price basis the result must be stated in; unset unless the question names a currency
+    # or price basis.
     unit: Unit | None = Field(
         default=None,
-        description=(
-            "The unit and price basis an acceptable result has to be stated in. Unset unless "
-            "the question itself names a currency or price basis: a unit read off a search "
-            "result, a source or a skill is never stated here."
-        ),
     )
+    # Source the question names, in its own words.
     source: str | None = Field(
         default=None,
         min_length=1,
         max_length=MAX_SOURCE_CHARS,
-        description="The source the question names for this requirement, when it names one, in the question's own words.",
     )
+    # Source reference the user chose among Search's source ambiguity candidates.
     source_ref: Annotated[str | None, HASHED_WHEN_SET] = Field(
         default=None,
         min_length=1,
         max_length=200,
-        description="The admitted source reference the user chose from Search's source ambiguity candidates; leave unset before the user chooses.",
     )
+    # Set when the question excludes the named source.
     source_exclude: Annotated[bool, HASHED_WHEN_SET] = Field(
         default=False,
-        description="Set when the question excludes the named source instead of requesting it.",
     )
+    # A publisher's own series code, such as 'DT.TDS.DEGG.CD', that Search finds the series by;
+    # `measure` keeps the question's words.
     source_code: Annotated[str | None, HASHED_WHEN_SET] = Field(
         default=None,
         min_length=1,
         max_length=MAX_SOURCE_CODE_CHARS,
-        description=(
-            "A publisher's own series code for this requirement, such as 'DT.TDS.DEGG.CD', "
-            "copied exactly from the question or from a search result that names it. Search "
-            "finds the series by this code. `measure` keeps the question's words."
-        ),
     )
+    # Dataset definition discovery has to use.
     source_spec_id: SpecId | None = Field(
         default=None,
-        description="The exact dataset definition discovery has to use for this requirement.",
     )
+    # What to do when this requirement's evidence cannot be confirmed.
     coverage: Coverage = Field(
         default=Coverage(),
-        description="What to do when this requirement's evidence cannot be confirmed.",
     )
+    # How to read a source binding a family of StatVars: 'sum' totals the family into one series,
+    # 'separate' keeps one per StatVar; unset lets the source's summable axes decide. No effect on a
+    # source binding one StatVar. A summed flow keeps one row per entity on a side the question
+    # leaves open.
     stat_vars: StatVarReading | None = Field(
         default=None,
-        description=(
-            "How to read a source that binds a family of StatVars, such as aid split by "
-            "sector and flow type, or population by sex: 'sum' totals the family into one "
-            "series, 'separate' keeps one series per StatVar. Set 'sum' when the question "
-            "asks for the total and 'separate' when it asks for the parts, as 'by flow type' "
-            "or 'by sector' does. Leave it unset to let the source's summable axes decide; a "
-            "choice you weigh is a decision fixing stat_vars. A summed flow keeps one row per "
-            "entity on a side the question leaves open, such as every recipient of a donor's "
-            "aid, so charting or totalling it over time needs an aggregate summing by "
-            "period. No effect on a source binding one StatVar."
-        ),
     )
+    # Classification to split the total by, at one level of its hierarchy. Adds a role named for the
+    # dimension, which a rank's axis or an aggregate's group_by 'breakdown' reads; needs stat_vars
+    # 'separate'.
     breakdown: Annotated[Breakdown | None, HASHED_WHEN_SET] = Field(
         default=None,
-        description=(
-            "The classification to split the total by, at one level of its hierarchy: what a "
-            "total by sector is split by, as is a ranking of which sectors received the most. "
-            "Adds a role named for the dimension, which a rank's axis or an aggregate's "
-            "group_by 'breakdown' reads. Needs stat_vars 'separate'."
-        ),
     )
     # Left out of every dump while unset, as `Entity.members` is.
+    # The total a share_of or quotient_of divides its part by, derived by Search over every
+    # provider, donor or recipient; states no `entities` or `across`. Read only as that denominator.
     whole_of: Annotated[WholeOf | None, HASHED_WHEN_SET] = Field(
         default=None,
         exclude_if=lambda whole_of: whole_of is None,
-        description=(
-            "Set on the total a share_of or quotient_of divides its part by: the total Search "
-            "derives from the part over every provider, donor or recipient, all US aid for US "
-            "bilateral aid, all aid to Kenya for US aid to Kenya. Search derives it with no "
-            "search, so it states no `entities` or `across`. Read only as that denominator."
-        ),
     )
     # The provider option the user's words ask this figure to count, which admission
-    # counts its pin on (`submission.service._declared_claims`). No description: the
-    # enum names each option, and one would put the declaration over
-    # `PROPOSE_PLAN_DECLARATION_CEILING`.
+    # counts its pin on (`submission.service._declared_claims`).
     scope_options: Annotated[tuple[ProviderOptionId, ...], HASHED_WHEN_SET] = Field(
         default=(), max_length=1, exclude_if=lambda options: not options
     )
@@ -1299,43 +1181,32 @@ class RequirementSide(StrictModel):
     it reads a single row of that result.
     """
 
-    input_id: Identifier = Field(description="Which requirement's result this side reads.")
+    # Requirement whose result this side reads.
+    input_id: Identifier
+    # The one entity from `input_id`'s requirement this side narrows to; unset takes the whole
+    # frame.
     entity: str | None = Field(
         default=None,
         min_length=1,
         max_length=MAX_ENTITY_NAME_CHARS,
-        description="The one entity from `input_id`'s requirement this side narrows to; unset to take the whole frame.",
     )
 
 
 class AggregateRequirement(TaggedModel):
     """Collapse `input_id`'s rows into one figure per group."""
 
-    kind: Literal["aggregate"] = Field(
-        default="aggregate", description="Tags this requirement as an aggregate."
-    )
-    id: Identifier = Field(
-        description="This requirement's name; unique within a plan, so a calculation can cite it."
-    )
+    kind: Literal["aggregate"] = Field(default="aggregate")
+    id: Identifier
     decision_ids: tuple[Identifier, ...] = Field(
         default=(),
         max_length=MAX_PLAN_DECISIONS,
-        description="The decisions that fixed this requirement's fields.",
     )
-    input_id: Identifier = Field(description="The requirement whose result this aggregate reduces.")
-    reduction: Reduction = Field(
-        description="How to collapse each group's rows into one figure: sum, mean, max or min."
-    )
+    input_id: Identifier
+    reduction: Reduction
+    # Columns to group by before reducing; without period the years reduce to one figure per group;
+    # empty reduces every row to one figure.
     group_by: tuple[GroupBy, ...] = Field(
         max_length=MAX_GROUP_BY,
-        description=(
-            "Which columns to group by before reducing: period, entity (the roles of the "
-            "entities named, plus a breakdown's codes when the input has them; an `across` "
-            "party is summed), breakdown (its codes alone), or two of them. Without period, "
-            "the years reduce to one figure per group. Empty reduces every row to one figure, "
-            "over every year, party and code. Over an input naming no entity, `entity` keeps "
-            "nothing: rank that input, or group by period alone."
-        ),
     )
 
     @field_validator("group_by")
@@ -1344,13 +1215,6 @@ class AggregateRequirement(TaggedModel):
         """Reject a column named twice, which groups by nothing more than naming it once."""
         _reject_repeats(group_by, what="`group_by` column")
         return group_by
-
-
-_ROLLING_WINDOW_DESCRIPTION = (
-    "Set when the window follows the newest data: which ends are relative and how far back "
-    "each sits. `window_start` and `window_end` still state the years. Needs "
-    "`period_end_open` on the dataset requirement read."
-)
 
 
 def _years_disagree(requirement_id: str, fault: str) -> RollingPlanError:
@@ -1365,35 +1229,23 @@ def _years_disagree(requirement_id: str, fault: str) -> RollingPlanError:
 class GrowthRequirement(TaggedModel):
     """The growth of `input_id`'s value from `window_start` to `window_end`."""
 
-    kind: Literal["growth"] = Field(
-        default="growth", description="Tags this requirement as a growth."
-    )
-    id: Identifier = Field(
-        description="This requirement's name; unique within a plan, so a calculation can cite it."
-    )
+    kind: Literal["growth"] = Field(default="growth")
+    id: Identifier
     decision_ids: tuple[Identifier, ...] = Field(
         default=(),
         max_length=MAX_PLAN_DECISIONS,
-        description="The decisions that fixed this requirement's fields.",
     )
-    input_id: Identifier = Field(
-        description="The requirement whose result this growth reads its two endpoint values from."
-    )
-    window_start: Year = Field(description="The year growth is measured from.")
-    window_end: Year = Field(description="The year growth is measured to.")
+    input_id: Identifier
+    window_start: Year
+    window_end: Year
+    # 'relative' is the difference over the start value (0.316 for +31.6%); 'absolute' is the
+    # difference in the input's own unit.
     change: GrowthChange = Field(
         default=GrowthChange.RELATIVE,
-        description=(
-            "How the two endpoint values are compared: 'relative' divides the difference by the "
-            "start value and reads a fraction, 0.316 for +31.6%, under RelativeChange, so a share "
-            "moving 10% to 15% reads 0.5; "
-            "'absolute' subtracts and reads a difference in the input's own unit, so the same move "
-            "reads +5 percentage points."
-        ),
     )
-    rolling: Annotated[RollingWindow | None, HASHED_WHEN_SET] = Field(
-        default=None, description=_ROLLING_WINDOW_DESCRIPTION
-    )
+    # Set when the window follows the newest data; `window_start` and `window_end` still state the
+    # years. Needs `period_end_open` on the dataset requirement read.
+    rolling: Annotated[RollingWindow | None, HASHED_WHEN_SET] = Field(default=None)
 
     @model_validator(mode="after")
     def _window_ends_after_it_starts(self) -> GrowthRequirement:
@@ -1439,21 +1291,15 @@ class ComparisonRequirement(_ProviderAligned):
     requirement may read one.
     """
 
-    kind: Literal["comparison"] = Field(
-        default="comparison", description="Tags this requirement as a comparison."
-    )
-    id: Identifier = Field(
-        description="This requirement's name; unique within a plan, so a calculation can cite it."
-    )
+    kind: Literal["comparison"] = Field(default="comparison")
+    id: Identifier
     decision_ids: tuple[Identifier, ...] = Field(
         default=(),
         max_length=MAX_PLAN_DECISIONS,
-        description="The decisions that fixed this requirement's fields.",
     )
-    minuend: RequirementSide = Field(
-        description="The side the difference starts from: the result is `minuend` minus `subtrahend`."
-    )
-    subtrahend: RequirementSide = Field(description="The side subtracted from `minuend`.")
+    # The result is `minuend` minus `subtrahend`.
+    minuend: RequirementSide
+    subtrahend: RequirementSide
 
     @model_validator(mode="after")
     def _sides_differ(self) -> ComparisonRequirement:
@@ -1473,19 +1319,14 @@ class SumOfRequirement(_ProviderAligned):
     zero.
     """
 
-    kind: Literal["sum_of"] = Field(
-        default="sum_of", description="Tags this requirement as a sum of two series."
-    )
-    id: Identifier = Field(
-        description="This requirement's name; unique within a plan, so a calculation can cite it."
-    )
+    kind: Literal["sum_of"] = Field(default="sum_of")
+    id: Identifier
     decision_ids: tuple[Identifier, ...] = Field(
         default=(),
         max_length=MAX_PLAN_DECISIONS,
-        description="The decisions that fixed this requirement's fields.",
     )
-    left: RequirementSide = Field(description="One of the two series added together.")
-    right: RequirementSide = Field(description="The series added to `left`.")
+    left: RequirementSide
+    right: RequirementSide
 
     @model_validator(mode="after")
     def _sides_read_different_requirements(self) -> SumOfRequirement:
@@ -1504,75 +1345,49 @@ class RankRequirement(TaggedModel):
     Entities tied on value share a rank.
     """
 
-    kind: Literal["rank"] = Field(default="rank", description="Tags this requirement as a rank.")
-    id: Identifier = Field(
-        description="This requirement's name; unique within a plan, so a calculation can cite it."
-    )
+    kind: Literal["rank"] = Field(default="rank")
+    id: Identifier
     decision_ids: tuple[Identifier, ...] = Field(
         default=(),
         max_length=MAX_PLAN_DECISIONS,
-        description="The decisions that fixed this requirement's fields.",
     )
-    input_id: Identifier = Field(description="The requirement whose result this rank orders.")
-    direction: RankDirection = Field(
-        description="Which end of the ranking comes first: the highest value or the lowest."
-    )
+    input_id: Identifier
+    direction: RankDirection
+    # 'named' ranks exactly the entities a filter narrowed to; 'population' every entity the
+    # retrieved definition holds. Unset takes the one the input admits.
     among: RankAmong | None = Field(
         default=None,
-        description=(
-            "Who this rank compares an entity against: 'named' for exactly the entities a "
-            "filter has narrowed to, 'population' for every entity the retrieved definition "
-            "holds: every member of the party its `across` states, or, where entities are "
-            "named, those entities as the focus among the rest. Unset takes the one value "
-            "the input admits: 'named' over an axis a filter narrowed, else 'population'."
-        ),
     )
+    # Required once the input carries more than one role dimension.
     axis: str | None = Field(
         default=None,
         min_length=1,
         max_length=MAX_ENTITY_ROLE_CHARS,
-        description="Which role dimension of the input this rank keeps; required once the input carries more than one.",
     )
+    # How to collapse an entity's rows to one value first.
     reduction: Reduction | None = Field(
         default=None,
-        description=(
-            "How to collapse an entity's rows to one value first. Required when a role "
-            "other than the axis holds several parties, to collapse that role's rows, and "
-            "when the window leaves an entity more than one row."
-        ),
     )
+    # Year the window starts, when windowed; equal to `window_end` ranks that one year.
     window_start: Year | None = Field(
         default=None,
-        description=(
-            "The year this rank's window starts, when it is windowed. The same year as "
-            "`window_end` ranks that one year."
-        ),
     )
+    # Year the window ends, when windowed; equal to `window_start` ranks that one year.
     window_end: Year | None = Field(
         default=None,
-        description=(
-            "The year this rank's window ends, when it is windowed. The same year as "
-            "`window_start` ranks that one year."
-        ),
     )
+    # Orders each period on its own rather than collapsing the window into one value per entity.
     per_period: bool = Field(
         default=False,
-        description="Whether this rank orders each period on its own rather than collapsing the window into one value per entity.",
     )
+    # Keep the entities ranked at this place or better; a tie at the last place keeps every entity
+    # in it. Under per_period it applies within each period. Unset keeps every entity ranked.
     limit: Annotated[RankLimit | None, HASHED_WHEN_SET] = Field(
         default=None,
-        description=(
-            "Keep only the entities ranked at this place or better: 10 with 'highest_first' "
-            "is the top 10, 2 with 'lowest_first' the bottom 2. A value shared at the last "
-            "place kept keeps every entity sharing it. Applies within each period under "
-            "per_period, whose kept rows then carry measured values, not rank positions, and "
-            "each entity only in the periods it made the cut. Unset keeps every entity "
-            "ranked."
-        ),
     )
-    rolling: Annotated[RollingWindow | None, HASHED_WHEN_SET] = Field(
-        default=None, description=_ROLLING_WINDOW_DESCRIPTION
-    )
+    # Set when the window follows the newest data; `window_start` and `window_end` still state the
+    # years. Needs `period_end_open` on the dataset requirement read.
+    rolling: Annotated[RollingWindow | None, HASHED_WHEN_SET] = Field(default=None)
 
     @model_validator(mode="after")
     def _window_is_paired_and_ordered(self) -> RankRequirement:
@@ -1610,31 +1425,24 @@ class ShareOfRequirement(_ProviderAligned):
     by every member's total per period.
     """
 
-    kind: Literal["share_of"] = Field(
-        default="share_of", description="Tags this requirement as a share_of."
-    )
-    id: Identifier = Field(
-        description="This requirement's name; unique within a plan, so a calculation can cite it."
-    )
+    kind: Literal["share_of"] = Field(default="share_of")
+    id: Identifier
     decision_ids: tuple[Identifier, ...] = Field(
         default=(),
         max_length=MAX_PLAN_DECISIONS,
-        description="The decisions that fixed this requirement's fields.",
     )
-    numerator: RequirementSide = Field(description="The side this share is a share of.")
-    denominator: RequirementSide = Field(description="The side `numerator` is divided by.")
+    numerator: RequirementSide
+    denominator: RequirementSide
+    # Role dimension to compute one share per entity on; unset gives one figure overall.
     axis: str | None = Field(
         default=None,
         min_length=1,
         max_length=MAX_ENTITY_ROLE_CHARS,
-        description="The role dimension to compute one share per entity on, rather than one figure overall.",
     )
+    # 'per_axis' divides each entity by its own total; 'pooled' by one total summed across the
+    # population.
     denominator_scope: DenominatorScope | None = Field(
         default=None,
-        description=(
-            "Whose total a keyed share divides by: 'per_axis' divides each entity by its own "
-            "total, 'pooled' divides every entity by one total summed across the population."
-        ),
     )
 
     @property
@@ -1671,37 +1479,26 @@ class QuotientRequirement(_ProviderAligned):
     unit the two compose.
     """
 
-    kind: Literal["quotient_of"] = Field(
-        default="quotient_of", description="Tags this requirement as a quotient_of."
-    )
-    id: Identifier = Field(
-        description="This requirement's name; unique within a plan, so a calculation can cite it."
-    )
+    kind: Literal["quotient_of"] = Field(default="quotient_of")
+    id: Identifier
     decision_ids: tuple[Identifier, ...] = Field(
         default=(),
         max_length=MAX_PLAN_DECISIONS,
-        description="The decisions that fixed this requirement's fields.",
     )
-    numerator: RequirementSide = Field(description="The side that is divided.")
-    denominator: RequirementSide = Field(description="The side `numerator` is divided by.")
+    numerator: RequirementSide
+    denominator: RequirementSide
+    # Numerator role dimension to compute one quotient per entity on; alone, every entity divides by
+    # the denominator's one total.
     axis: str | None = Field(
         default=None,
         min_length=1,
         max_length=MAX_ENTITY_ROLE_CHARS,
-        description=(
-            "The numerator's role dimension to compute one quotient per entity on, rather "
-            "than one figure overall. Alone, every entity divides by the denominator's one "
-            "total."
-        ),
     )
+    # The denominator's name for the same entities, so each divides by its own counterpart.
     denominator_axis: str | None = Field(
         default=None,
         min_length=1,
         max_length=MAX_ENTITY_ROLE_CHARS,
-        description=(
-            "The denominator's name for the same entities, so each divides by its own "
-            "counterpart: the role they state there, or 'country' where they state none."
-        ),
     )
 
     @model_validator(mode="after")
@@ -1735,17 +1532,14 @@ class JoinRequirement(TaggedModel):
     other requirement may read one.
     """
 
-    kind: Literal["join"] = Field(default="join", description="Tags this requirement as a join.")
-    id: Identifier = Field(
-        description="This requirement's name; unique within a plan, so a calculation can cite it."
-    )
+    kind: Literal["join"] = Field(default="join")
+    id: Identifier
     decision_ids: tuple[Identifier, ...] = Field(
         default=(),
         max_length=MAX_PLAN_DECISIONS,
-        description="The decisions that fixed this requirement's fields.",
     )
-    left_id: Identifier = Field(description="One of the two requirements this join combines.")
-    right_id: Identifier = Field(description="The other requirement this join combines.")
+    left_id: Identifier
+    right_id: Identifier
 
     @model_validator(mode="after")
     def _ids_are_distinct(self) -> JoinRequirement:
@@ -1759,26 +1553,17 @@ class JoinRequirement(TaggedModel):
 class FilterRequirement(TaggedModel):
     """Keep only `input_id`'s rows that satisfy every one of `predicates`."""
 
-    kind: Literal["filter"] = Field(
-        default="filter", description="Tags this requirement as a filter."
-    )
-    id: Identifier = Field(
-        description="This requirement's name; unique within a plan, so a calculation can cite it."
-    )
+    kind: Literal["filter"] = Field(default="filter")
+    id: Identifier
     decision_ids: tuple[Identifier, ...] = Field(
         default=(),
         max_length=MAX_PLAN_DECISIONS,
-        description="The decisions that fixed this requirement's fields.",
     )
-    input_id: Identifier = Field(description="The requirement whose rows this filter narrows.")
+    input_id: Identifier
+    # Conditions a row has to satisfy, all of them, to survive.
     predicates: tuple[Predicate, ...] = Field(
         min_length=1,
         max_length=MAX_PREDICATES,
-        description=(
-            "The conditions a row has to satisfy, all of them, to survive this filter. Years "
-            "asked for apart, as 2019 and 2023, are a `period_in` listing them, over a "
-            "dataset whose `period` runs from the first to the last."
-        ),
     )
 
     @model_validator(mode="after")
@@ -1955,21 +1740,15 @@ class Decline(StrictModel):
     ask: str = Field(
         min_length=1,
         max_length=MAX_DECLINE_ASK_CHARS,
-        description="That part, in the user's words.",
     )
-    code: UnsupportedOperation = Field(
-        description=(
-            "The code of the answer that earned this decline: its `detail.operation`, "
-            "its referral `kind`, or the code a replan names; `breakdown_not_kept` "
-            "when an `ask_role_dropped` problem names the ask and the source its "
-            "answer pins cannot hold that party open."
-        )
-    )
+    # Code of the answer that earned this decline: its `detail.operation`, its referral `kind`, or a
+    # replan's code.
+    code: UnsupportedOperation
+    # Number of the ask this declines, when the brief lists asks.
     ask_ref: Annotated[int | None, HASHED_WHEN_SET] = Field(
         default=None,
         ge=0,
         lt=MAX_PLAN_ASKS,
-        description="The number of the ask this declines, when the brief lists asks.",
     )
 
     @property
@@ -1981,14 +1760,11 @@ class Decline(StrictModel):
 class AskAnswer(StrictModel):
     """The requirements whose results answer one ask the brief lists."""
 
-    ask: int = Field(ge=0, lt=MAX_PLAN_ASKS, description="The ask's number in the brief.")
+    ask: int = Field(ge=0, lt=MAX_PLAN_ASKS)
+    # Requirements whose result answers the ask.
     outputs: tuple[Identifier, ...] = Field(
         min_length=1,
         max_length=MAX_PLAN_REQUIREMENTS,
-        description=(
-            "The `id` of each requirement whose result answers it, whether or not another "
-            "requirement reads that result too."
-        ),
     )
 
 
@@ -2003,16 +1779,16 @@ class AskBreakdown(StrictModel):
     least one of them names a party.
     """
 
-    ask: int = Field(ge=0, lt=MAX_PLAN_ASKS, description="The ask's number in the brief.")
+    ask: int = Field(ge=0, lt=MAX_PLAN_ASKS)
+    # Parties the answer lists one by one, as `search` takes `open_roles`.
     by: tuple[PartyRole, ...] = Field(
         default=(),
         max_length=len(PARTY_ROLES),
-        description="Each party the answer lists one by one, as `search` takes `open_roles`.",
     )
+    # Parties the answer totals across into one figure.
     over: Annotated[tuple[PartyRole, ...], HASHED_WHEN_SET] = Field(
         default=(),
         max_length=len(PARTY_ROLES),
-        description="Each party the answer totals across into one figure.",
     )
 
     @field_validator("by")
@@ -2042,9 +1818,9 @@ class PeriodLicence(StrictModel):
     stating no `reduction` (`period_licences_held`).
     """
 
-    step_id: Identifier = Field(description="The step that combines its years.")
-    step_kind: Literal["aggregate", "rank"] = Field(description="The step's kind.")
-    reduction: Reduction = Field(description="How the step combines the years.")
+    step_id: Identifier
+    step_kind: Literal["aggregate", "rank"]
+    reduction: Reduction
 
 
 class RollingCopy(StrictModel):
@@ -2053,8 +1829,8 @@ class RollingCopy(StrictModel):
     `propose_plan` writes it, never the model (`Plan.rolling_copies`).
     """
 
-    copy_id: Identifier = Field(description="The copy's id.")
-    origin_id: Identifier = Field(description="The id of the requirement it copies.")
+    copy_id: Identifier
+    origin_id: Identifier
 
 
 class WholeSum(StrictModel):
@@ -2076,8 +1852,8 @@ class WholeSum(StrictModel):
     so a part the translator rewrites keeps its sum in step.
     """
 
-    whole_id: Identifier = Field(description="The whole whose open side the aggregate sums.")
-    sum_id: Identifier = Field(description="The aggregate's id.")
+    whole_id: Identifier
+    sum_id: Identifier
 
 
 class FirstYear(StrictModel):
@@ -2088,8 +1864,8 @@ class FirstYear(StrictModel):
     copy of the requirement reads its origin's entry.
     """
 
-    requirement_id: Identifier = Field(description="The dataset requirement.")
-    year: Year = Field(description="The first year its dataset holds.")
+    requirement_id: Identifier
+    year: Year
 
 
 class AsksUnaccountedError(ValueError):
@@ -2704,7 +2480,7 @@ def without_stated_coverage(requirement: EvidenceRequirement) -> EvidenceRequire
     plan can still hold them. The stored plan keeps them, since they feed the
     revision its user approved (`plan_revision`), and every reader of the whole's
     coverage derives it from the part (`whole_read`). The planner's view of the
-    plan drops them (`harness.planner_adapter.as_authored`), so an amendment
+    plan drops them (`harness.switch_outcome.as_authored`), so an amendment
     repeating what it was shown is not refused.
     """
     if (
@@ -4941,7 +4717,9 @@ class PlanStatus(TitlelessEnum):
 
     `DRAFT` is a plan whose decisions and requirements are recorded and whose
     workflow is not. `PENDING_APPROVAL` carries that workflow and awaits the
-    user. `APPROVED` and `REJECTED` record their answer. `EXECUTING`,
+    user. `APPROVED` records the user's answer. No code sets `REJECTED`, which
+    plans stored by earlier planners can carry; `planner.tools.declare_ready`
+    refuses a plan holding it. `EXECUTING`,
     `COMPLETED` and `FAILED` belong to the run an approved plan starts: it
     completes when every step succeeds and every requirement is met, and fails
     when one is not.
@@ -4954,13 +4732,6 @@ class PlanStatus(TitlelessEnum):
     EXECUTING = "executing"
     COMPLETED = "completed"
     FAILED = "failed"
-
-
-# Statuses a plan can still be rejected from. Once a run has started, the
-# answer to "may this run?" has been given and acted on.
-_REJECTABLE = frozenset(
-    {PlanStatus.DRAFT, PlanStatus.PENDING_APPROVAL, PlanStatus.APPROVED, PlanStatus.REJECTED}
-)
 
 
 # The `Plan` fields a model writes, which the size limit counts. `declined` is
@@ -5021,120 +4792,83 @@ class Plan(StrictModel):
     """
 
     question: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
+    # `series` (the default, and the meaning of a plan stored before the field existed) leaves an
+    # unread dataset requirement as the answer; `computed` requires each dataset requirement to feed
+    # a calculation.
     answer_mode: AnswerMode = Field(
         default=AnswerMode.SERIES,
-        description=(
-            "Whether the answer is a computed figure or the series itself. `series` (the "
-            "default, and what a plan persisted before this field existed means) leaves an "
-            "unread dataset requirement as the answer in its own right; `computed` requires "
-            "every dataset requirement to feed a calculation. The planner's proposal tool reads "
-            "a first draft stating none from its requirements (`answer_mode_of`), so the "
-            "default only governs a plan built another way, such as a legacy record "
-            "deserialising without the field."
-        ),
     )
     # Past `MAX_PLAN_DECISIONS`, a plan carries the decisions qualifying its answer
     # (`Decision.caveat`, `_decisions_fit_the_cap`), at most `MAX_REQUIREMENT_CAVEATS`
     # for each requirement it states.
+    # Methodological choices, named by `slot`; each is cited by at least one evidence requirement.
     decisions: tuple[Decision, ...] = Field(
         default=(),
         max_length=MAX_PLAN_DECISIONS + MAX_REQUIREMENT_CAVEATS * MAX_HELD_REQUIREMENTS,
-        description=(
-            f"The methodological choices this plan makes, at most "
-            f"{MAX_PLAN_DECISIONS}; a plan names its parts by `slot`, so no two decisions "
-            "share one. Every decision has to be cited by at least one evidence "
-            "requirement."
-        ),
     )
+    # What the answer rests on: a dataset requirement per measure and source, and a derived
+    # requirement per calculation over them, named by `id`.
     evidence_requirements: tuple[EvidenceRequirement, ...] = Field(
         default=(),
         max_length=MAX_HELD_REQUIREMENTS,
-        description=(
-            f"What the answer rests on, at most {MAX_PLAN_REQUIREMENTS} requirements: a "
-            "dataset requirement per measure and source, naming every entity, and a derived "
-            "requirement per calculation over them. Requirements are named by `id`. Under "
-            "`answer_mode='series'`, a dataset requirement no calculation reads is itself "
-            "the answer; under `answer_mode='computed'`, every dataset requirement has to "
-            "feed one."
-        ),
     )
+    # Parts of the question declined by an `unsupported` answer, one per `code` and `ask_ref`.
     declined: Annotated[tuple[Decline, ...], HASHED_WHEN_SET] = Field(
         default=(),
         max_length=MAX_DECLINES,
-        description=(
-            "The parts of the question this plan does not answer because an `unsupported` "
-            "answer earned their decline, one per `code` and `ask_ref`."
-        ),
     )
+    # Outputs the user asked for, numbered by position as the brief lists them.
     asks: Annotated[
         tuple[Annotated[str, Field(min_length=1, max_length=MAX_ASK_CHARS)], ...],
         HASHED_WHEN_SET,
     ] = Field(
         default=(),
         max_length=MAX_PLAN_ASKS,
-        description="The outputs the user asked for, numbered by position, as the brief lists them.",
     )
+    # Requirements answering each ask not declined.
     answered: Annotated[tuple[AskAnswer, ...], HASHED_WHEN_SET] = Field(
         default=(),
         max_length=MAX_PLAN_ASKS,
-        description="The requirements that answer each ask this plan does not decline.",
     )
+    # Numbers of the asks an amendment removed (`Plan.amend`).
     dropped_asks: Annotated[tuple[int, ...], HASHED_WHEN_SET] = Field(
         default=(),
         max_length=MAX_PLAN_ASKS,
         exclude_if=lambda dropped: not dropped,
-        description=(
-            "The numbers of the asks the user's amendment removed from the plan, as "
-            "`propose_plan`'s `removed_asks` names them (`Plan.amend`)."
-        ),
     )
+    # Parties each ask breaks its answer down by.
     ask_breakdowns: Annotated[tuple[AskBreakdown, ...], HASHED_WHEN_SET] = Field(
         default=(),
         max_length=MAX_PLAN_ASKS,
-        description="The parties each ask breaks its answer down by, for the asks that name any.",
     )
+    # Asks the user put to one figure, or one ranking, over several years taken together.
     asks_across_years: Annotated[tuple[int, ...], HASHED_WHEN_SET] = Field(
         default=(),
         max_length=MAX_PLAN_ASKS,
-        description=(
-            "The numbers of the asks the user put to one figure, or one ranking, over "
-            "several years taken together."
-        ),
     )
+    # Steps whose years the user asks to combine, held while the step combines them
+    # (`period_licences_held`).
     period_licences: Annotated[tuple[PeriodLicence, ...], HASHED_WHEN_SET] = Field(
         default=(),
         max_length=MAX_PLAN_REQUIREMENTS,
-        description=(
-            "The steps whose years the user's own words, as the planner read them, ask "
-            "to combine into one figure or one ranking, each held while its step "
-            "combines them that way (`period_licences_held`)."
-        ),
     )
+    # Requirements added so only a step rolling from its start reads a dataset's whole history, each
+    # with the requirement it copies (`whole_history_split`).
     rolling_copies: Annotated[tuple[RollingCopy, ...], HASHED_WHEN_SET] = Field(
         default=(),
         max_length=MAX_PLAN_REQUIREMENTS,
-        description=(
-            "The requirements `propose_plan` added so that only a step rolling from its "
-            "start reads a dataset's whole history, each with the requirement it copies "
-            "(`whole_history_split`)."
-        ),
     )
+    # First year on record of each pinned dataset, for the steps rolling from their start.
     first_years: Annotated[tuple[FirstYear, ...], HASHED_WHEN_SET] = Field(
         default=(),
         max_length=MAX_PLAN_REQUIREMENTS,
-        description=(
-            "The first year on record of the dataset each dataset requirement pins, for the "
-            "requirements a step rolling from its start reads."
-        ),
     )
+    # Aggregates added to sum the side a whole's dataset leaves open, each with its whole
+    # (`with_whole_sums`).
     whole_sums: Annotated[tuple[WholeSum, ...], HASHED_WHEN_SET] = Field(
         default=(),
         max_length=MAX_PLAN_REQUIREMENTS,
         exclude_if=lambda sums: not sums,
-        description=(
-            "The aggregates `propose_plan` added to sum the side a whole's dataset leaves "
-            "open, each with its whole (`with_whole_sums`)."
-        ),
     )
     # The provider options the user's words name, as the latest turn naming one
     # stated them (`submission.service.scope_words`); the planner cannot set it.
@@ -5616,20 +5350,6 @@ class Plan(StrictModel):
                 "approved_at": at,
             }
         )
-
-    def reject(self) -> Plan:
-        """Return a new `Plan` marked `REJECTED`.
-
-        Nothing in this plan may run afterwards. `planner.tools.declare_ready`
-        checks the status and refuses. The planner's own tools
-        stay callable, so the user can ask for a revision.
-
-        Raises:
-            ValueError: If a run has already started or finished; the answer
-                that run rested on cannot be withdrawn after the fact.
-        """
-        self._require(*_REJECTABLE, to_be="rejected")
-        return self.model_copy(update={"status": PlanStatus.REJECTED})
 
     def start_execution(self) -> Plan:
         """Return a new `Plan` marked `EXECUTING`.
@@ -7871,27 +7591,16 @@ def save_amendment_entry(state: SessionState, amended: bool) -> None:
     state[AMENDMENT_ENTRY_STATE_KEY] = amended
 
 
-def answered_in_words(state: SessionState) -> bool:
-    """Whether the planner's current run reads the user's own-words answer to its question (`ANSWERED_IN_WORDS_STATE_KEY`)."""
-    return bool(state.get(ANSWERED_IN_WORDS_STATE_KEY))
-
-
-def save_answered_in_words(state: SessionState, answered: bool) -> None:
-    """Record whether the planner's current run reads the user's own-words answer to its question."""
-    state[ANSWERED_IN_WORDS_STATE_KEY] = answered
-
-
 class NewQuestionSource(TitlelessEnum):
-    """Which of the user's messages a `starts_new_plan` call on the user's
-    amendment says asks the new question: `amendment`, the change they
-    asked for on the plan card, or `answer`, their own-words answer to the
-    question the planner asked about it, which the harness hands on, as
-    stored, as the next turn; or `none`, which ends the turn asking the user
-    to send their question (`harness.graph.planning`)."""
+    """Which of the user's messages asks the new question when the planner reads
+    the user's amendment as a different question (`planner.minimal.agent`'s
+    `new_question` hand-back): `amendment`, the change they asked for on the
+    plan card, or `answer`, their own-words answer to the question the planner
+    asked about it, which the harness hands on, as stored, as the next turn
+    (`harness.graph.planning`)."""
 
     AMENDMENT = "amendment"
     ANSWER = "answer"
-    NONE = "none"
 
 
 class DecisionPick(StrictModel):

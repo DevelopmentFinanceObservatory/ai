@@ -46,6 +46,7 @@ from typing import Any, Literal, NamedTuple
 from compiler.evidence import PriceBasis, UnitReading, read_unit_currency, read_unit_dcid
 from compiler.evidence import requested_unit as requested_unit_of
 from compiler.sources import readable_source
+from harness.shared_tool_texts import ASK_USER_NAME
 from harness.turn_events import PLANNER_ASK
 from planner.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from planner.plan import (
@@ -938,7 +939,7 @@ def _refusal(
         return problem(
             code,
             f"{lead} No series shown serves it in {choice.label}. Ask the user through "
-            f"`{PLANNER_ASK}`, with the action's `options`, which prices "
+            f"`{ASK_USER_NAME}`, with the action's `options`, which prices "
             "to go on in; once they pick, a patch states those.",
             outcome=outcome,
             action=Action(

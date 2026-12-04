@@ -52,13 +52,12 @@ from planner.plan import (
     windowed_pins,
 )
 from planner.records import GroupBy, RankAmong, RankDirection, Reduction
-from planner.specs import planner_tool_specs
 from planner.tool_results import Outcome, ProblemCode
 from translator.mechanical import build_translation
 
 from ..basis_alignment import HEALTH, TOTAL, provider_block
 from ..decision_drafts import drafts
-from ..planner_tools import call_planner_tool
+from ..planner_tools import call_planner_tool, planner_tools
 from ..session_events import response_event, user_answer
 from .test_agent import (
     _CONSTANT_GROSS,
@@ -78,7 +77,6 @@ from .test_agent import (
     _share,
     _show_block,
     _show_blocks,
-    _tools_by_name,
     _unit_answered,
 )
 
@@ -195,7 +193,7 @@ def _context() -> Any:
 
 
 def _propose_plan(ctx: Any, **arguments: Any) -> dict[str, Any]:
-    tools = {tool.name: tool for tool in planner_tool_specs()}
+    tools = planner_tools()
     return call_planner_tool(tools["propose_plan"], **arguments, tool_context=ctx)
 
 
@@ -910,7 +908,7 @@ def test_a_pick_replacing_a_shares_input_keeps_the_share_whatever_admission_deri
     )
     ctx = _FakeToolContext()
     _show_blocks(ctx, _US_MULTILATERAL, _US_TOTAL)
-    propose = functools.partial(call_planner_tool, _tools_by_name()["propose_plan"])
+    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     card = propose(
         question="q",
         answer_mode=AnswerMode.COMPUTED,
@@ -979,7 +977,7 @@ def test_the_picked_share_proposed_with_no_pick_held_is_refused() -> None:
     _show_blocks(ctx, _US_TOTAL)
 
     result = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="q",
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([measure, part]),
@@ -1022,7 +1020,7 @@ def test_a_pick_both_sides_cite_leaves_no_share_of_itself_admitted() -> None:
     cited = {"decision_ids": ("measure", "year")}
     ctx = _FakeToolContext()
     _show_blocks(ctx, _US_MULTILATERAL, _US_TOTAL)
-    propose = functools.partial(call_planner_tool, _tools_by_name()["propose_plan"])
+    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     card = propose(
         question="q",
         answer_mode=AnswerMode.COMPUTED,
@@ -1107,7 +1105,7 @@ def test_a_pick_on_another_decision_keeps_a_share_an_earlier_pick_made() -> None
     fourth = _dac_countries("fourth", _US_TOTAL).model_copy(update=cites_year)
     ctx = _FakeToolContext()
     _show_blocks(ctx, _US_MULTILATERAL, _US_TOTAL)
-    propose = functools.partial(call_planner_tool, _tools_by_name()["propose_plan"])
+    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     card = propose(
         question="q",
         answer_mode=AnswerMode.COMPUTED,
@@ -1219,7 +1217,7 @@ def test_a_pick_rewriting_a_step_beneath_a_share_onto_its_denominator_is_refused
     )
     ctx = _FakeToolContext()
     _show_blocks(ctx, _US_MULTILATERAL, _US_TOTAL)
-    propose = functools.partial(call_planner_tool, _tools_by_name()["propose_plan"])
+    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     card = propose(
         question="q",
         answer_mode=AnswerMode.COMPUTED,
@@ -1383,7 +1381,7 @@ async def test_a_pick_over_a_windowed_pin_cites_the_users_year_and_still_compile
     )
     ctx = _FakeToolContext()
     _show_block(ctx, _FRANCE_KENYA)
-    propose = functools.partial(call_planner_tool, _tools_by_name()["propose_plan"])
+    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     token = current_recorded_identity.set(_turn_identities({_GROSS: _FRANCE_KENYA}, ()).get)
     try:
         card = propose(
@@ -1492,7 +1490,7 @@ def test_a_pick_asks_no_citation_of_a_scope_choice_admission_writes(pin: str) ->
         provider_block(HEALTH, narrow=True, active="provider:bilateral", provenance="explicit"),
         provider_block(TOTAL, narrow=False, active="provider:inclusive"),
     )
-    propose = functools.partial(call_planner_tool, _tools_by_name()["propose_plan"])
+    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     card = propose(
         question="q",
         answer_mode=AnswerMode.SERIES,
@@ -1928,7 +1926,7 @@ def test_a_pick_replan_keeps_the_users_prices_choice(
     ctx = _FakeToolContext()
     _show_blocks(ctx, _offering_constant(), _constant_block())
     ctx.records = _prices_ask_events(constant_spec_id=_CONSTANT_GROSS)
-    propose = functools.partial(call_planner_tool, _tools_by_name()["propose_plan"])
+    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     card = propose(
         question="q",
         answer_mode=AnswerMode.SERIES,
@@ -2075,7 +2073,7 @@ def test_a_switch_of_the_prices_row_is_the_users_new_prices(
         if constant
         else aid("first")
     )
-    propose = functools.partial(call_planner_tool, _tools_by_name()["propose_plan"])
+    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     card = propose(
         question="q",
         answer_mode=AnswerMode.SERIES,
@@ -2169,7 +2167,7 @@ def test_a_switch_of_the_prices_row_holds_every_window_of_the_part_s_measure() -
     ctx = _FakeToolContext()
     _show_blocks(ctx, _offering_constant(), _constant_block(), recent, constant_recent)
     ctx.records = _prices_ask_events(pick="o1")
-    propose = functools.partial(call_planner_tool, _tools_by_name()["propose_plan"])
+    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     card = propose(
         question="q",
         answer_mode=AnswerMode.SERIES,
@@ -2237,7 +2235,7 @@ def test_no_pick_is_built_for_a_scope_choice_admission_writes() -> None:
         provider_block(HEALTH, narrow=True, active="provider:bilateral", provenance="explicit"),
     )
     card = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="q",
         answer_mode=AnswerMode.SERIES,
         decisions=drafts(
@@ -2320,7 +2318,7 @@ def test_a_refused_prices_switch_leaves_the_card_s_prices_for_the_next_pick() ->
     ctx = _FakeToolContext()
     _show_blocks(ctx, _FRANCE_KENYA)
     ctx.records = _prices_ask_events(pick="o1")
-    propose = functools.partial(call_planner_tool, _tools_by_name()["propose_plan"])
+    propose = functools.partial(call_planner_tool, planner_tools()["propose_plan"])
     card = propose(
         question="q",
         answer_mode=AnswerMode.SERIES,
@@ -2399,7 +2397,7 @@ def test_a_whole_unit_prices_row_is_one_row_the_card_cannot_switch() -> None:
     _show_blocks(ctx, _offering_constant(), _constant_block(), _read_in(_EUR_READ, _EUR))
     _unit_answered(ctx, _EUR, _EUR_READ, _EUR)
     card = call_planner_tool(
-        _tools_by_name()["propose_plan"],
+        planner_tools()["propose_plan"],
         question="q",
         answer_mode=AnswerMode.SERIES,
         decisions=drafts([measure]),

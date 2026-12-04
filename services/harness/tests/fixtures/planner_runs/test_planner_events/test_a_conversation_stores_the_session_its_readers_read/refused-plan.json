@@ -1,0 +1,49 @@
+{
+  "steps": [
+    {
+      "kind": "message",
+      "call_id": null,
+      "args": null,
+      "body": {},
+      "name": null,
+      "record": 0
+    },
+    {
+      "kind": "response",
+      "call_id": null,
+      "args": null,
+      "body": {
+        "outcome": "problems",
+        "problems": [
+          {
+            "step": "x",
+            "field": "spec",
+            "code": "unknown_spec",
+            "say": "read a spec id the readings list"
+          }
+        ]
+      },
+      "name": "plan",
+      "record": 2
+    }
+  ],
+  "state": {
+    "planner:pending_ask": null,
+    "planner:rounds": 0,
+    "planner:amendment_entry": false,
+    "planner:decision_pick": null,
+    "planner:unsupported": [],
+    "planner:optional_declines": [
+      "no_operation_covers"
+    ],
+    "planner:terminal_declines": [
+      "no_operation_covers"
+    ],
+    "planner:reduction_refused_asks": [],
+    "translator:compile_failures": [],
+    "planner:plan": null,
+    "planner:refused_spec_ids": [],
+    "planner:refused_spec_details": {},
+    "planner:pin_sources": {}
+  }
+}

@@ -23,8 +23,8 @@ and `load_program` reads it back for that plan alone. A card switch of a slot wi
 site edits the stored draft and lowers it again (`switched`), so the plan's decisions
 are always lowering's own.
 
-`project(proposal, readings)` is the inverse of `lower`, for plans the Pydantic AI
-planner wrote, which store no draft: the smallest draft that lowers to the same
+`project(proposal, readings)` is the inverse of `lower`, for stored plans that keep
+no draft: the smallest draft that lowers to the same
 requirements, or `InexpressibleError` naming what the draft vocabulary cannot say.
 """
 
@@ -44,7 +44,7 @@ import rfc8785
 from compiler.evidence import named_members
 from compiler.sources import readable_source
 from harness.graph.state import ORCHESTRATOR_BRIEF_KEY, conversation_readings
-from harness.planner_adapter import pin_sources
+from harness.reading_pins import pin_sources
 from harness.scope_choices import PROVIDER_AXIS, part_scope
 from harness.tool_contracts import reading_facts, resolver_digest
 from harness.turn_records import SearchReading, named_spec_ids
@@ -475,7 +475,7 @@ class Readings:
         plan: Plan | None = None,
     ) -> Readings:
         """The readings a planner entry's session state holds, newest per spec id,
-        each read from the block a pin of it reads (`harness.planner_adapter.pin_sources`):
+        each read from the block a pin of it reads (`harness.reading_pins.pin_sources`):
         an earlier turn's from the block its own turn stored. A candidate the user picked
         answering an ask is a reading of its own block (`picked_candidates`). The user's
         combination picks among the entry's own steps (`combine_picks`) come with
@@ -1989,7 +1989,7 @@ def store_program(state: dict[str, Any], plan: Plan, draft: Draft) -> None:
 
 def load_program(state: Mapping[str, Any], plan: Plan) -> Draft | None:
     """The program `state` keeps for `plan` (`store_program`), `None` where it keeps
-    none for that plan, such as a plan the Pydantic AI planner wrote. A program kept
+    none for that plan, such as a plan stored before programs were kept. A program kept
     for another plan is logged as an error: a revision of the plan that carried no
     program onto it (`repinned_program`)."""
     held = state.get(PROGRAM_STATE_KEY)
@@ -2235,7 +2235,7 @@ def _same_plan(readings: Readings, proposal: Proposal, lowered: Proposal) -> Non
     lowering's once both are in `_canonical` form. A pinned read's `unit` and
     `source` stated on one side alone are its reading's, so they are compared only
     where both state them. A decision the planner settled by default that the
-    lowering does not write, such as the Pydantic AI planner's growth kind or ranked
+    lowering does not write, such as a stored plan's growth kind or ranked
     year, is left out: the requirements state the value it settled, and a decision
     compiles to nothing in the workflow."""
     stated, found = _canonical(proposal, readings), _canonical(lowered, readings)
@@ -2592,8 +2592,8 @@ def _picked_steps(proposal: Proposal) -> dict[str, Picked]:
     """The user's picks `proposal` records on what lowering writes, by the step each
     lands on (`Step.picked`): the count of a ranking whose limit decision the user
     resolved, and the denominator of a share whose scope decision the user resolved,
-    as a card switch of a plan the Pydantic AI planner wrote records them
-    (`harness.minimal_planner.picked_revision`)."""
+    as a card switch of a stored plan with no program records them
+    (`harness.switch_outcome.picked_revision`)."""
     chosen = {
         str(d["slot"]): (str(d["chosen"]), _fixed(d))
         for d in proposal.decisions

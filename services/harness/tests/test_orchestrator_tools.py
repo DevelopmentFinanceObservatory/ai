@@ -61,7 +61,7 @@ from harness import (
     derived_frames,
     frame_rows,
     orchestrator_tools,
-    planner_adapter,
+    reading_pins,
 )
 from harness.chart_binding import (
     LINE_CHART_MAX_VALUES,
@@ -6331,7 +6331,7 @@ async def test_a_round_trip_through_another_count_reads_the_elected_count_as_ele
         "gross disbursements",
     )
     ledger = _later_turn(readings, 4).state[ORCHESTRATOR_PRIOR_LEDGER_KEY]["readings"]
-    pins = planner_adapter._reading_pin_sources(
+    pins = reading_pins._reading_pin_sources(
         ledger,
         [gross],
         blocks={gross: FRANCE_KENYA["parts"][0]["spec"]},
@@ -6419,7 +6419,7 @@ async def test_a_fetched_sibling_states_the_measure_search_elected(
     gross = FRANCE_KENYA["parts"][0]["spec"]["spec_id"]
     shown = [gross, FRANCE_KENYA_NET] if gross_first else [FRANCE_KENYA_NET, gross]
 
-    pins = planner_adapter._reading_pin_sources(
+    pins = reading_pins._reading_pin_sources(
         ctx.state["orchestrator:searches"],
         shown,
         blocks=ctx.state["orchestrator:specs"],

@@ -171,7 +171,7 @@ def shown_plan(plan: Plan) -> Plan:
     a copy naming its origin, once. It keeps the aggregates `propose_plan`
     added to sum a whole (`Plan.whole_sums`), each a row of its own; the
     planner's digest leaves them out
-    (`harness.planner_adapter.as_authored`).
+    (`harness.switch_outcome.as_authored`).
 
     The result is a view for reading and is not validated. Shapes, which
     need the first years, are read off `plan` itself (`answer_scopes`).

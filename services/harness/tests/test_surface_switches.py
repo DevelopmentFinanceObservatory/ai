@@ -170,7 +170,7 @@ def test_a_second_app_on_another_surface_is_refused_and_one_on_the_same_surface_
 
 
 _IMPORT_UNDER_AN_UNMAPPED_MODEL = """
-import harness.server, orchestrator.agent, orchestrator.run, planner.instruction
+import harness.server, orchestrator.agent, orchestrator.run, planner.minimal.instruction
 from harness.surface import SurfaceRefusedError, studio_surface
 try:
     studio_surface()

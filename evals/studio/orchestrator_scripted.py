@@ -8,24 +8,21 @@ a model or an upstream would answer:
   (`orchestrator.model.orchestrator_model`), whose google-genai client
   (`harness.scripted.scripted_client`) answers from a script of tool calls
   and text, one entry per model call, across every turn of a case;
-- the planner is the real `harness.planner_adapter.PlannerAdapter`, its model
-  calls answered by a scripted google-genai client. Its model either proposes
-  the canned plan `harness.scripted_plan` builds, through a `propose_plan`
-  that declares the plan on record ready
-  (`harness.scripted.use_compiled_proposals`), so the adapter renders its real
-  first message and the graph's approval, execution and hand-back nodes run
-  as served. When the case scripts the planner (`planner`), it answers from
-  that script and drives the real `propose_plan`, whose translation
-  discovers through the case's canned `translator_search` results and
-  compiles against the real servers' tool schemas;
+- the planner is the served one (`harness.planner_adapter.PlannerAdapter`),
+  its model calls answered by a scripted google-genai client from the case's
+  `planner` script, in the planner's own calls (`plan`, `ask_user`, `get_skill`).
+  Each `plan` call goes through the served lowering, admission and translation,
+  which discovers through the case's canned `translator_search` results and
+  compiles against the real servers' tool schemas, so the graph's approval,
+  execution and hand-back nodes run on the plan the planner compiled;
 - search answers from the case's canned envelopes, run through the digest the
   served resolver builds (`harness.tool_contracts.resolver_digest`);
 - the tool surface and executor are `harness.scripted`'s, wrapped to log
   every call and to refuse a retrieval the case names.
 
 Every model call is recorded as a plain dict (`log`), next to the calls the
-plan's steps make, so `checks.py`'s request checks read what each model was
-shown without any model having run. The studio is driven over its own HTTP
+plan's steps make and each translation's answer, so `checks.py`'s request
+checks read what each model was shown without any model having run. The studio is driven over its own HTTP
 routes (`create_studio_router`), the surface a browser uses.
 """
 
@@ -33,7 +30,7 @@ from __future__ import annotations
 
 import copy
 import json
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -59,15 +56,13 @@ from harness.graph.workflow import studio_graph
 from harness.orchestrator_tools import build_orchestrator_tools
 from harness.planner_adapter import PlannerAdapter, content_on_spans
 from harness.scripted import (
-    SCRIPTED_SPEC,
     ModelRequest,
     ScriptedExecutor,
     ScriptedSurface,
     scripted_client,
     scripted_publish_result,
-    use_compiled_proposals,
 )
-from harness.scripted_plan import scripted_fetch_series_stats, scripted_plan
+from harness.scripted_plan import scripted_fetch_series_stats
 from harness.settings import HistorySettings, Settings
 from harness.studio import StudioRunner, create_studio_router
 from harness.studio_state import make_carried_history
@@ -75,19 +70,16 @@ from harness.studio_store import StudioStore
 from harness.surface import resolve_surface, set_studio_surface
 from harness.tool_contracts import ResolverError, resolver_digest
 from harness.turn.loop import Graph
-from harness.turn.node import NodeCtx
 from harness.turn.store import TurnStore
 from harness.turn_budget import current_turn_budget
 from harness.wiring import handing_back_planner_failures
 from orchestrator.agent import orchestrator_agent
 from orchestrator.model import orchestrator_model
-from planner.plan import Plan, SessionState, save_plan
+from planner.call import PlannerCall
 from planner.settings import AgentSettings
-from planner.specs import planner_specs
 from planner.stated_scope import StatedScopeReader, TextReading
-from planner.tool_spec import ToolSpec
 from sqlalchemy.ext.asyncio import AsyncEngine
-from translator.tool import build_translate
+from translator.tool import Translate, build_translate
 
 # What a model says once its script runs out. The run records the exhaustion
 # (`Log.exhausted`) and reports the case as under-scripted, so a turn nothing
@@ -105,10 +97,10 @@ class Log:
     A request entry is `{"kind": "request", "agent": ..., "system": str,
     "contents": [Content as JSON]}`; a call entry is `{"kind": "call",
     "layer": "step" | "executor", "tool": ..., "arguments": ..., "outcome":
-    "ok" | "refused", "code": ...}`, and one from a scripted planner's tool
-    call carries `"layer": "planner"`, no arguments, and the `outcome`, `code`
-    and whole `response` of the answer the model receives
-    (`planner_tool_answered`); a `{"kind": "turn", "index": n}` marker opens
+    "ok" | "refused", "code": ...}`; a translation entry is `{"kind": "call",
+    "layer": "translation", "tool": "translate", "outcome", "code", "response"}`,
+    the whole answer each translation of a `plan` call gave (`translated`); a
+    `{"kind": "turn", "index": n}` marker opens
     each message turn.
     """
 
@@ -119,19 +111,16 @@ class Log:
     def mark_turn(self, index: int) -> None:
         self.entries.append({"kind": "turn", "index": index})
 
-    def planner_tool_answered(self, tool: str, answer: dict[str, Any] | None) -> None:
-        """Record a planner tool call by the answer the model receives for it: the
-        tool's own, an argument refusal, or the adapter's answer for a tool that
-        raised (`PlannerAdapter`'s `on_tool_answered`)."""
-        response = answer or {}
+    def translated(self, answer: Mapping[str, Any]) -> None:
+        """Record one translation's whole answer."""
         self.entries.append(
             {
                 "kind": "call",
-                "layer": "planner",
-                "tool": tool,
-                "outcome": response.get("outcome"),
-                "code": response.get("code"),
-                "response": copy.deepcopy(response),
+                "layer": "translation",
+                "tool": "translate",
+                "outcome": answer.get("outcome"),
+                "code": answer.get("code"),
+                "response": copy.deepcopy(dict(answer)),
             }
         )
 
@@ -172,34 +161,6 @@ class OrchestratorScript:
         return types.Part.from_text(text=_EXHAUSTED_TEXT)
 
 
-class OfferedPlans:
-    """The planner's model when the case scripts none: it proposes the plan it
-    was handed, once per entry.
-
-    The plan is written into the turn's planner state the way a translated
-    `propose_plan` leaves a compiled plan there, then a `propose_plan` call
-    declares it ready (`harness.scripted.use_compiled_proposals`). Every other
-    generation closes the run.
-    """
-
-    def __init__(self, *, log: Log) -> None:
-        self._log = log
-        self._state: SessionState | None = None
-        self._offered: Plan | None = None
-
-    def offer(self, state: SessionState, plan: Plan) -> None:
-        self._state = state
-        self._offered = plan
-
-    def __call__(self, request: ModelRequest) -> types.Part:
-        self._log.record_request("planner", system=request.system_text, contents=request.contents)
-        plan, self._offered = self._offered, None
-        if plan is None or self._state is None:
-            return types.Part.from_text(text=_EXHAUSTED_TEXT)
-        save_plan(self._state, plan)
-        return types.Part.from_function_call(name="propose_plan", args={})
-
-
 class PlannerScript:
     """The planner's model from the case's `planner` script, one part per model call."""
 
@@ -213,41 +174,6 @@ class PlannerScript:
             return self._script.pop(0)
         self._log.exhausted.append("planner")
         return types.Part.from_text(text=_EXHAUSTED_TEXT)
-
-
-class ScriptedPairPlanner:
-    """`harness.graph.interfaces.PlannerModel` over the real `PlannerAdapter` and `OfferedPlans`.
-
-    A first draft offers `scripted_plan`; an amendment or a replan offers the
-    next version of the plan the graph holds, as `harness.scripted.
-    ScriptedPlannerModel` does.
-    """
-
-    def __init__(self, *, adapter: PlannerAdapter, plans: OfferedPlans, spec_id: str) -> None:
-        self._adapter = adapter
-        self._plans = plans
-        self._spec_id = spec_id
-
-    async def __call__(
-        self,
-        *,
-        ctx: NodeCtx[GraphEvent],
-        question: str,
-        prior_plan: dict[str, Any] | None = None,
-        **kwargs: Any,
-    ) -> dict[str, Any]:
-        plan = scripted_plan(question, spec_id=self._spec_id)
-        if prior_plan is not None:
-            prior_version = int(prior_plan.get("version", 1))
-            plan = plan.model_copy(
-                update={"version": prior_version + 1, "previous_version": prior_version}
-            )
-        self._plans.offer(ctx.state, plan)
-        return await self._adapter(ctx=ctx, question=question, prior_plan=prior_plan, **kwargs)
-
-    async def revise(self, **kwargs: Any) -> dict[str, Any]:
-        """The adapter's own revision, which calls no model."""
-        return await self._adapter.revise(**kwargs)
 
 
 def search_envelope(result: Mapping[str, Any]) -> dict[str, Any]:
@@ -530,28 +456,33 @@ def _planner_adapter(
     settings: Settings,
     *,
     surface: ScriptedSurface,
-    answer: OfferedPlans | PlannerScript,
-    tools: Callable[[Sequence[ToolSpec]], Sequence[ToolSpec]] = tuple,
-    on_tool_answered: Callable[[str, dict[str, Any] | None], None] | None = None,
+    script: PlannerScript,
+    log: Log,
     stated_scope: StatedScopeReader | None = None,
 ) -> PlannerAdapter:
-    """The real adapter, built with `settings`, over `surface`, its model calls
-    answered by `answer`, its tools the ones the adapter builds for itself
-    (`planner.specs.planner_specs` over `surface` and its translation) as
-    `tools` changes them, and each tool's answer told to `on_tool_answered`.
+    """The served planner's adapter (`harness.wiring.build_planner`), built with
+    `settings`, over `surface`, its model calls answered by `script`, and each answer
+    of its translation (`translator.tool.build_translate` over `surface`) logged.
     `stated_scope` is the reader of the provider scope the user's words state, as
     production's planner has (`harness.wiring.build_stated_scope_reader`)."""
-    translate = build_translate(surface=surface)
-    specs = planner_specs(translate=translate, surface=surface, stated_scope=stated_scope)
     return PlannerAdapter(
         settings=settings,
         surface=surface,
-        translate=translate,
-        specs=tools(specs),
-        client=scripted_client(answer),
-        on_tool_answered=on_tool_answered,
+        translate=_logged(build_translate(surface=surface), log),
+        client=scripted_client(script),
         stated_scope=stated_scope,
     )
+
+
+def _logged(translate: Translate, log: Log) -> Translate:
+    """`translate`, each answer it gives logged (`Log.translated`)."""
+
+    async def logged(call: PlannerCall) -> dict[str, object]:
+        answer = await translate(call)
+        log.translated(answer)
+        return answer
+
+    return logged
 
 
 def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) -> FastAPI:
@@ -571,38 +502,23 @@ def build_studio(scenario: Mapping[str, Any], *, log: Log, engine: AsyncEngine) 
         )
     )
     resolver = CannedResolver(copy.deepcopy(scenario.get("search") or []))
-    planner_script = scenario.get("planner")
     surface = LoggingSurface(
-        log=log,
-        refusals=scenario.get("get_data_refusals") or {},
-        real_schemas=planner_script is not None,
+        log=log, refusals=scenario.get("get_data_refusals") or {}, real_schemas=True
     )
-    if planner_script is None:
-        plans = OfferedPlans(log=log)
-        adapter = _planner_adapter(
-            settings,
-            surface=surface,
-            answer=plans,
-            tools=use_compiled_proposals,
-            stated_scope=stated_scope,
-        )
-        planner = handing_back_planner_failures(
-            ScriptedPairPlanner(
-                adapter=adapter, plans=plans, spec_id=scenario.get("plan_spec_id", SCRIPTED_SPEC)
-            )
-        )
-    else:
-        script = PlannerScript(script=[_part_from_step(step) for step in planner_script], log=log)
-        adapter = _planner_adapter(
+    script = PlannerScript(
+        script=[_part_from_step(step) for step in scenario.get("planner") or []], log=log
+    )
+    planner = handing_back_planner_failures(
+        _planner_adapter(
             settings,
             surface=CannedDataSurface(
                 log=log, searches=copy.deepcopy(scenario.get("translator_search") or [])
             ),
-            answer=script,
-            on_tool_answered=log.planner_tool_answered,
+            script=script,
+            log=log,
             stated_scope=stated_scope,
         )
-        planner = handing_back_planner_failures(adapter)
+    )
 
     # Each conversation's runs are its own, as the served `StudioRunLedger`
     # keeps them.

@@ -1,4 +1,4 @@
-"""The minimal planner's requests on the wire, pinned (`harness.minimal_planner`).
+"""The minimal planner's requests on the wire, pinned (`harness.planner_adapter`).
 
 Each scenario runs a Studio planner entry over a recorded planner-entry task with the
 model scripted, and keeps every request the planner's client was sent, after

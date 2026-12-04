@@ -1,21 +1,15 @@
-"""`PlannerAdapter`'s planner on a scripted google-genai client: its model, its
-requests and its transcript over turns that amend, replan and switch.
+"""The served planner's model, requests and transcript over entries that amend and replay.
 
 Each test runs a script on a scripted google-genai client through the adapter, as
-the turn's `planner` node runs it (`tests.planner_host.PlannerHarness`). An entry
-is checked against the stored expectation of its test
-(`tests.planner_expectations`) on what the adapter answers, the requests the model
-received, the steps `session_steps` reads from the turn's transcript and the
-stored state, as `tests.test_planner_node` checks them.
+the turn's `planner` node runs it (`tests.planner_host.PlannerHarness`). The
+scripts end a run on an ask, a refused `plan` call or text; the requests the
+model received, the steps `session_steps` reads from the turn's transcript and
+the stored state are checked as `tests.test_planner_node` checks them.
 """
 
 from __future__ import annotations
 
-import asyncio
-import itertools
 import json
-from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
 from typing import Any
 from unittest import mock
 
@@ -23,66 +17,31 @@ import pytest
 from compiler.surface import FixtureSurface
 from google.genai import Client, types
 from harness import planner_adapter
-from harness.graph import switch as switch_module
-from harness.planner_adapter import SKIP_THOUGHT_SIGNATURE, PlannerAdapter
-from harness.planner_run import failed_tool_answer
+from harness.planner_adapter import PlannerAdapter
 from harness.prefix_cache import PrefixCache, prefix_key
-from harness.scripted import _compiled_proposal, instruction_text
-from harness.sentences import StopCode
 from harness.settings import Settings
 from harness.surface import ModelNameRefusedError
-from harness.turn_budget import TurnBudget
-from harness.turn_events import PLANNER_ASK
-from planner.call import PlannerCall
+from planner.minimal.declaration import PLAN_NAME
 from planner.plan import Plan
 from planner.settings import AgentSettings
-from planner.specs import PROPOSE_PLAN
-from planner.tool_results import Outcome, ProblemCode
-from planner.tool_spec import ToolSpec
-from planner.tools import EndRun
-from sqlalchemy.ext.asyncio import AsyncEngine
-from translator.tool import build_translate
 
-from .planner.planner_pairs import adapter_specs
 from .planner_expectations import expect, expectation_name, expected, shared
-from .planner_host import PlannerHarness, planner_answers, planner_calls
+from .planner_host import PlannerHarness, planner_calls
 from .scripted_genai import Request, ScriptedGenai, call_part, reply
-from .scripted_planner import scripted_planner
-from .scripted_tools import plan_call
-from .test_planner_adapter import _PICKED, _rediscovery_refusal, _translated_plan
+from .test_planner_adapter import _translated_plan
 from .test_planner_model import CACHE_NAME, _Caches, _with_caches
 from .test_planner_node import (
     _MODEL,
     _QUESTION,
-    _REFUSED,
     _SIGNED,
-    _SPEC,
-    _ask_call,
-    _assert_expected,
-    _Entry,
+    _UNREAD,
+    _ask,
     _entry,
-    _frames,
-    _numbered_call_ids,
-    _planned,
-    _proposals,
-    _referral,
-    _Script,
-    _serving_proposals,
+    _texts,
 )
-from .test_studio import (
-    _CHOICE_ID,
-    AUTH,
-    CONVERSATION,
-    PRINCIPAL,
-    _app,
-    _client,
-    _events,
-    _frame,
-    _plan_with_a_choice,
-    _StopsTaken,
-    _stream,
-    _switch_body,
-)
+
+# Gemini's documented placeholder for a first function call sent unsigned.
+SKIP_THOUGHT_SIGNATURE = b"skip_thought_signature_validator"
 
 
 @pytest.fixture
@@ -93,51 +52,48 @@ def plan(decision: Any, requirement: Any, derived_requirement: Any) -> Plan:
 # --- The model ----------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("named", [_MODEL, f"Gemini:{_MODEL}"])
-async def test_the_planner_calls_the_gemini_model_adks_registry_resolves(
-    plan: Plan, named: str
-) -> None:
-    """A planner model name with a class prefix names the same model in every request
-    as the name without one."""
-    scripted = ScriptedGenai([reply(call_part(PROPOSE_PLAN, {}, id="p1", signature=_SIGNED))])
-    surface = FixtureSurface(schemas=[])
-    adapter = PlannerAdapter(
+def _adapter(
+    scripted: ScriptedGenai,
+    *,
+    model: str | None = None,
+    cache: PrefixCache | None = None,
+) -> PlannerAdapter:
+    """The served planner over an empty fixture surface, its model calls answered by
+    `scripted`, on the model `model` names where given."""
+    return PlannerAdapter(
         settings=Settings(),
-        agent_settings=AgentSettings(planner_model_name=named),
-        surface=surface,
-        specs=_proposals()(
-            adapter_specs(surface=surface, translate=build_translate(surface=surface))
-        ),
+        agent_settings=AgentSettings(planner_model_name=model) if model else None,
+        surface=FixtureSurface(schemas=[]),
+        prefix_cache=cache,
         client=scripted.client,
     )
-    await PlannerHarness().run(adapter, readings=[], **_planned(plan))
+
+
+async def _planned(adapter: PlannerAdapter) -> None:
+    """One entry of `adapter` whose model asks the user a question."""
+    await PlannerHarness().run(adapter, question=_QUESTION, readings=[])
+
+
+@pytest.mark.parametrize("named", [_MODEL, f"Gemini:{_MODEL}"])
+async def test_the_planner_calls_the_gemini_model_adks_registry_resolves(named: str) -> None:
+    """A planner model name with a class prefix names the same model in every request
+    as the name without one."""
+    scripted = ScriptedGenai([reply(_ask("a1"))])
+
+    await _planned(_adapter(scripted, model=named))
 
     assert [request.model for request in scripted.requests] == [_MODEL]
 
 
-async def test_two_planned_turns_over_one_prefix_cache_create_it_once(plan: Plan) -> None:
+async def test_two_planned_turns_over_one_prefix_cache_create_it_once() -> None:
     """A planned turn, then the same turn on an adapter built afresh over one
     `PrefixCache`: the first creates the cache, the second finds it by the same
     key and sends against it."""
     caches = _Caches()
-    scripted = _with_caches(
-        ScriptedGenai(
-            [reply(call_part(PROPOSE_PLAN, {}, id=f"p{n}", signature=_SIGNED)) for n in (1, 2)]
-        ),
-        caches,
-    )
+    scripted = _with_caches(ScriptedGenai([reply(_ask("a1")), reply(_ask("a2"))]), caches)
     cache = PrefixCache()
-    surface = FixtureSurface(schemas=[])
-    specs = _proposals()(adapter_specs(surface=surface, translate=build_translate(surface=surface)))
     for _ in range(2):
-        adapter = PlannerAdapter(
-            settings=Settings(),
-            surface=surface,
-            specs=specs,
-            prefix_cache=cache,
-            client=scripted.client,
-        )
-        await PlannerHarness().run(adapter, readings=[], **_planned(plan))
+        await _planned(_adapter(scripted, cache=cache))
 
     assert len(caches.created) == 1
     assert [request.generate_config.cached_content for request in scripted.requests] == [
@@ -156,7 +112,7 @@ def _in_wire_order(config: types.GenerateContentConfig | types.CreateCachedConte
 
 @pytest.mark.parametrize("cached", [False, True], ids=["plain-request", "cache-create"])
 async def test_a_planned_turns_config_is_sent_in_wire_order(
-    plan: Plan, cached: bool, request: pytest.FixtureRequest
+    cached: bool, request: pytest.FixtureRequest
 ) -> None:
     """A planned turn's first request, or the create of its prefix cache, holds
     the stored config, field for field and list for list in the order sent, and
@@ -165,21 +121,9 @@ async def test_a_planned_turns_config_is_sent_in_wire_order(
     dumps to, which keeps its order. Only a model that takes an explicit cache
     sends a create, so the create is recorded on Flash."""
     request.getfixturevalue("flash_studio" if cached else "hydrogen_studio")
-    surface = FixtureSurface(schemas=[])
-    specs = _proposals()(adapter_specs(surface=surface, translate=build_translate(surface=surface)))
     caches = _Caches()
-    scripted = _with_caches(
-        ScriptedGenai([reply(call_part(PROPOSE_PLAN, {}, id="p1", signature=_SIGNED))]),
-        caches,
-    )
-    adapter = PlannerAdapter(
-        settings=Settings(),
-        surface=surface,
-        specs=specs,
-        prefix_cache=PrefixCache() if cached else None,
-        client=scripted.client,
-    )
-    await PlannerHarness().run(adapter, readings=[], **_planned(plan))
+    scripted = _with_caches(ScriptedGenai([reply(_ask("a1"))]), caches)
+    await _planned(_adapter(scripted, cache=PrefixCache() if cached else None))
     (sent, *_) = scripted.requests
     if cached:
         (created,) = caches.created
@@ -286,7 +230,6 @@ def test_the_planners_model_is_refused_before_the_adapter_builds_anything(
 ) -> None:
     with (
         mock.patch.object(planner_adapter, "build_studio_surface") as surface,
-        mock.patch.object(planner_adapter, "planner_specs") as specs,
         pytest.raises(refused),
     ):
         PlannerAdapter(
@@ -295,92 +238,11 @@ def test_the_planners_model_is_refused_before_the_adapter_builds_anything(
         )
 
     surface.assert_not_called()
-    specs.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "instruction",
-    [
-        "Plan. Then propose.",
-        types.Content(
-            role="user", parts=[types.Part(text="Plan. "), types.Part(text="Then propose.")]
-        ),
-        types.Part(text="Plan. Then propose."),
-        {"role": "user", "parts": [{"text": "Plan. "}, {"text": "Then propose."}]},
-        {"text": "Plan. Then propose."},
-        [types.Part(text="Plan. "), {"text": "Then propose."}],
-    ],
-    ids=["str", "content", "part", "content-dict", "part-dict", "list"],
-)
-def test_an_instructions_text_reads_the_same_in_every_shape(instruction: object) -> None:
-    assert instruction_text(instruction) == "Plan. Then propose."
-
-
-async def test_the_adapters_observer_sees_each_answer_the_model_reads(plan: Plan) -> None:
-    """`on_tool_answered` is told each planner tool's name and answer once: a
-    refused proposal, an ask refused for a missing argument, a proposal whose
-    body raised and, in the next entry, an accepted one. Each is the function
-    response the session stores for the call, the one the model reads."""
-    raised = RuntimeError("broken")
-    calls = itertools.count()
-
-    def body(call: PlannerCall, end_run: EndRun, arguments: dict[str, Any]) -> object:
-        match next(calls):
-            case 0:
-                return _REFUSED
-            case 1:
-                raise raised
-            case _:
-                return _compiled_proposal(call, end_run, arguments)
-
-    scripted = ScriptedGenai(
-        [
-            reply(
-                call_part(PROPOSE_PLAN, {}, id="p1", signature=_SIGNED),
-                call_part(PLANNER_ASK, {}, id="a1"),
-            ),
-            reply(call_part(PROPOSE_PLAN, {}, id="p2", signature=_SIGNED)),
-            reply(call_part(PROPOSE_PLAN, {}, id="p3", signature=_SIGNED)),
-        ]
-    )
-    surface = FixtureSurface(schemas=[])
-    specs = adapter_specs(surface=surface, translate=build_translate(surface=surface))
-    observed: list[tuple[str, dict[str, Any] | None]] = []
-    adapter = PlannerAdapter(
-        settings=Settings(),
-        surface=surface,
-        specs=_serving_proposals(specs, body),
-        client=scripted.client,
-        on_tool_answered=lambda name, answer: observed.append((name, answer)),
-    )
-    stored: list[tuple[str | None, dict[str, Any] | None]] = []
-    for _ in range(2):
-        harness = PlannerHarness()
-        await harness.run(adapter, readings=[], **_planned(plan))
-        stored += [
-            (response["name"], response["response"])
-            for response in planner_answers(await harness.records())
-        ]
-
-    def key(item: tuple[str | None, dict[str, Any] | None]) -> str:
-        return repr(item)
-
-    assert sorted(observed, key=key) == sorted(stored, key=key)
-    answers = dict(observed[:2])
-    assert answers[PROPOSE_PLAN] == _REFUSED
-    assert answers[PLANNER_ASK] is not None and set(answers[PLANNER_ASK]) == {"error"}
-    assert observed[2] == (PROPOSE_PLAN, failed_tool_answer(PROPOSE_PLAN, raised))
-    assert observed[3][1] is not None and observed[3][1]["outcome"] == Outcome.OK
-    assert len(observed) == 4
-
-
-# --- Amendments and replans ---------------------------------------------------------------
+# --- Amendments ---------------------------------------------------------------------------
 
 _AMENDMENT = "Show one total for the whole period."
-
-
-def _amended(plan: Plan) -> dict[str, Any]:
-    return {**_planned(plan), "amendment": _AMENDMENT}
 
 
 def _text(request: Request) -> str:
@@ -390,199 +252,35 @@ def _text(request: Request) -> str:
 
 
 @pytest.mark.parametrize("scenario", ["amendment", "ask-during-amendment"])
-async def test_an_amendment_opens_a_turn_of_its_own_and_lands_a_plan(
-    plan: Plan, scenario: str, request: pytest.FixtureRequest
+async def test_an_amendment_opens_a_turn_of_its_own_and_states_the_change_in_each_request(
+    plan: Plan, scenario: str
 ) -> None:
-    """An amendment opens a turn of its own, so its entry is its session's first."""
-    proposed = reply(call_part(PROPOSE_PLAN, {}, id="p1", signature=_SIGNED))
+    """An amendment opens a turn of its own, so its entry is its session's first, and
+    the user's change is in the brief of every request the entry sends, with the
+    answer to a question the planner asked on the way."""
+    amended = {"prior_plan": plan.model_dump(mode="json"), "amendment": _AMENDMENT}
     scripts = {
-        "amendment": _Script(replies=[proposed], runs=[_amended(plan)], setup=_proposals()),
-        "ask-during-amendment": _Script(
-            replies=[reply(_ask_call("a1")), proposed],
-            runs=[_amended(plan), {**_amended(plan), "answer": {"result": "2020"}}],
-            setup=_proposals(),
+        "amendment": ([reply(_ask("a1"))], [amended]),
+        "ask-during-amendment": (
+            [reply(_ask("a1")), *_texts()],
+            [amended, {**amended, "answer": {"answers": {"q1": {"kind": "text", "text": "2020"}}}}],
         ),
     }
+    replies, runs = scripts[scenario]
 
-    entry = await _entry(scripts[scenario])
+    entry = await _entry(replies, runs)
 
-    assert entry.outputs[-1] is not None and "plan" in entry.outputs[-1], entry.outputs
-    assert all(_AMENDMENT in _text(sent) for sent in entry.requests)
-    _assert_expected(request, entry)
-
-
-async def _replanned(plan: Plan, opened_by: Mapping[str, Any]) -> _Entry:
-    """A first entry and a replan `opened_by` its refusal or pick, run in one
-    segment of the turn's `planner` node on one context, as the graph's
-    planner node runs a replan in the turn it planned in. The replan follows
-    no other user message."""
-    scripted = ScriptedGenai(
-        [
-            reply(call_part(PROPOSE_PLAN, {}, id="p1", signature=_SIGNED)),
-            reply(call_part(PROPOSE_PLAN, {}, id="p2", signature=_SIGNED)),
-        ]
-    )
-    adapter = scripted_planner(scripted, tools=_proposals())
-    outputs: list[dict[str, Any] | None] = []
-
-    async def entries(*, ctx: Any, answer: Any) -> dict[str, Any]:
-        del answer
-        entry = {"ctx": ctx, "readings": [], **_planned(plan)}
-        first = await adapter(**entry)
-        outputs.extend([first, await adapter(**entry, **opened_by)])
-        return {"entries": len(outputs)}
-
-    harness = PlannerHarness()
-    # The refusal's time is recorded with it (`_record_refusal`).
-    clock = mock.Mock(wraps=datetime)
-    clock.now.return_value = datetime(2026, 11, 11, tzinfo=UTC)
-    with _numbered_call_ids(), mock.patch.object(planner_adapter, "datetime", clock):
-        await harness.run(entries, message=_QUESTION)
-    return _Entry(
-        outputs=outputs,
-        requests=scripted.requests,
-        records=await harness.records(),
-        state=dict(await harness.state()),
-        emitted=harness.emitted,
-    )
-
-
-@pytest.mark.parametrize(
-    "opened_by",
-    [{"refusal": _rediscovery_refusal(_SPEC)}, {"pick": _PICKED}],
-    ids=["refusal", "pick"],
-)
-async def test_a_replan_in_the_turn_it_planned_in_lands_a_plan(
-    plan: Plan, opened_by: dict[str, Any], request: pytest.FixtureRequest
-) -> None:
-    entry = await _replanned(plan, opened_by)
-
-    assert [output is not None and "plan" in output for output in entry.outputs] == [True, True]
-    assert len(entry.requests) == 2
-    _assert_expected(request, entry)
-
-
-# --- Two bounds closing in one request ----------------------------------------------------
-
-
-async def test_a_second_bound_closing_in_the_same_request_refuses_with_its_own_code(
-    plan: Plan, request: pytest.FixtureRequest
-) -> None:
-    """The call cap closes the first entry's second call. The request's wall
-    clock then runs out before a replan the plan card's pick opens in the same
-    request, whose first call the wall bound closes. `TurnBudget.closed` keeps
-    the call cap; the replan is refused on the wall bound that closed its own call."""
-
-    def script() -> _Script:
-        now = [0.0]
-        budget = TurnBudget(
-            model_time_s=60.0,
-            model_calls_max=1,
-            wall_s=30.0,
-            first_chunk_s=10.0,
-            clock=lambda: now[0],
-        )
-        handed = itertools.count()
-
-        def shared() -> TurnBudget:
-            if next(handed) == 1:
-                now[0] = 31.0
-            return budget
-
-        return _Script(
-            replies=[reply(call_part(PROPOSE_PLAN, {}, id="p1", signature=_SIGNED))],
-            runs=[_planned(plan), {**_planned(plan), "pick": _PICKED}],
-            setup=_proposals(_REFUSED),
-            budget=shared,
-        )
-
-    entry = await _entry(script())
-
-    assert [output["refused"]["code"] for output in entry.outputs if output is not None] == [
-        StopCode.TURN_MODEL_CALLS_SPENT,
-        StopCode.TURN_WALL_TIME_SPENT,
-    ]
-    _assert_expected(request, entry)
+    assert all(_AMENDMENT in _text(sent) for sent in entry.requests), entry.outputs
+    assert len(entry.requests) == len(replies)
 
 
 # --- Call ids and signatures on the wire --------------------------------------------------
 
 
-def _refusing_asks(specs: Sequence[ToolSpec]) -> list[ToolSpec]:
-    """`specs` with an ask tool that refuses every ask, and `propose_plan`
-    answering as `_proposals` does after a referral the user decides."""
-    referral = _referral({"spec_id": _SPEC, "sentence": "external debt"})
-    referral["translation"]["kind"] = "source_name_ambiguous"
-    referral["translation"]["ambiguous_sources"] = [
-        {"candidates": [{"ref": _SPEC, "label": "external debt"}]}
-    ]
-
-    def refuses(call: PlannerCall, end_run: EndRun, arguments: dict[str, Any]) -> object:
-        del call, end_run, arguments
-        return {
-            "outcome": "refused",
-            "code": ProblemCode.INVALID_ARGUMENTS.value,
-            "message": "Ask in your own words.",
-        }
-
-    ask = ToolSpec(name=PLANNER_ASK, description="Ask the user.", parameters=(), body=refuses)
-    return [ask if spec.name == PLANNER_ASK else spec for spec in _proposals(referral)(specs)]
-
-
-async def test_a_refused_ask_put_in_the_models_place_is_replayed_without_its_call_id(
-    plan: Plan, request: pytest.FixtureRequest
-) -> None:
-    """A referral the user decides puts an ask in the model's place under an
-    `adk-` call id. The ask tool refuses it, the run goes on, and the next
-    request replays the ask and its answer with its drawn call id removed and
-    the placeholder signature kept."""
-    entry = await _entry(
-        _Script(
-            replies=[
-                reply(call_part(PROPOSE_PLAN, {}, id="p1", signature=_SIGNED)),
-                reply(call_part(PROPOSE_PLAN, {}, id="p2", signature=_SIGNED)),
-            ],
-            runs=[_planned(plan)],
-            setup=_refusing_asks,
-        ),
-    )
-
-    assert len(entry.requests) == 2
-    (asked,) = [
-        part
-        for content in entry.requests[1].content_list
-        for part in content.parts or ()
-        if part.function_call is not None and part.function_call.name == PLANNER_ASK
-    ]
-    assert asked.function_call is not None and asked.function_call.id is None
-    assert asked.thought_signature == SKIP_THOUGHT_SIGNATURE
-    (answered,) = [
-        part
-        for content in entry.requests[1].content_list
-        for part in content.parts or ()
-        if part.function_response is not None and part.function_response.name == PLANNER_ASK
-    ]
-    assert answered.function_response is not None and answered.function_response.id is None
-    (stored,) = [call for call in planner_calls(entry.records) if call["name"] == PLANNER_ASK]
-    assert stored["id"] == "adk-1", "the stored ask keeps its id"
-    _assert_expected(request, entry, config="request_config_refusing_ask")
-
-
-async def test_an_unsigned_first_call_is_replayed_with_the_placeholder_signature(
-    plan: Plan, request: pytest.FixtureRequest
-) -> None:
+async def test_an_unsigned_first_call_is_replayed_with_the_placeholder_signature() -> None:
     """Gemini signs the first function call of a response it thought before. One
     it sent unsigned is replayed with Gemini's placeholder signature."""
-    entry = await _entry(
-        _Script(
-            replies=[
-                reply(call_part(PROPOSE_PLAN, {}, id="p1")),
-                reply(call_part(PROPOSE_PLAN, {}, id="p2", signature=_SIGNED)),
-            ],
-            runs=[_planned(plan)],
-            setup=_proposals(_REFUSED),
-        ),
-    )
+    entry = await _entry([reply(call_part(PLAN_NAME, _UNREAD, id="p1")), *_texts()])
 
     (replayed,) = [
         part
@@ -591,91 +289,18 @@ async def test_an_unsigned_first_call_is_replayed_with_the_placeholder_signature
         if part.function_call is not None and part.function_call.id == "p1"
     ]
     assert replayed.thought_signature == SKIP_THOUGHT_SIGNATURE
-    _assert_expected(request, entry)
 
 
-async def test_calls_without_ids_are_stored_under_adk_ids_and_replayed_without_them(
-    plan: Plan, request: pytest.FixtureRequest
-) -> None:
+async def test_calls_without_ids_are_stored_under_adk_ids_and_replayed_without_them() -> None:
     """Gemini sends its function calls without ids. The planner gives each one
     an `adk-` id, stores the call and its answer under it, and sends the next
     request without it."""
-    entry = await _entry(
-        _Script(
-            replies=[
-                reply(call_part(PROPOSE_PLAN, {}, signature=_SIGNED)),
-                reply(call_part(PROPOSE_PLAN, {}, signature=_SIGNED)),
-            ],
-            runs=[_planned(plan)],
-            setup=_proposals(_REFUSED),
-        ),
-    )
+    entry = await _entry([reply(call_part(PLAN_NAME, _UNREAD, signature=_SIGNED)), *_texts()])
 
-    ids = [call["id"] for call in planner_calls(entry.records)]
-    assert ids == ["adk-1", "adk-2"]
+    assert [call["id"] for call in planner_calls(entry.records)] == ["adk-1"]
     assert all(
         part.function_call.id is None
         for content in entry.requests[1].content_list
         for part in content.parts or ()
         if part.function_call is not None
     )
-    _assert_expected(request, entry)
-
-
-# --- A Stop while a switch runs -----------------------------------------------------------
-
-
-async def _stopped_switch(
-    plan: Plan, monkeypatch: pytest.MonkeyPatch, engine: AsyncEngine
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """The frames of a turn whose plan the planner drafted, and of a
-    switch on its card that the user stops while the revision runs."""
-    entered = asyncio.Event()
-
-    async def revising(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
-        entered.set()
-        await asyncio.sleep(5)
-        raise AssertionError("a stopped revision is cancelled")
-
-    monkeypatch.setattr(switch_module, "_switched_plan", revising)
-    scripted = ScriptedGenai([reply(call_part(PROPOSE_PLAN, {}, id="p1", signature=_SIGNED))])
-    adapter = scripted_planner(scripted, tools=_proposals(records=plan))
-    app = _app(plan_call(_QUESTION), planner=adapter, engine=engine)
-    taken = _StopsTaken(app.state.studio.store)
-    stop = {"kind": "turn.cancel", "schema_version": 1, "conversation_id": CONVERSATION}
-    async with _client(app) as client:
-        with _numbered_call_ids():
-            proposed = await _plan_with_a_choice(app, client)
-        conversation = app.state.studio.store.current(PRINCIPAL, CONVERSATION)
-        resumed = asyncio.ensure_future(
-            _stream(client, "/api/studio/interrupt", _switch_body(proposed))
-        )
-        await asyncio.wait_for(entered.wait(), timeout=5)
-        cancelled = await client.post("/api/studio/cancel", json=stop, headers=AUTH)
-        assert cancelled.status_code == 204
-        await taken.reach(1)
-        frames = await asyncio.wait_for(resumed, timeout=5)
-
-    assert _events(frames)[-1] == "plan.proposed"
-    again = _frame(frames, "plan.proposed")
-    assert again["interrupt_id"] != proposed["interrupt_id"]
-    assert again["revision"] == proposed["revision"]
-    assert again["switch_failed"]["choice_id"] == _CHOICE_ID
-    assert again["switch_failed"]["code"] == "switch_cancelled"
-    assert list(conversation.pending) == [again["interrupt_id"]]
-    assert conversation.awaiting_answer
-    return [proposed], frames
-
-
-async def test_a_stop_while_a_switch_runs_offers_the_plan_unchanged(
-    plan: Plan,
-    monkeypatch: pytest.MonkeyPatch,
-    request: pytest.FixtureRequest,
-    pg_engine: AsyncEngine,
-) -> None:
-    """The plan card an entry drafted takes a switch and a Stop. The stream ends
-    on the same plan re-offered under a fresh interrupt, carrying
-    `switch_cancelled`."""
-    streamed = await _stopped_switch(plan, monkeypatch, pg_engine)
-
-    expect(expectation_name(request), [_frames(frames) for frames in streamed])

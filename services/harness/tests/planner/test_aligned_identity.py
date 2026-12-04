@@ -56,7 +56,7 @@ from translator.referral import Referral, ReferralKind, save_referral
 
 from ..basis_alignment import us_2023_block
 from ..decision_drafts import drafts
-from ..planner_tools import call_planner_tool
+from ..planner_tools import call_planner_tool, planner_tools
 from .test_agent import (
     _COMPARE,
     _GHANA_DEBT_IDENTITY,
@@ -78,8 +78,6 @@ from .test_agent import (
     _share,
     _show_blocks,
     _sum_of_two_sources,
-    _tools_by_name,
-    _tools_reading,
 )
 
 # --- a gross total compared with a net average ------------------------------------
@@ -214,7 +212,7 @@ async def _gross_compared_with_net_average(
         )
 
     result = await call_planner_tool(
-        _tools_reading(cast(ToolSurface, surface))["propose_plan"],
+        planner_tools(surface=cast(ToolSurface, surface))["propose_plan"],
         question=question,
         answer_mode=AnswerMode.COMPUTED,
         decisions=drafts([decision()]),
@@ -363,7 +361,7 @@ def _proposing() -> Callable[..., Any]:
     row (`_multilateral_compiles`)."""
     return functools.partial(
         call_planner_tool,
-        _tools_reading(cast(ToolSurface, _multilateral_compiles()))["propose_plan"],
+        planner_tools(surface=cast(ToolSurface, _multilateral_compiles()))["propose_plan"],
     )
 
 
@@ -456,7 +454,7 @@ def test_propose_plan_reads_a_carried_sum_s_earlier_datasets_off_the_plan_it_ame
     """The user agreed to add aid and debt. The amendment re-pins `debt`, under the
     same id, to a third dataset: the earlier plan's sum read IDS, so the sum now adds
     a pair the user was never asked about."""
-    tools = _tools_by_name()
+    tools = planner_tools()
     ctx = _FakeToolContext()
     ctx.records.extend(_combination_asked({"spec_id": COMBINE_OPTION}))
     summed = _sum_of_two_sources(
@@ -519,7 +517,7 @@ async def test_an_amendment_dropping_the_comparison_reads_the_average_on_its_own
     plan = await _gross_compared_with_net_average(ctx, decision)
 
     result = await call_planner_tool(
-        _tools_reading(cast(ToolSurface, _gross_compiles()))["propose_plan"],
+        planner_tools(surface=cast(ToolSurface, _gross_compiles()))["propose_plan"],
         question=plan.question,
         removed_evidence_requirements=["first", "one", _COMPARE],
         answered=[AskAnswer(ask=0, outputs=("two",))],
@@ -555,7 +553,8 @@ async def test_a_new_plan_reads_a_pin_on_an_old_compile_as_its_own(
     await _gross_compared_with_net_average(ctx, decision)
     ctx.state[PLAN_STATE_KEY] = None
     propose = functools.partial(
-        call_planner_tool, _tools_reading(cast(ToolSurface, _gross_compiles()))["propose_plan"]
+        call_planner_tool,
+        planner_tools(surface=cast(ToolSurface, _gross_compiles()))["propose_plan"],
     )
 
     result = await propose(
@@ -615,7 +614,7 @@ async def test_a_pending_source_choice_admits_its_offered_pin_alignment_moves(
     ctx.records.append(_referred_event(ReferralKind.SOURCE_AMBIGUOUS, "second"))
 
     result = await call_planner_tool(
-        _tools_reading(cast(ToolSurface, _gross_compiles()))["propose_plan"],
+        planner_tools(surface=cast(ToolSurface, _gross_compiles()))["propose_plan"],
         question=plan.question,
         evidence_requirements=[
             plan.requirement("second").model_copy(update={"source_spec_id": _NET})

@@ -32,7 +32,7 @@ from harness.usage import log_usage
 _JSON_TEMPERATURE = 0.2
 
 # The agent name the Edit Card call's span carries, as `dfo_orchestrator` and
-# `dfo_planner` name theirs.
+# `dfo_minimal_planner` name theirs.
 EDIT_AGENT_NAME = "dfo_edit"
 
 _tracer = trace.get_tracer(__name__)

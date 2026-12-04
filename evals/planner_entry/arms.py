@@ -2,9 +2,9 @@
 
 An arm runs a planner entry (`entry`, an `entry.Entry`) and may change what that
 planner is shown: each of its `edits` rewrites each request the planner's google-genai
-client is sent (`entry.RequestEdit`). The baseline's entry is the served planner's
-(`entry.baseline_entry`); an arm with only edits runs that same entry, so add one here
-to try a declaration or instruction change before writing it into the planner. A
+client is sent (`entry.RequestEdit`). Every arm runs the served planner's entry
+(`minimal_entry.minimal_entry`) unless it names another, so an arm with only edits
+tries a declaration or instruction change before it is written into the planner. A
 planner that writes another output shape plugs in as an arm with an entry of its own,
 which returns an `entry.EntryRun`. `run.py ARM` runs the arm, `BASELINE` and `REPLICA`
 together, interleaved, into one run directory, the only input `decide.py` reads.
@@ -16,7 +16,21 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from entry import Entry, EntryRun, EntrySettings, EntrySurface, RequestEdit, Task, baseline_entry
+from entry import Entry, EntryRun, EntrySettings, EntrySurface, RequestEdit, Task, eval_module
+
+
+async def served(
+    task: Task,
+    recording: Mapping[str, Any],
+    surface: EntrySurface,
+    *,
+    settings: EntrySettings,
+) -> EntryRun:
+    """The served planner's entry (`minimal_entry.minimal_entry`), read when a run of
+    it starts (`entry.eval_module`), so a loader that registers each eval module by
+    its path need not have registered `minimal_entry`."""
+    entry = eval_module("minimal_entry").minimal_entry
+    return await entry(task, recording, surface, settings=settings)
 
 
 @dataclass(frozen=True)
@@ -24,28 +38,12 @@ class Arm:
     name: str
     description: str
     edits: tuple[RequestEdit, ...] = ()
-    entry: Entry = baseline_entry
-
-
-async def minimal(
-    task: Task,
-    recording: Mapping[str, Any],
-    surface: EntrySurface,
-    *,
-    settings: EntrySettings,
-) -> EntryRun:
-    """The minimal planner's entry (`minimal_entry.minimal_entry`), imported when a run
-    of it starts, since a loader of this module that registers each eval module by
-    name has not registered `minimal_entry`."""
-    from minimal_entry import minimal_entry  # noqa: PLC0415
-
-    return await minimal_entry(task, recording, surface, settings=settings)
+    entry: Entry = served
 
 
 BASELINE = "baseline"
 REPLICA = "baseline-replica"
 BASELINE_AA = "baseline-aa"
-MINIMAL = "minimal"
 
 ARMS: dict[str, Arm] = {
     arm.name: arm
@@ -60,12 +58,6 @@ ARMS: dict[str, Arm] = {
             "The baseline under a third name, a candidate that is the baseline, which "
             "`decide.py` must adopt: the check that the instrument finds no difference "
             "where there is none.",
-        ),
-        Arm(
-            MINIMAL,
-            "The minimal planner: a draft program through one plan tool, lowered, "
-            "admitted, translated and compiled by the server (`planner.minimal`).",
-            entry=minimal,
         ),
     )
 }

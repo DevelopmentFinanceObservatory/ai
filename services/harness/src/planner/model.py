@@ -68,10 +68,12 @@ def planner_model(
 def refuse_vertex_ai(model_name: str, client: Client | None = None) -> None:
     """Refuse to build the planner when its model would call Vertex AI.
 
-    The planner's declarations are the Gemini developer API's form
-    (`planner.tool_spec.function_declaration`), and Vertex AI rejects their
-    optional `anyOf` schemas. `harness.planner_adapter.PlannerAdapter` calls this
-    with the planner's model name and the client it calls through.
+    The planner's declarations (`planner.minimal.declaration.declarations`) are the
+    Gemini developer API's form, and Vertex AI rejects their optional `anyOf`
+    schemas: `ask_user`'s option `spec_id` and question `unit_of` and `prices`, and
+    `get_skill`'s `path` and `digest`. `plan` holds none.
+    `harness.planner_adapter.PlannerAdapter` calls this with the planner's model name
+    and the client it calls through.
 
     A `projects/...` name is refused whatever the client, since it is a Vertex
     AI resource path and the planner runs on the developer API, which serves

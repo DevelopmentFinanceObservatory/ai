@@ -1,0 +1,90 @@
+{
+  "steps": [
+    {
+      "kind": "message",
+      "call_id": null,
+      "args": null,
+      "body": {},
+      "name": null,
+      "record": 0
+    },
+    {
+      "kind": "response",
+      "call_id": null,
+      "args": null,
+      "body": {
+        "outcome": "ok",
+        "status": "asked",
+        "message": "The question is with the user. Their answer arrives with your next brief."
+      },
+      "name": "ask_user",
+      "record": 2
+    },
+    {
+      "kind": "response",
+      "call_id": null,
+      "args": null,
+      "body": {
+        "outcome": "not_run"
+      },
+      "name": "plan",
+      "record": 2
+    },
+    {
+      "kind": "call",
+      "call_id": "a1",
+      "args": {
+        "message": "Which donor do you mean?",
+        "candidates": [],
+        "options": [],
+        "recommended_spec_id": null,
+        "rationale": null
+      },
+      "body": {},
+      "name": null,
+      "record": 3
+    }
+  ],
+  "state": {
+    "planner:pending_ask": {
+      "call_id": "a1",
+      "args": {
+        "message": "Which donor do you mean?",
+        "candidates": [],
+        "options": [],
+        "recommended_spec_id": null,
+        "rationale": null
+      }
+    },
+    "planner:rounds": 0,
+    "planner:amendment_entry": false,
+    "planner:decision_pick": null,
+    "planner:unsupported": [],
+    "planner:optional_declines": [
+      "no_operation_covers"
+    ],
+    "planner:terminal_declines": [
+      "no_operation_covers"
+    ],
+    "planner:reduction_refused_asks": [],
+    "translator:compile_failures": [],
+    "planner:plan": null,
+    "planner:refused_spec_ids": [],
+    "planner:refused_spec_details": {},
+    "planner:pin_sources": {},
+    "planner:draft_session_steps": [
+      {
+        "kind": "call",
+        "call_id": "a1",
+        "args": {
+          "message": "Which donor do you mean?",
+          "candidates": [],
+          "options": [],
+          "recommended_spec_id": null,
+          "rationale": null
+        },
+        "body": {}
+      }
+    ]
+  }
+}

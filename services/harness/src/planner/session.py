@@ -34,7 +34,7 @@ from harness.turn import transcript
 from harness.turn.store import AgentRecord
 from harness.turn_events import PLANNER_ASK
 
-from planner.call import ResponseCall, Step
+from planner.call import Step
 from planner.plan import SessionState
 from planner.tool_results import Outcome
 
@@ -104,14 +104,6 @@ class SessionCall:
         """How many records the call reads: every record of `records`."""
         return len(self.records)
 
-    def response_calls(self) -> Sequence[ResponseCall]:
-        """The calls of the planner model's response that holds the call's own
-        (`_response_holding`)."""
-        if self.call_id is None:
-            return ()
-        calls = _response_holding(self.records, self.call_id)
-        return tuple(ResponseCall(str(call["name"]), call.get("id")) for call in calls)
-
 
 def _parts(record: AgentRecord, kind: str) -> list[Mapping[str, Any]]:
     """The parts of a planner record of `kind`, in order, or none for any other record."""
@@ -146,8 +138,7 @@ def _in_flight_calls(records: Records, serving: str | None) -> frozenset[str]:
     """The ids of the calls in the model response that holds the call `serving`
     which no record answers yet.
 
-    `serving` is a tool that reads steps, never an ask, which decides from its
-    response's call list instead (`SessionCall.response_calls`).
+    `serving` is a tool that reads steps, never an ask.
 
     The transcript gains a response's answers after all its calls finish, so
     while one call of the response runs, its siblings have no answer in it,

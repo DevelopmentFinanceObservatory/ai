@@ -1,55 +1,41 @@
-"""One planner entry, run as the served harness runs it, from a task and its recording.
+"""What a planner entry reads, from a task and its recording, and the record of a run.
 
 A task (`tasks/<id>.json`) states a user's question, the searches the orchestrator ran
 for it, and the brief and asks its `plan` tool handed over. Its recording
 (`recordings/<id>.json`) holds what data-mcp answered: each search's envelope, and the
 answers to each skill a planner may load, which `recordings/answers/` stores once
 however many tasks read them, and under `translation` every call the translation of
-each of the task's payloads makes. `run_entry` replays them through production code:
+each of the task's payloads makes. An entry replays them through production code:
 
 - the orchestrator's own `search` tool (`harness.orchestrator_tools`) reads each
   recorded envelope through `resolver_digest` and stores the readings, spec blocks and
-  warnings as a served turn does (`harness.graph.state.store_search`);
-- its `plan` tool checks the asks and records the hand-off;
-- the graph's `plan_start` and `planner` nodes, with the turn's spec blocks in their
-  state, take the action the `plan` call recorded, as the `orchestrate` node hands it
-  on. They run as the turn loop runs them (`harness.turn.loop`), each node's state and
-  input passed on as the turn store hands them back. The planner's ask pauses the
-  entry, and the user's answer, recorded in the turn's transcript, resumes it. They
-  run inside a conversation that holds those spec blocks as `harness.studio` holds a
-  turn's (`planner.plan.current_recorded_identity`), and hand the brief to the real
-  `PlannerAdapter`, which renders the planner's first message from that state and runs
-  the planner, with production's instruction and tools, each request under the
-  `TurnBudget` a served request gets (`harness.turn_budget`).
-
-Two edges are replaced. The planner's `get_skill` reads the recording through
-`RecordedSurface`. The adapter's translate step is the eval's own,
-which ends the entry once a plan is recorded (`PlanRecorded`), so a run measures the
-draft up to its first accepted plan. Given `TranslationCalls`, it first runs
-production's translation on that plan (`translator.tool.build_translate`), its calls
-to data-mcp and the graph's resolve door answered from the recording; that is how
-`validate.py` checks each plan compiles. The planner's model calls go through a
-google-genai client the eval wraps (`Probe.client`), where it notes each request and
-answer and applies an arm's edits.
-Every entry runs at the planner's served thinking level and model-time budget.
-The planner streams, as it does in a studio turn.
+  warnings as a served turn does (`harness.graph.state.store_search`), and its `plan`
+  tool checks the asks and records the hand-off (`orchestrator_state`);
+- the planner's tool calls read the recording through `RecordedSurface`, and
+  production's translation (`translator.tool.build_translate`) reads it through
+  `TranslationCalls`, its calls to data-mcp and the graph's resolve door answered from
+  the recording;
+- the planner's model calls go through a google-genai client the eval wraps
+  (`Probe.client`), where it notes each request and answer and applies an arm's
+  edits (`RequestEdit`).
 
 An arm runs its planner through an `Entry`, which takes the task, its recording and an
 `EntrySurface` and returns an `EntryRun`: the planner's output, whether translation
-compiled it, the workflow, and its cost. The served planner's is `baseline_entry`,
-`run_entry` with its plan translated, and `entry_record` writes any arm's run.
+compiled it, the workflow, and its cost. The served planner's entry is
+`minimal_entry.minimal_entry`, which every arm runs unless it names another, and
+`entry_record` writes any arm's run.
 """
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import dataclasses
 import hashlib
+import importlib.util
 import json
 import logging
+import sys
 import time
-import traceback
 from collections.abc import (
     AsyncGenerator,
     AsyncIterator,
@@ -63,6 +49,7 @@ from contextlib import aclosing
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Protocol, Self, cast
 
 from compiler.surface import (
@@ -83,53 +70,36 @@ from google.genai.client import AsyncClient
 from harness.conversation import current_user_message
 from harness.gemini_agent import RecordingState
 from harness.gemini_wire import model_retry_options
-from harness.graph.interfaces import PlannerModel
-from harness.graph.planning import plan_start, planner_node
-from harness.graph.state import (
-    ASK_FOR_QUESTION_KEY,
-    NEW_QUESTION_KEY,
-    ORCHESTRATOR_PENDING_KEY,
-    ORCHESTRATOR_SPECS_KEY,
-    pending_action,
-)
+from harness.graph.state import ORCHESTRATOR_SPECS_KEY
 from harness.orchestrator_tools import (
     AskedOutput,
     Resolver,
     build_orchestrator_tools,
 )
-from harness.planner_adapter import PlannerAdapter, PlannerAdapterError
 from harness.prefix_cache import PrefixCache
 from harness.scripted import instruction_text
 from harness.settings import Settings
 from harness.studio_state import ConversationState
 from harness.tool_contracts import resolver_digest
-from harness.turn import transcript
-from harness.turn.node import Next, NodeCtx, Pause, StopScope, TurnKey
-from harness.turn.store import AgentRecord
-from harness.turn.transcript import Transcript
 from harness.turn_budget import TurnBudget, current_turn_budget
-from harness.wiring import handing_back_planner_failures
 from house_policy import Pick, plan_sources, workflow_spec_ids
 from orchestrator.call import HANDED_OFF, OrchestratorCall
 from planner.call import PlannerCall
 from planner.plan import (
-    AlignedPin,
     Plan,
     SessionState,
     current_recorded_identity,
     load_plan,
     unstated_period_reductions,
 )
-from planner.session import function_calls, function_responses
 from planner.source_reads import read_full_history
 from planner.stated_scope import StatedScopeReader
 from planner.tool_results import ProblemCode
-from planner.tools import load_pending_ask
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from score_result import TRANSLATE_STAGE, ResultMatch, Verdict
-from submission.service import first_year_reads, save_aligned_pin
+from submission.service import first_year_reads
 from translator.discovery import DefinitionNotResolvedError, graph_describe, graph_resolve
-from translator.tool import Translate, build_translate
+from translator.tool import build_translate
 
 EVAL_DIR = Path(__file__).resolve().parent
 TASKS_DIR = EVAL_DIR / "tasks"
@@ -137,7 +107,23 @@ AMENDMENTS_DIR = EVAL_DIR / "amendments"
 RECORDINGS_DIR = EVAL_DIR / "recordings"
 RECORDING_SCHEMA = 2
 
-# Every requirement kind `propose_plan` declares, in the order reports list them.
+
+def eval_module(name: str) -> ModuleType:
+    """The eval's module `name`, as registered, else loaded from this directory and
+    registered under `name`. A module that imports another only when it runs, such as
+    an arm's entry, reads it here, so a loader that registers each eval module by its
+    path need not have registered that one."""
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, EVAL_DIR / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+# Every requirement kind a plan states, in the order reports list them.
 KINDS = (
     "dataset",
     "aggregate",
@@ -217,11 +203,11 @@ class Amendment(_Strict):
     question the planner asks about it, when the task scripts one.
 
     An amendment is one of two kinds. A task asking a new question states in
-    `new_question_in` the value, or the list of values, a `starts_new_plan` call may
-    name: `amendment` or `answer`, whose text the turn hands back (`handed_back`), or
+    `new_question_in` the value, or the list of values, a hand-back (a `plan` call
+    with `new_question` and no steps) may carry: `amendment` or `answer`, whose text the turn hands back (`handed_back`), or
     `none`, which hands back nothing and asks the user for their question; a run passes
     on a hand-back. A task changing the plan states instead `reference_payload`, the
-    whole re-draft with the change applied, as `propose_plan` takes a first draft of
+    whole re-draft with the change applied, as admission takes a first draft of
     the base task; a run passes when its executed plan matches the re-draft's stored
     result, and a hand-back fails. `removes_asks` numbers the base task's asks the
     change removes; the re-draft numbers the asks left in order (`plan_change_task`)."""
@@ -770,10 +756,11 @@ class RecordedSurface:
     A recording files a skill's first page under the key `get_skill` and each file's
     pages under the key `get_skill_file`, with the call's arguments after it
     (`surface_key`). A `get_skill` call is looked up under whichever of the two its
-    `path` selects, and the call lines a recorded page prints, which name
-    `get_skill_file`, are rewritten to name `get_skill`. A call the recording lacks is answered as an
-    unreachable server is (`ToolSurfaceUnavailableError`), which the planner's tool
-    turns into a sentence saying the call did not complete, and is listed in `misses`.
+    `path` selects, a first page's under its key with no `offset`, and the call lines
+    a recorded page prints, which name `get_skill_file`, are rewritten to name
+    `get_skill`. A call the recording lacks is answered as an unreachable server is
+    (`ToolSurfaceUnavailableError`), which the planner's tool turns into a sentence
+    saying the call did not complete, and is listed in `misses`.
 
     With `live` (`record.py`), a call the recording lacks is made through `live` instead,
     as the tool and arguments its key names, such as the `resolve_definition` call
@@ -805,6 +792,9 @@ class RecordedSurface:
         if name == "get_skill" and "path" in arguments:
             name = "get_skill_file"
             arguments.setdefault("offset", 0)
+        elif name == "get_skill" and arguments.get("offset") == 0:
+            # A skill's first page, which the recording files without the offset.
+            del arguments["offset"]
         key = surface_key(name, arguments)
         if key not in self._results and self._live is not None:
             # The call the key names: a skill file's page is `get_skill_file`'s.
@@ -867,35 +857,26 @@ async def orchestrator_state(task: Task, resolver: Resolver) -> dict[str, Any]:
 # --- The planner entry ---------------------------------------------------------------
 
 
-class PlanRecorded(Exception):  # noqa: N818 -- a stop signal, not a fault
-    """Raised by the eval's translate step once `propose_plan` has recorded a plan.
-
-    The adapter answers a planner tool that raises with a final refusal
-    (`planner_tool_failed`) and makes no further model call, so the entry ends on the
-    first accepted proposal.
-    """
+class EntryEnded(Exception):  # noqa: N818 -- an event, not a fault
+    """Raised by an entry's own step inside a planner tool to end the run, its record
+    holding why (`minimal_entry.TranslationRaised`). The planner logs a tool that
+    raised; `quiet_logs` drops that line for this event."""
 
 
-class _DropPlanRecorded(logging.Filter):
-    """Drops the planner's error log for the eval's own stop, which it reads as a tool
-    failure. The adapter logs it."""
+class _DropEntryEnded(logging.Filter):
+    """Drops the planner's log of a tool that raised `EntryEnded`."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        return not (record.exc_info and isinstance(record.exc_info[1], PlanRecorded))
+        return not (record.exc_info and isinstance(record.exc_info[1], EntryEnded))
 
 
-logging.getLogger("harness.planner_adapter").addFilter(_DropPlanRecorded())
+_ENTRY_ENDED = _DropEntryEnded()
 
 
 def quiet_logs() -> None:
-    """Silence what a run's record already holds: the wiring's line for an entry the
-    adapter gave up on."""
-    logging.getLogger("harness.wiring").setLevel(logging.CRITICAL)
-
-
-# The stop reason of an entry the adapter gave up on (`PlannerAdapterError`): the planner
-# ended its turns with no accepted plan and no ask, and corrections did not change that.
-GAVE_UP = "gave_up"
+    """Silence what a run's record already holds: the served planner's line for a tool
+    that raised `EntryEnded`."""
+    logging.getLogger("planner.minimal.agent").addFilter(_ENTRY_ENDED)
 
 
 @dataclass
@@ -903,9 +884,8 @@ class ModelRequest:
     """One request the planner's model client is sent, in google-genai's types.
 
     The planner sends the system instruction as a string and every declaration in
-    one `Tool` (`harness.gemini_wire.in_canonical_form`). `system_text` and
-    `declarations` read any shape google-genai takes, so an edit reads a request
-    the same way whichever form it arrives in.
+    one `Tool` (`harness.gemini_wire.in_canonical_form`). `system_text` reads that
+    string, and `declarations` reads the declarations whichever `Tool` holds them.
     """
 
     model: str
@@ -914,7 +894,7 @@ class ModelRequest:
 
     @property
     def system_text(self) -> str:
-        """The system instruction's text, whichever shape it was sent in."""
+        """The system instruction's text (`harness.scripted.instruction_text`)."""
         return instruction_text(self.config.system_instruction)
 
     @property
@@ -957,11 +937,9 @@ TRANSLATION_CANCELLED = "cancelled by the entry's time limit"
 
 @dataclass
 class Probe:
-    """What one entry did that its transcript does not carry: the plan the first
-    accepted proposal recorded and the id of the `propose_plan` call that recorded it,
-    the code of the refusal an entry with no plan ended on, each request the planner's
-    model client was sent, each model call, with its tokens and latency once the whole
-    answer arrived, and what `translator` answered for the plan when one is set.
+    """What one entry's model calls were: each request the planner's model client
+    was sent, and each model call, with its tokens and latency once the whole answer
+    arrived.
 
     The planner reaches the model only through the client `client` returns, so a
     turn the adapter or the turn budget answers in the model's place is no call. A
@@ -971,79 +949,10 @@ class Probe:
     gone, at open or while its stream was read), so it is one call, timed from its
     first send. A call whose answer never arrived keeps its usage unknown."""
 
-    plan: Plan | None = None
-    plan_call: str | None = None
-    refused_code: str | None = None
     requests: list[ModelRequest] = field(default_factory=list)
     calls: list[dict[str, Any]] = field(default_factory=list)
-    # Production's translation, run on the recorded plan before the entry ends, what it
-    # answered, the plan as it left translation (its workflow, when it compiled), the
-    # seconds it took, and the fault it raised, if it raised one.
-    translator: Translate | None = None
-    translation: dict[str, object] | None = None
-    translated: Plan | None = None
-    translation_s: float | None = None
-    translation_error: str | None = None
-    # When the entry started, and the seconds from then to the plan's recording: the
-    # draft, which translation does not extend. `snapshot` is the session state the
-    # plan was translated from, which translates it again (`translate_snapshot`).
-    entry_started: float = 0.0
-    draft_s: float | None = None
-    snapshot: dict[str, Any] | None = None
-    session: Callable[[], Mapping[str, Any]] | None = None
     _started: float = 0.0
     _answering: bool = False
-
-    async def translate(self, call: PlannerCall) -> dict[str, object]:
-        """Note the plan `propose_plan` recorded, translate it when a translator is
-        set, and end the entry (`PlanRecorded`). A translation that raises is noted in
-        `translation_error`; the entry ends as it would have without it. The eval's
-        time limit can cancel the translation, which production runs inside the
-        entry's scope: that is noted as `TRANSLATION_CANCELLED`, and the translation
-        runs again from the snapshot outside the limit (`run.py`), since the limit
-        bounds the draft and the plan is already recorded."""
-        self.plan = load_plan(call.state)
-        self.plan_call = call.call_id
-        self.draft_s = round(time.perf_counter() - self.entry_started, 3)
-        if self.session is not None:
-            try:
-                self.snapshot = _stored(dict(self.session()))
-            except (ValueError, TypeError) as exc:
-                # The plan cannot be translated again, so it is not translated: the
-                # arm's own state is what the store refuses.
-                self.translation_error = f"the session state is not storable: {exc}"[:600]
-                raise PlanRecorded from None
-        if self.translator is not None:
-            started = time.perf_counter()
-            try:
-                self.translation = await self.translator(call)
-            except asyncio.CancelledError:
-                self.translation_error = TRANSLATION_CANCELLED
-                raise
-            except Exception as exc:
-                self.translation_error = f"{type(exc).__name__}: {exc}"[:600]
-            else:
-                self.translated = load_plan(call.state)
-            finally:
-                self.translation_s = round(time.perf_counter() - started, 3)
-        raise PlanRecorded
-
-    def watch(self, planner: PlannerModel) -> PlannerModel:
-        """`planner`, noting the code of each refusal it answers, and `GAVE_UP` when it
-        raises `PlannerAdapterError`."""
-        return _Watched(planner, self)
-
-    async def note(self, answering: Awaitable[dict[str, Any]]) -> dict[str, Any]:
-        """`answering`'s answer, its refusal code noted as `watch` describes."""
-        try:
-            answer = await answering
-        except PlannerAdapterError:
-            self.refused_code = GAVE_UP
-            raise
-        if "refused" in answer:
-            code = answer["refused"]["code"]
-            self.refused_code = None if code is None else str(code)
-        return answer
 
     def client(self, client: Client, *, edits: Sequence[RequestEdit] = ()) -> Client:
         """`client`, each streamed request it is sent edited by `edits` and noted, and
@@ -1181,7 +1090,7 @@ class _ProbedAsyncClient:
 class _ProbedClient(Client):
     """`client` with `_ProbedAsyncClient` as its `aio`.
 
-    A `Client`, as `PlannerAdapter` types its `client`, built without
+    A `Client`, as the planner's adapter types its `client`, built without
     `Client.__init__`. Every other attribute is `client`'s own, and the wrapped client
     stays open when this one is collected.
     """
@@ -1201,49 +1110,11 @@ class _ProbedClient(Client):
         pass
 
 
-class _Watched:
-    """The `PlannerModel` `Probe.watch` returns."""
-
-    def __init__(self, planner: PlannerModel, probe: Probe) -> None:
-        self._planner = planner
-        self._probe = probe
-
-    async def __call__(self, **kwargs: Any) -> dict[str, Any]:
-        return await self._probe.note(self._planner(**kwargs))
-
-    async def revise(self, **kwargs: Any) -> dict[str, Any]:
-        return await self._probe.note(self._planner.revise(**kwargs))
-
-
 def live_client() -> Client:
     """The google-genai client a live entry's planner calls go through, built from the
     environment with the HTTP retries the served planner's model makes
     (`harness.gemini_wire.model_retry_options`)."""
     return Client(http_options=types.HttpOptions(retry_options=model_retry_options()))
-
-
-def build_adapter(
-    *,
-    probe: Probe,
-    surface: PlannerTools,
-    prefix_cache: PrefixCache | None,
-    client: Client,
-    stated_scope: StatedScopeReader | None = None,
-) -> PlannerAdapter:
-    """The adapter `harness.wiring.build_planner` builds, with the probe's translate
-    step, the planner's model calls going through `client`, and `stated_scope` the
-    reader of the provider scope the user's words state.
-
-    The planner, its instruction and its tools are production's own.
-    """
-    return PlannerAdapter(
-        settings=Settings(),
-        surface=surface,
-        prefix_cache=prefix_cache,
-        translate=probe.translate,
-        client=client,
-        stated_scope=stated_scope,
-    )
 
 
 class PlannerTools(ToolSurface, Protocol):
@@ -1263,220 +1134,6 @@ class TranslationSurface(PlannerTools, Protocol):
     ) -> dict[str, dict[str, resolution.ResolutionOutcome]]: ...
 
     async def describe_nodes(self, dcids: Sequence[str]) -> Mapping[str, NodeOutcome]: ...
-
-
-@dataclass(frozen=True)
-class AdapterRun:
-    """One finished entry of the served planner (`run_entry`): its turn's transcript
-    (the user's message, the planner's records, each pause and the user's answer to
-    it), what the probe saw, and how it ended. `translation_misses` are the calls the
-    plan's translation asked that its surface could not answer."""
-
-    records: list[AgentRecord]
-    state: dict[str, Any]
-    probe: Probe
-    inputs: str
-    # The code of the bound that closed one of the entry's requests, if one did.
-    budget_closed: str | None
-    surface_misses: list[str]
-    error: str | None
-    timed_out: bool
-    wall_s: float
-    translation_misses: list[str] = field(default_factory=list)
-    # The exception the entry ended on, when it raised one (`error` holds its text).
-    exception: BaseException | None = None
-
-
-async def run_entry(
-    task: Task,
-    recording: Mapping[str, Any],
-    *,
-    prefix_cache: PrefixCache | None,
-    client: Client | None = None,
-    edits: Sequence[RequestEdit] = (),
-    timeout_s: float = 300.0,
-    answers: Sequence[Mapping[str, Any]] = (),
-    translation: TranslationSurface | None = None,
-    surface: PlannerTools | None = None,
-    stated_scope: StatedScopeReader | None = None,
-    aligned: Sequence[Mapping[str, Any]] = (),
-) -> AdapterRun:
-    """Run `task`'s planner entry once on a fresh turn.
-
-    The planner's model calls go through `client`, a live client (`live_client`) when
-    None. `edits` change each request it is sent (`RequestEdit`), and the probe notes
-    each one and its answer. The entry ends at the first plan `propose_plan` records,
-    at an ask of the user, or wherever the adapter ends it (a bound of its request's
-    budget, its round budget, a correction it gave up on), or after `timeout_s`. The
-    planner streams, as a studio turn runs it. `answers` are the user's replies to
-    the entry's asks, in order. Each resumes the paused entry, as the studio's
-    interrupt route does, in a request of its own with a fresh budget. A live run
-    passes none, so an ask ends it. Each answer is the reply the studio's interrupt
-    route reads, the user's answer under `result`. With `translation`,
-    production's translation runs on the recorded plan over those calls, and
-    `probe.translation` holds its answer. The planner's tool calls, `propose_plan`'s
-    own included, go to `surface`, by default one over the recording's `tools`.
-    `propose_plan` reads the provider scope the user's words state through
-    `stated_scope`, where given, and in a task with `user_message_searched` each
-    request carries the `question` as the user's words, as a served turn does.
-    `aligned` are pins Search compiled on options the user's words state
-    (`planner.plan.AlignedPin` as JSON, `house_policy.resolve_pin`), held as
-    production holds a compiled pin, so a plan pinning one reads its block on record.
-
-    A task with an `amendment` opens the planner as the `approve` node's `amend` edge
-    does, on the task's prior plan and the user's text, after `plan_start` took the
-    hand-off; its scripted `answer`, when it has one and `answers` is empty, replies to
-    the planner's first question. The entry also ends when the planner reads the text
-    as a new question, the `new_question` edge, which leaves the words it hands back
-    under `NEW_QUESTION_KEY`, or sets `ASK_FOR_QUESTION_KEY` when the planner names
-    no message.
-    """
-    probe = Probe()
-    missed_before = len(translation.misses) if translation is not None else 0
-    if translation is not None:
-        probe.translator = build_translate(
-            surface=translation,
-            resolve_entities=translation.resolve_entities,
-            anchor_read=no_anchor_read,
-            describe_nodes=translation.describe_nodes,
-        )
-    if surface is None:
-        surface = RecordedSurface(recording.get("tools") or {})
-    resolver = RecordedResolver(recording["searches"])
-    state = await orchestrator_state(task, resolver)
-    if resolver.left():
-        raise RecordingMismatchError(f"{task.id}: {resolver.left()} recorded searches went unasked")
-    adapter = build_adapter(
-        probe=probe,
-        surface=surface,
-        prefix_cache=prefix_cache,
-        client=probe.client(client if client is not None else live_client(), edits=edits),
-        stated_scope=stated_scope,
-    )
-    # The action `plan` recorded, which `orchestrate` takes from the state as the
-    # `plan_start` node's input.
-    action = pending_action(state)
-    state.pop(ORCHESTRATOR_PENDING_KEY, None)
-    if action is None or action.kind != "plan":
-        raise TaskStateError(f"{task.id}: plan recorded {action}")
-    # The adapter wrapped as `harness.server.create_app` wraps it.
-    planner = handing_back_planner_failures(probe.watch(adapter))
-    ctx = NodeCtx[Any](
-        key=TurnKey(_PRINCIPAL, f"eval-{task.id}", 1),
-        inputs={"message": task.question},
-        state={},
-        transcript=Transcript([transcript.user_message(task.question)]),
-        emit=lambda event: None,
-        stop=StopScope(),
-    )
-    ctx.state.update(state)
-    probe.session = lambda: ctx.state
-    for pin in aligned:
-        save_aligned_pin(ctx.state, AlignedPin.model_validate(pin), warnings=())
-    # The conversation a studio turn runs in, holding the spec blocks the orchestrator's
-    # searches returned, as `harness.studio` keeps them, so `propose_plan` and the
-    # translation read a pin's identity on record (`planner.plan.recorded_identity`).
-    conversation = ConversationState(conversation_id=ctx.key.conversation_id)
-    conversation.turn_specs = dict(ctx.state.get(ORCHESTRATOR_SPECS_KEY) or {})
-    pending = list(answers)
-    amendment = task.amendment
-    if amendment is not None and amendment.answer is not None and not pending:
-        pending = [{"result": {"answers": {"q1": {"kind": "text", "text": amendment.answer}}}}]
-    error: str | None = None
-    raised: BaseException | None = None
-    timed_out = False
-    started = time.perf_counter()
-    probe.entry_started = started
-
-    settings = Settings()
-    budgets: list[TurnBudget] = []
-
-    async def segment(step: Awaitable[Next | Pause]) -> Next | Pause:
-        """One request of the entry: `step` awaited under a fresh budget, then the state
-        stored as the turn loop stores it at the node's boundary (`_stored`). A step that
-        raises leaves the state as it was."""
-        budgets.append(TurnBudget.from_settings(settings))
-        probe.next_request()
-        token = current_turn_budget.set(budgets[-1])
-        identities = current_recorded_identity.set(conversation.recorded_identity)
-        words = current_user_message.set(task.question if task.user_message_searched else None)
-        try:
-            result = await step
-        finally:
-            current_user_message.reset(words)
-            current_recorded_identity.reset(identities)
-            current_turn_budget.reset(token)
-        ctx.state = _stored(ctx.state)
-        return result
-
-    async def drive() -> None:
-        drafting = planner_node(planner=planner)
-        opened = await plan_start.run(ctx, action.model_dump(mode="json"))
-        assert isinstance(opened, Next)
-        # The planner node runs on its input as the loop stored it with the cursor.
-        ctx.state = _stored(ctx.state)
-        node_input = _stored(opened.output)
-        if amendment is not None:
-            # The card the user amended holds the prior plan, which the `approve`
-            # node hands the planner with the answer on its `amend` edge.
-            prior = Plan.model_validate(amendment.prior_plan)
-            ctx.state["plan"] = prior.model_dump_json()
-            node_input = _stored(
-                {
-                    "plan": prior.model_dump(mode="json"),
-                    "answer": {"approved": None, "amendment": amendment.text},
-                }
-            )
-        result = await segment(drafting.run(ctx, node_input))
-        rounds = 0
-        while isinstance(result, Pause) and probe.plan is None and pending:
-            rounds += 1
-            interrupt_id = f"int_{rounds}"
-            answer = dict(pending.pop(0)["result"])
-            ctx.transcript.append(
-                transcript.pause(
-                    kind=result.kind,
-                    interrupt_id=interrupt_id,
-                    round=rounds,
-                    payload=result.payload,
-                    message=result.message,
-                )
-            )
-            ctx.transcript.append(
-                transcript.answer(interrupt_id=interrupt_id, round=rounds, value=answer)
-            )
-            assert drafting.resume is not None
-            result = await segment(drafting.resume(ctx, node_input, answer))
-
-    # Only this scope's expiry is the eval's timeout: a `TimeoutError` raised inside the
-    # entry, such as the model client's own, is an error and is retried.
-    limit = asyncio.timeout(timeout_s)
-    try:
-        async with limit:
-            await drive()
-    except Exception as exc:
-        timed_out = limit.expired()
-        if not timed_out:
-            raised = exc
-            error = f"{type(exc).__name__}: {exc}\n{traceback.format_exc(limit=8)}"[:3000]
-    wall_s = time.perf_counter() - started
-    return AdapterRun(
-        records=list(ctx.transcript.records),
-        state=dict(ctx.state),
-        probe=probe,
-        inputs=inputs_digest(task, recording),
-        budget_closed=next(
-            (str(budget.closed["code"]) for budget in reversed(budgets) if budget.closed), None
-        ),
-        surface_misses=list(surface.misses),
-        error=error,
-        exception=raised,
-        timed_out=timed_out,
-        wall_s=wall_s,
-        translation_misses=(
-            list(translation.misses[missed_before:]) if translation is not None else []
-        ),
-    )
 
 
 def _stored(value: Any) -> Any:
@@ -1517,15 +1174,12 @@ class _SnapshotCall:
     def steps(self) -> Sequence[Any]:
         return ()
 
-    def response_calls(self) -> Sequence[Any]:
-        return ()
-
 
 async def translate_snapshot(
     snapshot: Mapping[str, Any], *, task: Task, surface: TranslationSurface
 ) -> Translated:
     """The plan in `snapshot`, the session state an entry recorded it in
-    (`Probe.snapshot`), translated over `surface` as the entry translates it: the
+    (`EntryRun.snapshot`), translated over `surface` as the entry translates it: the
     same translation on the same plan, with no model call. The turn's spec blocks,
     recorded identity and user words are those the entry held."""
     state = _stored(dict(snapshot))
@@ -1712,7 +1366,7 @@ class EntryRun:
     `calls` holds one dict per generation, with its prompt, cached, output and
     thinking tokens and latency (`Probe.calls`). `result_match` is filled by a
     `ResultScorer` once the run ends. `fields` are the record fields of the arm's own
-    planner (`adapter_fields` for the served one); they may not reuse a field every
+    planner (`minimal_entry.minimal_fields` for the served one); they may not reuse a field every
     record holds. `sources` are the spec blocks on record for the sources the plan's
     workflow reads (`house_policy.plan_sources`), which no record holds;
     `departures` are the choices among them that depart from Search's default with
@@ -1813,18 +1467,6 @@ class Attempt:
     fields: Mapping[str, Any] = field(default_factory=dict)
 
 
-# The record fields `attempt_run` reads, in the order a record holds them; an arm's own
-# field named here (the served planner's `tool_calls`) keeps its place among them.
-_ATTEMPT_FIELDS = (
-    "plan_kinds",
-    "period_reductions",
-    "period_reduction",
-    "tool_calls",
-    "proposals",
-    "first_proposal",
-)
-
-
 def attempt_run(attempt: Attempt) -> EntryRun:
     """`attempt` in the terms every arm shares (`EntryRun`). `plan` is the plan as
     the final translation left it, else as it was recorded; `accepted` says a plan
@@ -1855,15 +1497,7 @@ def attempt_run(attempt: Attempt) -> EntryRun:
     }
     if clash := sorted(set(read) & set(attempt.fields)):
         raise ValueError(f"the arm's own fields reuse {clash}")
-    own = dict(attempt.fields)
-    fields = {
-        **{
-            name: own.pop(name) if name in own else read[name]
-            for name in _ATTEMPT_FIELDS
-            if name in own or name in read
-        },
-        **own,
-    }
+    fields = {**read, **attempt.fields}
     compiled: bool | None = None
     if (
         recorded is not None
@@ -1914,141 +1548,15 @@ def attempt_run(attempt: Attempt) -> EntryRun:
     )
 
 
-def adapter_attempt(run: AdapterRun) -> Attempt:
-    """`run`, a served planner's entry, as an `Attempt`. The served planner's output
-    is its plan, which `plan` holds whole, so `output` holds nothing beside it."""
-    probe = run.probe
-    calls = tool_calls(run.records)
-    return Attempt(
-        inputs=run.inputs,
-        state=run.state,
-        calls=probe.calls,
-        wall_s=run.wall_s,
-        error=run.error,
-        exception=run.exception,
-        timed_out=run.timed_out,
-        ending=_unplanned_ending(run),
-        budget_closed=run.budget_closed,
-        surface_misses=run.surface_misses,
-        output=None,
-        proposals=proposals(calls, recorded=probe.plan_call),
-        recorded=probe.plan,
-        translates=probe.translator is not None,
-        translated=probe.translated,
-        translation=probe.translation,
-        translation_s=probe.translation_s,
-        translation_error=probe.translation_error,
-        translation_misses=run.translation_misses,
-        snapshot=probe.snapshot,
-        draft_s=probe.draft_s,
-        fields={
-            "tool_calls": [call["name"] for call in calls],
-            "new_question_in": named_new_question(calls),
-            "new_question": run.state.get(NEW_QUESTION_KEY),
-            "asked_for_question": run.state.get(ASK_FOR_QUESTION_KEY) is True,
-        },
-    )
-
-
-def adapter_entry_run(run: AdapterRun) -> EntryRun:
-    """`run`, a served planner's entry, in the terms every arm shares."""
-    return attempt_run(adapter_attempt(run))
-
-
-async def baseline_entry(
-    task: Task,
-    recording: Mapping[str, Any],
-    surface: EntrySurface,
-    *,
-    settings: EntrySettings,
-) -> EntryRun:
-    """The served planner's entry (`run_entry`), its plan translated through
-    `surface.translation` before the entry ends, so its cost includes translation."""
-    run = await run_entry(
-        task,
-        recording,
-        prefix_cache=settings.prefix_cache,
-        client=settings.client,
-        edits=settings.edits,
-        timeout_s=settings.timeout_s,
-        translation=surface.translation,
-        surface=surface.tools,
-        stated_scope=settings.stated_scope,
-    )
-    return adapter_entry_run(run)
-
-
 # --- The record of one run -----------------------------------------------------------
 
 # The value of the record field and fingerprint key `planner_runner`, which stored
 # baselines carry.
 PLANNER_RUNNER = "pydantic_ai"
-# Schema 6 records state when the draft ended apart from translation and the faults dev
-# gave each stage, so a stored baseline of an earlier schema, which holds neither,
-# does not pair.
-RECORD_SCHEMA = 6
-
-
-def tool_calls(records: Sequence[AgentRecord]) -> list[dict[str, Any]]:
-    """Every tool call the planner made, in order, with the response its tool gave, read
-    off the planner's records in the turn's transcript by `planner.session`'s own
-    readers. A call with no response is one the entry ended before it answered."""
-    calls: list[dict[str, Any]] = []
-    by_id: dict[str, dict[str, Any]] = {}
-    for record in records:
-        for call in function_calls(record):
-            entry = {
-                "id": call.get("id"),
-                "name": call["name"],
-                "args": dict(call.get("args") or {}),
-                "response": None,
-            }
-            calls.append(entry)
-            if entry["id"] is not None:
-                by_id[entry["id"]] = entry
-        for response in function_responses(record):
-            answered = by_id.get(response.get("id"))
-            if answered is not None and answered["response"] is None:
-                answered["response"] = response.get("response")
-    return calls
-
-
-def _requirement_kinds(arguments: Mapping[str, Any]) -> list[str]:
-    requirements = arguments.get("evidence_requirements")
-    if not isinstance(requirements, list):
-        return []
-    return [
-        item["kind"]
-        for item in requirements
-        if isinstance(item, dict) and isinstance(item.get("kind"), str)
-    ]
-
-
-def proposals(calls: Sequence[Mapping[str, Any]], *, recorded: str | None) -> list[dict[str, Any]]:
-    """Each `propose_plan` call: what it sent and what the tool answered.
-
-    The call `recorded`, which recorded the entry's plan, answers with the adapter's
-    tool-error text, since the eval's translate step stops inside it, so it is marked
-    `ok`. A model response can hold several proposals, so the call is found by its id.
-    """
-    sent = [call for call in calls if call["name"] == "propose_plan"]
-    if recorded is not None and recorded not in {call["id"] for call in sent}:
-        raise ValueError(f"the proposal that recorded the plan, {recorded}, is not in the entry")
-    found = []
-    for call in sent:
-        response = call["response"] if isinstance(call["response"], dict) else {}
-        stopped = recorded is not None and call["id"] == recorded
-        message = response.get("message")
-        found.append(
-            {
-                "outcome": "ok" if stopped else response.get("outcome"),
-                "code": None if stopped else response.get("code"),
-                "message": message[:600] if isinstance(message, str) else None,
-                "kinds": _requirement_kinds(call["args"]),
-                "args": call["args"],
-            }
-        )
-    return found
+# A summary reads records of this schema alone, so a stored baseline of another
+# does not pair. Schema 8 names the planner's own fields plainly, where schema 7 put
+# `minimal_` before each (`replay_drafts._field`).
+RECORD_SCHEMA = 8
 
 
 def period_reductions(plan: Plan) -> list[dict[str, Any]]:
@@ -2105,24 +1613,11 @@ def record_period_reduction(record: Mapping[str, Any], task: Task) -> PeriodRedu
     return plan_period_reduction(period_reductions(plan))
 
 
-def stop_reason(run: AdapterRun) -> str:
-    """How the entry ended: `error`, `accepted`, `timeout` (the eval's own limit), the
-    adapter's refusal code, `new_question` (the planner read an amendment as a new
-    question, which the turn hands back), or `asked_user` (an ask the tool took, which
-    the entry paused on, awaiting the user's answer). An error wins over a recorded
-    plan: a step that raised, or a state the turn store refused at the node's
-    boundary, fails the served turn, so the plan never reaches the user. A refusal
-    wins over an ask, since the entry it ends pauses on nothing."""
-    return _stop_reason(
-        error=run.error,
-        recorded=run.probe.plan is not None,
-        timed_out=run.timed_out,
-        ending=_unplanned_ending(run),
-    )
-
-
 def _stop_reason(*, error: str | None, recorded: bool, timed_out: bool, ending: str) -> str:
-    """`error`, `accepted`, `timeout` or `ending`, in that order (`stop_reason`)."""
+    """How the entry ended: `error`, `accepted`, `timeout` (the eval's own limit), or
+    `ending`, how an entry that recorded no plan ended (`Attempt.ending`), in that
+    order. An error wins over a recorded plan: a step that raised, or a state the turn
+    store refused, fails the served turn, so the plan never reaches the user."""
     if error is not None:
         return "error"
     if recorded:
@@ -2130,18 +1625,6 @@ def _stop_reason(*, error: str | None, recorded: bool, timed_out: bool, ending: 
     if timed_out:
         return "timeout"
     return ending
-
-
-def _unplanned_ending(run: AdapterRun) -> str:
-    """How an entry that recorded no plan, raised nothing and did not time out ended
-    (`stop_reason`)."""
-    if run.state.get(NEW_QUESTION_KEY) or run.state.get(ASK_FOR_QUESTION_KEY):
-        return "new_question"
-    if run.probe.refused_code is not None:
-        return run.probe.refused_code
-    if load_pending_ask(run.state) is not None:
-        return "asked_user"
-    return "no_plan"
 
 
 # The fields every record holds, whatever its arm.
@@ -2185,13 +1668,6 @@ _SHARED_FIELDS = frozenset(
 )
 
 
-def adapter_fields(run: AdapterRun) -> dict[str, Any]:
-    """The record fields only a run of the served planner has: what its plan does
-    with its years, its tool calls and proposals, and the new question an amendment
-    entry ended on (`attempt_run`)."""
-    return dict(adapter_entry_run(run).fields)
-
-
 def entry_record(
     *,
     task: Task,
@@ -2212,7 +1688,7 @@ def entry_record(
 
     `experiment` identifies the treatment the run had (`run.experiment`), so a resumed
     run directory never mixes two, and `planner_runner` holds `PLANNER_RUNNER`. The
-    fields of the arm's own planner (`EntryRun.fields`, `adapter_fields` for the served
+    fields of the arm's own planner (`EntryRun.fields`, `minimal_entry.minimal_fields` for the served
     one) sit beside those every arm writes. `result_match` is `None` until a scorer
     (`ResultScorer`) has read the run.
 
@@ -2268,25 +1744,14 @@ def entry_record(
     }
 
 
-def named_new_question(calls: Sequence[Mapping[str, Any]]) -> str | None:
-    """The message the run's last `starts_new_plan` call named in `new_question_in`,
-    `None` when none named one."""
-    named = [
-        call["args"].get("new_question_in")
-        for call in calls
-        if call["name"] == "propose_plan" and call["args"].get("starts_new_plan")
-    ]
-    return next((value for value in reversed(named) if value), None)
-
-
 __all__ = [
     "AMENDMENTS_DIR",
     "KINDS",
     "PERIOD_REFUSAL",
     "TRANSLATION_CANCELLED",
-    "AdapterRun",
     "Attempt",
     "Entry",
+    "EntryEnded",
     "EntryRun",
     "EntrySettings",
     "EntrySurface",
@@ -2302,14 +1767,10 @@ __all__ = [
     "Task",
     "TaskStateError",
     "Translated",
-    "adapter_attempt",
-    "adapter_entry_run",
-    "adapter_fields",
     "answer_id",
     "attempt_run",
-    "baseline_entry",
-    "build_adapter",
     "entry_record",
+    "eval_module",
     "first_year_gaps",
     "inputs_digest",
     "live_client",
@@ -2324,7 +1785,6 @@ __all__ = [
     "quiet_logs",
     "record_period_reduction",
     "recorded_surface",
-    "run_entry",
     "run_from_record",
     "save_recording",
     "search_context_meta",

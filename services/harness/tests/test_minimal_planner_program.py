@@ -17,13 +17,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from harness import minimal_planner, plan_display, switch_outcome
+from harness import plan_display, planner_adapter, switch_outcome
 from harness.graph.approve import decide
 from harness.graph.state import ORCHESTRATOR_UNIT_SERVED_KEY, ServedUnit, conversation_readings
-from harness.minimal_planner import MinimalPlannerAdapter
-from harness.planner_adapter import PlannerAdapter, as_authored
+from harness.planner_adapter import PlannerAdapter
 from harness.settings import Settings
-from harness.switch_outcome import Applied, Refused, offered_slots, switch_context
+from harness.switch_outcome import Applied, Refused, as_authored, offered_slots, switch_context
 from harness.turn import transcript
 from harness.turn.node import Next, Pause
 from harness.turn.store import AgentRecord, TurnStore
@@ -163,14 +162,14 @@ async def test_the_stored_program_lowers_to_what_admission_was_sent(
             "answer": {"amendment": "Use 2023."},
         }
     runs: list[MinimalRun] = []
-    planner = minimal_planner.run_minimal_planner
+    planner = planner_adapter.run_minimal_planner
 
     async def drafting(state: dict[str, Any], **kwargs: Any) -> MinimalRun:
         runs.append(run := await planner(state, **kwargs))
         return run
 
     if node_input:
-        monkeypatch.setattr(minimal_planner, "run_minimal_planner", drafting)
+        monkeypatch.setattr(planner_adapter, "run_minimal_planner", drafting)
         prior = _plan(turn)
         done = await turn.run(node_input)
         assert isinstance(done, Next) and done.label == "ok"
@@ -178,7 +177,7 @@ async def test_the_stored_program_lowers_to_what_admission_was_sent(
         sent = run.proposals[-1]
         readings = Readings.from_state(turn.state, plan=prior)
     else:
-        monkeypatch.setattr(minimal_planner, "run_minimal_planner", drafting)
+        monkeypatch.setattr(planner_adapter, "run_minimal_planner", drafting)
         turn = await _Turn.open(MALAWI)
         await turn.script([[("plan", MALAWI_PROGRAM)]])
         done = await turn.run()
@@ -394,7 +393,7 @@ async def test_a_prices_switch_the_program_cannot_state_falls_to_the_planner(
         assert kwargs["prior_program"] == stored
         return MinimalRun(brief=Brief(text="", skills_offered=(), skills_held_back=0))
 
-    monkeypatch.setattr(minimal_planner, "run_minimal_planner", drafting)
+    monkeypatch.setattr(planner_adapter, "run_minimal_planner", drafting)
 
     await turn.run(_pick_input(turn, plan, f"user_prices_{MALAWI_SPEC}", CONSTANT_PRICES))
 
@@ -403,8 +402,8 @@ async def test_a_prices_switch_the_program_cannot_state_falls_to_the_planner(
 
 
 def _legacy(turn: _Turn, plan: Plan, monkeypatch: pytest.MonkeyPatch) -> Plan:
-    """`plan` as the Pydantic AI planner would have left it holding the user's pick: no
-    program stored, and none it projects to."""
+    """`plan` as a stored plan holding the user's pick with no program: none stored,
+    and none it projects to."""
     drop_program(turn.state)
     monkeypatch.setattr(switch_outcome, "_program", lambda prior, state: None)
     return plan
@@ -439,7 +438,7 @@ async def test_an_entry_refused_before_its_run_leaves_the_state_as_it_found_it(
         turn.state["plan"] = plan.model_dump_json()
         kwargs["prior_plan"] = plan.model_dump(mode="json")
         node_input = _pick_input(turn, plan, "top_donors_n", "10")
-        kwargs["pick"] = minimal_planner.DecisionPick.model_validate(node_input["pick"])
+        kwargs["pick"] = DecisionPick.model_validate(node_input["pick"])
     else:
         # The entry paused on its ask before the plan lost its program.
         await turn.script([[("ask_user", _ASK)]])
@@ -484,7 +483,7 @@ async def test_a_row_the_stored_program_holds_no_site_for_is_hidden_and_refused(
         question=turn.task.question,
         readings=conversation_readings(turn.state),
         prior_plan=plan.model_dump(mode="json"),
-        pick=minimal_planner.DecisionPick.model_validate(node_input["pick"]),
+        pick=DecisionPick.model_validate(node_input["pick"]),
     )
 
     assert answer["refused"]["code"] == ProblemCode.USER_PICK_NOT_HELD
@@ -737,8 +736,8 @@ async def test_a_pick_whose_edit_takes_no_such_option_is_refused_before_any_writ
 async def test_a_prices_pick_admission_refuses_on_a_plan_that_projects_to_nothing_is_not_redrafted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A part's prices on a plan the Pydantic AI planner wrote that holds the user's
-    picks and projects to no program: the server's revision is the one try, and
+    """A part's prices on a stored plan with no program that holds the user's
+    picks and projects to none: the server's revision is the one try, and
     admission's refusal of it ends the entry under the row, with no model call, since
     a redraft from the card's words would lose the other picks."""
     turn, _, after, done = await _switched_on(MALAWI, MALAWI_PROGRAM, "top_donors_n", "5")
@@ -1021,7 +1020,7 @@ async def test_a_redraft_dividing_a_picked_share_by_one_total(
     turn, plan = await _picked_per_member(prior)
     await turn.script([[("plan", draft)] for draft in drafts])
     runs: list[MinimalRun] = []
-    planner = minimal_planner.run_minimal_planner
+    planner = planner_adapter.run_minimal_planner
 
     async def drafting(state: dict[str, Any], **kwargs: Any) -> MinimalRun:
         runs.append(run := await planner(state, **kwargs))
@@ -1036,7 +1035,7 @@ async def test_a_redraft_dividing_a_picked_share_by_one_total(
     else:
         opened["answer"] = {"amendment": "Show each sector's share of France's total ODA."}
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(minimal_planner, "run_minimal_planner", drafting)
+        patch.setattr(planner_adapter, "run_minimal_planner", drafting)
         done = await turn.run(opened)
 
     (run,) = runs
@@ -1103,7 +1102,7 @@ async def test_a_one_total_warning_is_said_again_after_a_resume() -> None:
         ]
     )
     runs: list[MinimalRun] = []
-    planner = minimal_planner.run_minimal_planner
+    planner = planner_adapter.run_minimal_planner
 
     async def drafting(state: dict[str, Any], **kwargs: Any) -> MinimalRun:
         runs.append(run := await planner(state, **kwargs))
@@ -1114,7 +1113,7 @@ async def test_a_one_total_warning_is_said_again_after_a_resume() -> None:
         "answer": {"amendment": "Show each sector's share of France's total ODA."},
     }
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(minimal_planner, "run_minimal_planner", drafting)
+        patch.setattr(planner_adapter, "run_minimal_planner", drafting)
         paused = await turn.run(opened)
         assert isinstance(paused, Pause), paused
         done = await turn.resume(opened, _text_answer("Each sector's own total."))
@@ -1133,7 +1132,7 @@ async def test_a_one_total_warning_is_said_again_after_a_resume() -> None:
 def test_every_revision_key_a_switch_sets_is_an_argument_of_revise() -> None:
     """Each key a server-applied switch may put in its revision
     (`harness.switch_outcome.Revision`, which `proposal_patch` builds) is a keyword
-    argument of `PlannerAdapter.revise`, which `MinimalPlannerAdapter._picked` spreads
+    argument of `PlannerAdapter.revise`, which `PlannerAdapter._picked` spreads
     the revision into."""
     keys = switch_outcome.Revision.__required_keys__ | switch_outcome.Revision.__optional_keys__
     parameters = inspect.signature(PlannerAdapter.revise).parameters
@@ -1227,7 +1226,7 @@ _LEGACY_ROWS: dict[str, list[int]] = {"before": [], "offered": []}
 async def test_every_switch_the_card_offers_on_a_legacy_plan_passes_admission(
     legacy: dict[str, Any],
 ) -> None:
-    """On each plan the Pydantic AI planner left on an open conversation's card, every
+    """On each stored plan with no program on an open conversation's card, every
     option of every row the card offers passes admission in the server's real
     revision, or goes to a redraft of a part's prices; a row the server cannot state
     is hidden. Translation and the compiler run on the recorded calls, which hold
@@ -1241,7 +1240,7 @@ async def test_every_switch_the_card_offers_on_a_legacy_plan_passes_admission(
     run = await validate.accepted_run(task, recording, payload, surface.translation)
     assert run.error is None, run.error
     translation = surface.translation
-    adapter = MinimalPlannerAdapter(
+    adapter = PlannerAdapter(
         settings=Settings(),
         surface=surface.tools,
         translate=build_translate(
@@ -1310,9 +1309,9 @@ async def test_after_an_amendment_a_kept_read_carries_the_units_the_plan_states(
 
 
 def test_a_legacy_row_the_server_cannot_state_is_hidden() -> None:
-    """A growth's kind of change on a plan the Pydantic AI planner wrote restates no
-    field a draft carries (`picked_revision`): the card used to offer it, and hides
-    it now, since no redraft holds a decision lowering does not write."""
+    """A growth's kind of change on a stored plan with no program restates no
+    field a draft carries (`picked_revision`): the card hides it, since no redraft
+    holds a decision lowering does not write."""
     plan = Plan.model_validate(
         next(
             p["plan"] for p in LEGACY_PLANS if p["id"] == "growth-uk-total-oda-2010-2025/reference"
@@ -1388,7 +1387,7 @@ async def test_a_unit_switch_holds_its_unit_through_each_later_entry(order: str)
         turn.state[PLAN_READ_STATE_KEY] = DraftCall(turn.state).records_read()
     else:
         other = "spec_" + "1" * 32
-        minimal_planner.note_switch(
+        switch_outcome.note_switch(
             turn.state,
             DecisionPick(
                 slot=f"user_prices_{other}",

@@ -5,7 +5,7 @@ The translator finds the data each dataset requirement needs (see
 requirements out, and hands both to `compiler.compile_plan`, which writes the
 workflow and checks it. None of this needs a model:
 `translator.mechanical.run_translate` drives it as code, and `build_translate`
-wraps it in the function the planner's `propose_plan` calls on every plan it
+wraps it in the function admission (`propose_plan`) calls on every plan it
 records, reading that plan back from session state. The planner's model never
 calls translation itself, so it spends no generation on it.
 
@@ -518,8 +518,7 @@ def _referral_action(
     whose stated source the source found does not name is marked
     `source_mismatch`, so the referral offers the sources discovery found.
     An unmeetable issue that also earns a decline (`_DECLINES_EARNED`) says
-    so in its reason, the one field the planner's instruction keys that
-    decline on.
+    so in its reason, which the planner reads to decline the ask.
     """
     about = requirement_of.get(issue.operation_id or "") or issue.requirement_id
     if resolution is IssueResolution.UNMEETABLE and issue.requirement_id is not None:

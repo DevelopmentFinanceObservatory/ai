@@ -1,4 +1,4 @@
-"""Translation, run as code inside the planner's `propose_plan`.
+"""Translation, run as code inside admission (`propose_plan`).
 
 Finds the data a plan's requirements need, builds the operations that carry
 them out, and has the compiler turn them into the workflow the user approves;

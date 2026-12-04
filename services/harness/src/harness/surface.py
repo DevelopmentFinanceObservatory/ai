@@ -39,10 +39,9 @@ from planner.settings import AgentSettings
 from harness.prefix_cache import PrefixCache
 from harness.settings import Settings, StudioHistory
 
-# The instruction sets the orchestrator and the planner can run with:
-# `flash`, the instructions written for `gemini-3.8-flash`, and `hydrogen`,
-# the set written for `gemini-4-hydrogen` (`orchestrator.agent.INSTRUCTIONS`,
-# `planner.instruction.planner_instruction`). `hydrogen` also words some tool
+# The instruction sets the orchestrator can run with: `flash`, the instructions
+# written for `gemini-3.8-flash`, and `hydrogen`, the set written for
+# `gemini-4-hydrogen` (`orchestrator.agent.INSTRUCTIONS`). `hydrogen` also words some tool
 # descriptions, tool results and referrals its own way.
 type PromptVariant = Literal["flash", "hydrogen"]
 

@@ -1067,7 +1067,7 @@ async def test_a_pair_no_unit_reconciles_refers_its_pinned_side_and_earns_a_decl
     first, asks the user about the pinned side's requirement, and records the
     `no_operation_covers` a later decline of the pair rests on as optional, for
     the rest of the planner entry, which no later plan owes. The referral's
-    reason names that decline, the field the planner's instruction keys it on."""
+    reason names that decline, which the planner reads to decline the ask."""
     issues = (
         CompileIssue(
             code=CompileIssueCode.SOURCE_UNUSABLE, reason="r", requirement_id="multilateral"

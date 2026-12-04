@@ -2113,7 +2113,8 @@ def set_aside_question(cursor: Cursor) -> str | None:
 def asked_for_question(cursor: Cursor) -> bool:
     """Whether turn `cursor` closed `done` with its plan card set aside for a
     new question no message of the user's states, asking them to send it
-    (`harness.graph.state.ASK_FOR_QUESTION_KEY`)."""
+    (`harness.graph.state.ASK_FOR_QUESTION_KEY`). Only a cursor stored before
+    the planner stopped naming such a question holds the key."""
     return cursor.status is TurnStatus.DONE and cursor.state.get(ASK_FOR_QUESTION_KEY) is True
 
 

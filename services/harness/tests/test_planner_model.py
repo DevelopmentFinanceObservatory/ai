@@ -263,55 +263,6 @@ async def test_a_cache_refused_at_open_is_forgotten_and_the_request_resent_whole
     assert _pai_text(response) == "Accra"
 
 
-async def test_before_request_answers_with_no_request_and_no_budget_spent() -> None:
-    scripted = ScriptedGenai([])
-    budget = _budget()
-    turn = types.Content(role="model", parts=[text_part("Which source?")])
-    after = _After()
-
-    response = await _pai(
-        planner_model(
-            MODEL,
-            client=scripted.client,
-            budget=budget,
-            before_request=lambda: turn,
-            after_response=after,
-        )
-    )
-
-    assert _pai_text(response) == "Which source?"
-    assert scripted.requests == []
-    assert (budget.model_calls, budget.closed, after.calls) == (0, None, [])
-
-
-async def test_a_turn_put_in_place_of_a_resend_keeps_the_span_a_generation(
-    exported_spans: InMemorySpanExporter,
-) -> None:
-    """The first reply ends on a function call Gemini could not parse, and
-    `before_request` answers the resend with a turn. The turn is delivered, and the
-    span, which carries the sent call's usage, stays a generation."""
-    usage = usage_metadata(prompt=40, cached=30, candidates=5)
-    scripted = ScriptedGenai([malformed_call_reply(usage=usage)])
-    turn = types.Content(role="model", parts=[text_part("Which source?")])
-    turns = iter([None, turn])
-    model = planner_model(
-        MODEL, client=scripted.client, budget=_budget(), before_request=lambda: next(turns)
-    )
-
-    with trace.get_tracer(__name__).start_as_current_span("chat"):
-        response = await _pai(model)
-
-    (span,) = exported_spans.get_finished_spans()
-    attributes = span.attributes or {}
-    assert _pai_text(response) == "Which source?"
-    assert "langfuse.observation.type" not in attributes
-    assert json.loads(str(attributes["langfuse.observation.usage_details"])) == {
-        "input": 10,
-        "output": 5,
-        "input_cached_tokens": 30,
-    }
-
-
 # How each call ended, on the call's span, for both agents' models: Gemini's
 # finish reason, `none` when the stream carried none, and the exception's class
 # when the call raised. A row's replies are the call's attempts.

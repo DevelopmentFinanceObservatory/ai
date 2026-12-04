@@ -1,4 +1,4 @@
-"""Studio's planner node over the minimal planner (`harness.minimal_planner`).
+"""Studio's planner node over the served planner (`harness.planner_adapter`).
 
 Each test runs the graph's `plan_start` and `planner` nodes on a recorded task of
 the planner-entry eval (`evals/planner_entry`): the orchestrator's searches replay
@@ -21,7 +21,7 @@ from typing import Any, cast
 
 import pytest
 from google.genai import types
-from harness import minimal_planner, plan_display, planner_adapter, switch_outcome
+from harness import plan_display, planner_adapter, switch_outcome
 from harness.conversation import ModelCall, current_model_usage
 from harness.decision_pick import decision_pick
 from harness.gemini_wire import StreamResumedError
@@ -36,10 +36,10 @@ from harness.graph.state import (
     ORCHESTRATOR_SPECS_KEY,
     pending_action,
 )
-from harness.minimal_planner import MinimalPlannerAdapter
 from harness.plan_display import card_questions, decision_option_id, switchable_decision
 from harness.planner_adapter import PlannerAdapter
-from harness.sentences import StopCode, refusal_reason
+from harness.planner_run import closing_refusal
+from harness.sentences import StopCode, refusal_reason, refusal_sentence
 from harness.settings import Settings
 from harness.studio_state import ConversationState
 from harness.studio_store import keep_turn_records
@@ -67,7 +67,7 @@ from planner.draft import (
 from planner.minimal import agent as minimal_agent
 from planner.minimal.agent import MINIMAL_AGENT_NAME as AGENT_NAME
 from planner.minimal.agent import DraftCall, EntryKind, MinimalRun, carried_picks
-from planner.minimal.brief import Brief
+from planner.minimal.brief import MAX_READINGS, Brief
 from planner.minimal.instruction import INSTRUCTION
 from planner.phrasing import CONSTANT_PRICES, CURRENT_PRICES
 from planner.plan import (
@@ -81,11 +81,12 @@ from planner.plan import (
     UnsupportedOperation,
     alignments,
     amendment_entry,
-    answered_in_words,
     current_discovery_time_left,
     current_earlier_block,
     current_recorded_identity,
+    load_asks,
     load_optional_declines,
+    load_plan,
     load_plan_rounds,
     load_unsupported,
     record_unsupported,
@@ -98,7 +99,6 @@ from planner.plan import (
 )
 from planner.pydantic_agent import PlannerAnswers, PlannerResponse
 from planner.session import ANSWERS, ASKED_CALL_ID, PLANNER_ASK_PAUSE, RESPONSE, SessionCall
-from planner.skills import SKILLS_READ_STATE_KEY
 from planner.tool_results import ProblemCode
 from planner.tools import PENDING_ASK_STATE_KEY, load_pending_ask
 from submission.service import Proposal, statement
@@ -182,7 +182,7 @@ class _Turn:
     async def script(
         self,
         script: Sequence[Sequence[tuple[str, dict[str, Any]]]],
-        adapter: type[PlannerAdapter] = MinimalPlannerAdapter,
+        adapter: type[PlannerAdapter] = PlannerAdapter,
     ) -> None:
         """Script the model, and build `adapter` over the recording's tools."""
         surface = entry.recorded_surface(self.recording, schemas=await validate.tool_schemas())
@@ -243,7 +243,7 @@ async def test_a_first_draft_lands_a_new_plan_card_from_the_minimal_planner() ->
     assert plan.status is PlanStatus.PENDING_APPROVAL
     assert done.output["new_plan"] is True and done.output["summary"]
     assert Plan.model_validate_json(turn.state["plan"]) == plan
-    # The minimal planner's own instruction, sent in the one form every request takes.
+    # The planner's instruction, sent in the one form every request takes.
     (request,) = turn.model.requests
     assert request.config.system_instruction == INSTRUCTION
 
@@ -263,6 +263,124 @@ async def test_the_brief_lists_each_skill_with_the_description_its_search_stated
     assert turn.state[ORCHESTRATOR_SKILL_DESCRIPTIONS_KEY] == stated
     (skill_id, description) = next(iter(stated.items()))
     assert f"\n- {skill_id}: {description[:120]}" in turn.brief()
+
+
+def _answer_codes(request: Any) -> list[str]:
+    """The problem codes of the `plan` answers `request` carries in its last message."""
+    return [
+        problem["code"]
+        for part in request.contents[-1].parts or ()
+        if part.function_response is not None and part.function_response.response
+        for problem in part.function_response.response.get("problems") or ()
+    ]
+
+
+async def test_the_brief_cuts_the_oldest_earlier_readings_and_no_pin_reads_them() -> None:
+    """Past `MAX_READINGS`, the brief lists this turn's reading and the newest earlier
+    ones, counting the oldest as held back; a pin of one held back is refused as a pin
+    of a spec the readings do not list."""
+    turn = await _Turn.open(MALAWI)
+    (this,) = turn.state[ORCHESTRATOR_SEARCHES_KEY]
+    earlier = [{**this, "spec_id": f"spec_{n:032x}"} for n in range(25)]
+    turn.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {"readings": earlier, "warnings": {}}
+    cut = len(earlier) + 1 - MAX_READINGS
+    oldest = earlier[0]["spec_id"]
+
+    def reading(spec_id: str) -> dict[str, Any]:
+        return {
+            "steps": [{**MALAWI_PROGRAM["steps"][0], "spec": spec_id}, *MALAWI_PROGRAM["steps"][1:]]
+        }
+
+    await turn.script([[("plan", reading(oldest))], [("plan", reading("spec_" + "f" * 32))]])
+
+    await turn.run()
+
+    brief = turn.brief()
+    assert MALAWI_SPEC in brief
+    assert f"\n{cut} older readings, held back\n" in brief
+    assert [e["spec_id"] in brief for e in earlier] == [n >= cut for n in range(len(earlier))]
+    assert oldest not in turn.state[PIN_SOURCES_STATE_KEY]
+    held_back, unlisted = [_answer_codes(request) for request in turn.model.requests[1:3]]
+    assert held_back == unlisted == ["unknown_spec"]
+
+
+@pytest.mark.parametrize(
+    ("entry", "lands"),
+    [
+        ("redraft", False),
+        ("picked-earlier", True),
+        ("resume-picked", True),
+        ("resume-typed", False),
+    ],
+)
+async def test_a_candidate_live_state_references_keeps_its_reading_past_the_cut(
+    entry: str, lands: bool
+) -> None:
+    """A spec only the oldest reading names, as a candidate, stays listed past
+    `MAX_READINGS` while live state references it, so a pin of it has a source: a pin
+    of the plan being changed, on a redraft; a candidate the user picked answering an
+    earlier ask; and on a resume, after the asking entry stored one more reading of the
+    turn, the candidate the user picked or one the held ask offered. A read of a
+    candidate lowers once the user has picked it."""
+    turn = await _Turn.open(MALAWI)
+    (this,) = turn.state[ORCHESTRATOR_SEARCHES_KEY]
+    offered = {
+        "text": "aid to Malawi",
+        "status": "candidates",
+        "spec_id": None,
+        "candidates": [{"spec_id": MALAWI_SPEC, "label": "Aid to Malawi"}],
+    }
+    picked = {"answers": {"q1": {"kind": "option", "spec_id": MALAWI_SPEC}}}
+
+    def readings(earlier: int, *, this_turn: int = 0) -> None:
+        """The offered reading, then `earlier` newer earlier ones and `this_turn` of
+        this turn's, none naming the plan's spec."""
+        found = [{**this, "spec_id": f"spec_{n:032x}"} for n in range(earlier + this_turn)]
+        turn.state[ORCHESTRATOR_PRIOR_LEDGER_KEY] = {
+            "readings": [offered, *found[:earlier]],
+            "warnings": {},
+        }
+        turn.state[ORCHESTRATOR_SEARCHES_KEY] = found[earlier:]
+
+    if entry == "redraft":
+        await turn.script([[("plan", MALAWI_PROGRAM)], [("plan", MALAWI_PROGRAM)]])
+        drafted = await turn.run()
+        assert isinstance(drafted, Next) and drafted.label == "ok"
+        readings(MAX_READINGS + 5)
+        plan = Plan.model_validate_json(turn.state["plan"])
+        done = await turn.run(
+            {"plan": plan.model_dump(mode="json"), "answer": {"amendment": "Use 2023."}}
+        )
+    elif entry == "picked-earlier":
+        await turn.script([[("plan", MALAWI_PROGRAM)]])
+        readings(MAX_READINGS + 5)
+        call = {"message": "Which source?", "candidates": offered["candidates"]}
+        note_step(turn.state, Step(kind="call", call_id="ask-1", args=call))
+        note_step(
+            turn.state,
+            Step(kind="answer", call_id="ask-1", args=call, body={"result": picked}),
+        )
+        done = await turn.run()
+    else:
+        question = "Which source should the ranking read?"
+        options = [{"label": "Aid to Malawi", "spec_id": MALAWI_SPEC}]
+        ask = {"questions": [{"question": question, "options": options}]}
+        await turn.script([[("ask_user", ask)], [("plan", MALAWI_PROGRAM)]])
+        # The asking entry lists every reading, the offered one the oldest of them.
+        readings(MAX_READINGS - 2, this_turn=1)
+        paused = await turn.run()
+        assert isinstance(paused, Pause)
+        assert MALAWI_SPEC in turn.brief()
+        # One more reading of the turn, as the asking entry stores a pin it searched
+        # (`harness.planner_adapter.store_searched_pin_readings`).
+        searched = {**this, "spec_id": "spec_" + "b" * 32}
+        turn.state[ORCHESTRATOR_SEARCHES_KEY].append(searched)
+        typed = _text_answer("The one on aid.")
+        done = await turn.resume({}, picked if entry == "resume-picked" else typed)
+
+    assert MALAWI_SPEC in turn.brief(-1)
+    assert MALAWI_SPEC in turn.state[PIN_SOURCES_STATE_KEY]
+    assert isinstance(done, Next) and (done.label == "ok") is lands
 
 
 async def test_an_ask_pauses_the_entry_once_and_its_answer_lands_the_plan() -> None:
@@ -292,47 +410,49 @@ async def test_an_ask_pauses_the_entry_once_and_its_answer_lands_the_plan() -> N
     )
 
 
-async def test_a_turn_paused_on_the_earlier_planners_ask_resumes_on_the_minimal_one() -> None:
-    """The ask and its pause as the earlier planner recorded them
-    (`planner_runs/test_planner_node/test_an_ask_and_its_answer_land_the_plan_in_the_next_run.json`):
-    its pending ask in the state, the pause's payload, and the user's answer."""
-    recorded = json.loads(
-        (
-            FIXTURES
-            / "planner_runs/test_planner_node"
-            / "test_an_ask_and_its_answer_land_the_plan_in_the_next_run.json"
-        ).read_text()
+async def test_a_second_ask_in_one_generation_is_refused_whatever_became_of_the_first() -> None:
+    """Studio's pause carries one question, so an `ask_user` call after another in its
+    response is refused, even where the first was refused and nothing pauses the
+    entry."""
+    later = {"questions": [{"question": "Should the ranking count loans?"}]}
+    turn = await _Turn.open(MALAWI)
+    await turn.script(
+        [[("ask_user", {"questions": []}), ("ask_user", later)], [("plan", MALAWI_PROGRAM)]]
     )
-    (call,) = [
-        part["function_call"]
-        for event in recorded["events"]
-        for part in (event.get("content") or {}).get("parts") or ()
-        if (part.get("function_call") or {}).get("name") == "ask_user_question"
+
+    done = await turn.run()
+
+    assert isinstance(done, Next) and done.label == "ok"
+    answers = [
+        part.function_response.response
+        for part in turn.model.requests[1].contents[-1].parts or ()
+        if part.function_response is not None and part.function_response.response is not None
     ]
-    (answered,) = [step for step in recorded["steps"] if step["kind"] == "answer"]
-    held = {
-        "call_id": call["id"],
-        "args": {
-            "message": call["args"]["message"],
-            "candidates": [],
-            "options": [],
-            "recommended_spec_id": None,
-            "rationale": None,
-        },
-    }
-    old_pause = {**held["args"], ASKED_CALL_ID: held["call_id"]}
+    assert [[p["code"] for p in answer["problems"]] for answer in answers] == [
+        ["one_question"],
+        ["one_ask_a_turn"],
+    ]
+
+
+async def test_a_turn_paused_on_the_earlier_planners_ask_resumes_on_the_minimal_one() -> None:
+    """A turn paused on the earlier planner's ask, as its store kept it
+    (`fixtures/old_planner_state/paused_on_ask.json`): its pending ask in the state
+    and the pause it showed. The user's answer resumes the minimal planner on it."""
+    stored = json.loads((FIXTURES / "old_planner_state" / "paused_on_ask.json").read_text())
+    held = stored["state"][PENDING_ASK_STATE_KEY]
+    paused = stored["pause"]
+    assert (stored["task"], paused["kind"]) == (MALAWI, PLANNER_ASK_PAUSE)
+    assert paused["payload"] == {**held["args"], ASKED_CALL_ID: held["call_id"]}
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", MALAWI_PROGRAM)]])
     turn.state[PENDING_ASK_STATE_KEY] = held
 
-    done = await turn.resume({}, _text_answer(str(answered["body"]["result"])))
+    done = await turn.resume({}, _text_answer("2023."))
 
     assert isinstance(done, Next) and done.label == "ok"
-    assert turn.brief().endswith(
-        f'You asked: "{old_pause["message"]}"\nThe user answered: {answered["body"]["result"]}'
-    )
+    assert turn.brief().endswith(f'You asked: "{paused["message"]}"\nThe user answered: 2023.')
     steps = [(step.kind, step.call_id) for step in session_steps(turn.state)]
-    assert steps[:2] == [("call", old_pause[ASKED_CALL_ID]), ("answer", old_pause[ASKED_CALL_ID])]
+    assert steps[:2] == [("call", held["call_id"]), ("answer", held["call_id"])]
 
 
 async def test_an_amendment_on_the_card_drafts_the_plan_again_with_the_change() -> None:
@@ -559,7 +679,7 @@ _PICK_FIXTURES = {
 
 async def _switched(fixture: str) -> tuple[_Turn, Plan]:
     """The fixture's first draft, then a switch of its row on the card, applied by the
-    server (`harness.minimal_planner.picked_revision`): the turn and the plan after."""
+    server (`harness.switch_outcome.picked_revision`): the turn and the plan after."""
     task, program, slot, chosen, _, _ = _PICK_FIXTURES[fixture]
     turn = await _Turn.open(task)
     await turn.script([[("plan", program)]] * 4)
@@ -769,7 +889,7 @@ async def test_a_dropped_pick_is_named_until_the_model_reads_it(
     turn, plan = await _switched("ranking-count")
     await turn.script(script)
     runs: list[MinimalRun] = []
-    planner = minimal_planner.run_minimal_planner
+    planner = planner_adapter.run_minimal_planner
 
     async def drafting(state: dict[str, Any], **kwargs: Any) -> MinimalRun:
         runs.append(run := await planner(state, **kwargs))
@@ -777,7 +897,7 @@ async def test_a_dropped_pick_is_named_until_the_model_reads_it(
 
     opened = {"plan": plan.model_dump(mode="json"), "answer": {"amendment": "Use 2023."}}
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(minimal_planner, "run_minimal_planner", drafting)
+        patch.setattr(planner_adapter, "run_minimal_planner", drafting)
         done = await turn.run(opened)
         if isinstance(done, Pause):
             done = await turn.resume(opened, _text_answer("The last five years."))
@@ -812,14 +932,14 @@ async def test_a_per_axis_pick_on_a_share_reaches_the_amendments_program() -> No
     plan = Plan.model_validate(dumped)
     turn.state["plan"] = plan.model_dump_json()
     programs: list[Draft | None] = []
-    planner = minimal_planner.run_minimal_planner
+    planner = planner_adapter.run_minimal_planner
 
     async def drafting(state: dict[str, Any], **kwargs: Any) -> MinimalRun:
         programs.append(kwargs["prior_program"])
         return await planner(state, **kwargs)
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(minimal_planner, "run_minimal_planner", drafting)
+        patch.setattr(planner_adapter, "run_minimal_planner", drafting)
         await turn.run({"plan": plan.model_dump(mode="json"), "answer": {"amendment": "Use 2022."}})
 
     (program,) = programs
@@ -861,7 +981,7 @@ async def test_a_redraft_dropping_a_picked_step_is_refused_unless_the_user_spoke
     }
     await turn.script([[("plan", renamed)]] * minimal_agent.MAX_PLAN_CALLS)
     runs: list[MinimalRun] = []
-    planner = minimal_planner.run_minimal_planner
+    planner = planner_adapter.run_minimal_planner
 
     async def drafting(state: dict[str, Any], **kwargs: Any) -> MinimalRun:
         runs.append(run := await planner(state, **kwargs))
@@ -876,7 +996,7 @@ async def test_a_redraft_dropping_a_picked_step_is_refused_unless_the_user_spoke
     else:
         node_input["answer"] = {"amendment": "Call the ranking leaders."}
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(minimal_planner, "run_minimal_planner", drafting)
+        patch.setattr(planner_adapter, "run_minimal_planner", drafting)
         done = await turn.run(node_input)
 
     (run,) = runs
@@ -932,14 +1052,14 @@ async def test_a_plan_holding_picks_no_program_states_is_refused_and_keeps_them(
     steps = copy.deepcopy(turn.state.get(SESSION_STEPS_KEY))
     keep = copy.deepcopy(turn.state.get(planner_adapter._PAUSED_KEEP_STATE_KEY))
     answers: list[dict[str, Any]] = []
-    call = MinimalPlannerAdapter.__call__
+    call = PlannerAdapter.__call__
 
     async def answering(self: Any, **kwargs: Any) -> dict[str, Any]:
         answers.append(answer := await call(self, **kwargs))
         return answer
 
-    monkeypatch.setattr(MinimalPlannerAdapter, "__call__", answering)
-    # A plan the Pydantic AI planner wrote: no program stored, and none it projects to.
+    monkeypatch.setattr(PlannerAdapter, "__call__", answering)
+    # A stored plan with no program, and none it projects to.
     drop_program(turn.state)
     monkeypatch.setattr(switch_outcome, "_program", lambda prior, state: None)
     if entry == "resume":
@@ -997,7 +1117,7 @@ def test_each_entry_a_prices_switch_opens_notes_it(
         )
 
     for chosen, resuming in switches:
-        minimal_planner.note_switch(state, pick(chosen), resuming=resuming)
+        switch_outcome.note_switch(state, pick(chosen), resuming=resuming)
 
     found = [
         step.body["result"]["switch"]["option_id"]
@@ -1145,7 +1265,7 @@ async def test_a_pick_the_server_cannot_apply_is_refused_under_its_row() -> None
     assert Plan.model_validate_json(turn.state["plan"]) == plan
 
 
-# The plans the Pydantic AI planner left on the card, which a switch may open on.
+# Stored plans with no program on the card, which a switch may open on.
 _LEGACY_PLANS = {
     plan["id"]: plan["plan"]
     for plan in json.loads(
@@ -1249,7 +1369,7 @@ async def test_a_refused_card_switch_is_drafted_only_for_a_parts_prices(
         return MinimalRun(brief=Brief(text="", skills_offered=(), skills_held_back=0))
 
     monkeypatch.setattr(turn.adapter, "revise", refused)
-    monkeypatch.setattr(minimal_planner, "run_minimal_planner", drafting)
+    monkeypatch.setattr(planner_adapter, "run_minimal_planner", drafting)
     slot, chosen = (
         (f"user_prices_{MALAWI_SPEC}", CONSTANT_PRICES) if priced else ("top_donors_n", "5")
     )
@@ -1295,7 +1415,7 @@ async def test_a_pick_of_a_parts_prices_is_set_on_the_unit_and_held_into_the_pla
     """The server states the picked prices on each citing requirement's unit. Where
     admission refuses that, as it does when the pin serves other prices, the planner
     drafts it with the pick held and the switch of the row among the session's steps,
-    so admission writes the user's prices as the earlier planner's did."""
+    so admission writes the user's prices."""
     turn, drafted = await _drafted_malawi()
     assert turn.adapter is not None
     plan = _priced(drafted)
@@ -1324,7 +1444,7 @@ async def test_a_pick_of_a_parts_prices_is_set_on_the_unit_and_held_into_the_pla
         return MinimalRun(brief=Brief(text="", skills_offered=(), skills_held_back=0))
 
     monkeypatch.setattr(turn.adapter, "revise", refused)
-    monkeypatch.setattr(minimal_planner, "run_minimal_planner", drafting)
+    monkeypatch.setattr(planner_adapter, "run_minimal_planner", drafting)
     turn.state["plan"] = plan.model_dump_json()
 
     done = await turn.run(_pick_input(turn, plan, slot, CONSTANT_PRICES))
@@ -1407,7 +1527,7 @@ async def test_admission_refusing_a_prices_pick_names_its_stage_and_the_planner_
         return MinimalRun(brief=Brief(text="", skills_offered=(), skills_held_back=0))
 
     monkeypatch.setattr(turn.adapter, "revise", spied)
-    monkeypatch.setattr(minimal_planner, "run_minimal_planner", drafting)
+    monkeypatch.setattr(planner_adapter, "run_minimal_planner", drafting)
 
     await turn.run(_pick_input(turn, plan, slot, CONSTANT_PRICES))
 
@@ -1473,7 +1593,7 @@ async def test_studio_shows_a_minimal_run_on_the_status_lines_the_served_planner
     """A skill read notes itself on the line running, a `plan` call opens the
     checking line, a refused draft opens the reworking line, and the compiled one
     completes the checking line with the data of the plan it recorded, in the words
-    Studio shows for the Pydantic AI planner's calls (`harness.studio_translate`)."""
+    Studio shows for the planner's calls (`harness.studio_translate`)."""
     monkeypatch.setattr(minimal_agent, "read_skill_page", _skill_page)
     turn = await _Turn.open(MALAWI)
     await turn.script(
@@ -1565,9 +1685,8 @@ async def test_a_plan_call_answered_as_the_run_ends_closes_its_status_line(endin
 
 
 async def test_a_resume_on_the_minimal_planner_clears_the_keep_question_slot() -> None:
-    """A turn paused on the Pydantic AI planner's keep question resumes on the minimal
-    one once it serves Studio: the slot is read once and cleared, and the redraft
-    reads the user's reply."""
+    """A turn paused on a stored keep question resumes on the served planner: the
+    slot is read once and cleared, and the redraft reads the user's reply."""
     turn = await _Turn.open(MALAWI)
     ask = {"questions": [{"question": "Keep the datasets as published?"}]}
     await turn.script([[("ask_user", ask)], [("plan", MALAWI_PROGRAM)]])
@@ -1605,8 +1724,8 @@ async def test_a_minimal_run_writes_its_responses_and_answers_to_the_transcript(
 async def test_a_minimal_run_traces_each_model_call_with_its_usage(
     exported_spans: Any,
 ) -> None:
-    """Langfuse reads a run as the Pydantic AI planner's: an agent run holding a
-    generation per model call, carrying the call's usage, and a tool call per `plan`."""
+    """Langfuse reads a run as an agent run holding a generation per model call,
+    carrying the call's usage, and a tool call per `plan`."""
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", UNKNOWN_READ)], [("plan", MALAWI_PROGRAM)]])
 
@@ -1652,13 +1771,13 @@ async def test_a_call_sent_again_bills_its_generation_both_attempts_under_its_ow
 
     turn.model._answer = malformed_first
     runs: list[MinimalRun] = []
-    planner = minimal_planner.run_minimal_planner
+    planner = planner_adapter.run_minimal_planner
 
     async def drafting(state: dict[str, Any], **kwargs: Any) -> MinimalRun:
         runs.append(run := await planner(state, **kwargs))
         return run
 
-    monkeypatch.setattr(minimal_planner, "run_minimal_planner", drafting)
+    monkeypatch.setattr(planner_adapter, "run_minimal_planner", drafting)
     heard: list[ModelCall] = []
     token = current_model_usage.set(heard.append)
     try:
@@ -1698,8 +1817,7 @@ async def test_a_thought_summary_reaches_the_events_and_spans_as_the_served_plan
     """The run asks for thought summaries at the planner's own level. A summary
     reaches the call's span whole, with span content on; a signed one is also kept on
     the response's event, its transcript record and the next request, and an unsigned
-    one is left out of them, as the Pydantic AI planner leaves it out
-    (`harness.gemini_agent.without_unsigned_thoughts`). Studio draws the same lines."""
+    one is left out of them (`harness.gemini_agent.without_unsigned_thoughts`). Studio draws the same lines."""
     monkeypatch.setenv("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "SPAN_ONLY")
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", UNKNOWN_READ)], [("plan", MALAWI_PROGRAM)]])
@@ -1764,12 +1882,12 @@ async def test_an_entry_stores_searched_pins_and_closes_its_cut_calls_however_it
 ) -> None:
     """The run reads the request's wall-clock bound and keeps cut discovery calls in
     the entry's own `CutCalls`; the entry stores the searched pins and cancels what is
-    still kept on the way out, for both planners (`PlannerAdapter.__call__`)."""
+    still kept on the way out (`PlannerAdapter.__call__`)."""
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", MALAWI_PROGRAM)]])
     seen: list[Any] = []
     stored: list[Any] = []
-    planner = minimal_planner.run_minimal_planner
+    planner = planner_adapter.run_minimal_planner
 
     async def spied(*args: Any, **kwargs: Any) -> Any:
         cut = current_cut_calls.get()
@@ -1782,7 +1900,7 @@ async def test_an_entry_stores_searched_pins_and_closes_its_cut_calls_however_it
             raise RuntimeError("the run fell over")
         return await planner(*args, **kwargs)
 
-    monkeypatch.setattr(minimal_planner, "run_minimal_planner", spied)
+    monkeypatch.setattr(planner_adapter, "run_minimal_planner", spied)
     monkeypatch.setattr(planner_adapter, "store_searched_pin_readings", stored.append)
     budget = TurnBudget(model_time_s=90, model_calls_max=10, wall_s=600, first_chunk_s=12)
     token = current_turn_budget.set(budget)
@@ -1817,14 +1935,14 @@ async def test_an_entry_on_a_closed_turn_budget_ends_on_the_bound_that_closed(
         budget.close(StopCode.TURN_WALL_TIME_SPENT)
     else:
         await turn.script([[("plan", UNKNOWN_READ)]] * minimal_agent.MAX_GENERATIONS)
-        planner = minimal_planner.run_minimal_planner
+        planner = planner_adapter.run_minimal_planner
 
         async def closing(*args: Any, **kwargs: Any) -> Any:
             run = await planner(*args, **kwargs)
             budget.close(StopCode.TURN_WALL_TIME_SPENT)
             return run
 
-        monkeypatch.setattr(minimal_planner, "run_minimal_planner", closing)
+        monkeypatch.setattr(planner_adapter, "run_minimal_planner", closing)
     token = current_turn_budget.set(budget)
     try:
         done = await turn.run()
@@ -1837,13 +1955,34 @@ async def test_an_entry_on_a_closed_turn_budget_ends_on_the_bound_that_closed(
         assert turn.model.requests == []
 
 
+async def test_a_ready_plan_not_awaiting_approval_fails_the_entry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run reporting a compiled plan whose status is not `PENDING_APPROVAL` fails the
+    entry loudly (`PlannerAdapterError`) and shows no approvable plan."""
+    turn = await _Turn.open(MALAWI)
+    await turn.script([[("plan", MALAWI_PROGRAM)]])
+    planner = planner_adapter.run_minimal_planner
+
+    async def drafting(*args: Any, **kwargs: Any) -> MinimalRun:
+        run = await planner(*args, **kwargs)
+        assert run.ending == "compiled" and run.plan is not None
+        run.plan = run.plan.model_copy(update={"status": PlanStatus.DRAFT})
+        return run
+
+    monkeypatch.setattr(planner_adapter, "run_minimal_planner", drafting)
+
+    with pytest.raises(planner_adapter.PlannerAdapterError):
+        await turn.run()
+
+
 @pytest.mark.parametrize("covered", [True, False], ids=["checkpointed", "uncovered"])
 async def test_a_stream_resumed_over_output_no_token_covers_fails_as_a_dropped_stream(
-    covered: bool,
+    covered: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
     """google-genai resumes a dropped stream from its last continuation token. Output
     after that token would repeat, so the entry fails as a dropped connection the turn
-    may retry (`StreamResumedError`), and asks nothing."""
+    may retry (`StreamResumedError`), asks nothing, and logs a warning naming it."""
     turn = await _Turn.open(MALAWI)
     await turn.script([[("plan", MALAWI_PROGRAM)]])
 
@@ -1880,14 +2019,21 @@ async def test_a_stream_resumed_over_output_no_token_covers_fails_as_a_dropped_s
         done = await turn.run()
         assert isinstance(done, Next) and done.label == "ok"
         return
-    with pytest.raises(StreamResumedError):
+    with (
+        caplog.at_level("WARNING", logger=planner_adapter.logger.name),
+        pytest.raises(StreamResumedError),
+    ):
         await turn.run()
     assert turn.state[PENDING_ASK_STATE_KEY] is None
+    (warned,) = [r for r in caplog.records if r.name == planner_adapter.logger.name]
+    assert warned.levelname == "WARNING" and isinstance(
+        tuple(warned.args or ())[-1], StreamResumedError
+    )
 
 
 async def test_an_answered_minimal_ask_elects_the_candidate_the_user_picked() -> None:
     """The minimal ask's pause carries the candidates it offered, so a revision's
-    readers see the user's pick of one as they see it on the Pydantic AI planner's ask
+    readers see the user's pick of one as an elected candidate
     (`planner.call.elected_spec_ids`)."""
     question = {
         "questions": [
@@ -1936,6 +2082,59 @@ async def test_only_a_first_draft_may_decline_an_ask_no_operation_covers(first: 
     assert (UnsupportedOperation.NO_OPERATION_COVERS in declines) is first
 
 
+async def test_a_program_declining_every_ask_ends_the_entry_on_a_final_refusal() -> None:
+    """A program of declines alone goes to admission, whose `nothing_to_plan` ends the
+    entry at once on a final refusal naming the declined asks, with no plan."""
+    turn = await _Turn.open(MALAWI)
+    declined = {"steps": [], "declined": [{"ask": 0, "why": "no_operation_covers"}]}
+    await turn.script([[("plan", declined)]] * minimal_agent.MAX_PLAN_CALLS)
+
+    done = await turn.run()
+
+    assert isinstance(done, Next) and done.label == "refused"
+    assert (done.output["code"], done.output["final"]) == (ProblemCode.NOTHING_TO_PLAN, True)
+    assert load_asks(turn.state)[0] in done.output["text"]
+    assert len(turn.model.requests) == 1
+    assert turn.state.get("plan") is None
+
+
+async def test_a_translation_failing_the_same_way_twice_ends_the_entry() -> None:
+    """A translation referred back marked `repeated` ends the entry on its closing
+    refusal (`harness.planner_run.closing_refusal`), with no further translation."""
+    turn = await _Turn.open(MALAWI)
+    await turn.script([[("plan", MALAWI_PROGRAM)]] * minimal_agent.MAX_PLAN_CALLS)
+    referrals: list[dict[str, Any]] = []
+
+    async def failing(call: Any) -> dict[str, object]:
+        del call
+        referrals.append(
+            {
+                "outcome": "invalid_input",
+                "kind": "requirement_needs_repair",
+                "reason": "the period cannot be read",
+                "requirement_id": "top_donors",
+                "constraint": "period_unreadable",
+                "repeated": bool(referrals),
+            }
+        )
+        return referrals[-1]
+
+    assert turn.adapter is not None
+    turn.adapter._translate = failing
+
+    done = await turn.run()
+
+    closing = closing_refusal(referrals[-1])
+    assert closing is not None and closing["code"] == StopCode.TRANSLATION_REPEATED
+    assert isinstance(done, Next) and done.label == "refused"
+    assert done.output == {
+        "text": refusal_sentence(closing),
+        "final": True,
+        "code": StopCode.TRANSLATION_REPEATED,
+    }
+    assert len(referrals) == 2
+
+
 async def test_a_picks_refused_redraft_says_why_under_the_switched_row_in_the_plans_words(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1952,14 +2151,14 @@ async def test_a_picks_refused_redraft_says_why_under_the_switched_row_in_the_pl
     plan = _priced(Plan.model_validate_json(turn.state["plan"]))
     turn.state["plan"] = plan.model_dump_json()
     amending: list[bool] = []
-    planner = minimal_planner.run_minimal_planner
+    planner = planner_adapter.run_minimal_planner
 
     async def drafting(state: dict[str, Any], **kwargs: Any) -> MinimalRun:
         run = await planner(state, **kwargs)
         amending.append(amendment_entry(state))
         return run
 
-    monkeypatch.setattr(minimal_planner, "run_minimal_planner", drafting)
+    monkeypatch.setattr(planner_adapter, "run_minimal_planner", drafting)
 
     done = await turn.run(_pick_input(turn, plan, f"user_prices_{MALAWI_SPEC}", CONSTANT_PRICES))
 
@@ -1987,17 +2186,12 @@ async def test_the_run_span_names_the_conversation(exported_spans: Any) -> None:
 
 
 @pytest.mark.parametrize("opening", ["first-draft", "repair"])
-@pytest.mark.parametrize(
-    "adapter", [PlannerAdapter, MinimalPlannerAdapter], ids=["served", "minimal"]
-)
-async def test_both_planners_open_and_close_an_entry_alike(
-    monkeypatch: pytest.MonkeyPatch, adapter: type[PlannerAdapter], opening: str
+async def test_an_entry_opens_and_closes_around_its_run(
+    monkeypatch: pytest.MonkeyPatch, opening: str
 ) -> None:
-    """The effects of a planner entry around its run, observed at the run's first
-    model request and once the entry ends, the same for the Pydantic AI planner and the
-    minimal one (`PlannerAdapter.__call__`). An effect one planner gains alone fails
-    here for the other. Each run answers in words, so both end on
-    `StopCode.PLAN_NOT_READY`."""
+    """The effects of a planner entry around its run (`PlannerAdapter.__call__`),
+    observed at the run's first model request and once the entry ends. The run
+    answers in words, so it ends on `StopCode.PLAN_NOT_READY`."""
     turn = await _Turn.open(MALAWI)
     node_input: dict[str, Any] = {}
     if opening == "repair":
@@ -2007,11 +2201,12 @@ async def test_both_planners_open_and_close_an_entry_alike(
         prior = Plan.model_validate_json(turn.state["plan"])
         refusal = {"code": "cross_frame_unit_unbound", "step_id": "top_donors"}
         node_input = {"plan": prior.model_dump(mode="json"), "refusal": refusal}
+        # A drafting record other than the graph's, which the entry reseeds.
+        save_plan(turn.state, prior.model_copy(update={"version": prior.version + 5}))
     # What an earlier entry left, which this one clears or keeps.
     turn.state[COMPILE_FAILURES_STATE_KEY] = ["earlier"]
-    turn.state[SKILLS_READ_STATE_KEY] = []
     save_plan_rounds(turn.state, 3)
-    await turn.script([], adapter=adapter)
+    await turn.script([])
     seen: list[dict[str, Any]] = []
     stored: list[Any] = []
     opened = turn.model.client.aio.models.generate_content_stream
@@ -2028,12 +2223,11 @@ async def test_both_planners_open_and_close_an_entry_alike(
                     "amendment": amendment_entry(state),
                     "pick": held_pick(state),
                     "compile_failures": state[COMPILE_FAILURES_STATE_KEY],
-                    "skills_read": state[SKILLS_READ_STATE_KEY],
                     "declinable": UnsupportedOperation.NO_OPERATION_COVERS
                     in load_optional_declines(state),
                     "earned": load_unsupported(state),
                     "pins": bool(state.get(PIN_SOURCES_STATE_KEY)),
-                    "answered_in_words": answered_in_words(state),
+                    "plan": (plan := load_plan(state)) and plan.version,
                 }
             )
         return await opened(**kwargs)
@@ -2056,11 +2250,11 @@ async def test_both_planners_open_and_close_an_entry_alike(
         "amendment": False,
         "pick": None,
         "compile_failures": [],
-        "skills_read": [],
         "declinable": first,
         "earned": frozenset() if first else {UnsupportedOperation.NO_OPERATION_COVERS},
         "pins": True,
-        "answered_in_words": False,
+        # A first draft goes on no plan; any other entry on the graph's record.
+        "plan": None if first else prior.version,
     }
     assert isinstance(done, Next)
     assert done.label == ("refused" if first else "pending_refusal")

@@ -32,7 +32,7 @@ import httpx2
 import pytest
 from common.live_apis import LiveApisClient
 from compiler.sources import open_side_column, source_from_spec_block
-from compiler.surface import ToolCallResult, ToolSurfaceUnavailableError
+from compiler.surface import ToolCallResult, ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from harness import studio as studio_module
 from harness.conversation import current_user_message
@@ -40,13 +40,11 @@ from harness.graph import approve as approve_module
 from harness.graph import planning as planning_module
 from harness.graph import switch as switch_module
 from harness.graph.answer import stored_run_plan
-from harness.graph.state import ORCHESTRATOR_BRIEF_KEY, readable_plan
+from harness.graph.state import readable_plan
 from harness.graph.switch import SwitchFailedError
 from harness.plan_display import choice_id
-from harness.planner_adapter import PlannerAdapter
 from harness.scope_choices import ProviderScope
-from harness.sentences import FAILURE_CLASS, TERMINAL_PROPOSE_CODES, FailureClass
-from harness.settings import Settings
+from harness.sentences import FAILURE_CLASS, FailureClass
 from harness.turn.store import AgentRecord
 from planner.licence import Licence
 from planner.plan import (
@@ -74,7 +72,6 @@ from planner.plan import (
     windowed_pins,
 )
 from planner.source_reads import _NO_ONE_DATASET, _UNANSWERED
-from planner.specs import planner_tool_specs
 from planner.stated_scope import (
     LICENCE_STATE_KEY,
     STATED_SCOPE_STATE_KEY,
@@ -95,7 +92,6 @@ from planner.workflow import ToolId
 from submission.service import (
     _ALIGNED_REASONS,
     _scope_words,
-    _stated_label,
     save_aligned_pin,
 )
 
@@ -107,10 +103,10 @@ from ..basis_alignment import (
     dac1_with_contributions,
     provider_block,
 )
-from ..planner_host import node_ctx
-from ..planner_tools import call_planner_tool
-from ..scripted_genai import ScriptedGenai, call_part, reply, text_part
-from ..scripted_planner import SIGNED, scripted_planner
+from ..planner_host import node_ctx, served_planner
+from ..planner_tools import call_planner_tool, planner_tools
+from ..scripted_genai import ScriptedGenai
+from ..test_minimal_planner import MALAWI, MALAWI_PROGRAM, _Turn
 
 _FIXTURES = Path(__file__).parents[1] / "fixtures"
 _RECORDED: dict[str, Any] = json.loads(
@@ -344,10 +340,7 @@ async def _propose(
     through `surface` and its reader of stated scope `reader`."""
     surface = surface if surface is not None else _Search()
     reader = reader if reader is not None else _Reader()
-    tools = {
-        spec.name: spec
-        for spec in planner_tool_specs(surface=surface, stated_scope=reader.reader())
-    }
+    tools = planner_tools(surface=surface, stated_scope=reader.reader())
     amends = {} if amends_version is None else {"amends_version": amends_version}
     token = current_user_message.set(words)
     try:
@@ -454,7 +447,6 @@ async def test_a_route_that_does_not_answer_ends_the_entry_on_a_retryable_refusa
     )
 
     assert result["code"] == ProblemCode.STATED_SCOPE_UNAVAILABLE.value, result
-    assert result["code"] in {code.value for code in TERMINAL_PROPOSE_CODES}
     assert FAILURE_CLASS[result["code"]] is FailureClass.TRANSIENT
     assert result["detail"] == {"read": "stated_scope", "status": 503, "code": "unavailable"}
     assert "sound" not in result["message"]
@@ -546,10 +538,7 @@ async def test_an_apis_listing_no_stated_scope_door_admits_the_plan_with_no_stat
     of the user's is, on the pin the planner chose. The process's reader reads the
     document once while its answer holds, and warns once."""
     reader = _Reader(refusing=refusing, doors=("options",))
-    tools = {
-        spec.name: spec
-        for spec in planner_tool_specs(surface=_Search(), stated_scope=reader.reader())
-    }
+    tools = planner_tools(surface=_Search(), stated_scope=reader.reader())
     turns = [_Context(), _Context()]
     token = current_user_message.set(_G7)
     try:
@@ -725,7 +714,6 @@ async def test_a_permanent_failure_stops_the_entry_naming_the_read(
     )
 
     assert result["code"] == ProblemCode.STATED_SCOPE_UNREADABLE.value, result
-    assert result["code"] in {code.value for code in TERMINAL_PROPOSE_CODES}
     assert FAILURE_CLASS[result["code"]] is FailureClass.SYSTEM_FAULT
     assert result["detail"]["read"] == "stated_scope"
     assert "request_invalid" not in result["message"]
@@ -1047,7 +1035,6 @@ async def test_a_stated_compile_that_cannot_reach_search_ends_the_entry() -> Non
     result = await _propose(ctx, [requirement], words=_G7, surface=surface)
 
     assert result["code"] == ProblemCode.STATED_COMPILE_UNREACHABLE.value, result
-    assert ProblemCode.STATED_COMPILE_UNREACHABLE in TERMINAL_PROPOSE_CODES
     assert result["detail"] == {
         "compile": "stated_scope",
         "spec_id": africa["spec_id"],
@@ -1114,8 +1101,11 @@ async def test_a_revision_reads_the_stated_scope_before_admission(
     async def translate(call: Any) -> dict[str, object]:
         raise AssertionError("a refused revision is not translated")
 
-    adapter = PlannerAdapter(
-        settings=Settings(), surface=_Search(), translate=translate, stated_scope=reader.reader()
+    adapter = served_planner(
+        ScriptedGenai([]),
+        surface=cast(ToolSurface, _Search()),
+        translate=translate,
+        stated_scope=reader.reader(),
     )
     token = current_user_message.set(_G7)
     try:
@@ -1304,16 +1294,6 @@ async def test_a_combined_compile_refused_for_good_is_not_posted_again_in_the_tu
     (alone,) = again_surface.calls
     assert {e["option_id"] for e in alone["scope_entries"]} >= {_INCLUSIVE}
     assert "measure_basis:net" not in {e["option_id"] for e in alone["scope_entries"]}
-
-
-def test_an_option_with_no_label_and_no_words_is_named_by_its_scope() -> None:
-    """An option no table names, no pin labels and no words state is still named, by
-    its provider scope in words, and never by its id."""
-    label = _stated_label("provider:pooled_total", words="")
-
-    assert label.strip()
-    assert "provider:" not in label
-    assert "_" not in label
 
 
 async def test_the_words_are_read_once_a_turn_and_no_measure_is_read() -> None:
@@ -2872,52 +2852,33 @@ def _sector_plan_awaiting_approval(state: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("stored", ["sector-whole", "donor-whole"])
 async def test_an_amended_plan_the_previous_release_left_pending_is_drafted_again_with_the_amendment(
-    stored: str, decision: Any, requirement: Any, derived_requirement: Any
+    stored: str,
 ) -> None:
     """A plan the release before Search's `whole` request left awaiting approval,
-    with the planner's own record of it, amended after the deploy. The plan is a
-    sector share, whose stored shape this release rejects, or a donor share over a
-    whole that release compiled. The real `PlannerAdapter` drafts the question
-    again from the start. Its model is shown the user's amendment, and the fresh draft its
-    `propose_plan` makes, stating no `amends_version`, is recorded in place of the
-    old plan."""
-    ctx = node_ctx()
+    amended after the deploy. The plan is a sector share, whose stored shape this
+    release rejects, or a donor share over a whole that release compiled. The served
+    planner drafts the question again from the start. Its model is shown the user's
+    amendment, and the fresh draft is recorded in place of the old plan."""
+    turn = await _Turn.open(MALAWI)
+    ctx = turn.ctx
     if stored == "sector-whole":
         _sector_plan_awaiting_approval(ctx.state)
     else:
         _old_plan_awaiting_approval(ctx.state, derived=False)
     ctx.state[PLAN_STATE_KEY] = ctx.state["plan"]
-    ctx.state[ORCHESTRATOR_BRIEF_KEY] = "kenya debt"
     amendment = "only 2020"
-    proposal = {
-        "question": "kenya debt",
-        "answer_mode": "computed",
-        "decisions": [decision().model_dump(mode="json")],
-        "evidence_requirements": [
-            requirement().model_dump(mode="json"),
-            derived_requirement().model_dump(mode="json"),
-        ],
-    }
-    scripted = ScriptedGenai(
-        [
-            reply(call_part("propose_plan", proposal, id="call-1", signature=SIGNED)),
-            reply(text_part("done")),
-        ]
-    )
+    await turn.script([[("plan", MALAWI_PROGRAM)]])
 
     edge = approve_module.decide(ctx, {"approved": None, "amendment": amendment}, early_mints=None)
-    await planning_module._draft(ctx, edge.output, planner=scripted_planner(scripted), answer=None)
+    assert edge.label == "amend"
+    with turn._conversation():
+        await planning_module._draft(ctx, edge.output, planner=turn.adapter, answer=None)
 
-    brief = "\n".join(
-        part.text or ""
-        for content in scripted.requests[0].content_list
-        if content.role == "user"
-        for part in content.parts or ()
-    )
-    assert amendment in brief
+    assert amendment in turn.brief()
     drafted = load_plan(ctx.state)
     assert drafted is not None
-    assert (drafted.question, drafted.version, drafted.previous_version) == ("kenya debt", 1, None)
+    assert (drafted.version, drafted.previous_version) == (1, None)
+    assert drafted.status is PlanStatus.PENDING_APPROVAL
 
 
 class _WholeUnanswered:

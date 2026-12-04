@@ -287,3 +287,12 @@ async def test_the_span_records_thought_tokens_and_when_thought_and_text_first_a
     assert span.attributes["dfo.model.first_thought_s"] == 1.0
     assert span.attributes["dfo.model.first_text_s"] == 4.0
     assert span.attributes["dfo.model.thoughts_token_count"] == 321
+
+
+def test_the_first_bound_to_close_a_call_stays_the_recorded_one() -> None:
+    budget = _budget()
+
+    budget.close(StopCode.TURN_MODEL_TIME_SPENT)
+    budget.close(StopCode.TURN_WALL_TIME_SPENT)
+
+    assert budget.closed == {"code": StopCode.TURN_MODEL_TIME_SPENT, "detail": {}}

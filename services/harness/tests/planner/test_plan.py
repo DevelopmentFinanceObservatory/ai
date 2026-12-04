@@ -15,7 +15,7 @@ import pytest
 from compiler.sources import source_from_spec_block
 from data_mcp.search_tool import SearchSource
 from dfo_analysis_engine.hashed_fields import revision_content
-from harness.planner_adapter import as_authored
+from harness.switch_outcome import as_authored
 from planner.operations import (
     AggregateOperation,
     FilterOperation,
@@ -410,10 +410,9 @@ def test_repeated_amendment_chains_versions(decision: DecisionFactory) -> None:
 
 
 def test_amend_revives_a_rejected_plan_as_a_new_version(decision: DecisionFactory) -> None:
-    # Rejection stops this plan from running; it doesn't end
-    # the lineage. A user who rejects and then asks for a change gets a new
-    # version pointing back at the rejected one.
-    rejected = _plan(decision()).reject()
+    # Rejection stops this plan from running; it doesn't end the lineage. A
+    # stored rejected plan amended gets a new version pointing back at it.
+    rejected = _at(_plan(decision()), PlanStatus.REJECTED)
 
     amended = rejected.amend(decisions=[decision(chosen="total debt stock")])
 
@@ -4584,32 +4583,6 @@ def test_approve_refuses_a_plan_not_awaiting_approval(
         plan.approve(at=datetime.now(UTC))
 
 
-def test_reject_marks_status_without_mutating_original(decision: DecisionFactory) -> None:
-    plan = _plan(decision())
-
-    rejected = plan.reject()
-
-    assert plan.status == PlanStatus.PENDING_APPROVAL
-    assert rejected.status == PlanStatus.REJECTED
-
-
-@pytest.mark.parametrize("status", [PlanStatus.EXECUTING, PlanStatus.COMPLETED, PlanStatus.FAILED])
-def test_reject_refuses_a_plan_whose_run_has_started(
-    decision: DecisionFactory, status: PlanStatus
-) -> None:
-    plan = _at(_plan(decision()), status)
-
-    with pytest.raises(ValueError, match="cannot be rejected"):
-        plan.reject()
-
-
-def test_reject_holds_on_a_plan_already_rejected(decision: DecisionFactory) -> None:
-    # Declining twice is still one answer; the second call changes nothing.
-    rejected = _plan(decision()).reject()
-
-    assert rejected.reject().status == PlanStatus.REJECTED
-
-
 def test_execution_follows_approval_and_ends_completed_or_failed(
     decision: DecisionFactory,
 ) -> None:
@@ -4658,7 +4631,7 @@ def test_plan_revision_ignores_status_and_approval(decision: DecisionFactory) ->
     plan = _plan(decision())
 
     assert plan_revision(plan.approve(at=datetime.now(UTC))) == plan_revision(plan)
-    assert plan_revision(plan.reject()) == plan_revision(plan)
+    assert plan_revision(_at(plan, PlanStatus.REJECTED)) == plan_revision(plan)
 
 
 def test_plan_revision_changes_with_any_reviewed_content(

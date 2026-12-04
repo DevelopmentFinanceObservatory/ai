@@ -20,12 +20,11 @@ from harness.conversation import current_model_usage, shared_work_context
 from harness.generative import GeminiEdit
 from orchestrator.model import orchestrator_model
 from planner.model import planner_model
-from planner.plan import Plan
-from planner.specs import PROPOSE_PLAN
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from .planner_host import served_planner
 from .scripted_genai import (
     Reply,
     ScriptedGenai,
@@ -36,13 +35,11 @@ from .scripted_genai import (
     text_part,
     usage_metadata,
 )
-from .scripted_planner import scripted_planner
 from .scripted_tools import CannedSearch, definite_envelope, plan_call
 from .studio_routes import CLIENT_FEATURES, orchestrator_app, stream, studio_client, turn_body
 from .test_generative import _FakeClient
-from .test_planner_adapter import _translated_plan
 from .test_planner_model import _PARAMETERS, INSTRUCTION, _After, _budget, _HangingGenai, _pai
-from .test_planner_node import _QUESTION, _SIGNED, _proposals
+from .test_planner_node import _QUESTION, _ask
 from .test_studio import (
     COMPONENT,
     PRINCIPAL,
@@ -60,11 +57,6 @@ pytestmark = pytest.mark.usefixtures("hydrogen_studio")
 
 _CONVERSATION = "conv_01calls0000"
 _EDIT_MODEL = "gemini-edit-test"
-
-
-@pytest.fixture
-def plan(decision: Any, requirement: Any, derived_requirement: Any) -> Plan:
-    return _translated_plan(decision, requirement, derived_requirement)
 
 
 def _lines(caplog: pytest.LogCaptureFixture, event: str) -> list[dict[str, Any]]:
@@ -101,7 +93,7 @@ def _usage(n: int) -> types.GenerateContentResponseUsageMetadata:
 
 
 async def test_every_model_call_attempt_of_a_turn_writes_one_line(
-    pg_engine: AsyncEngine, caplog: pytest.LogCaptureFixture, plan: Plan
+    pg_engine: AsyncEngine, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Three turns of one conversation: a card turn whose first orchestrator
     call Gemini ends on a function call it could not parse and the harness
@@ -115,7 +107,7 @@ async def test_every_model_call_attempt_of_a_turn_writes_one_line(
     planner = ScriptedGenai(
         [
             malformed_call_reply(usage=_usage(8)),
-            reply(call_part(PROPOSE_PLAN, {}, id="p1", signature=_SIGNED), usage=_usage(9)),
+            reply(_ask("a1"), usage=_usage(9)),
         ]
     )
     revised = {
@@ -135,7 +127,7 @@ async def test_every_model_call_attempt_of_a_turn_writes_one_line(
                 {"outcome": "ok", "frame_refs": [], "component": revised},
             ]
         ),
-        planner=scripted_planner(planner, tools=_proposals(records=plan)),
+        planner=served_planner(planner),
         edit_model=GeminiEdit(
             model_name=_EDIT_MODEL,
             timeout_s=30,
@@ -156,7 +148,7 @@ async def test_every_model_call_attempt_of_a_turn_writes_one_line(
             edited = await stream(client, "/api/studio/turn", _edit(_edit_body("rename it")))
             assert edited[-1]["event"] == "done"
             planned = await stream(client, "/api/studio/turn", _body(_QUESTION))
-            assert planned[-1]["event"] == "plan.proposed"
+            assert planned[-1]["event"] == "elicitation.request"
 
     turns = {line["trace_id"]: line for line in _lines(caplog, "studio.turn")}
     calls = _lines(caplog, "studio.model_call")
@@ -169,7 +161,7 @@ async def test_every_model_call_attempt_of_a_turn_writes_one_line(
     assert [[call["role"] for call in by_turn[n]] for n in (1, 2, 3)] == [
         ["orchestrator"] * 5,
         ["edit"],
-        ["orchestrator", "planner", "planner"],
+        ["orchestrator", "minimal_planner", "minimal_planner"],
     ]
     assert by_turn[2][0]["model"] == _EDIT_MODEL
     assert _summed(by_turn[1]) == _tokens([_usage(n) for n in range(1, 6)])

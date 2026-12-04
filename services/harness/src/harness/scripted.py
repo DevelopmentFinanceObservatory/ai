@@ -9,9 +9,6 @@ publisher). Every frame is the one Kenyan life-expectancy series.
 A real planner runs on a scripted model through `scripted_client`, a
 google-genai client whose streamed calls answer from a script, which
 `harness.planner_adapter.PlannerAdapter` takes as its `client`.
-`use_compiled_proposals` gives the planner's tools a `propose_plan` that
-declares the plan already on record ready, for a script that drives no
-translation.
 """
 
 from __future__ import annotations
@@ -32,12 +29,7 @@ from compiler.surface import (
 )
 from executor.completion import FramePublished
 from google.genai import Client, types
-from planner.call import PlannerCall
-from planner.plan import Unit, load_plan, plan_revision
-from planner.specs import PROPOSE_PLAN
-from planner.tool_results import ok
-from planner.tool_spec import ToolSpec
-from planner.tools import EndRun, ready_and_end
+from planner.plan import Unit, plan_revision
 from planner.workflow import ToolId
 
 from harness.decision_pick import DecisionPick
@@ -253,33 +245,6 @@ class ScriptedExecutor:
         raise ValueError(f"no scripted answer for {tool!r}")
 
 
-def _compiled_proposal(call: PlannerCall, end_run: EndRun, arguments: dict[str, Any]) -> object:
-    del arguments
-    plan = load_plan(call.state)
-    assert plan is not None, "use_compiled_proposals needs a plan on record"
-    answer = ok(
-        status=plan.status.value,
-        version=plan.version,
-        previous_version=plan.previous_version,
-        question=plan.question,
-        translation=ok(),
-    )
-    return ready_and_end(answer, call, end_run)
-
-
-def use_compiled_proposals(specs: Sequence[ToolSpec]) -> tuple[ToolSpec, ...]:
-    """`specs` with `propose_plan` replaced by one that records nothing and
-    answers as a proposal whose translation compiled the plan on record.
-
-    The replacement declares no arguments and no description. Its answer goes
-    through `planner.tools.ready_and_end`, so a plan on record that is
-    `PENDING_APPROVAL` is declared ready and ends the run, as a compiled
-    proposal does, and any other is refused under `submission`.
-    """
-    compiled = ToolSpec(name=PROPOSE_PLAN, description="", parameters=(), body=_compiled_proposal)
-    return tuple(compiled if spec.name == PROPOSE_PLAN else spec for spec in specs)
-
-
 @dataclass(frozen=True)
 class ModelRequest:
     """One streamed model call as `scripted_client` received it."""
@@ -290,31 +255,23 @@ class ModelRequest:
 
     @property
     def system_text(self) -> str:
-        """The system instruction's text, in whichever shape it was sent. The
-        planner sends a string (`harness.gemini_wire.in_canonical_form`)."""
+        """The system instruction's text (`instruction_text`)."""
         return instruction_text(self.config.system_instruction)
 
 
 def instruction_text(instruction: object) -> str:
-    """The text of a request's system instruction, in any shape google-genai
-    takes it: a string, a `Content` or a `Part`, each also as the plain dict
-    google-genai validates into one (Pydantic AI builds its instruction as a
-    dict), or a list of them. The parts' texts are joined with nothing
-    between them, as the model reads one part after the next. Anything else
-    reads as no text."""
-    match instruction:
-        case str():
-            return instruction
-        case types.Content() | types.Part():
-            return instruction_text(instruction.model_dump(exclude_none=True))
-        case {"parts": list() as parts}:
-            return instruction_text(parts)
-        case {"text": str() as text}:
-            return text
-        case list():
-            return "".join(instruction_text(item) for item in instruction)
-        case _:
-            return ""
+    """The text of a request's system instruction. Every model call goes through
+    `harness.gemini_wire.GeminiStream`, which sends the instruction as one string
+    (`harness.gemini_wire.in_canonical_form`); a request with none reads as no text.
+
+    Raises:
+        TypeError: If the instruction is in another shape.
+    """
+    if instruction is None:
+        return ""
+    if not isinstance(instruction, str):
+        raise TypeError(f"the system instruction is not one string: {instruction!r}")
+    return instruction
 
 
 # What a scripted client answers a model call with.

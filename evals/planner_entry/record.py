@@ -53,7 +53,6 @@ from entry import (
     orchestrator_state,
     plan_changes_on,
     quiet_logs,
-    run_entry,
     save_recording,
     search_context_meta,
     stray_recordings,
@@ -67,7 +66,7 @@ from planner.plan import SessionState
 from planner.skills import DFO_FAQ_SKILL_ID
 from planner.source_reads import read_full_history
 from submission.service import first_year_reads
-from validate import Payload, ScriptedModel, accepted_run, task_payloads, tool_schemas
+from validate import Payload, accepted_run, served_state, task_payloads, tool_schemas
 
 
 class RecordingResolver:
@@ -203,11 +202,12 @@ async def _first_year_results(
     client: Any, task: Task, recording: Mapping[str, Any]
 ) -> dict[str, dict[str, Any]]:
     """The answers to each first-year read an entry over `recording` can make that the
-    recording does not hold, read now. A scripted entry with no plan leaves the datasets
-    the adapter showed the planner in its state, and those are read."""
-    entry = await run_entry(task, recording, prefix_cache=None, client=ScriptedModel().client)
+    recording does not hold, read now. The served planner's entry, scripted to draft
+    nothing, leaves the datasets its brief showed the planner in its state
+    (`validate.served_state`), and those are read."""
+    shown = await served_state(task, recording)
     surface = _RecordingSurface(client, recording["tools"])
-    for identity in first_year_reads(cast(SessionState, entry.state)):
+    for identity in first_year_reads(cast(SessionState, shown.state)):
         await read_full_history(surface, identity, deadline_s=RECORDING_READ_SECONDS)
     return surface.results
 
@@ -257,7 +257,7 @@ async def _proposal_calls(
             raise ProposalRecordError(f"{payload.label}: {surface.failures[0]}")
         if run.error is not None:
             raise ProposalRecordError(f"{payload.label}: {run.error.splitlines()[0]}")
-        if run.probe.plan is None:
+        if run.plan is None:
             raise ProposalRecordError(f"{payload.label}: no proposal was accepted")
     replayed = {**recording, "tools": {**recording["tools"], **surface.added}}
     for proposer, payload in payloads:

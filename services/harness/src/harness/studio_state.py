@@ -542,11 +542,11 @@ SET_ASIDE_REPLY = "The plan was set aside, since your message asks a new questio
 # What the conversation digest says of such a turn (`_history_turn`).
 _SET_ASIDE = "The user set this plan aside unapproved and asked a new question."
 # A turn record's `ended_by` for a turn whose plan card the user set aside for
-# a new question no message of theirs states, which closes asking them for it
-# (`harness.graph.state.ASK_FOR_QUESTION_KEY`).
+# a new question no message of theirs states, which closed asking them for it
+# (`harness.graph.state.ASK_FOR_QUESTION_KEY`). No turn ends so now; stored
+# records, and a stored turn recorded as it closed
+# (`harness.studio_store.record_closed_turn`), still carry it.
 ASKED_FOR_QUESTION = "asked_for_question"
-# The reply such a turn closes on.
-ASK_FOR_QUESTION_REPLY = "The plan was set aside. What would you like to ask?"
 
 
 # What the conversation digest says of such a turn (`_history_turn`).
@@ -1306,7 +1306,9 @@ class ConversationState:
         `NEW_QUESTION`, and the conversation digest tells a later turn's
         model the plan was set aside (`_history_turn`). `asked_for_question`
         marks a turn whose plan card was set aside for a new question no
-        message of the user's states: its `ended_by` is `ASKED_FOR_QUESTION`.
+        message of the user's states, as a stored turn recorded as it closed
+        can be (`harness.studio_store.record_closed_turn`): its `ended_by` is
+        `ASKED_FOR_QUESTION`.
 
         A turn whose stream sent no `message.complete` (`reply_shown` false)
         keeps `final_text` for later turns' models and is marked

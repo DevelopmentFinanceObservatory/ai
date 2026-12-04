@@ -47,11 +47,12 @@ its violations and rubric scores.
 ## Scripted mode
 
 Scripted mode (`orchestrator_scripted.py`) serves the studio routes over the real
-turn graph, the real orchestrator agent and tools and the real `PlannerAdapter`, and
-scripts what a model or an upstream would answer. Both agents' model calls are answered
-by scripted google-genai clients (`harness.scripted.scripted_client`). CI runs the same
-battery via `services/harness/tests/test_studio_orchestrator_eval.py`. A case's `scenario`
-(inline, or the name of an entry in the file's `scenarios`) holds:
+turn graph, the real orchestrator agent and tools and the served planner
+(`harness.planner_adapter.PlannerAdapter`), and scripts what a model or an
+upstream would answer. Both agents' model calls are answered by scripted google-genai
+clients (`harness.scripted.scripted_client`). CI runs the same battery via
+`services/harness/tests/test_studio_orchestrator_eval.py`. A case's `scenario` (inline,
+or the name of an entry in the file's `scenarios`) holds:
 
 - `orchestrator`: the orchestrator model's replies, one per model call across every
   turn, each `{"call": tool, "args": {...}}` or `{"text": ...}`. A script that runs out
@@ -59,20 +60,18 @@ battery via `services/harness/tests/test_studio_orchestrator_eval.py`. A case's 
 - `search`: the canned results `search` returns, in order, each a list of `parts`
   (`variable`, `status`, and for a definite part `spec_id`, `sentence`, `coverage`,
   `warnings`), run through the same digest the served resolver builds.
-- `plan_spec_id`: the source the canned plan retrieves. The planner's model submits
-  the plan `harness.scripted_plan` builds, so the adapter renders its real first message
-  and the approval, execution and hand-back nodes run as served; `propose_plan` and
-  its translation are not exercised.
-- `planner`: the planner model's replies instead, in the orchestrator script's shape.
-  The planner then calls the real `propose_plan`, whose translation discovers
-  through `translator_search`, the canned results of each translation `search`, in the
-  `search` entries' shape, and compiles against the real servers' tool schemas. The
-  translation's verdict comes back under `translation` in `propose_plan`'s answer.
+- `planner`: the planner model's replies, in the orchestrator script's shape, its
+  calls the planner's own (`plan` with a program of steps, `ask_user`, `get_skill`).
+  Each `plan` call runs the served lowering, admission and translation. The
+  translation discovers through `translator_search`, the canned results of each
+  translation `search`, in the `search` entries' shape, and compiles against the real
+  servers' tool schemas, so the approval, execution and hand-back nodes run on the
+  plan the planner compiled.
 - `get_data_refusals`: spec id to the refusal (`code`, `retry_mode`) a plan step's
   `get_data` returns for it.
 
-Every model request (system instruction and contents, as the model received them) and
-every tool call, a scripted planner's own included, is recorded in order. A
+Every model request (system instruction and contents, as the model received them),
+every tool call and each translation's answer is recorded in order. A
 case's `checks` list names properties from `checks.py`'s `CASE_CHECKS` that read
 that record:
 

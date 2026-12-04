@@ -1,7 +1,7 @@
 """Tests for `harness.wiring`: which implementation stands behind the planner.
 
 `build_planner` is a thin assembly function; its own behaviour worth pinning
-is what it does with `surface` -- pass it straight to `MinimalPlannerAdapter` so the
+is what it does with `surface` -- pass it straight to `PlannerAdapter` so the
 planner's translator compiles against the one set of schemas
 `harness.server.create_app` already built for the `execute` node, rather
 than fetching its own copy through a separate `McpSurface`.
@@ -32,7 +32,7 @@ def test_threads_the_given_surface_into_the_planner_adapter(monkeypatch: Any) ->
         def __init__(self, **kwargs: Any) -> None:
             captured.update(kwargs)
 
-    monkeypatch.setattr("harness.wiring.MinimalPlannerAdapter", _RecordingAdapter)
+    monkeypatch.setattr("harness.wiring.PlannerAdapter", _RecordingAdapter)
     surface = FixtureSurface(schemas=[])
 
     build_planner(settings=Settings(), surface=surface)

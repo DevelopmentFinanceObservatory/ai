@@ -1,4 +1,4 @@
-"""The minimal planner's run, over google-genai with no agent framework.
+"""The minimal planner's run: a Pydantic AI run over the planner's Gemini model.
 
 `run_minimal_planner` renders the brief (`planner.minimal.brief`), then calls the
 model with the instruction and the three tools until a program compiles, the user
@@ -15,13 +15,19 @@ is asked, or the run gives up:
   problem whose one fix is the step without the fields it may not state is applied by
   the server, which records it under `server_set`. A second `plan` call in one
   generation is refused unread. After `MAX_PLAN_CALLS` first calls that did not
-  compile, the run ends on a typed refusal.
+  compile, the run ends on a typed refusal. A program of declines with no steps goes
+  to admission as a plan stating no requirement; where admission finds every decline
+  earned it answers `ProblemCode.NOTHING_TO_PLAN`, which ends the run refused on that
+  answer, naming the declined asks. A translation whose referral closes the entry
+  (`harness.planner_run.closing_refusal`: a failure repeated, an internal one, or one
+  past a bound of the turn's budget) ends the run refused on that refusal.
 - `get_skill` reads a page through data-mcp (`planner.skills.read_skill_page`), and
   the run records which generation asked for it.
 - `ask_user` takes one question and stores it as the planner's pending ask, in the
   shape the planner node pauses on (`planner.tools.ask_user`): its question as the
   message, an option naming a spec_id as a candidate, any other option by label.
-  An accepted ask ends the run.
+  An accepted ask ends the run. A second `ask_user` call in one generation is refused
+  unread, whatever became of the first: the user answers one question at a time.
 
 On an amendment the run drafts the whole program again, from the prior program as a
 draft, or, where the draft vocabulary cannot state it, from the prior plan's card
@@ -48,7 +54,7 @@ generation the turn's budget (`harness.turn_budget.current_turn_budget`) closes 
 the run is going ends it refused, on the code of the bound that closed it. The budget
 closes a generation only where the client's stream is kept to it
 (`harness.gemini_wire.GeminiStream`), as the planner served in Studio is
-(`harness.minimal_planner`).
+(`harness.planner_adapter`).
 """
 
 from __future__ import annotations
@@ -59,7 +65,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import aclosing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal, cast
 
 from common.telemetry import current_trace_id
@@ -70,17 +76,17 @@ from harness import plan_display
 from harness.gemini_agent import declared_tool
 from harness.gemini_wire import StreamResumedError, added_usage, resumed_over_output
 from harness.graph.state import conversation_readings
-from harness.planner_adapter import pin_sources
-from harness.planner_run import failed_tool_answer
+from harness.planner_run import closing_refusal, failed_tool_answer, referral_of
 from harness.prefix_cache import PrefixCache
+from harness.reading_pins import pin_sources
 from harness.sentences import StopCode
 from harness.settings import ThinkingLevelName
 from harness.shared_tools import ASK_USER_NAME, GET_SKILL_NAME, AskQuestion, get_skill_fields
 from harness.tool_contracts import resolver_digest
 from harness.turn_budget import TurnBudget, current_turn_budget
-from harness.turn_records import SearchReading, named_spec_ids, newest_per_spec_id
+from harness.turn_records import named_spec_ids
 from harness.usage import log_usage
-from pydantic import ConfigDict, ValidationError, create_model
+from pydantic import ConfigDict, Field, ValidationError, create_model
 from pydantic_ai import RunContext
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.tool_manager import ToolManager
@@ -91,7 +97,7 @@ from translator.discovery import search_part as discovery_search_part
 from translator.tool import Translate
 
 from planner import tools as planner_tools
-from planner.call import ResponseCall, Step
+from planner.call import Step
 from planner.draft import (
     PICK_OPS,
     Draft,
@@ -103,6 +109,7 @@ from planner.draft import (
     Readings,
     lowered,
     note_step,
+    picked_candidates,
     session_steps,
     shares_of_one_total,
     store_program,
@@ -110,7 +117,7 @@ from planner.draft import (
     year_of,
 )
 from planner.draft import Step as DraftStep
-from planner.minimal.brief import Brief, render_brief
+from planner.minimal.brief import Brief, listed_readings, render_brief
 from planner.minimal.declaration import NOT_RUN, PLAN_NAME, declarations
 from planner.minimal.instruction import INSTRUCTION
 from planner.minimal.refusals import (
@@ -135,6 +142,7 @@ from planner.plan import (
     save_pin_sources,
     save_plan,
     save_plan_rounds,
+    windowed_origins,
 )
 from planner.pydantic_agent import (
     PlannerAnswers,
@@ -146,9 +154,9 @@ from planner.pydantic_agent import (
 )
 from planner.settings import agent_thinking_config
 from planner.skills import read_skill_page
-from planner.specs import PROPOSE_PLAN
 from planner.stated_scope import StatedScopeReader
 from planner.tool_results import Outcome, ProblemCode
+from planner.tools import PROPOSE_PLAN
 
 logger = logging.getLogger(__name__)
 
@@ -167,8 +175,7 @@ NO_CALL_NUDGE = "Call plan, or decline the ask."
 # The answer to a call made after an earlier call of its response ended the run. The
 # run sends no further request, so the model never reads it.
 RUN_ENDED: dict[str, Any] = {"outcome": NOT_RUN}
-# The name the minimal planner's runs and usage lines carry, set apart from the
-# Pydantic AI planner's (`planner.settings.AGENT_NAME`).
+# The name the planner's runs, spans and usage lines carry.
 MINIMAL_AGENT_NAME = "dfo_minimal_planner"
 
 # How a run ended: a compiled program, a question for the user, a new question
@@ -230,11 +237,16 @@ class MinimalRun:
     from the prior plan's card steps, the vocabulary not stating its program.
     `new_question` holds the words a hand-back passes on, and `new_question_in`
     names their message, `amendment` or `answer`. `refusal` is the text a run that
-    ended refused leaves the user. `summary` is the plan's summary a compiled run's
-    `plan` call answered (`planner.tools.declare_ready`). `failed_tool` names the tool
+    ended refused leaves the user. `summary` is the mapping a compiled run's `plan`
+    call was answered under `summary` (`planner.tools.declare_ready`: the version,
+    revision and warnings), as the planner node passes it on. `failed_tool` names the tool
     that raised, ending the run `refused` on `TOOL_FAILED`, and `tool_error` is what it
     raised. `picks_not_held` names the user's picks a draft could not hold, ending
-    the run `refused` on `ProblemCode.USER_PICK_NOT_HELD`, by step id.
+    the run `refused` on `ProblemCode.USER_PICK_NOT_HELD`, by step id. `closing` is
+    the refusal that ended the run `refused` on its own code, as it ends the Pydantic
+    AI planner's entry: admission's answer to a program declining every ask
+    (`ProblemCode.NOTHING_TO_PLAN`), or what a translation's referral ends the entry on
+    (`harness.planner_run.closing_refusal`), such as a failure repeated.
     """
 
     brief: Brief
@@ -259,9 +271,10 @@ class MinimalRun:
     new_question: str | None = None
     new_question_in: Literal["amendment", "answer"] | None = None
     refusal: str | None = None
-    summary: str | None = None
+    summary: dict[str, Any] | None = None
     failed_tool: str | None = None
     tool_error: Exception | None = field(default=None, repr=False)
+    closing: dict[str, Any] | None = None
 
 
 @dataclass
@@ -274,13 +287,9 @@ class DraftCall:
 
     state: dict[str, Any]
     call_id: str | None = None
-    calls: tuple[ResponseCall, ...] = ()
 
     def steps(self) -> Sequence[Step]:
         return session_steps(self.state)
-
-    def response_calls(self) -> Sequence[ResponseCall]:
-        return self.calls
 
     def records_read(self) -> int:
         """The draft session's step count: a plan this call records is read at it
@@ -363,27 +372,84 @@ def note_answer(
     )
 
 
-def _save_shown_pins(state: dict[str, Any]) -> None:
+def _save_shown_pins(state: dict[str, Any], *, referenced: Collection[str] = ()) -> None:
     """Write the pin sources the brief shows (`planner.plan.save_pin_sources`): one for
-    each spec_id the readings name, less those a run refused that no later search
-    lifted. The rest of the entry's opening is `harness.planner_adapter.open_entry`'s,
-    shared with the Pydantic AI planner."""
-    save_pin_sources(state, _pin_sources(state))
+    each spec_id the readings it lists name, less those a run refused that no later
+    search lifted. The rest of the entry's opening is `harness.planner_adapter.open_entry`'s."""
+    save_pin_sources(state, _pin_sources(state, referenced=referenced))
 
 
-def _pin_sources(state: dict[str, Any]) -> dict[str, Any]:
-    """A pin source for each spec_id the readings name, less those a run refused, by
-    the Pydantic AI planner's own derivation (`harness.planner_adapter.pin_sources`), so a
-    pin admits here as it does there."""
+def _pin_sources(state: dict[str, Any], *, referenced: Collection[str] = ()) -> dict[str, Any]:
+    """A pin source for each spec_id the readings the brief lists name
+    (`planner.minimal.brief.listed_readings`, `referenced` as `_referenced_spec_ids`
+    gives), less those a run refused, by `harness.reading_pins.pin_sources`, the
+    derivation the draft vocabulary's readings share, so a pin admits as it was shown,
+    and a reading the brief holds back is no pin."""
     readings = conversation_readings(state)
+    listed, _ = listed_readings(state, referenced=referenced)
     shown = list(
-        dict.fromkeys(
-            spec_id
-            for reading in newest_per_spec_id([SearchReading.model_validate(r) for r in readings])
-            for spec_id in named_spec_ids(reading)
-        )
+        dict.fromkeys(spec_id for reading in listed for spec_id in named_spec_ids(reading))
     )
     return pin_sources(state, readings, shown, excluded=refused_in_force(state, readings))
+
+
+def _referenced_spec_ids(
+    state: dict[str, Any],
+    *,
+    prior_plan: Plan | None,
+    prior_program: Draft | None,
+    resuming: bool,
+) -> frozenset[str]:
+    """The spec ids live state references, whose readings the brief lists whatever
+    their age, so a read of one stays readable: each the plan being changed pins, a
+    windowed copy also by the spec id it copies (`planner.plan.windowed_origins`); on
+    an entry `resuming` on the user's answer, each candidate the ask it answers offered,
+    the last the session's steps hold, which `note_answer` answers; and each candidate
+    the user picked answering an earlier ask (`planner.draft.picked_candidates`)."""
+    held = (
+        next((step for step in reversed(session_steps(state)) if step.kind == "call"), None)
+        if resuming
+        else None
+    )
+    offered = {
+        str(candidate["spec_id"])
+        for candidate in ((held.args or {}).get("candidates") or () if held else ())
+        if isinstance(candidate, Mapping) and candidate.get("spec_id")
+    }
+    stated = {
+        str(step.spec) for step in (prior_program.steps if prior_program else ()) if step.spec
+    }
+    stated |= {
+        requirement.source_spec_id
+        for requirement in (prior_plan.evidence_requirements if prior_plan else ())
+        if isinstance(requirement, DatasetRequirement) and requirement.source_spec_id
+    }
+    origins = windowed_origins(state)
+    return frozenset(
+        stated
+        | {origins[spec_id] for spec_id in stated if spec_id in origins}
+        | offered
+        | set(picked_candidates(state))
+    )
+
+
+def _entry_readings(
+    state: dict[str, Any], *, plan: Plan | None, referenced: Collection[str]
+) -> Readings:
+    """What lowering reads on `state` (`planner.draft.Readings.from_state`), less the
+    spec ids only the readings the brief holds back name (`listed_readings`), so a read
+    of one is refused as a read of any spec the readings do not list."""
+    readings = Readings.from_state(state, plan=plan)
+    listed, cut = listed_readings(state, referenced=referenced)
+    shown = {spec_id for reading in listed for spec_id in named_spec_ids(reading)}
+    held = {spec_id for reading in cut for spec_id in named_spec_ids(reading)} - shown
+    if not held:
+        return readings
+    return replace(
+        readings,
+        readings={k: v for k, v in readings.readings.items() if k not in held},
+        candidates=readings.candidates - held,
+    )
 
 
 async def run_minimal_planner(
@@ -428,7 +494,7 @@ async def run_minimal_planner(
     reads admission asks for; `translate` is production's translation
     (`translator.tool.build_translate`). `skill_descriptions` gives each skill's
     description by id, for the brief. `stated_scope` reads the provider scope the
-    user's words state, as the Pydantic AI planner's `propose_plan` does. `records`, when
+    user's words state, which admission reads. `records`, when
     given, gets the run's record before its first generation, so a caller the run
     raises to, or whose time limit cancels it, still holds what it did.
 
@@ -443,14 +509,21 @@ async def run_minimal_planner(
 
     A new question hands back `change` only on an entry the user's own words opened
     (`planner.plan.amendment_entry`): a pick's change on the plan card is the server's
-    sentence (`harness.minimal_planner.pick_change`).
+    sentence (`harness.planner_adapter.pick_change`).
     """
-    _save_shown_pins(state)
+    referenced = _referenced_spec_ids(
+        state,
+        prior_plan=prior_plan,
+        prior_program=prior_program,
+        resuming=answered is not None,
+    )
+    _save_shown_pins(state, referenced=referenced)
     if answered is not None:
         note_answer(state, answered[1], reply=reply)
     replanned = prior_plan is not None and prior_program is None
     brief = render_brief(
         state,
+        referenced=referenced,
         skill_descriptions=skill_descriptions,
         prior_program=prior_program,
         prior_lines=card_lines(prior_plan) if replanned and prior_plan is not None else (),
@@ -473,6 +546,7 @@ async def run_minimal_planner(
         prior_plan=prior_plan,
         prior_answered=_answered_asks(prior_plan),
         prior_program=prior_program,
+        referenced=referenced,
         kind=_entry_kind(state),
         prefix_cache=prefix_cache,
         conversation_id=conversation_id,
@@ -481,6 +555,13 @@ async def run_minimal_planner(
         records.append(run.record)
     await run.drive()
     return run.record
+
+
+class _DeclinesOnly(Draft):
+    """A program of declines with no steps, which lowers to a plan stating no
+    requirement, for admission to answer as one declining every ask."""
+
+    steps: tuple[DraftStep, ...] = Field(default=(), max_length=0)
 
 
 @dataclass(frozen=True)
@@ -516,6 +597,8 @@ class _Run:
     nudged: bool = False
     # The plan the user's change amends as a draft, whose steps carry the user's picks.
     prior_program: Draft | None = None
+    # The spec ids live state references, whose readings the brief always lists.
+    referenced: frozenset[str] = frozenset()
     # Who opened the entry (`_entry_kind`), read once as the run starts.
     kind: EntryKind = "repair"
     prefix_cache: PrefixCache | None = None
@@ -529,9 +612,9 @@ class _Run:
     # by the state key of the reason (a step left out, a share of one total), warned
     # of once the model reads those answers (`warn`).
     warning: dict[str, set[str]] = field(default_factory=dict)
-    # The calls of the response being answered, and whether one of them was `plan`.
-    calls: tuple[ResponseCall, ...] = ()
+    # Whether one of the calls of the response being answered was `plan` or `ask_user`.
     planned: bool = False
+    asked: bool = False
     # The state as the response's calls found it, for the keys they wrote.
     before: dict[str, Any] = field(default_factory=dict)
     # When the current model call's first attempt started, and the usage its last
@@ -584,12 +667,7 @@ class _Run:
             include_content=self.content_on_spans,
             unknown=_unknown_tool,
         )
-        deps = PlannerDeps(
-            state=self.state,
-            call_for=lambda state, call_id: DraftCall(self.state, call_id, self.calls),
-            tool_answered=lambda name, answer: None,
-            tool_failed=failed_tool_answer,
-        )
+        deps = PlannerDeps()
         prompt = self.record.brief.text
         history: list[ModelMessage] = []
         while True:
@@ -600,7 +678,6 @@ class _Run:
                         run_planner(
                             planner,
                             deps,
-                            question=None,
                             brief=prompt,
                             model=model,
                             conversation_id=self.conversation_id,
@@ -675,8 +752,8 @@ class _Run:
             )
         )
         self.started, self.usage = None, None
-        self.calls = tuple(ResponseCall(call.name or "", call.id or "") for call in calls)
         self.planned = False
+        self.asked = False
         self.before = dict(self.state)
         if self.emit is not None and response.parts:
             self.emit(response)
@@ -704,10 +781,9 @@ class _Run:
             )
         )
 
-    def _before_request(self) -> types.Content | None:
+    def _before_request(self) -> None:
         if self.started is None:
             self.started = time.perf_counter()
-        return None
 
     def _after_response(
         self, closed_by: StopCode | None, usage: types.GenerateContentResponseUsageMetadata | None
@@ -735,8 +811,8 @@ class _Run:
 
     async def _served(self, name: str, args: dict[str, Any], call_id: str | None) -> dict[str, Any]:
         """Answer one call. A tool that raises ends the run refused on `TOOL_FAILED`,
-        answered as the Pydantic AI planner answers one (`failed_tool_answer`)."""
-        serving = DraftCall(self.state, call_id, self.calls)
+        answered by `harness.planner_run.failed_tool_answer`."""
+        serving = DraftCall(self.state, call_id)
         try:
             if name == PLAN_NAME and self.planned:
                 return self._second_plan(args)
@@ -744,7 +820,7 @@ class _Run:
                 self.planned = True
                 return await self._plan(args, serving)
             if name == GET_SKILL_NAME:
-                return await self._get_skill(args, serving, len(self.record.generations))
+                return await self._get_skill(args, len(self.record.generations))
             if name == ASK_USER_NAME:
                 self.record.asks.append(dict(args))
                 return self._ask_user(args, serving)
@@ -837,9 +913,19 @@ class _Run:
             # transcript holds its response (`planner.call.combination_picks`).
             note_step(self.state, Step(kind="response", name=PROPOSE_PLAN, body=answer))
         outcome = answer.get("outcome")
+        closing = (
+            # Every ask declined, each decline earned: no other draft answers more.
+            dict(answer)
+            if answer.get("code") == ProblemCode.NOTHING_TO_PLAN.value
+            # A repeated, internal or out-of-budget failure: the next translation
+            # stops where this one did.
+            else closing_refusal(referral_of(_mapping(answer.get("translation"))))
+        )
+        if closing is not None:
+            return self._closed(closing)
         if "summary" in answer:
             self.record.translation = _mapping(answer.get("translation"))
-            self.record.summary = str(answer["summary"])
+            self.record.summary = _mapping(answer["summary"])
             self.end("compiled")
             if self.record.plan is not None and self.program is not None:
                 # The next entry on this plan edits this program.
@@ -856,6 +942,12 @@ class _Run:
             translation_problems(translation, self.draft_ids)
             or admission_problems(answer, arguments, self.draft_ids)
         )
+
+    def _closed(self, refusal: dict[str, Any]) -> dict[str, Any]:
+        """End the run refused on `refusal`, which ends the entry (`MinimalRun.closing`)."""
+        self.record.closing = refusal
+        self.end("refused", str(refusal.get("code")))
+        return {"outcome": "refused", "code": refusal.get("code")}
 
     def _proposed(self, arguments: Mapping[str, Any], answer: Mapping[str, Any]) -> None:
         """Record what `arguments` were sent as and admission's `answer`."""
@@ -908,8 +1000,9 @@ class _Run:
     ) -> Proposal | list[dict[str, Any]] | _PicksNotHeld:
         """The proposal `args`, a `plan` call's arguments, lower to, its problems, or the
         user's picks it cannot hold (`_lowered`)."""
+        declines_only = not args.get("steps") and bool(args.get("declined"))
         try:
-            draft = Draft.model_validate(args)
+            draft = (_DeclinesOnly if declines_only else Draft).model_validate(args)
         except ValidationError as exc:
             return _validation_problems(exc, args)
         self.draft_ids = tuple(step.id for step in draft.steps)
@@ -937,7 +1030,7 @@ class _Run:
         """`draft` lowered (`lowered_draft`), or, on an entry the user's words did not
         open, the user's picks of a share denominator on a share it makes a share of
         one total (`scope_picks_not_held`), which no such draft may drop."""
-        readings = Readings.from_state(self.state, plan=self.prior_plan)
+        readings = _entry_readings(self.state, plan=self.prior_plan, referenced=self.referenced)
         # The user's words on an amendment replace a pick (`carried_picks`); a draft
         # the model makes on its own does not.
         unheld = (
@@ -953,6 +1046,7 @@ class _Run:
             prior_program=self.prior_program,
             prior_plan=self.prior_plan,
             kind=self.kind,
+            referenced=self.referenced,
         )
         self.record.server_set += server_set
         if not isinstance(found, Lowered):
@@ -1009,15 +1103,13 @@ class _Run:
             return None
         return int(window["start"]), int(window["end"])
 
-    async def _get_skill(
-        self, args: Mapping[str, Any], call: DraftCall, generation: int
-    ) -> dict[str, Any]:
+    async def _get_skill(self, args: Mapping[str, Any], generation: int) -> dict[str, Any]:
         arguments = {key: value for key, value in args.items() if value is not None}
         try:
             stated = _GetSkillArguments.model_validate(arguments)
         except ValidationError as exc:
             return self._answer(_validation_problems(exc, arguments))
-        page = await read_skill_page(self.tools, stated.model_dump(exclude_none=True), call=call)
+        page = await read_skill_page(self.tools, stated.model_dump(exclude_none=True))
         self.record.skill_reads.append(
             SkillRead(
                 skill_id=str(arguments.get("skill_id")),
@@ -1034,6 +1126,9 @@ class _Run:
         self.end("asked")
 
     def _ask_user(self, args: Mapping[str, Any], call: DraftCall) -> dict[str, Any]:
+        if self.asked:
+            return self._answer([dict(_SECOND_ASK)])
+        self.asked = True
         questions = args.get("questions") or []
         if len(questions) != 1:
             return self._answer(
@@ -1279,6 +1374,7 @@ def lowered_draft(
     prior_program: Draft | None,
     kind: EntryKind,
     prior_plan: Plan | None = None,
+    referenced: Collection[str] = (),
 ) -> tuple[Lowered | list[dict[str, Any]], list[dict[str, Any]], Draft]:
     """What a `plan` call's `draft` lowers to on `state`, or its problems; the fields
     the server set; and the draft as lowering took it, which a compiled plan stores:
@@ -1286,9 +1382,11 @@ def lowered_draft(
     steps the entry has warned of, by reason, `_warned_steps`), then lowering with the
     fixes the
     server settles alone (`lower_settling`), reading the user's prices against
-    `prior_plan`, the plan admission reads the draft against (`on_record`)."""
+    `prior_plan`, the plan admission reads the draft against (`on_record`), on the
+    readings the brief lists (`_entry_readings`, `referenced` as `_referenced_spec_ids`
+    gives)."""
     warned = frozenset(_warned_steps(state, PICKS_WARNED_STATE_KEY))
-    readings = Readings.from_state(state, plan=prior_plan)
+    readings = _entry_readings(state, plan=prior_plan, referenced=referenced)
     # The user's words may make a picked share a share of one total, which drops the pick.
     one_total = shares_of_one_total(draft, readings) if kind == "amendment" else frozenset()
     draft, problems, restored = carried_picks(
@@ -1480,6 +1578,15 @@ def _pick_problem(step_id: str, own: Picked | None, name: str) -> Problem:
         )
     return Problem(step_id, "picked" if name != "n" else "n", "picked_not_held", say)
 
+
+# The answer to an `ask_user` call after another in its response.
+_SECOND_ASK = problem(
+    "",
+    "",
+    "one_ask_a_turn",
+    f"This response calls {ASK_USER_NAME} more than once, and the user answers one "
+    "question at a time. Ask this one in your next response, if it still needs asking.",
+)
 
 # The tools the planner declares.
 _DECLARED = frozenset({PLAN_NAME, GET_SKILL_NAME, ASK_USER_NAME})

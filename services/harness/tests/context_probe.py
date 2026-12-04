@@ -4,8 +4,8 @@ Three jobs. The composition records bound the *size* of a request: which segment
 grew. The canonical forms below bound its *stability*: whether the part already
 cached still matches, which is not a size question at all. The third
 is the plan: `plan_record` and `field_limits_record` build the largest legal
-plan, and `unbounded_paths` finds any string, array or map in the plan's schema
-with no bound, for the legal-maximum tests in `test_context_budget.py`.
+plan, and `unbounded_paths` finds any string, array or map in a schema with no
+bound, for `planner.plan`'s own limit tests.
 
 That second job exists because the prefix is cached. Gemini's implicit caching
 matches it across requests, and the shared explicit cache (`harness.prefix_cache`)
@@ -33,8 +33,8 @@ history, not whatever a fixture believes it passed in.
 A request's own `contents` carry the history. An agent framework that relays
 another agent's turn into that history does so as `role="user"` text: a
 preamble stating that fenced content is data, not instructions, then one fenced
-part per relayed payload, each prefixed with the relaying agent's name, the
-framing the earlier agent framework used. Every one of those parts contains the fence marker, so
+part per relayed payload, each prefixed with the relaying agent's name. Every one
+of those parts contains the fence marker, so
 every one buckets as `text(fenced-relay)`, and the by-agent breakdown names the
 author from its `[<author>]` tag. No agent relays into a planner request, so
 the bucket stays empty.
@@ -45,19 +45,17 @@ makes this bucket the exact text a fix has to remove: a change that silenced
 the payloads but left the framing behind would still read as a non-zero
 bucket.
 
-`harness.planner_adapter.PlannerAdapter._message` is the other text part on the
-planner path, and it buckets separately as `text(planner-brief)` on its own opening
-words. It is the adapter's own input, a full brief carrying the search readings,
-the canvas and conversation digests, the plan being changed and the question.
+The planner's brief (`planner.minimal.brief.render_brief`) is the other text part on
+the planner path, and it buckets separately as `text(planner-brief)` on its opening
+words. It is the first message of every planner run: the question, the asks, the
+search readings and the skills they name, and on an amendment, a resume or a repair
+the section that entry adds.
 
-Every planner call renders that full brief, and every request of the call
-carries it as the content after the turn's question
-(`planner.pydantic_agent.run_planner`). The explicit cache holds the system
-instruction and the tool declarations only, so the brief travels on every
-request of the call, and only Gemini's implicit caching can bill it at the
-cached rate on a later request. A character cut here is saved on every request,
-and the brief is what the model's attention is spent on either way.
-`BRIEF_BUCKET` is what a change to that rendering is measured against.
+Every request of a run carries the brief as its first content. The explicit cache
+holds the system instruction and the tool declarations only, so the brief travels on
+every request of the run, and only Gemini's implicit caching can bill it at the cached
+rate on a later request. `BRIEF_BUCKET` is what a change to that rendering is measured
+against.
 """
 
 from __future__ import annotations
@@ -109,7 +107,7 @@ from planner.records import (
 )
 from pydantic import BaseModel
 
-# The fence marker the earlier agent framework put around another agent's quoted turn.
+# The fence marker a relaying agent framework puts around another agent's quoted turn.
 RELAY_MARKER = "<<<BEGIN_QUOTED_AGENT_CONTENT>>>"
 
 # A relay prefixes each relayed payload with `[<author>]`, so the same text that
@@ -129,13 +127,12 @@ _RELAY_AUTHOR = re.compile(r"^\[([^\]]+)\]")
 RELAY_BUCKET = "text(fenced-relay)"
 RELAY_BUCKET_PREFIX = RELAY_BUCKET + ":"
 
-# The planner brief, bucketed on the opening words of `harness.planner_adapter.
-# _READINGS_CONTEXT`: the one part of a planner request this adapter assembles
-# itself, not a relay or a tool answering. Spelled out, not imported from `planner_adapter`, for the same
-# reason `RELAY_MARKER` is: importing it would hide the fact that the text
-# moved, which is the thing this bucket exists to measure. It is the one input
-# on the planner path that varies with the plan, the readings and the digests.
-BRIEF_MARKER = "Context for this question. These are the readings of the searches"
+# The planner brief, bucketed on the opening words `planner.minimal.brief.render_brief`
+# gives it: the one part of a planner request the planner assembles itself, not a
+# relay or a tool answering. Spelled out, not imported, for the same reason
+# `RELAY_MARKER` is: importing it would hide the fact that the text moved, which is the
+# thing this bucket exists to measure.
+BRIEF_MARKER = "Question: "
 BRIEF_BUCKET = "text(planner-brief)"
 
 
@@ -185,9 +182,8 @@ def _declaration_chars(declaration: Any) -> int:
 def _declarations(config: Any) -> list[dict[str, Any]]:
     """Every function declaration the request offers, largest first.
 
-    One `Tool` may carry several declarations. `ask_user_question` arrives as
-    its own tool today, so this flattens
-    across every tool's declarations, without assuming a one-to-one mapping.
+    One `Tool` may carry several declarations, so this flattens across every
+    tool's declarations, without assuming a one-to-one mapping.
     """
     found: list[dict[str, Any]] = [
         {"name": declaration.name, "chars": _declaration_chars(declaration)}
@@ -217,7 +213,7 @@ def _part_bucket(part: Any) -> tuple[str, str | None]:
         match = _RELAY_AUTHOR.match(text)
         author = match.group(1) if match else _UNTAGGED
         return f"{RELAY_BUCKET_PREFIX}{author}", author
-    return (BRIEF_BUCKET, None) if BRIEF_MARKER in text else ("text", None)
+    return (BRIEF_BUCKET, None) if text.startswith(BRIEF_MARKER) else ("text", None)
 
 
 def _part_chars(part: Any) -> int:
@@ -338,19 +334,16 @@ def bucket_chars(record: dict[str, Any], bucket: str) -> int:
 #
 # `Plan` limits every string and collection it holds (`planner.plan.MAX_*`) and
 # the serialised size of the model-authored part as a whole
-# (`MAX_PLAN_RECORD_CHARS`). `harness.planner_adapter._plan_context` renders the
-# fields it does not truncate in full, so the largest plan the schema accepts
-# fixes how large that section can get. Three builders here: the record with
+# (`MAX_PLAN_RECORD_CHARS`), so the largest plan the schema accepts fixes how
+# large a stored plan can get. Three builders here: the record with
 # every field at its own limit, which is over the size limit and so is not a
 # plan; a plan built to exactly a given size; and the plan whose framing is
 # largest.
 
 # One code point outside the basic plane, which `json.dumps` writes as two
 # `\uXXXX` escapes, twelve characters, unless told to leave it as written.
-# `_plan_context` renders entities, predicates and each decision's `fixes` as
-# JSON, so filling those fields with it is what exposes a render that escapes:
-# the plan section stays inside its derived ceiling only while the code point
-# takes one character there, as it does in the size `Plan` counts.
+# `Plan` counts it as one character, so filling a field with it is what exposes
+# a size count that escapes.
 ASTRAL_CHAR = "\U0001f600"
 
 
@@ -382,7 +375,7 @@ def field_limits_record() -> dict[str, Any]:
     decisions: eight datasets with `MAX_ENTITIES` entities and
     `MAX_ACROSS_WORDS` `across` words apiece, nine filters with eight predicates apiece, and one of every other kind (aggregate,
     growth, rank, share_of, quotient_of, comparison, join). Every string is at its limit;
-    those the adapter renders as JSON are made of `ASTRAL_CHAR`, and a predicate
+    the entities, predicates and `fixes` are made of `ASTRAL_CHAR`, and a predicate
     lists every entity name. Each decision and requirement validates on its
     own. The record as a plan does not: it serialises to far more than
     `MAX_PLAN_RECORD_CHARS`, and `Plan` refuses it for that alone.
@@ -521,7 +514,7 @@ def plan_record(
     `cites_all`. Each decision states `options` short options.
 
     With `chars` given, the record serialises to exactly that many characters
-    (`record_chars`). The padding is the worst case the render meets: entity
+    (`record_chars`). The padding is the escaping worst case: entity
     names of `ASTRAL_CHAR` on the first dataset, the most a name may hold each,
     and the few characters left over as plain text in the question. Without
     it, the record is the smallest this shape takes.
@@ -623,7 +616,7 @@ def plan_record(
 
 
 def _padded_to(record: dict[str, Any], chars: int) -> dict[str, Any]:
-    """`record` grown to exactly `chars` characters, in the worst case the render meets."""
+    """`record` grown to exactly `chars` characters, in the escaping worst case."""
     if record_chars(record) > chars:
         raise ValueError(f"the smallest plan of this shape is {record_chars(record)} characters")
 

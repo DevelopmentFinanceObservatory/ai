@@ -4,17 +4,15 @@
 `wrapped_client` puts it in a google-genai client's place. Each request is
 first put in one fixed form (`in_canonical_form`). Each call, in order:
 
-1. asks `before_request` for a model turn to answer with; given one, the call
-   answers with it and sends nothing, so no budget is spent;
-2. looks the request's static prefix up in the shared `PrefixCache` and sends
-   the request against it (`harness.prefix_cache.against_cache`). A cache the
-   API reports gone (`CACHE_GONE_CODES`) before any chunk arrived is
+1. runs `before_request`, then looks the request's static prefix up in the
+   shared `PrefixCache` and sends the request against it
+   (`harness.prefix_cache.against_cache`). A cache the API reports gone (`CACHE_GONE_CODES`) before any chunk arrived is
    forgotten, looked up again and the request resent once;
-3. sends the request under the turn's `TurnBudget`
+2. sends the request under the turn's `TurnBudget`
    (`harness.turn_budget.bounded_by`), with the model-time, call-cap and
    wall-clock bounds, the first-chunk resend, and the HTTP retries
    (`model_retry_options`);
-4. passes the streamed chunks on by the stream's rule (`_Relay`). A stream
+3. passes the streamed chunks on by the stream's rule (`_Relay`). A stream
    that holds (the planner's) holds every chunk until the call ends. Pydantic
    AI would run a tool from the chunk that carried it, so a call the budget
    cuts after a function call was streamed runs no tool. A stream that passes
@@ -25,13 +23,13 @@ first put in one fixed form (`in_canonical_form`). Each call, in order:
    call's end, for the same reason. A call a bound closes answers with the
    closing sentence `bounded_by` gives, as a paragraph of its own after text
    already passed on (`Closing.shown`), and its held chunks are dropped;
-5. hands `after_response` the code of the bound that closed the call, if one
+4. hands `after_response` the code of the bound that closed the call, if one
    did, and the usage the API reported for it; a model turn it returns
    replaces the response. Only a stream that holds takes the hook, since
    text passed on cannot be replaced;
-6. when Gemini ended the call on `MALFORMED_FUNCTION_CALL`, no bound closed
+5. when Gemini ended the call on `MALFORMED_FUNCTION_CALL`, no bound closed
    it and no chunk was passed on, discards the held chunks and runs steps 1
-   to 5 once more, so the second attempt is counted, bounded and logged as a
+   to 4 once more, so the second attempt is counted, bounded and logged as a
    call of its own. The span carries both attempts' usage summed and the
    number of attempts discarded (`_MALFORMED_DISCARDED`). Otherwise, and
    after the second attempt whatever its outcome, the held chunks are
@@ -122,9 +120,8 @@ _MALFORMED_DISCARDED = "dfo.model.malformed_attempts_discarded"
 _FINISH_REASON = "dfo.model.finish_reason"
 _ERROR = "dfo.model.error"
 
-# A model turn to answer the next request with in place of the model, or None
-# to send the request.
-type BeforeRequest = Callable[[], types.Content | None]
+# Run before each attempt is sent.
+type BeforeRequest = Callable[[], None]
 
 
 # Called with the code of the bound that closed the call (None when none did)
@@ -143,7 +140,7 @@ def model_retry_options(*, attempts: int = 3, max_delay: float = 2.0) -> types.H
 @dataclass
 class _Relay:
     """One sent attempt's streamed chunks: those held, whether any was passed
-    on, and how the call ended (step 4 of the module docstring).
+    on, and how the call ended (step 3 of the module docstring).
 
     `passes_text` says whether the stream passes answer text on as it arrives
     or holds every chunk to the call's end.
@@ -202,7 +199,7 @@ class GeminiStream:
     `role` is the agent the stream serves, which each attempt that reported
     usage names to the turn (`harness.conversation.note_model_usage`).
     `passes_text` passes answer text on as it arrives; left false, every chunk
-    is held to the call's end (step 4 of the module docstring).
+    is held to the call's end (step 3 of the module docstring).
 
     Raises:
         ValueError: A stream that passes text on was given `after_response`.
@@ -240,13 +237,8 @@ class GeminiStream:
         spent: Usage | None = None
         sent_any = False
         for attempt in range(_ATTEMPTS):
-            if self.before_request is not None and (turn := self.before_request()) is not None:
-                # After a sent attempt the span carries that call's usage, so it
-                # stays a generation.
-                if not sent_any and span.is_recording():
-                    span.set_attribute(_OBSERVATION_TYPE, "span")
-                yield _chunk(turn, usage=None)
-                return
+            if self.before_request is not None:
+                self.before_request()
             relay = _Relay(passes_text=self.passes_text)
             try:
                 async with aclosing(
@@ -517,9 +509,7 @@ def _without_client_call_ids(contents: Any) -> list[Any]:
     contents are passed on as they are, uncopied.
 
     A call the model sent without an id carries one (`_with_client_call_ids`),
-    as does a turn put in the model's place
-    (`harness.planner_adapter.directive_turn`), and a later request of the
-    run replays it. The model sent no id, so it is sent none.
+    and a later request of the run replays it. The model sent no id, so it is sent none.
     """
     return [
         _stripped(content) if _holds_client_call_id(content) else content for content in contents

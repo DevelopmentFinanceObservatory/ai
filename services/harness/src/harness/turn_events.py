@@ -6,9 +6,14 @@ submission tools, the evals and the tests all import it without a cycle.
 
 from __future__ import annotations
 
-# The planner's own ask, the tool it calls to put a question to the user
-# (`ask_user_question`, `planner.specs`). The tool answers every call at once,
-# refusing or accepting it. The graph's planner node pauses on an accepted
-# ask, and the planner reads the user's answer to that pause as the answer to
-# the call (`planner.session.session_steps`).
+# The ask tool of the planner the minimal planner replaced, the call name its
+# asks are stored under in the transcripts of the conversations it served.
+# `planner.session.session_steps` reads those asks by this name, and
+# `planner.call` reads the stored `propose_plan` refusals whose `action.call`
+# names it, so renaming the value would stop those transcripts reading.
+# Admission's refusals still name it in `action.call`, whose arguments are
+# this tool's. The served planner never shows its model an `action`:
+# `planner.minimal.refusals` restates each refusal in its own words. Refusal
+# messages, which reach the model on `invalid_plan`, name the tool the model
+# holds, `ask_user` (`harness.shared_tool_texts.ASK_USER_NAME`).
 PLANNER_ASK = "ask_user_question"

@@ -163,7 +163,7 @@ def arguments(proposal: Proposal) -> dict[str, Any]:
 async def admitted(task: Any, payload: Any) -> dict[str, Any]:
     """The entry's state once `propose_plan` admits `payload`, translation not run."""
     run = await validate.accepted_run(task, entry.load_recording(task.id), payload)
-    assert run.probe.plan is not None, entry.tool_calls(run.records)[-1]["response"]
+    assert run.plan is not None, run.calls[-1]["response"]
     return run.state
 
 
@@ -172,7 +172,7 @@ async def compiled(task: Any, payload: Any, translation: Any) -> tuple[str, dict
     translation.misses.clear()
     run = await validate.accepted_run(task, entry.load_recording(task.id), payload, translation)
     assert run.error is None, run.error
-    assert run.probe.plan is not None, entry.tool_calls(run.records)[-1]["response"]
+    assert run.plan is not None, run.calls[-1]["response"]
     assert validate.translation_faults(run, translation) == []
     plan = load_plan(run.state)
     assert plan is not None and plan.workflow is not None
@@ -1570,9 +1570,8 @@ def test_a_share_of_a_read_that_did_not_lower_adds_no_problem_of_its_own() -> No
     assert [p.code for p in raised.value.problems] == ["unknown_spec"]
 
 
-# Every plan the Pydantic AI planner's eval entry compiled for the eval's payloads
-# (`legacy_compiled_plans.json`), as the conversations open at the switch to the
-# minimal planner hold them.
+# Stored plans with no program, one for each of the eval's payloads
+# (`legacy_compiled_plans.json`), as open conversations hold them.
 LEGACY_PLANS = json.loads(
     (Path(__file__).resolve().parents[1] / "fixtures" / "legacy_compiled_plans.json").read_text()
 )

@@ -73,9 +73,8 @@ from planner.phrasing import entities_phrase
 from planner.plan import PLAN_STATE_KEY, DatasetRequirement, Decision
 from planner.plan import Plan as PlannerPlan
 from planner.pydantic_agent import PlannerAnswers, PlannerResponse
-from planner.specs import PROPOSE_PLAN
 from planner.tool_results import Outcome, ProblemCode
-from planner.tools import PLAN_WRITES
+from planner.tools import PROPOSE_PLAN
 from planner.workflow import ToolId
 from pydantic import ValidationError
 from submission.service import SEARCH_DEFAULT_RATIONALE
@@ -120,7 +119,6 @@ from harness.scope_choices import REASON_COPY
 from harness.seeds import SEED_STEP_TOOL, SEEDS_STEP_ID
 from harness.sentences import DROPPED_REASON, MAX_SENTENCE_CHARS, failure_sentence
 from harness.studio_state import (
-    ASK_FOR_QUESTION_REPLY,
     SET_ASIDE_REPLY,
     ConversationState,
     _PendingChoice,
@@ -3596,9 +3594,7 @@ class _Translator:
             },
         )
 
-    async def finish(
-        self, *, new_question: str | None = None, asked_for_question: bool = False
-    ) -> list[Any]:
+    async def finish(self, *, new_question: str | None = None) -> list[Any]:
         """Frames that close a segment that ran to the end of its events. A
         segment that did not pause closes the turn on the agent's answer,
         followed by one sentence for each loose match the turn used
@@ -3626,11 +3622,7 @@ class _Translator:
         read them, typed on the plan card, as a different question
         (`harness.graph.state.NEW_QUESTION_KEY`). The turn's record says it
         ended so (`studio_state.NEW_QUESTION`), and `done` carries the words
-        for the client to send as the next turn. `asked_for_question` marks a
-        turn the planner ended on a new question no message of the user's
-        states (`harness.graph.state.ASK_FOR_QUESTION_KEY`): the reply is
-        `studio_state.ASK_FOR_QUESTION_REPLY`, the record says it ended so
-        (`studio_state.ASKED_FOR_QUESTION`), and `done` carries no words."""
+        for the client to send as the next turn."""
         frames: list[Any] = [
             *self._take_restored(),
             *await self._drain_recorder(),
@@ -3647,16 +3639,12 @@ class _Translator:
         self._held.clear()
         if self.paused:
             return frames
-        set_aside = bool(new_question) or asked_for_question
+        set_aside = bool(new_question)
         if new_question:
             # The planner ended the turn before the agent answered: the reply
             # says the plan was set aside, for a client that does not read
             # `done.new_question`.
             self._final_text = SET_ASIDE_REPLY
-        elif asked_for_question:
-            # The planner ended the turn on a new question no message states:
-            # the reply asks the user to send it.
-            self._final_text = ASK_FOR_QUESTION_REPLY
         if not self._final_text.strip():
             self._final_text = ""
         # A turn whose cards answer it, the agent closing with no text, shows the
@@ -3753,7 +3741,6 @@ class _Translator:
             basis_line=basis,
             held_line=held,
             new_question=new_question,
-            asked_for_question=asked_for_question,
             shown_answer=shown,
         )
         frames.append(
@@ -3826,10 +3813,11 @@ def _retry_key(name: str, args: Mapping[str, Any]) -> tuple[str, str]:
 # Agent tools whose calls show only when they fail.
 _QUIET_CALLS = frozenset({"plan", "get_skill"})
 _SKILL_READS = frozenset({"get_skill"})
-# The calls that write a plan: the Pydantic AI planner's (`planner.tools.PLAN_WRITES`)
-# and the minimal planner's `plan` (`planner.minimal.declaration.PLAN_NAME`). Each
-# response runs its first and refuses the rest unrun.
-_PLAN_CALLS = PLAN_WRITES | {PLAN_NAME}
+# The calls that write a plan: the served planner's `plan`
+# (`planner.minimal.declaration.PLAN_NAME`), and `propose_plan` and `reject_plan`,
+# which no planner sends now and which stay here so a conversation stored with them
+# still reads. Each response runs its first and refuses the rest unrun.
+_PLAN_CALLS = frozenset({PROPOSE_PLAN, "reject_plan", PLAN_NAME})
 
 
 def _running_plan_call(names: Sequence[str]) -> int | None:
