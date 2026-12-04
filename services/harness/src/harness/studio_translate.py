@@ -1292,24 +1292,14 @@ def _step_label(verb: str, plan_label: str | None = None) -> str:
     return plan_label or _TOOL_LABELS.get(verb, _UNNAMED_TOOL_LABEL)
 
 
-def _record_label(
-    record: _ExecutorRecord, plan_labels: Mapping[str, str], *, running: str | None = None
-) -> str:
+def _record_label(record: _ExecutorRecord, plan_labels: Mapping[str, str]) -> str:
     """A recorded call's Activity line: a card's kind and title for a write
-    (its summary reads `line_chart: <title>`), else the label its step's
-    `running` line opened under, else the plan's label for its step, else the
-    label of the verb its arguments compute.
-
-    The running label comes first, so every record of the step reads the label its
-    line opened under, a call made for it (an anchor lookup) and the record that
-    closes it included: a step whose call never returned is recorded with no
-    arguments (`_RecordingSurface.mark_step_failed`)."""
+    (its summary reads `line_chart: <title>`), else the plan's label for
+    its step, else the label of the verb its arguments compute."""
     if record.tool == "write_component":
         kind, _, title = str(record.result.get("summary") or "").partition(": ")
         if title:
             return f"{kind.replace('_', ' ').capitalize()}: {title}"
-    if running is not None:
-        return running
     return _step_label(step_verb(record.tool, record.args), plan_labels.get(record.step_id or ""))
 
 
@@ -1884,6 +1874,11 @@ class _Translator:
         # The wire `step_id` each step (`_ExecutorRecord.step_id`) was given
         # at its first frame, so its later frames update the same line.
         self._wire_step_ids: dict[str, str] = {}
+        # The label each step's line opened with, beside its wire id, which every
+        # later frame of the line reads: a call that never returned is recorded
+        # with no arguments (`_RecordingSurface.mark_step_failed`), so its own
+        # label could name another verb than the line's.
+        self._line_labels: dict[str, str] = {}
         self._final_text = ""
         # The text each response of the agent's run streamed beside its calls,
         # which stands as the reply of a turn whose cards answer it (`finish`).
@@ -2128,6 +2123,7 @@ class _Translator:
             # ids, so each of its steps opens a line of its own.
             self._answer_step = self._answer_detail = None
             self._wire_step_ids.clear()
+            self._line_labels.clear()
         return frames
 
     def _plan_of(self, record: _ExecutorRecord) -> PlanLink | None:
@@ -2297,6 +2293,14 @@ class _Translator:
             self._wire_step_ids[step] = wire_id
         return wire_id
 
+    def _line_label(self, record: _ExecutorRecord, plan_labels: Mapping[str, str]) -> str:
+        """`record`'s Activity label: the label its step's line opened with, which a
+        plan step's first frame sets (`_line_labels`), else its own (`_record_label`)."""
+        label = _record_label(record, plan_labels)
+        if record.step_id is None:
+            return label
+        return self._line_labels.setdefault(record.step_id, label)
+
     def _running_step(self, progress: StepProgress) -> ActivityStep:
         """A step's progress report as a `running` frame on the step's own
         wire id, with `_plan_step_detail` as `detail`. The label matches the
@@ -2313,7 +2317,9 @@ class _Translator:
             else {}
         )
         step_id = self._wire_step_id(step, seq=seq)
-        label = _step_label(progress.verb, plan_labels.get(step))
+        label = self._line_labels.setdefault(
+            step, _step_label(progress.verb, plan_labels.get(step))
+        )
         self._running_plan_steps.setdefault(step, (step_id, label, tool, time.monotonic()))
         return ActivityStep(
             event="activity.step",
@@ -2325,20 +2331,6 @@ class _Translator:
             detail=_plan_step_detail(progress),
             **self._plan_step(step),
         )
-
-    def _closing_records(self, records: Sequence[_ExecutorRecord]) -> dict[str, int]:
-        """The index in `records` of the record that closes each running step's line:
-        the step's last record, whatever its tool. A record before it is an attempt
-        the step retried or a call made for it (a rolling group's anchor lookup), and
-        the line stays open through each. The closing record ends the line with its own
-        status and detail, so a step stopped at its anchor lookup, or on a check after
-        it, closes once, on that record. `_close_unrecorded_steps` closes a step with no
-        record at all."""
-        closing: dict[str, int] = {}
-        for index, record in enumerate(records):
-            if record.step_id is not None and record.step_id in self._running_plan_steps:
-                closing[record.step_id] = index
-        return closing
 
     def _close_unrecorded_steps(self, output: Mapping[str, Any]) -> list[ActivityStep]:
         """A `failed` frame for each plan step whose line is still running
@@ -2442,8 +2434,7 @@ class _Translator:
         if releases:
             frames.extend(self._held_removal())
         totals = await self._summed_frames(records)
-        closing = self._closing_records(records)
-        for index, record in enumerate(records):
+        for record in records:
             if self._unshown(record):
                 continue
             seq = self._conversation.next_seq()
@@ -2469,25 +2460,22 @@ class _Translator:
                     log_unreadable_card(
                         logger, component, fault, where="record_frames", frame=step_id
                     )
-            running = self._running_plan_steps.get(record.step_id or "")
-            if record.step_id is not None and closing.get(record.step_id) == index:
-                del self._running_plan_steps[record.step_id]
-            if record.step_id is not None and record.step_id == self._answer_step:
-                # The step's latest record decides: a retry that
-                # succeeded follows its failed attempt, and
-                # `mark_step_failed` amends the latest complete record.
-                label = plan_labels.get(record.step_id)
-                self._answer_detail = (
-                    None if refused or not label else _cut_at_word(label, _LINE_DETAIL_CAP)
-                )
+            if record.step_id is not None:
+                self._running_plan_steps.pop(record.step_id, None)
+                if record.step_id == self._answer_step:
+                    # The step's latest record decides: a retry that
+                    # succeeded follows its failed attempt, and
+                    # `mark_step_failed` amends the latest complete record.
+                    label = plan_labels.get(record.step_id)
+                    self._answer_detail = (
+                        None if refused or not label else _cut_at_word(label, _LINE_DETAIL_CAP)
+                    )
             frames.append(
                 ActivityStep(
                     event="activity.step",
                     seq=seq,
                     step_id=step_id,
-                    label=_record_label(
-                        record, plan_labels, running=running[1] if running is not None else None
-                    ),
+                    label=self._line_label(record, plan_labels),
                     status=StepStatus.FAILED if refused else StepStatus.COMPLETE,
                     tool=record.tool,
                     duration_ms=record.duration_ms,

@@ -2276,66 +2276,34 @@ _SUM_ARGS = {"frame_ref": _OPS_FRAME, "right_frame_ref": _OPS_FRAME, "operation"
 
 
 @pytest.mark.parametrize(
-    ("records", "stopped", "statuses", "detail"),
+    "records",
     [
         pytest.param(
             [("resolve_anchor", {}, None), ("compare", {}, "transport_failed")],
-            None,
-            [StepStatus.COMPLETE, StepStatus.FAILED],
-            classed_sentence("transport_failed"),
-            id="an-anchor-lookup-ahead-of-a-timed-out-call",
+            id="an-anchor-lookup-ahead-of-a-call-that-never-returned",
         ),
         pytest.param(
             [("compare", _SUM_ARGS, "service_unavailable"), ("compare", {}, "transport_failed")],
-            None,
-            [StepStatus.FAILED, StepStatus.FAILED],
-            classed_sentence("transport_failed"),
-            id="a-retry-that-hangs",
-        ),
-        pytest.param(
-            [("resolve_anchor", {}, "service_unavailable")],
-            None,
-            [StepStatus.FAILED],
-            classed_sentence("service_unavailable"),
-            id="a-refused-anchor-lookup",
-        ),
-        pytest.param(
-            [("resolve_anchor", {}, None)],
-            "source_drift",
-            [StepStatus.FAILED],
-            classed_sentence("source_drift", "do_not_retry"),
-            id="a-check-after-the-anchor-lookup",
+            id="a-retry-that-never-returned",
         ),
     ],
 )
-async def test_a_steps_line_closes_once_on_its_last_record_under_the_label_it_opened_with(
+async def test_every_record_of_a_step_reads_the_label_its_line_opened_with(
     records: list[tuple[str, dict[str, Any], str | None]],
-    stopped: str | None,
-    statuses: list[StepStatus],
-    detail: str,
 ) -> None:
-    """Every record of a step, a call made for it (a rolling group's anchor lookup) and
-    a retried attempt included, reads the label the step's line opened under, and the
-    step's last record closes the line with its own status and detail. A call that
-    never returned is recorded with no arguments, and a step a check stopped after its
-    anchor lookup (`stopped`) has that record marked failed (`mark_step_failed`). No
-    frame follows the last record on the line's wire id."""
+    """A step's line keeps the label its first frame gave it, so a call made for the
+    step (a rolling group's anchor lookup), a retried attempt, and a call that never
+    returned, recorded with no arguments, all read "Adding values" on a `compare`
+    sum's line."""
     translator, surface_recorder = _progress_translator()
     (running,) = await translated(translator, _progress("debt", tool="compare", verb="sum_of"))
     for tool, args, refused in records:
         surface_recorder._records.append(_step_record(tool, args, refused=refused))
-    if stopped is not None:
-        surface_recorder.mark_step_failed(
-            step_id="debt", tool="compare", code=stopped, detail="the fit check refused"
-        )
 
     frames = await translated(translator, NodeDone("execute", "ok", {"frame_refs": []}))
 
-    steps = [frame for frame in frames if frame.step_id == running.step_id]
-    assert [(frame.label, frame.status) for frame in steps] == [
-        ("Adding values", status) for status in statuses
-    ]
-    assert steps[-1].detail == detail
+    labels = [frame.label for frame in frames if frame.step_id == running.step_id]
+    assert labels == ["Adding values"] * len(records)
 
 
 class _HangingSurface(_UnreachableSurface):
