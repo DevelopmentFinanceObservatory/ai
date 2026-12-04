@@ -22,7 +22,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal
 from unittest.mock import ANY
 
 import pydantic
@@ -575,20 +575,30 @@ async def _perturb_approval(engine: AsyncEngine) -> None:
 
 
 @pytest.mark.parametrize(
-    "perturb",
-    [_perturb_run_digest, _perturb_spec_digest, _perturb_approval],
+    ("perturb", "where"),
+    [
+        (_perturb_run_digest, ("runs", "record")),
+        (_perturb_spec_digest, ("turn_specs", "block")),
+        (_perturb_approval, ("turn_cursors", "state")),
+    ],
     ids=["run digest", "spec digest", "approved revision"],
 )
 async def test_a_stored_hash_that_does_not_recompute_leaves_the_conversation_whole(
-    pg_engine: AsyncEngine, clock: StoreClock, perturb: Callable[[AsyncEngine], Any]
+    pg_engine: AsyncEngine,
+    clock: StoreClock,
+    perturb: Callable[[AsyncEngine], Any],
+    where: tuple[str, str],
 ) -> None:
     seeded = await _seed(pg_engine, clock, "conversation-1")
     await perturb(pg_engine)
     before = await _snapshot(pg_engine)
 
-    status, summary, _ = await _run(pg_engine, Mode.APPLY, targets=_MOVED)
+    status, summary, lines = await _run(pg_engine, Mode.APPLY, targets=_MOVED)
 
     assert (status, summary["remainder"]) == (1, {"verify_failed": [seeded.pk]})
+    assert [
+        (detail["reason"], detail["table"], detail["column"]) for detail in lines[0]["details"]
+    ] == [("verify_failed", *where)]
     assert await _snapshot(pg_engine) == before
 
 
@@ -639,6 +649,20 @@ async def test_a_rewrite_that_moves_a_plan_the_map_does_not_name_is_refused(
 
     assert (status, summary["remainder"]) == (1, {"revision_mismatch": [seeded.pk]})
     assert [line["outcome"] for line in lines] == ["skipped"]
+    # The rewritten rows fail where the staying plan's own revision moved.
+    assert lines[0]["details"] == [
+        {
+            "reason": "revision_mismatch",
+            "found_after": [
+                {
+                    "reason": "run_plans_mismatch",
+                    "table": "run_plans",
+                    "key": [seeded.pk, plan_revision(other)],
+                    "column": "plan",
+                }
+            ],
+        }
+    ]
     assert await _snapshot(pg_engine) == before
 
 
@@ -1093,17 +1117,127 @@ def test_a_text_still_naming_a_moved_revision_fails_the_check_after(
     assert found.problems == problems
 
 
-def test_a_validation_error_names_its_type_and_field_path_and_hides_stored_keys() -> None:
-    class Held(pydantic.BaseModel):
-        steps: list[dict[str, int]]
+class _Step(pydantic.BaseModel, extra="forbid"):
+    value: int
 
+
+class _Tagged(pydantic.BaseModel):
+    kind: Literal["tagged"]
+    value: int
+
+
+class _Other(pydantic.BaseModel):
+    kind: Literal["other"]
+
+
+class _Held(pydantic.BaseModel):
+    steps: list[_Step] = []
+    counts: dict[str, int] = {}
+    item: _Tagged | _Other | None = pydantic.Field(default=None, discriminator="kind")
+
+
+def _plan_with(*path: str | int) -> _Json:
+    plan = copy.deepcopy(_entry_naming("sum_of")["plan"])
+    holder = plan
+    for part in path:
+        holder = holder[part]
+    holder["Kenya_aid"] = 1
+    return plan
+
+
+@pytest.mark.parametrize(
+    ("model", "value", "code", "path"),
+    [
+        pytest.param(Plan, _plan_with(), "extra_forbidden", "[key]", id="plan extra key"),
+        pytest.param(
+            Plan,
+            _plan_with("workflow", "steps", 0),
+            "extra_forbidden",
+            "workflow.steps[0][key]",
+            id="step extra key",
+        ),
+        pytest.param(
+            _Held,
+            {"steps": [{"value": 1, "Kenya_aid": 2}]},
+            "extra_forbidden",
+            "steps[0][key]",
+            id="nested extra key",
+        ),
+        pytest.param(
+            _Held, {"counts": {"Kenya": "x"}}, "int_parsing", "counts[key]", id="dict key"
+        ),
+        pytest.param(
+            _Held,
+            {"counts": {"total aid to my village": "x"}},
+            "int_parsing",
+            "counts[key]",
+            id="dict key with spaces",
+        ),
+        pytest.param(
+            _Held,
+            {"item": {"kind": "tagged", "value": "x"}},
+            "int_parsing",
+            "item.value",
+            id="union member field",
+        ),
+    ],
+)
+def test_a_validation_path_names_declared_fields_only(
+    monkeypatch: pytest.MonkeyPatch,
+    model: type[pydantic.BaseModel],
+    value: _Json,
+    code: str,
+    path: str,
+) -> None:
+    monkeypatch.setitem(plan_rewrite._VALIDATED, "_Held", _Held)
     with pytest.raises(pydantic.ValidationError) as raised:
-        Held.model_validate({"steps": [{"total aid to my village": "x"}]})
+        model.model_validate(value)
 
-    assert plan_rewrite._unreadable(raised.value) == {
-        "code": "validation.int_parsing",
-        "path": "steps[0][key]",
-    }
+    assert plan_rewrite._unreadable(raised.value) == {"code": f"validation.{code}", "path": path}
+
+
+def test_a_validation_error_of_no_readable_shape_is_still_unreadable() -> None:
+    for error in (
+        pydantic.ValidationError.from_exception_data("_Held", []),
+        ValueError("not a validation error"),
+    ):
+        assert plan_rewrite._unreadable(error) == {"code": "validation.unknown", "path": "[?]"}
+
+
+@pytest.mark.parametrize(
+    ("spoil", "column"),
+    [
+        pytest.param({"record": {}}, "record", id="record"),
+        pytest.param({"submission": {}}, "submission", id="submission"),
+    ],
+)
+def test_an_unreadable_run_names_the_column_it_failed_on(
+    spoil: dict[str, _Json], column: str
+) -> None:
+    approved = Plan.model_validate(_entry_naming("sum_of")["plan"]).approve(at=_APPROVED_AT)
+    run, submission, _ = _run_of(approved, approved, ledger_id="ledger", request=False)
+    held = {"record": run.model_dump(mode="json"), "submission": submission, **spoil}
+    found = plan_rewrite.Analysis()
+
+    read = plan_rewrite._read_run(
+        found, (1, "run_1"), held["record"], held["submission"], request=False
+    )
+
+    assert read is None
+    assert [(d["reason"], d["column"], d["code"]) for d in found.details] == [
+        ("unreadable", column, "validation.missing")
+    ]
+
+
+def test_a_revision_mapped_two_ways_is_a_collision_at_its_row() -> None:
+    found = plan_rewrite.Analysis()
+    at = ("run_plans", (1, "a" * 64), "plan")
+    plan_rewrite._move(found, "a" * 64, "b" * 64, at)
+    plan_rewrite._move(found, "a" * 64, "c" * 64, at)
+
+    assert found.details == [
+        {"reason": "collision", "table": "run_plans", "key": [1, "a" * 64], "column": "plan"}
+    ]
 
 
 def test_a_conversation_line_lists_twenty_problems_and_counts_the_rest() -> None:
