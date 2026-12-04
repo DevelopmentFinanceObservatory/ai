@@ -49,13 +49,19 @@ a bar's answer says it draws every value only when it does
 (`harness.chart_intent.ChartIntent.members`).
 
 The `/mcp` parent keeps no chart state, so any instance can serve a revise. A revise reads
-the stored component through `describe_component` and works from its stored intent. It
-keeps the stored compare and title unless the call names others. A revise that names a
-compare, window, show, recipe or frame works out again every window and member list it
-does not restate, as a create does: a window the compiler derives, and every value of
-the compare, or past the cap the largest. A caller who wants to
-keep a window or a `show` then sends it again. A revise that names none of them, such
-as a new title alone, reads no frame and keeps the stored select and window.
+the stored component through `describe_component` and works from its stored intent: the
+call is an edit of it (`harness.chart_intent.Edit`), and
+`harness.chart_intent.revised_request` states what the chart draws. A revise keeps every member, window and order the call does not send. A recipe
+or frame_ref equal to the stored one names nothing, and neither does a new title, so a
+revise sending only those reads no frame and keeps the stored select and window. A
+window revise keeps the stored members, a cut trend's the largest in the old window; a
+`show` names the members of the stored compare; a `compare` with no `show` works its
+members out again, as a create does: every value, or past the cap the largest. A window
+of `{}` clears the stored one, and the chart's window is worked out as on a chart
+created with none. An order's period stays only beside the select and window it was
+ranked over. A stored list over what the admitted release draws refuses
+`show_over_cap`, naming the stored list and the fixes a revise takes: `show` with fewer
+values, or `compare` alone to draw the largest.
 
 - On the same frame and type, `write_component` gets a merge patch holding only the
   members that came out different (`select` and `_REVISED`), each whole, since the
@@ -63,8 +69,8 @@ as a new title alone, reads no frame and keeps the stored select and window.
   stored member the chart does not write, such as a `scale`, is left as it is.
 - A new `frame_ref`, or a recipe whose type differs from the stored one, cannot be
   patched: `write_component` takes neither in a revise. The chart creates a new
-  component from the stored recipe, compare and title with the changes applied, and
-  the answer names the new component_id and write_token and says the old one is
+  component from the stored compare and title and the call's recipe, show and window,
+  and the answer names the new component_id and write_token and says the old one is
   unchanged.
 
 An answer's first line names what was drawn and, after a write, the component_id and
@@ -164,14 +170,24 @@ from pydantic import PrivateAttr
 
 from harness import model_facing_limits
 from harness.chart_intent import (
+    CLEARED,
+    DERIVED_SUFFIXES,
+    NON_SERIES,
     PLACEMENT_FAULT,
     ChartFacts,
     ChartIntent,
     ChartRefusal,
     ChartRequest,
     ChartType,
+    Edit,
+    Named,
+    Order,
     Placement,
     decide_with_reads,
+    revised_request,
+    same_select,
+    stored_compare,
+    window_of,
 )
 from harness.frame_rows import (
     FrameUnread,
@@ -233,15 +249,9 @@ DEFAULT_RECIPE = "trend"
 # The members of a stored intent a revise works out again, beside `select`. Any other
 # member, such as a `scale` another writer set, is left as stored.
 _REVISED = ("title", "window", "order", "change")
-# The arguments a chart's window and members depend on: a revise naming any of them
-# works them out again, and one naming none keeps the stored ones.
-_DRAWN_FROM = frozenset({"compare", "window", "show", "recipe", "frame_ref"})
 
 # Words for the period axis, which no column names.
 _TIME_WORDS = frozenset({"time_period", "time", "period", "periods", "year", "years", "date"})
-# Columns the frame derives from a role, and columns that name no series.
-_DERIVED_SUFFIXES = ("_type", "_party_class", "_party_kind", "_party_whole", "_party_total")
-_NON_SERIES = frozenset({"provenance", "measurementMethod"})
 # The most values of a dimension a refusal lists.
 _LISTED_VALUES = 10
 _WRITE = "write_component"
@@ -352,9 +362,7 @@ class FrameView:
         return [
             d
             for name, d in self.dimensions.items()
-            if d.total_count > 1
-            and not name.endswith(_DERIVED_SUFFIXES)
-            and name not in _NON_SERIES
+            if d.total_count > 1 and not name.endswith(DERIVED_SUFFIXES) and name not in NON_SERIES
         ]
 
     def determining(self) -> list[str]:
@@ -404,7 +412,7 @@ def resolve_role(word: str, view: FrameView) -> str:
     column = resolve(word, list(view.dimensions))
     if not isinstance(column, PickRefusal):
         return column
-    columns = [d for d in view.dimensions if not d.endswith(_DERIVED_SUFFIXES)]
+    columns = [d for d in view.dimensions if not d.endswith(DERIVED_SUFFIXES)]
     raise ChartRefusalError(
         "role_unresolved",
         f"{word!r} names no column of this frame. Its columns: {', '.join(columns)}.",
@@ -488,20 +496,6 @@ def _check_window(window: Mapping[str, Any] | None) -> None:
                 'not one. Send an integer such as -1, or a year such as "2020".',
                 {"argument": "window", "offset": offset},
             )
-
-
-def _same_select(stored: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
-    """Whether `new`, a `select`, selects what `stored` does. The platform stores a
-    dimension's list of values sorted with its repeats dropped (dfo-apis
-    `canonical_select`), so lists compare in that form."""
-
-    def canonical(select: Mapping[str, Any]) -> dict[str, Any]:
-        return {
-            key: sorted(set(map(str, value))) if isinstance(value, list) else value
-            for key, value in select.items()
-        }
-
-    return canonical(stored) == canonical(new)
 
 
 # ----------------------------------------------------------------------------
@@ -923,18 +917,31 @@ def in_public_words(block: ContentBlock) -> ContentBlock:
     return block if text == block.text else block.model_copy(update={"text": text})
 
 
-async def _create(
-    arguments: Mapping[str, Any],
-    frame: Mapping[str, str],
-    run: _Run,
-    *,
-    stored: Mapping[str, Any] | None = None,
-) -> OpResult:
+async def _create(arguments: Mapping[str, Any], frame: Mapping[str, str], run: _Run) -> OpResult:
     """Bind, pick the values to draw, compile and write. A frame whose record read
-    refuses refuses before any child call (`_frame_refused`). A revise that creates
-    anew passes the `stored` intent, whose compare a call naming none keeps."""
+    refuses refuses before any child call (`_frame_refused`)."""
     if (refused := await _frame_refused(frame, run)) is not None:
         return refused
+    view = await _held_view(frame, run)
+    recipe = arguments.get("recipe") or DEFAULT_RECIPE
+    drawn = await _drawn(
+        view,
+        recipe=recipe,
+        compare=arguments.get("compare"),
+        window=window_of(arguments.get("window")),
+        show=arguments.get("show"),
+        title=arguments.get("title"),
+        run=run,
+    )
+    return await _write_new(drawn, recipe=recipe, run=run)
+
+
+async def _held_view(frame: Mapping[str, str], run: _Run) -> FrameView:
+    """The view of `frame`, refused `frame_empty` when it holds no rows.
+
+    Raises:
+        ChartRefusalError: `frame_empty`.
+    """
     view = await _in_time(frame_view(frame, run.executor, argument="frame_ref"))
     if view.series_count == 0:
         raise ChartRefusalError(
@@ -943,19 +950,11 @@ async def _create(
             "matched nothing returns an empty frame. Chart a frame that holds rows.",
             {"frame_ref": dict(frame), "series_count": 0},
         )
-    recipe = arguments.get("recipe") or DEFAULT_RECIPE
-    compare = arguments.get("compare")
-    if "compare" not in arguments and stored is not None:
-        compare = _stored_compare(stored, view)
-    drawn = await _drawn(
-        view,
-        recipe=recipe,
-        compare=compare,
-        window=arguments.get("window"),
-        show=arguments.get("show"),
-        title=arguments.get("title"),
-        run=run,
-    )
+    return view
+
+
+async def _write_new(drawn: _Drawn, *, recipe: str, run: _Run) -> OpResult:
+    """Write `drawn` as a new component and answer with its handles and note."""
     written = await run.write({"intent": drawn.intent})
     bound = f"compare={drawn.compare}" if drawn.compare else "one series"
     lead = f"chart: {recipe} as {MEMBER[recipe]}, {bound}; {_handles(written)}."
@@ -972,7 +971,7 @@ async def _drawn(
     title: str | None,
     run: _Run,
 ) -> _Drawn:
-    """The intent `recipe` draws of the frame `view` describes (`_Drawn`).
+    """The intent a create of `recipe` draws of the frame `view` describes (`_Drawn`).
 
     `window` and `show` are the call's. The select bound from the compare and `show`,
     the cut to the largest values, the window, the order and a headline's change are
@@ -980,16 +979,34 @@ async def _drawn(
     rows (`_decided`)."""
     bound = bind(view, recipe=recipe, compare=compare)
     listed = None if bound is None else await _shown(view, bound, show=show, run=run)
-    _check_window(window)
     request = ChartRequest(
         type=MEMBER[recipe],
         select=_one_series(view) if bound is None else {},
         compare=bound,
         show=None if listed is None else tuple(listed),
         window=None if window is None else dict(window),
-        order_by_value=recipe == "ranked_bar" and bound is not None,
-        change=_HEADLINE_CHANGE if recipe == "headline" else None,
+        order=Order("descending") if recipe == "ranked_bar" and bound is not None else None,
     )
+    return await _drawn_of(request, view, recipe=recipe, title=title, run=run)
+
+
+async def _drawn_of(
+    request: ChartRequest,
+    view: FrameView,
+    *,
+    recipe: str,
+    title: str | None,
+    run: _Run,
+    kept: bool | None = None,
+) -> _Drawn:
+    """The intent `request` draws of the frame `view` describes, decided from the
+    frame's rows (`_decided`), a headline asking for its change (`_HEADLINE_CHANGE`).
+    `kept` marks an in-place revise, True when its list is the stored one, which its
+    refusal of a list over the cap words as a revise (`_decide_refused`); None for a
+    create."""
+    _check_window(request.window)
+    if recipe == "headline":
+        request = dataclasses.replace(request, change=_HEADLINE_CHANGE)
     facts = ChartFacts(
         rolls=True if view.rolling else (False if run.rolling is None else None),
         # Else asked for only when a rule needs it (`_McpReader.reads_kinds`).
@@ -997,12 +1014,12 @@ async def _drawn(
     )
     decided = await _placed_or_fault(_decided(request, view, facts, run), view=view)
     if isinstance(decided, ChartRefusal):
-        raise _decide_refused(decided, recipe=recipe, view=view)
+        raise _decide_refused(decided, recipe=recipe, view=view, kept=kept)
     assert decided is not None  # decide gives every request a card or a refusal
     return _Drawn(
         intent=_intent_of(request, view, decided, title=title),
-        compare=bound,
-        note=_note(request, decided, compare=bound),
+        compare=request.compare,
+        note=_note(request, decided, compare=request.compare),
     )
 
 
@@ -1136,24 +1153,43 @@ async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list
 
 
 def _shown_over_cap(
-    *, recipe: str, compare: str, count: int, cap: int, cuts: bool
+    *, recipe: str, compare: str, count: int, cap: int, cuts: bool, kept: bool | None = None
 ) -> ChartRefusalError:
-    """The refusal of a `show` naming `count` values of `compare`, more than `recipe`
-    draws, offering to leave `show` out only where `decide` found the chart would then
-    be cut to the largest (`cuts`, `harness.chart_intent.ChartRefusal.cuts_without_show`)."""
-    leave = ", or leave show out to draw the largest" if cuts else ""
-    return ChartRefusalError(
-        "show_over_cap",
-        f"A {recipe} draws at most {cap} values of {compare}, and show names {count}. "
-        f"Name fewer{leave}.",
-        {"argument": "show", "cap": cap},
-    )
+    """The refusal of a list naming `count` values of `compare`, more than `recipe`
+    draws, offering a cut to the largest only where `decide` found the chart would then
+    be cut (`cuts`, `harness.chart_intent.ChartRefusal.cuts_without_show`). On a create
+    the list is the call's `show`, and leaving it out cuts. On an in-place revise
+    (`kept` not None) leaving `show` out keeps the stored list, so the cut is asked
+    for by `compare` alone; a list the call did not send (`kept`) is the stored
+    chart's."""
+    if kept is None:
+        leave = ", or leave show out to draw the largest" if cuts else ""
+        message = f"A {recipe} draws at most {cap} values of {compare}, and show names {count}. "
+        message += f"Name fewer{leave}."
+    else:
+        alone = ", or send compare alone to draw the largest" if cuts else ""
+        if kept:
+            message = (
+                f"The stored chart lists {count} values of {compare}, more than the {cap} a "
+                f"{recipe} draws. Send show with at most {cap} of them{alone}."
+            )
+        else:
+            message = (
+                f"A {recipe} draws at most {cap} values of {compare}, and show names "
+                f"{count}. Name fewer{alone}."
+            )
+    return ChartRefusalError("show_over_cap", message, {"argument": "show", "cap": cap})
 
 
-def _decide_refused(decided: ChartRefusal, *, recipe: str, view: FrameView) -> ChartRefusalError:
+def _decide_refused(
+    decided: ChartRefusal, *, recipe: str, view: FrameView, kept: bool | None = None
+) -> ChartRefusalError:
     """`decide`'s refusal in the chart's words, by the rule that refused it
     (`_REFUSAL_WORDS`); a rule the table holds no words for refuses with decide's own
-    code, message, fix and retry mode."""
+    code, message, fix and retry mode. A list over the cap on an in-place revise
+    (`kept` not None) is worded as a revise (`_shown_over_cap`)."""
+    if decided.rule == "listed_over_cap" and kept is not None and recipe != "headline":
+        return _listed_words(decided, recipe, view, kept=kept)
     words = _REFUSAL_WORDS.get(decided.rule)
     if words is not None:
         return words(decided, recipe, view)
@@ -1166,7 +1202,9 @@ def _decide_refused(decided: ChartRefusal, *, recipe: str, view: FrameView) -> C
     )
 
 
-def _listed_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartRefusalError:
+def _listed_words(
+    decided: ChartRefusal, recipe: str, view: FrameView, *, kept: bool | None = None
+) -> ChartRefusalError:
     if recipe == "headline":
         # A headline's list over its one series is a headline naming no one value.
         return _unshown_words(decided, recipe, view)
@@ -1177,6 +1215,7 @@ def _listed_words(decided: ChartRefusal, recipe: str, view: FrameView) -> ChartR
         count=int(fix.get("listed") or 0),
         cap=int(fix.get("cap") or 0),
         cuts=decided.cuts_without_show,
+        kept=kept,
     )
 
 
@@ -1500,9 +1539,11 @@ async def _frame_refused(frame: Mapping[str, str], run: _Run) -> OpResult | None
 
 async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     """Read the stored component and patch it, or create a new one when the frame or the
-    type changes. A revise that reads the frame, a new frame or type or any argument the
-    drawn values depend on (`_DRAWN_FROM`), checks it first (`_frame_refused`); one
-    that changes the title alone reads no frame and checks none."""
+    type changes. The call's arguments are an `harness.chart_intent.Edit` of the stored
+    intent (`_edit_of`), and `harness.chart_intent.revised_request` states what the
+    chart draws. A revise naming nothing the chart draws, such as a new title alone,
+    reads no frame and checks none; any other checks the frame first
+    (`_frame_refused`)."""
     component_id = str(arguments["component_id"])
     write_token = arguments["write_token"]
     handle = {"component_id": component_id, "write_token": str(write_token)}
@@ -1523,17 +1564,26 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
     frame = frame_pair(arguments.get("frame_ref")) or stored_frame
     recipe = arguments.get("recipe") or stored_recipe
     title = arguments.get("title", stored.get("title"))
-    if frame != stored_frame or MEMBER[recipe] != stored["type"]:
-        why = "frame" if frame != stored_frame else "type"
-        merged = {
-            "recipe": recipe,
-            "show": arguments.get("show"),
-            "window": arguments.get("window"),
-            "title": title,
-        }
-        if "compare" in arguments:
-            merged["compare"] = arguments["compare"]
-        created = await _create(merged, frame, run, stored=stored)
+    edit = _edit_of(arguments, stored, recipe=recipe, new_frame=frame != stored_frame)
+    creates = edit.type is not None or edit.new_frame
+    drawn = None
+    if edit.draws:
+        if (refused := await _frame_refused(frame, run)) is not None:
+            return refused
+        if creates:
+            view = await _held_view(frame, run)
+        else:
+            view = await _in_time(frame_view(frame, run.executor, argument="frame_ref"))
+        edit = await _bound_edit(edit, arguments, stored, view=view, recipe=recipe, run=run)
+        request = revised_request(stored, edit, dict(view.raw))
+        if request is not None:
+            if creates and request.compare is None and not request.select:
+                request = dataclasses.replace(request, select=_one_series(view))
+            kept = None if creates else edit.show is None and edit.compare is None
+            drawn = await _drawn_of(request, view, recipe=recipe, title=title, run=run, kept=kept)
+    if creates and drawn is not None:
+        why = "frame" if edit.new_frame else "type"
+        created = await _write_new(drawn, recipe=recipe, run=run)
         if not created.ok:
             return created
         lead = (
@@ -1543,24 +1593,10 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
         return dataclasses.replace(
             created, content=[TextContent(type="text", text=lead), *created.content]
         )
-    note = ""
-    drawn = None
-    if _DRAWN_FROM.isdisjoint(arguments):
-        # Nothing the window and members depend on is named, so they stay as stored.
+    if drawn is None:
+        # Nothing the chart draws is named, so its select and window stay as stored.
         patch = {"title": title} if title != stored.get("title") else {}
     else:
-        if (refused := await _frame_refused(frame, run)) is not None:
-            return refused
-        view = await _in_time(frame_view(frame, run.executor, argument="frame_ref"))
-        drawn = await _drawn(
-            view,
-            recipe=recipe,
-            compare=arguments.get("compare", _stored_compare(stored, view)),
-            window=arguments.get("window"),
-            show=arguments.get("show"),
-            title=title,
-            run=run,
-        )
         patch = _patch(drawn, stored)
     if not patch:
         # The stored chart read as a write answers: its table under the projection a write
@@ -1575,21 +1611,82 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
         _require_resolved(stored_chart, {**handle})
         lead = f"chart: no change to {component_id}; the revision matches the stored chart."
         return run.answer(lead, stored_chart, component=handle)
-    if drawn is None:
-        written = await run.write({"intent": patch, **handle})
-    else:
-        patch, note = _patch(drawn, stored), drawn.note
-        written = await run.write({"intent": patch, **handle})
+    note = "" if drawn is None else drawn.note
+    written = await run.write({"intent": patch, **handle})
     lead = f"chart: patched {', '.join(sorted(patch))} of {component_id}."
     return run.answer(f"{lead} {note}".strip(), written, component=handle)
 
 
+def _edit_of(
+    arguments: Mapping[str, Any], stored: Mapping[str, Any], *, recipe: str, new_frame: bool
+) -> Edit:
+    """The `harness.chart_intent.Edit` a revise's `arguments` name of the `stored` intent,
+    read before any frame: a type only when `recipe`'s differs from the stored one, the
+    call's compare and raw `show`, and its window (`_window_edit`). `/mcp` names no
+    order: a ranked bar drawn anew is ordered largest first (`_bound_edit`)."""
+    show = arguments.get("show")
+    type_ = MEMBER[recipe]
+    return Edit(
+        type=type_ if type_ != stored.get("type") else None,
+        compare=arguments.get("compare"),
+        show=tuple(map(str, show)) if isinstance(show, list) else show,
+        window=_window_edit(arguments.get("window")),
+        new_frame=new_frame,
+    )
+
+
+def _window_edit(window: Any) -> Named[dict[str, Any]]:
+    """A revise's `window` as an `Edit` names it: absent or null, not named; one naming
+    neither end (`{}`), cleared, so the chart is drawn as one created with no window;
+    any other, set, its null ends dropped (`harness.chart_intent.window_of`)."""
+    if window is None:
+        return None
+    return window_of(window) or CLEARED
+
+
+async def _bound_edit(
+    edit: Edit,
+    arguments: Mapping[str, Any],
+    stored: Mapping[str, Any],
+    *,
+    view: FrameView,
+    recipe: str,
+    run: _Run,
+) -> Edit:
+    """`edit` with the compare and members it draws bound on the frame `view` describes:
+    on a create, and in place when the call names a compare or a show, the compare the
+    call names, else the stored one (`harness.chart_intent.stored_compare`), bound as a
+    create binds it (`bind`), and `show` resolved to the values it names (`_shown`). A
+    ranked bar drawn anew is ordered largest first, as a create orders it. In place with
+    neither named, the stored select stands and nothing is bound."""
+    creates = edit.type is not None or edit.new_frame
+    if not (creates or edit.compare is not None or edit.show is not None):
+        return edit
+    named = arguments.get("compare")
+    compare = bind(
+        view,
+        recipe=recipe,
+        compare=named if named is not None else stored_compare(stored, dict(view.raw)),
+    )
+    shown = arguments.get("show")
+    listed = None if compare is None else await _shown(view, compare, show=shown, run=run)
+    order = Order("descending") if creates and recipe == "ranked_bar" and compare else None
+    return dataclasses.replace(
+        edit,
+        compare=compare,
+        show=None if listed is None else tuple(listed),
+        order=order,
+    )
+
+
 def _patch(drawn: _Drawn, stored: Mapping[str, Any]) -> dict[str, Any]:
     """The fields of `drawn`'s intent a revise patches: each of `_REVISED` that differs
-    from the `stored` intent, and the select when it draws other series."""
+    from the `stored` intent, and the select when it draws other series
+    (`harness.chart_intent.same_select`). A field the intent no longer names is patched
+    null, which the platform reads as clearing it."""
     intent = drawn.intent
     patch = {key: intent.get(key) for key in _REVISED if intent.get(key) != stored.get(key)}
-    if not _same_select(stored.get("select") or {}, intent["select"]):
+    if not same_select(stored.get("select") or {}, intent["select"]):
         # The platform puts the select a patch names in place of the stored one.
         patch["select"] = intent["select"]
     return patch
@@ -1628,22 +1725,6 @@ def _stored_intent(read: OpResult) -> dict[str, Any] | None:
     """The stored intent a `describe_component` reply carries in its JSON block."""
     body = _stored_body(read)
     return body["stored_intent"] if body is not None else None
-
-
-def _stored_compare(stored: Mapping[str, Any], view: FrameView) -> str | None:
-    """The compare dimension of a stored chart: the `select` key whose value is a list,
-    or, for a headline, which `decide` binds to one value of its compare
-    (`harness.chart_intent.bound_select`), the key binding a dimension the frame holds
-    several values of (`FrameView.plural_dims`), the StatVar included. A one-series chart
-    binds no plural dimension and has none."""
-    select = stored.get("select") or {}
-    for key, value in select.items():
-        if isinstance(value, list):
-            return key
-    if stored.get("type") != MEMBER["headline"]:
-        return None
-    plural = {d.name for d in view.plural_dims()}
-    return next((key for key, value in select.items() if key in plural and value), None)
 
 
 def _stored_pair(value: Any) -> dict[str, str] | None:

@@ -129,6 +129,7 @@ from harness.chart_intent import (
     ChartIntent,
     ChartRefusal,
     ChartRequest,
+    Order,
     Placement,
     decide_with_reads,
     latest_window,
@@ -836,7 +837,7 @@ def _chart_request(chart: Chart, select: dict[str, Any]) -> ChartRequest:
         type=chart.type,
         select=select,
         window=None if chart.latest_periods is None else latest_window(chart.latest_periods),
-        order_by_value=chart.order_by_value,
+        order=Order("descending") if chart.order_by_value else None,
     )
 
 

@@ -358,7 +358,7 @@ def _recipe_description(limits: ChartLimits) -> str:
 
 
 class ChartWindow(BaseModel):
-    """The years drawn; a revise's window replaces the stored one."""
+    """The years drawn. On a revise an unsent window keeps the stored one and {} clears it, as on a chart created with no window."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -403,8 +403,8 @@ class ChartArgs(BaseModel):
     component_id: str | None = Field(
         default=None,
         description=(
-            "Revise this component: sending compare, window, show, recipe or frame_ref "
-            "redoes unsent window and show; none keeps both."
+            "Revise this component: unsent compare, show, window keep the stored ones; "
+            "compare without show redraws the members."
         ),
     )
     write_token: str | None = Field(

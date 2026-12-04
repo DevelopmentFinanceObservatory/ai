@@ -1217,60 +1217,90 @@ async def test_a_new_frame_or_type_derives_its_members_unless_the_call_restates_
 
 
 @pytest.mark.parametrize(
-    ("members", "restated"),
+    ("members", "sent", "drawn", "order"),
     [
-        pytest.param("latest", False, id="largest-at-the-old-end"),
-        pytest.param("chosen", False, id="chosen-and-not-restated"),
-        pytest.param("chosen", True, id="chosen-and-restated"),
+        pytest.param(
+            "latest",
+            {},
+            None,
+            {"by": "value", "direction": "descending"},
+            id="largest-at-the-old-end",
+        ),
+        pytest.param("chosen", {}, None, None, id="chosen-and-not-restated"),
+        pytest.param("chosen", {"show": _MEMBERS[10:15]}, None, None, id="chosen-and-restated"),
+        pytest.param(
+            "latest",
+            {"compare": "financingProvider"},
+            _MEMBERS[22:],
+            {"by": "value", "direction": "descending", "period": "2022"},
+            id="compare-alone-reranks",
+        ),
     ],
 )
-async def test_a_window_revise_derives_members_again_unless_show_is_restated(
-    held: Hold, members: str, restated: bool
+async def test_a_window_revise_keeps_the_members_unless_compare_is_named(
+    held: Hold,
+    members: str,
+    sent: dict[str, Any],
+    drawn: list[str] | None,
+    order: dict[str, str] | None,
 ) -> None:
-    """A trend of 30 donors draws 8. A revise of its window to end in 2022 works its
-    members out again, the largest in 2022 read from the frame's rows, whoever chose the
-    stored ones, though 2023's largest differ; members the call sends again as show are
-    kept."""
+    """A trend of 30 donors draws 8. A revise of its window to end in 2022 keeps the
+    stored members, whoever chose them, though 2022's largest differ; a cut trend's
+    order drops the period it ranked at, which the old window held. A revise naming the
+    compare with no show works its members out again, the largest in 2022 read from the
+    frame's rows."""
     values = _growing(_MEMBERS, _years(2015, 2022))
     for n, donor in enumerate(_MEMBERS):
         values[donor]["2023"] = float(100 - n)
     await held(DEU, values)
-    drawn = _MEMBERS[:8] if members == "latest" else _MEMBERS[10:15]
-    stored = {"type": "line_chart", "frame_ref": DEU, "select": {"financingProvider": drawn}}
+    stored: dict[str, Any] = {
+        "type": "line_chart",
+        "frame_ref": DEU,
+        "select": {"financingProvider": _MEMBERS[:8] if members == "latest" else _MEMBERS[10:15]},
+    }
+    if members == "latest":
+        stored["order"] = {"by": "value", "direction": "descending", "period": "2023"}
     executor = _Answers(
         describe_component=[_described("cmp_1", stored)],
         describe_frame=[_view(_MEMBERS, coverage=["2015", "2023"])],
         write_component=[_written("cmp_1", "cmw_1")],
     )
     window = {"start": "2015", "end": "2022"}
-    arguments: dict[str, Any] = {"component_id": "cmp_1", "write_token": "cmw_1", "window": window}
-    if restated:
-        arguments["show"] = drawn
+    arguments: dict[str, Any] = {
+        "component_id": "cmp_1",
+        "write_token": "cmw_1",
+        "window": window,
+        **sent,
+    }
 
     result = await run_chart(arguments, executor)
 
     assert result.ok, result.text
     intent = _write_of(executor)["intent"]
     assert intent["window"] == window
-    if restated:
+    if drawn is None:
         assert "select" not in intent
     else:
-        assert sorted(intent["select"]["financingProvider"]) == _MEMBERS[22:]
+        assert sorted(intent["select"]["financingProvider"]) == drawn
+    if order is not None:
+        assert intent["order"] == order
 
 
 @pytest.mark.parametrize(
     ("sent", "patched"),
     [
-        pytest.param(None, {"window": _AT_COVERAGE_END_WINDOW}, id="derived-again"),
+        pytest.param(None, {}, id="unsent"),
         pytest.param(_YEARS, {}, id="restated"),
+        pytest.param({}, {"window": _AT_COVERAGE_END_WINDOW}, id="cleared-derives-the-pin"),
     ],
 )
-async def test_a_ranked_bar_revise_keeps_its_window_only_when_restated(
+async def test_a_ranked_bar_revise_keeps_its_window(
     held: Hold, sent: dict[str, Any] | None, patched: dict[str, Any]
 ) -> None:
-    """A ranked bar the caller drew over 2018-2020 is retitled, its recipe restated. The
-    revise works out its window again, the latest period its bars hold, unless the call
-    sends the window again."""
+    """A ranked bar the caller drew over 2018-2020 is retitled, its recipe restated,
+    which names nothing it draws, so it keeps its window whether or not the call sends
+    it again. A window of `{}` clears it, and the bar is pinned at the latest period its
+    bars hold, as one created with no window is."""
     await held(DEU, _growing(_MEMBERS[:4], _years(2015, 2022)))
     stored = {**_RANKED_BAR, "select": {"financingProvider": _MEMBERS[:4]}, "window": _YEARS}
     executor = _Answers(
@@ -1294,10 +1324,104 @@ async def test_a_ranked_bar_revise_keeps_its_window_only_when_restated(
     assert write["intent"] == {"title": "x", **patched}
 
 
-async def test_a_title_revise_keeps_a_headlines_value_and_reads_no_frame() -> None:
+async def test_a_create_with_an_empty_window_writes_none(held: Hold) -> None:
+    """A window naming neither end bounds nothing, so a create sending `{}` writes no
+    window, as one sending none: dfo-apis reads a stated `{}` apart from no window."""
+    await held(DEU, _growing(_MEMBERS[:4], _years(2015, 2022)))
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2022"])],
+        write_component=[_WROTE],
+    )
+
+    result = await run_chart(
+        {"frame_ref": DEU, "recipe": "trend", "compare": "financingProvider", "window": {}},
+        executor,
+    )
+
+    assert result.ok, result.text
+    assert "window" not in _write_of(executor)["intent"]
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["each-holds-the-pin", "one-ends-early"])
+async def test_a_members_revise_keeps_a_pinned_bars_window(held: Hold, late: bool) -> None:
+    """A ranked bar of five donors pinned at 2022 is revised to five others, one of which
+    may hold no value after 2020. The pin stays, and every member named is drawn."""
+    values = _growing(_MEMBERS[:10], _years(2015, 2022))
+    values[_MEMBERS[10]] = dict.fromkeys(_years(2015, 2020), 1.0)
+    await held(DEU, values)
+    pinned = {"start": "2022", "end": "2022"}
+    stored = {**_RANKED_BAR, "window": pinned}
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        describe_frame=[_view(_MEMBERS[:11], coverage=["2015", "2022"])],
+        write_component=[_written("cmp_1", "cmw_1")],
+    )
+    show = [*_MEMBERS[5:9], _MEMBERS[10] if late else _MEMBERS[9]]
+
+    result = await run_chart(
+        {"component_id": "cmp_1", "write_token": "cmw_1", "show": show}, executor
+    )
+
+    assert result.ok, result.text
+    assert _write_of(executor)["intent"] == {"select": {"financingProvider": sorted(show)}}
+
+
+@pytest.mark.parametrize(
+    ("follow", "drawn"),
+    [
+        pytest.param({"show": _MEMBERS[:3]}, _MEMBERS[:3], id="show-fewer"),
+        pytest.param({"compare": "financingProvider"}, _MEMBERS[2:5], id="compare-alone"),
+    ],
+)
+async def test_a_stored_list_over_a_lowered_cap_is_refused_as_a_revise_and_its_fix_draws(
+    held: Hold, monkeypatch: pytest.MonkeyPatch, follow: dict[str, Any], drawn: list[str]
+) -> None:
+    """A trend stored listing five donors is revised to a new window under a release
+    drawing three lines. The stored list is refused `show_over_cap`, in words naming the
+    stored chart's list and the two fixes; the revise that follows either fix is drawn."""
+    admit(
+        monkeypatch,
+        ChartLimits(
+            line_chart_series=3, series_per_component=5, table_rows=40, points_per_series=7
+        ),
+    )
+    await held(DEU, _growing(_MEMBERS[:5], _years(2016, 2022)))
+    window = {"start": "2018", "end": "2022"}
+
+    def revised() -> _Answers:
+        return _Answers(
+            describe_component=[_described("cmp_1", _TREND)],
+            describe_frame=[_view(_MEMBERS[:5], coverage=["2016", "2022"])],
+            write_component=[_written("cmp_1", "cmw_1")],
+        )
+
+    handle = {"component_id": "cmp_1", "write_token": "cmw_1", "window": window}
+    refused = await run_chart(handle, revised())
+    followed = revised()
+    result = await run_chart({**handle, **follow}, followed)
+
+    refusal = refused.refusal or {}
+    assert (refusal["code"], refusal["fix"]) == ("show_over_cap", {"argument": "show", "cap": 3})
+    assert "The stored chart lists 5 values of financingProvider" in refusal["message"]
+    assert "or send compare alone to draw the largest" in refusal["message"]
+    assert result.ok, result.text
+    intent = _write_of(followed)["intent"]
+    assert sorted(intent["select"]["financingProvider"]) == drawn
+    assert intent["window"] == window
+
+
+@pytest.mark.parametrize(
+    "restated",
+    [{}, {"recipe": "headline"}, {"recipe": "headline", "frame_ref": DEU}],
+    ids=["title-alone", "stored-recipe", "stored-recipe-and-frame"],
+)
+async def test_a_title_revise_keeps_a_headlines_value_and_reads_no_frame(
+    restated: dict[str, Any],
+) -> None:
     """A revise works out again only what depends on what it changes: a new title
     keeps the stored select and window, so a headline on Kenya stays on Kenya, with no
-    `describe_frame` that could refuse."""
+    `describe_frame` that could refuse. A recipe and frame_ref equal to the stored ones
+    name nothing the chart draws, so a call restating them reads no frame either."""
     stored = {
         "type": "stat_card",
         "frame_ref": DEU,
@@ -1311,19 +1435,31 @@ async def test_a_title_revise_keeps_a_headlines_value_and_reads_no_frame() -> No
     )
 
     result = await run_chart(
-        {"component_id": "cmp_1", "write_token": "cmw_1", "title": "Kenya's ODA"}, executor
+        {"component_id": "cmp_1", "write_token": "cmw_1", "title": "Kenya's ODA", **restated},
+        executor,
     )
 
     assert result.ok, result.refusal
+    assert {"describe_frame", "get_data"}.isdisjoint(executor.tools())
     assert executor.tools() == ["describe_component", "write_component"]
     [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
     assert write["intent"] == {"title": "Kenya's ODA"}
 
 
-async def test_a_window_revise_sends_the_whole_new_window() -> None:
+@pytest.mark.parametrize(
+    ("sent", "patched"),
+    [
+        pytest.param({"end": "2022"}, {"end": "2022"}, id="new-window"),
+        pytest.param({}, None, id="every-period"),
+    ],
+)
+async def test_a_window_revise_sends_the_whole_new_window(
+    sent: dict[str, Any], patched: dict[str, Any] | None
+) -> None:
     """A window {2015, 2020} revised with {end: 2022} draws from the frame's first
     period, as a create with that window would: the patch carries the new window whole,
-    which the platform puts in place of the stored one."""
+    which the platform puts in place of the stored one. A window of `{}` clears it: the
+    patch sets it null, which the platform reads as clearing it."""
     stored = {**_TREND, "window": {"start": "2015", "end": "2020"}}
     executor = _Answers(
         describe_component=[_described("cmp_1", stored)],
@@ -1335,7 +1471,7 @@ async def test_a_window_revise_sends_the_whole_new_window() -> None:
         {
             "component_id": "cmp_1",
             "write_token": "cmw_1",
-            "window": {"end": "2022"},
+            "window": sent,
             "show": _MEMBERS[:5],
         },
         executor,
@@ -1343,7 +1479,7 @@ async def test_a_window_revise_sends_the_whole_new_window() -> None:
 
     assert result.ok, result.refusal
     [(_, write)] = [call for call in executor.calls if call[0] == "write_component"]
-    assert write["intent"] == {"window": {"end": "2022"}}
+    assert write["intent"] == {"window": patched}
 
 
 async def test_a_compare_revise_sends_the_whole_new_select() -> None:
@@ -3713,7 +3849,7 @@ async def test_a_trend_over_its_lines_is_cut_before_its_one_write(
         arguments: dict[str, Any] = {
             "component_id": "cmp_1",
             "write_token": "cmw_1",
-            "recipe": "trend",
+            "compare": "financingProvider",
             "title": "Aid",
         }
     else:
