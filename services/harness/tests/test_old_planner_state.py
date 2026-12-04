@@ -67,10 +67,8 @@ MALAWI_PROGRAM = {
 # The program the old planner's stored plan projects to: its read and its ranking,
 # with no year fixed.
 OLD_PLAN_PROGRAM = {
-    "steps": [
-        {"id": "oda", "op": "read", "spec": MALAWI_SPEC},
-        {"id": "top_donors", "op": "top_n", "ask": [0], "of": "oda", "by": "donor"},
-    ]
+    "reads": [{"id": "oda", "spec": MALAWI_SPEC}],
+    "steps": [{"id": "top_donors", "op": "top_n", "ask": [0], "of": "oda", "by": "donor"}],
 }
 # The line of the served planner's brief before the program an entry changes.
 PROGRAM_TO_CHANGE = "Program to change:"

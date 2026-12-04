@@ -377,7 +377,7 @@
         "parts": [
           {
             "type": "text",
-            "content": "Call plan, or decline the ask."
+            "content": "Call plan. To decline every ask, send each in declined, with no reads or steps."
           }
         ]
       },
@@ -485,7 +485,7 @@
           "parts": [
             {
               "type": "text",
-              "content": "Call plan, or decline the ask."
+              "content": "Call plan. To decline every ask, send each in declined, with no reads or steps."
             }
           ]
         }
