@@ -38,14 +38,19 @@ from harness.chart_binding import (
     window_periods,
 )
 from harness.chart_intent import (
+    CLEARED,
     ChartFacts,
     ChartIntent,
     ChartRefusal,
     ChartRequest,
+    Edit,
+    Order,
     Placement,
     Reads,
     decide,
     latest_window,
+    revised_request,
+    same_select,
 )
 from harness.frame_rows import PlacementFacts, PlacementQuery
 from harness.graph.state import ORCHESTRATOR_FRAMES_KEY, stored_mapping
@@ -383,8 +388,9 @@ async def test_a_compare_and_its_studio_select_decide_the_same_card(type_: str) 
     bound, the providers left open) and `/mcp`'s (the providers named as compare, no
     `show`) give the same cut, window, order and period."""
     ordered = type_ == "bar_chart"
-    studio = ChartRequest(type=type_, select={"stat_var": "dcid:aid"}, order_by_value=ordered)
-    mcp = ChartRequest(type=type_, compare="financingProvider", order_by_value=ordered)
+    order = Order("descending") if ordered else None
+    studio = ChartRequest(type=type_, select={"stat_var": "dcid:aid"}, order=order)
+    mcp = ChartRequest(type=type_, compare="financingProvider", order=order)
 
     cards = []
     for request in (studio, mcp):
@@ -2006,3 +2012,372 @@ async def test_the_harness_counts_every_dfo_apis_vector(vector: dict[str, Any]) 
             else:
                 assert outcome["limit"] in {"MAX_LINE_CHART_SERIES", "MAX_SERIES_PER_COMPONENT"}
                 assert fix["cap"] == outcome["cap"]
+
+
+# ----------------------------------------------------------------------------
+# Revises: `revised_request` over a stored intent and an `Edit`
+
+
+def _stored_of(type_: str, decided: ChartIntent) -> dict[str, Any]:
+    """The intent the platform stores for the card `decided`, each member it leaves
+    out absent, as `harness.public_mcp.chart._intent_of` writes it."""
+    stored: dict[str, Any] = {"type": type_, "select": decided.select}
+    for key in ("window", "order", "change"):
+        if (value := getattr(decided, key)) is not None:
+            stored[key] = value
+    return stored
+
+
+def _order_of(stored: dict[str, Any]) -> Order | None:
+    order = stored.get("order")
+    return None if order is None else Order(order["direction"], order.get("period"))
+
+
+@pytest.mark.parametrize("frame", list(_GRID_FRAMES))
+async def test_a_revise_restating_what_it_wrote_writes_it_again(frame: str) -> None:
+    """Over every select of the grid, each chart type, each window and each order a
+    create can ask for, a revise restating the written window, order or select writes
+    the same select, window and order: a revise loses no field it keeps (a direction,
+    an order's period) and invents none (a window, a period on an order that had
+    none). A restated cut is a listed select by design, so the cut itself is not
+    compared."""
+    held, view = _GRID_FRAMES[frame]()
+    orders = (None, Order("descending"), Order("ascending"))
+    for select, type_, window, order in itertools.product(
+        _grid(held, view), ("line_chart", "bar_chart", "table"), _GRID_WINDOWS[frame], orders
+    ):
+        created = ChartRequest(type=type_, select=select, window=window, order=order)
+        decided, _ = await _decided_over(created, view, held)
+        if not isinstance(decided, ChartIntent):
+            continue
+        stored = _stored_of(type_, decided)
+        edits = (
+            Edit(window=stored.get("window", CLEARED)),
+            Edit(order=_order_of(stored) or CLEARED),
+            Edit(select=decided.select),
+        )
+        for edit in edits:
+            request = revised_request(stored, edit, view)
+            assert request is not None, edit
+            revised, _ = await _decided_over(request, view, held)
+            assert isinstance(revised, ChartIntent), (select, type_, window, order, edit, revised)
+            case = (select, type_, window, order, edit)
+            assert same_select(revised.select, decided.select), case
+            assert (revised.window, revised.order) == (decided.window, decided.order), case
+
+
+_STORED_LINE = {
+    "type": "line_chart",
+    "frame_ref": {"spec_id": "spec_a", "content_version": "v1"},
+    "select": {"financingProvider": _PROVIDERS[:3]},
+    "window": {"start": "2023", "end": "2024"},
+    "order": {"by": "value", "direction": "descending", "period": "2023"},
+    "title": "Aid",
+}
+
+
+async def test_the_stored_line_the_revise_tests_read_is_one_decide_writes() -> None:
+    """`_STORED_LINE`, the stored intent the revise tests below read, is the card a
+    create of three listed providers over 2023 to 2024, ordered at 2023, writes."""
+    request = ChartRequest(
+        type="line_chart",
+        compare="financingProvider",
+        show=tuple(_PROVIDERS[:3]),
+        window=_STORED_LINE["window"],
+        order=_PERIOD_2023,
+    )
+
+    decided, _ = await _decided_over(request, _PROVIDER_VIEW, _held_providers())
+
+    assert isinstance(decided, ChartIntent), decided
+    stored = {**_STORED_LINE}
+    assert _stored_of("line_chart", decided) == {
+        key: stored[key] for key in ("type", "select", "window", "order")
+    }
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [Edit(), Edit(type="line_chart")],
+    ids=["title-only", "restated-type"],
+)
+def test_an_edit_naming_nothing_the_chart_draws_gives_no_request(edit: Edit) -> None:
+    """A revise of the title alone, and one restating the stored type, name nothing
+    the chart draws, so no request is decided and no frame is read."""
+    assert revised_request(_STORED_LINE, edit, _PROVIDER_VIEW) is None
+
+
+_PERIOD_2023 = Order("descending", "2023")
+_OTHER_SELECT = {"financingProvider": [_PROVIDERS[0], _PROVIDERS[5]]}
+
+
+@pytest.mark.parametrize(
+    ("stored", "edit", "asked", "written"),
+    [
+        pytest.param(
+            _STORED_LINE,
+            Edit(window=_STORED_LINE["window"]),
+            _PERIOD_2023,
+            {"by": "value", "direction": "descending", "period": "2023"},
+            id="unchanged-kept",
+        ),
+        pytest.param(
+            _STORED_LINE,
+            Edit(select=_OTHER_SELECT),
+            Order("descending"),
+            {"by": "value", "direction": "descending"},
+            id="select-changed",
+        ),
+        pytest.param(
+            _STORED_LINE,
+            Edit(window={"start": "2024", "end": "2024"}),
+            Order("descending"),
+            {"by": "value", "direction": "descending"},
+            id="window-changed",
+        ),
+        pytest.param(
+            _STORED_LINE,
+            Edit(
+                new_frame=True,
+                select=_STORED_LINE["select"],
+                window=_STORED_LINE["window"],
+                order=_PERIOD_2023,
+            ),
+            Order("descending"),
+            {"by": "value", "direction": "descending"},
+            id="new-frame-restating-select-and-window",
+        ),
+        pytest.param(
+            {**_STORED_LINE, "type": "bar_chart", "window": {"start": "2024", "end": "2024"}},
+            Edit(order=Order("descending", "2024")),
+            Order("descending", "2024"),
+            {"by": "value", "direction": "descending"},
+            id="bar-never",
+        ),
+        pytest.param(
+            _STORED_LINE,
+            Edit(select=_OTHER_SELECT, order=Order("ascending", "2024")),
+            Order("ascending", "2024"),
+            {"by": "value", "direction": "ascending", "period": "2024"},
+            id="own-period-stands",
+        ),
+        pytest.param(
+            _STORED_LINE,
+            Edit(select=_OTHER_SELECT, order=_PERIOD_2023),
+            Order("descending"),
+            {"by": "value", "direction": "descending"},
+            id="named-period-equal-to-stored-drops",
+        ),
+        pytest.param(
+            {**_STORED_LINE, "window": {}},
+            Edit(window=CLEARED),
+            _PERIOD_2023,
+            {"by": "value", "direction": "descending", "period": "2023"},
+            id="end-less-stored-window-is-none",
+        ),
+    ],
+)
+async def test_a_stored_orders_period_is_kept_only_beside_the_select_window_and_frame_it_ranked(
+    stored: dict[str, Any], edit: Edit, asked: Order, written: dict[str, str]
+) -> None:
+    """The order's period is the stored one only beside the select, window and frame it
+    ranked; a period the edit names afresh stands, and one equal to the stored period
+    counts as stored. A bar chart writes no period whatever it is asked."""
+    request = revised_request(stored, edit, _PROVIDER_VIEW)
+
+    assert request is not None
+    assert request.order == asked
+    decided, _ = await _decided_over(request, _PROVIDER_VIEW, _held_providers())
+    assert isinstance(decided, ChartIntent), decided
+    assert decided.order == written
+
+
+def test_a_compare_with_no_show_drops_the_stored_period() -> None:
+    """A compare named with no show leaves its dimension to be cut or listed afresh, so
+    the stored order's period, ranked over the stored members, drops."""
+    request = revised_request(_STORED_LINE, Edit(compare="financingProvider"), _PROVIDER_VIEW)
+
+    assert request is not None
+    assert (request.select, request.compare, request.show) == ({}, "financingProvider", None)
+    assert request.order == Order("descending")
+
+
+_RANKED_DONORS = [f"donor/{n:02d}" for n in range(30)]
+
+
+def _ranked_years(*, late: str | None = None) -> tuple[Any, dict[str, Any]]:
+    """Thirty donors over 2015 to 2023, the last donors largest to 2022 and the first
+    largest in 2023, and `late`, when given, a donor holding values to 2020 alone."""
+    rows = [
+        {
+            "stat_var": "dcid:aid",
+            "donor": donor,
+            "time_period": str(year),
+            "value": float(100 - n if year == 2023 else n + 1),
+        }
+        for n, donor in enumerate(_RANKED_DONORS)
+        for year in range(2015, 2024)
+    ]
+    if late is not None:
+        rows += [
+            {"stat_var": "dcid:aid", "donor": late, "time_period": str(year), "value": 1.0}
+            for year in range(2015, 2021)
+        ]
+    donors = [*_RANKED_DONORS, *([late] if late else [])]
+    view = {
+        "dimensions": [
+            {"name": "stat_var", "values": ["dcid:aid"], "plural": False, "total_count": 1},
+            {"name": "donor", "values": donors, "plural": True, "total_count": len(donors)},
+        ],
+        "period_grain": "year",
+        "coverage": ["2015", "2023"],
+        "series_count": len(donors),
+    }
+    return _built(rows, ["donor"]), view
+
+
+async def test_a_window_revise_keeps_the_members_ranked_in_the_old_window() -> None:
+    """Thirty donors on a line chart are cut to the eight largest at 2023. A revise of
+    the window to end in 2022 keeps those eight; the same revise naming the compare
+    with no show ranks them afresh at 2022, eight others."""
+    held, view = _ranked_years()
+    created, _ = await _decided_over(
+        ChartRequest(type="line_chart", select={"stat_var": "dcid:aid"}), view, held
+    )
+    assert isinstance(created, ChartIntent), created
+    assert created.cut is not None and created.cut.period == "2023"
+    stored = _stored_of("line_chart", created)
+    window = {"start": "2015", "end": "2022"}
+
+    kept = revised_request(stored, Edit(window=window), view)
+    reranked = revised_request(stored, Edit(window=window, compare="donor"), view)
+
+    assert kept is not None and reranked is not None
+    kept_card, _ = await _decided_over(kept, view, held)
+    reranked_card, _ = await _decided_over(reranked, view, held)
+    assert isinstance(kept_card, ChartIntent) and isinstance(reranked_card, ChartIntent)
+    assert same_select(kept_card.select, created.select)
+    assert sorted(reranked_card.select["donor"]) == _RANKED_DONORS[22:]
+    assert kept_card.window == reranked_card.window == window
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["each-holds-the-pin", "one-ends-early"])
+async def test_a_pinned_bar_keeps_its_pin_on_a_members_revise(late: bool) -> None:
+    """A ranked bar of five listed donors is pinned at its drawn period, 2023. A revise
+    naming other members keeps the pin; a member holding no value at the pin is
+    written, its bar empty there."""
+    held, view = _ranked_years(late="donor/late" if late else None)
+    created, _ = await _decided_over(
+        ChartRequest(
+            type="bar_chart",
+            select={"donor": _RANKED_DONORS[:5]},
+            order=Order("descending"),
+        ),
+        view,
+        held,
+    )
+    assert isinstance(created, ChartIntent), created
+    assert created.window == {"start": "2023", "end": "2023"}
+    show = (*_RANKED_DONORS[5:9], "donor/late" if late else _RANKED_DONORS[9])
+
+    request = revised_request(
+        _stored_of("bar_chart", created), Edit(compare="donor", show=show), view
+    )
+
+    assert request is not None
+    decided, _ = await _decided_over(request, view, held)
+    assert isinstance(decided, ChartIntent), decided
+    assert decided.window == created.window
+    assert sorted(decided.select["donor"]) == sorted(show)
+
+
+@pytest.mark.parametrize(
+    ("type_", "select", "order", "written"),
+    [
+        pytest.param(
+            "line_chart",
+            {"financingProvider": _PROVIDERS[:3]},
+            Order("ascending", "2023"),
+            {"by": "value", "direction": "ascending", "period": "2023"},
+            id="line-keeps-the-period",
+        ),
+        pytest.param(
+            "table",
+            {"financingProvider": _PROVIDERS[:3]},
+            Order("descending", "2023"),
+            {"by": "value", "direction": "descending", "period": "2023"},
+            id="table-keeps-the-period",
+        ),
+        pytest.param(
+            "table",
+            {"financingProvider": _PROVIDERS[:3]},
+            Order("ascending"),
+            {"by": "value", "direction": "ascending"},
+            id="table-without-a-period",
+        ),
+        pytest.param(
+            "bar_chart",
+            {"financingProvider": _PROVIDERS[:3]},
+            Order("ascending", "2023"),
+            {"by": "value", "direction": "ascending"},
+            id="bar-drops-the-period",
+        ),
+        pytest.param(
+            "stat_card",
+            {"financingProvider": _PROVIDERS[0]},
+            Order("descending", "2023"),
+            None,
+            id="stat-card-writes-none",
+        ),
+        pytest.param(
+            "line_chart",
+            {"stat_var": "dcid:aid"},
+            Order("ascending", "2023"),
+            {"by": "value", "direction": "descending", "period": "2024"},
+            id="cut-descending-at-the-cut",
+        ),
+        pytest.param(
+            "line_chart", {"financingProvider": _PROVIDERS[:3]}, None, None, id="none-asked"
+        ),
+    ],
+)
+async def test_the_order_a_request_states_is_the_order_a_card_writes(
+    type_: str, select: dict[str, Any], order: Order | None, written: dict[str, str] | None
+) -> None:
+    """A line chart or table writes the order it is asked for, period included; a bar
+    chart drops the period, which its window pins; a stat card writes none; a cut
+    writes descending at the period it ranked at, whatever the request says."""
+    request = ChartRequest(type=type_, select=select, order=order)
+
+    decided, _ = await _decided_over(request, _PROVIDER_VIEW, _held_providers())
+
+    assert isinstance(decided, ChartIntent), decided
+    assert decided.order == written
+
+
+async def test_a_show_restating_a_cuts_members_keeps_its_select_and_period() -> None:
+    """A line chart comparing thirty providers is cut to the eight largest at 2024 and
+    written with the StatVar bound beside them. A revise whose show names the same eight
+    keeps every other key of the stored select, so it selects what is stored and keeps
+    the order's period; a show naming others drops it."""
+    held = _held_providers()
+    created, _ = await _decided_over(
+        ChartRequest(type="line_chart", compare="financingProvider"), _PROVIDER_VIEW, held
+    )
+    assert isinstance(created, ChartIntent), created
+    stored = _stored_of("line_chart", created)
+    members = tuple(created.select["financingProvider"])
+    assert set(stored["select"]) == {"stat_var", "financingProvider"}
+
+    same = revised_request(stored, Edit(compare="financingProvider", show=members), _PROVIDER_VIEW)
+    other = revised_request(
+        stored, Edit(compare="financingProvider", show=members[:3]), _PROVIDER_VIEW
+    )
+
+    assert same is not None and other is not None
+    revised, _ = await _decided_over(same, _PROVIDER_VIEW, held)
+    assert isinstance(revised, ChartIntent), revised
+    assert same_select(revised.select, stored["select"])
+    assert revised.order == stored["order"] == _LARGEST_FIRST_2024
+    assert other.order == Order("descending")
+    assert other.select == {"stat_var": "dcid:aid", "financingProvider": list(members[:3])}
