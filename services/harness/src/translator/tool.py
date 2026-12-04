@@ -63,6 +63,8 @@ from executor.outcomes import (
     failed_step,
 )
 from executor.run import AnchorRead, HeldAnchor, read_anchors
+from harness.price_gate import UnitNotServed, price_plan_reads
+from harness.tool_contracts import HarnessCode
 from planner.operations import Translation
 from planner.plan import (
     DatasetRequirement,
@@ -632,6 +634,51 @@ def _not_compiled(
     )
 
 
+def _unit_not_served(refused: UnitNotServed) -> dict[str, object]:
+    """The problem for a retrieval that cannot be read in its part's one
+    unit (`harness.price_gate.price_plan_reads`). Its `action` refers the
+    plan back with `unit_not_served` as `stop_code`. A resolve the planner
+    entry had no time left to issue is `surface_unavailable` referred as
+    `discovery_unavailable` marked `not_issued`, as discovery refers one
+    (`translator.discovery._unavailable`); one Search or data-mcp could not
+    answer is `surface_unavailable`. Neither is a compile failure, so the
+    repeat guard (`translator.mechanical._seen_before`) never counts them.
+    Any other is `requirement_unmeetable` on the requirement, since the part
+    is read in that unit or not at all."""
+    code = HarnessCode.UNIT_NOT_SERVED.value
+    arguments: dict[str, JsonValue] = {"reason": refused.reason, "stop_code": code}
+    if refused.partners:
+        arguments["partners"] = list(refused.partners)
+    problem_code = ProblemCode.SURFACE_UNAVAILABLE
+    if refused.not_issued:
+        arguments["kind"] = ReferralKind.DISCOVERY_UNAVAILABLE.value
+        arguments["requirement_id"] = refused.requirement_id
+        arguments["not_issued"] = True
+    elif refused.retryable:
+        arguments["kind"] = ReferralKind.SURFACE_UNAVAILABLE.value
+    else:
+        problem_code = ProblemCode.COMPILE_FAILED
+        arguments["kind"] = ReferralKind.REQUIREMENT_UNMEETABLE.value
+        arguments["requirement_id"] = refused.requirement_id
+    return problem(
+        problem_code,
+        f"This translation cannot be read in one unit for each of its data: {code}.",
+        outcome=Outcome.REFUSED,
+        action=Action(call="return_to_planner", arguments=arguments),
+        detail={
+            "code": code,
+            "requirement_id": refused.requirement_id,
+            # What the repeat guard tells one refusal of a translation from
+            # another by (`translator.mechanical._failure_fingerprint`).
+            "refusal": {
+                "requirement_id": refused.requirement_id,
+                "reason": refused.reason,
+                "partners": list(refused.partners),
+            },
+        },
+    )
+
+
 def restated_to_the_data(
     plan: Plan, translation: Translation, workflow: Workflow, read: Sequence[AnchorRead]
 ) -> tuple[Plan, Translation] | CompileResult:
@@ -1032,7 +1079,7 @@ def build_translator_core(
             )
         return moved_plan, moved_translation, recompiled
 
-    async def propose_operations(
+    async def propose_operations(  # noqa: PLR0911 -- one return per stage that can refuse
         translation: Translation,
         state: SessionState,
         schemas: Sequence[ToolSchema] | None = None,
@@ -1124,30 +1171,63 @@ def build_translator_core(
                 outcome=Outcome.REFUSED,
             )
         by_name = {schema.name: schema for schema in schemas}
-
-        def compiled(plan: Plan, translation: Translation) -> CompileResult:
-            return compile_plan(
-                plan=plan, translation=translation, schemas=by_name, discovered=discovered
+        drafted, proposed, settled_sources = plan, translation, discovered
+        # Pricing reads each part's decision before the compile. A second
+        # `propose_plan` in the same planner response, on the same state, may
+        # record a decision on a part while this one compiles, so a plan
+        # priced on a decision no longer held is priced once more.
+        for _ in range(2):
+            priced = await price_plan_reads(
+                state,
+                plan=drafted,
+                translation=proposed,
+                discovered=settled_sources,
+                surface=surface,
             )
+            if isinstance(priced, UnitNotServed):
+                return _unit_not_served(priced)
+            plan, translation, discovered = priced.plan, priced.translation, priced.discovered
 
-        result = compiled(plan, translation)
-        if result.workflow is None:
-            return _not_compiled(result, translation, state)
-        stated = await stated_from_the_data(
-            plan,
-            translation,
-            result,
-            compiled=compiled,
-            state=state,
-        )
-        if isinstance(stated, dict):
-            return stated
+            def compiled(
+                plan: Plan,
+                translation: Translation,
+                discovered: Mapping[str, SelectedSource] = discovered,
+            ) -> CompileResult:
+                return compile_plan(
+                    plan=plan, translation=translation, schemas=by_name, discovered=discovered
+                )
+
+            result = compiled(plan, translation)
+            if result.workflow is None:
+                return _not_compiled(result, translation, state)
+            stated = await stated_from_the_data(
+                plan,
+                translation,
+                result,
+                compiled=compiled,
+                state=state,
+            )
+            if isinstance(stated, dict):
+                return stated
+            # Nothing awaits between this comparison and the record.
+            if not (moved := priced.moved(state)):
+                break
+        else:
+            return _unit_not_served(
+                UnitNotServed(
+                    moved[0],
+                    "the conversation decided the unit of the data this plan reads while the "
+                    "plan was translated, twice; propose it again",
+                    retryable=True,
+                )
+            )
         restated = restatements(plan, stated[0])
         plan, translation, result = stated
         assert result.workflow is not None
         warnings = [warning.model_dump(mode="json") for warning in result.warnings]
 
         plan = plan.with_translation(translation=translation, workflow=result.workflow)
+        priced.keep(state, plan)
         save_plan(state, plan)
         return ok(
             **_restated_answer(restated),
@@ -1178,6 +1258,7 @@ def build_translator_core(
         not_issued: bool = False,
         source_mismatch: bool = False,
         stop_code: str | None = None,
+        partners: Sequence[str] = (),
     ) -> dict[str, object]:
         """Save a referral of the draft back to the planner and answer with it.
 
@@ -1293,6 +1374,7 @@ def build_translator_core(
                 stop_code=stop_code,
                 stale_pins=stale_pins,
                 withheld=withheld,
+                partners=tuple(partners),
             )
         except ValidationError as exc:
             return problem(

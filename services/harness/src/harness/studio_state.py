@@ -56,10 +56,11 @@ from harness.price_decisions import (
     PRICES_BEFORE_DECISIONS,
     decided,
     decision_keys,
-    held_decision,
     lasting,
     merged_decisions,
     merged_links,
+    part_key,
+    read_decision,
 )
 from harness.reply_figures import drawn_series
 from harness.settings import DIGEST_HISTORY, HistorySettings, StudioHistory
@@ -1648,14 +1649,18 @@ class ConversationState:
     def price_decision(self, spec_id: str) -> dict[str, Any] | None:
         """The decision on the prices of the part `spec_id` stands for
         (`decision_keys`), read by each identity with `spec_id` beside it,
-        as `harness.graph.state.spec_price_decision` reads a turn's: the
-        open turn's else the earlier turns', a `user` decision winning
-        (`held_decision`)."""
+        as `harness.graph.state.spec_price_decision` reads a turn's, by the
+        one read rule (`harness.price_decisions.read_decision`)."""
         earlier = self.earlier_decisions()[0]
         for key in decision_keys([spec_id], self._held_block, self.unit_defaults()):
-            held = held_decision(self.turn_price_decisions, earlier, [key, spec_id])
+            held = read_decision(
+                self.turn_price_decisions,
+                earlier,
+                keys=[key, spec_id],
+                key_of=lambda raw: part_key(raw, block=self._held_block(raw)),
+            )
             if held is not None:
-                return held
+                return held[0]
         return None
 
     def user_prices(self, spec_ids: Iterable[str], unit: UnitChoice) -> None:

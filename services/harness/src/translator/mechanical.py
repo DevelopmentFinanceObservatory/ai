@@ -565,7 +565,8 @@ def _failure_fingerprint(translation: Translation, result: Mapping[str, object])
 
     Each issue counts whole, its `reason` included, so a failure that moved
     within one code (no entity named "G7", then none named "United States")
-    is a new failure, not a repeat.
+    is a new failure, not a repeat. A refusal raised before the compile
+    (`detail.refusal`, `translator.tool._unit_not_served`) counts whole too.
     """
     detail = result.get("detail")
     issues = detail.get("issues") if isinstance(detail, dict) else None
@@ -576,7 +577,12 @@ def _failure_fingerprint(translation: Translation, result: Mapping[str, object])
             if isinstance(issue, dict)
         ),
     )
-    content = {"translation": translation.model_dump(mode="json"), "issues": failed}
+    content: dict[str, Any] = {
+        "translation": translation.model_dump(mode="json"),
+        "issues": failed,
+    }
+    if isinstance(detail, dict) and (refusal := detail.get("refusal")) is not None:
+        content["refusal"] = refusal
     return hashlib.sha256(rfc8785.dumps(content)).hexdigest()
 
 
@@ -599,21 +605,24 @@ def _uncompiled(
 ) -> dict[str, object]:
     """Refer a `propose_operations` answer that is not a compile failure.
 
-    A tool surface that could not be listed is transient. A read of the
-    newest year that stopped where the run would closes on the referral its
-    `action` names. Anything else --
-    a translation `build_translation` built in a shape `propose_operations`
-    refuses, or a plan that stopped being a translatable draft mid-run -- is
-    a fault in this loop.
+    A tool surface that could not be listed is transient; one a call could
+    not reach closes on the referral its `action` names when it names one
+    (`translator.tool._unit_not_served`). A read of the newest year that
+    stopped where the run would closes on the referral its `action` names.
+    Anything else -- a translation `build_translation` built in a shape
+    `propose_operations` refuses, or a plan that stopped being a translatable
+    draft mid-run -- is a fault in this loop.
     """
     message = str(result.get("message") or "")
+    action = _action_of(result)
     if result.get("code") == ProblemCode.SURFACE_UNAVAILABLE.value:
+        if action is not None and action.call == "return_to_planner":
+            return core.return_to_planner(state=state, **(action.arguments or {}))
         return core.return_to_planner(
             state=state,
             kind=ReferralKind.SURFACE_UNAVAILABLE,
             reason=message or "the tool surface could not be listed",
         )
-    action = _action_of(result)
     if result.get("code") == ProblemCode.RUN_WOULD_STOP.value and action is not None:
         return core.return_to_planner(state=state, **(action.arguments or {}))
     return _internal_failure(

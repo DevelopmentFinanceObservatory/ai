@@ -540,12 +540,6 @@ async def test_a_failed_proposal_reports_every_issue_at_once(
     ("requirement_overrides", "source_overrides", "code", "offered"),
     [
         (
-            {"unit": Unit(currency="USD", prices="constant", base_year=2015)},
-            {"unit_ref": "SDG_CU_USD"},
-            "source_unusable",
-            [],
-        ),
-        (
             {"period": Period(start=2000, end=2024), "coverage": Coverage(on_missing="fail")},
             {},
             "source_unusable",
@@ -558,7 +552,7 @@ async def test_a_failed_proposal_reports_every_issue_at_once(
             [SPEC_KENYA],
         ),
     ],
-    ids=["constant-prices-over-current", "period-outside-coverage", "stated-source-not-found"],
+    ids=["period-outside-coverage", "stated-source-not-found"],
 )
 async def test_an_unmeetable_requirement_comes_back_pointing_at_the_referral(
     real_schemas: list[ToolSchema],
@@ -600,6 +594,46 @@ async def test_an_unmeetable_requirement_comes_back_pointing_at_the_referral(
     assert referral["kind"] == "requirement_unmeetable"
     assert [candidate["spec_id"] for candidate in referral["candidates"]] == offered
     assert referral.get("source_mismatch", False) is bool(offered)
+
+
+async def test_a_stated_unit_its_source_is_known_not_to_serve_is_priced_before_the_compile(
+    real_schemas: list[ToolSchema],
+    draft: DraftFactory,
+    source: SourceFactory,
+    requirement: RequirementFactory,
+    derived_requirement: DerivedRequirementFactory,
+    context_holding: ContextHolding,
+) -> None:
+    # The requirement states constant 2015 US dollars and discovery found a
+    # source in current US dollars. Pricing moves the read to the series
+    # requesting the stated unit, as it moves any read whose source is known
+    # to be in another unit, and no series serves it here; the referral
+    # names the requirement and offers nothing.
+    unmeetable = requirement(unit=Unit(currency="USD", prices="constant", base_year=2015))
+    context = context_holding(draft(evidence_requirements=[unmeetable, derived_requirement()]))
+    _discovered(context, source(unit_ref="SDG_CU_USD"), status=DiscoveryStatus.DEFINITE)
+    core = _core(real_schemas)
+
+    result = await core.propose_operations(
+        translation=Translation.model_validate(GOOD_TRANSLATION), state=context.state
+    )
+
+    assert result["code"] == "compile_failed"
+    refusal = result["detail"]["refusal"]
+    assert refusal["requirement_id"] == "annual_debt_service"
+    assert result["action"] == {
+        "call": "return_to_planner",
+        "arguments": {
+            "kind": "requirement_unmeetable",
+            "requirement_id": "annual_debt_service",
+            "reason": refusal["reason"],
+            "stop_code": "unit_not_served",
+        },
+    }
+    handed_back = core.return_to_planner(state=context.state, **result["action"]["arguments"])
+    referral = handed_back["referral"]
+    assert referral["kind"] == "requirement_unmeetable"
+    assert referral["candidates"] == []
 
 
 async def test_a_proposal_failing_only_on_structure_closes_as_an_internal_failure(
