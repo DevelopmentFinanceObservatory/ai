@@ -47,14 +47,6 @@ class Executor(Protocol):
     canvas. The landing itself happens at drain time (`harness.
     studio_translate`'s `_component_frames`). Its absence means no write this
     turn ever lands.
-
-    It may also define `retrievals(self, ref: Mapping[str, Any]) ->
-    Awaitable[harness.rolling_cards.Retrievals]`, an optional capability
-    `make_charts` probes with `getattr` beside `land_component`: the mint
-    records the frame stored under the pair `ref` rests on
-    (`harness.rolling_cards.RollingCards.retrievals`), from which a cut reads
-    its members' kinds (`harness.frame_rows.member_kinds`). Its absence means
-    no kinds are read, so a cut that needs them is refused as an unranked one.
     """
 
     async def __call__(

@@ -231,9 +231,10 @@ ROWS: dict[str, Row] = {
         frame="rolling", recipe="ranked_bar", show="all", expect="show_over_cap"
     ),
     "fixed-bar-listed": Row(frame="fixed", recipe="ranked_bar"),
-    # The derived frame's rows carry no kinds, so both surfaces read its members' kinds
-    # from its root's retrieval and cut the bars to the largest the chart draws.
-    "fixed-bar-all": Row(frame="fixed", recipe="ranked_bar", show="all", expect=_WRITTEN),
+    # The kinds of a derived frame's members are not read, so its typed role is not cut,
+    # and both surfaces refuse it before the write once its rows count more members
+    # than it draws.
+    "fixed-bar-all": Row(frame="fixed", recipe="ranked_bar", show="all", expect="show_over_cap"),
     "fixed-headline-one": Row(frame="fixed", recipe="headline", show="one"),
     "commitments-bar-all": Row(frame="commitments", recipe="ranked_bar", show="all"),
     "commitments-trend-all": Row(frame="commitments", recipe="trend", show="all"),

@@ -3,14 +3,19 @@ and every read runs inside a span stating what it read."""
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any
 
 import pyarrow as pa
 import pytest
-from common.materialisation import DEFAULT_MINT_OPTIONS, FrameRef, MintRecord
+from common.materialisation import (
+    DEFAULT_MINT_OPTIONS,
+    FrameNotNamed,
+    FrameRef,
+    MintRecord,
+    verdict_of,
+)
 from dfo_frame_grammar import Frame
 from harness import frame_rows
 from harness.chart_binding import FrameColumns, every_series_selects
@@ -22,7 +27,6 @@ from harness.frame_rows import (
     PlacementFacts,
     PlacementQuery,
 )
-from harness.rolling_cards import Retrievals
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from .chart_limits import LIMITS
@@ -477,6 +481,61 @@ def test_series_are_counted_as_dfo_apis_resolves_them(
     assert count.multiplying == dimensions
 
 
+_THIRTY = [f"donor/{number:02d}" for number in range(30)]
+
+
+@pytest.mark.parametrize(
+    ("own", "kinds", "outcome"),
+    [
+        (None, dict.fromkeys(_THIRTY, "party"), None),
+        (None, dict.fromkeys(_THIRTY[1:], "party"), "kinds_needed"),
+        (None, {**dict.fromkeys(_THIRTY, "party"), "donor/29": "untyped"}, "kinds_needed"),
+        (None, None, "kinds_needed"),
+        ({**dict.fromkeys(_THIRTY, "party"), "donor/29": "untyped"}, None, "not_ranked"),
+    ],
+    ids=["kinds-read", "member-left-out", "member-untyped", "none-read", "own-cell-untyped"],
+)
+def test_a_typed_role_is_cut_only_when_every_member_has_a_kind(
+    own: dict[str, str] | None, kinds: dict[str, str] | None, outcome: str | None
+) -> None:
+    """A cut of thirty providers to a bar chart's 24 ranks by their kinds: the rows' own
+    cells, else the kinds read for them. A member left out or `untyped`, such as one an
+    analysis computed, would count among the other kinds the cut leaves out, so the cut
+    is refused: `kinds_needed` where the read gave them, `not_ranked` where the rows
+    did."""
+    frame = Frame.build(
+        role_keys=[_PROVIDER, *([_KIND] if own else [])],
+        rows=[
+            {
+                "stat_var": "dcid:aid",
+                _PROVIDER: member,
+                **({_KIND: own[member]} if own else {}),
+                "time_period": "2024",
+                "value": float(number),
+                "unit": "USDollar",
+            }
+            for number, member in enumerate(_THIRTY)
+        ],
+    )
+
+    cut = frame_rows.plan_cut(
+        FrameRows(frame=FrameColumns(frame), rank_positions=False),
+        type_="bar_chart",
+        select={},
+        dimension=_PROVIDER,
+        view=_VIEW,
+        kinds=kinds,
+        limits=LIMITS,
+        periods=1,
+    )
+
+    if outcome is None:
+        assert isinstance(cut, Narrowed), cut
+        assert len(cut.select[_PROVIDER]) == 24
+    else:
+        assert cut == frame_rows.Unranked(outcome)
+
+
 def _kinds_frame(kinds: dict[str, str]) -> Frame:
     """Aid to Kenya in 2024 from each provider of `kinds`, its party kind beside it."""
     return Frame.build(
@@ -513,13 +572,12 @@ class _PairStore:
         return SimpleNamespace(num_rows=frame.num_rows, read=read)
 
 
-def _root(letter: str, *, options: Mapping[str, Any] | None = None, **scope: Any) -> MintRecord:
-    """The mint record of a root minted from dataset `spec_<letter...>` with `scope`,
-    with `options` beside the default mint options."""
-    pair = {"spec_id": "spec_" + letter * 32, "content_version": "cv_" + letter * 32}
+def _record(*, options: Mapping[str, Any] | None = None, **scope: Any) -> MintRecord:
+    """The mint record of a frame stored under `cv_b...` of dataset `spec_a...`, minted
+    with `scope` and `options` beside the default mint options."""
     return MintRecord(
-        frame=FrameRef(**pair),
-        dataset=FrameRef(**pair),
+        frame=FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32),
+        dataset=FrameRef(**_REF),
         options={**DEFAULT_MINT_OPTIONS, **(options or {})},
         scope=scope,
     )
@@ -527,106 +585,60 @@ def _root(letter: str, *, options: Mapping[str, Any] | None = None, **scope: Any
 
 _KENYA_SCOPE = {"entities": {"destination": ["country/KEN"]}}
 _SUMMED = {"groupby": {"by": ["time_period"], "op": "sum"}}
-_A_READ = {"spec_id": "spec_" + "a" * 32, "scope": _KENYA_SCOPE, "place_types": True}
-_B_READ = {"spec_id": "spec_" + "b" * 32, "place_types": True}
-_TWO_ROOT_KINDS = {
-    _PROVIDER: {"donor/00": "party", "donor/01": "party", "donor/02": "total", "donor/03": "total"}
-}
+_READ = {"spec_id": _REF["spec_id"], "scope": _KENYA_SCOPE, "place_types": True}
+_SERVED = {"spec_id": _REF["spec_id"], "content_version": "cv_" + "c" * 32}
+_KINDS = {_PROVIDER: {"donor/00": "party", "donor/01": "total"}}
 
 
 @pytest.mark.parametrize(
-    ("records", "unreadable", "unread", "sent", "kinds"),
+    ("spec_id", "record", "served", "sent", "kinds"),
     [
+        (_REF["spec_id"], _record(**_KENYA_SCOPE), [_SERVED], [_READ], _KINDS),
         (
-            [_root("a", **_KENYA_SCOPE), _root("b")],
-            0,
-            frozenset(),
-            [_A_READ, _B_READ],
-            _TWO_ROOT_KINDS,
+            _REF["spec_id"],
+            _record(options=_SUMMED, **_KENYA_SCOPE),
+            [_SERVED],
+            [{**_READ, "stat_vars": "sum"}],
+            _KINDS,
         ),
-        (
-            [_root("a", options=_SUMMED, **_KENYA_SCOPE), _root("b")],
-            0,
-            frozenset(),
-            [{**_A_READ, "stat_vars": "sum"}, _B_READ],
-            _TWO_ROOT_KINDS,
-        ),
-        (
-            [
-                _root("a", **_KENYA_SCOPE),
-                _root("b"),
-                _root("a", **_KENYA_SCOPE),
-                _root("b"),
-                _root("b"),
-            ],
-            0,
-            frozenset(),
-            [_A_READ, _B_READ],
-            _TWO_ROOT_KINDS,
-        ),
-        ([_root(letter) for letter in "abcde"], 0, frozenset(), [], None),
-        ([_root("a", options={"format": "csv"}), _root("b")], 0, frozenset(), [], None),
-        (
-            [_root("a", **_KENYA_SCOPE), _root("b")],
-            0,
-            frozenset({"spec_" + "a" * 32}),
-            [_A_READ],
-            None,
-        ),
-        ([_root("a", **_KENYA_SCOPE)], 1, frozenset(), [], None),
-        ([], 0, frozenset(), [], None),
+        ("ops_" + "a" * 32, _record(**_KENYA_SCOPE), [_SERVED], [], None),
+        (_REF["spec_id"], None, [_SERVED], [], None),
+        (_REF["spec_id"], _record(options={"format": "csv"}), [_SERVED], [], None),
+        (_REF["spec_id"], _record(**_KENYA_SCOPE), None, [_READ], None),
     ],
-    ids=[
-        "two-roots",
-        "summed-root",
-        "repeated-roots",
-        "five-roots",
-        "unsendable-options",
-        "unread-root",
-        "unreadable-root",
-        "no-roots",
-    ],
+    ids=["own-record", "summed", "derived", "no-record", "unsendable-options", "refused"],
 )
-async def test_a_derived_frames_kinds_are_its_roots(
+async def test_a_dataset_frames_kinds_are_read_from_its_own_record(
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    records: list[MintRecord],
-    unreadable: int,
-    unread: frozenset[str],
+    spec_id: str,
+    record: MintRecord | None,
+    served: list[dict[str, Any]] | None,
     sent: list[dict[str, Any]],
     kinds: dict[str, dict[str, str]] | None,
 ) -> None:
-    """Each distinct root retrieval is read once, in record order, with its dataset, its
-    scope, the arguments that shape its frame and `place_types`, and the roots' members
-    merge, a later root's cell winning a clash, which is logged. Roots minted alike are
-    read once. Roots needing more than four reads, a root no `get_data` call mints, a
-    root whose read gives nothing, one failing its integrity check and no roots each
-    give no kinds at all, and whether kinds can be read says so before any read."""
-    frames = {
-        "cv_" + "a" * 32: _kinds_frame(
-            {"donor/00": "party", "donor/01": "party", "donor/02": "party"}
-        ),
-        "cv_" + "b" * 32: _kinds_frame({"donor/02": "total", "donor/03": "total"}),
-    }
+    """A frame's kinds are read by minting its own retrieval again, with its dataset,
+    its scope, the arguments that shape its frame and `place_types`, and reading the
+    served frame's cells. A derived frame reads no record and sends nothing; a frame
+    with no record, one minted with options no call sends, and a refused read give no
+    kinds."""
+    frames = {_SERVED["content_version"]: _kinds_frame(_KINDS[_PROVIDER])}
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: _PairStore(frames))
+    looked_up: list[tuple[str, str]] = []
+
+    async def verdict(spec_id: str, content_version: str, **_: Any) -> Any:
+        looked_up.append((spec_id, content_version))
+        return verdict_of(record if record is not None else FrameNotNamed())
+
+    monkeypatch.setattr(frame_rows, "frame_verdict", verdict)
     asked: list[dict[str, Any]] = []
 
     async def read(arguments: dict[str, Any]) -> list[dict[str, Any]] | None:
         asked.append(arguments)
-        if arguments["spec_id"] in unread:
-            return None
-        letter = arguments["spec_id"][-1]
-        return [{"spec_id": arguments["spec_id"], "content_version": "cv_" + letter * 32}]
+        return served
 
-    async def found() -> Retrievals:
-        return Retrievals(records=tuple(records), unreadable=unreadable)
-
-    readable = await frame_rows.kinds_readable(found())
-    with caplog.at_level(logging.WARNING, logger=frame_rows.__name__):
-        got = await frame_rows.retrieved_kinds(found(), read)
+    ref = {"spec_id": spec_id, "content_version": "cv_" + "b" * 32}
+    got = await frame_rows.member_kinds(ref, read)
 
     assert got == kinds
     assert asked == sent
-    assert readable is bool(sent)
-    clashes = [record for record in caplog.records if "donor/02" in record.getMessage()]
-    assert len(clashes) == (1 if kinds is not None else 0)
+    assert looked_up == ([] if spec_id.startswith("ops_") else [(spec_id, ref["content_version"])])

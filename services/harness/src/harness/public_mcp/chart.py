@@ -30,13 +30,12 @@ its select would ask for every series. A chart whose period moves with the data 
 cut: one whose window counts back from the latest, or on a frame that rolls (its
 `describe_frame` view says so, or its recipe does), and whose count passes a limit,
 refuses `show_over_cap` before any write, and draws once `show` names the values. A cut
-of a typed role whose rows carry no kinds reads them through `get_data` from the
-retrievals the frame rests on, a dataset frame's own or a derived frame's roots, as
-Studio does (`harness.frame_rows.retrieved_kinds`, `_member_kinds`). Each `get_data`
-call of that read starts only with `_KIND_READ_S` left before the write's reserve, and a
-read that cannot start or runs out refuses `service_unavailable`, to repeat. A create and a
-revise each write once. A cut bar chart is drawn at the
-period it was cut at, inside a stated window too. A window is read at each end's own
+of a typed role ranks by the kind or type cells of the frame's rows. A dataset frame
+whose rows carry none has its own retrieval minted again with them, as Studio does
+(`harness.frame_rows.member_kinds`); a read that runs out, or that `get_data` refuses
+for now, refuses `service_unavailable`, to repeat. A derived frame whose rows carry
+none is not cut by that role. A create and a revise each write once. A cut bar chart
+is drawn at the period it was cut at, inside a stated window too. A window is read at each end's own
 grain, so a year holds each month or day of it (`harness.chart_binding.period_inside`). A
 headline states the percent change from the period before the one it draws, between a
 stated window's ends read at the frame's grain, or, on a frame that rolls, from the
@@ -145,6 +144,7 @@ from dataclasses import dataclass
 from typing import Any, override
 
 import pyarrow as pa
+from analysis_mcp.identity import OP_SPEC_HASH_PREFIX
 from common.call_limit import CallDeadline, current_call_deadline, use_call_deadline
 from common.echoed_text import truncate_value
 from common.materialisation import (
@@ -155,7 +155,6 @@ from common.materialisation import (
 )
 from common.mcp_telemetry import WRITE_TOKEN_KEY
 from common.refusal import RetryMode
-from data_mcp.deadline import EXTERNAL_CALL_BUDGET
 from fastmcp.tools.base import Tool, ToolResult
 from mcp.types import ContentBlock, TextContent, ToolAnnotations
 from presentation_mcp.client import COMPONENT_ID_PATTERN, WRITE_TOKEN_PATTERN
@@ -180,9 +179,8 @@ from harness.frame_rows import (
     PlacementFacts,
     PlacementQuery,
     frame_reads_once,
-    kinds_readable,
+    member_kinds,
     placement_facts,
-    retrieved_kinds,
 )
 from harness.public_mcp.catalogue import (
     CHART,
@@ -248,11 +246,6 @@ _WRITE = "write_component"
 _DESCRIBE_COMPONENT = "describe_component"
 # Seconds of the call's deadline kept for the write that follows the card's rules.
 _WRITE_RESERVE_S = 10.0
-# The least time before `_WRITE_RESERVE_S` a kinds read's `get_data` call is started
-# with: the time an outside `get_data` call keeps for a mint, its shortest worth
-# sending and the frame fetch and store after it (`EXTERNAL_CALL_BUDGET`, 15 s + 10 s),
-# so a read that misses the store mints and lands its frame before the write's time.
-_KIND_READ_S = EXTERNAL_CALL_BUDGET.pre_mint_reserve_s
 # The child calls that bind a chart, which its expansion leaves out.
 _READS = frozenset({"describe_frame", "describe_component"})
 _RECREATED = {
@@ -995,7 +988,10 @@ async def _drawn(
         order_by_value=recipe == "ranked_bar" and bound is not None,
         change=_HEADLINE_CHANGE if recipe == "headline" else None,
     )
-    facts = ChartFacts(rolls=True if view.rolling else (False if run.rolling is None else None))
+    facts = ChartFacts(
+        rolls=True if view.rolling else (False if run.rolling is None else None),
+        derived=view.frame["spec_id"].startswith(OP_SPEC_HASH_PREFIX),
+    )
     decided = await _placed_or_fault(_decided(request, view, facts, run), view=view)
     if isinstance(decided, ChartRefusal):
         raise _decide_refused(decided, recipe=recipe, view=view)
@@ -1306,8 +1302,7 @@ class _McpReader:
     (`harness.frame_rows.placement_facts`), run no later than the call's deadline less
     `_WRITE_RESERVE_S`, so the write keeps its time, a read that runs out, fails or is
     cut short giving None; its members' kinds (`kinds`); and whether it rolls
-    (`rolls`) and whether its kinds can be read (`kinds_readable`), which `decide`
-    asks for when a rule needs them."""
+    (`rolls`), which `decide` asks for when a rule needs it."""
 
     view: FrameView
     run: _Run
@@ -1346,32 +1341,17 @@ class _McpReader:
         return await _within_reserve(placement_facts(self.frame, query))
 
     async def kinds(self) -> Mapping[str, Mapping[str, str]] | None:
-        """The members' kinds (`_member_kinds`), none without a `RollingCards` to name
-        the frame's retrievals, read no later than the call's deadline less
-        `_WRITE_RESERVE_S` (`_in_time`).
+        """The members' kinds of a dataset frame whose rows carry none, its own
+        retrieval minted again with them through `get_data`
+        (`harness.frame_rows.member_kinds`), read no later than the call's deadline less
+        `_WRITE_RESERVE_S` (`_in_time`). The read is shielded, so one still running
+        then goes on and lands its frame in the store for a repeat.
 
         Raises:
-            ChartRefusalError: `service_unavailable`, to repeat after `_READS_RETRY_S`,
-                when the read runs out of time or leaves too little to start one of its
-                `get_data` calls (`_served_pairs`).
+            ChartRefusalError: `service_unavailable`, to repeat, when the read runs out
+                of time or `get_data` refuses it for now (`_served_pairs`).
         """
-        rolling = self.run.rolling
-        if rolling is None:
-            return None
-        return await _in_time(_member_kinds(self.frame, self.run, rolling))
-
-    async def kinds_readable(self) -> bool:
-        """Whether the members' kinds can be read (`harness.frame_rows.kinds_readable`),
-        never without a `RollingCards`, read no later than the call's deadline less
-        `_WRITE_RESERVE_S` (`_in_time`).
-
-        Raises:
-            ChartRefusalError: The read ran out of time.
-        """
-        rolling = self.run.rolling
-        if rolling is None:
-            return False
-        return await _in_time(kinds_readable(rolling.retrievals(dict(self.frame))))
+        return await _in_time(member_kinds(self.frame, functools.partial(_served_pairs, self.run)))
 
 
 # How long a caller waits before repeating a call whose reads ran out of time.
@@ -1416,16 +1396,32 @@ async def _in_time[T](read: Awaitable[T], *, late: Callable[[], Exception] | Non
         raise _reads_out_of_time() from None
 
 
-def _reads_out_of_time() -> ChartRefusalError:
-    """The refusal of a chart whose reads ran out of time before the write."""
+def _reads_out_of_time(retry_after_s: float = _READS_RETRY_S) -> ChartRefusalError:
+    """The refusal of a chart whose reads did not end before the write, to repeat
+    after `retry_after_s`."""
     return ChartRefusalError(
         "service_unavailable",
-        "The chart's reads of its frame ran out of time before the write. Repeat the "
-        "call after retry_after_s.",
+        "The chart's reads of its frame did not end before the write. Repeat the call "
+        "after retry_after_s.",
         {},
         retry_mode=RetryMode.RETRY_AFTER_DELAY,
-        retry_after_s=_READS_RETRY_S,
+        retry_after_s=retry_after_s,
     )
+
+
+def _retry_after(read: OpResult) -> float | None:
+    """The seconds after which a child call refused for now may be repeated: its
+    `retry_after_s`, else `_READS_RETRY_S`. None for a call that answered or was
+    refused for good."""
+    if read.child is not None:
+        mode, after = read.child.retry_mode, read.child.retry_after_s
+    elif read.refusal is not None:
+        mode, after = read.refusal.get("retry_mode"), read.refusal.get("retry_after_s")
+    else:
+        return None
+    if mode != RetryMode.RETRY_AFTER_DELAY.value:
+        return None
+    return float(after) if isinstance(after, int | float) else _READS_RETRY_S
 
 
 async def _within_reserve[T](read: Awaitable[T | FrameUnread | None]) -> T | None:
@@ -1442,35 +1438,19 @@ async def _within_reserve[T](read: Awaitable[T | FrameUnread | None]) -> T | Non
     return None if isinstance(done, FrameUnread) else done
 
 
-async def _member_kinds(
-    frame: Mapping[str, str], run: _Run, rolling: RollingCards
-) -> dict[str, dict[str, str]] | None:
-    """Each typed role's members' kind or type cells, for a cut of a frame whose rows
-    carry none, read from the retrievals `rolling` names for the frame
-    (`harness.frame_rows.retrieved_kinds`), as Studio reads them
-    (`harness.orchestrator_tools`). Each is read again through `get_data`, whose public
-    form adds the party cells (`data_mcp.server.PUBLIC_SHAPES`)."""
-    return await retrieved_kinds(
-        rolling.retrievals(dict(frame)), functools.partial(_served_pairs, run)
-    )
-
-
 async def _served_pairs(run: _Run, arguments: dict[str, Any]) -> list[dict[str, Any]] | None:
     """The store pair of the frame a kinds read's `get_data` call `arguments` served
-    (`harness.frame_rows.KindRead`), None when the call was refused.
+    (`harness.frame_rows.KindRead`), None when the call was refused for good.
 
     Raises:
-        ChartRefusalError: `service_unavailable`, to repeat after `_READS_RETRY_S`, when
-            less than `_KIND_READ_S` is left before `_WRITE_RESERVE_S`, so the call is
-            not sent: a mint it started would be cut short and keep running upstream,
-            holding its mint slot (`data_mcp.mint_ledger`). A repeat finds the reads
-            that ended in the store.
+        ChartRefusalError: `service_unavailable`, to repeat after the child's
+            `retry_after_s`, when `get_data` refused for now, such as a mint still
+            running or no mint slot free.
     """
-    current = current_call_deadline()
-    if current is not None and current.reserving(_WRITE_RESERVE_S).remaining() < _KIND_READ_S:
-        logger.warning("chart: too little time is left to read the kinds of %s", arguments)
-        raise _reads_out_of_time()
     read = await run.executor.call("get_data", arguments)
+    if (retry_after_s := _retry_after(read)) is not None:
+        logger.warning("chart: the kind read of %s was refused for now", arguments)
+        raise _reads_out_of_time(retry_after_s)
     served = frame_pair((read.structured_content or {}).get("frame_ref")) if read.ok else None
     if served is None:
         logger.warning("chart: the kind read of %s was refused", arguments)

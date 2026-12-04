@@ -11,7 +11,6 @@ import json
 import logging
 import re
 import threading
-from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,6 +29,7 @@ from common.materialisation import (
     DEFAULT_MINT_OPTIONS,
     FrameExpired,
     FrameIntegrityError,
+    FrameNotNamed,
     FrameRef,
     FrameTooLarge,
     InMemoryMaterialisationStore,
@@ -66,11 +66,10 @@ from harness import (
     model_facing_limits,
     orchestrator_tools,
     planner_adapter,
-    rolling_cards,
 )
 from harness.chart_binding import ChartLimits, empty_select_refusal
 from harness.chart_intent import ChartIntent, ChartRefusal, Reads
-from harness.conversation import NO_CONVERSATION, current_conversation_id, current_user_message
+from harness.conversation import current_user_message
 from harness.derived_frames import DerivedFile
 from harness.dfo_faq import CANNOT_DESCRIBE_DFO, DFO_FAQ_NOT_READ
 from harness.graph import orchestrate
@@ -112,7 +111,7 @@ from harness.orchestrator_tools import (
 from harness.price_decisions import decided, part_identity
 from harness.price_gate import serve_part
 from harness.reply_figures import card_result, drawn_series
-from harness.rolling_cards import CardWithheld, Retrievals, RollingCards
+from harness.rolling_cards import CardWithheld, RollingCards
 from harness.scope_choices import served_facts
 from harness.settings import Settings
 from harness.studio_edit import _record_revision
@@ -298,12 +297,14 @@ def mint_record(
 
 
 class FakeExecutor:
-    # The retrievals each derived frame rests on, by spec_id (`retrievals`).
-    roots: Mapping[str, Sequence[MintRecord]] = {}
+    # The executor the test made last, whose frames' mint records `_records_of_the_executor`
+    # serves.
+    current: FakeExecutor | None = None
 
     def __init__(self) -> None:
+        FakeExecutor.current = self
         self.calls: list[tuple[str, dict[str, Any]]] = []
-        # The store pairs `retrievals` was asked for.
+        # The store pairs whose mint record was read.
         self.retrieved: list[dict[str, Any]] = []
         self.landed: list[dict[str, Any]] = []
         # The plan step each landed card's frame was registered from.
@@ -364,15 +365,23 @@ class FakeExecutor:
         """The mint record of the dataset frame stored under `ref`: its own retrieval."""
         return mint_record(ref)
 
-    async def retrievals(self, ref: Mapping[str, Any]) -> Retrievals:
-        """As `McpExecutor.retrievals`: a dataset frame rests on its own record
-        (`record_of`), a derived frame (named by the prefix `harness.frame_rows`
-        reads it by) on its `roots`."""
-        self.retrieved.append(dict(ref))
-        spec_id = str(ref["spec_id"])
-        if spec_id.startswith(frame_rows.OP_SPEC_HASH_PREFIX):
-            return Retrievals(records=tuple(self.roots.get(spec_id, ())))
-        return Retrievals(records=(self.record_of(ref),))
+
+@pytest.fixture(autouse=True)
+def _records_of_the_executor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each frame's mint record, where a kinds read reads it
+    (`harness.frame_rows.member_kinds`), as the test's executor states it
+    (`FakeExecutor.record_of`)."""
+    FakeExecutor.current = None
+
+    async def verdict(spec_id: str, content_version: str, **_: Any) -> Any:
+        executor = FakeExecutor.current
+        if executor is None:
+            return verdict_of(FrameNotNamed())
+        ref = {"spec_id": spec_id, "content_version": content_version}
+        executor.retrieved.append(ref)
+        return verdict_of(executor.record_of(ref))
+
+    monkeypatch.setattr(frame_rows, "frame_verdict", verdict)
 
 
 def _resolver(digest: dict[str, Any] | Exception):
@@ -4758,13 +4767,13 @@ _WIDE_KIND_READ = {"spec_id": SPEC_AID, "scope": _WIDE_SCOPE, "place_types": Tru
     ],
     ids=["plan_step_frame", "store_pair_unstated", "analysis_result"],
 )
-async def test_make_charts_reads_a_frames_kinds_from_its_retrievals_records(
+async def test_make_charts_reads_a_dataset_frames_kinds_from_its_own_record(
     monkeypatch: pytest.MonkeyPatch, spec_id: str, stored: dict[str, Any]
 ) -> None:
-    """A frame's kinds are read with the dataset and scope of the mint records the
-    executor names for it (`retrievals`): a dataset frame's own, an analysis
-    result's roots. An entry that states no store pair, or one with a member
-    missing, is read from the store by its own pair."""
+    """A dataset frame's kinds are read with the dataset and scope of its own mint
+    record, read by the frame's pair: an entry that states no store pair, or one with a
+    member missing, by its own. An analysis result whose rows carry no kinds reads none
+    and is refused, since its roots were read without them."""
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: HeldFrames(wide=WIDE_REF))
     rows = HeldFrames().rows()
 
@@ -4774,7 +4783,6 @@ async def test_make_charts_reads_a_frames_kinds_from_its_retrievals_records(
     monkeypatch.setattr(frame_rows, "derived_file", derived)
     executor = WideFrameExecutor()
     executor.scope = _WIDE_SCOPE
-    executor.roots = {spec_id: (mint_record(WIDE_STORE_REF, dataset=WIDE_REF, **_WIDE_SCOPE),)}
     tools, ctx = _tools(executor=executor)
     ref = {**WIDE_REF, "spec_id": spec_id}
     ctx.state[ORCHESTRATOR_FRAMES_KEY] = {
@@ -4786,8 +4794,13 @@ async def test_make_charts_reads_a_frames_kinds_from_its_retrievals_records(
         [{"frame": "fplan", "type": "table", "title": "t", "select_json": select}], ctx
     )
 
+    read = [args for tool, args in executor.calls if tool == "get_data"]
+    if spec_id.startswith("ops_"):
+        assert (executor.retrieved, read) == ([], [])
+        assert result["charts"][0]["code"] == _OVER_CAP.code
+        return
     assert executor.retrieved == [ref]
-    assert [args for tool, args in executor.calls if tool == "get_data"] == [_WIDE_KIND_READ]
+    assert read == [_WIDE_KIND_READ]
     assert result["charts"][0]["title"] == "t, 2023 to 2024 (24 largest of 30 in 2024)"
 
 
@@ -4842,9 +4855,6 @@ class Landing:
         component["payload"] = component["payload"] | {"component_id": component_id}
         self.cards[component_id] = component
         return written | {"component": component}
-
-    async def retrievals(self, ref: Mapping[str, Any]) -> Retrievals:
-        return await self.executor.retrievals(ref)
 
     def land_component(
         self, component: dict[str, Any], *, plan_step: PlanStepRef | None = None
@@ -5551,19 +5561,18 @@ async def test_a_failure_of_the_work_on_a_read_frame_propagates(
 
 @pytest.mark.parametrize(
     ("carried", "computed"),
-    [(True, False), (False, False), (False, True)],
+    [(True, False), (False, False), (True, True)],
     ids=["kinds", "no-kinds", "computed-member"],
 )
-async def test_a_cut_of_a_derived_frame_reads_its_members_kinds_from_its_roots(
+async def test_a_cut_of_a_derived_frame_ranks_by_its_own_kind_cells(
     monkeypatch: pytest.MonkeyPatch, carried: bool, computed: bool
 ) -> None:
     """A line chart of twenty providers on a frame dfo-apis' analysis runner
-    computed is cut from the derived file to the largest eight. Rows carrying each
-    provider's kind are ranked by it, with no kinds read. Rows carrying none need
-    the members' kinds, read once from the frame's root through `get_data` with
-    the root's mint record, and the chart is cut from them. A member the analysis
-    added, the largest, which the root does not hold, has no kind, so the kinds
-    read gives no cut and the chart is refused."""
+    computed is cut from the derived file to the largest eight, ranked by the kind
+    cells its rows carry, with no kinds read. Rows carrying none are not cut and read
+    nothing, since the frame's roots were read without them. A member the analysis
+    added, which the engine writes `untyped`, leaves the frame unranked, so the
+    chart is refused."""
     members = [f"donor/{number:02d}" for number in range(20)] + (["donor/99"] if computed else [])
     rows = [
         {
@@ -5574,7 +5583,11 @@ async def test_a_cut_of_a_derived_frame_reads_its_members_kinds_from_its_roots(
             "value": float(int(member[-2:]) if period == "2024" else 100 - int(member[-2:])),
             "unit": "USDollar",
         }
-        | ({"financingProvider_party_kind": "party"} if carried else {})
+        | (
+            {"financingProvider_party_kind": "untyped" if member == "donor/99" else "party"}
+            if carried
+            else {}
+        )
         for member in members
         for period in ("2023", "2024")
     ]
@@ -5596,9 +5609,6 @@ async def test_a_cut_of_a_derived_frame_reads_its_members_kinds_from_its_roots(
     monkeypatch.setattr(frame_rows, "get_frame_store", lambda: HeldFrames(providers=20))
     monkeypatch.setattr(orchestrator_tools, "_member_cells", reading_kinds)
     executor = WideFrameExecutor(providers=20, view=copy.deepcopy(WIDE_VIEW))
-    executor.roots = {
-        _DERIVED_REF["spec_id"]: (mint_record(WIDE_STORE_REF, dataset=WIDE_REF, **_WIDE_SCOPE),)
-    }
     chart = orchestrator_tools.Chart.model_validate(
         _wide_chart(type="line_chart") | {"frame": frame_id_for(_DERIVED_REF)}
     )
@@ -5614,13 +5624,8 @@ async def test_a_cut_of_a_derived_frame_reads_its_members_kinds_from_its_roots(
 
     assert len(reads) == 1
     get_data = [args for tool, args in executor.calls if tool == "get_data"]
-    if carried:
-        assert (kind_reads, get_data) == ([], [])
-    else:
-        assert kind_reads == [frame_id]
-        assert executor.retrieved == [_DERIVED_REF]
-        assert get_data == [_WIDE_KIND_READ]
-    if computed:
+    assert (kind_reads, executor.retrieved, get_data) == ([], [], [])
+    if computed or not carried:
         assert isinstance(plan, ChartRefusal), plan
         return
     assert isinstance(plan, ChartIntent), plan
@@ -5647,7 +5652,7 @@ async def test_a_cut_of_a_dataset_frame_reads_its_kinds_through_the_studio_execu
         asked.append((spec_id, content_version))
         return verdict_of(record)
 
-    monkeypatch.setattr(rolling_cards, "frame_verdict", verdict)
+    monkeypatch.setattr(frame_rows, "frame_verdict", verdict)
     monkeypatch.setattr(frame_rows, "get_frame_store", HeldFrames)
     studio = McpExecutor(settings=Settings())
     sent: list[dict[str, Any]] = []
@@ -5675,65 +5680,6 @@ async def test_a_cut_of_a_dataset_frame_reads_its_kinds_through_the_studio_execu
     assert plan.select["financingProvider"] == [
         f"donor/{number:02d}" for number in range(29, 5, -1)
     ]
-
-
-class _NoRetrievals(WideFrameExecutor):
-    """`WideFrameExecutor` stating no `retrievals` capability."""
-
-    retrievals = None
-
-
-async def test_an_executor_naming_no_retrievals_reads_no_kinds_and_says_so_once_a_turn(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """An executor without `retrievals` gives no kinds, so two tables of thirty
-    providers whose rows carry none are each refused before any write, and the missing
-    capability is logged once for the turn."""
-    monkeypatch.setattr(frame_rows, "get_frame_store", HeldFrames)
-    monkeypatch.setattr(orchestrator_tools, "_RETRIEVALS_MISSING_LOGGED", deque(maxlen=64))
-    executor = _NoRetrievals()
-    tools, ctx = _tools(executor=executor)
-    await tools["fetch"](SPEC_LIFE, ctx)
-
-    with caplog.at_level(logging.WARNING, logger=orchestrator_tools.__name__):
-        result = await tools["make_charts"](
-            [_wide_chart(), _wide_chart(title="Aid to Kenya by donor")], ctx
-        )
-
-    assert [entry.get("code") for entry in result["charts"]] == [_OVER_CAP.code] * 2
-    assert _writes(executor) == 0
-    assert _kind_reads(executor) == 0
-    missing = [record for record in caplog.records if "names no retrievals" in record.getMessage()]
-    assert len(missing) == 1
-
-
-@pytest.mark.parametrize(
-    ("conversations", "logged"),
-    [(["c1", "c2", "c1"], 2), ([None, None], 1)],
-    ids=["per-conversation", "no-conversation"],
-)
-def test_outside_a_turn_a_missing_retrievals_capability_is_logged_once_a_conversation(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    conversations: list[str | None],
-    logged: int,
-) -> None:
-    """Outside a Studio turn, as in an eval run, an executor without `retrievals` is
-    logged once for each conversation, and once for the process when the work names
-    none."""
-    monkeypatch.setattr(orchestrator_tools, "_RETRIEVALS_MISSING_LOGGED", deque(maxlen=64))
-    executor = _NoRetrievals()
-
-    with caplog.at_level(logging.WARNING, logger=orchestrator_tools.__name__):
-        for conversation in conversations:
-            token = current_conversation_id.set(conversation or NO_CONVERSATION)
-            try:
-                assert orchestrator_tools._retrievals_of(executor) is None
-            finally:
-                current_conversation_id.reset(token)
-
-    missing = [record for record in caplog.records if "names no retrievals" in record.getMessage()]
-    assert len(missing) == logged
 
 
 async def test_a_decision_asking_past_its_reads_refuses_that_chart_and_logs(

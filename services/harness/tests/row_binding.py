@@ -16,7 +16,13 @@ from types import ModuleType
 from typing import Any
 
 from analysis_mcp.coordinates import coordinate_text
-from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role, kind_column, type_column
+from dfo_analysis_engine.place_type import (
+    TYPED_ROLES,
+    UNTYPED,
+    enrichment_role,
+    kind_column,
+    type_column,
+)
 from dfo_frame_grammar import Frame, period_sequence
 from dfo_frame_grammar.grammar import STATUS_COLUMN, TIME_PERIOD_COLUMN, VALUE_COLUMN
 from dfo_frame_grammar.rolling import RollingError, shift_period
@@ -220,12 +226,14 @@ def plan_cut(
         return Unranked("not_ranked")
     cells = None
     if dimension in TYPED_ROLES:
+        members = {
+            str(row[dimension]) for row in frame_rows(held) if row.get(dimension) is not None
+        }
         cells = held_cells(dimension, frame_rows(held))
+        if cells and any(cells.get(member, UNTYPED) == UNTYPED for member in members):
+            return Unranked("not_ranked")
         if not cells:
-            members = {
-                str(row[dimension]) for row in frame_rows(held) if row.get(dimension) is not None
-            }
-            if kinds is None or not members <= kinds.keys():
+            if kinds is None or any(kinds.get(member, UNTYPED) == UNTYPED for member in members):
                 return Unranked("kinds_needed")
             cells = dict(kinds)
     unsplit = unsplit_facets(view)
