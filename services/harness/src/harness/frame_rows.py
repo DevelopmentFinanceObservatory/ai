@@ -590,7 +590,7 @@ class PlacementQuery:
     `select` is the chart's own select. `candidates`, given for an empty
     select, are the selects that may name every series (`every_series_selects`),
     tried in order. `cuts` is False when the chart's period moves with the data
-    (`pick_is_unfollowed`), so no cut lists members. `kinds` holds each typed
+    (`harness.chart_intent._moves`), so no cut lists members. `kinds` holds each typed
     role's member cells from a kind read, for a cut of a role whose rows carry
     none. `periods` asks for the period a card states of each select it may
     write uncut and draws at one period (`drawn_at_one`): the select placed and

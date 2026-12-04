@@ -215,14 +215,23 @@ _HEADLINE_SELECT = {"financingProvider": "a"}
             None,
             id="held",
         ),
+        pytest.param(
+            ["2015", "2022"],
+            latest_window(3),
+            {"2021": -1.0, "2022": 2.0},
+            None,
+            id="latest-window-written-as-asked",
+        ),
     ],
 )
 def test_a_headline_states_why_its_change_is_dropped(
-    coverage: list[str], window: dict[str, str], values: dict[str, float], dropped: str | None
+    coverage: list[str], window: dict[str, Any], values: dict[str, float], dropped: str | None
 ) -> None:
     """A stat card asked for the change over a window of years records why it states
     none: a frame of one period, a basis start the series holds no value at, or a
-    first value that is not positive."""
+    first value that is not positive. One over a window counted from the latest, as
+    Studio's `latest_periods` writes, states the window's ends as its basis, which
+    move with the data and are written as asked, whatever the rows hold today."""
     view = {
         "dimensions": [
             {"name": "financingProvider", "values": ["a", "b"], "plural": True, "total_count": 2}
@@ -245,6 +254,52 @@ def test_a_headline_states_why_its_change_is_dropped(
     assert isinstance(decided, ChartIntent)
     assert decided.change_dropped == dropped
     assert (decided.change is None) is (dropped is not None)
+    if decided.change is not None:
+        assert decided.change["basis"] == list(window.values())
+
+
+_GUARD_SELECT = {
+    "stat_var": "dcid:aid",
+    "financingProvider": "donor/01",
+    "financingRecipient": "country/KEN",
+}
+
+
+@pytest.mark.parametrize(
+    "window",
+    [
+        None,
+        {"start": "2023", "end": "2024"},
+        {"start": "2023"},
+        {"end": "2024"},
+        latest_window(2),
+        {"start": "2023", "end": {"anchor": "latest", "offset": 0}},
+    ],
+    ids=["none", "labels", "start-label", "end-label", "latest", "label-to-latest"],
+)
+@pytest.mark.parametrize("rolls", [False, True], ids=["fixed", "rolls"])
+@pytest.mark.parametrize(
+    "basis",
+    [None, ["2023", "2024"], list(latest_window(2).values())],
+    ids=["no-basis", "label-basis", "latest-basis"],
+)
+async def test_a_headline_given_its_rows_never_drops_its_change_unread(
+    window: dict[str, Any] | None, rolls: bool, basis: list[Any] | None
+) -> None:
+    """A guard over every window shape, frame and basis: a stat card asked for a
+    change on a frame whose rows hold both basis periods reads what its basis
+    needs, so its change is never dropped as `unread`."""
+    change: dict[str, Any] = {"derivation": "percent_change"}
+    if basis is not None:
+        change["basis"] = basis
+    request = ChartRequest(type="stat_card", select=_GUARD_SELECT, window=window, change=change)
+
+    decided, _ = await _decided_over(
+        request, _aid_view(1, 1), _aid_rows([("donor/01", "country/KEN")]), rolls=rolls
+    )
+
+    assert isinstance(decided, ChartIntent), decided
+    assert decided.change_dropped != "unread"
 
 
 class _Reader:
@@ -616,9 +671,9 @@ _GRID_REQUESTS = [
     for window in (None, {"start": "2023", "end": "2024"}, latest_window(2))
     for change in ((None, {"derivation": "percent_change"}) if type_ == "stat_card" else (None,))
 ] + [
-    ChartRequest(type=type_, select={"stat_var": "dcid:aid"}, latest_periods=latest)
+    ChartRequest(type=type_, select={"stat_var": "dcid:aid"}, window=window)
     for type_ in ("line_chart", "bar_chart", "table")
-    for latest in (None, 3)
+    for window in (None, latest_window(3))
 ]
 
 
@@ -1071,7 +1126,7 @@ _DAY_ONE = "2022-01-01"
             id="30-days-within-every-limit-unread",
         ),
         pytest.param(
-            ChartRequest(type="line_chart", latest_periods=1),
+            ChartRequest(type="line_chart", window=latest_window(1)),
             ("written", None),
             (0, 0),
             id="latest-day-unread",
@@ -1650,7 +1705,7 @@ _KEN_MONTHS = {"start": "2015-01", "end": "2024-12"}
         ),
         pytest.param(
             "two-selections",
-            ChartRequest(type="table", select={"stat_var": "dcid:aid"}, latest_periods=12),
+            ChartRequest(type="table", select={"stat_var": "dcid:aid"}, window=latest_window(12)),
             ("written", None),
             id="table-of-latest-periods-keeping-points-in-them",
         ),
@@ -1699,7 +1754,9 @@ _KEN_MONTHS = {"start": "2015-01", "end": "2024-12"}
         ),
         pytest.param(
             "seven-hundred-days",
-            ChartRequest(type="line_chart", select={"stat_var": "dcid:aid"}, latest_periods=600),
+            ChartRequest(
+                type="line_chart", select={"stat_var": "dcid:aid"}, window=latest_window(600)
+            ),
             ("written", None),
             id="latest-days-past-offset-zero-left-to-dfo-apis",
         ),

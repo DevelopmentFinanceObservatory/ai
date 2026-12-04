@@ -124,6 +124,7 @@ from harness.chart_intent import (
     ChartRequest,
     Placement,
     decide_with_reads,
+    latest_window,
 )
 from harness.conversation import current_user_message
 from harness.dfo_faq import (
@@ -740,11 +741,12 @@ def _card_identity(intent: Mapping[str, Any]) -> str:
 
 def _chart_request(chart: Chart, select: dict[str, Any]) -> ChartRequest:
     """`chart`, whose select is `select`, as `decide` takes it. A Studio chart
-    states no window of fixed periods and no change."""
+    states no window of fixed periods and no change: its `latest_periods` is the
+    window of that many periods counted from the latest (`latest_window`)."""
     return ChartRequest(
         type=chart.type,
         select=select,
-        latest_periods=chart.latest_periods,
+        window=None if chart.latest_periods is None else latest_window(chart.latest_periods),
         order_by_value=chart.order_by_value,
     )
 

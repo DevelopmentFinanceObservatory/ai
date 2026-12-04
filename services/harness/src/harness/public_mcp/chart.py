@@ -1229,7 +1229,7 @@ async def _drawn(
     decided = await _placed_or_fault(_decided(request, view, facts, run), view=view)
     if isinstance(decided, ChartRefusal):
         raise _decide_refused(decided, recipe=recipe, view=view)
-    assert decided is not None  # only a decision after a refusal keeps the refusal
+    assert decided is not None  # decide gives every request a card or a refusal
     return _Drawn(
         intent=_intent_of(request, view, decided, title=title),
         compare=bound,
