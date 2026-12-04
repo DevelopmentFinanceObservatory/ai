@@ -44,7 +44,7 @@ from enum import Enum
 from typing import Any
 
 from common.mcp_telemetry import WRITE_TOKEN_KEY
-from compiler.surface import ToolId, ToolSurface, ToolSurfaceUnavailableError
+from compiler.surface import ToolSurface, ToolSurfaceUnavailableError
 from pydantic import BaseModel
 from translator.discovery import (
     DefinitionNotResolvedError,
@@ -529,7 +529,7 @@ _MIXED_BASIS = "The data for that choice is counted more than one way, so it can
 _SUM_UNREAD = "The total for that choice could not be worked out."
 
 # The analysis-mcp tool a card on a sum is summed again by.
-_AGGREGATE = ToolId(server="analysis-mcp", name="aggregate")
+_AGGREGATE = "aggregate"
 
 
 @dataclass(frozen=True)
@@ -1444,7 +1444,7 @@ async def _summed_again(  # noqa: PLR0911 -- one sentence per way the sum fails
         return _SUM_UNREAD
     try:
         answer = await surface.call_tool(
-            tool=_AGGREGATE, arguments={**total.parameters, "frame_ref": dict(root)}
+            op=_AGGREGATE, arguments={**total.parameters, "frame_ref": dict(root)}
         )
     except ToolSurfaceUnavailableError as exc:
         logger.warning("a card's sum was not worked out again: %s", exc)

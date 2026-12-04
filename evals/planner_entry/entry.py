@@ -54,7 +54,6 @@ from typing import Any, Protocol, Self, cast
 
 from compiler.surface import (
     ToolCallResult,
-    ToolId,
     ToolSchema,
     ToolSurface,
     ToolSurfaceUnavailableError,
@@ -516,12 +515,12 @@ def stray_recordings(task_ids: Collection[str], directory: Path = RECORDINGS_DIR
 
 # --- Translation replay --------------------------------------------------------------
 
-type LiveCall = Callable[[ToolId, Mapping[str, object]], Awaitable[dict[str, Any]]]
+type LiveCall = Callable[[str, Mapping[str, object]], Awaitable[dict[str, Any]]]
 
 
 async def _live_answer(
     live: LiveCall,
-    tool: ToolId,
+    op: str,
     arguments: Mapping[str, object],
     *,
     key: str,
@@ -530,7 +529,7 @@ async def _live_answer(
     """`live`'s answer to one call filed under `key`. A call that raised (the raise
     propagates) and an answer `_keepable` rejects are listed in `failures`."""
     try:
-        answer = await live(tool, arguments)
+        answer = await live(op, arguments)
     except BaseException as exc:
         failures.append(f"{key}: {type(exc).__name__}: {exc}")
         raise
@@ -587,10 +586,10 @@ class TranslationCalls:
         return self._schemas
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, object], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, object], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
-        key = surface_key(tool.name, arguments)
+        key = surface_key(op, arguments)
         if key in self._calls:
             self._used.add(key)
             return ToolCallResult.model_validate(self._calls[key])
@@ -599,7 +598,7 @@ class TranslationCalls:
             raise ToolSurfaceUnavailableError(
                 f"the recording holds no answer for {key}", retryable=False
             )
-        answer = await _live_answer(self._live, tool, arguments, key=key, failures=self.failures)
+        answer = await _live_answer(self._live, op, arguments, key=key, failures=self.failures)
         if _keepable(answer):
             self._calls[key] = answer
             self._used.add(key)
@@ -763,9 +762,10 @@ class RecordedSurface:
     saying the call did not complete, and is listed in `misses`.
 
     With `live` (`record.py`), a call the recording lacks is made through `live` instead,
-    as the tool and arguments its key names, such as the `resolve_definition` call
-    `propose_plan` makes to admit a `whole_of`, and kept in `added` under its key. A live call that raised, or answered a refusal
-    to retry later, is kept out and listed in `failures`.
+    as the op it names with the arguments its key holds, such as the `resolve_definition`
+    call `propose_plan` makes to admit a `whole_of`, and kept in `added` under its key. A
+    live call that raised, or answered a refusal to retry later, is kept out and listed in
+    `failures`.
     """
 
     def __init__(
@@ -783,12 +783,12 @@ class RecordedSurface:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, object],
         on_progress: Any = None,
     ) -> ToolCallResult:
         del on_progress
-        name, arguments = tool.name, dict(arguments)
+        name, arguments = op, dict(arguments)
         if name == "get_skill" and "path" in arguments:
             name = "get_skill_file"
             arguments.setdefault("offset", 0)
@@ -797,11 +797,9 @@ class RecordedSurface:
             del arguments["offset"]
         key = surface_key(name, arguments)
         if key not in self._results and self._live is not None:
-            # The call the key names: a skill file's page is `get_skill_file`'s.
-            called = ToolId(server=tool.server, name=name)
-            answer = await _live_answer(
-                self._live, called, arguments, key=key, failures=self.failures
-            )
+            # Made as data-mcp serves it, `get_skill` for a file's page too, and
+            # filed under the key `get_skill_file` (`record._skill_results`).
+            answer = await _live_answer(self._live, op, arguments, key=key, failures=self.failures)
             if not _keepable(answer):
                 return ToolCallResult.model_validate(answer)
             self._results[key] = self.added[key] = answer
@@ -811,7 +809,7 @@ class RecordedSurface:
                 f"the recording holds no answer for {key}", retryable=False
             )
         result = ToolCallResult.model_validate(self._results[key])
-        if tool.name == "get_skill":
+        if op == "get_skill":
             result = result.model_copy(update={"text": name_get_skill_in_call_lines(result.text)})
         return result
 

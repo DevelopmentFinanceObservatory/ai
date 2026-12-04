@@ -32,7 +32,6 @@ from harness.live_refresh import LiveRefresh
 from harness.recipe_replay import Pending, Refused, Replayed, replay_recipe
 from harness.server import create_app
 from harness.settings import Settings
-from planner.workflow import ToolId
 
 from .live_refresh_support import (
     CARD,
@@ -90,9 +89,7 @@ class Harness:
         self.replays = 0
 
     async def call(self, server: str, name: str, arguments: Mapping[str, object]) -> dict[str, Any]:
-        result = await self.surface.call_tool(
-            tool=ToolId(server=server, name=name), arguments=arguments
-        )
+        result = await self.surface.call_tool(op=name, arguments=arguments)
         assert result.is_error is False, result.text
         assert result.structured_content is not None
         return result.structured_content

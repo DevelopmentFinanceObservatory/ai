@@ -97,7 +97,7 @@ from planner.records import (
     RollingWindow,
     StatVarReading,
 )
-from planner.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity, SelectedSource, ToolId
+from planner.workflow import OpenAxis, OpenEntityAxis, ResolvedEntity, SelectedSource
 from pydantic import JsonValue
 from translator.tool import restated_to_the_data
 
@@ -269,14 +269,14 @@ class FrameSurface(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        if tool.name in self.queues:
-            return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
-        self.calls.append((tool.name, dict(arguments)))
-        return await self._engines.call_tool(tool=tool, arguments=arguments)
+        if op in self.queues:
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        self.calls.append((op, dict(arguments)))
+        return await self._engines.call_tool(op=op, arguments=arguments)
 
 
 @pytest.fixture
@@ -2131,13 +2131,13 @@ class _WithoutTotalsOnRequest(FrameSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        if tool.name != "get_data":
-            return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
-        self.calls.append((tool.name, dict(arguments)))
+        if op != "get_data":
+            return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
+        self.calls.append((op, dict(arguments)))
         return ok(self._answers[bool(arguments.get("without_party_totals"))])
 
 

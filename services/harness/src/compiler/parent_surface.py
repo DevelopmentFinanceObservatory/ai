@@ -55,7 +55,6 @@ from fastmcp.utilities.versions import dedupe_with_versions
 from mcp import MCPError
 from mcp.server.runner import modern_error_data
 from mcp.types import INTERNAL_ERROR, REQUEST_TIMEOUT, TextContent
-from planner.workflow import ToolId
 
 from compiler.capabilities import call_timeouts
 from compiler.surface import (
@@ -319,12 +318,11 @@ class ParentSurface:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        """Call the op `tool.name` on the one server that lists it, in process.
-        Routes by `tool.name` alone.
+        """Call the op `op` on the one server that lists it, in process.
 
         A refusal is an answer: it comes back with `is_error` set. `on_progress`
         hears the tool's progress reports while the call runs.
@@ -335,7 +333,6 @@ class ParentSurface:
                 could not be read to route it, the call raised, or it ran past
                 its deadline.
         """
-        op = tool.name
         try:
             listing = self._listing or await self._read()
         except ToolSurfaceUnavailableError as exc:
@@ -370,7 +367,6 @@ class ParentSurface:
         try:
             result = await call_child(
                 self._executors[server],
-                server=server,
                 tool=op,
                 arguments=arguments,
                 timeout_s=self._call_timeouts.get(op, self._default_call_timeout_s),
@@ -445,7 +441,6 @@ def _server_error(exc: Exception) -> MCPError:
 async def call_child(
     executor: ChildCaller,
     *,
-    server: str,
     tool: str,
     arguments: Mapping[str, object],
     timeout_s: float,
@@ -453,7 +448,7 @@ async def call_child(
     meta: Mapping[str, Any] | None,
     on_progress: ProgressCallback | None,
 ) -> ToolResult:
-    """Run `tool` on `executor`, the child server `server`, in process: named for
+    """Run `tool` on `executor`'s child server, in process: named for
     `caller()` (`_call_context`), its `_meta` `meta`, its progress to
     `on_progress`, and bounded by `timeout_s`.
 

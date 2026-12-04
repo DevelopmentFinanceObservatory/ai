@@ -68,7 +68,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from common.live_apis import LiveApisError
-from compiler.surface import ToolCallResult, ToolId, ToolSchema, ToolSurfaceUnavailableError
+from compiler.surface import ToolCallResult, ToolSchema, ToolSurfaceUnavailableError
 from entry import (
     EntrySettings,
     EntrySurface,
@@ -302,13 +302,13 @@ class ReplayedTools:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, object],
         on_progress: Any = None,
     ) -> ToolCallResult:
         del on_progress
         try:
-            return self._answered(tool.name, dict(arguments))
+            return self._answered(op, dict(arguments))
         except ReplayStoppedError as exc:
             raise ToolSurfaceUnavailableError(str(exc), retryable=False) from exc
 

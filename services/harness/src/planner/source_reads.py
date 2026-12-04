@@ -869,7 +869,7 @@ async def pin_by_search(surface: ToolSurface, unpinned: Unpinned) -> SourceRead:
         answer, searched_at = await answered_once_at(
             SEARCH,
             arguments,
-            lambda: call_within_entry(surface, tool=SEARCH, arguments=arguments),
+            lambda: call_within_entry(surface, op=SEARCH, arguments=arguments),
         )
     except ToolSurfaceUnavailableError as exc:
         if exc.retryable:

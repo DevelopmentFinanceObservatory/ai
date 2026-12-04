@@ -13,7 +13,6 @@ from typing import Any
 from compiler.sources import open_entity_axes_of, open_side_column
 from compiler.surface import ToolCallResult
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
-from planner.workflow import ToolId
 
 from .test_turn_records import _switchable_scope
 
@@ -117,18 +116,18 @@ class BasisCompiles:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
         self.calls.append(arguments)
-        self.tools.append(tool.name)
-        if tool.name == "search" and self.search_refusal is not None:
+        self.tools.append(op)
+        if op == "search" and self.search_refusal is not None:
             return ToolCallResult(is_error=True, structured_content=dict(self.search_refusal))
-        if tool.name == "search":
+        if op == "search":
             return ToolCallResult(
                 is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [dict(self.searched)]}}
             )
-        assert tool.name == "resolve_definition", tool
+        assert op == "resolve_definition", op
         (basis,) = [
             e["option_id"] for e in arguments["scope_entries"] if e["axis"] == "measure_basis"
         ]
@@ -233,10 +232,10 @@ class ProviderCompiles:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
-        assert tool.name == "resolve_definition", tool
+        assert op == "resolve_definition", op
         self.calls.append(arguments)
         (provider,) = [
             e["option_id"] for e in arguments["scope_entries"] if e["axis"] == "provider"
@@ -397,16 +396,16 @@ class WholeCompiles:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
         self.calls.append(arguments)
-        if self.searched is not None and tool.name == "search":
+        if self.searched is not None and op == "search":
             part = US_2023[self.searched]
             return ToolCallResult(
                 is_error=False, meta={SEARCH_ENVELOPE_META_KEY: {"parts": [part]}}
             )
-        assert tool.name == "resolve_definition", tool
+        assert op == "resolve_definition", op
         if "whole" not in arguments:
             # A compile of the health part on a provider option, as alignment posts it.
             (provider,) = [
@@ -518,15 +517,13 @@ class Overlapping:
         return await self.surface.list_tools()
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         self.open += 1
         self.most = max(self.most, self.open)
         try:
             # Long enough for every call started in the same step to open.
             await asyncio.sleep(0.01)
-            return await self.surface.call_tool(
-                tool=tool, arguments=arguments, on_progress=on_progress
-            )
+            return await self.surface.call_tool(op=op, arguments=arguments, on_progress=on_progress)
         finally:
             self.open -= 1

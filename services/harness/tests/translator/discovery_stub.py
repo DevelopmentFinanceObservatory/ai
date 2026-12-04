@@ -53,7 +53,6 @@ from data_mcp.tool_errors import ToolRefusal, to_tool_result
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
 from harness.public_mcp.ops import vouched_executor
-from planner.workflow import ToolId
 
 DEBT_SPEC = "spec_" + "d" * 32
 POPULATION_SPEC = "spec_" + "9" * 32
@@ -393,5 +392,5 @@ class EvalSurface:
     async def list_tools(self) -> list[ToolSchema]:
         return await self._schemas.list_tools()
 
-    async def call_tool(self, *, tool: ToolId, arguments: Mapping[str, object]) -> ToolCallResult:
-        return await self._discovery.call_tool(tool=tool, arguments=arguments)
+    async def call_tool(self, *, op: str, arguments: Mapping[str, object]) -> ToolCallResult:
+        return await self._discovery.call_tool(op=op, arguments=arguments)

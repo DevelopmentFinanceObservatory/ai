@@ -88,7 +88,6 @@ from planner.stated_scope import (
 )
 from planner.tool_results import Outcome, ProblemCode
 from planner.tools import load_pending_ask
-from planner.workflow import ToolId
 from submission.service import (
     _ALIGNED_REASONS,
     _scope_words,
@@ -283,10 +282,10 @@ class _Search:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
-        assert tool.name == "resolve_definition", tool
+        assert op == "resolve_definition", op
         self.calls.append(arguments)
         if self.then is not None and len(self.calls) > 1:
             return ToolCallResult(is_error=True, structured_content=dict(self.then))
@@ -2391,10 +2390,10 @@ class _Wholes:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
-        assert tool.name == "resolve_definition", tool
+        assert op == "resolve_definition", op
         self.calls.append(arguments)
         (case,) = [
             case
@@ -2892,10 +2891,10 @@ class _WholeUnanswered:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         del arguments, on_progress
-        assert tool.name == "resolve_definition", tool
+        assert op == "resolve_definition", op
         return self.answer
 
 

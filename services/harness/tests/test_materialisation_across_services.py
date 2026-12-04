@@ -31,7 +31,6 @@ from fastapi import FastAPI
 from harness.agents import build_studio_surface
 from harness.server import create_app
 from harness.settings import Settings
-from planner.workflow import ToolId
 
 from .replay_support import data_mcp_client
 
@@ -210,9 +209,7 @@ async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
 
     async with _running_lifespan(app):
         surface = build_studio_surface(settings=app.state.settings)
-        get_data_result = await surface.call_tool(
-            tool=ToolId(server="data-mcp", name="get_data"), arguments={"spec_id": _SPEC_ID}
-        )
+        get_data_result = await surface.call_tool(op="get_data", arguments={"spec_id": _SPEC_ID})
 
         assert get_data_result.is_error is False
         digest = get_data_result.text
@@ -220,7 +217,7 @@ async def test_a_frame_data_mcp_registers_resolves_through_an_analysis_mcp_verb(
         assert _CONTENT_VERSION in digest
 
         filter_result = await surface.call_tool(
-            tool=ToolId(server="analysis-mcp", name="filter"),
+            op="filter",
             arguments={"frame_ref": {"spec_id": _SPEC_ID, "content_version": _CONTENT_VERSION}},
         )
 
@@ -319,7 +316,7 @@ async def test_a_kinds_frame_pins_the_bytes_its_analysis_root_reads(
         surface = build_studio_surface(settings=app.state.settings)
         if mint == "get_data":
             minted = await surface.call_tool(
-                tool=ToolId(server="data-mcp", name="get_data"),
+                op="get_data",
                 arguments={"spec_id": _SPEC_ID, "without_party_totals": True},
             )
             assert minted.is_error is False, minted.text
@@ -344,9 +341,7 @@ async def test_a_kinds_frame_pins_the_bytes_its_analysis_root_reads(
             assert isinstance(root_mint, RootMint), root_mint
             frame = root_mint.frame.model_dump()
 
-        await surface.call_tool(
-            tool=ToolId(server="analysis-mcp", name="filter"), arguments={"frame_ref": frame}
-        )
+        await surface.call_tool(op="filter", arguments={"frame_ref": frame})
 
     (received,) = fetched
     root = runner.requests[-1]["tree"]["inputs"]["data"]

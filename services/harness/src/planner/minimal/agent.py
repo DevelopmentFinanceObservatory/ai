@@ -1083,7 +1083,7 @@ class _Run:
     async def _searched_window(self, part: Mapping[str, Any]) -> tuple[int, int] | None:
         """The years Search finds for `part`, `None` where it answers with none."""
         try:
-            answer = await self.tools.call_tool(tool=SEARCH, arguments={"parts": [part]})
+            answer = await self.tools.call_tool(op=SEARCH, arguments={"parts": [part]})
         except ToolSurfaceUnavailableError:
             return None
         envelope = _mapping((answer.meta or {}).get(SEARCH_ENVELOPE_META_KEY))

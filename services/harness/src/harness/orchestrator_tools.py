@@ -99,7 +99,6 @@ from planner.stated_scope import (
     settle_stated_scope_read,
     turn_licence,
 )
-from planner.workflow import ToolId
 from pydantic import (
     BaseModel,
     BeforeValidator,
@@ -292,7 +291,7 @@ TOOL_NAMES = (
 )
 
 # data-mcp's catalogue of what DFO holds and each dataset's documentation.
-SOURCES = ToolId(server="data-mcp", name="sources")
+SOURCES = "sources"
 
 
 # The most periods a chart counts back from the latest data.
@@ -3180,10 +3179,10 @@ def build_orchestrator_tools(
                 HarnessCode.TOOL_NOT_CONFIGURED, "skills are not available on this server"
             )
         try:
-            result = await surface.call_tool(tool=GET_SKILL, arguments=arguments)
+            result = await surface.call_tool(op=GET_SKILL, arguments=arguments)
         except ToolSurfaceUnavailableError as exc:
             logger.warning(
-                "orchestrator %s(%s) did not complete: %s", GET_SKILL.name, dict(arguments), exc
+                "orchestrator %s(%s) did not complete: %s", GET_SKILL, dict(arguments), exc
             )
             if not exc.retryable:
                 return _failed(
@@ -3191,7 +3190,7 @@ def build_orchestrator_tools(
                 )
             return _failed(
                 HarnessCode.TRANSIENT_UNAVAILABLE,
-                f"{GET_SKILL.name} could not reach data-mcp just now. Call it again, or answer "
+                f"{GET_SKILL} could not reach data-mcp just now. Call it again, or answer "
                 "without this skill.",
                 retry_mode=RetryMode.RETRY_AFTER_DELAY,
             )
@@ -3285,7 +3284,7 @@ def build_orchestrator_tools(
             return spent
         arguments = {} if ref is None else {"ref": ref}
         try:
-            result = await dfo_faq_surface.call_tool(tool=SOURCES, arguments=arguments)
+            result = await dfo_faq_surface.call_tool(op=SOURCES, arguments=arguments)
         except ToolSurfaceUnavailableError as exc:
             logger.warning("orchestrator sources(%s) did not complete: %s", arguments, exc)
             if not exc.retryable:

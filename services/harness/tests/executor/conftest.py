@@ -77,7 +77,7 @@ from planner.plan import (
     ShareOfRequirement,
     plan_revision,
 )
-from planner.workflow import ResolvedEntity, SelectedSource, ToolId
+from planner.workflow import ResolvedEntity, SelectedSource
 
 SPEC_KENYA = "spec_" + "a" * 32
 SPEC_POPULATION = "spec_" + "c" * 32
@@ -196,18 +196,16 @@ class ScriptedSurface:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        self.calls.append((tool.name, dict(arguments)))
-        queue = self.queues.get(tool.name)
+        self.calls.append((op, dict(arguments)))
+        queue = self.queues.get(op)
         if not queue:
-            raise ToolSurfaceUnavailableError(
-                f"no scripted answer for {tool.name!r}", retryable=True
-            )
+            raise ToolSurfaceUnavailableError(f"no scripted answer for {op!r}", retryable=True)
         item = queue.popleft() if len(queue) > 1 else queue[0]
-        delay = self.delays.get(tool.name)
+        delay = self.delays.get(op)
         if delay:
             self._in_flight += 1
             self.max_concurrency = max(self.max_concurrency, self._in_flight)
