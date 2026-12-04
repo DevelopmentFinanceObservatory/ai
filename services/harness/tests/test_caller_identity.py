@@ -1,26 +1,20 @@
-"""The caller reaches the MCP servers on both of the harness's client paths.
+"""The caller reaches the child servers on both of the harness's call paths.
 
-`harness.mcp_client.McpExecutor` (the direct `get_data`) and the loopback surface
-`harness.agents.build_tool_surface` builds (the executor's verbs under
-`STUDIO_TOOL_TRANSPORT=loopback`, through `harness.agents.build_studio_surface`)
-each hold clients built by the harness's own construction code. The in-process
-transport carries the caller in its context instead, and
-`tests/test_parent_surface.py` checks it names the same caller and turn. Only the network
-layer is replaced: fastmcp's default httpx factory is patched to route
-through `httpx2.ASGITransport` into mounted probe servers, so the header
-travels the same streamable-HTTP path it does in production, on the
-2026-07-28 revision the harness negotiates. An in-memory client would
-carry no headers at all.
+`harness.mcp_client.McpExecutor` (the direct `get_data`) and the surface
+`harness.agents.build_studio_surface` builds (the executor's verbs) each call the
+child servers in process, naming the current conversation and turn in the call's
+context (`compiler.parent_surface.call_child`). The first two tests serve both
+paths from probe servers (`harness.mcp_client._child_server` and the surface's
+own servers).
 
-The turn test runs the composed app's real mounts with dfo-apis stubbed
-behind each, so the caller and turn travel both hops: harness to mount, and
-mount to dfo-apis.
+The turn test runs the composed app's real child servers with dfo-apis stubbed
+behind each, so the caller and turn travel both hops: harness to child, and
+child to dfo-apis.
 """
 
 from __future__ import annotations
 
 import asyncio
-import contextvars
 from collections.abc import Callable
 from contextlib import AsyncExitStack
 from typing import Any
@@ -37,6 +31,7 @@ from common.caller import (
     conversation_caller,
     current_caller,
 )
+from compiler.parent_surface import ParentSurface
 from compiler.surface import current_spec_uses
 from data_mcp import client_holder, definition_registration
 from data_mcp.client import UpstreamClient
@@ -48,39 +43,31 @@ from data_mcp.definition_store import (
 )
 from data_mcp.definition_store.identity import canonicalize, spec_id_for
 from data_mcp.settings import Settings as DataMcpSettings
-from fastmcp import Context, FastMCP
-from fastmcp.client.transports import http as fastmcp_http
+from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
-from harness.agents import build_tool_surface
-from harness.conversation import current_conversation_id, current_turn_id, shared_work_context
-from harness.mcp_client import McpExecutor
-from harness.server import create_app
-from harness.settings import (
-    ANALYSIS_MCP_MOUNT_PATH,
-    DATA_MCP_MOUNT_PATH,
-    PRESENTATION_MCP_MOUNT_PATH,
-    Settings,
+from harness import mcp_client
+from harness.agents import build_studio_surface, studio_deadlines
+from harness.conversation import (
+    current_caller_turn,
+    current_conversation_id,
+    current_turn_id,
+    shared_work_context,
 )
+from harness.mcp_client import McpExecutor
+from harness.public_mcp.ops import vouched_executor
+from harness.server import create_app
+from harness.settings import Settings
 from planner.workflow import ToolId
 from presentation_mcp import server as presentation_server
 from presentation_mcp.client import WRITE_TOKEN_HEADER, PlatformAssembler
-from starlette.applications import Starlette
-from starlette.routing import Mount
-from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .resolved_revision import resolved_revision
 
 _SPEC_ID = "spec_" + "1" * 32
-_MODERN = "2026-07-28"
 _AGGREGATE = ToolId(server="analysis-mcp", name="aggregate")
 
-# (tool, caller, protocol revision), one row per call the probes served.
-type Seen = list[tuple[str, str | None, str]]
-
-
-def _revision(ctx: Context) -> str:
-    assert ctx.request_context is not None
-    return ctx.request_context.protocol_version
+# (tool, caller), one row per call the probes served.
+type Seen = list[tuple[str, str | None]]
 
 
 def _probes(seen: Seen) -> tuple[FastMCP, FastMCP]:
@@ -88,50 +75,39 @@ def _probes(seen: Seen) -> tuple[FastMCP, FastMCP]:
     analysis = FastMCP(name="analysis-mcp")
 
     @data.tool(name="get_data")
-    async def get_data(spec_id: str, ctx: Context) -> ToolResult:
-        seen.append(("get_data", current_caller(), _revision(ctx)))
+    async def get_data(spec_id: str) -> ToolResult:
+        seen.append(("get_data", current_caller()))
         return ToolResult(
             content="fetched",
             structured_content={"definition": {"spec_id": spec_id}, "content_version": "cv_1"},
         )
 
     @analysis.tool(name="aggregate")
-    async def aggregate(ctx: Context) -> ToolResult:
-        seen.append(("aggregate", current_caller(), _revision(ctx)))
+    async def aggregate() -> ToolResult:
+        seen.append(("aggregate", current_caller()))
         return ToolResult(content="aggregated", structured_content={"ok": True})
 
     return data, analysis
-
-
-def _isolated(app: ASGIApp) -> ASGIApp:
-    """`app`, each request run on a task with an empty context, as a server in
-    its own process sees it: `httpx2.ASGITransport` would otherwise run the
-    mounts in the client's context, where the harness's contextvars live."""
-
-    async def isolated(scope: Scope, receive: Receive, send: Send) -> None:
-        await asyncio.create_task(app(scope, receive, send), context=contextvars.Context())
-
-    return isolated
 
 
 async def _no_token() -> dict[str, str]:
     return {}
 
 
-def _asgi_http_client(app: Starlette) -> Callable[..., httpx2.AsyncClient]:
-    """fastmcp's default httpx factory, routed into `app` in-process."""
-
-    def factory(
-        headers: dict[str, str] | None = None,
-        timeout: httpx2.Timeout | None = None,
-        auth: httpx2.Auth | None = None,
-    ) -> httpx2.AsyncClient:
-        kwargs: dict[str, Any] = {"headers": headers, "auth": auth}
-        if timeout is not None:
-            kwargs["timeout"] = timeout
-        return httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), **kwargs)
-
-    return factory
+def _served_by(
+    monkeypatch: pytest.MonkeyPatch, data: FastMCP, analysis: FastMCP
+) -> tuple[McpExecutor, ParentSurface]:
+    """The executor and the Studio surface, each calling `data` and `analysis` in
+    place of the real child servers."""
+    monkeypatch.setattr(mcp_client, "_child_server", lambda name: data)
+    deadlines = studio_deadlines(settings=Settings())
+    surface = ParentSurface(
+        servers=(data, analysis),
+        executor=vouched_executor,
+        call_timeouts=deadlines.call_timeouts,
+        caller=current_caller_turn,
+    )
+    return McpExecutor(settings=Settings()), surface
 
 
 async def test_each_conversation_names_itself_on_every_call_on_both_paths(
@@ -139,16 +115,7 @@ async def test_each_conversation_names_itself_on_every_call_on_both_paths(
 ) -> None:
     seen: Seen = []
     data, analysis = _probes(seen)
-    data_app = data.http_app(path="/mcp")
-    analysis_app = analysis.http_app(path="/mcp")
-    app = Starlette(routes=[Mount("/data", app=data_app), Mount("/analysis", app=analysis_app)])
-    monkeypatch.setattr(fastmcp_http, "create_mcp_http_client", _asgi_http_client(app))
-    settings = Settings(
-        data_mcp_url="http://127.0.0.1/data/mcp",
-        analysis_mcp_url="http://127.0.0.1/analysis/mcp",
-    )
-    executor = McpExecutor(settings=settings)
-    surface = build_tool_surface(settings=settings)
+    executor, surface = _served_by(monkeypatch, data, analysis)
 
     async def _step() -> None:
         fetched = await executor(tool="get_data", args={"spec_id": _SPEC_ID})
@@ -156,30 +123,24 @@ async def test_each_conversation_names_itself_on_every_call_on_both_paths(
         computed = await surface.call_tool(tool=_AGGREGATE, arguments={})
         assert computed.is_error is False
 
-    async with AsyncExitStack() as stack:
-        await stack.enter_async_context(data_app.lifespan(data_app))
-        await stack.enter_async_context(analysis_app.lifespan(analysis_app))
-        stack.push_async_callback(surface.aclose)
-        stack.push_async_callback(executor.aclose)
-
-        await _step()  # outside any conversation
-        current_conversation_id.set("user-1/conv-a")
-        await _step()
-        await _step()
-        current_conversation_id.set("user-1/conv-b")
-        await _step()
+    await _step()  # outside any conversation
+    current_conversation_id.set("user-1/conv-a")
+    await _step()
+    await _step()
+    current_conversation_id.set("user-1/conv-b")
+    await _step()
 
     a = conversation_caller("user-1/conv-a")
     b = conversation_caller("user-1/conv-b")
     assert seen == [
-        ("get_data", None, _MODERN),
-        ("aggregate", None, _MODERN),
-        ("get_data", a, _MODERN),
-        ("aggregate", a, _MODERN),
-        ("get_data", a, _MODERN),
-        ("aggregate", a, _MODERN),
-        ("get_data", b, _MODERN),
-        ("aggregate", b, _MODERN),
+        ("get_data", None),
+        ("aggregate", None),
+        ("get_data", a),
+        ("aggregate", a),
+        ("get_data", a),
+        ("aggregate", a),
+        ("get_data", b),
+        ("aggregate", b),
     ]
 
 
@@ -217,10 +178,6 @@ async def test_each_call_on_both_paths_leaves_one_tool_result_and_a_fetch_names_
             },
         )
 
-    data_app = data.http_app(path="/mcp")
-    analysis_app = analysis.http_app(path="/mcp")
-    app = Starlette(routes=[Mount("/data", app=data_app), Mount("/analysis", app=analysis_app)])
-    monkeypatch.setattr(fastmcp_http, "create_mcp_http_client", _asgi_http_client(app))
     events: list[tuple[str, dict[str, Any]]] = []
     monkeypatch.setattr(
         surface_module,
@@ -228,23 +185,14 @@ async def test_each_call_on_both_paths_leaves_one_tool_result_and_a_fetch_names_
         lambda name, *, level, metadata: events.append((name, dict(metadata))),
     )
     uses: list[tuple[str, str]] = []
-    settings = Settings(
-        data_mcp_url="http://127.0.0.1/data/mcp",
-        analysis_mcp_url="http://127.0.0.1/analysis/mcp",
-    )
-    executor = McpExecutor(settings=settings)
-    surface = build_tool_surface(settings=settings)
+    executor, surface = _served_by(monkeypatch, data, analysis)
 
-    async with AsyncExitStack() as stack:
-        await stack.enter_async_context(data_app.lifespan(data_app))
-        await stack.enter_async_context(analysis_app.lifespan(analysis_app))
-        stack.push_async_callback(surface.aclose)
-        stack.push_async_callback(executor.aclose)
-        token = current_spec_uses.set(lambda use, spec_id: uses.append((use, spec_id)))
-        stack.callback(current_spec_uses.reset, token)
-
+    token = current_spec_uses.set(lambda use, spec_id: uses.append((use, spec_id)))
+    try:
         assert (await executor(tool="get_data", args={"spec_id": _SPEC_ID}))["outcome"] == "ok"
         assert (await surface.call_tool(tool=_AGGREGATE, arguments={})).is_error is False
+    finally:
+        current_spec_uses.reset(token)
 
     assert events == [
         (
@@ -315,7 +263,7 @@ _RELEASE: dict[str, Any] = {
 
 
 class _Apis:
-    """dfo-apis behind all three mounts, recording each request under the turn
+    """dfo-apis behind all three child servers, recording each request under the turn
     the test is in. It stores one component, `cmp_1`, and revises it only with
     its write token."""
 
@@ -353,33 +301,18 @@ class _Apis:
         return httpx2.Response(status, json=body)
 
 
-async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_mount(
+async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_child(
     monkeypatch: pytest.MonkeyPatch, running_lifespan: Callable[..., Any], pg_database_url: str
 ) -> None:
     """Two turns of one conversation, each calling data-mcp, analysis-mcp and
-    presentation-mcp through the harness's own clients over loopback HTTP. Each
-    dfo-apis call data-mcp and analysis-mcp make names the turn that caused it,
-    so a client held into the next turn would fail this. presentation-mcp names
-    no caller for Studio's first-party writes, so it names no turn, and the card
-    turn 1 creates is revised on turn 2 through that turn's own client. The same
+    presentation-mcp in process through the harness's executor and surface. Each
+    dfo-apis call data-mcp and analysis-mcp make names the turn that caused it.
+    presentation-mcp names no caller for Studio's first-party writes, so it names
+    no turn, and the card turn 1 creates is revised on turn 2. The same
     calls made for shared work inside turn 2 name no caller and no turn, and
     their dfo-apis calls reach it as the Studio surface's."""
     apis = _Apis()
     app = create_app(settings=Settings(database_url=pg_database_url, mcp_api_token=_TOKEN))
-    connects: list[str] = []
-
-    def factory(
-        headers: dict[str, str] | None = None,
-        timeout: httpx2.Timeout | None = None,
-        auth: httpx2.Auth | None = None,
-    ) -> httpx2.AsyncClient:
-        connects.append(apis.turn)
-        kwargs: dict[str, Any] = {"headers": headers, "auth": auth}
-        if timeout is not None:
-            kwargs["timeout"] = timeout
-        return httpx2.AsyncClient(transport=httpx2.ASGITransport(app=_isolated(app)), **kwargs)
-
-    monkeypatch.setattr(fastmcp_http, "create_mcp_http_client", factory)
     monkeypatch.setattr(
         presentation_server,
         "PlatformAssembler",
@@ -406,12 +339,7 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_mount(
             transport=apis.transport("data"),
         )
     )
-    settings = Settings(
-        mcp_api_token=_TOKEN,
-        data_mcp_url=f"http://127.0.0.1{DATA_MCP_MOUNT_PATH}/mcp",
-        analysis_mcp_url=f"http://127.0.0.1{ANALYSIS_MCP_MOUNT_PATH}/mcp",
-        presentation_mcp_url=f"http://127.0.0.1{PRESENTATION_MCP_MOUNT_PATH}/mcp",
-    )
+    settings = Settings(mcp_api_token=_TOKEN)
     turns = ("tr_" + "1" * 16, "tr_" + "2" * 16)
     written: list[dict[str, Any]] = []
     try:
@@ -428,9 +356,7 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_mount(
                 )
             )
             executor = McpExecutor(settings=settings)
-            surface = build_tool_surface(settings=settings)
-            stack.push_async_callback(surface.aclose)
-            stack.push_async_callback(executor.aclose)
+            surface = build_studio_surface(settings=settings)
 
             current_conversation_id.set("user-1/conv-a")
             for turn, write in zip(
@@ -517,6 +443,3 @@ async def test_each_turn_reaches_dfo_apis_under_its_own_id_through_every_mount(
     # the source lineage this test links none of. A refused revise would come
     # back as presentation-mcp's own refusal.
     assert [outcome["refusal"]["code"] for outcome in written] == ["provenance_unavailable"] * 2
-    # A turn connects once to each mount it calls: data-mcp's `get_data`,
-    # analysis-mcp's verbs and presentation-mcp's tools each hold a client per turn.
-    assert [connects.count(turn) for turn in turns] == [3, 3]

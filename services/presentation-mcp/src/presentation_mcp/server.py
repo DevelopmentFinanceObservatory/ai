@@ -44,6 +44,7 @@ where the harness's combined server reads it.
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
@@ -115,7 +116,7 @@ from presentation_mcp.projection import (
     delta_projection,
     text_projection,
 )
-from presentation_mcp.settings import Settings
+from presentation_mcp.settings import settings
 from presentation_mcp.theme import (
     THEME_CSS,
     THEME_HASH,
@@ -132,19 +133,15 @@ from presentation_mcp.tool_schema import (
 
 logger = logging.getLogger(__name__)
 
-settings = Settings()
-
 
 def _transport_caller() -> Caller:
     """Who is writing, read from the transport the request arrived on.
 
-    `FIRST_PARTY` for the harness's own call (`common.mcp_telemetry.from_harness`):
-    a request carrying the `LOOPBACK_SCOPE_KEY` mark, which the harness's loopback
-    guard sets on its per-server mount, where only the harness's own Studio
-    clients reach this server, or a call Studio makes in process
-    (`common.supplied_call`). `EXTERNAL` for every other call: one through the
-    harness's combined server, a standalone deployment of this server, or one
-    with no HTTP request behind it that the harness did not mark as its own.
+    `FIRST_PARTY` for the harness's own call (`common.mcp_telemetry.from_harness`),
+    one Studio makes in process (`common.supplied_call`). `EXTERNAL` for every
+    other call: one through the harness's combined server, a standalone
+    deployment of this server, or one with no HTTP request behind it that the
+    harness did not mark as its own.
     """
     return Caller.FIRST_PARTY if from_harness() else Caller.EXTERNAL
 
@@ -154,13 +151,20 @@ def _transport_caller() -> Caller:
 # with the script that merges a result's view state into the view. Its URI
 # carries a hash of the Prefab version, the CSP, and the page, so a host that
 # caches resources by URI fetches a changed page or CSP. The CSP admits
-# jsDelivr, the font hosts, and the origin `settings.presentation_public_url`
+# jsDelivr, the font hosts, and the origin `settings().presentation_public_url`
 # names, where the view's iframe loads the theme stylesheet from.
 # write_component and describe_component open it, declaring it in their listing's
-# `_meta` (`APP_META`), and so does the harness's `/mcp` `chart`, which writes
+# `_meta` (`app_meta`), and so does the harness's `/mcp` `chart`, which writes
 # through write_component.
-_RENDERER_URI = renderer_uri(settings.presentation_public_url)
-APP_META = {"ui": app_config_to_meta_dict(AppConfig(resource_uri=_RENDERER_URI))}
+def renderer_page_uri() -> str:
+    """The renderer page's current `ui://` URI, from `settings().presentation_public_url`."""
+    return renderer_uri(settings().presentation_public_url)
+
+
+def app_meta() -> dict[str, Any]:
+    """The `_meta` a tool that opens the renderer page declares in its listing."""
+    return {"ui": app_config_to_meta_dict(AppConfig(resource_uri=renderer_page_uri()))}
+
 
 # `write_component` creates a component or appends a revision to one, and
 # earlier revisions stay readable, so the write is additive. A second call
@@ -195,7 +199,7 @@ _PRESENTATION_ONLY_FIELDS: dict[str, frozenset[str]] = {
 type IncludeProjection = Literal["auto", "full", "none"]
 
 # The public form of each tool `/mcp`'s `chart` calls, where it differs from this
-# mount (`common.public_shape`). A public describe_frame or create builds a frame
+# server's own (`common.public_shape`). A public describe_frame or create builds a frame
 # the platform no longer holds again. The harness keeps `frame_unavailable` and
 # replays the frame itself.
 _PUBLIC_FRAME_TOOL = PublicShape(
@@ -205,13 +209,17 @@ PUBLIC_SHAPES: Mapping[str, PublicShape] = dict.fromkeys(
     ("write_component", "describe_frame"), _PUBLIC_FRAME_TOOL
 )
 # The call a view read through `/mcp` re-reads its component with: `/mcp`'s
-# `describe`, since `/mcp` lists none of this mount's tools.
+# `describe`, since `/mcp` lists none of this server's tools.
 PUBLIC_REREAD = theme.PUBLIC_REREAD
 
-# Draws the chart images, in a worker process the lifespan starts and stops.
-_chart_worker = ChartWorker(
-    timeout_s=settings.chart_render_timeout_s, warm=settings.chart_worker_warm
-)
+
+@functools.cache
+def _chart_worker() -> ChartWorker:
+    """Draws the chart images, in a worker process the lifespan starts and stops."""
+    return ChartWorker(
+        timeout_s=settings().chart_render_timeout_s, warm=settings().chart_worker_warm
+    )
+
 
 # What `/healthz` reports, mutated in place by the lifespan so the route
 # closure always reads the current state.
@@ -470,7 +478,7 @@ async def _component_reply(
             payload,
             write_token=write_token,
             lead=lead,
-            view=app_shell(envelope, base_url=settings.presentation_public_url),
+            view=app_shell(envelope, base_url=settings().presentation_public_url),
             meta={**meta, VIEW_STATE_META_KEY: view_state(envelope)},
         )
     except Exception:
@@ -499,7 +507,7 @@ async def _chart_image(
     so a table, a stat card, or a log-axis chart skips the worker's queue
     and its envelope stays in the server process. The render runs in the
     worker's process, off the event loop, and a chart past `chart_image`'s
-    size limits, a render past `settings.chart_render_timeout_s`, which
+    size limits, a render past `settings().chart_render_timeout_s`, which
     kills the worker, or a worker that died leaves the result without the
     image. The write has committed, so a render that raises is logged and
     the result goes out without the image too.
@@ -509,7 +517,7 @@ async def _chart_image(
     try:
         if not plots_as_chart(envelope):
             return None
-        png = await _chart_worker.render(envelope, component_id=component_id)
+        png = await _chart_worker().render(envelope, component_id=component_id)
     except Exception:
         log_unexpected_error(logger, f"presentation-mcp drawing the chart of {component_id}")
         return None
@@ -550,7 +558,7 @@ def _projection(
 
 def _notice(app: bool, text: str) -> dict[str, Any] | None:
     """`notice_view(text)` for an Apps client, else `None`."""
-    return notice_view(text, base_url=settings.presentation_public_url) if app else None
+    return notice_view(text, base_url=settings().presentation_public_url) if app else None
 
 
 def _payload(reply: Mapping[str, Any] | WriteReply) -> dict[str, Any]:
@@ -734,7 +742,7 @@ def _register_tools(
     assembled one, against the tool's own description.
 
     write_component and describe_component are Prefab app tools. Their
-    listing carries `_meta.ui.resourceUri`, `_RENDERER_URI`.
+    listing carries `_meta.ui.resourceUri`, `renderer_page_uri()`.
 
     Schema assembly happens in the caller, before any tool is added here.
     What this function can still fail partway through is registration
@@ -752,7 +760,7 @@ def _register_tools(
             write_component,
             title="Create or revise a chart, table or card",
             annotations=_WRITE_ANNOTATIONS,
-            meta=APP_META,
+            meta=app_meta(),
         )
         write_tool.parameters = declared_schema(
             write_schema, description=write_tool.description or ""
@@ -777,7 +785,7 @@ def _register_tools(
             describe_component,
             title="Describe a saved component",
             annotations=READ_ONLY_CATALOGUE,
-            meta=APP_META,
+            meta=app_meta(),
         )
         describe_tool.parameters = declared_schema(
             describe_schema, description=describe_tool.description or ""
@@ -811,7 +819,7 @@ async def _mount(assembler: PlatformAssembler) -> tuple[str, ...]:
     Raises whatever `release()` raises when the platform cannot be reached,
     and `_ReleaseNotAdmittedError` when it answers with a release this
     deployment cannot mount: a `schema_version` that is malformed or outruns
-    `settings.max_schema_version`, a `catalog_version` that is not a string,
+    `settings().max_schema_version`, a `catalog_version` that is not a string,
     a `limits` table missing one of the four chart limits or stating one as
     other than a positive int (`ChartLimits.from_mapping`), member schemas whose `$defs` diverge
     (`tool_schema.py`'s `ValueError`), or a registration failure. On
@@ -825,14 +833,14 @@ async def _mount(assembler: PlatformAssembler) -> tuple[str, ...]:
     release = await assembler.release()
     try:
         schema_version = release["schema_version"]
-        version_too_new = schema_version > settings.max_schema_version
+        version_too_new = schema_version > settings().max_schema_version
     except (KeyError, TypeError) as exc:
         msg = f"platform release document carries a malformed schema_version: {exc}"
         raise _ReleaseNotAdmittedError(msg) from exc
     if version_too_new:
         msg = (
             f"platform schema_version {schema_version} exceeds this deployment's "
-            f"max_schema_version {settings.max_schema_version}"
+            f"max_schema_version {settings().max_schema_version}"
         )
         raise _ReleaseNotAdmittedError(msg)
     admitted = _admitted_release(release)
@@ -878,10 +886,10 @@ async def _mount_within_deadline(
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> tuple[str, ...]:
     """Retry `_mount` until the platform answers or
-    `settings.release_startup_deadline_s` passes.
+    `settings().release_startup_deadline_s` passes.
 
-    Waits `settings.release_retry_base_s` after the first failed fetch and
-    doubles the wait after each later one, up to `settings.release_retry_max_s`.
+    Waits `settings().release_retry_base_s` after the first failed fetch and
+    doubles the wait after each later one, up to `settings().release_retry_max_s`.
     No fetch starts after the deadline, and one still in flight at the
     deadline is cancelled. A release that answers and fails admission raises
     `_ReleaseNotAdmittedError` at once, since asking again returns the same
@@ -895,8 +903,8 @@ async def _mount_within_deadline(
             chained from the last fetch's error.
     """
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + settings.release_startup_deadline_s
-    delay = settings.release_retry_base_s
+    deadline = loop.time() + settings().release_startup_deadline_s
+    delay = settings().release_retry_base_s
     attempt = 0
     while True:
         attempt += 1
@@ -908,7 +916,7 @@ async def _mount_within_deadline(
         except Exception as exc:
             if loop.time() + delay >= deadline:
                 msg = (
-                    f"could not reach the platform within {settings.release_startup_deadline_s:g}s "
+                    f"could not reach the platform within {settings().release_startup_deadline_s:g}s "
                     f"(fetches: {attempt}; last error: {exc!r})"
                 )
                 raise RuntimeError(msg) from exc
@@ -919,16 +927,23 @@ async def _mount_within_deadline(
                 exc,
             )
         await sleep(delay)
-        delay = min(delay * 2, settings.release_retry_max_s)
+        delay = min(delay * 2, settings().release_retry_max_s)
 
 
 @asynccontextmanager
 async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
-    """Starts the chart worker, then wires the platform (`_platform_lifespan`).
-    Shutdown stops the worker last.
+    """Reads the settings, starts the chart worker, registers the renderer page
+    (`_add_renderer`), then wires the platform (`_platform_lifespan`). Shutdown
+    removes the renderer page and stops the worker last.
+
+    The worker refuses a second start, so an entry that overlaps a running one fails
+    before it registers anything, and leaves the running entry's page in place.
+
+    Settings that fail validation, such as an unset `PRESENTATION_PUBLIC_URL`, fail
+    startup here, before anything else starts: importing this module reads none.
 
     This lifespan, not `main()`, is what actually runs in production: the
-    harness mounts this app's ASGI sub-app via `combine_lifespans` and never
+    harness runs this app's lifespan via `combine_lifespans` and never
     calls `main()`. The harness's combined server at `/mcp/` mounts the same
     `mcp` object, and FastMCP counts a server's lifespan entries per object,
     so the worker starts once for both. The worker starts first so it boots
@@ -936,13 +951,19 @@ async def _lifespan(_server: FastMCP) -> AsyncIterator[None]:
     Cloud Run throttles an instance's CPU outside requests once startup ends,
     and a warm-up still running then starves until it times out.
     """
-    _chart_worker.start()
+    settings()
+    worker = _chart_worker()
+    worker.start()
     try:
-        async with _platform_lifespan():
-            await _chart_worker.warmed()
-            yield
+        page_uri = _add_renderer()
+        try:
+            async with _platform_lifespan():
+                await worker.warmed()
+                yield
+        finally:
+            _remove_renderer(page_uri)
     finally:
-        await _chart_worker.stop()
+        await worker.stop()
 
 
 @asynccontextmanager
@@ -953,8 +974,8 @@ async def _platform_lifespan() -> AsyncIterator[None]:
     the three tools are mounted or the attempt to mount them has failed for
     good, so no `tools/list` ever answers from a half-started server.
 
-    With `settings.presentation_release_required` set, the default, the
-    release fetch is retried until `settings.release_startup_deadline_s`
+    With `settings().presentation_release_required` set, the default, the
+    release fetch is retried until `settings().release_startup_deadline_s`
     (`_mount_within_deadline`), and any failure to reach the platform, admit
     its release, or mount its tools fails startup and exits the process.
     Unset, which only local development and tests do, the release is
@@ -963,13 +984,13 @@ async def _platform_lifespan() -> AsyncIterator[None]:
     unregisters whatever mounted, puts back what the holder held before startup
     (nothing, in a deployment), and closes the client.
 
-    `settings.frame_store_bucket` set installs the shared frame
+    `settings().frame_store_bucket` set installs the shared frame
     materialisation store here too, mirroring `data_mcp.server`'s own
     guarded `install_store_if_unset` call: in this service's own deployment
-    (mounted in-process alongside data-mcp and analysis-mcp,
+    (run in the harness's process alongside data-mcp and analysis-mcp,
     `harness.server.create_app`), one of those two services' lifespans has
     already installed it before this one runs (`combine_lifespans` enters
-    every mounted lifespan in mount order), so this call is normally a
+    every service's lifespan in order), so this call is normally a
     no-op; it only does real work for a hypothetical standalone deployment
     of this service against a durable bucket. This service never installs
     the in-memory fallback itself and never closes what it did not
@@ -986,31 +1007,32 @@ async def _platform_lifespan() -> AsyncIterator[None]:
     standalone deployment with `frame_store_verify_content_version` set has
     no `analysis_mcp` in the process to register a deriver (`settings.py`'s
     own field docstring). It runs before the platform is reached, fails
-    startup under `settings.presentation_release_required`, and otherwise
+    startup under `settings().presentation_release_required`, and otherwise
     degrades `/healthz` with no tools.
     """
+    config = settings()
     before = held()
     async with AsyncExitStack() as releases:
-        if settings.frame_store_bucket is not None:
+        if config.frame_store_bucket is not None:
             try:
                 install_store_if_unset(
-                    bucket_name=settings.frame_store_bucket,
-                    verify_content_version_on_read=settings.frame_store_verify_content_version,
+                    bucket_name=config.frame_store_bucket,
+                    verify_content_version_on_read=config.frame_store_verify_content_version,
                 )
             except Exception as exc:
                 logger.exception(
                     "could not install the shared frame materialisation store at startup"
                 )
-                if settings.presentation_release_required:
+                if config.presentation_release_required:
                     raise
                 _set_health("degraded", f"could not install the frame store: {exc}")
                 yield
                 return
             try:
-                install_record_lookup(base_url=settings.dfo_apis_url)
+                install_record_lookup(base_url=config.dfo_apis_url)
             except Exception as exc:
                 logger.exception("could not install the dfo-apis record lookup at startup")
-                if settings.presentation_release_required:
+                if config.presentation_release_required:
                     raise
                 _set_health("degraded", f"could not install the record lookup: {exc}")
                 yield
@@ -1019,24 +1041,24 @@ async def _platform_lifespan() -> AsyncIterator[None]:
             releases.push_async_callback(aclose_record_lookup)
 
         running = PlatformAssembler(
-            settings=settings, auth=apis_auth_provider(base_url=settings.dfo_apis_url)
+            settings=config, auth=apis_auth_provider(base_url=config.dfo_apis_url)
         )
         releases.push_async_callback(running.aclose)
         mounted: tuple[str, ...] = ()
         try:
             try:
-                if settings.presentation_release_required:
+                if config.presentation_release_required:
                     mounted = await _mount_within_deadline(running)
                 else:
                     mounted = await _mount(running)
             except _ReleaseNotAdmittedError as exc:
                 logger.exception("the platform's release could not be mounted at startup")
-                if settings.presentation_release_required:
+                if config.presentation_release_required:
                     raise RuntimeError(str(exc)) from exc
                 _set_health("degraded", str(exc))
             except Exception as exc:
                 logger.exception("could not fetch the platform's release at startup")
-                if settings.presentation_release_required:
+                if config.presentation_release_required:
                     raise
                 _set_health("degraded", f"could not reach the platform: {exc}")
             else:
@@ -1059,11 +1081,11 @@ def _renderer_result() -> ResourceResult:
     and stylesheet, and the payload's stylesheets, load from those origins. Read
     through a public parent (`common.public_shape.is_public_surface`), the page's
     re-read calls the parent's `describe`."""
-    csp = ResourceCSP.model_validate(renderer_csp(settings.presentation_public_url))
+    csp = ResourceCSP.model_validate(renderer_csp(settings().presentation_public_url))
     return ResourceResult(
         [
             ResourceContent(
-                renderer_html(settings.presentation_public_url, public=is_public_surface()),
+                renderer_html(settings().presentation_public_url, public=is_public_surface()),
                 mime_type=UI_MIME_TYPE,
                 meta={"ui": {"csp": csp.model_dump(by_alias=True, exclude_none=True)}},
             )
@@ -1071,23 +1093,18 @@ def _renderer_result() -> ResourceResult:
     )
 
 
-@mcp.resource(
-    _RENDERER_URI,
-    name="Prefab renderer",
-    mime_type=UI_MIME_TYPE,
-    app=AppConfig(csp=ResourceCSP.model_validate(renderer_csp(settings.presentation_public_url))),
-)
+# The listing's description of `renderer`, kept apart from its docstring.
+_RENDERER_DESCRIPTION = "The renderer page under its current URI."
+
+
 def renderer() -> ResourceResult:
-    """The renderer page under its current URI, `_RENDERER_URI`."""
+    """The renderer page under its current URI, `renderer_page_uri()`."""
     return _renderer_result()
 
 
-@mcp.resource(
-    "ui://presentation-mcp/renderer-{version}.html",
-    name="Prefab renderer at any version",
-    mime_type=UI_MIME_TYPE,
-    app=AppConfig(csp=ResourceCSP.model_validate(renderer_csp(settings.presentation_public_url))),
-)
+_ANY_VERSION_RENDERER = "ui://presentation-mcp/renderer-{version}.html"
+
+
 def renderer_at_any_version(version: str) -> ResourceResult:
     """The current renderer page under any `renderer-{version}.html` URI.
 
@@ -1096,6 +1113,41 @@ def renderer_at_any_version(version: str) -> ResourceResult:
     current page and CSP, and the view still draws."""
     del version
     return _renderer_result()
+
+
+def _add_renderer() -> str:
+    """Register the renderer page under its current URI and under any version.
+
+    Registered at startup, since the URI and the CSP the listing declares both
+    derive from `settings().presentation_public_url`.
+
+    Returns:
+        The current URI, for `_remove_renderer`.
+    """
+    uri = renderer_page_uri()
+    app = AppConfig(
+        csp=ResourceCSP.model_validate(renderer_csp(settings().presentation_public_url))
+    )
+    mcp.resource(
+        uri,
+        name="Prefab renderer",
+        description=_RENDERER_DESCRIPTION,
+        mime_type=UI_MIME_TYPE,
+        app=app,
+    )(renderer)
+    mcp.resource(
+        _ANY_VERSION_RENDERER,
+        name="Prefab renderer at any version",
+        mime_type=UI_MIME_TYPE,
+        app=app,
+    )(renderer_at_any_version)
+    return uri
+
+
+def _remove_renderer(uri: str) -> None:
+    """Unregister what `_add_renderer` registered under `uri`."""
+    mcp.local_provider.remove_resource(uri)
+    mcp.local_provider.remove_template(_ANY_VERSION_RENDERER)
 
 
 @mcp.custom_route("/healthz", methods=["GET"])
@@ -1125,9 +1177,9 @@ def main() -> None:
     """Console-script entry point: run presentation-mcp over streamable HTTP."""
     configure_logging()
     init_telemetry(service_name="presentation-mcp")
-    apply_gate(mcp, token=settings.mcp_api_token, disabled=settings.mcp_auth_disabled)
-    logger.info("Starting presentation-mcp on port %d", settings.port)
-    mcp.run(transport="streamable-http", host="0.0.0.0", port=settings.port)
+    apply_gate(mcp, token=settings().mcp_api_token, disabled=settings().mcp_auth_disabled)
+    logger.info("Starting presentation-mcp on port %d", settings().port)
+    mcp.run(transport="streamable-http", host="0.0.0.0", port=settings().port)
 
 
 if __name__ == "__main__":

@@ -533,8 +533,8 @@ async def default_fetch_series_stats(manifest: Manifest) -> pa.Table | None:
 
     Fetched off `manifest`'s own statistics artifact through
     `data_mcp.series_statistics` -- the same package `get_data` (data-mcp)
-    itself uses, live in this process since the deployed topology mounts
-    data-mcp in-process with the harness today (`data_mcp.client_holder`'s
+    itself uses, live in this process since the deployed topology runs
+    data-mcp in process with the harness today (`data_mcp.client_holder`'s
     own docstring). `execute_approved_plan`'s default `fetch_series_stats`;
     a caller whose tool surface allows no real upstream call passes its own.
 

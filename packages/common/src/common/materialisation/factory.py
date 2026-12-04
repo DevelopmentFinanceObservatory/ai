@@ -82,11 +82,11 @@ def install_store_if_unset(
     installed there yet. Returns the store it installed, or `None` if an earlier
     call -- from this service's own lifespan or the other service's -- already won.
 
-    This is the ownership rule for a process that mounts more than one service:
+    This is the ownership rule for a process that runs more than one service:
     each service's own lifespan calls this, and `combine_lifespans` runs every
     lifespan's `__aenter__` before the composed app starts serving, so whichever
     call runs first installs the store and every later call is a no-op,
-    regardless of mount order. Two `GcsMaterialisationStore` instances over the
+    regardless of lifespan order. Two `GcsMaterialisationStore` instances over the
     same bucket are interchangeable, but two `InMemoryMaterialisationStore`
     instances are not: the second call would silently discard anything already
     written through the first, including a service's own fixture seeding.

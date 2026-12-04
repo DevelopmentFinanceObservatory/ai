@@ -26,22 +26,20 @@ from compiler.capabilities import (
     schema_drift,
 )
 from compiler.parent_surface import ParentSurface
-from compiler.surface import McpSurface, ToolSchema, schema_hash
+from compiler.surface import ToolSchema, schema_hash
 from data_mcp.resolve_definition_tool import RESUBMIT_CALL_BUDGET_S, RESUBMIT_READ_TIMEOUT_S
 from data_mcp.search_tool import SEARCH_CALL_BUDGET_S
 from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
-from harness.agents import build_tool_surface
 from harness.public_mcp.catalogue import VERBS
 from harness.public_mcp.ops import vouched_executor
-from harness.settings import Settings
 from planner.operations import OperationKind, Reduction
 from planner.workflow import ToolId
 from pydantic import ValidationError
 
 
 async def _live_schemas() -> dict[str, ToolSchema]:
-    surface = McpSurface(sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp})
+    surface = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
     return {schema.name: schema for schema in await surface.list_tools()}
 
 
@@ -74,7 +72,7 @@ async def test_every_pinned_hash_matches_the_live_schema() -> None:
 async def test_the_vouched_surface_lists_the_schemas_the_rows_pin() -> None:
     # Studio's in-process surface lists each child's own schema, so the hashes
     # `compiler/capabilities.py` pins hold for it unchanged: every tool equals what
-    # the mount lists, and the analysis verbs, `get_data`, `resolve_anchor` and
+    # the child lists, and the analysis verbs, `get_data`, `resolve_anchor` and
     # `resolve_definition` hash to their rows.
     vouched = await ParentSurface(
         servers=(data_mcp, analysis_mcp), executor=vouched_executor
@@ -397,20 +395,3 @@ def test_a_positive_finite_call_timeout_override_is_accepted() -> None:
     )
 
     assert row.call_timeout_s == 5.0
-
-
-def test_build_tool_surface_carries_the_pinned_deadlines() -> None:
-    settings = Settings(
-        data_mcp_url="https://data-mcp.internal",
-        analysis_mcp_url="https://analysis-mcp.internal",
-        mcp_api_token="test-token",
-    )
-
-    surface = build_tool_surface(settings=settings)
-
-    # Reads the private mapping because `list_tools()`/`call_tool()` are the
-    # only public alternatives and both connect to a server.
-    assert surface._call_timeouts == call_timeouts()
-    assert surface._default_call_timeout_s == settings.mcp_call_timeout_s
-    assert surface._list_timeout_s == settings.mcp_list_timeout_s
-    assert surface._init_timeout_s == settings.mcp_init_timeout_s

@@ -243,7 +243,7 @@ _secret NAME:
 #
 # The harness runs on the database `_local-database-url` picks.
 #
-# Run the harness locally, with the MCP services mounted in-process
+# Run the harness locally, with the MCP services running in its process
 dev: _check-env
     #!/usr/bin/env bash
     set -euo pipefail
@@ -252,10 +252,8 @@ dev: _check-env
         exit 1
     fi
     echo "Harness → http://localhost:{{PORT}}/healthz"
-    echo "  data-mcp         → http://localhost:{{PORT}}/mcp/data/mcp"
-    echo "  analysis-mcp     → http://localhost:{{PORT}}/mcp/analysis/mcp"
-    echo "  presentation-mcp → http://localhost:{{PORT}}/mcp/presentation/mcp"
-    echo "    (presentation-mcp fetches its release once at startup and mounts no tools"
+    echo "  combined MCP     → http://localhost:{{PORT}}/mcp/"
+    echo "    (presentation-mcp fetches its release once at startup and registers no tools"
     echo "     unless an apis instance with DFO_PRESENTATION_SURFACE=1 answers)"
     database_url="$({{just_executable()}} --justfile {{justfile()}} _local-database-url)"
     if [ -n "$database_url" ]; then

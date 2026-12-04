@@ -1276,11 +1276,11 @@ async def test_on_cloud_run_both_dfo_apis_clients_share_one_id_token_provider(
         await service.aclose()
 
 
-async def test_in_process_the_refresh_reaches_a_verb_through_the_vouched_executor(
+async def test_the_refresh_reaches_a_verb_through_the_vouched_executor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Under `studio_tool_transport="in_process"` a verb call reaches the child
-    through `ChildExecutor.raw_call` and opens no MCP HTTP transport."""
+    """A verb call reaches the child through `ChildExecutor.raw_call` and opens no
+    MCP HTTP transport."""
     refuse_mcp_http(monkeypatch)
     reached: list[str] = []
     real = ChildExecutor.raw_call
@@ -1290,9 +1290,7 @@ async def test_in_process_the_refresh_reaches_a_verb_through_the_vouched_executo
         return await real(self, tool, *args, **kwargs)
 
     monkeypatch.setattr(ChildExecutor, "raw_call", spying)
-    service = build_live_refresh(
-        settings=Settings(live_refresh_principal=LIVE_PRINCIPAL, studio_tool_transport="in_process")
-    )
+    service = build_live_refresh(settings=Settings(live_refresh_principal=LIVE_PRINCIPAL))
     try:
         # The schema refuses these arguments, which is an answer, not a failure.
         answer = await service.call_tool(name="growth", arguments={})

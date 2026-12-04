@@ -20,7 +20,8 @@ from typing import Any, cast
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from compiler.compile import CompileIssueCode, compile_plan
-from compiler.surface import McpSurface, ToolCallResult, ToolSchema
+from compiler.parent_surface import ParentSurface
+from compiler.surface import ToolCallResult, ToolSchema
 from data_mcp.definition_store import canonicalize, spec_id_for
 from data_mcp.definition_writes import windowed_identity
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
@@ -33,6 +34,7 @@ from harness.graph.state import (
 )
 from harness.price_decisions import PRICES_BEFORE_DECISIONS, decided, part_identity
 from harness.price_gate import PRICE_SERIES_KEY, UnitNotServed
+from harness.public_mcp.ops import vouched_executor
 from harness.studio_state import ConversationState
 from harness.unit_series import series_identity
 from harness.wire import UnitChoice
@@ -356,8 +358,8 @@ async def _conversation(
                 for part in parts
             },
         )
-    schemas = await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    schemas = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
     translation = _Translation(schemas, found)
     translate = build_translate(surface=translation)

@@ -56,7 +56,7 @@ from common.materialisation import (
 )
 from common.refusal import RetryMode
 from common.telemetry import record_event, turn_segment
-from compiler.caller_clients import CallerTurn
+from compiler.parent_surface import CallerTurn
 from compiler.surface import current_spec_uses
 from data_mcp.definition_store import StoredDefinition
 from data_mcp.definition_store import set_store as set_definition_store
@@ -1197,10 +1197,10 @@ async def test_a_root_past_the_stores_retention_is_minted_again_for_its_columns(
 async def test_a_replay_a_conversation_starts_names_neither_its_caller_nor_its_turn(
     scene: Scene,
 ) -> None:
-    """Another conversation's card may join the replay, so its dfo-apis calls,
-    in process and through the harness's MCP clients alike, name no conversation
-    and no turn. They name the Studio surface on the MCP hop and on dfo-apis
-    reads, and nothing on dfo-apis writes."""
+    """Another conversation's card may join the replay, so its dfo-apis calls and
+    the harness's child calls alike name no conversation and no turn. They name
+    the Studio surface to the child servers and on dfo-apis reads, and nothing on
+    dfo-apis writes."""
     ref, _ = await scene.rolling()
     replays = Replays(scene)
     seen: list[tuple[str | None, str | None, CallerTurn, Wire]] = []

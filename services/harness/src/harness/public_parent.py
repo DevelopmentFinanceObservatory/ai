@@ -4,16 +4,16 @@ tool's admission cost, and the public call helpers.
 The public parent is a FastMCP server that mounts data-mcp's, analysis-mcp's and
 presentation-mcp's server objects unnamespaced and serves the tools it lists to
 outside MCP clients. `harness.combined_mcp` builds the one at `/mcp/`. It mounts the
-very objects the per-server mounts serve. FastMCP reference-counts a server's
-lifespan per object, so a child that is served on its own mount and mounted under the
-parent starts once. A
-second `FastMCP` built with a child's lifespan would keep its own count and run that
+very objects whose lifespans `harness.server.create_app` runs and Studio calls in
+process. FastMCP reference-counts a server's lifespan per object, so a child whose
+lifespan the app runs and that is mounted under the parent starts once. A second
+`FastMCP` built with a child's lifespan would keep its own count and run that
 lifespan again, replacing the stores the first run installed. `children_start_once`
 refuses startup when that happens.
 
 `mount()` runs a child's tool in process through the child's own middleware, with no
 second MCP session. Middleware added to a parent runs only for calls that enter
-through it. A call to a per-server mount runs its child's own middleware alone, so a
+through it. Studio's in-process call runs its child's own middleware alone, so a
 parent's chain is where behaviour for outside callers goes. `build_public_parent`
 adds it outermost first:
 
@@ -176,7 +176,7 @@ logger = logging.getLogger("harness.combined_mcp")
 
 
 # How the public parent shows and calls each tool whose form differs from its
-# mount's, listed on `/mcp` or run by a `run_steps` step or `chart`, as each child
+# child's, listed on `/mcp` or run by a `run_steps` step or `chart`, as each child
 # declares it beside the tool.
 _PUBLIC_SHAPES: dict[str, PublicShape] = {
     **DATA_PUBLIC_SHAPES,
@@ -284,8 +284,9 @@ class _PublicParent(FastMCP):
     app, after the gated MCP route and outside the auth gate
     (`TransportMixin._get_additional_http_routes`). Every child registers
     `/healthz`, so each would sit, unreachable, under the parent's own.
-    presentation-mcp's `/theme-{version}.css` stays on its per-server mount,
-    at the URL `PRESENTATION_PUBLIC_URL` names.
+    presentation-mcp's `/theme-{version}.css` is served apart, under
+    `harness.settings.PRESENTATION_MCP_MOUNT_PATH`, at the URL
+    `PRESENTATION_PUBLIC_URL` names.
     """
 
     @override
@@ -449,7 +450,7 @@ def external_deadline_s(call_limit_s: float) -> float:
 
 class _ExternalCallBudget(Middleware):
     """Runs each tool call under `EXTERNAL_CALL_BUDGET` with the deadline `deadline_s`,
-    which `get_data` reads to size its own. A call to data-mcp's own mount keeps the
+    which `get_data` reads to size its own. Studio's in-process call keeps the
     direct budget.
 
     That deadline ends `EXTERNAL_CALL_MARGIN_S` before the call limit, so `get_data`'s
@@ -501,7 +502,8 @@ class _RecordReads(Middleware):
 
 class _PublicSurface(Middleware):
     """Runs each resource read as a public one (`common.public_shape.on_public_surface`).
-    A read of a per-server mount runs as that mount's own."""
+    A read on a child server directly, as Studio's in-process calls make, runs as
+    that server's own."""
 
     @override
     async def on_read_resource(
@@ -1148,8 +1150,8 @@ def shape_result(result: ToolResult, *, tool: Tool | None) -> ToolResult:
     `_meta`, which the host's renderer reads. Its results pass whole, found from the
     tool's declaration, so a new app tool needs no change here. Refusals pass whole
     from every tool. `search` puts the whole upstream envelope in its result's `_meta`
-    under `SEARCH_ENVELOPE_META_KEY` for the harness's own readers, which call the
-    data-mcp mount directly. An outside client has no reader for it, and it runs to
+    under `SEARCH_ENVELOPE_META_KEY` for the harness's own readers, which call
+    data-mcp in process. An outside client has no reader for it, and it runs to
     tens of kilobytes, so the rest of `_meta` passes and that key does not. The
     documentation of the sources a catalogue answer names
     (`SEARCH_DOCUMENTS_META_KEY`) and the codes of the reads that were refused
@@ -1341,7 +1343,7 @@ class _RegisterBareSpecs(Middleware):
 
 def public_tool(tool: Tool) -> Tool:
     """`tool` as a public parent lists it, under its child's `PublicShape`:
-    the shape's paragraphs after the mount's description, and every property the
+    the shape's paragraphs after the child's description, and every property the
     shape hides left out wherever the schema holds one. A tool with no shape is
     listed as its server declares it. Each tool's annotations carry its title."""
     if tool.annotations is not None and tool.title:
@@ -1395,8 +1397,8 @@ class _RefuseRaisedErrors(Middleware):
     Log lines leave out the URI, since a `dfo://artifact` URI is a bearer
     credential.
 
-    A call to a per-server mount never passes through here and keeps
-    fastmcp's own reporting.
+    A call made on a child server directly, as Studio's in-process calls are,
+    never passes through here and keeps fastmcp's own reporting.
     """
 
     def __init__(
@@ -1552,8 +1554,8 @@ def children_start_once[AppT](lifespan: Lifespan[AppT]) -> StatelessLifespan[App
     """Wrap a public parent's app `lifespan` to refuse startup if it re-ran a child's
     lifespan.
 
-    Enter the wrapped lifespan after every per-server mount's own, so the
-    stores are installed before it starts. Each store must be the same
+    Enter the wrapped lifespan after every child server's own, so the stores
+    are installed before it starts. Each store must be the same
     object after the parent starts as before.
     """
 
@@ -1568,7 +1570,7 @@ def children_start_once[AppT](lifespan: Lifespan[AppT]) -> StatelessLifespan[App
                 raise RuntimeError(
                     f"a public MCP parent replaced the {' and '.join(replaced)} when it "
                     "started: it ran a child's lifespan a second time. Mount the same FastMCP "
-                    "objects the per-server mounts serve."
+                    "objects whose lifespans the app runs."
                 )
             yield
 

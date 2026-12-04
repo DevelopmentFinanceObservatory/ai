@@ -24,11 +24,13 @@ from typing import Any, cast
 
 from analysis_mcp.server import mcp as analysis_mcp
 from compiler.compile import compile_plan
-from compiler.surface import McpSurface, ToolCallResult, ToolSurface
+from compiler.parent_surface import ParentSurface
+from compiler.surface import ToolCallResult, ToolSurface
 from data_mcp.definition_store import canonicalize, spec_id_for
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
 from data_mcp.server import mcp as data_mcp
 from harness.plan_display import choice_id, shown_decisions
+from harness.public_mcp.ops import vouched_executor
 from harness.scope_choices import planner_axes
 from planner.plan import (
     ASKS_STATE_KEY,
@@ -146,8 +148,8 @@ class _Compiles:
     async def list_tools(self) -> list[Any]:
         if not self._translates:
             return []
-        return await McpSurface(
-            sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+        return await ParentSurface(
+            servers=(data_mcp, analysis_mcp), executor=vouched_executor
         ).list_tools()
 
     async def call_tool(
@@ -250,8 +252,8 @@ async def _compiled(ctx: _FakeToolContext) -> Workflow:
     assert refused.calls == []
     recorded = load_log(ctx.state).sources
     discovered = {rid: recorded[rid][pin] for rid, pin in pins.items()}
-    tools = await McpSurface(
-        sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp}
+    tools = await ParentSurface(
+        servers=(data_mcp, analysis_mcp), executor=vouched_executor
     ).list_tools()
     compiled = compile_plan(
         plan=plan,

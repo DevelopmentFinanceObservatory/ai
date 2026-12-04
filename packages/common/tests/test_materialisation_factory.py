@@ -123,7 +123,7 @@ def test_build_store_refuses_verify_content_version_on_read_with_no_deriver_regi
     """The misconfigured case: a caller asks for the recompute check but nothing in
     this process has registered a deriver to check against (the topology a standalone
     data-mcp deploy that sets `FRAME_STORE_VERIFY_CONTENT_VERSION` without also
-    mounting analysis-mcp would hit). Refuses outright rather than installing a store
+    running analysis-mcp would hit). Refuses outright rather than installing a store
     with the check silently disabled."""
     monkeypatch.setattr(factory, "GcsMaterialisationStore", _FakeGcsMaterialisationStore)
 

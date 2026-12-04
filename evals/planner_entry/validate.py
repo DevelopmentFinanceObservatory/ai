@@ -41,7 +41,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from analysis_mcp.server import mcp as analysis_mcp
-from compiler.surface import McpSurface, ToolSchema
+from compiler.parent_surface import list_tool_schemas
+from compiler.surface import ToolSchema
 from data_mcp.server import mcp as data_mcp
 from entry import (
     KINDS,
@@ -183,11 +184,7 @@ async def tool_schemas() -> list[ToolSchema]:
     """The real data-mcp and analysis-mcp tool schemas, as the harness lists them,
     listed once per process."""
     if not _SCHEMAS:
-        surface = McpSurface(sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp})
-        try:
-            _SCHEMAS.extend(await surface.list_tools())
-        finally:
-            await surface.aclose()
+        _SCHEMAS.extend(await list_tool_schemas((data_mcp, analysis_mcp)))
     return _SCHEMAS
 
 

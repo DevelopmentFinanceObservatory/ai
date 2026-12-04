@@ -1,9 +1,10 @@
 """Tests for `compiler.surface`, including against the real tool surface.
 
-The `test_the_real_surface_*` cases read data-mcp and analysis-mcp through
-`fastmcp.Client`'s in-memory transport, so they exercise the MCP protocol
-in-process. They fail when a tool the compiler builds calls for is renamed or
-changes its required arguments.
+The `test_the_real_surface_*` cases read data-mcp and analysis-mcp in process
+through `compiler.parent_surface.ParentSurface`, the surface Studio runs on. They
+fail when a tool the compiler builds calls for is renamed or changes its
+required arguments. The other call tests run on `ParentSurface` over probe
+servers.
 """
 
 from __future__ import annotations
@@ -14,47 +15,44 @@ import errno
 import logging
 import pickle
 import ssl
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
+from typing import Any
 
 import compiler.surface as surface_module
 import httpx2
 import pytest
 from analysis_mcp.server import mcp as analysis_mcp
-from common.auth import apply_gate
-from compiler.caller_clients import CallerTurn
+from common.supplied_call import supplied_progress
+from compiler.parent_surface import ParentSurface
 from compiler.surface import (
     DuplicateToolNameError,
     FixtureSurface,
-    McpSurface,
     ProgressReport,
     ToolCallResult,
     ToolSchema,
     ToolSurfaceUnavailableError,
     UnhashableSchemaError,
-    _auth_for,
     schema_hash,
     schema_hash_error,
     transient,
 )
 from data_mcp.server import mcp as data_mcp
-from fastmcp import Client, Context, FastMCP
+from fastmcp import Client, FastMCP
 from fastmcp.server.middleware import Middleware
 from fastmcp.tools import ToolResult
-from mcp import MCPError
-from mcp.types import CONNECTION_CLOSED, INTERNAL_ERROR, INVALID_REQUEST, REQUEST_TIMEOUT
+from harness.public_mcp.ops import vouched_executor
 from planner.workflow import ToolId
 
-from ..unreachable_surface import UNREACHABLE_URL
+from ..unreachable_surface import refusing_data_mcp, unreachable_surface
 
 
-def _held(surface: McpSurface, server: str, caller: str | None = None) -> Client | None:
-    """The client `surface` holds for `server` and `caller`, or `None`."""
-    held = surface._call_clients[server]._clients.get(CallerTurn(caller))
-    return held.client if held is not None else None
+def _real_surface() -> ParentSurface:
+    return ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
 
 
-def _real_surface() -> McpSurface:
-    return McpSurface(sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp})
+def _surface(*servers: FastMCP, **kwargs: Any) -> ParentSurface:
+    """`ParentSurface` over `servers`, under the vouched profile Studio calls with."""
+    return ParentSurface(servers=servers, executor=vouched_executor, **kwargs)
 
 
 async def test_the_real_surface_covers_retrieval_and_the_analysis_verbs() -> None:
@@ -263,14 +261,7 @@ async def test_a_name_served_by_two_servers_raises() -> None:
             return "x"
 
     with pytest.raises(DuplicateToolNameError, match="aggregate"):
-        await McpSurface(sources={"first": first, "second": second}).list_tools()
-
-
-def test_an_in_memory_server_must_be_keyed_by_its_own_name() -> None:
-    # The key is what a `ToolId` names the server by, so a mismatch would
-    # compile steps against one name and call another.
-    with pytest.raises(ValueError, match="named 'analysis-mcp'"):
-        McpSurface(sources={"data-mcp": analysis_mcp})
+        await _surface(first, second).list_tools()
 
 
 @pytest.mark.parametrize("retryable", [True, False])
@@ -307,13 +298,11 @@ def test_a_subclass_with_its_own_signature_rebuilds_as_itself() -> None:
 
 
 async def test_a_server_that_cannot_be_read_raises_naming_it() -> None:
-    with pytest.raises(ToolSurfaceUnavailableError, match=UNREACHABLE_URL) as excinfo:
-        await McpSurface(sources={"data-mcp": UNREACHABLE_URL}).list_tools()
+    with pytest.raises(ToolSurfaceUnavailableError, match="'data-mcp'") as excinfo:
+        await unreachable_surface().list_tools()
 
-    # fastmcp's `RuntimeError('Client failed to connect: ...')` over the
-    # transport's `ConnectError`: a later attempt may find the server up.
-    assert isinstance(excinfo.value.__cause__, RuntimeError)
-    assert isinstance(excinfo.value.__cause__.__cause__, httpx2.ConnectError)
+    # A refused connection: a later attempt may find the server up.
+    assert isinstance(excinfo.value.__cause__, ConnectionRefusedError)
     assert excinfo.value.retryable is True
 
 
@@ -322,52 +311,11 @@ async def test_one_unreadable_server_fails_the_whole_read() -> None:
     # compile against a partial surface, and refuse a step a missing server
     # actually serves.
     with pytest.raises(ToolSurfaceUnavailableError):
-        await McpSurface(
-            sources={"analysis-mcp": analysis_mcp, "data-mcp": UNREACHABLE_URL}
-        ).list_tools()
+        await _surface(analysis_mcp, refusing_data_mcp()).list_tools()
 
 
-class _Rendezvous:
-    """Holds each caller until `parties` have arrived, or `timeout_s` passes.
-
-    `stranded` is set when a caller gave up waiting, which is what happens to
-    the first arrival when the others only start after it has finished.
-    """
-
-    def __init__(self, parties: int, *, timeout_s: float = 5.0) -> None:
-        self._parties = parties
-        self._timeout_s = timeout_s
-        self._arrived = 0
-        self._met = asyncio.Event()
-        self.stranded = False
-
-    async def arrive(self) -> None:
-        self._arrived += 1
-        if self._arrived == self._parties:
-            self._met.set()
-        try:
-            await asyncio.wait_for(self._met.wait(), self._timeout_s)
-        except TimeoutError:
-            self.stranded = True
-
-
-class _BeforeListing(Middleware):
-    """Runs `hook` before a server's own `tools/list` answer."""
-
-    def __init__(self, hook: Callable[[], Awaitable[None]]) -> None:
-        self._hook = hook
-
-    async def on_list_tools(self, context, call_next):
-        await self._hook()
-        return await call_next(context)
-
-
-def _listing_server(
-    name: str, *, before_listing: Callable[[], Awaitable[None]] | None = None
-) -> FastMCP:
+def _listing_server(name: str) -> FastMCP:
     server = FastMCP(name=name)
-    if before_listing is not None:
-        server.add_middleware(_BeforeListing(before_listing))
 
     @server.tool(name=f"{name}_tool")
     async def _tool() -> str:
@@ -376,17 +324,24 @@ def _listing_server(
     return server
 
 
-async def test_list_tools_reads_every_source_concurrently() -> None:
-    # Each server holds its listing until the other has started its own, so a
-    # surface that read the sources one after the other would never meet.
-    rendezvous = _Rendezvous(parties=2)
-    first = _listing_server("first", before_listing=rendezvous.arrive)
-    second = _listing_server("second", before_listing=rendezvous.arrive)
+class _RaisesOnCall(Middleware):
+    """Raises `fault` on every call the server is sent."""
 
-    tools = await McpSurface(sources={"first": first, "second": second}).list_tools()
+    def __init__(self, fault: Exception) -> None:
+        self._fault = fault
 
-    assert not rendezvous.stranded
-    assert sorted(tool.name for tool in tools) == ["first_tool", "second_tool"]
+    async def on_call_tool(self, context, call_next):
+        raise self._fault
+
+
+class _RaisesOnList(Middleware):
+    """Raises `fault` on every listing of the server's tools."""
+
+    def __init__(self, fault: Exception) -> None:
+        self._fault = fault
+
+    async def on_list_tools(self, context, call_next):
+        raise self._fault
 
 
 def _surface_with_a_slow_tool() -> FastMCP:
@@ -404,10 +359,9 @@ def _surface_with_a_slow_tool() -> FastMCP:
     return server
 
 
-async def test_a_per_tool_call_timeout_override_reaches_the_client() -> None:
-    server = _surface_with_a_slow_tool()
-    surface = McpSurface(
-        sources={"data-mcp": server},
+async def test_a_per_tool_call_timeout_override_bounds_its_call() -> None:
+    surface = _surface(
+        _surface_with_a_slow_tool(),
         call_timeouts={ToolId(server="data-mcp", name="get_data"): 0.01},
     )
 
@@ -419,97 +373,31 @@ async def test_a_per_tool_call_timeout_override_reaches_the_client() -> None:
     assert result.is_error is False
 
 
-async def test_a_per_tool_timeout_does_not_discard_the_held_client() -> None:
-    """The previous test proves the held client still answers after a
-    timeout; this one asserts on the internal identity directly, so a
-    regression that discarded and reconnected -- silently paying back the
-    round trips this held client exists to avoid -- would fail here even if
-    it still happened to answer correctly."""
-    server = _surface_with_a_slow_tool()
-    surface = McpSurface(
-        sources={"data-mcp": server},
-        call_timeouts={ToolId(server="data-mcp", name="get_data"): 0.01},
-    )
-
-    with pytest.raises(ToolSurfaceUnavailableError):
-        await surface.call_tool(tool=ToolId(server="data-mcp", name="get_data"), arguments={})
-    held = _held(surface, "data-mcp")
-
-    await surface.call_tool(tool=ToolId(server="data-mcp", name="search"), arguments={})
-
-    assert held is not None
-    assert _held(surface, "data-mcp") is held
-
-
-async def test_a_non_timeout_failure_discards_the_held_client(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A session that is actually broken -- not just slow -- must not keep
-    answering every later call with the same failure, so `call_tool`
-    discards it and the next call reconnects."""
-    surface = McpSurface(sources={"data-mcp": _answering_server()})
-    await surface.call_tool(tool=ToolId(server="data-mcp", name="search"), arguments={"parts": []})
-    broken = _held(surface, "data-mcp")
-
-    real_call_tool = Client.call_tool
-    calls = 0
-
-    async def _fails_once(self: Client, *args: object, **kwargs: object) -> object:
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            raise RuntimeError("transport closed")
-        return await real_call_tool(self, *args, **kwargs)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(Client, "call_tool", _fails_once)
-
-    with pytest.raises(ToolSurfaceUnavailableError, match="transport closed"):
-        await surface.call_tool(
-            tool=ToolId(server="data-mcp", name="search"), arguments={"parts": []}
-        )
-    assert _held(surface, "data-mcp") is None  # discarded, not yet replaced
-
-    # The next call reconnects a fresh client and actually serves it.
-    result = await surface.call_tool(
-        tool=ToolId(server="data-mcp", name="search"), arguments={"parts": []}
-    )
-    assert result.is_error is False
-    assert _held(surface, "data-mcp") is not broken
-
-
 @pytest.mark.parametrize(
-    ("raised", "outcome"),
-    [
-        (MCPError(code=REQUEST_TIMEOUT, message="Timed out"), "timeout"),
-        (MCPError(code=CONNECTION_CLOSED, message="Connection closed"), "transport_failed"),
-        (RuntimeError("transport closed"), "transport_failed"),
-    ],
-    ids=["mcp-request-timeout", "mcp-connection-closed", "transport-closed"],
+    ("ends_by", "outcome"),
+    [("deadline", "timeout"), ("raise", "transport_failed")],
+    ids=["past-its-deadline", "child-raises"],
 )
 async def test_a_call_with_no_result_still_leaves_one_tool_result(
-    monkeypatch: pytest.MonkeyPatch, raised: Exception, outcome: str
+    monkeypatch: pytest.MonkeyPatch, ends_by: str, outcome: str
 ) -> None:
-    """A call that times out or whose transport fails raises and adds one
-    `dfo.tool_result` observation naming how it ended."""
+    """A call that runs past its deadline or whose child raises raises and adds
+    one `dfo.tool_result` observation naming how it ended."""
     events: list[tuple[str, dict[str, object]]] = []
     monkeypatch.setattr(
         surface_module,
         "record_event",
         lambda name, *, level, metadata: events.append((name, dict(metadata))),
     )
-    surface = McpSurface(sources={"data-mcp": _answering_server()})
-
-    async def _fails(self: Client, *args: object, **kwargs: object) -> object:
-        raise raised
-
-    monkeypatch.setattr(Client, "call_tool", _fails)
+    server = _surface_with_a_slow_tool()
+    if ends_by == "raise":
+        server.add_middleware(_RaisesOnCall(RuntimeError("the child failed")))
+    surface = _surface(server, call_timeouts={ToolId(server="data-mcp", name="get_data"): 0.01})
 
     with pytest.raises(ToolSurfaceUnavailableError):
-        await surface.call_tool(
-            tool=ToolId(server="data-mcp", name="search"), arguments={"parts": []}
-        )
+        await surface.call_tool(tool=ToolId(server="data-mcp", name="get_data"), arguments={})
 
-    assert events == [("dfo.tool_result", {"tool": "search", "outcome": outcome})]
+    assert events == [("dfo.tool_result", {"tool": "get_data", "outcome": outcome})]
 
 
 @pytest.mark.parametrize(("cut_by", "outcome"), [("budget", "timeout"), ("cancel", "cancelled")])
@@ -524,7 +412,7 @@ async def test_a_cancelled_call_leaves_one_tool_result_and_still_raises(
         "record_event",
         lambda name, *, level, metadata: events.append((name, dict(metadata))),
     )
-    surface = McpSurface(sources={"data-mcp": _surface_with_a_slow_tool()})
+    surface = _surface(_surface_with_a_slow_tool())
     call = surface.call_tool(tool=ToolId(server="data-mcp", name="get_data"), arguments={})
 
     if cut_by == "budget":
@@ -545,48 +433,25 @@ async def test_a_cancelled_call_leaves_one_tool_result_and_still_raises(
     assert events == [("dfo.tool_result", {"tool": "get_data", "outcome": outcome})]
 
 
-@pytest.mark.parametrize("fails_at", ["uncovered", "connect", "release"])
-async def test_a_call_records_only_what_call_tool_did(
-    monkeypatch: pytest.MonkeyPatch, fails_at: str
-) -> None:
-    """A call to a server the surface does not cover records
-    `uncovered_server`, and one that cannot get a client records
-    `transport_failed`. A call whose release is cancelled after `call_tool`
-    answered has already recorded its result. In each case the call leaves
-    one `dfo.tool_result`."""
+async def test_a_call_to_an_uncovered_server_records_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A call to a server the surface does not cover leaves one `dfo.tool_result`,
+    `uncovered_server`."""
     events: list[tuple[str, dict[str, object]]] = []
     monkeypatch.setattr(
         surface_module,
         "record_event",
         lambda name, *, level, metadata: events.append((name, dict(metadata))),
     )
-    surface = McpSurface(sources={"data-mcp": _answering_server()})
-    clients = surface._call_clients["data-mcp"]
-    server = "analysis-mcp" if fails_at == "uncovered" else "data-mcp"
-    if fails_at == "connect":
+    surface = _surface(_answering_server())
 
-        async def refuse() -> None:
-            raise RuntimeError("connection refused")
+    with pytest.raises(ToolSurfaceUnavailableError):
+        await surface.call_tool(
+            tool=ToolId(server="analysis-mcp", name="search"), arguments={"parts": []}
+        )
 
-        monkeypatch.setattr(clients, "get", refuse)
-    elif fails_at == "release":
-        real_release = clients.release
-
-        async def cancelled_release(client: Client) -> None:
-            await real_release(client)
-            raise asyncio.CancelledError
-
-        monkeypatch.setattr(clients, "release", cancelled_release)
-
-    with pytest.raises((ToolSurfaceUnavailableError, asyncio.CancelledError)):
-        await surface.call_tool(tool=ToolId(server=server, name="search"), arguments={"parts": []})
-
-    expected = {
-        "uncovered": "uncovered_server",
-        "connect": "transport_failed",
-        "release": "ok",
-    }[fails_at]
-    assert [(name, meta["outcome"]) for name, meta in events] == [("dfo.tool_result", expected)]
+    assert [(name, meta["outcome"]) for name, meta in events] == [
+        ("dfo.tool_result", "uncovered_server")
+    ]
 
 
 @pytest.mark.parametrize("server", ["data-mcp", "analysis-mcp"], ids=["answers", "uncovered"])
@@ -601,7 +466,7 @@ async def test_a_recorder_that_raises_leaves_the_call_as_it_was(
         raise RuntimeError("exporter broken")
 
     monkeypatch.setattr(surface_module, "record_event", fail)
-    surface = McpSurface(sources={"data-mcp": _answering_server()})
+    surface = _surface(_answering_server())
     call = surface.call_tool(tool=ToolId(server=server, name="search"), arguments={"parts": []})
 
     if server == "data-mcp":
@@ -614,65 +479,6 @@ async def test_a_recorder_that_raises_leaves_the_call_as_it_was(
 def _raised_from(outer: BaseException, cause: BaseException) -> BaseException:
     outer.__cause__ = cause
     return outer
-
-
-@pytest.mark.parametrize(
-    ("raised", "retryable"),
-    [
-        (RuntimeError("Session task completed unexpectedly"), True),
-        (RuntimeError("transport closed"), True),
-        (MCPError(code=CONNECTION_CLOSED, message="Connection closed"), True),
-        (MCPError(code=REQUEST_TIMEOUT, message="Timed out"), True),
-        (MCPError(code=INTERNAL_ERROR, message="Server returned an error response"), True),
-        (MCPError(code=INVALID_REQUEST, message="Session terminated"), True),
-        (TimeoutError(), True),
-        (ConnectionRefusedError(), True),
-        (ValueError("a bug"), True),
-        (httpx2.UnsupportedProtocol("Request URL has an unsupported protocol 'ftp://'"), False),
-        (httpx2.LocalProtocolError("Illegal header value"), False),
-        (httpx2.InvalidURL("Invalid non-printable ASCII character in URL"), False),
-        (
-            _raised_from(
-                RuntimeError("Client failed to connect: certificate"),
-                _raised_from(
-                    httpx2.ConnectError("certificate"), ssl.SSLCertVerificationError("expired")
-                ),
-            ),
-            False,
-        ),
-    ],
-    ids=[
-        "session-ended",
-        "other-runtime-error",
-        "mcp-connection-closed",
-        "mcp-request-timeout",
-        "mcp-server-error",
-        "mcp-session-terminated",
-        "timeout",
-        "connection-refused",
-        "bug",
-        "unsupported-protocol",
-        "local-protocol-error",
-        "invalid-url",
-        "failed-certificate",
-    ],
-)
-async def test_a_failed_call_is_retryable_unless_a_permanent_fault_caused_it(
-    monkeypatch: pytest.MonkeyPatch, raised: Exception, retryable: bool
-) -> None:
-    surface = McpSurface(sources={"data-mcp": _answering_server()})
-
-    async def _fails(self: Client, *args: object, **kwargs: object) -> object:
-        raise raised
-
-    monkeypatch.setattr(Client, "call_tool", _fails)
-
-    with pytest.raises(ToolSurfaceUnavailableError) as excinfo:
-        await surface.call_tool(
-            tool=ToolId(server="data-mcp", name="search"), arguments={"parts": []}
-        )
-
-    assert excinfo.value.retryable is retryable
 
 
 @pytest.mark.parametrize(
@@ -748,157 +554,54 @@ async def test_the_error_fastmcp_raises_when_its_session_task_ends_is_retryable(
     assert transient(excinfo.value) is True
 
 
+@pytest.mark.parametrize(
+    ("raised", "retryable"),
+    [
+        (RuntimeError("Session task completed unexpectedly"), True),
+        (httpx2.UnsupportedProtocol("unsupported protocol 'ftp://'"), False),
+    ],
+    ids=["session-ended", "unsupported-protocol"],
+)
 async def test_a_failed_read_is_marked_retryable_by_the_type_that_failed_it(
-    monkeypatch: pytest.MonkeyPatch,
+    raised: Exception, retryable: bool
 ) -> None:
-    async def _session_ends(self: Client) -> object:
-        raise RuntimeError("Session task completed unexpectedly")
-
-    monkeypatch.setattr(Client, "list_tools", _session_ends)
+    server = _answering_server()
+    server.add_middleware(_RaisesOnList(raised))
 
     with pytest.raises(ToolSurfaceUnavailableError) as excinfo:
-        await McpSurface(sources={"data-mcp": _answering_server()}).list_tools()
+        await _surface(server).list_tools()
 
-    assert excinfo.value.retryable is True
-
-
-async def test_a_non_timeout_failure_does_not_tear_down_a_concurrent_call_on_the_same_client(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Two calls to one server in flight at once on the shared held client:
-    `describe` fails for a reason other than its own timeout while `search`
-    is still awaiting the transport. `_discard_call_client`'s
-    `client.__aexit__` must not tear the session down under `search` --
-    only once `search` itself is done with it."""
-    surface = McpSurface(sources={"data-mcp": _answering_server()})
-    # Warm the held client first, so both calls below share one session.
-    await surface.call_tool(tool=ToolId(server="data-mcp", name="search"), arguments={"parts": []})
-
-    real_call_tool = Client.call_tool
-    search_started = asyncio.Event()
-    release_search = asyncio.Event()
-
-    async def _scripted(self: Client, name: str, *args: object, **kwargs: object) -> object:
-        if name == "search":
-            search_started.set()
-            await release_search.wait()
-            return await real_call_tool(self, name, *args, **kwargs)  # type: ignore[arg-type]
-        if name == "describe":
-            await search_started.wait()
-            raise RuntimeError("transport closed")
-        return await real_call_tool(self, name, *args, **kwargs)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(Client, "call_tool", _scripted)
-
-    async def _run_describe() -> None:
-        with pytest.raises(ToolSurfaceUnavailableError, match="transport closed"):
-            await surface.call_tool(
-                tool=ToolId(server="data-mcp", name="describe"), arguments={"ids": []}
-            )
-        # By now the failed call has done whatever teardown it is going to
-        # do; only release `search` after that, so a buggy teardown lands
-        # while `search` is still mid-call rather than before it starts.
-        release_search.set()
-
-    search_task = asyncio.create_task(
-        surface.call_tool(tool=ToolId(server="data-mcp", name="search"), arguments={"parts": []})
-    )
-    describe_task = asyncio.create_task(_run_describe())
-
-    result = await asyncio.wait_for(search_task, timeout=5)
-    await describe_task
-
-    assert result.is_error is False
+    assert excinfo.value.retryable is retryable
 
 
-async def test_call_tool_holds_one_client_per_source_across_calls() -> None:
-    """`call_tool` reads no staleness benefit from a fresh session -- the
-    tool it invokes was already resolved by an earlier `list_tools` -- so it
-    holds one `Client` per source instead of opening one per call."""
-    surface = McpSurface(sources={"data-mcp": _answering_server()})
+class _MeetsOnList(Middleware):
+    """Lists the server's tools only once every server sharing `barrier` has
+    started listing."""
 
-    await surface.call_tool(
-        tool=ToolId(server="data-mcp", name="search"), arguments={"parts": [{"variable": "x"}]}
-    )
-    first = _held(surface, "data-mcp")
-    await surface.call_tool(
-        tool=ToolId(server="data-mcp", name="search"), arguments={"parts": [{"variable": "y"}]}
-    )
+    def __init__(self, barrier: asyncio.Barrier) -> None:
+        self._barrier = barrier
 
-    assert first is not None
-    assert _held(surface, "data-mcp") is first
+    async def on_list_tools(self, context, call_next):
+        await self._barrier.wait()
+        return await call_next(context)
 
 
-async def test_call_tool_gives_each_source_its_own_held_client() -> None:
-    # `ToolId.server` is a `Literal["data-mcp", "analysis-mcp"]`, so the two
-    # sources have to be named that way even though this test only cares
-    # that each gets its own client.
-    data_server = _listing_server("data-mcp")
-    analysis_server = _listing_server("analysis-mcp")
-    surface = McpSurface(sources={"data-mcp": data_server, "analysis-mcp": analysis_server})
+async def test_the_servers_are_listed_at_once() -> None:
+    """Each server's listing waits for the other's to start, so a surface that
+    listed them one after the other would run out its listing deadline."""
+    barrier = asyncio.Barrier(2)
+    data, analysis = _answering_server(), FastMCP(name="analysis-mcp")
 
-    await surface.call_tool(tool=ToolId(server="data-mcp", name="data-mcp_tool"), arguments={})
-    await surface.call_tool(
-        tool=ToolId(server="analysis-mcp", name="analysis-mcp_tool"), arguments={}
-    )
+    @analysis.tool(name="aggregate")
+    async def aggregate() -> str:
+        return "ok"
 
-    data_client = _held(surface, "data-mcp")
-    analysis_client = _held(surface, "analysis-mcp")
-    assert data_client is not None
-    assert analysis_client is not None
-    assert data_client is not analysis_client
+    for server in (data, analysis):
+        server.add_middleware(_MeetsOnList(barrier))
 
+    listed = await _surface(data, analysis, list_timeout_s=1).list_tools()
 
-async def test_call_tool_holds_one_client_per_caller() -> None:
-    callers = iter(["conversation:a", "conversation:b", "conversation:a"])
-    surface = McpSurface(
-        sources={"data-mcp": _answering_server()}, caller=lambda: CallerTurn(next(callers))
-    )
-
-    for _ in range(3):
-        await surface.call_tool(
-            tool=ToolId(server="data-mcp", name="search"), arguments={"parts": []}
-        )
-
-    a = _held(surface, "data-mcp", "conversation:a")
-    b = _held(surface, "data-mcp", "conversation:b")
-    assert a is not None
-    assert b is not None
-    assert a is not b
-
-
-async def test_aclose_disconnects_and_forgets_every_held_call_client() -> None:
-    surface = McpSurface(sources={"data-mcp": _answering_server()})
-    await surface.call_tool(tool=ToolId(server="data-mcp", name="search"), arguments={"parts": []})
-    client = _held(surface, "data-mcp")
-
-    await surface.aclose()
-
-    assert client is not None
-    assert _held(surface, "data-mcp") is None
-    assert client.is_connected() is False
-
-
-def test_a_url_source_is_accepted_without_connecting() -> None:
-    assert McpSurface(sources={"data-mcp": UNREACHABLE_URL}) is not None
-
-
-def test_a_url_source_carries_the_resolved_bearer_token() -> None:
-    # A URL source is the real, gated mount (`harness.agents.build_tool_surface`
-    # builds one from `settings.data_mcp_url` / `settings.analysis_mcp_url`); it
-    # must carry the same token `common.auth.apply_gate` resolved for the process.
-    apply_gate(FastMCP(), token="test-token", disabled=False)
-
-    assert _auth_for(UNREACHABLE_URL) == "test-token"
-
-
-def test_an_in_memory_source_carries_no_auth() -> None:
-    # The in-memory transport bypasses HTTP entirely, so it bypasses the gate
-    # too; passing it a bearer would only make `fastmcp.Client` raise, since
-    # that transport doesn't support `auth=`.
-    apply_gate(FastMCP(), token="test-token", disabled=False)
-
-    assert _auth_for(_answering_server()) is None
+    assert {"search", "aggregate"} <= {schema.name for schema in listed}
 
 
 async def test_the_fixture_surface_serves_what_it_was_given() -> None:
@@ -932,7 +635,7 @@ def _answering_server() -> FastMCP:
 
 
 async def test_call_tool_returns_the_digest_the_structured_content_and_the_meta() -> None:
-    surface = McpSurface(sources={"data-mcp": _answering_server()})
+    surface = _surface(_answering_server())
 
     result = await surface.call_tool(
         tool=ToolId(server="data-mcp", name="search"), arguments={"parts": [{"variable": "x"}]}
@@ -947,7 +650,7 @@ async def test_call_tool_returns_the_digest_the_structured_content_and_the_meta(
 
 async def test_call_tool_returns_a_refusal_rather_than_raising() -> None:
     # A refusal is the tool's answer; its typed detail is what a caller acts on.
-    surface = McpSurface(sources={"data-mcp": _answering_server()})
+    surface = _surface(_answering_server())
 
     result = await surface.call_tool(
         tool=ToolId(server="data-mcp", name="describe"), arguments={"ids": ["x"]}
@@ -959,7 +662,7 @@ async def test_call_tool_returns_a_refusal_rather_than_raising() -> None:
 
 
 async def test_call_tool_on_an_uncovered_server_raises_naming_the_covered_ones() -> None:
-    surface = McpSurface(sources={"data-mcp": _answering_server()})
+    surface = _surface(_answering_server())
 
     with pytest.raises(
         ToolSurfaceUnavailableError, match=r"no server named 'analysis-mcp'.*'data-mcp'"
@@ -970,7 +673,7 @@ async def test_call_tool_on_an_uncovered_server_raises_naming_the_covered_ones()
 
 
 async def test_call_tool_on_an_unreachable_server_raises_naming_the_tool() -> None:
-    surface = McpSurface(sources={"data-mcp": UNREACHABLE_URL})
+    surface = unreachable_surface()
 
     with pytest.raises(ToolSurfaceUnavailableError, match="could not call 'search'") as excinfo:
         await surface.call_tool(tool=ToolId(server="data-mcp", name="search"), arguments={})
@@ -994,20 +697,24 @@ async def test_the_fixture_surface_answers_from_its_canned_responses() -> None:
 
 
 def _reporting_server() -> FastMCP:
-    """A data-mcp stand-in whose `get_data` reports twice while it waits, then answers."""
+    """A data-mcp stand-in whose `get_data` reports twice while it waits, then
+    answers. It reports to the in-process call's sink, as data-mcp's `get_data`
+    does (`common.supplied_call.supplied_progress`)."""
     server = FastMCP(name="data-mcp")
 
     @server.tool(name="get_data")
-    async def get_data(ctx: Context) -> ToolResult:
-        await ctx.report_progress(progress=0, total=None, message="submitted")
-        await ctx.report_progress(progress=12.5, total=None, message="running")
+    async def get_data() -> ToolResult:
+        report = supplied_progress()
+        assert report is not None
+        await report(0, None, "submitted")
+        await report(12.5, None, "running")
         return ToolResult(content="fetched", structured_content={"status": "ok"})
 
     return server
 
 
 async def test_call_tool_hands_the_servers_progress_reports_to_on_progress() -> None:
-    surface = McpSurface(sources={"data-mcp": _reporting_server()})
+    surface = _surface(_reporting_server())
     reports: list[ProgressReport] = []
 
     result = await surface.call_tool(
@@ -1026,7 +733,7 @@ async def test_call_tool_hands_the_servers_progress_reports_to_on_progress() -> 
 async def test_a_raising_progress_callback_does_not_fail_the_call(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    surface = McpSurface(sources={"data-mcp": _reporting_server()})
+    surface = _surface(_reporting_server())
     heard: list[ProgressReport] = []
 
     def _raises(report: ProgressReport) -> None:
@@ -1045,23 +752,3 @@ async def test_a_raising_progress_callback_does_not_fail_the_call(
     assert [record.getMessage() for record in caplog.records] == [
         "a progress callback raised; dropping its report"
     ] * 2
-
-
-async def test_a_call_without_on_progress_leaves_the_clients_default_handler(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    surface = McpSurface(sources={"data-mcp": _reporting_server()})
-    real_call_tool = Client.call_tool
-    handlers: list[object] = []
-
-    async def _spy(self: Client, *args: object, **kwargs: object) -> object:
-        handlers.append(kwargs.get("progress_handler"))
-        return await real_call_tool(self, *args, **kwargs)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(Client, "call_tool", _spy)
-
-    result = await surface.call_tool(tool=ToolId(server="data-mcp", name="get_data"), arguments={})
-
-    assert handlers == [None]
-    assert result.is_error is False
-    assert result.structured_content == {"status": "ok"}

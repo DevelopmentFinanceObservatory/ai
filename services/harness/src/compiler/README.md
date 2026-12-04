@@ -11,16 +11,16 @@ Its tests live in `services/harness/tests/compiler/`.
 
 ## What it does
 
-| Module              | Role                                                                                                                                                |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `surface.py`        | Reads the live tool surface over MCP (`McpSurface`) and hashes each tool's argument schema                                                          |
-| `parent_surface.py` | Reads the same surface in process, through the vouched child executors (`ParentSurface`); `call_child` runs one call, also for `harness.mcp_client` |
-| `capabilities.py`   | The hand-maintained table of what each tool implements, takes and returns, pinned to a schema hash                                                  |
-| `sources.py`        | Reads a `search` envelope into the `SelectedSource`s a retrieval may name                                                                           |
-| `evidence.py`       | Compares a requirement with what is known about a retrieval; before approval, with the selected source                                              |
-| `arguments.py`      | Validates a step's literal arguments against the tool's JSON Schema and an analysis verb's op-spec                                                  |
-| `compile.py`        | `compile_plan`: checks the translation, maps operations to tools, writes every argument, builds steps                                               |
-| `frame_columns.py`  | Binds a step's role columns to a retrieved frame's and bounds its StatVar count, for the executor                                                   |
+| Module              | Role                                                                                                                                            |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `surface.py`        | Defines the tool surface (`ToolSurface`, `FixtureSurface`) and hashes each tool's argument schema                                               |
+| `parent_surface.py` | Serves the surface in process, through the vouched child executors (`ParentSurface`); `call_child` runs one call, also for `harness.mcp_client` |
+| `capabilities.py`   | The hand-maintained table of what each tool implements, takes and returns, pinned to a schema hash                                              |
+| `sources.py`        | Reads a `search` envelope into the `SelectedSource`s a retrieval may name                                                                       |
+| `evidence.py`       | Compares a requirement with what is known about a retrieval; before approval, with the selected source                                          |
+| `arguments.py`      | Validates a step's literal arguments against the tool's JSON Schema and an analysis verb's op-spec                                              |
+| `compile.py`        | `compile_plan`: checks the translation, maps operations to tools, writes every argument, builds steps                                           |
+| `frame_columns.py`  | Binds a step's role columns to a retrieved frame's and bounds its StatVar count, for the executor                                               |
 
 The records it consumes and produces live in `planner`: `Translation` and the
 `Operation` union in `planner.operations`, `Workflow`, `WorkflowStep`,

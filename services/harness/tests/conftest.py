@@ -37,7 +37,7 @@ self-isolating regardless of how it is invoked.
 compiler, translator and executor suites alike.
 
 `running_lifespan` and `mounted_mcp_transport` drive the composed FastAPI
-app's lifespan by hand and reach a mounted MCP server through it, for tests
+app's lifespan by hand and reach the combined MCP server through it, for tests
 that cross the boundary between services. Both are fixtures rather than
 importable helpers because a test module importing its own conftest by name is
 ambiguous when the workspace root has one too.
@@ -126,7 +126,7 @@ from planner.plan import (
 )
 from planner.settings import AgentSettings
 from planner.workflow import ResolvedEntity, SelectedSource
-from presentation_mcp import server as presentation_server
+from presentation_mcp.settings import settings as presentation_settings
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -167,18 +167,17 @@ _UNREACHABLE_APIS = "http://127.0.0.1:9"
 
 
 @pytest.fixture(autouse=True)
-def _no_dfo_apis(monkeypatch: pytest.MonkeyPatch) -> None:
+def _no_dfo_apis(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Point every dfo-apis origin a test does not set at `_UNREACHABLE_APIS`, so a
-    test reaches no dfo-apis on any machine. presentation-mcp reads its settings once,
-    at import (`presentation_mcp.server.settings`), so its origin is replaced there;
-    settings built later read `DFO_APIS_URL`. A test that needs a platform patches
+    test reaches no dfo-apis on any machine. Every settings object reads
+    `DFO_APIS_URL`; presentation-mcp caches its own (`presentation_mcp.settings.settings`),
+    so the cache is cleared before the test and after it, and the next read sees the
+    origin the test runs under. A test that needs a platform patches
     `presentation_mcp.server.PlatformAssembler` or sets the origin itself."""
     monkeypatch.setenv("DFO_APIS_URL", _UNREACHABLE_APIS)
-    monkeypatch.setattr(
-        presentation_server,
-        "settings",
-        presentation_server.settings.model_copy(update={"dfo_apis_url": _UNREACHABLE_APIS}),
-    )
+    presentation_settings.cache_clear()
+    yield
+    presentation_settings.cache_clear()
 
 
 @pytest.fixture(autouse=True)
@@ -561,13 +560,11 @@ def running_lifespan() -> Callable[[FastAPI], Any]:
 
 @pytest.fixture
 def mounted_mcp_transport() -> Callable[..., StreamableHttpTransport]:
-    """Return a factory for a fastmcp transport that talks MCP to a path mounted on `app`.
+    """Return a factory for a fastmcp transport that talks MCP to a path mounted on `app`,
+    such as the combined server at `/mcp/`.
 
-    `token`, when given, is carried as the transport's own bearer auth (the
-    same form `test_server.py`'s callers pass to `Client(transport,
-    auth=...)` directly) -- so a `ToolSurface` built over this transport,
-    which never sees a per-call `auth=` of its own, still reaches a mount
-    `common.auth.apply_gate` has gated. `statuses`, when given, collects the
+    `token`, when given, is carried as the transport's own bearer auth, so the
+    client reaches a mount `common.auth.apply_gate` has gated. `statuses`, when given, collects the
     HTTP status of every response: mcp's client raises a non-2xx answer as
     `MCPError(INTERNAL_ERROR)` without its status, so a test reads a 401 off
     this list.

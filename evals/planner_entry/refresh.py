@@ -413,7 +413,7 @@ async def refresh(
         )
 
     # Searches go through the live surface's own data-mcp session, which carries the
-    # search context `_meta` `McpSurface` does not send.
+    # search context `_meta` `ParentSurface` does not send.
     client = live.data_client
     await asyncio.gather(*(one(client, task_id) for task_id in recording_tasks))
     first_turn = {task.id for task in load_tasks()}

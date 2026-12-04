@@ -19,8 +19,9 @@ import pytest
 from analysis_mcp.server import mcp as analysis_mcp
 from common.materialisation import FrameRef
 from compiler.compile import compile_plan
+from compiler.parent_surface import ParentSurface
 from compiler.sources import source_from_spec_block
-from compiler.surface import McpSurface, ToolCallResult, ToolSurface, ToolSurfaceUnavailableError
+from compiler.surface import ToolCallResult, ToolSurface, ToolSurfaceUnavailableError
 from data_mcp.server import mcp as data_mcp
 from executor.outcomes import Accepted, EvidenceRecord
 from harness.graph.execute import record_served_scopes
@@ -32,6 +33,7 @@ from harness.graph.state import (
     ORCHESTRATOR_SPECS_KEY,
 )
 from harness.planner_adapter import PlannerAdapter
+from harness.public_mcp.ops import vouched_executor
 from harness.scope_choices import planner_axes
 from harness.settings import Settings
 from harness.studio_state import ConversationState
@@ -87,7 +89,7 @@ _FRANCE = _french_dac1(_US_MULTILATERAL)
 _MULTILATERAL = _US_MULTILATERAL["spec_id"]
 _TOTAL = _US_TOTAL["spec_id"]
 _US = "United States of America"
-_MCP = McpSurface(sources={"data-mcp": data_mcp, "analysis-mcp": analysis_mcp})
+_MCP = ParentSurface(servers=(data_mcp, analysis_mcp), executor=vouched_executor)
 
 
 def _searched(block: dict[str, Any], words: str) -> dict[str, Any]:
