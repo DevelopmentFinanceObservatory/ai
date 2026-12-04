@@ -44,7 +44,14 @@ For each conversation:
    `plan_rewrite_maps` and whole-row before-images in `plan_rewrite_backup` (for
    inspection only), bump the conversation's `version` and that of each cursor
    whose row or child rows changed, and clear a lapsed lease, so a stalled
-   holder's renewal and fenced writes fail.
+   holder's renewal and fenced writes fail. The before-images cover every row
+   the write changes, the conversation's row and each bumped cursor's included.
+6. Check the rows as the rewrite leaves them, before anything commits: each
+   stored plan's frozen and live hashes agree and match its approval, the
+   stored revisions are exactly the mapped ones, every run, `run_plans` row and
+   spec digest verifies again, and no text names a moved revision or its prefix.
+   Any disagreement, such as a plan whose hashed text named another plan's
+   prefix, is a `revision_mismatch`.
 
 A conversation that fails a check stays byte-equal and is reported in the
 remainder by reason. Transcripts (`agent_records.body`) take token substitution
@@ -56,11 +63,9 @@ conversation, the migrations' advisory lock (`bound_and_lock`), so it waits out
 a migration. The default dry run does every write, checks the deferred constraints,
 and rolls back. `--apply` commits. `--drop-backup` drops the tool's tables.
 
-There is no restore in this release. A rollback reads the old and the new model
-both, so the release that ships a real target builds it with that target; it
-reads `plan_rewrite_conversations` and `plan_rewrite_maps` for what each apply
-wrote. Until then the before-images serve inspection, and a fault is fixed
-forward.
+The tool has no restore. The before-images are for inspection, and
+`plan_rewrite_conversations` and `plan_rewrite_maps` record what each apply
+wrote. A faulty apply is fixed forward.
 
 Output: a start line naming the mode and the `rewrite_id`, one JSON line per
 conversation with a change or a problem, then one summary line. None holds a
@@ -68,8 +73,10 @@ user's text.
 
 Exit status: 0 when nothing is left over; 1 when the database refused or when a
 conversation lands in the remainder for a reason other than `busy`, among them
-`error`, an exception a target or the analysis raised; 3 when only `busy` conversations remain, so the
-runbook runs it again; 2 on a usage error or with no or an invalid database
+`error`, an exception a target or the analysis raised, or a write the database
+refused, which ends the sweep and lists the conversations it never reached as
+`not_reached`; 3 when only `busy` conversations remain, so the runbook runs it
+again; 2 on a usage error or with no or an invalid database
 configuration.
 
 The module connects as the harness does (`harness.settings.Settings`,
@@ -80,6 +87,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import hashlib
 import json
 import re
@@ -178,7 +186,9 @@ class Reason(StrEnum):
     COLLISION = "collision"
     TOKEN_MISMATCH = "token_mismatch"
     NOT_ROUND_TRIP = "not_round_trip"
+    REVISION_MISMATCH = "revision_mismatch"
     ERROR = "error"
+    NOT_REACHED = "not_reached"
 
 
 class Mode(StrEnum):
@@ -539,6 +549,7 @@ _REASON_ORDER: Final = (
     Reason.COLLISION,
     Reason.TOKEN_MISMATCH,
     Reason.NOT_ROUND_TRIP,
+    Reason.REVISION_MISMATCH,
     Reason.ERROR,
 )
 _READ_ERRORS: Final = (UnreadablePlanError, pydantic.ValidationError)
@@ -588,6 +599,8 @@ def analyse(
         _rewrite(
             found, rows, values, runs, targets, principal=principal, conversation_id=conversation_id
         )
+    if not found.problems:
+        _check_after(found, rows, seen, principal=principal, conversation_id=conversation_id)
     if found.problems:
         found.reason = next(reason for reason in _REASON_ORDER if found.problems[reason])
         found.updates, found.run_plans, found.run_keys = {}, None, None
@@ -667,8 +680,89 @@ def _check_injective(found: Analysis, seen: set[str]) -> None:
         found.refuse(Reason.COLLISION)
     old_prefixes = [old[:_PREFIX] for old in found.revisions]
     staying = {kept[:_PREFIX] for kept in seen - found.revisions.keys()}
-    if len(set(old_prefixes)) != len(old_prefixes) or staying & set(old_prefixes):
+    if len(set(old_prefixes)) != len(old_prefixes) or staying & (set(old_prefixes) | prefixes):
         found.refuse(Reason.COLLISION)
+
+
+def _rewritten(found: Analysis, rows: Sequence[Row]) -> list[Row]:
+    """`rows` as the rewrite leaves them: updated texts, and the `run_plans` and
+    `run_keys` rows it replaces."""
+    after: list[Row] = []
+    for row in rows:
+        if row.table == "run_plans" and found.run_plans is not None:
+            continue
+        if row.table == "run_keys" and found.run_keys is not None:
+            continue
+        changed = found.updates.get((row.table, row.key), {})
+        after.append(
+            Row(
+                table=row.table,
+                key=row.key,
+                texts={column: changed.get(column, text) for column, text in row.texts.items()},
+                whole=row.whole,
+                plain={column: changed.get(column, value) for column, value in row.plain.items()},
+            )
+        )
+    pk = rows[0].key[0] if rows else None
+    for revision, plan in found.run_plans or ():
+        after.append(Row("run_plans", (pk, revision), {"plan": plan}, ""))
+    for key, run_id in found.run_keys or ():
+        after.append(Row("run_keys", (pk, key), {}, "", {"run_id": run_id}))
+    return after
+
+
+def _check_after(
+    found: Analysis,
+    rows: Sequence[Row],
+    seen: set[str],
+    *,
+    principal: str,
+    conversation_id: str,
+) -> None:
+    """Refuse the rewrite (`revision_mismatch`) unless the rows it leaves pass
+    every check an unchanged conversation passes, under the identity target, and
+    name the revisions the map says they name.
+
+    Over the rewritten rows: each plan's frozen and live hashes agree and match
+    its approval; each `run_plans` row sits under its plan's revision or workflow
+    digest; each run's digest and key verify; each spec digest verifies. The
+    stored revisions are exactly the mapped ones, and every revision, or prefix
+    of one, that any text names is a revision some stored plan has. A
+    substitution inside a plan's hashed text, or any other path that moves a
+    revision without the map, fails here."""
+    after = _rewritten(found, rows)
+    values = {
+        (row.table, row.key, column): _loaded(text)
+        for row in after
+        for column, text in row.texts.items()
+    }
+    again = Analysis()
+    try:
+        stored = _map_plans(again, after, values, CURRENT_TARGETS)
+        _check_runs(again, after, values, principal=principal, conversation_id=conversation_id)
+        _check_specs(again, after)
+    except _READ_ERRORS:
+        found.refuse(Reason.REVISION_MISMATCH)
+        return
+    if again.problems or again.revisions:
+        found.refuse(Reason.REVISION_MISMATCH)
+        return
+    if stored != {found.revisions.get(revision, revision) for revision in seen}:
+        found.refuse(Reason.REVISION_MISMATCH)
+        return
+    known = seen | stored
+    named = {
+        token
+        for row in after
+        for text in row.texts.values()
+        if text is not None
+        for token in _TOKEN.findall(text)
+    }
+    full = {token for token in named if len(token) > _PREFIX}
+    prefixes = named - full
+    stale = {revision[:_PREFIX] for revision in known - stored}
+    if (full & known) - stored or (prefixes & stale) - {kept[:_PREFIX] for kept in stored}:
+        found.refuse(Reason.REVISION_MISMATCH)
 
 
 @dataclass(frozen=True)
@@ -691,8 +785,8 @@ def _check_runs(
 ) -> list[_Run]:
     """Verify each run's stored digest and key against its stored rows, the live
     model's digest against the frozen one, and a request run's workflow digest.
-    A run with no submission, which the removed ADK importer stored
-    (`adk_import.py` before 0a1aec553), has its key verified alone."""
+    A run stored with `runs.submission` NULL, as the removed ADK importer stored
+    one, has its key verified alone."""
     ledger_id = ledger_conversation_id(principal, conversation_id)
     keys = {row.key[1] for row in rows if row.table == "run_keys"}
     plan_revisions = {row.key[1] for row in rows if row.table == "run_plans"}
@@ -1095,10 +1189,23 @@ async def _write(
     """Write `found`'s rewrite of conversation `pk` under the targets named
     `targets`: its record (`_record`) and its before-images, then its rows."""
     await _record(conn, pk=pk, revisions=found.revisions, rewrite_id=rewrite_id, targets=targets)
+    # A cursor whose own row or any of its child rows changed: the first key part
+    # of `turn_cursors` is its id, and of a turn-scoped table the cursor's.
+    cursors = sorted(
+        {
+            key[0]
+            for name, key in found.updates
+            if name == "turn_cursors" or _BY_NAME[name].scope == "turn"
+        }
+    )
+    # Every row the write changes, the conversation's own and each bumped
+    # cursor's included.
     images = [
         row
         for row in rows
         if (row.table, row.key) in found.updates
+        or row.table == "conversations"
+        or (row.table == "turn_cursors" and row.key[0] in cursors)
         or (row.table == "run_plans" and found.run_plans is not None)
         or (row.table == "run_keys" and found.run_keys is not None)
     ]
@@ -1133,15 +1240,6 @@ async def _write(
             "INSERT INTO run_keys (conversation, idempotency_key, run_id) VALUES ($1, $2, $3)",
             [(pk, key, run_id) for key, run_id in found.run_keys],
         )
-    # A cursor whose own row or any of its child rows changed: the first key part
-    # of `turn_cursors` is its id, and of a turn-scoped table the cursor's.
-    cursors = sorted(
-        {
-            key[0]
-            for name, key in found.updates
-            if name == "turn_cursors" or _BY_NAME[name].scope == "turn"
-        }
-    )
     if cursors:
         await conn.execute(
             "UPDATE turn_cursors SET version = version + 1, updated_at = now() "
@@ -1188,19 +1286,23 @@ class Summary:
     remainder: dict[str, list[int]] = field(default_factory=lambda: defaultdict(list))
 
     def add(self, found: Analysis) -> None:
+        """Count what `found` read, and what it writes unless it was refused, in
+        which case only its reason counts, once."""
         self.plans_read += found.plans_read
-        self.revisions_moving += len(found.revisions)
         self.runs += found.runs
         self.request_runs += found.request_runs
         self.runs_without_submission += found.runs_without_submission
+        self.unmapped_references += found.unmapped_references
+        self.legacy_shapes.update(found.legacy_shapes)
+        self.token_refused.update(found.token_refused)
+        if found.reason is not None:
+            self.problems[found.reason] += 1
+            return
+        self.revisions_moving += len(found.revisions)
         self.carried_rehashed += found.carried_rehashed
         self.runs_rekeyed += found.runs_rekeyed
         self.digests_recomputed += found.digests_recomputed
-        self.unmapped_references += found.unmapped_references
         self.references.update(found.references)
-        self.legacy_shapes.update(found.legacy_shapes)
-        self.token_refused.update(found.token_refused)
-        self.problems.update(found.problems)
 
     def line(self) -> dict[str, JsonValue]:
         return {
@@ -1316,14 +1418,15 @@ async def run(
                         f"DROP TABLE IF EXISTS {BACKUP_TABLE}, {MAP_TABLE}, {CONVERSATIONS_TABLE}"
                     )
                 else:
-                    pks = list(conversations) or [
+                    pks = list(dict.fromkeys(conversations)) or [
                         record["id"]
                         for record in await conn.fetch("SELECT id FROM conversations ORDER BY id")
                     ]
-                    for pk in pks:
-                        await _one(conn, shared, pk, targets=targets)
+                    await _sweep(conn, shared, pks, targets=targets)
             finally:
-                await conn.execute("SELECT pg_advisory_unlock($1)", _RUN_LOCK_KEY)
+                # A dropped connection has no lock left to release.
+                with contextlib.suppress(*_CONNECTION_ERRORS):
+                    await conn.execute("SELECT pg_advisory_unlock($1)", _RUN_LOCK_KEY)
     except asyncpg.PostgresError as exc:
         print(
             f"plan_rewrite: refused, SQLSTATE {getattr(exc, 'sqlstate', None)}: {exc}",
@@ -1333,6 +1436,32 @@ async def run(
     finally:
         _report(out, summary.line())
     return summary.status() if status is None else status
+
+
+# What ends a sweep: the database refused a write, or the connection is gone.
+_CONNECTION_ERRORS: Final = (asyncpg.PostgresError, asyncpg.InterfaceError, OSError)
+
+
+async def _sweep(conn: Any, shared: _Pass, pks: Sequence[int], *, targets: Targets) -> None:
+    """Rewrite each of `pks` in turn. A database error or a lost connection
+    records its conversation as `error`, ends the sweep and lists the
+    conversations it never reached as `not_reached`."""
+    summary = shared.summary
+    for index, pk in enumerate(pks):
+        try:
+            await _one(conn, shared, pk, targets=targets)
+        except _CONNECTION_ERRORS as exc:
+            print(f"plan_rewrite: conversation {pk} ended the sweep: {exc!r}", file=sys.stderr)
+            summary.problems[Reason.ERROR] += 1
+            summary.remainder[Reason.ERROR].append(pk)
+            _report(
+                shared.out, {**_bare_line(pk, "skipped", Reason.ERROR), "error": type(exc).__name__}
+            )
+            rest = list(pks[index + 1 :])
+            summary.remainder[Reason.NOT_REACHED].extend(rest)
+            for unreached in rest:
+                _report(shared.out, _bare_line(unreached, "skipped", Reason.NOT_REACHED))
+            return
 
 
 async def _locked(conn: Any, pk: int, *, lock: bool, time_sql: str) -> asyncpg.Record | None:
@@ -1385,12 +1514,13 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
             summary.remainder[Reason.ERROR].append(pk)
             line = {**_bare_line(pk, "skipped", Reason.ERROR), "error": type(exc).__name__}
             return
-        summary.add(found)
         if found.reason is not None:
+            summary.add(found)
             summary.remainder[found.reason].append(pk)
             line = _conversation_line(pk, "skipped", found)
             return
         if not found.changes:
+            summary.add(found)
             return
         if mode is not Mode.COUNT:
             assert shared.rewrite_id is not None
@@ -1403,6 +1533,9 @@ async def _one(conn: Any, shared: _Pass, pk: int, *, targets: Targets) -> None:
                 rewrite_id=shared.rewrite_id,
                 targets=targets.name,
             )
+        # Counted once the write is in, so a write the database refuses counts
+        # only as `error`.
+        summary.add(found)
         committing = mode is Mode.APPLY
         line = _conversation_line(pk, "rewritten" if committing else "would_rewrite", found)
     except (_BusyError, asyncpg.LockNotAvailableError):

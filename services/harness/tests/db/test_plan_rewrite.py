@@ -218,8 +218,8 @@ _SPEC_BLOCK: Final = {"spec_id": "spec_1", "label": "ODA, total", "unit": "USD"}
 
 async def _import_run(conn: AsyncConnection, pk: int, run: Any, approved: Plan) -> None:
     """Store `run` and `approved` as the removed ADK importer stored a ledger's
-    runs (`adk_import._write` before 0a1aec553): the record and the plan as JSON
-    objects, and no submission when the ledger held none."""
+    runs: the record and the plan as JSON objects, and no submission when the
+    ledger held none."""
     await conn.execute(
         text(
             "INSERT INTO runs (conversation, run_id, record, submission, retrievals) "
@@ -593,6 +593,34 @@ async def test_two_plans_landing_on_one_revision_are_a_collision(
     )
 
     assert (status, summary["remainder"]) == (1, {"collision": [seeded.pk]})
+    assert (summary["collision"], summary["revisions_moving"]) == (1, 0)
+    assert await _snapshot(pg_engine) == before
+
+
+async def test_a_rewrite_that_moves_a_plan_the_map_does_not_name_is_refused(
+    pg_engine: AsyncEngine, clock: StoreClock
+) -> None:
+    # A stays-put plan whose question names the moving plan's prefix: the
+    # substitution changes its hashed text, so its revision moves unmapped.
+    seeded = await _seed(pg_engine, clock, "conversation-1")
+    moving = _entry_naming("sum_of")["plan"]
+    staying = copy.deepcopy(_entry_naming("rank")["plan"])
+    assert _first_spec(staying) != _first_spec(moving)
+    staying["question"] += f" (revises plan {seeded.revision[:12]})"
+    other = Plan.model_validate(staying)
+    async with pg_engine.begin() as conn:
+        await store_plan_on(conn, seeded.pk, plan_revision(other), other.model_dump_json())
+    before = await _snapshot(pg_engine)
+    reading = _reading(_first_spec(moving), _SPEC)
+
+    status, summary, lines = await _run(
+        pg_engine,
+        Mode.APPLY,
+        targets=Targets(name="test-named", plan=reading, submission=reading),
+    )
+
+    assert (status, summary["remainder"]) == (1, {"revision_mismatch": [seeded.pk]})
+    assert [line["outcome"] for line in lines] == ["skipped"]
     assert await _snapshot(pg_engine) == before
 
 
@@ -755,6 +783,11 @@ async def test_a_cursor_whose_child_rows_alone_change_is_bumped(
     assert (await _run(pg_engine, Mode.APPLY, targets=_MOVED))[0] == 0
 
     assert (await _one(pg_engine, "SELECT version FROM turn_cursors"))[0] == version + 1
+    imaged = await _all(pg_engine, f"SELECT table_name, row FROM {plan_rewrite.BACKUP_TABLE}")
+    assert {table: row["version"] for table, row in imaged if table == "turn_cursors"} == {
+        "turn_cursors": version
+    }
+    assert "conversations" in {table for table, _ in imaged}
 
 
 async def test_an_exception_from_a_target_is_an_error_and_the_sweep_goes_on(
@@ -774,6 +807,29 @@ async def test_an_exception_from_a_target_is_an_error_and_the_sweep_goes_on(
     assert (status, summary["conversations"]) == (1, 2)
     assert summary["remainder"] == {"error": [first.pk, second.pk]}
     assert [(line["reason"], line["error"]) for line in lines] == [("error", "KeyError")] * 2
+    assert await _snapshot(pg_engine) == before
+
+
+async def test_a_write_the_database_refuses_ends_the_sweep_and_names_the_rest(
+    pg_engine: AsyncEngine, clock: StoreClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = await _seed(pg_engine, clock, "conversation-1")
+    second = await _seed(pg_engine, clock, "conversation-2")
+    before = await _snapshot(pg_engine)
+
+    async def refused(conn: Any, **_: Any) -> None:
+        await conn.execute("SELECT 1 / 0")
+
+    monkeypatch.setattr(plan_rewrite, "_write", refused)
+    status, summary, lines = await _run(pg_engine, Mode.APPLY, targets=_MOVED)
+
+    assert (status, summary["error"], summary["rewritten"]) == (1, 1, 0)
+    assert (summary["revisions_moving"], summary["runs_rekeyed"]) == (0, 0)
+    assert summary["remainder"] == {"error": [first.pk], "not_reached": [second.pk]}
+    assert [(line["reason"], line.get("error")) for line in lines] == [
+        ("error", "DivisionByZeroError"),
+        ("not_reached", None),
+    ]
     assert await _snapshot(pg_engine) == before
 
 
@@ -845,17 +901,46 @@ def test_a_moving_prefix_shared_with_another_stored_revision_is_a_collision() ->
     for revisions, seen in (
         ({moving: "c" * 64, shared_prefix: "d" * 64}, {moving, shared_prefix}),
         ({moving: "c" * 64}, {moving, shared_prefix}),
+        ({"c" * 64: shared_prefix[:12] + "d" * 52}, {"c" * 64, shared_prefix}),
     ):
         found = plan_rewrite.Analysis(revisions=dict(revisions))
         plan_rewrite._check_injective(found, seen)
         assert found.problems == {"collision": 1}
 
 
+@pytest.mark.parametrize(
+    ("named", "problems"),
+    [
+        pytest.param("a" * 64, {"revision_mismatch": 1}, id="moved revision"),
+        pytest.param("a" * 12, {"revision_mismatch": 1}, id="moved prefix"),
+        pytest.param(None, {}, id="new prefix"),
+    ],
+)
+def test_a_text_still_naming_a_moved_revision_fails_the_check_after(
+    named: str | None, problems: dict[str, int]
+) -> None:
+    plan = _entry_naming("sum_of")["plan"]
+    moved = legacy_revision(plan)
+    state = {"plans": [plan], "note": f"see {named or moved[:12]}"}
+    texts = {"turn_state": json.dumps(state), "composition": None, "canvas_writes": "[]"}
+    found = plan_rewrite.Analysis(revisions={"a" * 64: moved})
+
+    plan_rewrite._check_after(
+        found,
+        [plan_rewrite.Row("conversations", (1,), texts, "")],
+        {"a" * 64},
+        principal="p",
+        conversation_id="c",
+    )
+
+    assert found.problems == problems
+
+
 async def test_a_conversation_that_is_gone_is_reported(
     pg_engine: AsyncEngine, clock: StoreClock
 ) -> None:
-    status, summary, _ = await _run(pg_engine, Mode.COUNT, conversations=[404])
-    assert (status, summary["remainder"]) == (1, {"gone": [404]})
+    status, summary, _ = await _run(pg_engine, Mode.COUNT, conversations=[404, 404])
+    assert (status, summary["conversations"], summary["remainder"]) == (1, 1, {"gone": [404]})
 
 
 # --- substitution ----------------------------------------------------------------
@@ -907,9 +992,9 @@ def test_a_token_written_with_escapes_is_refused() -> None:
 
 
 def test_the_frozen_workflow_digest_equals_the_live_models_over_the_corpus() -> None:
-    # No digest the removed direct-recipe writer stored survives in history
-    # (c11a2fb3e^ holds none in a fixture or test), so this pins the frozen walk
-    # to the writer's formula over today's `Workflow`.
+    # No fixture or test holds a digest the removed direct-recipe writer
+    # stored, so this pins the frozen walk to the writer's formula over
+    # today's `Workflow`.
     for entry in _CORPUS:
         workflow = entry["plan"]["workflow"]
         written = hashlib.sha256(
