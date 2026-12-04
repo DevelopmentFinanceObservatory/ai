@@ -1300,9 +1300,9 @@ def _record_label(
     `running` line opened under, else the plan's label for its step, else the
     label of the verb its arguments compute.
 
-    The running label of the step's line comes first for a call to the tool the line
-    runs, so every attempt of the step, and the record that closes it, reads the label
-    the line opened under: a step whose call never returned is recorded with no
+    The running label comes first, so every record of the step reads the label its
+    line opened under, a call made for it (an anchor lookup) and the record that
+    closes it included: a step whose call never returned is recorded with no
     arguments (`_RecordingSurface.mark_step_failed`)."""
     if record.tool == "write_component":
         kind, _, title = str(record.result.get("summary") or "").partition(": ")
@@ -2328,17 +2328,15 @@ class _Translator:
 
     def _closing_records(self, records: Sequence[_ExecutorRecord]) -> dict[str, int]:
         """The index in `records` of the record that closes each running step's line:
-        the step's last record of the tool its line runs. Every record of that tool
-        before it is an attempt the line stays open through (a refusal the step
-        retried), and a record of another tool is a call made for the step (a rolling
-        group's anchor lookup), so neither closes it. A step with no such record keeps
-        its line running, for `_close_unrecorded_steps` to close."""
+        the step's last record, whatever its tool. A record before it is an attempt
+        the step retried or a call made for it (a rolling group's anchor lookup), and
+        the line stays open through each. The closing record ends the line with its own
+        status and detail, so a step stopped at its anchor lookup, or on a check after
+        it, closes once, on that record. `_close_unrecorded_steps` closes a step with no
+        record at all."""
         closing: dict[str, int] = {}
         for index, record in enumerate(records):
-            if record.step_id is None:
-                continue
-            running = self._running_plan_steps.get(record.step_id)
-            if running is not None and running[2] == record.tool:
+            if record.step_id is not None and record.step_id in self._running_plan_steps:
                 closing[record.step_id] = index
         return closing
 
@@ -2472,10 +2470,6 @@ class _Translator:
                         logger, component, fault, where="record_frames", frame=step_id
                     )
             running = self._running_plan_steps.get(record.step_id or "")
-            if running is not None and running[2] != record.tool:
-                # A call made for the step under another tool (a rolling group's
-                # anchor lookup) is labelled as a call with no running line.
-                running = None
             if record.step_id is not None and closing.get(record.step_id) == index:
                 del self._running_plan_steps[record.step_id]
             if record.step_id is not None and record.step_id == self._answer_step:

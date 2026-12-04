@@ -1473,9 +1473,16 @@ def _share_units_refused(stop: dict[str, Any], *, verbs: Mapping[str, str]) -> b
     `MethodChoiceNeeded`'s shape (`harness.graph.execute`'s `_refusal_shape`) names the
     refusing step and its op (`tool`). The verb the step computes is read from `verbs`,
     by step id (`compiler.arguments.step_verbs`), so a `share_of` dividing its sides
-    reads `quotient_of`. A step `verbs` lacks reads its op.
+    reads `quotient_of`. A stop with no step id, or one `verbs` lacks, reads its op.
+
+    The payload names a step the split added by the step the model wrote in its place
+    (`plan_done.authored_report`): a rolling copy by its origin, an added sum by its
+    whole. Both are steps of the plan, so the lookup reads the named step's verb. A
+    copy and its origin are retrievals, and a whole and the sum over it a retrieval and
+    an `aggregate`, so no renamed step reads `share_of` under either id.
     """
-    verb = verbs.get(str(stop.get("step_id")), stop.get("tool"))
+    step_id = stop.get("step_id")
+    verb = verbs.get(step_id, stop.get("tool")) if isinstance(step_id, str) else stop.get("tool")
     return verb == OperationKind.SHARE_OF and stop.get("code") in _SHARE_UNIT_CODES
 
 
