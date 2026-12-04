@@ -34,7 +34,6 @@ from planner.plan import (
 )
 
 from harness import plan_display
-from harness.chart_binding import MAX_SERIES_PER_COMPONENT
 from harness.graph.delivery import Delivery, deliver, frame_read
 from harness.graph.events import GraphEvent
 from harness.graph.interfaces import (
@@ -66,6 +65,7 @@ from harness.graph.state import (
     stored_mapping,
     stored_sequence,
 )
+from harness.model_facing_limits import MAX_SERIES_PER_COMPONENT
 from harness.sentences import DECLINE_REASONS, failure_cause, failure_sentence
 from harness.surface import studio_surface
 from harness.turn.node import Next, Node, NodeCtx

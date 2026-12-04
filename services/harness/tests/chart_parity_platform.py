@@ -290,4 +290,9 @@ def platform(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) ->
     _fresh_state()
     if replayed.record:
         replayed.write()
-    assert not replayed.unrecorded, f"requests past their recorded replies: {replayed.unrecorded}"
+    # A row marked xfail for replies that predate its requests sends past them by design;
+    # its own call fails and reports it, so teardown leaves it to the mark.
+    if request.node.get_closest_marker("xfail") is None:
+        assert not replayed.unrecorded, (
+            f"requests past their recorded replies: {replayed.unrecorded}"
+        )
