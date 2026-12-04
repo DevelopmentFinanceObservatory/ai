@@ -1300,9 +1300,10 @@ def _record_label(
     `running` line opened under, else the plan's label for its step, else the
     label of the verb its arguments compute.
 
-    The running label of the step's call to the same tool comes first, so a line
-    closes on the label it opened under: a step whose call never returned is recorded
-    with no arguments (`_RecordingSurface.mark_step_failed`)."""
+    The running label of the step's line comes first for a call to the tool the line
+    runs, so every attempt of the step, and the record that closes it, reads the label
+    the line opened under: a step whose call never returned is recorded with no
+    arguments (`_RecordingSurface.mark_step_failed`)."""
     if record.tool == "write_component":
         kind, _, title = str(record.result.get("summary") or "").partition(": ")
         if title:
@@ -2325,6 +2326,22 @@ class _Translator:
             **self._plan_step(step),
         )
 
+    def _closing_records(self, records: Sequence[_ExecutorRecord]) -> dict[str, int]:
+        """The index in `records` of the record that closes each running step's line:
+        the step's last record of the tool its line runs. Every record of that tool
+        before it is an attempt the line stays open through (a refusal the step
+        retried), and a record of another tool is a call made for the step (a rolling
+        group's anchor lookup), so neither closes it. A step with no such record keeps
+        its line running, for `_close_unrecorded_steps` to close."""
+        closing: dict[str, int] = {}
+        for index, record in enumerate(records):
+            if record.step_id is None:
+                continue
+            running = self._running_plan_steps.get(record.step_id)
+            if running is not None and running[2] == record.tool:
+                closing[record.step_id] = index
+        return closing
+
     def _close_unrecorded_steps(self, output: Mapping[str, Any]) -> list[ActivityStep]:
         """A `failed` frame for each plan step whose line is still running
         at the execute node's output, timed from its first report: the run
@@ -2427,7 +2444,8 @@ class _Translator:
         if releases:
             frames.extend(self._held_removal())
         totals = await self._summed_frames(records)
-        for record in records:
+        closing = self._closing_records(records)
+        for index, record in enumerate(records):
             if self._unshown(record):
                 continue
             seq = self._conversation.next_seq()
@@ -2453,11 +2471,13 @@ class _Translator:
                     log_unreadable_card(
                         logger, component, fault, where="record_frames", frame=step_id
                     )
-            running = (
-                self._running_plan_steps.pop(record.step_id, None)
-                if record.step_id is not None
-                else None
-            )
+            running = self._running_plan_steps.get(record.step_id or "")
+            if running is not None and running[2] != record.tool:
+                # A call made for the step under another tool (a rolling group's
+                # anchor lookup) is labelled as a call with no running line.
+                running = None
+            if record.step_id is not None and closing.get(record.step_id) == index:
+                del self._running_plan_steps[record.step_id]
             if record.step_id is not None and record.step_id == self._answer_step:
                 # The step's latest record decides: a retry that
                 # succeeded follows its failed attempt, and
@@ -2472,13 +2492,7 @@ class _Translator:
                     seq=seq,
                     step_id=step_id,
                     label=_record_label(
-                        record,
-                        plan_labels,
-                        # A call made for the step under another tool (a rolling
-                        # group's anchor lookup) keeps its own label.
-                        running=running[1]
-                        if running is not None and running[2] == record.tool
-                        else None,
+                        record, plan_labels, running=running[1] if running is not None else None
                     ),
                     status=StepStatus.FAILED if refused else StepStatus.COMPLETE,
                     tool=record.tool,

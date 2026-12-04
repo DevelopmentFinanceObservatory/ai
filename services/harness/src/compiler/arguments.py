@@ -34,6 +34,7 @@ from analysis_mcp.verbs import (
 )
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
+from planner.workflow import Workflow
 from pydantic import JsonValue, ValidationError
 
 from compiler.frame_columns import ROLLING_PARAMETER
@@ -179,6 +180,17 @@ def step_verb(op: str, arguments: Mapping[str, object], *, bound: Collection[str
         return str(op_spec_of(op, {**arguments, **dict.fromkeys(bound, BOUND_FRAME)}).verb)
     except (KeyError, ArgumentsUnboundError, ValidationError):
         return op
+
+
+def step_verbs(workflow: Workflow | None) -> dict[str, str]:
+    """The verb each step of `workflow` computes, by step id (`step_verb`): a `compare`
+    adding its sides computes `sum_of`. A step whose op is no verb maps to its op."""
+    if workflow is None:
+        return {}
+    return {
+        step.id: step_verb(step.tool.name, step.args, bound=step.bindings)
+        for step in workflow.steps
+    }
 
 
 def validation_messages(exc: ValidationError) -> list[str]:

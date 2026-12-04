@@ -98,6 +98,7 @@ from functools import cached_property
 from typing import Any, Literal, NamedTuple, cast
 
 from common.telemetry import current_trace_id
+from compiler.arguments import step_verbs
 from compiler.surface import ToolSurface
 from executor.classify import RECOVERABLE_SPEC_CODES
 from google.genai import Client
@@ -361,7 +362,8 @@ def open_entry(
     (`submission.service.admit`). `pick` is the option the user picked on the card,
     which admission holds the plan to (`submission.service._picked_decision`); any
     other entry clears it. The unsupported answers go, less those the refusal earned
-    (`_earned_by_refusal`), and the compile failures with them.
+    (`_earned_by_refusal`) against the plan on record, the one the refused run ran,
+    and the compile failures with them.
 
     A `first_draft` clears the plan on record and its alignments (`clear_plan`), so
     no amendment of the new draft reads an input the old plan moved, and the spec_ids
@@ -377,7 +379,9 @@ def open_entry(
     save_amendment_entry(state, amending)
     save_decision_pick(state, pick)
     clear_unsupported(state)
-    for operation in _earned_by_refusal(refusal):
+    ran = load_plan(state) if refusal is not None else None
+    verbs = step_verbs(ran.workflow if ran is not None else None)
+    for operation in _earned_by_refusal(refusal, verbs=verbs):
         record_unsupported(state, operation)
     clear_compile_failures(state)
     if first_draft:
@@ -1380,9 +1384,7 @@ class _Split:
 
 
 def _split(refusal: Mapping[str, Any]) -> _Split:
-    """`refusal` and each of its `also_stopped`, their issues split by severity in one pass,
-    each without the `verb` its step computes. Code reads the verb
-    (`_share_units_refused`); the planner reads its step's own arguments."""
+    """`refusal` and each of its `also_stopped`, their issues split by severity in one pass."""
     failing: list[Mapping[str, Any]] = []
     others: list[Mapping[str, Any]] = []
     issues = refusal.get("issues")
@@ -1391,7 +1393,7 @@ def _split(refusal: Mapping[str, Any]) -> _Split:
             (failing if issue.get("severity") == Severity.ERROR.value else others).append(issue)
     siblings = refusal.get("also_stopped")
     return _Split(
-        refusal={key: value for key, value in refusal.items() if key != "verb"},
+        refusal=refusal,
         failing=failing,
         others=others,
         also_stopped=[_split(one) if isinstance(one, dict) else one for one in siblings]
@@ -1465,22 +1467,25 @@ def _stops(refusal: dict[str, Any] | None) -> list[dict[str, Any]]:
     return [payload for payload in payloads if isinstance(payload, dict)]
 
 
-def _share_units_refused(stop: dict[str, Any]) -> bool:
+def _share_units_refused(stop: dict[str, Any], *, verbs: Mapping[str, str]) -> bool:
     """Whether `stop` is a step computing `share_of` refusing its two sides on their units.
 
     `MethodChoiceNeeded`'s shape (`harness.graph.execute`'s `_refusal_shape`) names the
-    verb the refusing step computes (`verb`) beside its op (`tool`). A payload an earlier
-    release wrote names no verb, and its `tool` was the verb.
+    refusing step and its op (`tool`). The verb the step computes is read from `verbs`,
+    by step id (`compiler.arguments.step_verbs`), so a `share_of` dividing its sides
+    reads `quotient_of`. A step `verbs` lacks reads its op.
     """
-    verb = stop.get("verb", stop.get("tool"))
+    verb = verbs.get(str(stop.get("step_id")), stop.get("tool"))
     return verb == OperationKind.SHARE_OF and stop.get("code") in _SHARE_UNIT_CODES
 
 
-def _earned_by_refusal(refusal: dict[str, Any] | None) -> set[UnsupportedOperation]:
+def _earned_by_refusal(
+    refusal: dict[str, Any] | None, *, verbs: Mapping[str, str]
+) -> set[UnsupportedOperation]:
     """The declines a replan's `refusal` earns: one per stop in it, the
     primary's or an `also_stopped` sibling's, whose `code` is in
     `_UNSUPPORTED_BY_RUN_TIME_CODE`. The unit refusal of a step computing
-    `share_of` earns none (`_share_units_refused`).
+    `share_of`, by `verbs`, earns none (`_share_units_refused`).
 
     Only `MethodChoiceNeeded`'s shape (`harness.graph.execute`'s `_refusal_shape`)
     carries a tool's `code` at its top level.
@@ -1490,7 +1495,7 @@ def _earned_by_refusal(refusal: dict[str, Any] | None) -> set[UnsupportedOperati
         for stop in _stops(refusal)
         if isinstance(code := stop.get("code"), str)
         and code in _UNSUPPORTED_BY_RUN_TIME_CODE
-        and not _share_units_refused(stop)
+        and not _share_units_refused(stop, verbs=verbs)
     }
 
 

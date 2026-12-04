@@ -2259,6 +2259,72 @@ async def test_a_step_cut_off_mid_call_closes_on_the_label_it_ran_under() -> Non
     )
 
 
+def _step_record(tool: str, args: dict[str, Any], *, outcome: str) -> _ExecutorRecord:
+    """A record of step `debt`'s call to `tool` with `args`, answered `outcome`."""
+    result: dict[str, Any] = (
+        {"outcome": "ok", "summary": "done"}
+        if outcome == "ok"
+        else {"outcome": "refusal", "refusal": {"code": "transport_failed", "message": "m"}}
+    )
+    return _ExecutorRecord(
+        tool=tool, args=args, result=result, duration_ms=1, conversation="c1", step_id="debt"
+    )
+
+
+_SUM_ARGS = {"frame_ref": _OPS_FRAME, "right_frame_ref": _OPS_FRAME, "operation": "sum"}
+
+
+@pytest.mark.parametrize(
+    ("records", "labels"),
+    [
+        pytest.param(
+            [("resolve_anchor", {}, "ok"), ("compare", {}, "refusal")],
+            ["Finding the latest year", "Adding values"],
+            id="an-anchor-lookup-ahead-of-a-timed-out-call",
+        ),
+        pytest.param(
+            [("compare", _SUM_ARGS, "refusal"), ("compare", {}, "refusal")],
+            ["Adding values", "Adding values"],
+            id="a-retry-that-hangs",
+        ),
+    ],
+)
+async def test_every_call_of_a_step_reads_the_label_its_line_opened_under(
+    records: list[tuple[str, dict[str, Any], str]], labels: list[str]
+) -> None:
+    """A step's running line stays open through each of its records until the last
+    of its own tool, so an attempt, and a call that never returned and is recorded
+    with no arguments, read the label the line opened under. A call made for the
+    step under another tool reads its own."""
+    translator, surface_recorder = _progress_translator()
+    await translated(translator, _progress("debt", tool="compare", verb="sum_of"))
+    for tool, args, outcome in records:
+        surface_recorder._records.append(_step_record(tool, args, outcome=outcome))
+
+    frames = await translated(translator, NodeDone("execute", "ok", {"frame_refs": []}))
+
+    steps = [frame for frame in frames if frame.tool is not None]
+    assert [frame.label for frame in steps] == labels
+    assert steps[-1].status is StepStatus.FAILED
+
+
+async def test_a_step_with_only_a_call_made_for_it_closes_as_failed_at_the_runs_end() -> None:
+    """A rolling step's anchor lookup is recorded under the step, but the step's own
+    call never is, so the step's line stays open until the run ends and then closes
+    as failed, under the label it opened with."""
+    translator, surface_recorder = _progress_translator()
+    (running,) = await translated(translator, _progress("debt", tool="compare", verb="sum_of"))
+    surface_recorder._records.append(_step_record("resolve_anchor", {}, outcome="ok"))
+
+    frames = await translated(translator, NodeDone("execute", "ok", {"frame_refs": []}))
+
+    steps = [frame for frame in frames if frame.tool is not None]
+    assert [(frame.step_id, frame.label, frame.status) for frame in steps] == [
+        (running.step_id, "Finding the latest year", StepStatus.COMPLETE),
+        (running.step_id, "Adding values", StepStatus.FAILED),
+    ]
+
+
 class _HangingSurface(_UnreachableSurface):
     """A `ToolSurface` whose call never returns, until cancelled."""
 

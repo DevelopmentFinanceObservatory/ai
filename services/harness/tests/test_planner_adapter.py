@@ -722,15 +722,13 @@ async def test_propose_plan_holds_the_plan_to_the_asks(decision: Any, requiremen
     assert [d.ask_ref for d in recorded.declined] == [1]
 
 
-def _unit_refusal(code: str, *, tool: str = "compare", verb: str | None = None) -> dict[str, Any]:
+def _unit_refusal(code: str, *, tool: str = "compare") -> dict[str, Any]:
     """A `MethodChoiceNeeded` replan payload (`harness.graph.execute`'s `_replan_refusal`)
-    for `tool` refusing a pair of sides on their units, computing `verb` when given; a
-    payload the draining release wrote names no verb."""
+    for `tool` refusing a pair of sides on their units."""
     return {
         "kind": "method_choice_needed",
         "step_id": "per_person",
         "tool": tool,
-        **({"verb": verb} if verb is not None else {}),
         "code": code,
         "candidates": None,
         "refusal": {"code": code, "message": "refused", "retry_mode": "correct_and_retry"},
@@ -771,16 +769,6 @@ def _unit_refusal(code: str, *, tool: str = "compare", verb: str | None = None) 
             id="share-mismatch",
         ),
         pytest.param(
-            _unit_refusal("cross_frame_unit_unbound", tool="share_of", verb="quotient_of"),
-            ("ok", None),
-            id="verb-outranks-tool",
-        ),
-        pytest.param(
-            _unit_refusal("cross_frame_unit_unbound", tool="share_of", verb="share_of"),
-            ("invalid_input", "decline_unearned"),
-            id="share-verb-unbound",
-        ),
-        pytest.param(
             {
                 **_unit_refusal("cross_frame_unit_unbound", tool="share_of"),
                 "also_stopped": [_unit_refusal("cross_frame_unit_unbound")],
@@ -810,7 +798,7 @@ async def test_a_replan_over_a_refusal_no_operation_covers_earns_the_decline(
     decline the ask it served as `no_operation_covers`. With a refusal that
     offers a choice, the decline is unearned, and the refusal steers to
     no other output. A step computing `share_of` refusing its sides on their units
-    earns none either, whatever its op: the replan names `quotient_of` as the repair. A step reading one
+    earns none either: the replan names `quotient_of` as the repair. A step reading one
     measure from two sources earns none, and the replan names one source for it."""
     asks = ["GDP", "population", "GDP divided by population"]
     draft = {
@@ -832,6 +820,46 @@ async def test_a_replan_over_a_refusal_no_operation_covers_earns_the_decline(
     if outcome[0] != "ok":
         assert "action" not in answered[0]
         assert "answer the ask" not in answered[0]["message"]
+
+
+def _plan_dividing(
+    operation: str, decision: Any, requirement: Any, derived_requirement: Any
+) -> Plan:
+    """`_translated_plan` whose step `totals` runs `share_of` with `operation` over the
+    retrieval `totals` reads, on both sides."""
+    plan = _translated_plan(decision, requirement, derived_requirement)
+    assert plan.workflow is not None
+    retrieve, totals = plan.workflow.steps
+    divide = totals.model_copy(
+        update={
+            "tool": ToolId(server="analysis-mcp", name="share_of"),
+            "args": {"operation": operation},
+            "bindings": dict.fromkeys(
+                ("frame_ref", "denominator_frame_ref"), totals.bindings["frame_ref"]
+            ),
+        }
+    )
+    workflow = plan.workflow.model_copy(update={"steps": (retrieve, divide)})
+    return plan.model_copy(update={"workflow": workflow})
+
+
+@pytest.mark.parametrize(
+    ("operation", "earned"),
+    [("quotient", ["no_operation_covers"]), ("share", [])],
+    ids=["quotient", "share"],
+)
+def test_a_refusal_earns_a_decline_by_the_verb_its_step_computed_on_the_plan_that_ran(
+    decision: Any, requirement: Any, derived_requirement: Any, operation: str, earned: list[str]
+) -> None:
+    """A refusal names its step and the step's op. What the step computed is read off
+    the plan on record, the one that ran: a `share_of` dividing its sides computes
+    `quotient_of`, so its unit refusal earns the decline a share's does not."""
+    plan = _plan_dividing(operation, decision, requirement, derived_requirement)
+    refusal = {**_unit_refusal("cross_frame_unit_unbound", tool="share_of"), "step_id": "totals"}
+
+    ctx = _entry(prior_plan=plan, refusal=refusal)
+
+    assert ctx.state[UNSUPPORTED_STATE_KEY] == earned
 
 
 @pytest.mark.parametrize("entry", ["first-draft", "amendment"])
@@ -1143,7 +1171,7 @@ def _as_executor_shapes_it(payload: dict[str, Any], *, origins: dict[str, str]) 
             refusal=ToolFailure.model_validate(payload["refusal"]),
             completed=(),
         )
-    return _refusal_shape(outcome, origins=origins, verbs={})
+    return _refusal_shape(outcome, origins=origins)
 
 
 @pytest.mark.parametrize(
@@ -1856,20 +1884,6 @@ async def test_an_entry_records_the_pick_it_replans_for() -> None:
 def _render(*, refusal: dict[str, Any]) -> str:
     """`refusal` as the planner reads a failed run's replan payload."""
     return planner_adapter._refusal_text(refusal)
-
-
-@pytest.mark.parametrize("message", ["refused", "m" * 1_000_000], ids=["whole", "cut"])
-def test_a_refusal_reads_the_same_to_the_planner_with_or_without_its_verbs(message: str) -> None:
-    """The verb a refusal payload names is for code (`_share_units_refused`); the
-    planner reads the step's own arguments, so its text holds no `verb`."""
-
-    def payload(**verb: str) -> dict[str, Any]:
-        refusal = _unit_refusal("cross_frame_unit_unbound", tool="share_of", **verb)
-        refusal["refusal"]["message"] = message
-        sibling = _unit_refusal("cross_frame_unit_mismatch", **verb)
-        return {**refusal, "also_stopped": [sibling]}
-
-    assert _render(refusal=payload(verb="quotient_of")) == _render(refusal=payload())
 
 
 def test_a_refusal_past_the_cap_is_cut_and_says_so() -> None:

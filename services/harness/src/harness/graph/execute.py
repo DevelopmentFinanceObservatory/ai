@@ -12,8 +12,7 @@ from collections.abc import (
 from dataclasses import dataclass
 from typing import Any, cast
 
-from analysis_mcp.op_spec import Verb
-from compiler.arguments import step_verb
+from compiler.arguments import step_verbs
 from compiler.evidence import EvidenceIssue, EvidenceIssueCode, errors
 from compiler.surface import ProgressReport, ToolSurface
 from executor.classify import (
@@ -55,7 +54,6 @@ from planner.plan import (
     plan_revision,
     windowed_origins,
 )
-from planner.workflow import Workflow
 
 from harness import plan_display
 from harness.conversation import ledger_conversation_id
@@ -146,7 +144,6 @@ def _replan_refusal(
     outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused,
     *,
     origins: Mapping[str, str],
-    verbs: Mapping[str, str],
 ) -> dict[str, Any]:
     """The refusal payload the planner node reads on a "replan" route:
     each outcome kind's own identity plus its diagnosis, never a numeric step
@@ -155,13 +152,11 @@ def _replan_refusal(
     same per-kind shape, empty when the wave surfaced only this one. A spec_id
     a `Refused` payload names is its origin's when the stop read a windowed copy
     (`origins`, from `planner.plan.windowed_origins`), since the planner was shown
-    the origin. `verbs` holds the verb each step computes, by step id
-    (`_step_verbs`)."""
+    the origin."""
     return {
-        **_refusal_shape(outcome, origins=origins, verbs=verbs),
+        **_refusal_shape(outcome, origins=origins),
         "also_stopped": [
-            _refusal_shape(sibling, origins=origins, verbs=verbs)
-            for sibling in outcome.also_stopped
+            _refusal_shape(sibling, origins=origins) for sibling in outcome.also_stopped
         ],
     }
 
@@ -171,12 +166,11 @@ def _planner_refusal(
     *,
     plan: PlannerPlan,
     origins: Mapping[str, str],
-    verbs: Mapping[str, str],
 ) -> dict[str, Any]:
     """`_replan_refusal` as the planner reads it, naming the step and
     requirement the model wrote in place of each copy `plan`'s split added
     (`plan_done.authored_report`)."""
-    return authored_report(_replan_refusal(outcome, origins=origins, verbs=verbs), plan)
+    return authored_report(_replan_refusal(outcome, origins=origins), plan)
 
 
 def _is_dead_end(outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused) -> bool:
@@ -234,41 +228,15 @@ def _family_moved(failing: list[EvidenceIssue]) -> bool:
     )
 
 
-def _step_verbs(workflow: Workflow | None) -> dict[str, str]:
-    """The verb each step of `workflow` computes, by step id (`compiler.arguments.step_verb`):
-    a `compare` adding its sides computes `sum_of`. A step whose op is no verb maps to
-    its op."""
-    if workflow is None:
-        return {}
-    return {
-        step.id: step_verb(step.tool.name, step.args, bound=step.bindings)
-        for step in workflow.steps
-    }
-
-
-def _named_verb(step_id: str, op: str, verbs: Mapping[str, str]) -> dict[str, str]:
-    """The `verb` a stop on step `step_id`, which calls `op`, names: the verb in `verbs`,
-    or `op` for a step `verbs` lacks, and nothing when `op` is no verb. A reader of a
-    payload without one reads `tool` (`planner_adapter._share_units_refused`)."""
-    return {"verb": verbs.get(step_id, op)} if op in Verb else {}
-
-
 def _refusal_shape(
-    outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused,
-    *,
-    origins: Mapping[str, str],
-    verbs: Mapping[str, str],
+    outcome: MethodChoiceNeeded | RediscoveryNeeded | Refused, *, origins: Mapping[str, str]
 ) -> dict[str, Any]:
-    """One outcome's own identity and diagnosis, with no `also_stopped` of its own.
-
-    A stop on a step whose op is a verb names the verb the step computes beside its op
-    (`_named_verb`)."""
+    """One outcome's own identity and diagnosis, with no `also_stopped` of its own."""
     if isinstance(outcome, MethodChoiceNeeded):
         return {
             "kind": outcome.kind,
             "step_id": outcome.step_id,
             "tool": outcome.tool.name,
-            **_named_verb(outcome.step_id, outcome.tool.name, verbs),
             "code": outcome.code,
             "candidates": outcome.candidates,
             "refusal": outcome.refusal.model_dump(mode="json"),
@@ -278,7 +246,6 @@ def _refusal_shape(
             "kind": outcome.kind,
             "step_id": outcome.step_id,
             "tool": outcome.tool.name,
-            **_named_verb(outcome.step_id, outcome.tool.name, verbs),
             "requirement_id": outcome.requirement_id,
             "spec_id": outcome.spec_id,
             # Whatever the refusal itself offered, verbatim -- same helper
@@ -344,9 +311,9 @@ def _step_progress(
     verbs: Mapping[str, str],
     place: _CardPlace | None,
 ) -> StepProgress:
-    """Step `step_id`'s progress report, naming the verb it computes (`_step_verbs`),
-    with its `place` on the plan card, each row field `None` when the card shows no
-    row for the step."""
+    """Step `step_id`'s progress report, naming the verb it computes
+    (`compiler.arguments.step_verbs`), with its `place` on the plan card, each row
+    field `None` when the card shows no row for the step."""
     return StepProgress(
         step_id=step_id,
         tool=tool,
@@ -651,7 +618,7 @@ def execute_node(
         if plan is None or plan.status is PlanStatus.PENDING_APPROVAL:
             return _not_run(ctx, plan)
         tools = {step.id: step.tool.name for step in plan.workflow.steps} if plan.workflow else {}
-        verbs = _step_verbs(plan.workflow)
+        verbs = step_verbs(plan.workflow)
         try:
             places = _card_places(plan)
         except Exception:
@@ -785,9 +752,7 @@ def execute_node(
         if replannable and replans < MAX_REPLANS:
             ctx.state["replans"] = replans + 1
             ctx.state[ORCHESTRATOR_REPLANNED_STOP_KEY] = shown_stop(_worded_step(outcome), finished)
-            refusal = _planner_refusal(
-                outcome, plan=finished, origins=windowed_origins(ctx.state), verbs=verbs
-            )
+            refusal = _planner_refusal(outcome, plan=finished, origins=windowed_origins(ctx.state))
             if finished.asks:
                 refusal["computed_asks"] = _computed_asks(finished, answers)
             output: dict[str, Any] = {"refusal": refusal, "plan_version": finished.version}
