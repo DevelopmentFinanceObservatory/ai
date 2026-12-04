@@ -194,6 +194,7 @@ from harness.chart_intent import (
     Order,
     Placement,
     decide_with_reads,
+    members_order,
     revise_patch,
     revised_request,
     same_select,
@@ -1007,14 +1008,17 @@ async def _drawn_of(
     title: str | None,
     run: _Run,
     kept: bool | None = None,
+    asks_change: bool = True,
 ) -> _Drawn:
     """The intent `request` draws of the frame `view` describes, decided from the
-    frame's rows (`_decided`), a headline asking for its change (`_HEADLINE_CHANGE`).
+    frame's rows (`_decided`), a headline asking for its change (`_HEADLINE_CHANGE`)
+    unless `asks_change` is False: a revise in place of a headline stored with no
+    change, which a revise adds none to, as Studio's Edit Card adds none.
     `kept` marks an in-place revise, True when its list is the stored one, which its
     refusal of a list over the cap words as a revise (`_decide_refused`); None for a
     create."""
     _check_window(request.window)
-    if recipe == "headline":
+    if recipe == "headline" and asks_change:
         request = dataclasses.replace(request, change=_HEADLINE_CHANGE)
     facts = ChartFacts(
         rolls=True if view.rolling else (False if run.rolling is None else None),
@@ -1597,7 +1601,15 @@ async def _revise(arguments: Mapping[str, Any], run: _Run) -> OpResult:
         request = revised_request(stored, edit, dict(view.raw))
         if request is not None:
             kept = None if creates else edit.show is None and edit.compare is None
-            drawn = await _drawn_of(request, view, recipe=recipe, title=title, run=run, kept=kept)
+            drawn = await _drawn_of(
+                request,
+                view,
+                recipe=recipe,
+                title=title,
+                run=run,
+                kept=kept,
+                asks_change=creates or stored.get("change") is not None,
+            )
     if creates and drawn is not None:
         why = "frame" if edit.new_frame else "type"
         created = await _write_new(drawn, recipe=recipe, run=run)
@@ -1685,11 +1697,13 @@ async def _bound_edit(
     as the edit's select. In place with neither named, the stored select stands and
     nothing is bound.
 
-    `/mcp` names no order, so every order it writes is derived: an edit naming members
-    names the order a create of them takes, largest first on a ranked bar and none on
-    any other chart, unless its `show` selects what is stored
-    (`harness.chart_intent.shown_select`). An edit naming no members leaves the stored
-    order to `harness.chart_intent.revised_request`'s period rule."""
+    `/mcp` names no order, so every order it writes is derived. A create names the
+    order a create of its members takes, largest first on a ranked bar and none on any
+    other chart. In place, an edit naming other members names the order
+    `harness.chart_intent.members_order` gives, as Studio's Edit Card does; one whose
+    `show` selects what is stored (`harness.chart_intent.shown_select`), or naming no
+    members, leaves the stored order to `harness.chart_intent.revised_request`'s
+    period rule."""
     creates = edit.type is not None or edit.new_frame
     if not (creates or edit.compare is not None or edit.show is not None):
         return edit
@@ -1708,12 +1722,16 @@ async def _bound_edit(
         )
     listed = await _shown(view, compare, show=arguments.get("show"), run=run)
     show = None if listed is None else tuple(listed)
+    type_ = MEMBER[recipe]
     order: Named[Order] = Order("descending") if recipe == "ranked_bar" else CLEARED
-    if not creates and show is not None:
-        type_ = MEMBER[recipe]
-        shown = shown_select(stored, compare=compare, show=show, view=dict(view.raw), type_=type_)
-        if shown is not None and same_select(stored.get("select") or {}, shown):
-            order = None
+    if not creates:
+        order = members_order(stored, type_=type_)
+        if show is not None:
+            shown = shown_select(
+                stored, compare=compare, show=show, view=dict(view.raw), type_=type_
+            )
+            if shown is not None and same_select(stored.get("select") or {}, shown):
+                order = None
     return dataclasses.replace(edit, compare=compare, show=show, order=order)
 
 

@@ -21,10 +21,12 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import gc
 import hashlib
 import itertools
 import json
 import logging
+import re
 import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
@@ -82,6 +84,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from google.genai import types
 from harness import studio_edit
+from harness.chart_intent import ChartRefusal
 from harness.conversation import (
     NO_CONVERSATION,
     current_caller_turn,
@@ -390,7 +393,10 @@ class ScriptedExecutor:
     ) -> dict[str, Any]:
         self.calls.append({"tool": tool, "args": args})
         if len(self.calls) <= len(self.results):
-            return self.results[len(self.calls) - 1]
+            result = self.results[len(self.calls) - 1]
+            if isinstance(result, BaseException):
+                raise result
+            return result
         if self.strict:
             raise AssertionError(f"unscripted executor call #{len(self.calls)}: {tool}({args})")
         if tool == "describe_frame":
@@ -7538,8 +7544,9 @@ async def test_an_edit_recreate_writes_the_drafted_order_where_the_type_takes_it
 @pytest.mark.parametrize(
     ("patch", "written_order"),
     [
-        # A new select ranks at the platform's own period.
-        ({"select": _OTHER_SELECT}, _LARGEST_FIRST),
+        # Other members take the order a create of them takes, none on a line chart,
+        # since the stored order ranked the old members at its period.
+        ({"select": _OTHER_SELECT}, None),
         ({"order": None}, None),
         (
             {"order": {"by": "value", "direction": "ascending"}},
@@ -7675,12 +7682,49 @@ _STORED_LINE_OF_THREE = {
 }
 
 
+_SERIES = {"limit": "MAX_SERIES", "count": 40, "cap": 12}
+_ROWS = {"limit": "MAX_TABLE_ROWS", "count": 900, "cap": 500}
+_POINTS = {"limit": "MAX_POINTS_PER_SERIES", "count": 90, "cap": 60}
+
+
+@pytest.mark.parametrize(
+    ("code", "rule", "fix", "named"),
+    [
+        (
+            "show_over_cap",
+            "listed_over_cap",
+            {"dimension": "d", "cap": 8, "listed": 10},
+            {"8", "10"},
+        ),
+        ("show_over_cap", "moving_over_cap", {"dimension": "d", "cap": 8}, {"8"}),
+        ("show_over_cap", "uncut_over_cap", {"dimension": "d", "cap": 8}, {"8"}),
+        ("chart_over_limit", "over_limit", _SERIES, {"40", "12"}),
+        ("chart_over_limit", "over_limit", _ROWS, {"900", "500"}),
+        ("chart_over_limit", "points_over_limit", _POINTS, {"90", "60"}),
+        ("select_invalid", "matches_no_row", {"dimensions": ["d"]}, set()),
+    ],
+)
+def test_an_edit_refused_as_a_create_is_tells_the_user_what_to_change(
+    code: str, rule: str, fix: dict[str, Any], named: set[str]
+) -> None:
+    """Each rule a create refuses by, which refuses an edit too, reads a sentence of its
+    own, naming the counts it was refused over, in place of its code's class sentence,
+    which names no change to make."""
+    refused = ChartRefusal(refusal={"code": code, "message": "m", "fix": fix}, rule=rule)
+
+    sentence = studio_edit._refusal_sentence(refused, type_="line_chart")
+
+    assert sentence is not None
+    assert sentence != classed_sentence(code, "correct_and_retry")
+    assert set(re.findall(r"\d+", sentence)) == named
+
+
 async def test_an_edit_patch_listing_more_members_than_the_chart_draws_is_refused(
     held_rows: Any,
 ) -> None:
     """A line chart draws at most 8 series. A patch listing 10 donors is refused before
-    any write, with the sentence a chart showing more than it draws is refused with,
-    as a create naming them is."""
+    any write, as a create naming them is, with a sentence naming how many the card
+    shows and how many the edit names, so the user knows what to ask for."""
     patch = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[:10]}}
 
     frames, executor = await _edited(
@@ -7697,7 +7741,8 @@ async def test_an_edit_patch_listing_more_members_than_the_chart_draws_is_refuse
         for frame in frames
         if frame["event"] == "activity.step" and frame.get("status") == "failed"
     )
-    assert failed["detail"] == classed_sentence("show_over_cap", "correct_and_retry")
+    assert failed["detail"] != classed_sentence("show_over_cap", "correct_and_retry")
+    assert re.findall(r"\d+", failed["detail"]) == ["8", "10", "8"]
     assert _frame(frames, "message.complete")["text"] == f"The edit was refused. {failed['detail']}"
 
 
@@ -7724,6 +7769,87 @@ async def test_an_edit_cut_to_the_largest_members_says_so_and_offers_no_years_or
         "Done. The chart shows the 8 largest of 12 with a value in 2023."
     )
     assert _frame(frames, "component.revised").get("card_changes") is None
+
+
+async def test_an_edit_cut_to_the_members_the_card_holds_says_so_though_nothing_changed(
+    held_rows: Any,
+) -> None:
+    """A line chart already cut to its 8 largest donors, asked again for every donor, is
+    cut to the same 8. Nothing changes, and the reply still says why the card shows 8
+    of 12."""
+    patch = {"select": {"stat_var": "dcid:Aid"}}
+    draft = {"text": "Done.", "patch": patch, "recreate": None}
+    revised = {"outcome": "ok", "frame_refs": [], "component": _REVISED}
+    _, cut = await _edited(
+        _STORED_LINE_OF_THREE,
+        draft,
+        view=_donor_view(),
+        writes=[revised],
+        hold=held_rows,
+        values=_donor_values(),
+    )
+    (first,) = _edit_writes(cut)
+    stored = {
+        **studio_edit._merge_patch(_STORED_LINE_OF_THREE, first["intent"]),
+        "frame_ref": REF_A,
+    }
+    unchanged = {"outcome": "ok", "frame_refs": [], "component": COMPONENT}
+
+    frames, executor = await _edited(
+        stored,
+        draft,
+        view=_donor_view(),
+        writes=[unchanged],
+        hold=held_rows,
+        values=_donor_values(),
+    )
+
+    assert len(_edit_writes(executor)) == 1
+    assert _frame(frames, "message.complete")["text"] == (
+        "The card already looks like that; nothing changed. The chart shows the 8 largest "
+        "of 12 with a value in 2023."
+    )
+
+
+@pytest.mark.parametrize(
+    ("patch", "mark"),
+    [
+        pytest.param({"select": {"stat_var": "dcid:Aid"}}, True, id="cut"),
+        pytest.param(
+            {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[3:5]}},
+            False,
+            id="hand-picked-other-members",
+        ),
+        pytest.param({"select": _STORED_LINE_OF_THREE["select"]}, None, id="same-members"),
+    ],
+)
+async def test_an_edit_marks_its_card_cut_only_when_it_cut_it(
+    held_rows: Any, monkeypatch: pytest.MonkeyPatch, patch: dict[str, Any], mark: bool | None
+) -> None:
+    """A card cut to its largest members offers no other years or places. An edit
+    `decide` cut marks its card cut; one drawing members the user picked, other than the
+    stored ones, marks it uncut, so a card an earlier edit cut offers years and places
+    again; one keeping the stored members keeps the card's own mark."""
+    marks: list[bool | None] = []
+    revised = studio_edit._revised_card
+
+    def spy(*args: Any, cut: bool | None = None, **kwargs: Any) -> Any:
+        marks.append(cut)
+        return revised(*args, cut=cut, **kwargs)
+
+    # The mark reaches the revised card's encoding (`harness.card_unit.encoded`).
+    monkeypatch.setattr(studio_edit, "_revised_card", spy)
+
+    await _edited(
+        _STORED_LINE_OF_THREE,
+        {"text": "Done.", "patch": patch, "recreate": None},
+        view=_donor_view(),
+        writes=[{"outcome": "ok", "frame_refs": [], "component": _REVISED}],
+        hold=held_rows,
+        values=_donor_values(),
+    )
+
+    assert marks == [mark]
 
 
 _STORED_HEADLINE = {
@@ -7793,6 +7919,26 @@ async def test_an_edit_moving_a_headlines_window_moves_the_change_it_kept(
     assert _frame(frames, "message.complete")["text"] == "Done."
 
 
+async def test_an_edit_clearing_a_headlines_window_keeps_the_basis_of_its_change(
+    held_rows: Any,
+) -> None:
+    """A cleared window states no new ends to compare, so the headline keeps the
+    change it compared, 2020 with 2023, and is not turned into a change on the year
+    before."""
+    _, executor = await _edited(
+        _STORED_HEADLINE,
+        {"text": "Done.", "patch": {"window": None}, "recreate": None},
+        view=_donor_view(),
+        writes=[{"outcome": "ok", "frame_refs": [], "component": _REVISED}],
+        hold=held_rows,
+        values=_donor_values(),
+    )
+
+    (write,) = _edit_writes(executor)
+    assert write["intent"]["window"] is None
+    assert write["intent"].get("change", _STORED_HEADLINE["change"]) == _STORED_HEADLINE["change"]
+
+
 _TITLE_PATCH = {"text": "Renamed.", "patch": {"title": "Aid, renamed"}, "recreate": None}
 _TYPE_RECREATE = {
     "text": "Rebuilt.",
@@ -7824,26 +7970,37 @@ _TYPE_RECREATE = {
             classed_sentence("frame_unknown", "do_not_retry"),
             id="describe-frame-refused",
         ),
+        pytest.param(
+            STORED_INTENT,
+            ConnectionError("the description's call failed in transport"),
+            classed_sentence("transient_unavailable", "retry_after_delay"),
+            id="describe-frame-failed",
+        ),
         pytest.param(STORED_INTENT, {"outcome": "ok", "frame_refs": []}, None, id="empty-view"),
     ],
 )
 @pytest.mark.parametrize("drafted", [_TITLE_PATCH, _TYPE_RECREATE], ids=["title", "rebuild"])
 async def test_an_edit_whose_frame_cannot_be_described_applies_a_title_alone(
+    caplog: pytest.LogCaptureFixture,
     stored: dict[str, Any],
-    view: dict[str, Any] | None,
+    view: Any,
     sentence: str | None,
     drafted: dict[str, Any],
 ) -> None:
     """An edit decides what its card draws from its frame's view. With no view (no
-    frame named, a refused description, or an empty one) an edit drawing anything is
-    refused and nothing is written, while a new title, which draws nothing, applies."""
+    frame named, a refused description, one that failed in transport, which may pass
+    when repeated, or an empty one) an edit drawing anything is refused, logged with
+    its card, and nothing is written, while a new title, which draws nothing, applies."""
     title_only = drafted is _TITLE_PATCH
-    frames, executor = await _edited(
-        stored,
-        drafted,
-        view=view,
-        writes=[{"outcome": "ok", "frame_refs": [], "component": _REVISED}] if title_only else [],
-    )
+    with caplog.at_level(logging.WARNING, logger="harness.studio_edit"):
+        frames, executor = await _edited(
+            stored,
+            drafted,
+            view=view,
+            writes=[{"outcome": "ok", "frame_refs": [], "component": _REVISED}]
+            if title_only
+            else [],
+        )
 
     writes = _edit_writes(executor)
     closing = _frame(frames, "message.complete")["text"]
@@ -7854,6 +8011,10 @@ async def test_an_edit_whose_frame_cannot_be_described_applies_a_title_alone(
         assert writes == []
         expected = sentence if sentence is not None else failure_detail({})
         assert closing == f"The edit was refused. {expected}"
+        assert any(
+            "has no view" in record.getMessage() and "cmp_01test0001" in record.getMessage()
+            for record in caplog.records
+        )
 
 
 async def test_a_stat_card_patch_naming_only_an_order_is_not_possible() -> None:
@@ -7882,21 +8043,25 @@ _STORED_UNBOUND = {
 }
 
 
-@pytest.mark.parametrize("failure", ["unread", "timed-out", "no-time-left"])
+@pytest.mark.parametrize("failure", ["unread", "timed-out", "timed-out-then-fails", "no-time-left"])
 async def test_an_edit_needing_its_members_kinds_it_cannot_read_is_refused_to_repeat(
-    held_rows: Any, monkeypatch: pytest.MonkeyPatch, failure: str
+    held_rows: Any, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, failure: str
 ) -> None:
     """An edit cut to the largest donors needs the donors' kinds when the frame's rows
     carry none. A kinds read that fails for now, runs out of time, or has no time left
     before the edit's writes refuses the edit as one to repeat, as a create is refused,
     and nothing is written uncut."""
     sent: list[Any] = []
+    ended: list[Any] = []
 
     async def kinds(ref: Any, read: Any, **_: Any) -> Any:
         sent.append(ref)
         if failure == "unread":
             raise KindsUnread("get_data refused the kinds read for now")
-        await asyncio.sleep(1)
+        await asyncio.sleep(0.3)
+        ended.append(ref)
+        if failure == "timed-out-then-fails":
+            raise KindsUnread("get_data refused the kinds read for now")
         return {}
 
     async def reads(ref: Any, view: Any) -> bool:
@@ -7904,27 +8069,80 @@ async def test_an_edit_needing_its_members_kinds_it_cannot_read_is_refused_to_re
 
     monkeypatch.setattr(studio_edit, "member_kinds", kinds)
     monkeypatch.setattr(studio_edit, "reads_kinds", reads)
-    monkeypatch.setattr(studio_edit, "_EDIT_READ_S", 0.05)
+    if failure.startswith("timed-out"):
+        # A kinds read runs under the turn's time left before the writes alone.
+        monkeypatch.setattr(studio_edit, "_time_before_writes", lambda _: 0.05)
     if failure == "no-time-left":
-        # The rows are read with time to spare; the kinds reads after them have none.
-        left = iter([600.0])
+        # The lineage and rows are read with time to spare; the kinds reads after them
+        # have none.
+        left = iter([600.0, 600.0])
         monkeypatch.setattr(studio_edit, "turn_time_left", lambda: next(left, 1.0))
     patch = {"select": {"stat_var": "dcid:Aid"}}
 
-    frames, executor = await _edited(
+    with caplog.at_level(logging.INFO, logger="harness.studio_edit"):
+        frames, executor = await _edited(
+            _STORED_UNBOUND,
+            {"text": "Done.", "patch": patch, "recreate": None},
+            view=_donor_view(kinds=False),
+            hold=held_rows,
+            values=_donor_values(),
+            kinds=False,
+        )
+
+    assert _edit_writes(executor) == []
+    (refused,) = [r for r in caplog.records if r.getMessage().startswith("card edit refused")]
+    # The refusal speaks of the edit, which no `make_charts` call made.
+    assert "transient_unavailable" in refused.getMessage()
+    assert "make_charts" not in refused.getMessage()
+    assert _frame(frames, "message.complete")["text"] == (
+        f"The edit was refused. {classed_sentence('transient_unavailable', 'retry_after_delay')}"
+    )
+    assert len(sent) == (0 if failure == "no-time-left" else 1)
+    if failure.startswith("timed-out"):
+        # The read the edit stopped waiting for runs on to its end, as a `get_data`
+        # mint it sent does, so a repeat of the edit finds the frame minted. Once it
+        # ends, with a result or a failure, it leaves the held reads, its failure
+        # retrieved there rather than reported as never retrieved.
+        (held,) = studio_edit._ABANDONED_READS
+        await asyncio.wait({held}, timeout=2)
+        await asyncio.sleep(0)
+        assert ended == sent
+        assert not studio_edit._ABANDONED_READS
+        del held
+        gc.collect()
+        assert not [r for r in caplog.records if "never retrieved" in r.getMessage()]
+
+
+async def test_an_edit_whose_kinds_read_outlasts_a_row_read_is_cut(
+    held_rows: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A kinds read mints the frame again through `get_data`, which can take longer
+    than one row read may. It runs under the turn's time left before the writes, as
+    `make_charts`'s does, so a cold re-mint still cuts the card."""
+
+    async def kinds(ref: Any, read: Any, **_: Any) -> Any:
+        await asyncio.sleep(0.2)
+        return {"financingProvider": dict.fromkeys(_DONORS, "party")}
+
+    async def reads(ref: Any, view: Any) -> bool:
+        return True
+
+    monkeypatch.setattr(studio_edit, "member_kinds", kinds)
+    monkeypatch.setattr(studio_edit, "reads_kinds", reads)
+    monkeypatch.setattr(studio_edit, "_EDIT_READ_S", 0.05)
+
+    _, executor = await _edited(
         _STORED_UNBOUND,
-        {"text": "Done.", "patch": patch, "recreate": None},
+        {"text": "Done.", "patch": {"select": {"stat_var": "dcid:Aid"}}, "recreate": None},
         view=_donor_view(kinds=False),
+        writes=[{"outcome": "ok", "frame_refs": [], "component": _REVISED}],
         hold=held_rows,
         values=_donor_values(),
         kinds=False,
     )
 
-    assert _edit_writes(executor) == []
-    assert _frame(frames, "message.complete")["text"] == (
-        f"The edit was refused. {classed_sentence('transient_unavailable', 'retry_after_delay')}"
-    )
-    assert len(sent) == (0 if failure == "no-time-left" else 1)
+    (write,) = _edit_writes(executor)
+    assert sorted(write["intent"]["select"]["financingProvider"]) == _DONORS[4:]
 
 
 async def test_an_edit_under_the_cap_reads_no_kinds(
@@ -7960,8 +8178,9 @@ async def test_an_edit_whose_row_read_stalls_is_written_as_asked_and_logged(
     """A headline's change over a moved window is checked against the frame's rows. A
     row read that runs past the edit's read bound, or has no time left before the
     edit's writes, leaves them unread: the edit is never refused for it. The change
-    cannot be checked, so the card is written with none, the reply says why, and a
-    WARNING names the card and the pair its rows are stored under."""
+    cannot be checked, so the card is written with none, the reply says why, and
+    WARNINGs name the card and the pair its rows are stored under, and what was
+    written, the dropped change with it."""
     sent: list[Any] = []
 
     async def stalls(pair: Any, query: Any) -> Any:
@@ -7993,6 +8212,9 @@ async def test_an_edit_whose_row_read_stalls_is_written_as_asked_and_logged(
     (unread,) = [r.getMessage() for r in caplog.records if "were unread" in r.getMessage()]
     assert "cmp_01test0001" in unread
     assert SPEC_A in unread
+    (wrote,) = [r.getMessage() for r in caplog.records if "over the unread rows" in r.getMessage()]
+    assert str({"window": _WIDER, "change": None}) in wrote
+    assert "change was dropped (unread)" in wrote
 
 
 async def test_an_edit_keeping_a_headline_over_unread_rows_keeps_its_change() -> None:
@@ -8041,6 +8263,84 @@ async def test_an_edit_keeps_a_stored_order_by_label_under_a_members_patch(
 
     (write,) = _edit_writes(executor)
     assert write["intent"] == patch
+
+
+_MOVED = {
+    "outcome": "refusal",
+    "refusal": {
+        "code": "rolling_select_needs_new_frame",
+        "origin": "harness",
+        "retry_mode": "do_not_retry",
+        "message": "The card cannot be changed in place.",
+    },
+}
+_REBUILT_CARD = {
+    "outcome": "ok",
+    "frame_refs": [],
+    "component": {**COMPONENT, "component_id": "cmp_01test0002"},
+}
+
+
+@pytest.mark.parametrize("path", ["revise", "no-write-token", "moved", "recreate"])
+@pytest.mark.parametrize(
+    ("stored", "patch", "rows"),
+    [
+        pytest.param(
+            _STORED_HEADLINE,
+            {"title": "Aid, renamed", "select": _STORED_HEADLINE["select"]},
+            False,
+            id="headline-over-unread-rows",
+        ),
+        pytest.param(
+            {
+                **_STORED_LINE_OF_THREE,
+                "type": "bar_chart",
+                "window": {"start": "2023", "end": "2023"},
+                "order": {"by": "label"},
+            },
+            {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[3:6]}},
+            True,
+            id="bar-by-label-other-members",
+        ),
+    ],
+)
+async def test_an_edit_writes_the_same_card_by_every_path(
+    held_rows: Any, stored: dict[str, Any], patch: dict[str, Any], rows: bool, path: str
+) -> None:
+    """One edit of one card writes the same intent whichever way it is written: a revise
+    in place, a rebuild for want of a write token, a rebuild when the platform refuses
+    the revise in place, and a recreate restating the stored card with the edit. Each
+    keeps what the edit could not check (a headline's change over unread rows) or
+    cannot state (an order by label)."""
+    asked = {key: value for key, value in {**stored, **patch}.items() if key != "frame_ref"}
+    draft = (
+        {"text": "Done.", "patch": None, "recreate": asked}
+        if path == "recreate"
+        else {"text": "Done.", "patch": patch, "recreate": None}
+    )
+    writes = {
+        "revise": [{"outcome": "ok", "frame_refs": [], "component": _REVISED}],
+        "no-write-token": [_REBUILT_CARD],
+        "moved": [_MOVED, _REBUILT_CARD],
+        "recreate": [_REBUILT_CARD],
+    }[path]
+
+    _, executor = await _edited(
+        stored,
+        draft,
+        view=_donor_view(),
+        writes=writes,
+        card=_card_results() if path == "no-write-token" else None,
+        hold=held_rows if rows else None,
+        values=_donor_values(),
+    )
+
+    written = _edit_writes(executor)[-1]
+    if path == "revise":
+        intent = {**studio_edit._merge_patch(stored, written["intent"]), "frame_ref": REF_A}
+    else:
+        intent = written["intent"]
+    assert intent == {**stored, **patch}
 
 
 async def test_an_edit_of_a_narration_note_is_written_as_drafted() -> None:
@@ -8149,6 +8449,30 @@ _DERIVED = {"spec_id": "ops_" + "6" * 32, "content_version": "ocv_" + "6" * 32}
             _REPLAY,
             id="requested-of-another-frame",
         ),
+        # A retrieval named by its frame_ref and served under another pair is stored on
+        # the pair the write named, its `requested`, never on the served `frame`, so an
+        # edit naming other members reads no rolling frame.
+        pytest.param(
+            _lineage(
+                _STORE,
+                [
+                    (
+                        _STORE,
+                        {
+                            "frame_ref": _STORE,
+                            "definition": {"spec_id": SPEC_A},
+                            "content_version": REF_A["content_version"],
+                        },
+                    )
+                ],
+                requested=REF_A,
+            ),
+            REF_A,
+            True,
+            REF_A,
+            _STORE,
+            id="retrieval-served-under-another-pair-other-members",
+        ),
     ],
 )
 def test_an_edit_reads_the_frame_and_pair_its_card_was_drawn_from(
@@ -8236,6 +8560,42 @@ async def test_a_rolling_card_edited_to_other_members_reads_its_rolling_frame(
     assert "component.created" not in _events(frames)
     assert _frame(frames, "message.complete")["text"] == (
         f"The edit was refused. {classed_sentence('binding_invalid', 'correct_and_retry')}"
+    )
+
+
+async def test_a_rolling_card_with_no_lineage_edited_to_other_members_is_written_as_drafted(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A card on a rolling frame whose lineage the edit cannot read (none stored, or
+    the read failed or ran out) cannot name the rolling frame to decide other members
+    over, and its replay frame holds only the card's own series. The edit is written as
+    drafted, as before edits were decided: the platform refuses the revise in place,
+    the card is rebuilt with the patch merged in for the executor to move, and a
+    WARNING names the card."""
+    stored = {
+        "type": "line_chart",
+        "title": "Aid by donor",
+        "select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[:3]},
+        "frame_ref": _REPLAY,
+    }
+    replay = _donor_view(_DONORS[:3])
+    rolling = {**replay, "view": {**replay["view"], "rolling": True}}
+    patch = {"select": {"stat_var": "dcid:Aid", "financingProvider": _DONORS[3:5]}}
+
+    with caplog.at_level(logging.WARNING, logger="harness.studio_edit"):
+        _, executor = await _edited(
+            stored,
+            {"text": "Done.", "patch": patch, "recreate": None},
+            view=rolling,
+            writes=[_MOVED, _REBUILT_CARD],
+        )
+
+    revise, create = _edit_writes(executor)
+    assert revise["intent"] == patch
+    assert create["intent"] == {**stored, **patch}
+    assert any(
+        "lineage was not read" in record.getMessage() and "cmp_01test0001" in record.getMessage()
+        for record in caplog.records
     )
 
 

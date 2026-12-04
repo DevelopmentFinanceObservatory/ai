@@ -1776,6 +1776,20 @@ def stored_order(stored: Mapping[str, Any]) -> Order | None:
     return Order(direction, None if period is None else str(period))
 
 
+def members_order(stored: Mapping[str, Any], *, type_: ChartType) -> Named[Order]:
+    """The order an edit naming other members of the `stored` chart, and naming no
+    order, gives a `type_` chart. An order that ranks at no period orders any members
+    alike (by value at the platform's own period, or by label), so it stays (None, not
+    named). One that ranks at a period ranked the old members there, and none stored
+    is none chosen; either takes the order a create of the members takes: largest
+    first on a bar chart, none on any other. Studio's Edit Card and `/mcp`'s `chart`
+    both name it (`harness.studio_edit`, `harness.public_mcp.chart`)."""
+    order = stored.get("order")
+    if isinstance(order, Mapping) and order.get("period") is None:
+        return None
+    return Order("descending") if type_ == "bar_chart" else CLEARED
+
+
 # The fields of a stored intent a revise patches by value; a select is patched when it
 # draws other series (`same_select`).
 _REVISED = ("title", "window", "order", "change")

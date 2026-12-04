@@ -1481,6 +1481,12 @@ _PARITY_ROWS = [
         {"window": {"start": "2018", "end": "2021"}},
         id="headline-window",
     ),
+    pytest.param(
+        _pinned_late,
+        {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]},
+        {"window": {"start": "2018", "end": "2021"}, "stored_without_change": True},
+        id="headline-stored-without-change-window",
+    ),
 ]
 
 
@@ -1492,16 +1498,20 @@ async def test_studio_and_mcp_revise_a_card_alike(
     sent: dict[str, Any],
 ) -> None:
     """A card `/mcp` drew is revised by `/mcp`'s `chart` and by Studio's Edit Card, each
-    naming the same members (`show` on `/mcp`, with the order a create of them takes;
-    the `select` holding them and that order in Studio) or the same window, over the
-    frame's rows. Both decide through
+    naming the same members (`show` on `/mcp`; the `select` holding them in Studio, as
+    its edit model drafts it, with no order) or the same window, over the frame's rows. Both decide through
     `harness.chart_intent`, so both write the same patch: a cut line's members and
     order, a pinned bar's window kept beside a member holding no value at the pin, and
-    a headline's change worked out again over its new window."""
+    a headline's change worked out again over its new window. A headline stored with no
+    change, as Studio can store one, gains none from a revise in place on either."""
+    sent = dict(sent)
+    without_change = sent.pop("stored_without_change", False)
     await held(DEU, values())
     donors = sorted(values())
     view = _view(donors, coverage=["2015", "2023" if "2023" in values()[donors[0]] else "2022"])
     stored = await _created(view, created)
+    if without_change:
+        stored = {key: value for key, value in stored.items() if key != "change"}
     executor = _Answers(
         describe_component=[_described("cmp_1", stored), _stored_chart("cmp_1", stored)],
         describe_frame=[view],
@@ -1513,9 +1523,7 @@ async def test_studio_and_mcp_revise_a_card_alike(
 
     patch: dict[str, Any] = {}
     if "show" in sent:
-        # A `show` names the order a create of its members takes (`_bound_edit`).
         patch["select"] = {**stored["select"], "financingProvider": list(sent["show"])}
-        patch["order"] = _LARGEST_FIRST if created["recipe"] == "ranked_bar" else None
     if "window" in sent:
         patch["window"] = sent["window"]
     edit = studio_edit._drafted_edit(stored, patch=patch, recreate=None)
