@@ -246,7 +246,7 @@ REFRESH_CODES: Final[tuple[RefreshCode, ...]] = (
         retry_can_succeed=True,
         when=(
             "dfo-apis did not answer, answered 5xx, or marked its refusal retryable; "
-            "or an analysis tool call did not complete"
+            "or an analysis tool call did not complete and a retry can complete it"
         ),
     ),
     RefreshCode(
@@ -254,9 +254,10 @@ REFRESH_CODES: Final[tuple[RefreshCode, ...]] = (
         status=503,
         retry_can_succeed=False,
         when=(
-            "DATASETS_FIRST_PARTY_PRINCIPAL is unset, so recipes cannot be read; or an "
-            "analysis tool call failed in a way a retry meets again, such as an op no "
-            "server serves"
+            "this deployment cannot serve a refresh: DATASETS_FIRST_PARTY_PRINCIPAL is "
+            "unset, so recipes cannot be read; an op the replay calls is listed by no "
+            "single server; or reading the servers' tools failed in a way a retry meets "
+            "again"
         ),
     ),
 )
@@ -594,7 +595,7 @@ class LiveRefresh:
             return _apis_refusal(exc)
         except ToolSurfaceUnavailableError as exc:
             # A failure a retry meets again, such as an op no server lists, is a
-            # fault of this deployment, not of an upstream that may recover.
+            # fault of this deployment.
             return (
                 _refusal(UPSTREAM_UNAVAILABLE, f"an analysis tool call did not complete: {exc}")
                 if exc.retryable

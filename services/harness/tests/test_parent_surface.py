@@ -15,6 +15,7 @@ import ssl
 from collections.abc import Callable, Sequence
 from typing import Any, cast, override
 
+import compiler.parent_surface as parent_surface_module
 import compiler.surface as surface_module
 import mcp.types as mt
 import pytest
@@ -33,7 +34,7 @@ from common.refusal import REFUSAL_META_KEY
 from common.supplied_call import HARNESS_MCP_CLIENT
 from compiler.capabilities import call_timeouts
 from compiler.parent_surface import CallDeadlines, CallerTurn, ParentSurface
-from compiler.surface import ToolCallResult, ToolSurfaceUnavailableError, transient
+from compiler.surface import ToolCallResult, ToolSchema, ToolSurfaceUnavailableError, transient
 from data_mcp import server as data_server
 from fastmcp import FastMCP
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
@@ -490,7 +491,7 @@ async def test_a_call_reaches_the_child_that_lists_its_op() -> None:
 async def test_calls_route_by_the_latest_listing_and_list_only_when_none_is_held() -> None:
     """The first call lists the children and later calls reuse that listing, so a
     tool added since is not routed until `list_tools` lists again, which replaces
-    the routes."""
+    the routes: a tool removed since routes nowhere."""
     ran: list[str] = []
     data = _probe("data-mcp", "get_data", ran=ran)
     listings = _Listings()
@@ -513,6 +514,13 @@ async def test_calls_route_by_the_latest_listing_and_list_only_when_none_is_held
 
     assert answered.structured_content == {"server": "data-mcp", "tool": "late"}
     assert listings.count == 2
+
+    data.disable(names={"get_data"}, components={"tool"})
+    await surface.list_tools()
+    with pytest.raises(ToolSurfaceUnavailableError) as removed:
+        await surface.call_tool(tool=ToolId(server="data-mcp", name="get_data"), arguments={})
+
+    assert not removed.value.retryable
     assert ran == ["data-mcp.get_data", "data-mcp.get_data", "data-mcp.late"]
 
 
@@ -520,7 +528,7 @@ async def test_calls_route_by_the_latest_listing_and_list_only_when_none_is_held
     "servers",
     [
         (("data-mcp", ("get_data",)), ("analysis-mcp", ("aggregate",))),
-        (("data-mcp", ("forecast",)), ("analysis-mcp", ("forecast",))),
+        (("data-mcp", ("get_data", "forecast")), ("analysis-mcp", ("forecast", "aggregate"))),
     ],
     ids=["no-child-lists-it", "two-children-list-it"],
 )
@@ -528,7 +536,8 @@ async def test_an_op_with_no_single_server_is_refused_before_any_child_runs(
     monkeypatch: pytest.MonkeyPatch, servers: tuple[tuple[str, tuple[str, ...]], ...]
 ) -> None:
     """An op no child lists, or one two children list, raises a final
-    `ToolSurfaceUnavailableError` recorded `unrouted_op`, and no child is called."""
+    `ToolSurfaceUnavailableError` recorded `unrouted_op`, and no child is called.
+    Every op one child lists still routes."""
     ran: list[str] = []
     surface = ParentSurface(
         servers=tuple(_probe(name, *tools, ran=ran) for name, tools in servers),
@@ -541,6 +550,97 @@ async def test_an_op_with_no_single_server_is_refused_before_any_child_runs(
 
     assert not raised.value.retryable
     assert outcomes == [("forecast", "unrouted_op")]
+    assert ran == []
+
+    fetched = await surface.call_tool(tool=ToolId(server="data-mcp", name="get_data"), arguments={})
+    summed = await surface.call_tool(tool=ToolId(server="data-mcp", name="aggregate"), arguments={})
+
+    assert fetched.structured_content == {"server": "data-mcp", "tool": "get_data"}
+    assert summed.structured_content == {"server": "analysis-mcp", "tool": "aggregate"}
+
+
+class _ListingFails(Middleware):
+    """Fails every listing of the child it is added to with `fault`."""
+
+    def __init__(self, fault: BaseException) -> None:
+        self.fault = fault
+
+    @override
+    async def on_list_tools(
+        self,
+        context: MiddlewareContext[mt.ListToolsRequest],
+        call_next: CallNext[mt.ListToolsRequest, Sequence[Tool]],
+    ) -> Sequence[Tool]:
+        raise self.fault
+
+
+@pytest.mark.parametrize(
+    ("fault", "retryable"),
+    [
+        (ConnectionRefusedError("refused"), True),
+        (ssl.SSLCertVerificationError("certificate verify failed"), False),
+    ],
+    ids=["retryable", "final"],
+)
+async def test_a_listing_that_fails_fails_the_call_as_the_listing_failed(
+    monkeypatch: pytest.MonkeyPatch, fault: BaseException, retryable: bool
+) -> None:
+    """A call whose routing listing fails raises naming the op, retryable exactly
+    when the listing's fault is, and is recorded `transport_failed`."""
+    ran: list[str] = []
+    data = _probe("data-mcp", "get_data", ran=ran)
+    data.add_middleware(_ListingFails(fault))
+    outcomes = _outcomes(monkeypatch)
+
+    with pytest.raises(ToolSurfaceUnavailableError, match="could not call 'get_data'") as raised:
+        await ParentSurface(servers=(data,), executor=vouched_executor).call_tool(
+            tool=ToolId(server="data-mcp", name="get_data"), arguments={}
+        )
+
+    assert raised.value.retryable is retryable
+    assert outcomes == [("get_data", "transport_failed")]
+    assert ran == []
+
+
+async def test_a_listing_past_its_deadline_is_recorded_as_a_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ran: list[str] = []
+    data = _probe("data-mcp", "get_data", ran=ran)
+    listings = _Listings()
+    listings.hold = asyncio.Event()
+    data.add_middleware(listings)
+    outcomes = _outcomes(monkeypatch)
+
+    with pytest.raises(ToolSurfaceUnavailableError) as raised:
+        await ParentSurface(
+            servers=(data,), executor=vouched_executor, list_timeout_s=0.05
+        ).call_tool(tool=ToolId(server="data-mcp", name="get_data"), arguments={})
+
+    assert raised.value.retryable
+    assert outcomes == [("get_data", "timeout")]
+    assert ran == []
+
+
+async def test_any_other_fault_of_the_routing_listing_is_recorded_and_raised(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fault reading the listing outside a server's own read is recorded as one
+    failed call and raised as it came."""
+    ran: list[str] = []
+
+    def unreadable(server: str, tool: object) -> ToolSchema:
+        raise ValueError("a schema the surface cannot read")
+
+    monkeypatch.setattr(parent_surface_module, "tool_schema", unreadable)
+    outcomes = _outcomes(monkeypatch)
+
+    with pytest.raises(ValueError, match="cannot read"):
+        await ParentSurface(
+            servers=(_probe("data-mcp", "get_data", ran=ran),), executor=vouched_executor
+        ).call_tool(tool=ToolId(server="data-mcp", name="get_data"), arguments={})
+
+    assert outcomes == [("get_data", "transport_failed")]
     assert ran == []
 
 

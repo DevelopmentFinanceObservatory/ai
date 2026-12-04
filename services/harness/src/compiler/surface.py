@@ -478,7 +478,8 @@ class DuplicateToolNameError(ValueError):
 
 
 class ToolSurfaceUnavailableError(RuntimeError):
-    """Raised when a covered server cannot be read.
+    """Raised when a covered server cannot be read or called, or when a call's op
+    is listed by no single covered server.
 
     Separate from `DuplicateToolNameError` because the two call for different
     responses. A duplicate name is a misconfiguration that persists until
@@ -490,7 +491,7 @@ class ToolSurfaceUnavailableError(RuntimeError):
     explicit `False` is final. A raise site that wraps an exception it did not
     classify itself sets it to `retryable_failure(cause)`: retryable unless
     the cause chain holds a fault a retry meets again. A site that knows the
-    fault is permanent, such as a server this surface does not cover, sets it
+    fault is permanent, such as an op no covered server lists, sets it
     `False`, and one whose call was cut off or never issued for lack of time
     sets it `True`.
     """

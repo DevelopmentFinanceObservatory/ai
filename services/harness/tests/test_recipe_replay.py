@@ -943,9 +943,11 @@ async def test_a_recipe_naming_a_root_index_its_roots_do_not_hold_is_refused(
     assert scene.dataset.minted == []
 
 
-@pytest.mark.parametrize("verb", ["get_data", None], ids=["a-data-tool", "no-verb"])
+@pytest.mark.parametrize(
+    "verb", ["get_data", None, ["aggregate"]], ids=["a-data-tool", "no-verb", "unhashable"]
+)
 async def test_a_recipe_naming_an_op_that_is_no_verb_is_refused_before_any_call(
-    scene: Scene, verb: str | None
+    scene: Scene, verb: object
 ) -> None:
     """Replay calls a tree's ops by name on a surface that routes by name alone, so a
     tree naming anything but an analysis verb is refused before any mint or call."""

@@ -758,7 +758,8 @@ def _names_a_verb(node: Mapping[str, Any]) -> bool:
     """Whether the derived node `node`'s op-spec names an analysis verb, the one tool
     family replay calls."""
     op_spec = node.get("op_spec")
-    return isinstance(op_spec, Mapping) and op_spec.get("verb") in _VERBS
+    verb = op_spec.get("verb") if isinstance(op_spec, Mapping) else None
+    return isinstance(verb, str) and verb in _VERBS
 
 
 def _indices_held(node: Any, *, count: int) -> bool:
