@@ -8849,7 +8849,9 @@ async def test_a_refusal_the_cut_cannot_change_is_written_once(
     )
 
     (written,) = _intents(executor)
-    assert written["select"] == select
+    # The platform stores a select without repeats (`canonical_select`), so one is written once.
+    once = {k: list(dict.fromkeys(v)) if isinstance(v, list) else v for k, v in select.items()}
+    assert written["select"] == once
     (entry,) = result["charts"]
     assert entry == _relayed(refusal)
     assert store.opens == 0

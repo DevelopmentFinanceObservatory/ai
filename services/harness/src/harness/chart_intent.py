@@ -20,6 +20,7 @@ notes and which card on the canvas already draws it stay with it.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from collections.abc import Mapping
@@ -96,6 +97,11 @@ class ChartRequest:
     the window's ends, on a frame that rolls the period before the latest and
     the latest, or else the period the card draws and the one before it
     (`_basis_of`).
+
+    A value `show` or a `select` list repeats is held once, at its first place: the
+    platform stores a select's lists without repeats and resolves a repeated value to
+    one series (`harness.chart_binding.distinct_count`), so the count the caps judge and
+    the items the platform's schema bounds are the same.
     """
 
     type: ChartType
@@ -106,6 +112,16 @@ class ChartRequest:
     window: dict[str, Any] | None = None
     order: Order | None = None
     change: dict[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        if self.show is not None:
+            object.__setattr__(self, "show", tuple(_once(list(self.show))))
+        if any(isinstance(value, list) for value in self.select.values()):
+            select = {
+                name: _once(value) if isinstance(value, list) else value
+                for name, value in self.select.items()
+            }
+            object.__setattr__(self, "select", select)
 
     @property
     def relative(self) -> bool:
@@ -123,6 +139,15 @@ class ChartRequest:
             return None
         start, end = self.window.get("start"), self.window.get("end")
         return (None if start is None else str(start), None if end is None else str(end))
+
+
+def _once(values: list[Any]) -> list[Any]:
+    """`values` with each repeat dropped, in the order each first appears; two values
+    are the same when their JSON is (`harness.chart_binding.distinct_count`)."""
+    seen: dict[str, Any] = {}
+    for value in values:
+        seen.setdefault(json.dumps(value, sort_keys=True), value)
+    return list(seen.values())
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -56,6 +56,7 @@ from common.next_moves import frame_moves
 from common.refusal import REFUSAL_META_KEY, RetryMode, log_unexpected_error, refusal_meta
 from common.refusal_result import refusal_result
 from common.supplied_call import ProgressSink, supplying_call
+from common.uri_redaction import redact_uris
 from fastmcp import FastMCP
 from fastmcp.exceptions import DisabledError, FastMCPError, NotFoundError, ValidationError
 from fastmcp.server.telemetry import seam_span
@@ -435,11 +436,18 @@ def _envelope_line(text: str) -> dict[str, Any] | None:
     return line if isinstance(line, dict) and "code" in line else None
 
 
-def public_refusal(result: OpResult, *, name: str, argument: str | None = None) -> OpResult:
+def public_refusal(
+    result: OpResult,
+    *,
+    name: str,
+    argument: str | None = None,
+    sent: Mapping[str, str | None] | None = None,
+) -> OpResult:
     """`result` as the public tool or op `name` answers it: a success, or a refusal
     already converted, unchanged, and a child's refusal as `name`'s own
     (`harness.public_mcp.refusals.public_envelope`), with `argument`, the caller's
-    argument it concerns, when given. A code whose row the public tool's validation was
+    argument it concerns, when given, and `sent`, the keys of the payload `name` sent the
+    child with the argument each came from, when known. A code whose row the public tool's validation was
     meant to refuse first (`Row.prevalidated`) is logged as a public seam gap, with the
     argument and the diagnostics (`ChildRefusal.diagnostics`) the child states."""
     child = result.child
@@ -458,7 +466,7 @@ def public_refusal(result: OpResult, *, name: str, argument: str | None = None) 
         result,
         op=name,
         content=[],
-        refusal=public_envelope(child, name=name, argument=argument),
+        refusal=public_envelope(child, name=name, argument=argument, sent=sent),
         child=None,
         upstream_code=child.upstream_code,
         meta=None,
@@ -474,10 +482,13 @@ _LOGGED_CHARS = 4_000
 
 def _gap_details(child: ChildRefusal) -> str:
     """The argument and diagnostics `child` states, as the tail of a seam gap's log line,
-    each quoted and cut to `_LOGGED_CHARS` (`_clipped`); empty when it states none."""
+    each with the credentials in its URIs cut out (`common.uri_redaction.redact_uris`),
+    then quoted and cut to `_LOGGED_CHARS` (`_clipped`); empty when it states none."""
     stated = {"argument": child.argument, **child.diagnostics}
     return "".join(
-        f" {key}={_clipped(repr(value))}" for key, value in stated.items() if value is not None
+        f" {key}={_clipped(repr(redact_uris(value)))}"
+        for key, value in stated.items()
+        if value is not None
     )
 
 

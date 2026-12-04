@@ -889,6 +889,7 @@ async def test_a_table_over_any_coverage_cuts_to_the_most_it_draws(
         pytest.param(_MEMBERS[:9], False, "show_over_cap", id="over-the-cap"),
         pytest.param(["country/ZZZ"], False, "show_not_in_frame", id="outside-the-frame"),
         pytest.param(["country/ZZZ"], True, None, id="outside-a-truncated-listing"),
+        pytest.param([], False, "show_empty", id="empty-list"),
     ],
 )
 async def test_a_chart_refuses_a_show_it_cannot_draw_before_writing(
@@ -910,6 +911,51 @@ async def test_a_chart_refuses_a_show_it_cannot_draw_before_writing(
         assert (result.refusal or {})["fix"] == {"argument": "show", "cap": 8}
     if code == "show_not_in_frame":
         assert (result.refusal or {})["fix"] == {"argument": "show", "values": _MEMBERS[:10]}
+    if code == "show_empty":
+        assert (result.refusal or {})["fix"] == {"argument": "show"}
+
+
+async def test_a_show_that_repeats_a_value_draws_it_once() -> None:
+    """A table's select lists at most 30 values in the platform's schema, and the cap
+    counts distinct values, so a value `show` repeats 31 times is written once."""
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:20], coverage=["2015", "2020"])],
+        write_component=[_WROTE],
+    )
+
+    result = await run_chart(
+        {"frame_ref": DEU, "recipe": "table", "show": [_MEMBERS[1]] * 31 + [_MEMBERS[0]]},
+        executor,
+    )
+
+    assert result.ok, result.refusal
+    select = _write_of(executor)["intent"]["select"]
+    assert select["financingProvider"] == [_MEMBERS[1], _MEMBERS[0]]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        pytest.param({"frame_ref": DEU, "recipe": "trend", "title": ""}, id="create"),
+        pytest.param(
+            {
+                "component_id": "cmp_01M8EA9K7RHSEMB9KP4AMG1RE1",
+                "write_token": "cmw_TheTokenTheRendererGot1",
+                "title": "",
+            },
+            id="title-only-revise",
+        ),
+    ],
+)
+async def test_an_empty_title_is_refused_before_any_child_call(arguments: dict[str, Any]) -> None:
+    """No card stores an empty title, so the chart refuses it as the caller's to correct
+    and the platform never reads it as a fault of its own."""
+    executor = _Answers()
+
+    result = await run_chart(arguments, executor)
+
+    assert (result.code, (result.refusal or {})["fix"]) == ("title_empty", {"argument": "title"})
+    assert executor.tools() == []
 
 
 _LONG = "c" * 201
@@ -1046,6 +1092,77 @@ async def test_a_write_the_platform_finds_schema_invalid_refuses_for_good_and_lo
     assert logged.startswith(repr(detail)[:100])
     assert logged.endswith(repr(detail)[-20:])
     assert (logged == repr(detail)) is (len(repr(detail)) <= ops._LOGGED_CHARS)
+
+
+_SECRET = "s3cr3t-pass"
+
+
+@pytest.mark.parametrize(
+    ("pointer", "mode", "argument"),
+    [
+        pytest.param("/title", "correct_and_retry", "title", id="sent-title"),
+        pytest.param("/select/financingProvider/0", "correct_and_retry", "show", id="sent-select"),
+        pytest.param("/type", "correct_and_retry", "recipe", id="sent-type"),
+        pytest.param("/description/gaps", "do_not_retry", None, id="minted-description"),
+        pytest.param("/component/title/text", "do_not_retry", None, id="minted-component"),
+        pytest.param("/", "do_not_retry", None, id="whole-payload"),
+    ],
+)
+async def test_a_schema_invalid_write_is_the_callers_only_where_it_points_into_the_sent_intent(
+    pointer: str, mode: str, argument: str | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A pointer into the intent the chart sent names a value the call's arguments set:
+    the platform's mode stands and `fix.argument` names that argument. Any other pointer
+    names the payload the platform minted, DFO's fault, `do_not_retry`. Either way the
+    seam gap is logged, with a URL's credentials in the detail cut out."""
+    detail = f"value is too long; see https://user:{_SECRET}@store.example/x?token={_SECRET}"
+    refused = _refusal_result(
+        Refusal(
+            error="schema_invalid",
+            retry=RetryMode.CORRECT_AND_RETRY,
+            detail=detail,
+            pointer=pointer,
+        ),
+        tool="write_component",
+    )
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])], write_component=[refused]
+    )
+
+    with caplog.at_level(logging.WARNING, logger="harness.public_mcp.ops"):
+        result = await run_chart(
+            {"frame_ref": DEU, "recipe": "trend", "title": "Aid by donor"}, executor
+        )
+
+    refusal = result.refusal or {}
+    assert (refusal["code"], refusal["retry_mode"]) == ("schema_invalid", mode)
+    assert refusal["fix"].get("argument") == argument
+    [gap] = [r for r in caplog.records if "public seam gap" in r.getMessage()]
+    assert f" pointer={pointer!r}" in gap.getMessage()
+    assert "store.example" in gap.getMessage()
+    assert _SECRET not in gap.getMessage()
+
+
+async def test_a_schema_invalid_title_the_chart_did_not_send_is_dfos() -> None:
+    """A create with no title sends none, so a pointer at `/title` names the title the
+    platform built."""
+    refused = _refusal_result(
+        Refusal(
+            error="schema_invalid",
+            retry=RetryMode.CORRECT_AND_RETRY,
+            detail="'' is too short",
+            pointer="/title",
+        ),
+        tool="write_component",
+    )
+    executor = _Answers(
+        describe_frame=[_view(_MEMBERS[:4], coverage=["2015", "2023"])], write_component=[refused]
+    )
+
+    result = await run_chart({"frame_ref": DEU, "recipe": "trend"}, executor)
+
+    refusal = result.refusal or {}
+    assert (refusal["retry_mode"], refusal["fix"].get("argument")) == ("do_not_retry", None)
 
 
 # ----------------------------------------------------------------------------

@@ -135,14 +135,20 @@ latest period is not yet worked out refuses `rolling_replay_pending`, which
 Before any child call, the chart refuses with its own code what presentation-mcp would
 refuse in its own words (`_check_ids`): a `frame_ref` `catalogue.frame_pair` does not
 admit, and a `component_id` or `write_token` outside presentation-mcp's patterns. A
+`show` naming no value refuses `show_empty`, and an empty `title` `title_empty`. A
 `show` that names a value no select can name (empty, or over 200 characters), or a list
 that names a value missing from the frame's full list of that dimension, refuses
-`show_not_in_frame`, and
-one longer than the recipe draws refuses `show_over_cap`, each before the write.
+`show_not_in_frame`. A value `show` repeats is drawn once
+(`harness.chart_intent.ChartRequest`), and a list of more values than the recipe draws
+refuses `show_over_cap`, each before the write.
 
 A refusal of a child call is the chart's own (`harness.public_mcp.ops.public_refusal`):
 it names `chart`, the tool or the `run_steps` op, and its arguments, with `fix.argument`
-the chart argument whose value the child refused, where one did. presentation-mcp's
+the chart argument whose value the child refused, where one did. A write the platform
+refuses `schema_invalid` is read against the intent it sent (`_Run.sent`): a pointer
+into that intent names the argument that set the value (`_INTENT_ARGUMENTS`) and keeps
+the platform's retry mode, and any other pointer, into the card the platform built,
+refuses `do_not_retry` as DFO's fault. presentation-mcp's
 notice in place of a data table, which names its own read, is put in `/mcp`'s words,
 where `describe` on the component returns the table (`_PUBLIC_NOTICES`).
 """
@@ -269,6 +275,15 @@ _LISTED_VALUES = 10
 # (`intent.v0.json`, 1 to 200 characters). A value outside it fails the platform's schema
 # check, which the chart reads as DFO's fault, so `_shown` refuses it as the caller's.
 _SELECT_VALUE_CHARS = 200
+# The chart argument each top-level key of a `write_component` intent takes its value
+# from; a key no argument sets, such as a derived `order` or `change`, maps to none.
+_INTENT_ARGUMENTS = {
+    "type": "recipe",
+    "frame_ref": "frame_ref",
+    "select": "show",
+    "window": "window",
+    "title": "title",
+}
 _WRITE = "write_component"
 _DESCRIBE_COMPONENT = "describe_component"
 # Seconds of the call's deadline kept for the write that follows the card's rules.
@@ -530,12 +545,18 @@ class _Run:
 
     # The rules for a card whose period follows the latest data, `None` to write as sent.
     rolling: RollingCards | None = None
+    # The keys of the intent the last write sent, each with the chart argument its value
+    # came from (`_INTENT_ARGUMENTS`), `None` before any write.
+    sent: dict[str, str | None] | None = None
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> OpResult:
         if tool not in _READS:
             self.expansion.append(tool)
-        if tool == _WRITE and self.projection is not None:
-            arguments = {**arguments, "include_projection": self.projection}
+        if tool == _WRITE:
+            intent = arguments.get("intent")
+            self.sent = {key: _INTENT_ARGUMENTS.get(key) for key in intent or {}}
+            if self.projection is not None:
+                arguments = {**arguments, "include_projection": self.projection}
         return await self.executor.call(tool, arguments)
 
     async def write(self, arguments: Mapping[str, Any]) -> OpResult:
@@ -651,8 +672,11 @@ class _Run:
 
     def child_refused(self, result: OpResult, *, argument: str | None = None) -> OpResult:
         """`result`, a child call's refusal, as the chart's own, concerning its
-        `argument` when one is named."""
-        refused = public_refusal(result, name=CHART, argument=argument)
+        `argument` when one is named. A write's refusal is read against the intent it
+        sent (`sent`), so one pointing into that intent names the argument that set it."""
+        child = result.child
+        sent = self.sent if child is not None and child.tool == _WRITE else None
+        refused = public_refusal(result, name=CHART, argument=argument, sent=sent)
         return dataclasses.replace(refused, expansion=tuple(self.expansion))
 
     def refused(self, refusal: ChartRefusalError) -> OpResult:
@@ -850,6 +874,7 @@ async def run_chart(
     ):
         try:
             _check_ids(arguments)
+            _check_title(arguments)
             if arguments.get("component_id"):
                 result = await _revise(arguments, run)
             else:
@@ -899,6 +924,21 @@ def _check_ids(arguments: Mapping[str, Any]) -> None:
             "write_token_invalid",
             "write_token is the cmw_ token the chart's create returned.",
             {"argument": "write_token"},
+        )
+
+
+def _check_title(arguments: Mapping[str, Any]) -> None:
+    """Refuse, before any child call, an empty `title`, which no card stores.
+
+    Raises:
+        ChartRefusalError: `title_empty`.
+    """
+    if arguments.get("title") == "":
+        raise ChartRefusalError(
+            "title_empty",
+            "title names what the chart shows in 1 to 120 characters. Send words, or "
+            "leave title out.",
+            {"argument": "title"},
         )
 
 
@@ -1176,12 +1216,19 @@ async def _shown(view: FrameView, compare: str, *, show: Any, run: _Run) -> list
 
 
 def _named_by_select(values: list[str], compare: str) -> list[str]:
-    """`values`, each of 1 to `_SELECT_VALUE_CHARS` characters, as a select names a value.
+    """`values`, at least one, each of 1 to `_SELECT_VALUE_CHARS` characters, as a select
+    names a value.
 
     Raises:
-        ChartRefusalError: `show_not_in_frame` for a value outside that length, which no
-            chart can draw whether or not the frame holds it.
+        ChartRefusalError: `show_empty` for no value, and `show_not_in_frame` for a value
+            outside that length, which no chart can draw whether or not the frame holds it.
     """
+    if not values:
+        raise ChartRefusalError(
+            "show_empty",
+            f"show names no value of {compare}. Name at least one, or leave show out.",
+            {"argument": "show"},
+        )
     unnamable = [value for value in values if not 0 < len(value) <= _SELECT_VALUE_CHARS]
     if unnamable:
         raise ChartRefusalError(
