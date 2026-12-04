@@ -43,11 +43,9 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, get_args
 
-import httpx2
 from common.materialisation import lookups_for_call
 from common.mcp_telemetry import WRITE_TOKEN_KEY
-from compiler.surface import ToolId, ToolSurface, ToolSurfaceUnavailableError
-from mcp import MCPError
+from compiler.surface import ToolId, ToolSurface, ToolSurfaceUnavailableError, transient
 from pydantic import BaseModel
 from translator.discovery import (
     DefinitionNotResolvedError,
@@ -100,6 +98,7 @@ from harness.chart_intent import (
     Placement,
     decide_with_reads,
     members_order,
+    new_headline_change,
     revise_patch,
     revised_change,
     revised_request,
@@ -2233,10 +2232,10 @@ def _merge_patch(stored: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any
 _DECIDED_KEYS = ("select", "window", "order", "change")
 
 # The longest one read before an edit's write may take: the card's lineage, or its
-# frame's rows; a kinds read runs under `_time_before_writes` instead. The edit request's outer limit is its turn budget's wall bound
-# (`Settings.turn_wall_s`, 600 s, started for the request by
-# `harness.studio._set_turn_context`), inside Cloud Run's 900 s request timeout; the
-# website's Studio proxy sets none. A read is cut shorter so that the edit's writes
+# frame's rows; a kinds read runs under `_time_before_writes` instead. The edit
+# request's outer limit is its turn budget's wall bound (`Settings.turn_wall_s`, 600 s,
+# started for the request by `harness.studio._set_turn_context`), inside Cloud Run's
+# 900 s request timeout; the website's Studio proxy sets none. A read is cut shorter so that the edit's writes
 # still fit inside the wall bound: the revise, then the rebuild that follows a revise
 # refused for another frame (`_EDIT_WRITES`), each bounded by
 # `Settings.mcp_call_timeout_s` (`write_component` names no deadline of its own).
@@ -2515,7 +2514,10 @@ class _EditReader:
         try:
             async with asyncio.timeout(left):
                 return await asyncio.shield(task)
-        except TimeoutError:
+        except TimeoutError as exc:
+            if task.done():
+                # The read's own timeout, raised from within it: it has ended.
+                raise KindsUnread(f"{what} of {dict(self.pair)}: {exc!r}") from exc
             _run_on(task)
             raise KindsUnread(f"{what} of {dict(self.pair)}: past {left:g}s") from None
         except asyncio.CancelledError:
@@ -2611,19 +2613,21 @@ def _written_edit(
     return patch, written
 
 
-# The rules `decide` refuses an edit by whose words the user can act on, in the words
-# of an edit (the turn's sentences are written for a model that corrects its call).
 def _members(count: Any) -> str:
     """`count` members, in words: "one member" for one."""
     return "one member" if count == 1 else f"{count} members"
 
 
-def _refusal_sentence(refused: ChartRefusal, *, type_: str) -> str | None:  # noqa: PLR0911 -- one sentence a rule
+# The rules `decide` refuses an edit by whose words the user can act on, in the words
+# of an edit (the turn's sentences are written for a model that corrects its call). It
+# returns once a rule, hence PLR0911.
+def _refusal_sentence(refused: ChartRefusal, *, type_: str) -> str | None:  # noqa: PLR0911
     """What the user reads for an edit `decide` refused, naming what to change. Every
     rule `decide` refuses an edit by has one: a list of members past what the card
     draws, a chart over a limit, a window past the periods a series draws, a select
     the frame holds no row of, one of a shape the card cannot draw, and every series
-    asked for where no select covers them or the rows to choose them by went unread.
+    asked for where no select covers them. An edit whose rows went unread is written as
+    drafted (`_decided_edit`), so `rows_unread` reads no sentence.
     `headline_unshown` and `compare_unbindable` come only of a `compare` or `show`,
     which Studio never sends; they read sentences too, for a draft that reaches them.
     None for a rule with no sentence of its own, which reads its code's
@@ -2676,18 +2680,13 @@ def _refusal_sentence(refused: ChartRefusal, *, type_: str) -> str | None:  # no
             return "A stat card shows one value, so name one place and one measure."
         case "select_shape":
             return (
-                f"A {kind} compares the members of one choice, so name a list of places "
-                "or of measures, not both."
+                f"This {kind} cannot draw the edit's selection as named, so name the "
+                "places or measures to show."
             )
         case "no_covering_select":
             return (
                 f"This {kind} cannot show every series of its data at once, so name the "
                 "places or measures to show."
-            )
-        case "rows_unread":
-            return (
-                "The card's data could not be read just now to choose what to show, so "
-                "name the places or measures to show, or ask again shortly."
             )
     return None
 
@@ -2719,10 +2718,14 @@ async def _decided_edit(  # noqa: PLR0911 -- one ending per read or rule that st
     described again. An edit with no frame, or no view of it, is refused, logged with
     the card and its frame. The change the card keeps is the `drafted` one on a
     recreate and the stored one on a patch, its stored basis dropped when the edit moves
-    the window (`harness.chart_intent.revised_change`); it goes through `decide`, which can drop it.
+    the window (`harness.chart_intent.revised_change`); a stat card built from another
+    type states the default one unless the draft names one
+    (`harness.chart_intent.new_headline_change`). It goes through `decide`, which can
+    drop it.
 
-    Two edits are written as drafted, each with a WARNING, as every edit was before
-    edits were decided:
+    Two edits are written as drafted, each with a WARNING, with no rule of `decide`
+    applied; the platform enforces the size caps on the write, so a draft over a cap is
+    refused there:
 
     - A select `decide` needs the rows for (`rows_unread`), such as every series, over
       rows that went unread for now.
@@ -2730,7 +2733,7 @@ async def _decided_edit(  # noqa: PLR0911 -- one ending per read or rule that st
       replay frame the card is stored on holds only its own series, so no decision over
       it stands, and the platform refuses the revise `rolling_select_needs_new_frame`,
       which rebuilds the card with the draft merged in, on the frame the executor
-      picks. Its order and cut mark are the draft's, not `members_order`'s."""
+      picks. Its order and cut mark are the draft's."""
     stored_ref = stored.get("frame_ref")
     view = _view_of(viewed)
     if not isinstance(stored_ref, Mapping) or view is None:
@@ -2777,6 +2780,10 @@ async def _decided_edit(  # noqa: PLR0911 -- one ending per read or rule that st
     )
     if restated:
         kept = revised_change(kept, stored=stored, window=request.window)
+    if request.type == "stat_card" and stored.get("type") != "stat_card":
+        # A stat card built new from another chart states its change, as `/mcp`'s
+        # headline recipe does.
+        kept = new_headline_change(kept if isinstance(kept, Mapping) else None)
     request = replace(request, change=dict(kept) if isinstance(kept, Mapping) else None)
     reader = _EditReader(
         component_id=component_id,
@@ -2869,13 +2876,15 @@ async def _decided_edit(  # noqa: PLR0911 -- one ending per read or rule that st
 
 async def _described(recorder: _RecordingExecutor, frame_ref: Mapping[str, Any]) -> dict[str, Any]:
     """`describe_frame`'s reply for `frame_ref`, a call that fails in transport answered
-    as a refusal to repeat after a wait, as `/mcp`'s `chart` refuses one. The failures
-    are those the MCP client raises for a call that did not complete (as
-    `harness.orchestrator_tools._served_pairs` catches them) and a timeout; any other
-    exception is a fault and raises."""
+    as a refusal to repeat after a wait, as `/mcp`'s `chart` refuses one. A failure is
+    transient when `compiler.surface.transient` reads it so, a wrapped one included,
+    such as fastmcp's `RuntimeError` over a refused connection; any other exception is
+    a fault and raises."""
     try:
         return await recorder(tool="describe_frame", args={"frame_ref": dict(frame_ref)})
-    except (MCPError, httpx2.TransportError, ToolSurfaceUnavailableError, TimeoutError) as exc:
+    except Exception as exc:
+        if not transient(exc):
+            raise
         logger.warning("card edit: describing %s failed: %r", dict(frame_ref), exc)
         refusal = harness_refusal(
             code=HarnessCode.TRANSIENT_UNAVAILABLE,

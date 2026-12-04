@@ -1776,6 +1776,20 @@ def stored_order(stored: Mapping[str, Any]) -> Order | None:
     return Order(direction, None if period is None else str(period))
 
 
+# The change a headline built new states unless its request names one: the percent
+# change between the window's ends, or with no window from the period before the one it
+# draws (`ChartRequest.change`).
+HEADLINE_CHANGE: Mapping[str, Any] = {"derivation": "percent_change"}
+
+
+def new_headline_change(asked: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The change a headline built new asks `decide` for, by a create or by a revise
+    that changes a chart's type to a headline: `asked`, the change its request names,
+    else `HEADLINE_CHANGE`. A revise of a headline asks `revised_change` instead, which
+    keeps what is stored. Studio's Edit Card and `/mcp`'s `chart` both ask it."""
+    return dict(asked) if isinstance(asked, Mapping) else dict(HEADLINE_CHANGE)
+
+
 def revised_change(
     change: Mapping[str, Any] | None, *, stored: Mapping[str, Any], window: Any
 ) -> dict[str, Any] | None:
@@ -1785,7 +1799,14 @@ def revised_change(
     `window` (`window_of`), so `decide` works it out again over the new window's ends.
     A cleared window (None) states no new ends, so the basis stays. None for no change,
     since a revise adds no change the request did not ask for. Studio's Edit Card and
-    `/mcp`'s `chart` both ask it (`harness.studio_edit`, `harness.public_mcp.chart`)."""
+    `/mcp`'s `chart` both ask it (`harness.studio_edit`, `harness.public_mcp.chart`).
+
+    A change kept over rows that were not read, as a headline moved to another member
+    with its window kept, is not checked against the new member (`revise_patch` keeps
+    it where `decide` dropped it as `unread`): whether the new member holds a positive
+    value at the basis's first end is a fact of the rows that went unread, and a read
+    that failed for now must not delete a change the edit did not touch. The check the
+    change passed was against the member it was written for."""
     if not isinstance(change, Mapping):
         return None
     if window is None or window_of(window) == window_of(stored.get("window")):

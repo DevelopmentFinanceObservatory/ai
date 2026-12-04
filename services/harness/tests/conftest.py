@@ -108,6 +108,7 @@ from harness.conversation import (
 )
 from harness.db.migrate import apply_pending
 from harness.settings import Settings
+from harness.studio_translate import _Records, current_segment
 from harness.surface import FLASH_SURFACE, HYDROGEN_SURFACE, set_studio_surface
 from mcp.shared._httpx_utils import McpHttpClientFactory
 from planner.plan import (
@@ -159,6 +160,19 @@ def runner(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     network."""
     yield _runner_replay.replayed_runner(monkeypatch, replies_path=_RUNNER_REPLIES)
     runner_holder.set(None)
+
+
+@pytest.fixture
+def in_a_segment(monkeypatch: pytest.MonkeyPatch) -> Iterator[object]:
+    """Run the test's recorder calls inside one running segment of every conversation,
+    as a Studio work's `begin` opens one (`harness.studio._open_recorders`), for a test
+    that drives a recorder (`harness.studio_translate._Records`) with no work around
+    it. `release` still drops the records a conversation holds."""
+    segment = object()
+    token = current_segment.set(segment)
+    monkeypatch.setattr(_Records, "running", lambda self, conversation: segment)
+    yield segment
+    current_segment.reset(token)
 
 
 # An address nothing listens on, which every dfo-apis origin a test does not set reads.

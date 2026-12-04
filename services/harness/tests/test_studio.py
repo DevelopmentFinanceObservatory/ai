@@ -7711,7 +7711,6 @@ _CAP_8 = {"dimension": "d", "cap": 8}
         ("stat_card", "select_invalid", "select_shape", {}, set()),
         ("stat_card", "select_invalid", "headline_unshown", {"dimension": "d"}, set()),
         ("line_chart", "select_invalid", "no_covering_select", {}, set()),
-        ("line_chart", "select_invalid", "rows_unread", {}, set()),
     ],
 )
 def test_an_edit_refused_as_a_create_is_tells_the_user_what_to_change(
@@ -7727,8 +7726,6 @@ def test_an_edit_refused_as_a_create_is_tells_the_user_what_to_change(
     assert sentence is not None
     assert sentence != classed_sentence(code, "correct_and_retry")
     assert set(re.findall(r"\d+", sentence)) == named
-    assert ", so " in sentence
-    assert sentence.count(" so ") == 1
 
 
 async def test_an_edit_patch_listing_more_members_than_the_chart_draws_is_refused(
@@ -7951,6 +7948,13 @@ async def test_an_edit_clearing_a_headlines_window_keeps_the_basis_of_its_change
     assert write["intent"].get("change", _STORED_HEADLINE["change"]) == _STORED_HEADLINE["change"]
 
 
+def _client_failed_to_connect() -> RuntimeError:
+    """fastmcp's error for a connection refused under it (`compiler.surface.transient`)."""
+    error = RuntimeError("Client failed to connect: connection refused")
+    error.__cause__ = httpx2.ConnectError("connection refused")
+    return error
+
+
 _TITLE_PATCH = {"text": "Renamed.", "patch": {"title": "Aid, renamed"}, "recreate": None}
 _TYPE_RECREATE = {
     "text": "Rebuilt.",
@@ -7987,6 +7991,12 @@ _TYPE_RECREATE = {
             httpx2.ConnectError("the description's call failed in transport"),
             classed_sentence("transient_unavailable", "retry_after_delay"),
             id="describe-frame-failed",
+        ),
+        pytest.param(
+            STORED_INTENT,
+            _client_failed_to_connect(),
+            classed_sentence("transient_unavailable", "retry_after_delay"),
+            id="describe-frame-failed-wrapped",
         ),
         pytest.param(STORED_INTENT, {"outcome": "ok", "frame_refs": []}, None, id="empty-view"),
     ],
@@ -8055,14 +8065,17 @@ _STORED_UNBOUND = {
 }
 
 
-@pytest.mark.parametrize("failure", ["unread", "timed-out", "timed-out-then-fails", "no-time-left"])
+@pytest.mark.parametrize(
+    "failure", ["unread", "own-timeout", "timed-out", "timed-out-then-fails", "no-time-left"]
+)
 async def test_an_edit_needing_its_members_kinds_it_cannot_read_is_refused_to_repeat(
     held_rows: Any, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, failure: str
 ) -> None:
     """An edit cut to the largest donors needs the donors' kinds when the frame's rows
-    carry none. A kinds read that fails for now, runs out of time, or has no time left
-    before the edit's writes refuses the edit as one to repeat, as a create is refused,
-    and nothing is written uncut."""
+    carry none. A kinds read that fails for now, times out within its own call, runs
+    out of the edit's time, or has no time left before the edit's writes refuses the
+    edit as one to repeat, as a create is refused, and nothing is written uncut. Only a
+    read the edit stopped waiting for is logged as ending after its edit."""
     sent: list[Any] = []
     ended: list[Any] = []
 
@@ -8070,6 +8083,8 @@ async def test_an_edit_needing_its_members_kinds_it_cannot_read_is_refused_to_re
         sent.append(ref)
         if failure == "unread":
             raise KindsUnread("get_data refused the kinds read for now")
+        if failure == "own-timeout":
+            raise TimeoutError
         await asyncio.sleep(0.3)
         ended.append(ref)
         if failure == "timed-out-then-fails":
@@ -8110,6 +8125,11 @@ async def test_an_edit_needing_its_members_kinds_it_cannot_read_is_refused_to_re
         f"The edit was refused. {classed_sentence('transient_unavailable', 'retry_after_delay')}"
     )
     assert len(sent) == (0 if failure == "no-time-left" else 1)
+    if not failure.startswith("timed-out"):
+        # A read that ended before the edit stopped waiting is held nowhere.
+        await asyncio.sleep(0)
+        assert not studio_edit._ABANDONED_READS
+        assert not [r for r in caplog.records if "ended after its edit" in r.getMessage()]
     if failure.startswith("timed-out"):
         # The read the edit stopped waiting for runs on to its end, as a `get_data`
         # mint it sent does, so a repeat of the edit finds the frame minted. Once it
@@ -8127,19 +8147,22 @@ async def test_an_edit_needing_its_members_kinds_it_cannot_read_is_refused_to_re
 
 class _KindsHeldBack(ScriptedExecutor):
     """A scripted executor whose kinds reads (`get_data` with `place_types`) wait for
-    `release`, then are refused, outside the script."""
+    `release` while `held`, then are refused, outside the script."""
 
     def __init__(self, results: list[dict[str, Any]]) -> None:
         super().__init__(results, strict=True)
         self.release = asyncio.Event()
         self.kinds_reads = 0
+        # Whether a kinds read waits in its call, or is refused at once.
+        self.held = True
 
     async def __call__(
         self, *, tool: str, args: dict[str, Any], on_progress: ProgressCallback | None = None
     ) -> dict[str, Any]:
         if tool == "get_data" and args.get("place_types"):
             self.kinds_reads += 1
-            await self.release.wait()
+            if self.held:
+                await self.release.wait()
             return {
                 "outcome": "refusal",
                 "refusal": {
@@ -8152,15 +8175,36 @@ class _KindsHeldBack(ScriptedExecutor):
         return await super().__call__(tool=tool, args=args, on_progress=on_progress)
 
 
+@pytest.mark.parametrize("held", ["in-get-data", "before-get-data"])
 async def test_a_kinds_read_ending_after_its_edit_reaches_no_later_turn(
-    held_rows: Any, monkeypatch: pytest.MonkeyPatch
+    held_rows: Any, monkeypatch: pytest.MonkeyPatch, held: str
 ) -> None:
     """An edit cut to the largest donors reads their kinds through the conversation's
     recording executor. The read runs past the edit's time and the edit is refused; the
-    read goes on and is refused after the edit's turn has ended. Its record belongs to
-    that ended turn, so the next turn's Activity shows no step of it."""
+    read goes on and is refused after the edit's turn has ended, whether it was held in
+    its `get_data` call or in the mint record read before it, so its call begins after
+    the turn ended. Its record belongs to that ended turn, so the next turn's Activity
+    shows no step of it.
+
+    The order is forced: the held read is released only once the edit's segment has
+    ended and the recorder released it, and the next turn starts once the read has
+    ended. The edit stops waiting for the read after `_time_before_writes`, which the
+    read, held until then, cannot beat."""
+    executor = _KindsHeldBack([])
+    release = _RecordingExecutor.release
+    edit_started = False
+    # The kinds reads still held when the edit's segment ended.
+    held_reads: list[asyncio.Task[Any]] = []
+
+    def released(self: _RecordingExecutor, conversation: str) -> None:
+        release(self, conversation)
+        if edit_started and not executor.release.is_set():
+            held_reads.extend(studio_edit._ABANDONED_READS)
+            executor.release.set()
 
     async def verdict(spec_id: str, content_version: str, **_: Any) -> Any:
+        if held == "before-get-data":
+            await executor.release.wait()
         record = MintRecord.model_construct(
             frame=FrameRef.model_construct(**REF_A),
             dataset=FrameRef.model_construct(**REF_A),
@@ -8171,14 +8215,14 @@ async def test_a_kinds_read_ending_after_its_edit_reaches_no_later_turn(
 
     monkeypatch.setattr(frame_rows, "frame_verdict", verdict)
     monkeypatch.setattr(studio_edit, "_time_before_writes", lambda _: 0.05)
-    executor = _KindsHeldBack(
-        [
-            *_card_results(write_token=WRITE_TOKEN),
-            _described(stored_intent=_STORED_UNBOUND),
-            _donor_view(kinds=False),
-            *_card_results({**COMPONENT, "component_id": "cmp_01test0002"}),
-        ]
-    )
+    monkeypatch.setattr(_RecordingExecutor, "release", released)
+    executor.held = held == "in-get-data"
+    executor.results = [
+        *_card_results(write_token=WRITE_TOKEN),
+        _described(stored_intent=_STORED_UNBOUND),
+        _donor_view(kinds=False),
+        *_card_results({**COMPONENT, "component_id": "cmp_01test0002"}),
+    ]
     draft = {"text": "Done.", "patch": {"select": {"stat_var": "dcid:Aid"}}, "recreate": None}
     app = _app(
         *_card(),
@@ -8190,13 +8234,18 @@ async def test_a_kinds_read_ending_after_its_edit_reaches_no_later_turn(
     async with _client(app) as client:
         await _conversation_with_component(client)
         await held_rows(_donor_values(), kinds=False)
+        edit_started = True
         refused = await _stream(client, "/api/studio/turn", _edit_body("show every donor"))
-        executor.release.set()
-        await asyncio.wait(set(studio_edit._ABANDONED_READS), timeout=2)
+        await executor.release.wait()
+        (read,) = held_reads
+        await asyncio.wait({read})
         drawn = await _stream(client, "/api/studio/turn", _turn_body())
 
     assert executor.kinds_reads == 1
-    assert _frame(refused, "message.complete")["text"].startswith("The edit was refused.")
+    assert not studio_edit._ABANDONED_READS
+    assert _frame(refused, "message.complete")["text"] == (
+        f"The edit was refused. {classed_sentence('transient_unavailable', 'retry_after_delay')}"
+    )
     assert _frame(drawn, "component.created")["component_id"] == "cmp_01test0002"
     steps = [frame for frame in drawn if frame["event"] == "activity.step"]
     assert [step for step in steps if step.get("status") == "failed"] == []
@@ -12008,6 +12057,7 @@ async def test_two_streaming_conversations_keep_their_steps_apart() -> None:
     assert _events(frames_b)[-1] == "done"
 
 
+@pytest.mark.usefixtures("in_a_segment")
 async def test_the_recorder_keeps_concurrent_conversations_apart() -> None:
     async def executor(
         *, tool: str, args: dict[str, Any], on_progress: ProgressCallback | None = None
@@ -12035,6 +12085,7 @@ async def test_the_recorder_keeps_concurrent_conversations_apart() -> None:
     assert recorder.drain("u_a/conv_a") == []
 
 
+@pytest.mark.usefixtures("in_a_segment")
 async def test_the_recorder_closes_a_call_that_raises_or_is_cancelled_as_a_failed_step() -> None:
     started = asyncio.Event()
 

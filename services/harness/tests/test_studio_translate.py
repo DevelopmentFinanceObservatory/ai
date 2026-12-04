@@ -167,6 +167,9 @@ from .test_turn_records import (
 from .translating import Relay, translated
 from .turn_driver import TurnDriver, scripted_models, unconnected_store
 
+# The recorders these tests drive run with no Studio work around them (`in_a_segment`).
+pytestmark = pytest.mark.usefixtures("in_a_segment")
+
 
 async def _dummy_executor(*, tool: str, args: dict[str, object]) -> dict[str, object]:
     del tool, args

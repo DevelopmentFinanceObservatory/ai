@@ -351,8 +351,8 @@ def _recipe_description(limits: ChartLimits) -> str:
     caps = recipe_caps(limits)
     return (
         f"trend: over time, up to {caps['trend']} series; ranked_bar: entities at "
-        f"one period, up to {caps['ranked_bar']}; headline: one value and its "
-        f"change; table: detail, up to {caps['table']} series and "
+        f"one period, up to {caps['ranked_bar']}; headline: one value, and its "
+        f"change when created (a revise keeps the stored one); table: detail, up to {caps['table']} series and "
         f"{limits.table_rows} rows."
     )
 

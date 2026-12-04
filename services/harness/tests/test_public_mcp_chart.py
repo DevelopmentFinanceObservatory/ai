@@ -1561,24 +1561,94 @@ async def test_studio_and_mcp_revise_a_card_alike(
     assert studio.patch == mcp_patch
 
 
+async def test_studio_and_mcp_retype_a_card_to_a_headline_alike(held: Hold) -> None:
+    """A trend `/mcp` drew is made a headline of one of its donors, by `/mcp`'s `chart`
+    with the headline recipe and by Studio's Edit Card with a stat card recreate naming
+    no change. Each builds the headline new, so each states the default change over
+    the same window (`harness.chart_intent.new_headline_change`), and both write the
+    same intent."""
+    await held(DEU, _pinned_late())
+    view = _view(sorted(_pinned_late()), coverage=["2015", "2022"])
+    stored = await _created(
+        view, {"recipe": "trend", "compare": "financingProvider", "show": _MEMBERS[:3]}
+    )
+    executor = _Answers(
+        describe_component=[_described("cmp_1", stored)],
+        describe_frame=[view],
+        write_component=[_written("cmp_2", "cmw_2")],
+    )
+    result = await run_chart(
+        {
+            "component_id": "cmp_1",
+            "write_token": "cmw_1",
+            "recipe": "headline",
+            "show": [_MEMBERS[2]],
+        },
+        executor,
+    )
+    assert result.ok, result.text
+    mcp_intent = _write_of(executor)["intent"]
+
+    recreate = {
+        "type": "stat_card",
+        "select": {**stored["select"], "financingProvider": _MEMBERS[2]},
+    }
+    studio = await studio_edit._decided_edit(
+        _NoCalls(),  # ty: ignore[invalid-argument-type] -- an edit that makes no call
+        component_id="cmp_1",
+        stored=stored,
+        edit=studio_edit._drafted_edit(stored, patch=None, recreate=recreate),
+        drafted=recreate,
+        recreate=True,
+        viewed={"outcome": "ok", "view": json.loads(view.content[0].text)},
+        write_deadline_s=60.0,
+    )
+
+    assert isinstance(studio, studio_edit._EditDecided), studio
+    assert mcp_intent["change"]["derivation"] == "percent_change"
+    assert studio.written == mcp_intent
+
+
+_HEADLINE_WINDOW = {"start": "2018", "end": "2021"}
+
+
 @pytest.mark.parametrize(
-    ("stored_change", "patched_change"),
+    ("stored_change", "stored_window", "window", "change"),
     [
-        pytest.param(False, False, id="stored-without-a-change-gains-none"),
-        pytest.param(True, True, id="stored-change-moves-with-the-window"),
+        pytest.param(False, None, _HEADLINE_WINDOW, None, id="stored-without-a-change-gains-none"),
+        pytest.param(
+            True,
+            None,
+            _HEADLINE_WINDOW,
+            {"derivation": "percent_change", "basis": ["2018", "2021"]},
+            id="stored-change-moves-with-the-window",
+        ),
+        pytest.param(
+            True,
+            _HEADLINE_WINDOW,
+            {},
+            {"derivation": "percent_change", "basis": ["2018", "2021"]},
+            id="cleared-window-keeps-the-stored-basis",
+        ),
     ],
 )
 async def test_a_headline_revise_adds_no_change_the_card_was_stored_without(
-    held: Hold, stored_change: bool, patched_change: bool
+    held: Hold,
+    stored_change: bool,
+    stored_window: dict[str, str] | None,
+    window: dict[str, str],
+    change: dict[str, Any] | None,
 ) -> None:
     """A revise in place adds no change the request did not ask for: a headline stored
     with no change, revised to another window, is written with none, as Studio's Edit
     Card writes it. One stored with a change has it worked out again over the new
-    window."""
+    window, and keeps its basis when the revise clears the window, which states no
+    new ends (`harness.chart_intent.revised_change`)."""
     await held(DEU, _pinned_late())
     view = _view(sorted(_pinned_late()), coverage=["2015", "2022"])
+    created = {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]}
     stored = await _created(
-        view, {"recipe": "headline", "compare": "financingProvider", "show": [_MEMBERS[2]]}
+        view, {**created, "window": stored_window} if stored_window else created
     )
     if not stored_change:
         stored = {key: value for key, value in stored.items() if key != "change"}
@@ -1587,7 +1657,6 @@ async def test_a_headline_revise_adds_no_change_the_card_was_stored_without(
         describe_frame=[view],
         write_component=[_written("cmp_1", "cmw_1")],
     )
-    window = {"start": "2018", "end": "2021"}
 
     result = await run_chart(
         {"component_id": "cmp_1", "write_token": "cmw_1", "window": window}, executor
@@ -1595,8 +1664,8 @@ async def test_a_headline_revise_adds_no_change_the_card_was_stored_without(
 
     assert result.ok, result.text
     patch = _write_of(executor)["intent"]
-    assert patch["window"] == window
-    assert ("change" in patch) is patched_change
+    assert patch["window"] == (window or None)
+    assert {**stored, **patch}.get("change") == change
 
 
 _LOWERED = ChartLimits(
