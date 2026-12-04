@@ -362,7 +362,7 @@ def _surface_with_a_slow_tool() -> FastMCP:
 async def test_a_per_tool_call_timeout_override_bounds_its_call() -> None:
     surface = _surface(
         _surface_with_a_slow_tool(),
-        call_timeouts={ToolId(server="data-mcp", name="get_data"): 0.01},
+        call_timeouts={"get_data": 0.01},
     )
 
     with pytest.raises(ToolSurfaceUnavailableError, match="get_data"):
@@ -392,7 +392,7 @@ async def test_a_call_with_no_result_still_leaves_one_tool_result(
     server = _surface_with_a_slow_tool()
     if ends_by == "raise":
         server.add_middleware(_RaisesOnCall(RuntimeError("the child failed")))
-    surface = _surface(server, call_timeouts={ToolId(server="data-mcp", name="get_data"): 0.01})
+    surface = _surface(server, call_timeouts={"get_data": 0.01})
 
     with pytest.raises(ToolSurfaceUnavailableError):
         await surface.call_tool(tool=ToolId(server="data-mcp", name="get_data"), arguments={})
@@ -433,9 +433,11 @@ async def test_a_cancelled_call_leaves_one_tool_result_and_still_raises(
     assert events == [("dfo.tool_result", {"tool": "get_data", "outcome": outcome})]
 
 
-async def test_a_call_to_an_uncovered_server_records_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A call to a server the surface does not cover leaves one `dfo.tool_result`,
-    `uncovered_server`."""
+async def test_a_call_to_an_op_no_server_lists_records_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A call to an op no covered server lists leaves one `dfo.tool_result`,
+    `unrouted_op`."""
     events: list[tuple[str, dict[str, object]]] = []
     monkeypatch.setattr(
         surface_module,
@@ -445,21 +447,19 @@ async def test_a_call_to_an_uncovered_server_records_it(monkeypatch: pytest.Monk
     surface = _surface(_answering_server())
 
     with pytest.raises(ToolSurfaceUnavailableError):
-        await surface.call_tool(
-            tool=ToolId(server="analysis-mcp", name="search"), arguments={"parts": []}
-        )
+        await surface.call_tool(tool=ToolId(server="analysis-mcp", name="aggregate"), arguments={})
 
     assert [(name, meta["outcome"]) for name, meta in events] == [
-        ("dfo.tool_result", "uncovered_server")
+        ("dfo.tool_result", "unrouted_op")
     ]
 
 
-@pytest.mark.parametrize("server", ["data-mcp", "analysis-mcp"], ids=["answers", "uncovered"])
+@pytest.mark.parametrize("op", ["search", "aggregate"], ids=["answers", "unrouted"])
 async def test_a_recorder_that_raises_leaves_the_call_as_it_was(
-    monkeypatch: pytest.MonkeyPatch, server: str
+    monkeypatch: pytest.MonkeyPatch, op: str
 ) -> None:
     """A trace recorder that raises changes nothing about the call. An
-    answered call returns its result, and a call to an uncovered server
+    answered call returns its result, and a call to an op no server lists
     raises `ToolSurfaceUnavailableError`."""
 
     def fail(*_args: object, **_kwargs: object) -> None:
@@ -467,9 +467,9 @@ async def test_a_recorder_that_raises_leaves_the_call_as_it_was(
 
     monkeypatch.setattr(surface_module, "record_event", fail)
     surface = _surface(_answering_server())
-    call = surface.call_tool(tool=ToolId(server=server, name="search"), arguments={"parts": []})
+    call = surface.call_tool(tool=ToolId(server="data-mcp", name=op), arguments={"parts": []})
 
-    if server == "data-mcp":
+    if op == "search":
         assert not (await call).is_error
     else:
         with pytest.raises(ToolSurfaceUnavailableError):
@@ -661,24 +661,33 @@ async def test_call_tool_returns_a_refusal_rather_than_raising() -> None:
     assert "org.example/envelope" not in (result.meta or {})
 
 
-async def test_call_tool_on_an_uncovered_server_raises_naming_the_covered_ones() -> None:
+async def test_call_tool_on_an_op_no_server_lists_raises_naming_the_covered_ones() -> None:
     surface = _surface(_answering_server())
 
     with pytest.raises(
-        ToolSurfaceUnavailableError, match=r"no server named 'analysis-mcp'.*'data-mcp'"
+        ToolSurfaceUnavailableError, match=r"no covered server lists 'aggregate'.*'data-mcp'"
     ) as excinfo:
         await surface.call_tool(tool=ToolId(server="analysis-mcp", name="aggregate"), arguments={})
 
     assert excinfo.value.retryable is False
 
 
-async def test_call_tool_on_an_unreachable_server_raises_naming_the_tool() -> None:
+async def test_call_tool_on_an_unreachable_server_raises_naming_the_tool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[tuple[str, dict[str, object]]] = []
+    monkeypatch.setattr(
+        surface_module,
+        "record_event",
+        lambda name, *, level, metadata: events.append((name, dict(metadata))),
+    )
     surface = unreachable_surface()
 
     with pytest.raises(ToolSurfaceUnavailableError, match="could not call 'search'") as excinfo:
         await surface.call_tool(tool=ToolId(server="data-mcp", name="search"), arguments={})
 
     assert excinfo.value.retryable is True
+    assert events == [("dfo.tool_result", {"tool": "search", "outcome": "transport_failed"})]
 
 
 async def test_the_fixture_surface_answers_from_its_canned_responses() -> None:

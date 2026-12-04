@@ -73,10 +73,10 @@ import logging
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import Any, Final, Literal, Protocol
 
 import rfc8785
-from analysis_mcp.op_spec import tool_arguments
+from analysis_mcp.op_spec import Verb, tool_arguments
 from common.call_limit import CallDeadline
 from common.caller import shared_work_context
 from common.live_apis import LiveApisClient, LiveApisError
@@ -664,7 +664,7 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
             name; `recipe_frozen` for such a recipe whose body holds `frozen`, which
             the migration will not settle; `recipe_invalid` for a recipe of any other version, or one this
             build cannot read, one whose tree or `anchor_roots` names a root index
-            outside `roots` among them; and `root_rendering_ambiguous` for one with
+            outside `roots` or whose tree names an op outside `Verb` among them; and `root_rendering_ambiguous` for one with
             a root the migration marked `rendering_shared` true.
     """
     match recipe_migration(recipe):
@@ -727,6 +727,14 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
                 stage="recipe",
             )
         ) from exc
+    if not all(_names_a_verb(node) for node in _derived_nodes(tree)):
+        raise _Stopped(
+            Refused(
+                code="recipe_invalid",
+                detail="the recipe's tree names an op that is no analysis verb",
+                stage="recipe",
+            )
+        )
     if any(record.rendering_shared is True for record in records):
         raise _Stopped(
             Refused(
@@ -740,6 +748,17 @@ def _parsed(recipe: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[MintReco
             )
         )
     return tree, records
+
+
+# The verbs a recipe's tree may name, each an analysis-mcp tool replay calls by name.
+_VERBS: Final = frozenset(verb.value for verb in Verb)
+
+
+def _names_a_verb(node: Mapping[str, Any]) -> bool:
+    """Whether the derived node `node`'s op-spec names an analysis verb, the one tool
+    family replay calls."""
+    op_spec = node.get("op_spec")
+    return isinstance(op_spec, Mapping) and op_spec.get("verb") in _VERBS
 
 
 def _indices_held(node: Any, *, count: int) -> bool:

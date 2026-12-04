@@ -3,7 +3,8 @@
 `ParentSurface` serves `compiler.surface.ToolSurface` over data-mcp and
 analysis-mcp, the child servers the public parent mounts, with no MCP transport
 between: `list_tools` reads each child's tools as the child lists them, and
-`call_tool` runs one through the `ChildCaller` `harness.agents` passes in, a
+`call_tool` runs one on the child whose listing serves its op, through the
+`ChildCaller` `harness.agents` passes in, a
 vouched `harness.public_mcp.ops.ChildExecutor` (`vouched_executor`), which sends
 Studio's arguments as the child takes them and answers with the child's whole
 result. The schemas it lists are the ones `compiler.capabilities` pins, since
@@ -111,18 +112,17 @@ class CallDeadlines:
         default_call_timeout_s: float = DEFAULT_CALL_TIMEOUT_S,
         list_timeout_s: float = DEFAULT_LIST_TIMEOUT_S,
     ) -> None:
-        self.call_timeouts: dict[ToolId, float] = call_timeouts()
+        # Keyed by op: a call names its op alone, and two servers serving one
+        # name is refused at listing and at routing (`DuplicateToolNameError`).
+        self.call_timeouts: dict[str, float] = {
+            tool.name: seconds for tool, seconds in call_timeouts().items()
+        }
         self.default_call_timeout_s = default_call_timeout_s
         self.list_timeout_s = list_timeout_s
-        # A call site that already knows its server names a tool by its bare
-        # name. Two servers serving one tool name would collide here, but
-        # `ParentSurface.list_tools` refuses that (`DuplicateToolNameError`)
-        # before a plan is compiled against them.
-        self._by_name = {tool.name: seconds for tool, seconds in self.call_timeouts.items()}
 
     def call_timeout_s(self, tool: str) -> float:
         """The deadline `tool` gets: its pinned row, or the general default."""
-        return self._by_name.get(tool, self.default_call_timeout_s)
+        return self.call_timeouts.get(tool, self.default_call_timeout_s)
 
 
 class ChildCaller(Protocol):
@@ -208,13 +208,20 @@ async def _listed(server: FastMCP, list_timeout_s: float) -> Sequence[Any]:
 class ParentSurface:
     """A `ToolSurface` over child servers called in process under the vouched profile.
 
+    A call is routed by its op's name to the child that lists it, read from the
+    listing `list_tool_schemas` builds (each `ToolSchema.server`). The surface
+    holds the routes of its latest listing: `list_tools` replaces them on every
+    call, and `call_tool` lists only when it holds none, so a child that adds or
+    removes tools is routed as the latest listing found it. A listing that fails
+    is never held.
+
     Args:
         servers: The child servers it covers, each keyed by its own name, which is
-            how a `ToolId` names the server a tool belongs to.
+            the `ToolSchema.server` its tools are listed under.
         executor: Builds the `ChildCaller` that runs one server's tools.
-        call_timeouts: Each tool's deadline, as `compiler.capabilities.call_timeouts`
-            states it; a tool absent from it gets `default_call_timeout_s`.
-        default_call_timeout_s: The deadline of a tool `call_timeouts` leaves out.
+        call_timeouts: Each op's deadline, as `CallDeadlines.call_timeouts` states
+            it; an op absent from it gets `default_call_timeout_s`.
+        default_call_timeout_s: The deadline of an op `call_timeouts` leaves out.
         list_timeout_s: The deadline of reading one server's tools.
         caller: The caller and turn each call is made for.
     """
@@ -224,7 +231,7 @@ class ParentSurface:
         *,
         servers: Sequence[FastMCP],
         executor: Callable[[FastMCP], ChildCaller],
-        call_timeouts: Mapping[ToolId, float] | None = None,
+        call_timeouts: Mapping[str, float] | None = None,
         default_call_timeout_s: float = DEFAULT_CALL_TIMEOUT_S,
         list_timeout_s: float = DEFAULT_LIST_TIMEOUT_S,
         caller: Callable[[], CallerTurn] = _no_caller,
@@ -235,21 +242,39 @@ class ParentSurface:
         self._default_call_timeout_s = default_call_timeout_s
         self._list_timeout_s = list_timeout_s
         self._caller = caller
+        # The server of each op the latest listing found, or `None` before one.
+        self._routes: dict[str, str] | None = None
 
     async def aclose(self) -> None:
         """Release nothing: a call holds no connection past its own end. Kept so a
         holder of a `ToolSurface` can close it (`harness.live_refresh.LiveRefresh`)."""
 
     async def list_tools(self) -> list[ToolSchema]:
-        """Return every tool the covered servers serve (`list_tool_schemas`).
+        """Return every tool the covered servers serve (`list_tool_schemas`), and
+        route later calls by what it found.
 
         Raises:
             ToolSurfaceUnavailableError: If a server's tools cannot be read.
             DuplicateToolNameError: If two servers serve the same tool name.
         """
-        return await list_tool_schemas(
+        schemas = await list_tool_schemas(
             tuple(self._servers.values()), list_timeout_s=self._list_timeout_s
         )
+        self._routes = {schema.name: schema.server for schema in schemas}
+        return schemas
+
+    async def _server_of(self, op: str) -> str | None:
+        """The server the latest listing found serving `op`, listing first when
+        the surface holds no listing; `None` when no server lists it.
+
+        Raises:
+            ToolSurfaceUnavailableError: If a server's tools cannot be read.
+            DuplicateToolNameError: If two servers serve the same tool name.
+        """
+        if self._routes is None:
+            await self.list_tools()
+        assert self._routes is not None  # set by the listing, which raised otherwise
+        return self._routes.get(op)
 
     async def call_tool(
         self,
@@ -258,29 +283,47 @@ class ParentSurface:
         arguments: Mapping[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        """Call `tool` on the server that serves it, in process.
+        """Call the op `tool.name` on the server that lists it, in process.
+        `tool.server` is not read.
 
         A refusal is an answer: it comes back with `is_error` set. `on_progress`
         hears the tool's progress reports while the call runs.
 
         Raises:
-            ToolSurfaceUnavailableError: If the server is not covered, the call
-                raised, or it ran past its deadline.
+            ToolSurfaceUnavailableError: If no server, or more than one, lists the
+                op (not retryable, recorded `unrouted_op`); if the servers' tools
+                could not be read to route it, the call raised, or it ran past
+                its deadline.
         """
-        executor = self._executors.get(tool.server)
-        if executor is None:
-            record_tool_failure(tool.name, outcome="uncovered_server")
+        op = tool.name
+        try:
+            server = await self._server_of(op)
+        except DuplicateToolNameError as exc:
+            record_tool_failure(op, outcome="unrouted_op")
             raise ToolSurfaceUnavailableError(
-                f"no server named {tool.server!r} is covered; covered: {sorted(self._executors)!r}",
+                f"could not call {op!r}: {exc}", retryable=False
+            ) from exc
+        except ToolSurfaceUnavailableError as exc:
+            record_call_failure(op, exc)
+            raise ToolSurfaceUnavailableError(
+                f"could not call {op!r}: {exc}", retryable=exc.retryable
+            ) from exc
+        except asyncio.CancelledError as exc:
+            record_call_failure(op, exc)
+            raise
+        if server is None:
+            record_tool_failure(op, outcome="unrouted_op")
+            raise ToolSurfaceUnavailableError(
+                f"no covered server lists {op!r}; covered: {sorted(self._executors)!r}",
                 retryable=False,
             )
         try:
             result = await call_child(
-                executor,
-                server=tool.server,
-                tool=tool.name,
+                self._executors[server],
+                server=server,
+                tool=op,
                 arguments=arguments,
-                timeout_s=self._call_timeouts.get(tool, self._default_call_timeout_s),
+                timeout_s=self._call_timeouts.get(op, self._default_call_timeout_s),
                 caller=self._caller,
                 meta=turn_call_meta(),
                 on_progress=on_progress,
@@ -288,7 +331,7 @@ class ParentSurface:
         except ChildCallError as exc:
             failed: ChildCallError | None = exc
         except asyncio.CancelledError as exc:
-            record_call_failure(tool.name, exc)
+            record_call_failure(op, exc)
             raise
         else:
             failed = None
@@ -298,14 +341,14 @@ class ParentSurface:
             # failure carries. Raised outside the handler, so no
             # `ChildCallError` rides along.
             error = failed.client_error
-            record_call_failure(tool.name, error)
+            record_call_failure(op, error)
             raise ToolSurfaceUnavailableError(
-                f"could not call {tool.name!r} at {tool.server!r}: {error}",
+                f"could not call {op!r} at {server!r}: {error}",
                 retryable=retryable_failure(error),
             ) from error
         structured = result.structured_content
         content = dict(structured) if isinstance(structured, Mapping) else None
-        record_tool_result(tool.name, is_error=result.is_error, structured_content=content)
+        record_tool_result(op, is_error=result.is_error, structured_content=content)
         return ToolCallResult(
             is_error=result.is_error,
             structured_content=content,

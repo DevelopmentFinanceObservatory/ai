@@ -253,7 +253,11 @@ REFRESH_CODES: Final[tuple[RefreshCode, ...]] = (
         code=NOT_CONFIGURED,
         status=503,
         retry_can_succeed=False,
-        when="DATASETS_FIRST_PARTY_PRINCIPAL is unset, so recipes cannot be read",
+        when=(
+            "DATASETS_FIRST_PARTY_PRINCIPAL is unset, so recipes cannot be read; or an "
+            "analysis tool call failed in a way a retry meets again, such as an op no "
+            "server serves"
+        ),
     ),
 )
 _STATUS_OF: Final = {row.code: row.status for row in REFRESH_CODES}
@@ -589,7 +593,13 @@ class LiveRefresh:
         except LiveApisError as exc:
             return _apis_refusal(exc)
         except ToolSurfaceUnavailableError as exc:
-            return _refusal(UPSTREAM_UNAVAILABLE, f"an analysis tool call did not complete: {exc}")
+            # A failure a retry meets again, such as an op no server lists, is a
+            # fault of this deployment, not of an upstream that may recover.
+            return (
+                _refusal(UPSTREAM_UNAVAILABLE, f"an analysis tool call did not complete: {exc}")
+                if exc.retryable
+                else _refusal(NOT_CONFIGURED, f"an analysis tool cannot be called here: {exc}")
+            )
 
     async def _refresh(
         self, *, component_id: str, revision: int, deadline: CallDeadline

@@ -3,8 +3,8 @@
 `ToolSurface` is the interface the compiler depends on.
 `compiler.parent_surface.ParentSurface` serves it over the child servers in
 process, and `FixtureSurface` serves a surface a test pins itself. Each server is
-named by its own name, which is how a `ToolId` names the server a tool belongs
-to.
+named by its own name, the `ToolSchema.server` its tools are listed under, and a
+call reaches the server that lists its op.
 """
 
 from __future__ import annotations
@@ -400,7 +400,7 @@ def _record_tool_result(
 
 
 # How a tool call that produced no result ended (`record_tool_failure`).
-type ToolFailure = Literal["timeout", "cancelled", "transport_failed", "uncovered_server"]
+type ToolFailure = Literal["timeout", "cancelled", "transport_failed", "unrouted_op"]
 
 
 def failure_outcome(exc: BaseException) -> ToolFailure:
@@ -430,8 +430,8 @@ def record_tool_failure(
     """Add one `TOOL_RESULT_EVENT` observation for a tool call that produced
     no result: `outcome` is `timeout` for a call that ran past its deadline,
     `cancelled` for one cancelled before either, `transport_failed` for one
-    the connection or protocol failed, and `uncovered_server` for one whose
-    server the surface does not cover. A `background` call's carries
+    the connection or protocol failed, and `unrouted_op` for one whose op the
+    surface's listing gives no single server. A `background` call's carries
     `mint: background`, as `record_tool_result`'s does. Never raises, as
     `record_tool_result` never does."""
     try:

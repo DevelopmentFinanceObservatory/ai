@@ -1087,16 +1087,23 @@ async def test_a_render_refusal_keeps_dfo_apis_code_and_a_failure_is_upstream_un
     assert_refused(response, code)
 
 
-async def test_a_tool_call_that_does_not_complete_is_upstream_unavailable(
-    apis: RecordedApis,
+@pytest.mark.parametrize(
+    ("retryable", "code"),
+    [(True, "upstream_unavailable"), (False, "refresh_not_configured")],
+    ids=["retryable", "final"],
+)
+async def test_a_tool_call_that_does_not_complete_is_refused_as_a_retry_would_find_it(
+    apis: RecordedApis, retryable: bool, code: str
 ) -> None:
+    """A tool call a retry can complete is `upstream_unavailable`; one a retry meets
+    again, such as an op no server lists, is `refresh_not_configured`."""
     replayer = Replayer(
-        apis, ToolSurfaceUnavailableError("analysis-mcp did not answer", retryable=True)
+        apis, ToolSurfaceUnavailableError("analysis-mcp did not answer", retryable=retryable)
     )
     async with client_of(service_over(apis, replayer)) as client:
         response = await refresh(client)
 
-    assert_refused(response, "upstream_unavailable")
+    assert_refused(response, code)
 
 
 async def test_without_the_datasets_principal_the_route_says_it_is_not_configured(
