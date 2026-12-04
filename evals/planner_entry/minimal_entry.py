@@ -114,7 +114,7 @@ from planner.minimal.instruction import INSTRUCTION
 from planner.plan import (
     AlignedPin,
     SessionState,
-    current_earlier_block,
+    current_earlier_blocks,
     current_recorded_identity,
     load_plan,
 )
@@ -475,7 +475,7 @@ async def served_run(
                 probe.next_request()
                 budget = current_turn_budget.set(budgets[-1])
                 identities = current_recorded_identity.set(conversation.recorded_identity)
-                blocks = current_earlier_block.set(conversation.earlier_block)
+                blocks = current_earlier_blocks.set(conversation.earlier_blocks)
                 words = current_user_message.set(
                     task.question if task.user_message_searched else None
                 )
@@ -492,7 +492,7 @@ async def served_run(
                     )
                 finally:
                     current_user_message.reset(words)
-                    current_earlier_block.reset(blocks)
+                    current_earlier_blocks.reset(blocks)
                     current_recorded_identity.reset(identities)
                     current_turn_budget.reset(budget)
                 if runs and (failed := runs[-1].tool_error) is not None:

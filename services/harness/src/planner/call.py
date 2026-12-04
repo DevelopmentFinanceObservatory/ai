@@ -61,6 +61,7 @@ from planner.plan import (
     Unit,
     UnsupportedOperation,
     decision_pick,
+    earlier_blocks,
     keep_found_sources,
     load_plan,
     pin_sources,
@@ -230,10 +231,11 @@ def prices_answers(call: PlannerCall) -> PricesAnswers:
     is fresh and any such step releases. A skip of the planner's prices
     question that marks a choice `asked` sets nothing
     (`submission.prices_choice.plan_held_choices`)."""
+    earlier = earlier_blocks()
     measures = {
         spec_id: measure_key(block)
         for spec_id, source in pin_sources(call.state).items()
-        if (block := source.spec_block(spec_id)) is not None
+        if (block := source.spec_block(spec_id, earlier)) is not None
     }
     reads = unit_reads(call.state)
     served = units_served(call.state)

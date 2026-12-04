@@ -99,7 +99,7 @@ from harness.provenance import (
     ProvenanceInput,
     ProvenanceStore,
 )
-from harness.reading_pins import _reading_pin_sources
+from harness.reading_pins import _pin_sources
 from harness.scripted import SCRIPTED_SPEC, ScriptedPlannerModel, ScriptedSurface
 from harness.sentences import FAILURE_CLASS, StopCode, refusal_sentence
 from harness.settings import Settings
@@ -10221,8 +10221,8 @@ async def test_a_count_chip_fetches_the_other_count_as_the_answer_fetched_it() -
         (f"{gross}:count", FRANCE_KENYA_NET)
     ]
     # A plan pinning gross from the ledger, with the block Search answers for it.
-    pins = _reading_pin_sources(
-        ledger["readings"],
+    pins = _pin_sources(
+        [SearchReading.model_validate(r) for r in ledger["readings"]],
         [gross],
         blocks={gross: FRANCE_KENYA["parts"][0]["spec"]},
         earlier=(),

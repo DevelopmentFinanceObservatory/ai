@@ -9,10 +9,19 @@ planner's pin sources (`planner.minimal.agent`) and the draft vocabulary's readi
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping, Sequence
+import contextlib
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
-from planner.plan import PinSource, SessionState, warning_codes
+from planner.plan import (
+    EarlierBlocks,
+    PinSource,
+    SessionState,
+    current_earlier_blocks,
+    earlier_blocks,
+    warning_codes,
+)
 
 from harness.graph.state import (
     ORCHESTRATOR_PRIOR_LEDGER_KEY,
@@ -25,25 +34,74 @@ from harness.graph.state import (
 from harness.turn_records import SETTLED_STATUSES, SearchReading, named_spec_ids
 
 
+@dataclass(frozen=True)
+class HeldReadings:
+    """The conversation's search readings as a planner entry reads them, each
+    validated once: the earlier turns' (`ORCHESTRATOR_PRIOR_LEDGER_KEY`) and this
+    turn's (`ORCHESTRATOR_SEARCHES_KEY`), oldest first, with one lookup of the
+    blocks earlier turns stored (`planner.plan.earlier_blocks`), which indexes
+    them at its first use. The entry's preparation takes them once and hands
+    them to each reader: the pin sources (`pin_sources`), the brief's list
+    (`planner.minimal.brief.listed_readings`) and lowering's readings
+    (`planner.draft.Readings.from_state`)."""
+
+    earlier: tuple[SearchReading, ...]
+    own: tuple[SearchReading, ...]
+    blocks: EarlierBlocks
+
+    @classmethod
+    def from_state(cls, state: SessionState) -> HeldReadings:
+        """The readings `state` holds, and the current conversation's lookup."""
+        return cls(
+            earlier=tuple(
+                SearchReading.model_validate(raw)
+                for raw in stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("readings", ())
+            ),
+            own=tuple(
+                SearchReading.model_validate(raw)
+                for raw in stored_sequence(state, ORCHESTRATOR_SEARCHES_KEY)
+            ),
+            blocks=earlier_blocks(),
+        )
+
+    @contextlib.contextmanager
+    def current(self) -> Iterator[None]:
+        """Make `blocks` the current conversation's lookup
+        (`planner.plan.current_earlier_blocks`) inside the block, so a read of an
+        earlier turn's block that the readers given these readings make through
+        `planner.plan.earlier_blocks`, such as admission's prices, uses the same
+        index."""
+        token = current_earlier_blocks.set(lambda: self.blocks)
+        try:
+            yield
+        finally:
+            current_earlier_blocks.reset(token)
+
+    @property
+    def readings(self) -> tuple[SearchReading, ...]:
+        """Every reading, the earlier turns' first (`harness.graph.state.conversation_readings`)."""
+        return (*self.earlier, *self.own)
+
+
 def pin_sources(
     state: SessionState,
-    readings: Sequence[Mapping[str, Any]],
+    held: HeldReadings,
     shown: Sequence[str],
     *,
     excluded: Collection[str] = (),
 ) -> dict[str, PinSource]:
     """A `PinSource` for each of `shown` less `excluded`, the pins a planner
-    entry over `state` admits (`_reading_pin_sources`). An earlier turn's
-    spec_id pins from the block its own turn stored; this turn's search of
-    one replaces it."""
+    entry over `state`, whose readings `held` holds, admits
+    (`_pin_sources`). An earlier turn's spec_id pins from the block its
+    own turn stored; this turn's search of one replaces it."""
     prior = stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY)
     blocks = stored_mapping(state, ORCHESTRATOR_SPECS_KEY)
-    searched = {*_named(stored_sequence(state, ORCHESTRATOR_SEARCHES_KEY)), *blocks}
-    sources = _reading_pin_sources(
-        readings,
+    searched = {*_named(held.own), *blocks}
+    sources = _pin_sources(
+        held.readings,
         shown,
         blocks=blocks,
-        earlier=_named(prior.get("readings", ())) - searched,
+        earlier=_named(held.earlier) - searched,
         warnings={
             **prior.get("warnings", {}),
             **(state.get(ORCHESTRATOR_SPEC_WARNINGS_KEY) or {}),
@@ -52,17 +110,13 @@ def pin_sources(
     return {spec_id: source for spec_id, source in sources.items() if spec_id not in excluded}
 
 
-def _named(readings: Iterable[Mapping[str, Any]]) -> set[str]:
+def _named(readings: Iterable[SearchReading]) -> set[str]:
     """Every spec_id `readings` name, as their own or as a candidate."""
-    return {
-        spec_id
-        for reading in readings
-        for spec_id in named_spec_ids(SearchReading.model_validate(reading))
-    }
+    return {spec_id for reading in readings for spec_id in named_spec_ids(reading)}
 
 
-def _reading_pin_sources(
-    readings: Sequence[Mapping[str, Any]],
+def _pin_sources(
+    readings: Sequence[SearchReading],
     shown: Sequence[str],
     *,
     blocks: Mapping[str, Any],
@@ -79,26 +133,24 @@ def _reading_pin_sources(
     holds it as its own spec_id; a spec_id only ever offered as a candidate
     is not. A spec_id that only readings of another count settle
     (`SearchReading.other_count_of`) names the source that offered it. Each
-    keeps the parties its settling reading asked for. A fetched price sibling
-    (`SearchReading.sibling_of` on axis `unit`) settles as its own source,
-    since its block elects the count search elected for the source that
-    offered it.
+    keeps the parties its settling reading asked for, the newest settling
+    reading's. A fetched price sibling (`SearchReading.sibling_of` on axis
+    `unit`) settles as its own source, since its block elects the count
+    search elected for the source that offered it.
     """
-    settled = [
-        parsed
-        for parsed in (SearchReading.model_validate(reading) for reading in readings)
-        if parsed.status in SETTLED_STATUSES
-    ]
+    settled = [reading for reading in readings if reading.status in SETTLED_STATUSES]
     elected = {reading.spec_id for reading in settled if reading.other_count_of is None}
     counts_of = {
         reading.spec_id: reading.other_count_of
         for reading in settled
         if reading.other_count_of is not None
     }
+    # The newest settling reading of each spec_id, a later one replacing an earlier.
+    newest = {reading.spec_id: reading for reading in settled}
     sources: dict[str, PinSource] = {}
     for spec_id in shown:
         from_earlier = spec_id in earlier
-        reading = next((r for r in reversed(settled) if r.spec_id == spec_id), None)
+        reading = newest.get(spec_id)
         sources[spec_id] = PinSource(
             provenance_ref=reading.provenance_ref if reading else None,
             provenance_account=reading.provenance_account if reading else None,
@@ -112,4 +164,4 @@ def _reading_pin_sources(
     return sources
 
 
-__all__ = ["pin_sources"]
+__all__ = ["HeldReadings", "pin_sources"]

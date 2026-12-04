@@ -1033,11 +1033,12 @@ def refusals_in_force(
 
 
 def settled_by_readings(
-    readings: Iterable[Mapping[str, Any]],
+    readings: Iterable[Mapping[str, Any] | SearchReading],
 ) -> Iterator[tuple[str, datetime | None]]:
-    """Each spec_id a search reading settles on (`SETTLED_STATUSES`), with when it was observed."""
+    """Each spec_id a search reading settles on (`SETTLED_STATUSES`), with when it was observed.
+    A reading already validated is read as it is."""
     for raw in readings:
-        reading = SearchReading.model_validate(raw)
+        reading = raw if isinstance(raw, SearchReading) else SearchReading.model_validate(raw)
         if reading.spec_id is not None and reading.status in SETTLED_STATUSES:
             yield reading.spec_id, reading.observed_at
 

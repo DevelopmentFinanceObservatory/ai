@@ -43,8 +43,8 @@ from typing import Any, Literal, cast
 import rfc8785
 from compiler.evidence import named_members
 from compiler.sources import readable_source
-from harness.graph.state import ORCHESTRATOR_BRIEF_KEY, conversation_readings
-from harness.reading_pins import pin_sources
+from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
+from harness.reading_pins import HeldReadings, pin_sources
 from harness.scope_choices import PROVIDER_AXIS, part_scope
 from harness.tool_contracts import reading_facts, resolver_digest
 from harness.turn_records import SearchReading, named_spec_ids
@@ -473,6 +473,7 @@ class Readings:
         *,
         picks: Mapping[str, str] | None = None,
         plan: Plan | None = None,
+        held: HeldReadings | None = None,
     ) -> Readings:
         """The readings a planner entry's session state holds, newest per spec id,
         each read from the block a pin of it reads (`harness.reading_pins.pin_sources`):
@@ -480,29 +481,33 @@ class Readings:
         answering an ask is a reading of its own block (`picked_candidates`). The user's
         combination picks among the entry's own steps (`combine_picks`) come with
         `picks` over them. The units of the parts the user chose prices for are read
-        against `plan`, else the plan `state` holds (`user_units`)."""
+        against `plan`, else the plan `state` holds (`user_units`). `held` are the
+        readings `state` holds as the entry's preparation took them
+        (`harness.reading_pins.HeldReadings`), read from `state` when not given."""
         session = dict(state)
         marked = set(load_asks_across_years(session))
         asks = tuple(
             Ask(text=text, across_years=number in marked)
             for number, text in enumerate(load_asks(session))
         )
-        raws = conversation_readings(session)
-        parsed = [SearchReading.model_validate(raw) for raw in raws]
+        held = held if held is not None else HeldReadings.from_state(session)
+        parsed = held.readings
         named = list(dict.fromkeys(i for reading in parsed for i in named_spec_ids(reading)))
         # Each spec block as a pin of it reads it: an earlier turn's reading the
-        # block its own turn stored, any other this turn's.
-        sources = pin_sources(session, raws, named)
+        # block its own turn stored, through one index of the earlier turns,
+        # any other this turn's.
+        sources = pin_sources(session, held, named)
+        earlier = held.blocks
         found: dict[str, Reading] = {}
         candidates: set[str] = set()
         for reading in parsed:
             if (spec_id := reading.spec_id) is not None:
-                found[spec_id] = _reading(reading, sources[spec_id].spec_block(spec_id))
+                found[spec_id] = _reading(reading, sources[spec_id].spec_block(spec_id, earlier))
             candidates |= {c.spec_id for c in reading.candidates if c.spec_id}
         # A candidate the user picked is a reading of its own block.
         for spec_id, label in picked_candidates(session).items():
             source = sources.get(spec_id)
-            block = source.spec_block(spec_id) if source is not None else None
+            block = source.spec_block(spec_id, earlier) if source is not None else None
             if spec_id not in found and block is not None:
                 found[spec_id] = _reading(_picked_reading(spec_id, label, block), block)
         record = stated_scope_record(session)

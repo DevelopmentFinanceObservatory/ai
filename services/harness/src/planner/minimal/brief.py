@@ -33,13 +33,8 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from harness.graph.state import (
-    ORCHESTRATOR_BRIEF_KEY,
-    ORCHESTRATOR_PRIOR_LEDGER_KEY,
-    ORCHESTRATOR_SEARCHES_KEY,
-    stored_mapping,
-    stored_sequence,
-)
+from harness.graph.state import ORCHESTRATOR_BRIEF_KEY
+from harness.reading_pins import HeldReadings
 from harness.turn_records import SearchReading, named_spec_ids, newest_per_spec_id
 
 from planner.draft import Draft, Reading, Readings
@@ -79,6 +74,7 @@ def render_brief(
     problems: Sequence[Mapping[str, Any]] = (),
     answered: tuple[str, str] | None = None,
     referenced: Collection[str] = (),
+    held: HeldReadings | None = None,
 ) -> Brief:
     """The brief over `state`, a planner entry's session state.
 
@@ -90,10 +86,13 @@ def render_brief(
     sector (`planner.draft.Reading.sector`) lists `sector` among its open sides.
     `referenced` are the spec ids live state references
     (`planner.minimal.agent._referenced_spec_ids`), whose readings are listed whatever
-    their age (`listed_readings`).
+    their age (`listed_readings`). `held` are the readings `state` holds as the
+    entry's preparation took them (`harness.reading_pins.HeldReadings`), read from
+    `state` when not given; the list and lowering's readings both read them.
     """
-    readings, cut = listed_readings(state, referenced=referenced)
-    lowered = Readings.from_state(state)
+    held = held if held is not None else HeldReadings.from_state(state)
+    readings, cut = listed_readings(state, referenced=referenced, held=held)
+    lowered = Readings.from_state(state, held=held)
     question = cut_user_text(str(state.get(ORCHESTRATOR_BRIEF_KEY) or ""), MAX_QUESTION_CHARS)
     sections = [f"Question: {question}"]
     if asks := _asks(state):
@@ -120,7 +119,10 @@ def render_brief(
 
 
 def listed_readings(
-    state: dict[str, Any], *, referenced: Collection[str] = ()
+    state: dict[str, Any],
+    *,
+    referenced: Collection[str] = (),
+    held: HeldReadings | None = None,
 ) -> tuple[list[SearchReading], list[SearchReading]]:
     """The readings the brief lists and the earlier ones it holds back, each oldest
     first. Of the conversation's readings, newest per spec id (`newest_per_spec_id`),
@@ -128,17 +130,12 @@ def listed_readings(
     candidate (`harness.turn_records.named_spec_ids`), are all listed, and earlier turns'
     fill the room left up to `MAX_READINGS`, newest first. The cut is the brief's
     alone: pin sources (`planner.minimal.agent._pin_sources`) and lowering read every
-    reading in the conversation, so a pin of a reading held back admits."""
-    earlier = [
-        SearchReading.model_validate(raw)
-        for raw in stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("readings", [])
-    ]
-    own = [
-        SearchReading.model_validate(raw)
-        for raw in stored_sequence(state, ORCHESTRATOR_SEARCHES_KEY)
-    ]
-    readings = newest_per_spec_id([*earlier, *own])
-    always = {id(reading) for reading in own} | {
+    reading in the conversation, so a pin of a reading held back admits. `held` are
+    the readings `state` holds (`harness.reading_pins.HeldReadings`), read from
+    `state` when not given."""
+    held = held if held is not None else HeldReadings.from_state(state)
+    readings = newest_per_spec_id(held.readings)
+    always = {id(reading) for reading in held.own} | {
         id(reading)
         for reading in readings
         if any(spec_id in referenced for spec_id in named_spec_ids(reading))

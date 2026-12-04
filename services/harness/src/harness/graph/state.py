@@ -31,6 +31,7 @@ from planner.plan import (
     SessionState,
     Unit,
     earlier_block,
+    earlier_blocks,
     held_sources,
     scope_unread,
     stored_plan,
@@ -773,8 +774,9 @@ def _blocks_on_record(state: SessionState) -> dict[str, Mapping[str, Any]]:
     (`ORCHESTRATOR_SPECS_KEY`), then the planner's held sources'
     (`planner.plan.held_sources`)."""
     blocks: dict[str, Mapping[str, Any]] = dict(stored_mapping(state, ORCHESTRATOR_SPECS_KEY))
+    earlier = earlier_blocks()
     for spec_id, source in held_sources(state).items():
-        if spec_id not in blocks and (block := source.spec_block(spec_id)) is not None:
+        if spec_id not in blocks and (block := source.spec_block(spec_id, earlier)) is not None:
             blocks[spec_id] = block
     return blocks
 

@@ -76,7 +76,7 @@ from harness.graph.state import (
 from harness.orchestrator_tools import _search_context
 from harness.plan_display import card_questions, plan_words, shown_decisions, switchable_decision
 from harness.planner_adapter import _RevisionSession
-from harness.reading_pins import _reading_pin_sources
+from harness.reading_pins import _pin_sources
 from harness.scope_choices import PLANNER_AXES_BLOCK_KEY, DerivedSide, DerivedWhole
 from harness.sentences import PlanWords, refusal_reason, refusal_sentence
 from harness.studio_state import ConversationState, _turn_identities, _wire_id
@@ -10930,7 +10930,7 @@ async def test_a_search_for_an_unpinned_input_is_shown_with_the_requests_warning
 async def test_a_warning_stating_no_code_reads_the_same_on_both_pin_source_paths() -> None:
     """Search's warnings reach a `PinSource` from the planner's own search
     (`pin_by_search`) and from the block the orchestrator stored
-    (`_reading_pin_sources`). Both name a warning that states no code
+    (`_pin_sources`). Both name a warning that states no code
     `unspecified`, as the digest puts it on the wire."""
     block = _SUM_BLOCKS["dac_countries_bilateral"]
     spec_id = block["spec_id"]
@@ -10956,8 +10956,8 @@ async def test_a_warning_stating_no_code_reads_the_same_on_both_pin_source_paths
     state: dict[str, Any] = {}
     assert read is not None
     assert read(state) is None
-    stored = _reading_pin_sources(
-        [{"text": "t", "status": "definite", "spec_id": spec_id}],
+    stored = _pin_sources(
+        [SearchReading.model_validate({"text": "t", "status": "definite", "spec_id": spec_id})],
         [spec_id],
         blocks={spec_id: block},
         earlier=set(),
@@ -19707,8 +19707,8 @@ def test_prior_translator_provider_sources_remain_summable(decision, pinning_dec
     ]
     save_pin_sources(
         ctx.state,
-        _reading_pin_sources(
-            readings,
+        _pin_sources(
+            [SearchReading.model_validate(r) for r in readings],
             [r["spec_id"] for r in readings],
             blocks={},
             earlier={r["spec_id"] for r in readings},

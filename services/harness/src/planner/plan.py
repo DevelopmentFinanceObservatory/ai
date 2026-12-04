@@ -6785,27 +6785,56 @@ def save_windowed_pins(state: SessionState, pins: Iterable[WindowedPin]) -> None
     state[WINDOWED_PINS_STATE_KEY] = [pin.model_dump(mode="json") for pin in pins]
 
 
-# The current conversation's lookup of the spec block an earlier turn stored
-# for a spec_id (`harness.studio_state.ConversationState.earlier_block`), set
-# by `harness.studio` for each segment. A turn's session state holds no
-# earlier turn's block, so a pin or a fetch of one reads it here.
-current_earlier_block: ContextVar[Callable[[str], Mapping[str, Any] | None] | None] = ContextVar(
-    "earlier_block", default=None
+# The spec block an earlier turn of a conversation stored, by spec_id: a
+# lookup over the earlier turns' ledger as it stood when the lookup was made.
+type EarlierBlocks = Callable[[str], Mapping[str, Any] | None]
+
+# The current conversation's index of the spec blocks earlier turns stored
+# (`harness.studio_state.ConversationState.earlier_blocks`), set by
+# `harness.studio` for each segment. Each call builds the index over the
+# turns closed by then. A turn's session state holds no earlier turn's block,
+# so a pin or a fetch of one reads it here.
+current_earlier_blocks: ContextVar[Callable[[], EarlierBlocks] | None] = ContextVar(
+    "earlier_blocks", default=None
 )
+
+
+def earlier_blocks() -> EarlierBlocks:
+    """The current conversation's lookup of the spec block an earlier turn
+    stored for a spec_id. It answers `None` outside a conversation or when no
+    earlier turn stored one. The earlier turns' ledger is indexed once, at
+    the first lookup, so a caller resolving many spec_ids takes one lookup
+    and asks it each."""
+    build = current_earlier_blocks.get()
+    if build is None:
+        return _no_earlier_block
+    index: EarlierBlocks | None = None
+
+    def lookup(spec_id: str) -> Mapping[str, Any] | None:
+        nonlocal index
+        if index is None:
+            index = build()
+        return index(spec_id)
+
+    return lookup
+
+
+def _no_earlier_block(spec_id: str) -> Mapping[str, Any] | None:
+    """No block: the lookup outside a conversation (`earlier_blocks`)."""
+    return None
 
 
 def earlier_block(spec_id: str) -> Mapping[str, Any] | None:
     """The spec block an earlier turn of the current conversation stored for
-    `spec_id`; `None` outside a conversation or when no earlier turn stored
-    one."""
-    lookup = current_earlier_block.get()
-    return lookup(spec_id) if lookup is not None else None
+    `spec_id` (`earlier_blocks`); `None` outside a conversation or when no
+    earlier turn stored one."""
+    return earlier_blocks()(spec_id)
 
 
 # The current conversation's lookup of the definition a search in it
 # recorded for a spec_id, this turn or an earlier one
 # (`harness.studio_state.ConversationState.recorded_identity`), set by
-# `harness.studio` for each segment beside `current_earlier_block`. Every
+# `harness.studio` for each segment beside `current_earlier_blocks`. Every
 # identity it returns hashes to its spec_id.
 current_recorded_identity: ContextVar[Callable[[str], RecordedDefinition | None] | None] = (
     ContextVar("recorded_identity", default=None)
@@ -6957,9 +6986,15 @@ class PinSource(StrictModel):
     other_count_of: str | None = None
     asked_roles: tuple[str, ...] = Field(default=(), exclude_if=lambda roles: not roles)
 
-    def spec_block(self, spec_id: str) -> Mapping[str, Any] | None:
-        """The spec block a pin of `spec_id`, this source, reuses."""
-        return earlier_block(spec_id) if self.earlier_turn else self.block
+    def spec_block(
+        self, spec_id: str, earlier: EarlierBlocks | None = None
+    ) -> Mapping[str, Any] | None:
+        """The spec block a pin of `spec_id`, this source, reuses. An earlier
+        turn's is read through `earlier`, a lookup the caller took once for
+        every source it resolves, else `earlier_block`."""
+        if not self.earlier_turn:
+            return self.block
+        return (earlier or earlier_block)(spec_id)
 
 
 def warning_codes(warnings: object) -> tuple[str, ...]:
@@ -7375,10 +7410,11 @@ def held_blocks(
     rivalled = shown.keys() & (compiled_blocks.keys() | found.keys()) | (
         compiled_blocks.keys() & found.keys()
     )
+    earlier = earlier_blocks()
     for spec_id in rivalled:
         source = held[spec_id]
         if spec_id in shown:
-            holder = source.spec_block(spec_id)
+            holder = source.spec_block(spec_id, earlier)
             block = standing_block(
                 holder, found.get(spec_id), compiled=compiled_blocks.get(spec_id)
             )

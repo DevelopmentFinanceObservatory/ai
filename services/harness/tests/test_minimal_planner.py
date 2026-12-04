@@ -82,7 +82,7 @@ from planner.plan import (
     alignments,
     amendment_entry,
     current_discovery_time_left,
-    current_earlier_block,
+    current_earlier_blocks,
     current_recorded_identity,
     load_asks,
     load_optional_declines,
@@ -205,11 +205,11 @@ class _Turn:
         conversation = ConversationState(conversation_id=self.ctx.key.conversation_id)
         conversation.turn_specs = dict(self.state.get(ORCHESTRATOR_SPECS_KEY) or {})
         identities = current_recorded_identity.set(conversation.recorded_identity)
-        blocks = current_earlier_block.set(conversation.earlier_block)
+        blocks = current_earlier_blocks.set(conversation.earlier_blocks)
         try:
             yield
         finally:
-            current_earlier_block.reset(blocks)
+            current_earlier_blocks.reset(blocks)
             current_recorded_identity.reset(identities)
 
     async def run(self, node_input: Any = None) -> Next | Pause:

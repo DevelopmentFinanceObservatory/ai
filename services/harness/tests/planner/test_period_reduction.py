@@ -22,8 +22,8 @@ from typing import Any
 
 import pytest
 from data_mcp.definition_store import canonicalize, spec_id_for
-from harness.reading_pins import _reading_pin_sources
-from harness.turn_records import RecordedIdentity
+from harness.reading_pins import _pin_sources
+from harness.turn_records import RecordedIdentity, SearchReading
 from planner.plan import (
     AMENDMENT_ENTRY_STATE_KEY,
     ASKS_ACROSS_YEARS_STATE_KEY,
@@ -574,14 +574,16 @@ def test_a_search_that_named_the_years_admits_no_figure_over_them(
     window = {"kind": "range", "start_year": 1990, "end_year": 2024}
     identity = {"stat_var": "NetODA", "requested_window": window}
     spec_id = spec_id_for(canonicalize(identity))
-    pins = _reading_pin_sources(
+    pins = _pin_sources(
         [
-            {
-                "text": "net ODA",
-                "status": "definite",
-                "spec_id": spec_id,
-                "requested_window_kind": "range",
-            }
+            SearchReading.model_validate(
+                {
+                    "text": "net ODA",
+                    "status": "definite",
+                    "spec_id": spec_id,
+                    "requested_window_kind": "range",
+                }
+            )
         ],
         [spec_id],
         blocks={spec_id: {"spec_id": spec_id, "definition": {"identity": identity}}},

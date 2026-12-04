@@ -75,16 +75,15 @@ from google.genai import Client, types
 from harness import plan_display
 from harness.gemini_agent import declared_tool
 from harness.gemini_wire import StreamResumedError, added_usage, resumed_over_output
-from harness.graph.state import conversation_readings
 from harness.planner_run import closing_refusal, failed_tool_answer, referral_of
 from harness.prefix_cache import PrefixCache
-from harness.reading_pins import pin_sources
+from harness.reading_pins import HeldReadings, pin_sources
 from harness.sentences import StopCode
 from harness.settings import ThinkingLevelName
 from harness.shared_tools import ASK_USER_NAME, GET_SKILL_NAME, AskQuestion, get_skill_fields
 from harness.tool_contracts import resolver_digest
 from harness.turn_budget import TurnBudget, current_turn_budget
-from harness.turn_records import SearchReading, named_spec_ids, newest_per_spec_id
+from harness.turn_records import named_spec_ids, newest_per_spec_id
 from harness.usage import log_usage
 from pydantic import ConfigDict, Field, ValidationError, create_model
 from pydantic_ai import RunContext
@@ -372,25 +371,30 @@ def note_answer(
     )
 
 
-def _save_pin_sources(state: dict[str, Any]) -> None:
+def _save_pin_sources(state: dict[str, Any], held: HeldReadings) -> None:
     """Write the entry's pin sources (`planner.plan.save_pin_sources`, `_pin_sources`).
     The rest of the entry's opening is `harness.planner_adapter.open_entry`'s."""
-    save_pin_sources(state, _pin_sources(state))
+    save_pin_sources(state, _pin_sources(state, held))
 
 
-def _pin_sources(state: dict[str, Any]) -> dict[str, Any]:
+def _pin_sources(state: dict[str, Any], held: HeldReadings | None = None) -> dict[str, Any]:
     """A pin source for each spec_id the newest reading of each spec id names, in the
     order the brief lists readings (`newest_per_spec_id`), less those a run refused
     that no later search lifted, by `harness.reading_pins.pin_sources`, the
     derivation the draft vocabulary's readings share
     (`planner.draft.Readings.from_state`). A pin of a reading the brief holds back
-    (`planner.minimal.brief.listed_readings`) admits as one it lists does."""
-    readings = conversation_readings(state)
-    newest = newest_per_spec_id([SearchReading.model_validate(raw) for raw in readings])
+    (`planner.minimal.brief.listed_readings`) admits as one it lists does. `held` are
+    the readings `state` holds (`harness.reading_pins.HeldReadings`), read from
+    `state` when not given."""
+    held = held if held is not None else HeldReadings.from_state(state)
     named = list(
-        dict.fromkeys(spec_id for reading in newest for spec_id in named_spec_ids(reading))
+        dict.fromkeys(
+            spec_id
+            for reading in newest_per_spec_id(held.readings)
+            for spec_id in named_spec_ids(reading)
+        )
     )
-    return pin_sources(state, readings, named, excluded=refused_in_force(state, readings))
+    return pin_sources(state, held, named, excluded=refused_in_force(state, held.readings))
 
 
 def _referenced_spec_ids(
@@ -498,20 +502,26 @@ async def run_minimal_planner(
         prior_program=prior_program,
         resuming=answered is not None,
     )
-    _save_pin_sources(state)
-    if answered is not None:
-        note_answer(state, answered[1], reply=reply)
-    replanned = prior_plan is not None and prior_program is None
-    brief = render_brief(
-        state,
-        referenced=referenced,
-        skill_descriptions=skill_descriptions,
-        prior_program=prior_program,
-        prior_lines=card_lines(prior_plan) if replanned and prior_plan is not None else (),
-        change=change,
-        problems=problems,
-        answered=answered,
-    )
+    # The conversation's readings, validated once, and one index of the blocks
+    # earlier turns stored, which the pin sources, the brief's list and lowering's
+    # readings all read, and the reads of the blocks admission's prices make.
+    held = HeldReadings.from_state(state)
+    with held.current():
+        _save_pin_sources(state, held)
+        if answered is not None:
+            note_answer(state, answered[1], reply=reply)
+        replanned = prior_plan is not None and prior_program is None
+        brief = render_brief(
+            state,
+            referenced=referenced,
+            skill_descriptions=skill_descriptions,
+            prior_program=prior_program,
+            prior_lines=card_lines(prior_plan) if replanned and prior_plan is not None else (),
+            change=change,
+            problems=problems,
+            answered=answered,
+            held=held,
+        )
     run = _Run(
         state=state,
         client=client,

@@ -66,7 +66,7 @@ from planner.minimal.refusals import (
     repairable_codes,
     translation_problems,
 )
-from planner.plan import Plan, current_earlier_block, load_plan
+from planner.plan import Plan, current_earlier_blocks, load_plan
 from planner.tool_results import Outcome, ProblemCode
 from submission.service import COMBINATION_OPTIONS, COMBINE_OPTION, Proposal
 from translator.referral import ReferralKind
@@ -429,11 +429,11 @@ async def test_an_earlier_turns_reading_resolves_from_the_block_its_turn_stored(
         ORCHESTRATOR_SPECS_KEY: {},
     }
 
-    token = current_earlier_block.set(blocks.get)
+    token = current_earlier_blocks.set(lambda: blocks.get)
     try:
         later = Readings.from_state(earlier)
     finally:
-        current_earlier_block.reset(token)
+        current_earlier_blocks.reset(token)
 
     assert later.readings == now.readings
 
@@ -448,7 +448,7 @@ async def test_the_entry_reads_earlier_turns_blocks_through_the_conversation(
     planner = planner_adapter.run_minimal_planner
 
     async def planning(state: dict[str, Any], **kwargs: Any) -> Any:
-        seen.append(current_earlier_block.get())
+        seen.append(current_earlier_blocks.get())
         return await planner(state, **kwargs)
 
     monkeypatch.setattr(planner_adapter, "run_minimal_planner", planning)

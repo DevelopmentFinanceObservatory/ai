@@ -1674,11 +1674,19 @@ class ConversationState:
         )
 
     def earlier_block(self, spec_id: str) -> dict[str, Any] | None:
-        """The spec block an earlier turn stored for `spec_id`, decided by the
-        newest reading that names it; None when that reading's turn stored
-        none. A spec_id no reading names, a series a read served a part
-        through, reads the block of the newest turn that linked it
-        (`unit_defaults`), so a card drawn on it offers its changes.
+        """The spec block an earlier turn stored for `spec_id`
+        (`earlier_blocks`)."""
+        return self.earlier_blocks()(spec_id)
+
+    def earlier_blocks(self) -> Callable[[str], dict[str, Any] | None]:
+        """A lookup of the spec block an earlier turn stored for a spec_id,
+        over an index of the earlier turns built once, here.
+
+        The block is decided by the newest reading that names the spec_id;
+        None when that reading's turn stored none. A spec_id no reading
+        names, a series a read served a part through, reads the block of the
+        newest turn that linked it (`unit_defaults`), so a card drawn on it
+        offers its changes.
 
         A reading whose requested window is `latest` contributes no block,
         since the latest year may have moved and a pin of it is confirmed by
@@ -1687,13 +1695,18 @@ class ConversationState:
         contributes none either.
         """
         readings, blocks, _ = self._earlier_ledger()
-        if spec_id in blocks or any(reading.spec_id == spec_id for reading in readings):
-            return blocks.get(spec_id)
-        for turn in reversed(self.turns):
-            linked = (turn.get("specs") or {}).get(spec_id)
-            if spec_id in (turn.get("unit_defaults") or {}) and isinstance(linked, dict):
-                return linked
-        return None
+        read = {reading.spec_id for reading in readings} | blocks.keys()
+        linked: dict[str, dict[str, Any]] = {}
+        for turn in self.turns:
+            specs = turn.get("specs") or {}
+            for spec_id in turn.get("unit_defaults") or {}:
+                if spec_id not in read and isinstance(block := specs.get(spec_id), dict):
+                    linked[spec_id] = block
+
+        def lookup(spec_id: str) -> dict[str, Any] | None:
+            return blocks.get(spec_id) if spec_id in read else linked.get(spec_id)
+
+        return lookup
 
     def _earlier_ledger(
         self,

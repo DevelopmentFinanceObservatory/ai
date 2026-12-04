@@ -21,14 +21,31 @@ import json
 import re
 import sys
 import warnings
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import rfc8785
+from harness.graph.state import (
+    ORCHESTRATOR_BRIEF_KEY,
+    ORCHESTRATOR_PRIOR_LEDGER_KEY,
+    ORCHESTRATOR_SEARCHES_KEY,
+    ORCHESTRATOR_SPEC_WARNINGS_KEY,
+    ORCHESTRATOR_SPECS_KEY,
+    conversation_readings,
+    stored_mapping,
+)
+from harness.studio_state import ConversationState
 from harness.switch_outcome import _user_picks, program_of
+from harness.turn_records import (
+    SETTLED_STATUSES,
+    SearchReading,
+    named_spec_ids,
+    newest_per_spec_id,
+)
+from planner import draft as draft_module
 from planner.draft import (
     DEFAULT_TOP_N,
     Ask,
@@ -52,11 +69,19 @@ from planner.draft import (
     project,
     store_program,
 )
+from planner.minimal import agent as minimal_agent
 from planner.minimal.agent import lower_settling
-from planner.plan import AnswerMode, Plan, load_plan
+from planner.plan import (
+    AnswerMode,
+    PinSource,
+    Plan,
+    current_earlier_blocks,
+    load_plan,
+    warning_codes,
+)
 from planner.stated_scope import StatedOption
 from planner.workflow import Workflow
-from submission.service import COMBINE_OPTION, Proposal
+from submission.service import COMBINE_OPTION, Proposal, refused_in_force
 
 EVAL_DIR = Path(__file__).resolve().parents[4] / "evals" / "planner_entry"
 
@@ -1660,3 +1685,323 @@ async def test_every_legacy_plan_projects_to_a_program(legacy: dict[str, Any]) -
         assert _user_picks(plan) == LEGACY_PICKS_HELD.get(legacy["id"], [])
         return
     assert legacy["id"] not in LEGACY_INEXPRESSIBLE, f"{legacy['id']} now projects"
+
+
+# The readings and pin sources of an entry over many earlier turns, resolved
+# through one index of the earlier turns' ledger.
+
+_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+_BLOCK = json.loads((_FIXTURES / "dac2a_inclusive_spec_block.json").read_text())
+_OTHER_BLOCK = json.loads((_FIXTURES / "crs_inclusive_bound_purpose_spec_block.json").read_text())
+# The stored planner states holding a search reading.
+_STORED_STATES = [
+    path
+    for path in sorted((_FIXTURES / "old_planner_state").glob("*.json"))
+    if json.loads(path.read_text())["state"].get(ORCHESTRATOR_SEARCHES_KEY)
+]
+
+
+def _spec(number: int) -> str:
+    return f"spec_{number:032x}"
+
+
+def _history(turns: int) -> tuple[ConversationState, dict[str, Any]]:
+    """A conversation of `turns` earlier turns, one reading each, and the session
+    state of the turn after them, whose own search reads two more. Every tenth
+    turn from the fourth asks for the latest year, so contributes no block; every
+    tenth from the sixth reads again, with another block and asking for other
+    parties, the spec_id the fifth turn before it read; every tenth from the
+    eighth offers two candidates; every tenth from the tenth reads a source only
+    as a nearest match, which settles nothing. Three turns after them read nothing
+    and link a series to a part (`unit_defaults`): two with different blocks, the
+    newer of which an earlier turn's block of the series is, and the newest with no
+    block; the middle one also links the first turn's series with a block of its
+    own."""
+    conversation = ConversationState(conversation_id="conversation")
+    for turn in range(turns):
+        spec_id = _spec(turn - 5 if turn % 10 == 5 else turn)
+        part: dict[str, Any] = {
+            "text": f"aid {turn}",
+            "status": "nearest" if turn % 10 == 9 else "definite",
+            "spec_id": spec_id,
+            "provenance_ref": f"provenance/{turn}",
+            "asked_roles": ("origin",) if turn % 10 == 5 else ("destination",),
+            "requested_window_kind": "latest" if turn % 10 == 3 else "range",
+        }
+        block = _OTHER_BLOCK if turn % 10 == 5 else _BLOCK
+        specs = {spec_id: {**block, "spec_id": spec_id}}
+        if turn % 10 == 7:
+            offered = [_spec(10_000 + turn), _spec(20_000 + turn)]
+            part = {
+                "text": f"aid {turn}",
+                "status": "candidates",
+                "candidates": [{"spec_id": spec_id, "label": spec_id} for spec_id in offered],
+            }
+            specs = {spec_id: {**_BLOCK, "spec_id": spec_id} for spec_id in offered}
+        reading = SearchReading.model_validate(part).model_dump(mode="json")
+        conversation.turns.append(
+            {"user": f"q{turn}", "readings": [reading], "specs": specs, "price_decisions": {}}
+        )
+    linked = _spec(_LINKED)
+    link = [{"part": _spec(0), "unit": None, "sibling": None, "facets": None}]
+    for specs in (
+        {linked: {**_OTHER_BLOCK, "spec_id": linked}},
+        {linked: {**_BLOCK, "spec_id": linked}, _spec(0): {**_OTHER_BLOCK, "spec_id": _spec(0)}},
+        {linked: "no block"},
+    ):
+        conversation.turns.append(
+            {
+                "user": "linked",
+                "specs": specs,
+                "unit_defaults": dict.fromkeys(specs, link),
+                "price_decisions": {},
+            }
+        )
+    # This turn searches one spec_id an earlier turn read and one of its own.
+    searched = [_spec(1), _spec(50_000)]
+    state = {
+        ORCHESTRATOR_BRIEF_KEY: "question",
+        ORCHESTRATOR_PRIOR_LEDGER_KEY: conversation.prior_ledger_state(),
+        ORCHESTRATOR_SEARCHES_KEY: [
+            SearchReading(text="aid now", status="definite", spec_id=spec_id).model_dump(
+                mode="json"
+            )
+            for spec_id in searched
+        ],
+        ORCHESTRATOR_SPECS_KEY: {
+            spec_id: {**_OTHER_BLOCK, "spec_id": spec_id} for spec_id in searched
+        },
+    }
+    return conversation, state
+
+
+def _earlier_turn(stored: Path) -> tuple[ConversationState, dict[str, Any]]:
+    """The session state `stored` holds, its turn's searches moved to an earlier
+    turn of the conversation, which stored their blocks."""
+    state = json.loads(stored.read_text())["state"]
+    conversation = ConversationState(conversation_id="conversation")
+    conversation.turns.append(
+        {
+            "user": "earlier",
+            "readings": list(state.get(ORCHESTRATOR_SEARCHES_KEY) or []),
+            "specs": dict(state.get(ORCHESTRATOR_SPECS_KEY) or {}),
+            "price_decisions": {},
+        }
+    )
+    later = {
+        **state,
+        ORCHESTRATOR_PRIOR_LEDGER_KEY: conversation.prior_ledger_state(),
+        ORCHESTRATOR_SEARCHES_KEY: [],
+        ORCHESTRATOR_SPECS_KEY: {},
+    }
+    return conversation, later
+
+
+def _stored_as_is(stored: Path) -> tuple[ConversationState, dict[str, Any]]:
+    return ConversationState(conversation_id="conversation"), json.loads(stored.read_text())[
+        "state"
+    ]
+
+
+# The series the last turns of `_history` link to a part and no reading names.
+_LINKED = 60_000
+
+
+def _earlier_block_alone(conversation: ConversationState, spec_id: str) -> Any:
+    """The block an earlier turn stored for `spec_id`, found by a scan of the turns
+    alone: the block the turn of the newest reading naming it stored, none when that
+    reading asks for the latest year; for a spec_id no reading holds as its own and
+    no reading kept a block of, the newest dict block of a turn linking it as a
+    series (`unit_defaults`)."""
+    readings = [
+        (record, SearchReading.model_validate(reading))
+        for record in conversation.turns
+        for reading in record.get("readings") or ()
+    ]
+    naming = [(record, r) for record, r in readings if spec_id in named_spec_ids(r)]
+    if naming:
+        record, newest = naming[-1]
+        block = (
+            None
+            if newest.requested_window_kind == "latest"
+            else (record.get("specs") or {}).get(spec_id)
+        )
+        if block is not None or any(r.spec_id == spec_id for _, r in readings):
+            return block
+    for record in reversed(conversation.turns):
+        block = (record.get("specs") or {}).get(spec_id)
+        if spec_id in (record.get("unit_defaults") or {}) and isinstance(block, dict):
+            return block
+    return None
+
+
+def _per_lookup(
+    conversation: ConversationState, state: dict[str, Any]
+) -> tuple[dict[str, Reading], dict[str, PinSource]]:
+    """The readings and pin sources of `state` as each was resolved one spec_id at a
+    time: the newest settling reading of a spec_id found by a scan from the newest,
+    an earlier turn's block by a scan of the turns from the newest, the block the
+    turn of the newest reading naming the spec_id stored unless that reading asks
+    for the latest year."""
+    raws = conversation_readings(state)
+    parsed = [SearchReading.model_validate(raw) for raw in raws]
+    prior = parsed[: len(stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("readings", ()))]
+    turn = parsed[len(prior) :]
+    blocks = state.get(ORCHESTRATOR_SPECS_KEY) or {}
+    searched = {i for r in turn for i in named_spec_ids(r)} | set(blocks)
+    earlier = {i for r in prior for i in named_spec_ids(r)} - searched
+    warnings = {
+        **stored_mapping(state, ORCHESTRATOR_PRIOR_LEDGER_KEY).get("warnings", {}),
+        **(state.get(ORCHESTRATOR_SPEC_WARNINGS_KEY) or {}),
+    }
+    settled = [r for r in parsed if r.status in SETTLED_STATUSES]
+    elected = {r.spec_id for r in settled if r.other_count_of is None}
+    counts_of = {r.spec_id: r.other_count_of for r in settled if r.other_count_of is not None}
+
+    def source(spec_id: str) -> PinSource:
+        newest = next((r for r in reversed(settled) if r.spec_id == spec_id), None)
+        return PinSource(
+            provenance_ref=newest.provenance_ref if newest else None,
+            provenance_account=newest.provenance_account if newest else None,
+            block=None if spec_id in earlier else blocks.get(spec_id),
+            warnings=warning_codes(warnings.get(spec_id)),
+            settled=spec_id in elected or spec_id in counts_of,
+            earlier_turn=spec_id in earlier,
+            other_count_of=None if spec_id in elected else counts_of.get(spec_id),
+            asked_roles=tuple(newest.asked_roles) if newest else (),
+        )
+
+    readings = {
+        r.spec_id: draft_module._reading(
+            r,
+            _earlier_block_alone(conversation, r.spec_id)
+            if r.spec_id in earlier
+            else blocks.get(r.spec_id),
+        )
+        for r in parsed
+        if r.spec_id is not None
+    }
+    named = dict.fromkeys(i for r in newest_per_spec_id(parsed) for i in named_spec_ids(r))
+    refused = refused_in_force(state, raws)
+    return readings, {i: source(i) for i in named if i not in refused}
+
+
+_STATES = [
+    pytest.param(lambda: _history(300), id="300-earlier-readings"),
+    *(pytest.param(lambda s=s: _stored_as_is(s), id=f"{s.stem}") for s in _STORED_STATES),
+    *(pytest.param(lambda s=s: _earlier_turn(s), id=f"{s.stem}-earlier") for s in _STORED_STATES),
+]
+
+
+@pytest.mark.parametrize("build", _STATES)
+def test_readings_and_pin_sources_resolve_as_each_spec_id_did_alone(
+    build: Callable[[], tuple[ConversationState, dict[str, Any]]],
+) -> None:
+    """Resolved through one index of the earlier turns, the readings and pin
+    sources are those a resolution of each spec_id on its own gives, over the
+    stored states and over 300 earlier readings."""
+    conversation, state = build()
+    expected_readings, expected_sources = _per_lookup(conversation, state)
+    assert expected_readings
+    token = current_earlier_blocks.set(conversation.earlier_blocks)
+    try:
+        readings = Readings.from_state(state)
+        sources = minimal_agent._pin_sources(state)
+    finally:
+        current_earlier_blocks.reset(token)
+
+    assert readings.readings == expected_readings
+    assert sources == expected_sources
+    # Every block an earlier turn holds, a series only linked included, and one
+    # no turn holds.
+    asked = {_spec(70_000)} | {
+        spec_id
+        for record in conversation.turns
+        for spec_id in [
+            *(record.get("specs") or {}),
+            *(record.get("unit_defaults") or {}),
+            *(
+                i
+                for reading in record.get("readings") or ()
+                for i in named_spec_ids(SearchReading.model_validate(reading))
+            ),
+        ]
+    }
+    lookup = conversation.earlier_blocks()
+    assert {i: lookup(i) for i in asked} == {
+        i: _earlier_block_alone(conversation, i) for i in asked
+    }
+
+
+async def _prepared(state: dict[str, Any]) -> object:
+    """The served planner's run over `state` up to its first model call: its pin
+    sources, its brief and the run it drives, which here drives nothing."""
+    return await minimal_agent.run_minimal_planner(
+        state,
+        client=cast(Any, None),
+        model="model",
+        thinking_level="LOW",
+        tools=cast(Any, None),
+        translate=cast(Any, None),
+        skill_descriptions={},
+    )
+
+
+async def _lowering(state: dict[str, Any]) -> object:
+    return Readings.from_state(state)
+
+
+async def _pinning(state: dict[str, Any]) -> object:
+    return minimal_agent._pin_sources(state)
+
+
+@pytest.mark.parametrize(
+    ("read", "indexed"),
+    [
+        pytest.param(_prepared, 1, id="planner-preparation"),
+        pytest.param(_lowering, 1, id="readings-from-state"),
+        pytest.param(_pinning, 0, id="pin-sources"),
+    ],
+)
+async def test_an_entry_over_many_turns_reads_their_ledger_once(
+    monkeypatch: pytest.MonkeyPatch,
+    read: Callable[[dict[str, Any]], Awaitable[object]],
+    indexed: int,
+) -> None:
+    """The served planner's preparation, its brief, pin sources and lowering's
+    readings together, validates each stored reading once and indexes the earlier
+    turns once, whatever the number of earlier readings it resolves; so do
+    `Readings.from_state` alone and the pin sources alone, which index nothing."""
+    conversation, state = _history(60)
+    stored = len(conversation_readings(state))
+    validate = SearchReading.model_validate.__func__  # type: ignore[attr-defined]
+    ledger = ConversationState._earlier_ledger
+    counts = {"validated": 0, "indexed": 0}
+
+    def validating(cls: type[SearchReading], *args: Any, **kwargs: Any) -> SearchReading:
+        counts["validated"] += 1
+        return validate(cls, *args, **kwargs)
+
+    def indexing(self: ConversationState) -> Any:
+        counts["indexed"] += 1
+        return ledger(self)
+
+    async def drives_nothing(self: Any) -> None:
+        return None
+
+    monkeypatch.setattr(minimal_agent._Run, "drive", drives_nothing)
+    monkeypatch.setattr(SearchReading, "model_validate", classmethod(validating))
+    monkeypatch.setattr(ConversationState, "_earlier_ledger", indexing)
+    token = current_earlier_blocks.set(conversation.earlier_blocks)
+    try:
+        await read(state)
+    finally:
+        current_earlier_blocks.reset(token)
+
+    # The session's readings, and, where the index is built, the earlier turns'
+    # as it reads them.
+    assert counts == {
+        "validated": stored
+        + indexed * sum(len(record.get("readings") or ()) for record in conversation.turns),
+        "indexed": indexed,
+    }

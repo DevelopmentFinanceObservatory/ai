@@ -43,7 +43,7 @@ from planner.plan import (
     Period,
     Plan,
     ResolvedBy,
-    current_earlier_block,
+    current_earlier_blocks,
     current_recorded_identity,
     load_plan,
     pin_sources,
@@ -216,7 +216,7 @@ async def _turn_one_conversation(decision: DecisionFactory) -> ConversationState
     """Run turn 1 (`_turn_one`), record its plan, whose compile source carries the
     count of the total moved onto it (`PlanSource.aligned_basis`), and close it as
     the Studio does. Returns the conversation, with the closed turn's blocks set as
-    the earlier blocks (`current_earlier_block`)."""
+    the earlier blocks (`current_earlier_blocks`)."""
     state, recorded = await _turn_one(decision)
     conversation = ConversationState(conversation_id="conv_aligned")
     conversation.turn_user_message = _COMPARISON
@@ -231,7 +231,7 @@ async def _turn_one_conversation(decision: DecisionFactory) -> ConversationState
     ]
     assert aligned.aligned_basis is not None
     conversation.close_turn(final_text="The US gave more.")
-    current_earlier_block.set(conversation.earlier_block)
+    current_earlier_blocks.set(conversation.earlier_blocks)
     return conversation
 
 
@@ -353,7 +353,9 @@ async def test_a_turn_two_direct_pin_of_a_turn_one_compile_reads_no_planner_mark
     # The planner is shown both pins as the entry opens.
     save_pin_sources(
         ctx.state,
-        reading_pins.pin_sources(ctx.state, prior["readings"], [_MULTILATERAL, _TOTAL]),
+        reading_pins.pin_sources(
+            ctx.state, reading_pins.HeldReadings.from_state(ctx.state), [_MULTILATERAL, _TOTAL]
+        ),
     )
     share = "What share of US ODA goes to multilaterals?"
     proposed = await call_planner_tool(

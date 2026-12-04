@@ -100,7 +100,7 @@ from harness.sentences import PlanWords
 from harness.shared_tool_texts import ASK_USER_NAME
 from harness.surface import studio_surface
 from harness.turn_events import PLANNER_ASK
-from harness.turn_records import refusals_in_force, settled_by_readings
+from harness.turn_records import SearchReading, refusals_in_force, settled_by_readings
 from planner.licence import Licence, endpoint_licensed, pin_block_held_back, unlicensed_year
 from planner.parties import (
     PARTY_ROLES,
@@ -1828,7 +1828,9 @@ def _removed_asks_refused(
     return None
 
 
-def refused_in_force(state: SessionState, readings: Iterable[Mapping[str, Any]]) -> frozenset[str]:
+def refused_in_force(
+    state: SessionState, readings: Iterable[Mapping[str, Any] | SearchReading]
+) -> frozenset[str]:
     """Every spec_id the executor refused since the entry's first draft that no later search lifted (`harness.turn_records.refusals_in_force`).
 
     A search settles a spec_id as a reading of the conversation (`readings`),

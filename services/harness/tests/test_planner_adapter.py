@@ -116,7 +116,7 @@ from planner.plan import (
     alignments,
     amendment_entry,
     current_discovery_time_left,
-    current_earlier_block,
+    current_earlier_blocks,
     current_recorded_identity,
     decision_pick,
     discovery_time_left,
@@ -409,12 +409,12 @@ class _Malawi:
         conversation = ConversationState(conversation_id=KEY.conversation_id)
         conversation.turn_specs = dict(state.get(ORCHESTRATOR_SPECS_KEY) or {})
         identities = current_recorded_identity.set(conversation.recorded_identity)
-        blocks = current_earlier_block.set(conversation.earlier_block)
+        blocks = current_earlier_blocks.set(conversation.earlier_blocks)
         try:
             entry: dict[str, Any] = {"question": self.question, "readings": [], **kwargs}
             return await self.harness.run(self.adapter, **entry)
         finally:
-            current_earlier_block.reset(blocks)
+            current_earlier_blocks.reset(blocks)
             current_recorded_identity.reset(identities)
 
 
@@ -1642,7 +1642,7 @@ def _prior_ledger(*turns: tuple[list[SearchReading], Mapping[str, Any]]) -> dict
     ]
     prior = conversation.prior_ledger_state()
     assert prior is not None
-    current_earlier_block.set(conversation.earlier_block)
+    current_earlier_blocks.set(conversation.earlier_blocks)
     return prior
 
 
@@ -3823,11 +3823,11 @@ def test_a_revision_names_a_pin_by_the_block_it_is_held_in(
             derived_requirement(input_id="health"),
         ],
     )
-    token = current_earlier_block.set({HEALTH: block}.get)
+    token = current_earlier_blocks.set(lambda: {HEALTH: block}.get)
     try:
         sources = planner_adapter._sources_by_spec_id(cast(SessionState, state), plan)
     finally:
-        current_earlier_block.reset(token)
+        current_earlier_blocks.reset(token)
 
     assert plan_display.plan_words(plan, pinned=sources).names["health"] == "health"
 

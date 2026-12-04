@@ -93,7 +93,7 @@ from planner.minimal.declaration import PLAN_NAME
 from planner.plan import (
     Plan,
     clear_plan,
-    current_earlier_block,
+    current_earlier_blocks,
     current_recorded_identity,
     load_plan,
     save_plan_rounds,
@@ -372,7 +372,7 @@ async def accepted_run(
     limit = asyncio.timeout(timeout_s)
     budget = current_turn_budget.set(TurnBudget.from_settings(Settings()))
     identities = current_recorded_identity.set(conversation.recorded_identity)
-    blocks = current_earlier_block.set(conversation.earlier_block)
+    blocks = current_earlier_blocks.set(conversation.earlier_blocks)
     words = current_user_message.set(task.question if task.user_message_searched else None)
     try:
         async with limit:
@@ -385,7 +385,7 @@ async def accepted_run(
         # As the served adapter does however its entry ends.
         store_searched_pin_readings(state)
         current_user_message.reset(words)
-        current_earlier_block.reset(blocks)
+        current_earlier_blocks.reset(blocks)
         current_recorded_identity.reset(identities)
         current_turn_budget.reset(budget)
     last = calls[-1]["response"] if calls and calls[-1]["name"] == PLAN_NAME else None
