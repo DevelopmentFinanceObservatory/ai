@@ -72,6 +72,7 @@ from harness.chart_intent import (
     ChartRequest,
     Placement,
     Reads,
+    latest_window,
     previous_period,
 )
 from harness.combined_mcp import CHILDREN, build_combined_mcp
@@ -3570,7 +3571,9 @@ async def test_studio_and_mcp_cut_an_over_cap_compare_on_the_same_frames(
         "rolling": rolling,
         "dimensions": [{"name": "reporter", "values": [], "plural": True, "total_count": 30}],
     }
-    request = ChartRequest(type="line_chart", select={}, latest_periods=3 if latest else None)
+    request = ChartRequest(
+        type="line_chart", select={}, window=latest_window(3) if latest else None
+    )
     studio = _studio_decides(request, view, rolls=rolling)
     studio_cuts = isinstance(studio, Reads) and studio.query.cuts
     uncounted = rolling and latest

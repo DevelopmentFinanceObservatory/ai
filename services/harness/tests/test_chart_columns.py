@@ -64,9 +64,9 @@ def _frame(rng: random.Random) -> Frame:
     count = rng.randrange(0, 90)
     providers = [f"donor/{index}" for index in range(rng.randrange(1, 30 if ranked else 9))]
     recipients = [f"country/C{index}" for index in range(rng.randrange(1, 4))]
+    # One grain: dfo-apis refuses a frame mixing grains or holding a span beside
+    # another period.
     periods = [str(year) for year in range(2018, 2018 + rng.randrange(1, 7))]
-    if rng.random() < 0.2:
-        periods += ["2020-01", "2019/2021"]
     values = [1.0, 2.0, 2.5, 0.0, -0.0, 7.25, float("nan")]
 
     def pick(choices: list[Any], missing: float = 0.0) -> Any:
