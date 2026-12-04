@@ -52,7 +52,6 @@ from planner.plan import (
     plan_revision,
     save_pin_sources,
 )
-from planner.workflow import ToolId
 from sqlalchemy.ext.asyncio import AsyncEngine
 from translator.mechanical import build_translation
 from translator.tool import Translate, build_translate
@@ -564,8 +563,8 @@ class _Unreachable:
         return await _MCP.list_tools()
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
-        self.calls.append((tool.name, arguments.get("spec_id")))
-        raise ToolSurfaceUnavailableError(f"{tool.name} unreachable", retryable=True)
+        self.calls.append((op, arguments.get("spec_id")))
+        raise ToolSurfaceUnavailableError(f"{op} unreachable", retryable=True)

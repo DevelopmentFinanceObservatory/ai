@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from compiler.surface import ProgressCallback, ToolCallResult, ToolId
+from compiler.surface import ProgressCallback, ToolCallResult
 from data_mcp.definition_writes import unit_identity
 from data_mcp.scope import ScopeEntry
 from data_mcp.search_result import SEARCH_ENVELOPE_META_KEY
@@ -34,9 +34,9 @@ class _Search:
         self.posted: list[dict[str, Any]] = []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Any, on_progress: ProgressCallback | None = None
+        self, *, op: str, arguments: Any, on_progress: ProgressCallback | None = None
     ) -> ToolCallResult:
-        del tool, on_progress
+        del op, on_progress
         self.posted.append(dict(arguments))
         if self.refusal is not None:
             return ToolCallResult(is_error=True, structured_content=self.refusal, text="refused")

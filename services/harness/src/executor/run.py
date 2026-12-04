@@ -2778,7 +2778,7 @@ class _Run:
             await self._record_attempt(step_id, tool)
             try:
                 result = await self.surface.call_tool(
-                    tool=tool, arguments=arguments, on_progress=on_progress
+                    op=tool.name, arguments=arguments, on_progress=on_progress
                 )
             except ToolSurfaceUnavailableError as exc:
                 capability = self.capabilities.get(tool)

@@ -33,7 +33,6 @@ from harness.public_mcp.ops import vouched_executor
 from harness.recipe_replay import Pending, Refused, Replayed, replay_recipe
 from harness.server import create_app
 from harness.settings import Settings
-from planner.workflow import ToolId
 
 from .replay_support import (
     FIRST,
@@ -78,9 +77,7 @@ class Services:
         self.verbs: list[tuple[str, dict[str, Any]]] = []
 
     async def call(self, server: str, name: str, arguments: Mapping[str, object]) -> dict[str, Any]:
-        result = await self.surface.call_tool(
-            tool=ToolId(server=server, name=name), arguments=arguments
-        )
+        result = await self.surface.call_tool(op=name, arguments=arguments)
         assert result.is_error is False, result.text
         assert result.structured_content is not None
         return result.structured_content
@@ -89,9 +86,7 @@ class Services:
         """The replayer's tool client: analysis-mcp over the surface the executor uses,
         recording each call."""
         self.verbs.append((name, dict(arguments)))
-        return await self.surface.call_tool(
-            tool=ToolId(server="analysis-mcp", name=name), arguments=arguments
-        )
+        return await self.surface.call_tool(op=name, arguments=arguments)
 
     async def published(self, content: Mapping[str, Any]) -> tuple[FrameRef, dict[str, Any]]:
         """The frame a verb answered with, and the recipe the runner stored with it."""
@@ -362,7 +357,7 @@ async def test_a_growth_holds_one_scale_across_its_answer_its_frame_and_a_replay
     services.upstream.move(_GROWING)
     root = (await services.call("data-mcp", "get_data", {"spec_id": SPEC}))["frame_ref"]
     answered = await services.surface.call_tool(
-        tool=ToolId(server="analysis-mcp", name="growth"),
+        op="growth",
         arguments={
             "frame_ref": root,
             "window_start": "2019",

@@ -130,7 +130,6 @@ from planner.pydantic_agent import PlannerAnswers, PlannerResponse
 from planner.records import AmbiguousEntityReading, EntityCandidate, EntityKey
 from planner.session import PLANNER_ASK_PAUSE, session_steps
 from planner.tool_results import ProblemCode
-from planner.workflow import ToolId
 from pydantic import BaseModel, ConfigDict, ValidationError
 from pydantic_ai.exceptions import ModelHTTPError
 from sqlalchemy import exc as sa_exc
@@ -1408,7 +1407,7 @@ class _UnreachableSurface:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
@@ -1987,13 +1986,13 @@ class _HoldsGetData(ScriptedSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
-        if tool.name == "get_data":
+        if op == "get_data":
             await self.release.wait()
-        return await super().call_tool(tool=tool, arguments=arguments, on_progress=on_progress)
+        return await super().call_tool(op=op, arguments=arguments, on_progress=on_progress)
 
 
 async def test_a_plan_step_opens_its_running_line_before_its_call_answers(
@@ -2203,7 +2202,7 @@ class _HangingSurface(_UnreachableSurface):
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, Any],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
@@ -2217,9 +2216,7 @@ async def _cancel_mid_call(surface_recorder: _RecordingSurface, *, step_id: str)
 
     async def call() -> None:
         current_step_id.set(step_id)
-        await surface_recorder.call_tool(
-            tool=ToolId(server="data-mcp", name="get_data"), arguments={}
-        )
+        await surface_recorder.call_tool(op="get_data", arguments={})
 
     task = asyncio.create_task(call())
     await asyncio.sleep(0)

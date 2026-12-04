@@ -28,7 +28,6 @@ from data_mcp.server import mcp as data_mcp
 from data_mcp.settings import Settings as DataMcpSettings
 from fastmcp.exceptions import ToolError
 from mcp.types import TextContent
-from planner.workflow import ToolId
 from pydantic import ValidationError
 
 
@@ -191,17 +190,16 @@ class DataMcpDefinitions:
     async def call_tool(
         self,
         *,
-        tool: ToolId,
+        op: str,
         arguments: Mapping[str, object],
         on_progress: ProgressCallback | None = None,
     ) -> ToolCallResult:
         del on_progress
-        assert tool.server == "data-mcp", tool
-        assert tool.name == "resolve_definition", tool
+        assert op == "resolve_definition", op
         self.calls.append(dict(arguments))
         with self._installed():
             try:
-                result = await data_mcp.call_tool(tool.name, dict(arguments))
+                result = await data_mcp.call_tool(op, dict(arguments))
             except (ToolError, ValidationError) as exc:
                 return ToolCallResult(is_error=True, text=str(exc))
         structured = result.structured_content

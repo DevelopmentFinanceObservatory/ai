@@ -53,7 +53,6 @@ from planner.plan import (
     save_pin_sources,
     scope_unread,
 )
-from planner.workflow import ToolId
 from translator.discovery import (
     DiscoveryLog,
     DiscoveryRecord,
@@ -123,10 +122,10 @@ class RecordedSearch:
         return []
 
     async def call_tool(
-        self, *, tool: ToolId, arguments: Mapping[str, Any], on_progress: Any = None
+        self, *, op: str, arguments: Mapping[str, Any], on_progress: Any = None
     ) -> ToolCallResult:
         del on_progress
-        assert tool.name == "resolve_definition", tool
+        assert op == "resolve_definition", op
         self.calls.append(arguments)
         if self.answer == "refused":
             return ToolCallResult(

@@ -319,9 +319,7 @@ class _InProcessCalls:
     refusal is the child's whole result."""
 
     def __init__(self, name: _ChildName, *, deadlines: CallDeadlines) -> None:
-        server = _child_server(name)
-        self._server = server.name
-        self._executor: ChildCaller = vouched_executor(server)
+        self._executor: ChildCaller = vouched_executor(_child_server(name))
         self._deadlines = deadlines
 
     async def call(
@@ -343,7 +341,6 @@ class _InProcessCalls:
         try:
             return await call_child(
                 self._executor,
-                server=self._server,
                 tool=tool,
                 arguments=arguments,
                 timeout_s=self._deadlines.call_timeout_s(tool),
